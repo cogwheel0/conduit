@@ -327,6 +327,7 @@ pub fn toggle_terminal(id: String, chat: Option<String>, cx: &mut App) {
     let next = (selected.as_deref() != Some(id.as_str())).then_some(id);
     let rpc = stores.connection.read(cx).rpc();
     let began = InSession::now(&stores.accounts, cx);
+    let press = (stores.areas).update(cx, |a, cx| a.pick_terminal(next.clone(), cx));
     let asked = select_server(&rpc, next, chat, cx);
     cx.spawn(async move |cx| {
         let answer = asked.await;
@@ -335,8 +336,9 @@ pub fn toggle_terminal(id: String, chat: Option<String>, cx: &mut App) {
             _ if !began.lasts(cx) => {}
             Some(servers) => stores
                 .areas
-                .update(cx, |a, cx| a.set_terminals(servers, cx)),
+                .update(cx, |a, cx| a.terminal_picked(press, Some(servers), cx)),
             None => {
+                (stores.areas).update(cx, |a, cx| a.terminal_picked(press, None, cx));
                 let text = cx.l10n().desktop_hermes_setting_save_failed(&name);
                 crate::stores::files::say_failed(text, cx)
             }
@@ -451,6 +453,12 @@ mod tests {
             vcx.update(|_, cx| toggle_terminal("box".into(), None, cx));
             vcx.run_until_parked();
             assert_eq!(daemon.calls::<methods::TerminalSelect>().len(), 1);
+            let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+                (stores.areas).read_with(vcx, |a, _| a.terminal_selected.clone())
+            };
+            assert_eq!(shown(vcx).as_deref(), Some("box"), "with the press");
+            (stores.areas).update(vcx, |a, cx| a.set_terminals(list(None), cx));
+            assert_eq!(shown(vcx).as_deref(), Some("box"), "over an older list");
             if late {
                 switch_account(&stores, vcx);
             }

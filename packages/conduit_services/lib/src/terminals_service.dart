@@ -253,18 +253,25 @@ final class TerminalsService {
                 code: ConduitErrorCodes.notFound,
                 debugMessage: 'no terminal server $serverId',
               ));
-    await _guard(
-      () => _service().updateDirectTerminalSelection(
-        server != null && server.isDirect ? server.selectionId : null,
-      ),
-    );
-    _requireSession(session);
+    final before = _container.read(selectedTerminalIdProvider);
+    final picked = server?.selectionId;
     final selection = _container.read(selectedTerminalIdProvider.notifier);
-    if (server == null) {
-      selection.clear();
-    } else {
-      selection.set(server.selectionId);
+    // For a message sent meanwhile, too.
+    selection.set(picked);
+    try {
+      await _guard(
+        () => _service().updateDirectTerminalSelection(
+          server != null && server.isDirect ? server.selectionId : null,
+        ),
+      );
+    } catch (_) {
+      _requireSession(session);
+      if (_container.read(selectedTerminalIdProvider) == picked) {
+        selection.set(before);
+      }
+      rethrow;
     }
+    _requireSession(session);
     return this.servers('');
   }
 

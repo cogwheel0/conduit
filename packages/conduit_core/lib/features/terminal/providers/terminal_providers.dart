@@ -554,6 +554,16 @@ class TerminalSelectionController {
 
   final Ref ref;
 
+  int _presses = 0;
+
+  /// Presses the server has not answered yet, and what was picked as it last
+  /// answered.
+  int _unanswered = 0;
+  String? _saved;
+
+  /// Picks [server], or none: shown at once, then marked in the account's
+  /// settings, where the web page reads the choice of a direct one. Refused, it
+  /// is as it was again, unless something else was picked since, and this throws.
   Future<void> select(TerminalServerInfo? server) async {
     // The server refuses any other machine for a chat in this folder.
     bool refused() {
@@ -565,23 +575,32 @@ class TerminalSelectionController {
 
     if (refused()) return;
     final service = ref.read(terminalServiceProvider);
-    if (service != null) {
+    final picked = server?.selectionId;
+    if (_unanswered == 0) _saved = ref.read(selectedTerminalIdProvider);
+    final press = ++_presses;
+    _show(picked);
+    if (service == null) return;
+    _unanswered++;
+    try {
       await service.updateDirectTerminalSelection(
         server != null && server.isDirect ? server.selectionId : null,
       );
+      _saved = picked;
+    } catch (_) {
+      if (ref.mounted &&
+          press == _presses &&
+          identical(ref.read(terminalServiceProvider), service) &&
+          ref.read(selectedTerminalIdProvider) == picked) {
+        _show(_saved);
+      }
+      rethrow;
+    } finally {
+      _unanswered--;
     }
-    // The folder's machine may have been read meanwhile.
-    if (refused()) return;
+  }
 
-    final selectedTerminalNotifier = ref.read(
-      selectedTerminalIdProvider.notifier,
-    );
-    if (server == null) {
-      selectedTerminalNotifier.clear();
-    } else {
-      selectedTerminalNotifier.set(server.selectionId);
-    }
-
+  void _show(String? selectionId) {
+    ref.read(selectedTerminalIdProvider.notifier).set(selectionId);
     _resetTerminalState();
   }
 
