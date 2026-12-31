@@ -25,17 +25,23 @@ const _chat = 'srv-shelves';
 void main() {
   late FakeOpenWebUiServer server;
   late AppDatabase db;
+  late FakeSyncApiClient client;
   late PullSync pull;
   late OutboxDrainer drainer;
   late List<Map<String, dynamic>> saves;
   late _Clock clock;
 
   /// [model]'s answer, without a word: on the server as it began, here as it ended.
-  Future<void> start(String model, {Map<String, dynamic> here = const {}}) async {
+  /// [asked] here, it is the last message of the chat.
+  Future<void> start(
+    String model, {
+    Map<String, dynamic> here = const {},
+    bool asked = false,
+  }) async {
     clock = _Clock();
     server = FakeOpenWebUiServer(nowEpochSeconds: () => clock.now);
     saves = [];
-    final client = FakeSyncApiClient(server)
+    client = FakeSyncApiClient(server)
       ..onUpdateChat = (_, blob) => saves.add(blob);
     db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -78,13 +84,13 @@ void main() {
           'messages': {
             'q1': message('q1', null, 'a1'),
             'a1': {
-              ...message('a1', 'q1', 'q2'),
+              ...message('a1', 'q1', asked ? null : 'q2'),
               'model': model,
               'isStreaming': true,
             },
-            'q2': message('q2', 'a1', null),
+            if (!asked) 'q2': message('q2', 'a1', null),
           },
-          'currentId': 'q2',
+          'currentId': asked ? 'a1' : 'q2',
         },
       },
       createdAt: 100,
@@ -95,6 +101,7 @@ void main() {
     await db.update(db.messages).replace(
       row.copyWith(
         dirty: true,
+        serverPrint: asked ? const Value(null) : const Value.absent(),
         payload: jsonEncode({
           ...jsonDecode(row.payload) as Map<String, dynamic>,
           'isStreaming': false,
@@ -151,6 +158,60 @@ void main() {
           .isNotNull();
     });
   }
+
+  for (final there in [true, false]) {
+    for (final rated in [true, false]) {
+      for (final keepsLeftOut in [true, false]) {
+        test('one asked for here, the last of the chat, is not saved either: '
+            '${there ? '' : 'not '}on the server, ${rated ? '' : 'not '}rated, '
+            '${keepsLeftOut ? 'a newer' : 'an older'} server', () async {
+          await start(
+            'kettle-model',
+            asked: true,
+            here: {
+              if (rated) 'annotation': {'rating': 1},
+            },
+          );
+          client.keepsLeftOut = keepsLeftOut;
+          if (!there) {
+            server.deleteChatMessage(_chat, 'a1');
+          }
+          final date = dated();
+          for (var i = 0; i < 3; i++) {
+            await sync();
+          }
+          check(saves).isEmpty();
+          check(dated()).equals(date);
+          // Only this device has it, or the rating.
+          check((await here()).dirty).equals(rated || !there);
+          check(await db.select(db.outboxOps).get()).isEmpty();
+
+          // Nothing has the chat read, and weighed, again.
+          final reads = client.chatFetchStarts.length;
+          await sync();
+          check(client.chatFetchStarts.length - reads).isLessOrEqual(1);
+        });
+      }
+    }
+  }
+
+  test('another branch chosen goes without a message', () async {
+    await start('kettle-model');
+    await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
+      const MessagesCompanion(dirty: Value(false)),
+    );
+    await db.chatsDao.patchChatCurrentMessageWithOutbox(
+      _chat,
+      'a1',
+      updatedAt: clock.now,
+    );
+    await drainer.drain();
+    check(saves).deepEquals([
+      {
+        'history': {'messages': <String, dynamic>{}, 'currentId': 'a1'},
+      },
+    ]);
+  });
 
   test('a question asked under another device\'s Hermes answer leaves that as it '
       'is on the server', () async {

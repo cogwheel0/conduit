@@ -1442,6 +1442,7 @@ void main() {
           () => db.outboxDao.enqueue(
             kind: OutboxKind.updateChat,
             chatId: 'backing-off-chat',
+            payload: const {'branchEdit': true},
           ),
         );
         client.failWriteIds.add('backing-off-chat');

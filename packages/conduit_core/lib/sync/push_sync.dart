@@ -462,10 +462,17 @@ class PushSync {
           };
         }
         if (named != null) {
+          final shown = switch (blob['history']) {
+            {'currentId': final String id} => id,
+            _ => null,
+          };
           _nameOnly(
             blob,
             named,
-            shown: edit.branch || _isNew(messages, chat.currentMessageId),
+            // A new message that stays out is no news to the server.
+            shown:
+                edit.branch ||
+                sent.containsKey(shown) && _isNew(messages, shown),
           );
         }
         if (renamed) blob['title'] = chat.title;
@@ -485,11 +492,21 @@ class PushSync {
       // known.
       var textUnread = const <String>{};
       var saved = false;
+      // All that is left to send are answers the server has not finished. An older
+      // one would get the whole chat for the sake of them.
+      final onlyUnfinished =
+          (changed?.isNotEmpty ?? false) &&
+          changed!.every(
+            (id) =>
+                uncertain.contains(id) &&
+                stop.copies[id]?.payload['done'] != true,
+          ) &&
+          !(edit.title || edit.params || edit.models || edit.branch);
 
       Future<Map<String, dynamic>?> save({Set<String>? repair}) async {
         final blob = updateBlob(repair: repair);
         // The server would date the chat for it, and every device show it as news.
-        if (_saysNothing(blob)) {
+        if (_saysNothing(blob) || onlyUnfinished && repair == null) {
           return meanwhile.out(client.getChatRaw(chatId));
         }
         await _db.messagesDao.forgetServerCopy(
@@ -713,7 +730,7 @@ class PushSync {
                   !await _db.outboxDao.owesServer(chatId, exceptSeq: opSeq)),
           serverUpdatedAt:
               refused == null &&
-                  (leftOut.isEmpty && textless.isEmpty ||
+                  (saved && leftOut.isEmpty && textless.isEmpty ||
                       _isAsHere(rows, landed, resp, leftOut))
               ? serverUpdatedAt
               : null,
