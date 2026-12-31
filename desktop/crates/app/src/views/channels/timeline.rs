@@ -1161,11 +1161,15 @@ impl Render for ChannelTimeline {
         let l = cx.l10n().clone();
         let r = t.roles;
         let content = r.content;
+        let strip = match self.source {
+            Source::Channel => super::typing::strip(&t),
+            Source::Thread(_) => 8.,
+        };
         let jump = (self.away && self.source == Source::Channel).then(|| {
             let weak = cx.entity().downgrade();
             div()
                 .absolute()
-                .bottom(px(12.))
+                .bottom(px(strip + 6.))
                 .left_0()
                 .right_0()
                 .flex()
@@ -1216,10 +1220,7 @@ impl Render for ChannelTimeline {
                 )
                 .size_full()
                 .pt(px(8.))
-                .pb(px(match self.source {
-                    Source::Channel => super::typing::STRIP,
-                    Source::Thread(_) => 8.,
-                })),
+                .pb(px(strip)),
             )
             // Earlier messages slide under the toolbar through a fade.
             .child(div().absolute().top_0().left_0().right_0().h(px(16.)).bg(

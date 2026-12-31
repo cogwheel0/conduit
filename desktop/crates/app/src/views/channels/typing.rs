@@ -4,27 +4,69 @@ use gpui_kit::relative;
 
 use super::*;
 
-/// What the list keeps free at its end, where the line lies.
-pub(super) const STRIP: f32 = 22.;
+/// What the list keeps free at its end, where the line lies: one line of its text.
+pub(super) fn strip(t: &ConduitTheme) -> f32 {
+    (t.metrics.caption * 1.6).ceil() + BELOW
+}
+
+const BELOW: f32 = 4.;
+
+/// What the line says, in its parts, and which of them are names: those give way in a
+/// narrow pane, so that its end tells what they do.
+fn parts(names: &[String], l: &L10n) -> Option<Vec<(String, bool)>> {
+    let marks = ["\u{e000}", "\u{e001}"];
+    let marked: Vec<String> = match names.len() {
+        few @ 1..=2 => marks[..few].iter().map(|m| m.to_string()).collect(),
+        _ => names.to_vec(),
+    };
+    let mut rest = model::typing_text(&marked, l)?;
+    let mut parts = vec![];
+    while let Some((at, name)) = (marks.iter().zip(names))
+        .filter_map(|(mark, name)| Some((rest.find(mark)?, name)))
+        .min_by_key(|(at, _)| *at)
+    {
+        let after = rest.split_off(at);
+        parts.push((std::mem::take(&mut rest), false));
+        parts.push((name.clone(), true));
+        rest = after[marks[0].len()..].to_string();
+    }
+    parts.push((rest, false));
+    parts.retain(|(text, _)| !text.is_empty());
+    Some(parts)
+}
 
 impl ChannelPane {
-    /// Who is typing, over the messages' last strip ([`STRIP`]): it takes
+    /// Who is typing, over the messages' last strip ([`strip`]): it takes
     /// no room, so none of them moves as it comes and goes.
     pub(super) fn typing_line(&self, l: &L10n, t: &ConduitTheme, cx: &App) -> Option<AnyElement> {
-        let text = model::typing_text(&self.store.read(cx).typing, l)?;
+        let names = &self.store.read(cx).typing;
+        let text = model::typing_text(names, l)?;
+        let alone = names.len() > 2;
+        let words = parts(names, l)?.into_iter().map(|(text, is_name)| {
+            let gives_way = is_name || alone;
+            (div().whitespace_nowrap())
+                .map(|d| match gives_way {
+                    true => d.min_w_0().truncate(),
+                    false => d.flex_none(),
+                })
+                .child(SharedString::from(text))
+        });
         let line = div()
             .id("channel-typing")
             .debug_selector(|| "channel-typing".into())
             .role(Role::Status)
-            .aria_label(SharedString::from(text.clone()))
+            .aria_label(SharedString::from(text))
+            .max_w_full()
+            .flex()
             .px(px(4.))
-            .pb(px(4.))
+            .pb(px(BELOW))
+            .line_height(px(strip(t) - BELOW))
             .rounded(t.control_radius())
             .bg(t.roles.content)
             .text_size(px(t.metrics.caption))
             .italic()
             .text_color(t.roles.text_subtle)
-            .child(SharedString::from(text));
+            .children(words);
         let column = div().w_full().max_w(px(timeline::COLUMN)).flex();
         Some(
             div()
@@ -121,7 +163,8 @@ mod tests {
             let line = vcx.debug_bounds("channel-typing").expect("the line shows");
             let moved = before.iter().filter(|text| !now.contains(text)).count();
             assert_eq!(moved, 0, "it comes, further up: {further_up}");
-            assert_eq!(now.len(), before.len() + 1, "the line alone is new");
+            // Its name, and what they do.
+            assert_eq!(now.len(), before.len() + 2, "the line alone is new");
             if !further_up {
                 let last = before.iter().map(|(_, place)| place.bottom());
                 assert!(last.max() <= Some(line.top()), "it covers the last message");
@@ -130,5 +173,31 @@ mod tests {
             assert_eq!(messages(vcx), before, "it goes, further up: {further_up}");
             assert!(vcx.debug_bounds("channel-typing").is_none());
         }
+    }
+
+    /// The line is the whole sentence, and only its names give way.
+    #[test]
+    fn the_names_are_parts_of_their_own() {
+        let names = |n: usize| -> Vec<String> {
+            (["Robin", "Wren", "Finch"][..n]
+                .iter()
+                .map(|n| n.to_string()))
+            .collect()
+        };
+        for language in ["en", "de", "ja", "ko", "zh"] {
+            let l = L10n::new(language);
+            for n in 1..=3 {
+                let names = names(n);
+                let parts = super::parts(&names, &l).expect("a line");
+                let whole: String = parts.iter().map(|(text, _)| text.as_str()).collect();
+                assert_eq!(Some(whole), model::typing_text(&names, &l), "{language}");
+                let mut own: Vec<_> = parts.iter().filter(|p| p.1).map(|p| &p.0).collect();
+                own.sort();
+                let mut all: Vec<_> = names.iter().filter(|_| n < 3).collect();
+                all.sort();
+                assert_eq!(own, all, "{language}");
+            }
+        }
+        assert!(super::parts(&[], &L10n::new("en")).is_none());
     }
 }
