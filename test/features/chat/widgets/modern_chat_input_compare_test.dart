@@ -503,6 +503,55 @@ void main() {
     );
   });
 
+  composerTest('a comparison refused before it has made its chat is in the new '
+      'chat it was written in, not in a temporary one shown by then', (
+    tester,
+  ) async {
+    final refused = Completer<ChatSendPlaceholderHandle?>();
+    late ProviderContainer container;
+    container = await pump(
+      tester,
+      chatId: null,
+      draftHost: (text, _, onPrepared) async {
+        await expectLater(
+          durableCompareSend(
+            container,
+            text,
+            null,
+            models: const [alpha, beta],
+            onAssistantPlaceholderCreated: (handle) {
+              onPrepared(handle);
+              throw StateError('Refused');
+            },
+          ),
+          throwsStateError,
+        );
+        return refused.future;
+      },
+    );
+    await settle(tester);
+    final origin = container.read(composerDraftContextProvider);
+    expect(origin.temporary, isFalse);
+    await tester.enterText(find.byType(TextField), draft);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await settle(tester);
+    container.read(temporaryChatEnabledProvider.notifier).set(true);
+    await settle(tester);
+    refused.complete(null);
+    await settle(tester);
+
+    expect(container.read(composerDraftContextProvider).temporary, isTrue);
+    expect(composerText(tester), isEmpty);
+    expect(
+      await pumpDatabaseOperation(
+        tester,
+        () => ComposerDraftStore(db).read(origin.scope, origin.chatId),
+      ),
+      contains(draft),
+    );
+  });
+
   composerTest('a send goes out though the draft\'s saved recordings cannot be '
       'read', (tester) async {
     await tester.runAsync(

@@ -993,22 +993,25 @@ class ComposerDraftBinding {
   /// The words [snapshot] that [origin]'s input was emptied for ([emptyFor]) were
   /// not taken: they are in that draft again, above what was written since. The box
   /// that shows it now has them, which may be another one than this; the store where
-  /// none does. What is kept of the message [pressed] goes as they are stored.
+  /// none has it. A temporary chat's words are stored nowhere: with the last box
+  /// that has their draft they are gone, as that chat is. What is kept of the message
+  /// [pressed] goes as they are stored.
   Future<void> giveBack(
     ComposerDraftContext origin,
     String snapshot, {
     PressedMessage? pressed,
   }) async {
     final instead = pressed?.record?.backToDraft() ?? const <String>{};
-    for (final binding in {this, ...?boxes?._bindings}) {
-      final draft = binding._disposed
-          ? null
-          : binding._shows(origin)
-          ? binding._draft
-          : binding._find(origin);
-      if (draft == null) continue;
-      return binding._takeBack(draft, snapshot, instead);
-    }
+    final having = [
+      for (final binding in {this, ...?boxes?._bindings})
+        if (!binding._disposed)
+          if (binding._find(origin) case final draft?)
+            (binding: binding, draft: draft),
+    ];
+    final at =
+        having.where((at) => at.draft == at.binding._draft).firstOrNull ??
+        having.firstOrNull;
+    if (at != null) return at.binding._takeBack(at.draft, snapshot, instead);
     await origin.store?.saveOver(
       origin.scope,
       origin.chatId,
@@ -1040,7 +1043,7 @@ class ComposerDraftBinding {
   /// it is sent: older ones belong to what is under it. Null: all of them.
   DateTime? takesRecordingsAfter(ComposerDraftContext origin) => _disposed
       ? null
-      : (_shows(origin) ? _draft : _find(origin))?.under?.since;
+      : _find(origin)?.under?.since;
 
   /// Puts [text] into [target]'s input once any pending switch to [target]
   /// has saved the outgoing chat and read the draft there. That draft is
@@ -1171,17 +1174,13 @@ class ComposerDraftBinding {
     return true;
   }
 
-  bool _shows(ComposerDraftContext origin) =>
-      _context != null &&
-      composerDraftKey(_context!) == composerDraftKey(origin);
-
   /// A post of [origin]'s draft goes out: [without] is that draft without it.
   void postBegins(
     ComposerDraftContext origin,
     String Function(String snapshot) without,
   ) {
     if (_disposed) return;
-    (_shows(origin) ? _draft : _find(origin))
+    _find(origin)
       ?..withoutPost = without
       ..postRewritten = false;
   }
@@ -1189,7 +1188,7 @@ class ComposerDraftBinding {
   /// The post of [origin]'s draft is over; refused, its words stay.
   void postEnds(ComposerDraftContext origin) {
     if (_disposed) return;
-    (_shows(origin) ? _draft : _find(origin))?.withoutPost = null;
+    _find(origin)?.withoutPost = null;
   }
 
   /// Takes what was sent out of [origin]'s draft, whichever draft the input
@@ -1200,9 +1199,9 @@ class ComposerDraftBinding {
     String Function(String snapshot) without,
   ) async {
     if (_disposed) return;
-    final here = _shows(origin);
-    final draft = here ? _draft : _find(origin);
+    final draft = _find(origin);
     if (draft == null) return;
+    final here = draft == _draft;
     draft.withoutPost = null;
     if (draft.postRewritten) return;
     final left = without(draft.shown);

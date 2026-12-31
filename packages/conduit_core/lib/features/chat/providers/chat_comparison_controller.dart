@@ -380,6 +380,8 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       ),
   ];
 
+  // From here on a stored question tells that the words of this press are safe.
+  if (PressedMessage.take() case final sent?) handles.first._keptAs(sent);
   onAssistantPlaceholderCreated?.call(handles.first);
 
   void withdrawOptimisticTurn() {

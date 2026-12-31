@@ -1745,7 +1745,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     PressedMessage pressed,
   ) async {
     // A new chat's message can have made the chat it is in now.
-    final at = prepared != null && mounted && prepared.ownsActiveChat(ref)
+    final made = prepared?.chatId != null;
+    final at = made && mounted && prepared!.ownsActiveChat(ref)
         ? ref.read(composerDraftContextProvider)
         : origin;
     if (binding != null) {
