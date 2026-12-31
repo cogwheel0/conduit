@@ -372,6 +372,43 @@ void _restsOrGoesAlong() {
       }
     });
 
+    testWidgets('stays as a list of tasks comes over its end and goes', (
+      tester,
+    ) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      double field() => tester.getTopLeft(find.byType(TextField)).dy;
+      try {
+        final before = await opened(tester, app, [asked, answered]);
+        final at = field();
+        for (final tasks in [
+          for (final count in [3, 0, 5, 1, 0]) [
+            for (var i = 0; i < count; i++)
+              {'id': '$i', 'content': 'Look at the tide', 'status': 'pending'},
+          ],
+        ]) {
+          app
+              .read(activeConversationProvider.notifier)
+              .set(
+                _chat('read').copyWith(
+                  messages: [asked, answered],
+                  metadata: {
+                    ..._chat('read').metadata,
+                    kOpenWebUiTasksMetadataKey: tasks,
+                  },
+                ),
+              );
+          await _settle(tester);
+          check(find.byType(ExpansionTile).evaluate().length)
+              .equals(tasks.isEmpty ? 0 : 1);
+          check(field()).equals(at);
+          check(because: '${tasks.length} tasks', _lines(tester))
+              .deepEquals(before);
+        }
+      } finally {
+        await close();
+      }
+    });
+
     testWidgets('goes along again with an answer it was left going along with', (
       tester,
     ) async {
