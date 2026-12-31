@@ -862,14 +862,13 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-/// Frames until the last word of an answer that has ended is out, and its
+/// Frames in which the last word of an answer that has ended is out, and its
 /// buttons with it.
 Future<void> _wholeAnswer(WidgetTester tester) async {
-  final buttons = find.byKey(const ValueKey('actions'));
-  for (var i = 0; i < 40 && buttons.evaluate().isEmpty; i++) {
+  for (var i = 0; i < 40; i++) {
     await tester.pump(const Duration(milliseconds: 16));
   }
-  check(buttons.evaluate()).isNotEmpty();
+  check(find.byKey(const ValueKey('actions')).evaluate()).isNotEmpty();
 }
 
 Future<({ProviderContainer app, Future<void> Function() close})> _open(

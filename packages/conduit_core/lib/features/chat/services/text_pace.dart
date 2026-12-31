@@ -87,6 +87,10 @@ class TextPace {
       text.length >= _seenLength &&
       text.startsWith(_seenTail, _seenLength - _seenTail.length);
 
+  /// The text that follows is not the last one with more behind it, though it
+  /// may still begin with what is out.
+  void replaced() => _forget();
+
   /// For another [text] in its place: all of it is out up to [target].
   void reset(String text, int target) {
     _shown = _arrived = _whole(text, target);

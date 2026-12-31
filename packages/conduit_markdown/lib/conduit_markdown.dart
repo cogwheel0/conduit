@@ -56,3 +56,4 @@ export 'src/streaming_markdown_completion.dart';
 export 'src/tool_calls_parser.dart';
 export 'src/tool_results.dart' show toolResultText;
 export 'src/typesetting.dart';
+export 'src/words_begin.dart';

@@ -74,6 +74,7 @@ void main() {
     required bool streaming,
     AnswerKeeper? keeper,
     MarkdownCompileService? service,
+    String scope = 'answer',
   }) => tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -89,7 +90,7 @@ void main() {
             child: StreamingMarkdownWidget(
               content: content,
               isStreaming: streaming,
-              stateScopeId: 'answer',
+              stateScopeId: scope,
               keeper: keeper,
               // As in the app: long text is prepared off the frame.
               debugTreatAsWidgetTest: false,
@@ -126,6 +127,42 @@ void main() {
     check(tester.any(find.textContaining('Paragraph 22:'))).isTrue();
     await leave(tester);
   });
+
+  testWidgets(
+    'the same text for another answer is drawn, though the worker had '
+    'it already',
+    (tester) async {
+      final prepares = <Completer<void>>[];
+      final compiles = <Completer<void>>[];
+      final service = _SlowWorker(prepares, compiles);
+      Future<void> answer() async {
+        for (final asked in [prepares, compiles]) {
+          for (final it in [...asked]) {
+            it.complete();
+          }
+          asked.clear();
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+
+      await show(tester, _answer(3), streaming: true, service: service);
+      await show(tester, _answer(20), streaming: true, service: service);
+      await tester.pump(const Duration(milliseconds: 16));
+      check(prepares).isNotEmpty();
+      await show(
+        tester,
+        _answer(20),
+        streaming: true,
+        service: service,
+        scope: 'next',
+      );
+      for (var n = 0; n < 6; n++) {
+        await answer();
+      }
+      check(tester.any(find.textContaining('Paragraph 19:'))).isTrue();
+      await leave(tester);
+    },
+  );
 
   for (final (kind, text, end) in [
     ('paragraphs', _answer(60), ''),

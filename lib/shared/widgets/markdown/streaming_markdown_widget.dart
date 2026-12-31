@@ -481,12 +481,11 @@ class _StreamingMarkdownWidgetState
     // snapshot is ready (streaming must never show the settled skeleton).
     _pendingSettledSnapshot = null;
     _settledPreparationPending = false;
-    if (scopeChanged) {
-      _documentController.clearDocument();
-    } else if (!_grew(oldWidget.content, widget.content)) {
+    if (scopeChanged || !_grew(oldWidget.content, widget.content)) {
       _retirePreparationSession();
       _invalidatePendingAsyncSnapshot();
     }
+    if (scopeChanged) _documentController.clearDocument();
     _markPendingStreamingContent(widget.content);
     _scheduleStreamingRefresh();
   }
@@ -996,6 +995,7 @@ class _StreamingMarkdownWidgetState
             visualizationRows,
             FadingWords(
               enabled: widget.isStreaming && widget.enableStreamingTextFade,
+              isWanted: widget.enableStreamingTextFade,
               isNew: _hasBuiltParts,
               order: _fadingOrder,
               child: _buildMarkdownWithCitations(

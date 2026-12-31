@@ -17,6 +17,7 @@ class FadingOrder {
 class FadingWords extends SingleChildRenderObjectWidget {
   const FadingWords({
     required this.enabled,
+    required this.isWanted,
     required this.isNew,
     required this.order,
     required super.child,
@@ -24,6 +25,10 @@ class FadingWords extends SingleChildRenderObjectWidget {
   });
 
   final bool enabled;
+
+  /// Whether words may still be coming in once the text has ended: else those
+  /// that are, are there at once.
+  final bool isWanted;
 
   /// Whether the text it is built with is new as well.
   final bool isNew;
@@ -37,7 +42,10 @@ class FadingWords extends SingleChildRenderObjectWidget {
   void updateRenderObject(
     BuildContext context,
     RenderFadingWords renderObject,
-  ) => renderObject.enabled = enabled;
+  ) {
+    renderObject.enabled = enabled;
+    if (!isWanted) renderObject.showAll();
+  }
 }
 
 /// Around text that scrolls sideways or is clipped: what paints that cannot be
@@ -91,6 +99,16 @@ class RenderFadingWords extends RenderProxyBox {
     // The last words can come in the frame that ends the text.
     _disabled = value ? null : _now;
   }
+
+  /// Has all words there at once, also those the frame brings.
+  void showAll() {
+    if (_disabled != null) _disabled = _over;
+    if (_fading.isEmpty) return;
+    _repaint();
+    _fading.clear();
+  }
+
+  static const _over = Duration(microseconds: -1);
 
   static Duration get _now => SchedulerBinding.instance.currentFrameTimeStamp;
 
@@ -312,13 +330,16 @@ class RenderFadingWords extends RenderProxyBox {
     _frameAsked = true;
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       _frameAsked = false;
-      if (!attached) return;
-      markNeedsPaint();
-      for (final index in _fading.keys) {
-        final spot = _spotOf(_paragraphs[index]);
-        if (spot.attached) spot.markNeedsPaint();
-      }
+      if (attached) _repaint();
     });
+  }
+
+  void _repaint() {
+    markNeedsPaint();
+    for (final index in _fading.keys) {
+      final spot = _spotOf(_paragraphs[index]);
+      if (spot.attached) spot.markNeedsPaint();
+    }
   }
 }
 

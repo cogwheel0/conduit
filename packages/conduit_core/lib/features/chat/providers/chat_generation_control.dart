@@ -311,15 +311,38 @@ Future<void> _stopRequestTasksQuietly(
   }
 }
 
-/// The answers Stop was pressed for last: what arrived of them is shown at once.
+/// The answers that were stopped and still run here: what arrived of them is
+/// shown at once.
 final stoppedAnswersProvider =
     NotifierProvider<StoppedAnswers, Set<String>>(StoppedAnswers.new);
 
 class StoppedAnswers extends Notifier<Set<String>> {
-  @override
-  Set<String> build() => const {};
+  ProviderSubscription<List<ChatMessage>>? _ends;
 
-  void add(Set<String> ids) => state = ids;
+  @override
+  Set<String> build() {
+    ref.onDispose(() {
+      _ends?.close();
+      _ends = null;
+    });
+    return const {};
+  }
+
+  void add(Set<String> ids) {
+    state = {...state, ...ids};
+    // Not by [ref], whose own stay silent while no row looks.
+    _ends ??= ref.container.listen(chatMessagesProvider, (_, messages) {
+      final running = {
+        for (final message in messages)
+          if (message.isStreaming && state.contains(message.id)) message.id,
+      };
+      if (running.length < state.length) state = running;
+      if (running.isEmpty) {
+        _ends?.close();
+        _ends = null;
+      }
+    });
+  }
 }
 
 // Stop generation provider

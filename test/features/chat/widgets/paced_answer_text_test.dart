@@ -36,43 +36,44 @@ class _Row {
     ],
   );
 
-  Future<void> show(String text, {bool ended = false}) => tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        theme: AppTheme.light(TweakcnThemes.t3Chat),
-        localizationsDelegates: conduitLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            disableAnimations: media.disableAnimations,
-            accessibleNavigation: media.accessibleNavigation,
-          ),
-          child: child!,
-        ),
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: AssistantMessageWidget(
-              message: ChatMessage(
-                id: 'answer',
-                role: 'assistant',
-                content: text,
-                timestamp: DateTime(2026),
-                isStreaming: !ended,
-                metadata: ended ? const {'responseDone': true} : null,
+  Future<void> show(String text, {bool ended = false, String id = 'answer'}) =>
+      tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                disableAnimations: media.disableAnimations,
+                accessibleNavigation: media.accessibleNavigation,
               ),
-              isStreaming: !ended,
-              showFollowUps: false,
-              animateOnMount: false,
-              onCopy: () {},
-              onRegenerate: () {},
-              onDelete: () {},
+              child: child!,
+            ),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AssistantMessageWidget(
+                  message: ChatMessage(
+                    id: id,
+                    role: 'assistant',
+                    content: text,
+                    timestamp: DateTime(2026),
+                    isStreaming: !ended,
+                    metadata: ended ? const {'responseDone': true} : null,
+                  ),
+                  isStreaming: !ended,
+                  showFollowUps: false,
+                  animateOnMount: false,
+                  onCopy: () {},
+                  onRegenerate: () {},
+                  onDelete: () {},
+                ),
+              ),
             ),
           ),
         ),
-      ),
-    ),
-  );
+      );
 
   /// How much of the answer is drawn.
   int get drawn => tester
@@ -123,11 +124,16 @@ void main() {
     await row.show(_words, ended: true);
     check(row.drawn).isLessThan(_words.length);
     check(row.hasButtons).isFalse();
+    double room() =>
+        tester.getSize(find.byKey(const ValueKey('answer-buttons'))).height;
+    final kept = room();
+    check(kept).isGreaterThan(0);
     var height = row.height;
-    for (var n = 0; n < 20 && !row.hasButtons; n++) {
+    for (var n = 0; n < 20; n++) {
       await tester.pump(_frame);
       check(row.hasButtons).equals(row.drawn == _words.length);
       check(row.height).isGreaterOrEqual(height);
+      check(room()).equals(kept);
       height = row.height;
     }
     check(row.hasButtons).isTrue();
@@ -148,6 +154,58 @@ void main() {
     await row.show(_words, ended: true);
     check(row.hasButtons).isTrue();
   });
+
+  testWidgets('Stop holds for a row made after it, and not for the next answer '
+      'in the same row', (tester) async {
+    final row = _Row(tester);
+    await row.begin();
+    await row.frames(3);
+    row.container.read(stoppedAnswersProvider.notifier).add({'answer'});
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    await row.show(_words);
+    await row.show('$_words and more of it');
+    await tester.pump(_frame);
+    check(row.drawn).equals('$_words and more of it'.length);
+    await row.show(_words, id: 'next');
+    await row.show('$_words and more of it', id: 'next');
+    await tester.pump(_frame);
+    check(row.drawn).isLessThan('$_words and more of it'.length);
+  });
+
+  testWidgets('text put in the place of what arrived is let out by its own '
+      'markup', (tester) async {
+    final row = _Row(tester);
+    addTearDown(row.container.dispose);
+    await row.show('');
+    await tester.pump();
+    await row.show('**Low water\nand then');
+    await row.frames(3);
+    check(row.drawn).equals(0);
+    await row.show('Low water\nand then');
+    check((await row.frames(30)).last).equals('Low water\nand then'.length);
+  });
+
+  for (final (name, text) in [
+    ('in a line', 'Write `<details>` around it. $_words'),
+    ('alone in a line of code', 'So:\n\n```html\n<details>\n$_words'),
+    ('escaped', 'So:\n\\<details>\n$_words'),
+  ]) {
+    testWidgets(
+      'a section only written about, $name, is let out like the rest',
+      (tester) async {
+        final row = _Row(tester);
+        addTearDown(row.container.dispose);
+        await row.show('');
+        await tester.pump();
+        await row.show(text);
+        final drawn = await row.frames(70);
+        check(drawn.first).isLessThan(text.length ~/ 4);
+        check(drawn.toSet().length).isGreaterThan(20);
+        check(drawn.last).equals(text.length);
+      },
+    );
+  }
 
   for (final (name, media) in [
     ('Reduce Motion', const MediaQueryData(disableAnimations: true)),

@@ -1,7 +1,8 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show stoppedAnswersProvider;
 import 'package:conduit_core/features/chat/services/text_pace.dart';
-import 'package:conduit_markdown/conduit_markdown.dart' show closedMarkupEnd;
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show WordsBegin, closedMarkupEnd;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,15 +60,18 @@ class _PacedAnswerTextState extends ConsumerState<PacedAnswerText>
 
   /// Where the text begins that [_pace] is for.
   int _from = 0;
+  final _wordsBegin = WordsBegin();
 
   /// How much of the whole text was drawn last.
   int _drawn = 0;
-  bool _stopped = false;
   bool _isPaced = false;
   Duration? _released;
 
   /// A display with more frames than this gets a release every other one.
   static const _shortest = Duration(milliseconds: 10);
+
+  bool get _stopped =>
+      ref.read(stoppedAnswersProvider).contains(widget.answerId);
 
   static Duration get _now => SchedulerBinding.instance.currentFrameTimeStamp;
 
@@ -104,21 +108,13 @@ class _PacedAnswerTextState extends ConsumerState<PacedAnswerText>
       _letGo();
       _drawn = widget.text.length;
     }
-    if (widget.isStreaming && !oldWidget.isStreaming) _stopped = false;
+    if (!widget.text.startsWith(oldWidget.text)) _pace?.replaced();
     _follow();
-  }
-
-  /// Where the text begins that is only words: behind the last tool call or
-  /// thinking, whose own text is no part of the answer. Null within one.
-  static int? _wordsBegin(String text) {
-    final closed = text.lastIndexOf('</details>');
-    if (text.lastIndexOf('<details') > closed) return null;
-    return closed < 0 ? 0 : closed + '</details>'.length;
   }
 
   void _follow() {
     if (!widget.isStreaming && _pace == null) return;
-    final from = _isPaced && !_stopped ? _wordsBegin(widget.text) : null;
+    final from = _isPaced && !_stopped ? _wordsBegin.of(widget.text) : null;
     if (from == null) return _letGo();
     final words = widget.text.substring(from);
     var pace = _pace;
@@ -190,11 +186,10 @@ class _PacedAnswerTextState extends ConsumerState<PacedAnswerText>
   @override
   Widget build(BuildContext context) {
     ref.listen(stoppedAnswersProvider, (_, stopped) {
-      if (!stopped.contains(widget.answerId) || _stopped) return;
-      setState(() {
-        _stopped = true;
-        _letGo();
-      });
+      if (!stopped.contains(widget.answerId)) return;
+      setState(_letGo);
+      // Also where its end comes before the next frame.
+      _drawn = widget.text.length;
     });
     final pace = _pace;
     _drawn = pace == null ? widget.text.length : _from + pace.shown;

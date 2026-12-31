@@ -19,6 +19,7 @@ void main() {
     WidgetTester tester,
     List<String> paragraphs, {
     bool enabled = true,
+    bool isWanted = true,
     bool isNew = false,
   }) async {
     await tester.pumpWidget(
@@ -29,6 +30,7 @@ void main() {
           child: RepaintBoundary(
             child: FadingWords(
               enabled: enabled,
+              isWanted: isWanted,
               isNew: isNew,
               order: order,
               child: Column(children: [for (final it in paragraphs) Text(it)]),
@@ -135,6 +137,25 @@ void main() {
     check(words.strengthAt(0, 12)).equals(1);
     words = await show(tester, ['Low water comes at six'], enabled: false);
     check(words.strengthAt(0, 18)).equals(1);
+  });
+
+  testWidgets('no longer wanted, words are there at once, also those that come '
+      'with it, and fade as before from then on', (tester) async {
+    await show(tester, ['Low water']);
+    var words = await show(tester, ['Low water comes']);
+    await tester.pump(_frame);
+    check(words.strengthAt(0, 12)).isLessThan(1);
+    words = await show(
+      tester,
+      ['Low water comes at six'],
+      enabled: false,
+      isWanted: false,
+    );
+    check(words.isFading).isFalse();
+    check(await tester.pumpAndSettle()).equals(1);
+    words = await show(tester, ['Low water comes at six again']);
+    check(words.strengthAt(0, 18)).equals(1);
+    check(words.strengthAt(0, 24)).equals(0);
   });
 
   testWidgets('text put in the place of another does not fade it again', (
