@@ -188,7 +188,11 @@ class _DirectConnectionsPageState extends ConsumerState<DirectConnectionsPage>
           if (!context.mounted) return;
           ref.invalidate(applePccStatusProvider);
           if (!shown) {
-            UiUtils.showMessage(context, l10n.applePccUnavailable);
+            UiUtils.showMessage(
+              context,
+              l10n.applePccUnavailable,
+              isError: true,
+            );
           }
         },
         modelsWithoutContextLimit: modelsWithoutContextLimit,

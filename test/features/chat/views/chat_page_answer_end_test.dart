@@ -27,6 +27,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart'
+    show kOpenWebUiTasksMetadataKey;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage;
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'

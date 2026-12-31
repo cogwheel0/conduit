@@ -68,7 +68,14 @@ final RegExp _pushedLineMarker = RegExp(
 final RegExp _lineBreak = RegExp(r'<br[ \t]*/?>', caseSensitive: false);
 // A line across the text, or the one under a heading.
 final RegExp _rule = RegExp(
-  r'^[ \t]*(?:([-*_])(?:[ \t]*\1){2,}|={3,})[ \t\r]*$',
+  r'^[ \t]*(?:>[ \t]*)*'
+  r'(?:([-*_])(?:[ \t]*\1){2,}|={3,})'
+  r'[ \t\r]*$',
+  multiLine: true,
+);
+// A heading with a shorter line under it, as deep in quotes as the heading is.
+final RegExp _underlined = RegExp(
+  r'^((?:[ \t]*>)*)([ \t]*[^\s>][^\n]*)\n\1[ \t]*(?:==?|--?)[ \t\r]*$',
   multiLine: true,
 );
 final RegExp _lineMarker = RegExp(
@@ -107,6 +114,7 @@ String cleanNotificationText(String? text, {bool asPushed = false}) {
     result = result.replaceAll(_pushedLineMarker, '');
   } else {
     result = result.replaceAll(_rule, '');
+    result = result.replaceAllMapped(_underlined, (m) => '${m[1]}${m[2]}');
     result = _withoutMarkersAndTables(result);
   }
   result = result.replaceAll(_emphasis, '');

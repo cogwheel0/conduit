@@ -1,18 +1,9 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
+import 'package:conduit_core/services/answer_copies.dart' show answerParts;
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 import 'package:dio/dio.dart' show DioException;
-
-/// What makes an answer of a message besides its text.
-const answerParts = [
-  'output',
-  'files',
-  'embeds',
-  'sources',
-  'code_executions',
-  'followUps',
-];
 
 /// Whether the `deleteMessages` op [op] deletes only answers that are empty on
 /// the server ([kDeleteOnlyEmptyKey]).

@@ -1653,16 +1653,19 @@ impl ChatListStore {
         } else {
             Box::pin(self.rpc.call::<methods::ChatsTagsRemove>(&edit))
         };
+        let account = self.account;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             if let Err(error) = &result {
                 log::warn!("chats.tags: {error}");
-                this.update(cx, |_, cx| {
-                    cx.emit(ChatListEvent::Failed {
-                        action: ChatAction::Tag,
-                        error: error.clone(),
-                        retry: None,
-                    })
+                this.update(cx, |s, cx| {
+                    if s.account == account {
+                        cx.emit(ChatListEvent::Failed {
+                            action: ChatAction::Tag,
+                            error: error.clone(),
+                            retry: None,
+                        })
+                    }
                 })
                 .ok();
             }
@@ -2499,24 +2502,29 @@ mod tests {
             assert_eq!(s.list.as_ref().unwrap().chats.len(), 1)
         });
 
-        // Failing after another account took over, a bulk change and a new
-        // folder say nothing in it and ask for no list of it.
+        // Failing after another account took over, a bulk change, a new
+        // folder and a tag say nothing in it and ask for no list of it.
         let boom = || conduit_daemon::protocol::error("rpc.internal", "boom");
         let bulk = daemon.hold::<methods::ChatsBulk>();
         daemon.once::<methods::ChatsBulk>(Err(boom()));
         let folder = daemon.hold::<methods::FoldersCreate>();
         daemon.once::<methods::FoldersCreate>(Err(boom()));
+        let tag = daemon.hold::<methods::ChatsTagsAdd>();
+        daemon.once::<methods::ChatsTagsAdd>(Err(boom()));
         store.update(cx, |s, cx| {
             s.bulk(vec!["a".into()], BulkChatAction::Archive, None, cx)
                 .detach();
             s.create_folder("New", None, cx).detach();
+            s.tag("a", "garden", true, cx).detach();
             s.reset(cx);
         });
         cx.run_until_parked();
         seen.borrow_mut().clear();
         bulk.release();
         folder.release();
+        tag.release();
         cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsTagsAdd>().len(), 1);
         assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
         assert_eq!(daemon.calls::<methods::ChatsList>().len(), 1);
     }

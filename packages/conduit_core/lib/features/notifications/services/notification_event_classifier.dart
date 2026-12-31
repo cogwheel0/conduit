@@ -84,6 +84,18 @@ class NotificationEventClassifier {
     );
   }
 
+  /// The reply that [event] says ran into an error; null for any other event.
+  /// Whether that ended it only the reply's last event tells.
+  String? replyWithError(Map<String, dynamic> event) {
+    final envelope = _asMap(event['data']);
+    if (envelope?['type'] != 'chat:completion' &&
+        envelope?['type'] != 'chat:message:error') {
+      return null;
+    }
+    if (_asMap(envelope?['data'])?['error'] == null) return null;
+    return _asNonEmptyString(event['message_id']);
+  }
+
   /// The chat whose reply [event] says is finished, for the user to read; null
   /// for any other event.
   String? chatOfFinishedReply(Map<String, dynamic> event) {
@@ -99,6 +111,21 @@ class NotificationEventClassifier {
     // Another reply follows once a sub-agent or a background command the
     // chat started is done.
     if (data?['has_upcoming_reply'] == true) return null;
+    return _asNonEmptyString(event['chat_id']);
+  }
+
+  /// The chat in which [event] says that a reply is over, finished or with an
+  /// error; null for any other event.
+  ///
+  /// An error that ends its reply says `done`, from Open WebUI 0.12.0 on. After
+  /// one that doesn't, the reply may go on, and its end is then told as any is.
+  String? chatOfEndedReply(Map<String, dynamic> event) {
+    final envelope = _asMap(event['data']);
+    if (envelope?['type'] != 'chat:message:error') {
+      return chatOfFinishedReply(event);
+    }
+    if (event['internal'] == true) return null;
+    if (_asMap(envelope?['data'])?['done'] != true) return null;
     return _asNonEmptyString(event['chat_id']);
   }
 

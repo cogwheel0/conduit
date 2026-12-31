@@ -52,8 +52,8 @@ import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-/// The queue on every backend but a Hermes Desktop Gateway: offered behind
-/// any running answer, sent once it ends, committed when the send says,
+/// The queue in every chat but a Hermes Desktop Gateway session's own: offered
+/// behind any running answer, sent once it ends, committed when the send says,
 /// held after a failed answer, and gone with its account or its temporary
 /// chat. The send itself is the test's ([chatDraftQueueSendProvider]).
 void main() {

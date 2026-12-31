@@ -142,11 +142,19 @@ void main() {
     });
   }
 
-  /// A drain asked for now, which waits at the outbox gate ahead of any the
+  /// A drain asked for now, once it waits at the outbox gate, ahead of any the
   /// test makes next: the one that stores a chat made here once the gate
-  /// opens, while one asked for meanwhile, the turn's own, returns at once.
-  Future<void> drainAlreadyWaiting() =>
-      runtime.container.read(syncEngineProvider.notifier).drainNow();
+  /// opens, while one asked for meanwhile, the turn's own, returns at once. It
+  /// writes to the outbox before it comes to the gate.
+  Future<({Future<void> over})> drainAlreadyWaiting() async {
+    final waits = Completer<void>();
+    final over = runZoned(
+      runtime.container.read(syncEngineProvider.notifier).drainNow,
+      zoneValues: {_DrainGate.waits: waits},
+    );
+    await waits.future;
+    return (over: over);
+  }
 
   /// A window's connection to this daemon's chats and turns, as the Mac's
   /// is: requests go through the protocol's handlers.
@@ -588,7 +596,7 @@ void main() {
   step('a branch chosen in a chat made here, whose drain moves it, is told '
       'under its current id, and made again there', () async {
     await signIn('ada@example.com', 'pw-ada');
-    final storing = drainAlreadyWaiting();
+    final storing = (await drainAlreadyWaiting()).over;
     final old = await localChat();
     final transcript = (await chats.get(old))!.messages;
     final answer = transcript.last;
@@ -634,7 +642,7 @@ void main() {
   /// is held at the server: the turn's notice waits for it. With the chat,
   /// that drain's end, whatever it ends in.
   Future<(String, Future<void>)> creationHeld() async {
-    final storing = drainAlreadyWaiting();
+    final storing = (await drainAlreadyWaiting()).over;
     owui.chats.holdNewChats = Completer<void>();
     final old = await localChat();
     reachServer();
@@ -1362,7 +1370,14 @@ final class _MoveLookups extends QueryInterceptor {
 final class _DrainGate {
   final Completer<void> _opened = Completer<void>();
 
-  Future<void> wait() => _opened.future;
+  /// The zone's key of a completer for as its drain comes here.
+  static const waits = #drainWaits;
+
+  Future<void> wait() {
+    final came = Zone.current[waits] as Completer<void>?;
+    if (came != null && !came.isCompleted) came.complete();
+    return _opened.future;
+  }
 
   void open() {
     if (!_opened.isCompleted) _opened.complete();
