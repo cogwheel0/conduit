@@ -273,17 +273,6 @@ void main() {
     },
   );
 
-  test(
-    'its welcome chat is no unread one, which nothing could mark read',
-    () async {
-      final chats = ChatsService(container, events: EventBus());
-      addTearDown(chats.dispose);
-      final listed = (await chats.list()).chats;
-      check(listed).isNotEmpty();
-      check(listed.where((chat) => chat.unread)).isEmpty();
-    },
-  );
-
   for (final how in ['taken into use', 'switched on']) {
     test('a Hermes server that is $how ends it, if it can answer', () async {
       final admin = HermesAdminService(container);

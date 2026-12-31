@@ -8,15 +8,28 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show directLocalDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/database/daos/sent_words.dart' show SentWords;
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
     show ComposerDraftStore;
+import 'package:conduit_core/features/chat/composer/draft_model.dart'
+    show storedModel;
+import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show modelsProvider, reviewerModeProvider;
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show AuthNavigationState;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show libreChatAuthNavigationStateProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
+import 'package:uuid/uuid.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
@@ -40,17 +53,20 @@ void main() {
     owui = await FakeOwuiAuthServer.start(
       users: const {
         'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+        'ben@example.com': (id: 'user-ben', name: 'Ben', password: 'pw-ben'),
       },
     );
     addTearDown(owui.close);
   });
 
-  Future<(CoreRuntime, DraftsService)> start() async {
+  Future<(CoreRuntime, DraftsService)> start([
+    List<Override> also = const [],
+  ]) async {
     final runtime = await startTestCore(
       data,
       secureStore: secrets,
       preferences: preferences,
-      overrides: [onlineIsTheTests],
+      overrides: [onlineIsTheTests, ...also],
     );
     addTearDown(runtime.dispose);
     final items = DraftItemsService(runtime.container);
@@ -170,35 +186,263 @@ void main() {
     },
   );
 
-  for (final server in [false, true]) {
+  group('In the demo', () {
+    Future<void> demo(CoreRuntime runtime, {required bool on}) {
+      final auth = AuthService(runtime.container);
+      addTearDown(auth.dispose);
+      return auth.setReviewerMode(enabled: on);
+    }
+
+    Future<void> addProvider(CoreRuntime runtime) =>
+        DirectService(runtime.container).save(
+          const DirectConnectionEdit(
+            name: 'Kiln',
+            kind: DirectKind.openai,
+            baseUrl: 'http://127.0.0.1:9',
+            manualModelIds: ['kiln-model'],
+          ),
+        );
+
+    /// What this Mac keeps for New Chat.
+    Future<String?> onDevice(CoreRuntime runtime) => ComposerDraftStore(
+      runtime.container.read(directLocalDatabaseProvider),
+    ).read('new:', '');
+
+    for (final server in [false, true]) {
+      test(
+        'each box has its words while the app runs, and nothing is stored'
+        '${server ? ', also beside a server nobody signed in to' : ''}',
+        () async {
+          final (runtime, drafts) = await start();
+          String? account;
+          if (server) {
+            final accounts = AccountsService(
+              runtime.container,
+              events: EventBus(),
+            );
+            addTearDown(accounts.dispose);
+            final added = await accounts.add(
+              AddAccount(
+                server: ServerDraft(name: 'Lab', url: owui.url),
+                force: true,
+              ),
+            );
+            account = added.accounts.activeAccountId!;
+          }
+          await demo(runtime, on: true);
+          await drafts.save(DraftSave(text: 'High tide?', account: account));
+          await drafts.save(
+            DraftSave(chatId: 'demo-conv-1', text: 'And low?', account: account),
+          );
+          Future<String> of(String? chatId) async =>
+              (await drafts.get(DraftRef(chatId: chatId))).text;
+          check(await of(null)).equals('High tide?');
+          check(await of('demo-conv-1')).equals('And low?');
+          check(await onDevice(runtime)).isNull();
+
+          // An existing chat's box is the same whichever folder a window names.
+          final named = await drafts.get(
+            const DraftRef(chatId: 'demo-conv-1', folderId: 'kilns'),
+          );
+          check(named.text).equals('And low?');
+
+          // Sent, they are out of their box.
+          await drafts.keepSent(
+            const SendTurn(text: 'High tide?', fromDraft: true),
+          );
+          check(await of(null)).equals('');
+          check(await of('demo-conv-1')).equals('And low?');
+
+          // Left for nothing, nobody else gets them.
+          await drafts.save(DraftSave(text: 'High tide?', account: account));
+          await demo(runtime, on: false);
+          await pumpEventQueue();
+          check(await onDevice(runtime)).isNull();
+        },
+      );
+    }
+
     test(
-      'is kept on this device in the demo, which has no account, '
-      '${server ? 'also beside a server nobody signed in to' : 'as ever'}',
+      'it waits for no LibreChat account whose storage is still to be opened',
       () async {
-        final (runtime, drafts) = await start();
-        String? account;
-        if (server) {
-          final accounts = AccountsService(
-            runtime.container,
-            events: EventBus(),
-          );
-          addTearDown(accounts.dispose);
-          final added = await accounts.add(
-            AddAccount(
-              server: ServerDraft(name: 'Lab', url: owui.url),
-              force: true,
-            ),
-          );
-          account = added.accounts.activeAccountId!;
-        }
-        final auth = AuthService(runtime.container);
-        addTearDown(auth.dispose);
-        await auth.setReviewerMode(enabled: true);
-        await drafts.save(DraftSave(text: 'High tide?', account: account));
+        final (runtime, drafts) = await start([
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatAuthNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.loading,
+          ),
+        ]);
+        await demo(runtime, on: true);
+        final saved = await drafts.save(const DraftSave(text: 'High tide?'));
+        check(saved.text).equals('High tide?');
         check((await drafts.get(const DraftRef())).text).equals('High tide?');
       },
     );
-  }
+
+    for (final (after, typed, left) in [
+      ('', 'And low?', ''),
+      (', with a model provider added', '', ''),
+      // Untouched since, too.
+      (', with a model provider added', 'And low?', 'And low?'),
+    ]) {
+      test('a message sent there is not back after a restart$after, and what was '
+          'typed${typed.isEmpty ? ' (nothing)' : ''} is '
+          '${left.isEmpty ? 'gone' : 'stored'}', () async {
+        final (first, before) = await start();
+        await demo(first, on: true);
+        final model = (await first.container.read(modelsProvider.future)).first;
+        await before.save(const DraftSave(text: 'High tide?'));
+        await before.keepSent(
+          SendTurn(text: 'High tide?', model: model.id, fromDraft: true),
+        );
+        if (typed.isNotEmpty) await before.save(DraftSave(text: typed));
+        final provider = after.isNotEmpty;
+        if (provider) {
+          await addProvider(first);
+          await pumpEventQueue();
+        }
+        await first.dispose();
+
+        final (next, drafts) = await start();
+        await until(
+          next.container,
+          reviewerModeProvider,
+          (on) => on == !provider,
+        );
+        check((await drafts.get(const DraftRef())).text).equals(left);
+        await demo(next, on: false);
+        check((await drafts.get(const DraftRef())).text).equals(left);
+      });
+    }
+
+    test('what was typed is the account\'s that is added from there, once it has '
+        'signed in', () async {
+      final (first, before) = await start();
+      await demo(first, on: true);
+      await before.save(const DraftSave(text: 'High tide?'));
+      await signIn(first);
+      await pumpEventQueue();
+      check(await onDevice(first)).isNull();
+      await first.dispose();
+
+      final (_, drafts) = await start();
+      check((await drafts.get(const DraftRef())).text).equals('High tide?');
+    });
+
+    for (final other in [false, true]) {
+      test('what was typed is for the account added from there'
+          '${other ? ', not for one that signs in before it' : ''}', () async {
+        final (runtime, drafts) = await start();
+        final app = runtime.container;
+        await demo(runtime, on: true);
+        await drafts.save(const DraftSave(text: 'High tide?'));
+        final accounts = AccountsService(app, events: EventBus());
+        addTearDown(accounts.dispose);
+        final auth = AuthService(app);
+        addTearDown(auth.dispose);
+        Future<String> add(String name) async => (await accounts.add(
+          AddAccount(server: ServerDraft(name: name, url: owui.url), force: true),
+        )).accounts.activeAccountId!;
+        Future<void> comesIn(String id, String who) async {
+          await auth.loginWithPassword(
+            PasswordLogin(username: '$who@example.com', password: 'pw-$who'),
+          );
+          await until(
+            app,
+            openWebUiCertifiedDatabaseServerProvider,
+            (server) => server == id,
+          );
+          await pumpEventQueue();
+        }
+
+        final ada = await add('Lab');
+        if (other) {
+          await comesIn(await add('Kiln'), 'ben');
+          check((await drafts.get(const DraftRef())).text).equals('');
+          check(await onDevice(runtime)).isNull();
+          return;
+        }
+        // Something else has the chats meanwhile, and none of the words.
+        await addProvider(runtime);
+        await pumpEventQueue();
+        check(await onDevice(runtime)).isNull();
+        await comesIn(ada, 'ada');
+        check((await drafts.get(const DraftRef())).text).equals('High tide?');
+      });
+    }
+
+    test('what was typed is stored for a model provider, also beside a server '
+        'nobody signed in to', () async {
+      final (runtime, drafts) = await start();
+      final accounts = AccountsService(runtime.container, events: EventBus());
+      addTearDown(accounts.dispose);
+      await accounts.add(
+        AddAccount(server: ServerDraft(name: 'Lab', url: owui.url), force: true),
+      );
+      await demo(runtime, on: true);
+      await drafts.save(const DraftSave(text: 'High tide?'));
+      await addProvider(runtime);
+      await pumpEventQueue();
+      check(await onDevice(runtime)).equals('High tide?');
+    });
+
+    test('what is typed back in the demo while its words are stored stays', () async {
+      final (runtime, drafts) = await start();
+      await demo(runtime, on: true);
+      await drafts.save(const DraftSave(text: 'High tide?'));
+      // The device's storage is busy, so the write waits.
+      final written = Completer<void>();
+      final device = runtime.container.read(directLocalDatabaseProvider);
+      final busy = device.transaction(() => written.future);
+      await addProvider(runtime);
+      await pumpEventQueue();
+
+      await demo(runtime, on: true);
+      await drafts.save(const DraftSave(text: 'And low?'));
+      written.complete();
+      await busy;
+      while (await onDevice(runtime) == null) {
+        await pumpEventQueue();
+      }
+      check((await drafts.get(const DraftRef())).text).equals('And low?');
+    });
+
+    test('what was typed is there again as the account added is given up', () async {
+      final (runtime, drafts) = await start();
+      await demo(runtime, on: true);
+      await drafts.save(const DraftSave(text: 'High tide?'));
+      final accounts = AccountsService(runtime.container, events: EventBus());
+      addTearDown(accounts.dispose);
+      final added = await accounts.add(
+        AddAccount(server: ServerDraft(name: 'Lab', url: owui.url), force: true),
+      );
+      await accounts.remove(
+        AccountRef(accountId: added.accounts.activeAccountId!),
+      );
+      check(runtime.container.read(reviewerModeProvider)).isTrue();
+      check((await drafts.get(const DraftRef())).text).equals('High tide?');
+      check(await onDevice(runtime)).isNull();
+    });
+  });
+
+  test('a message is back, though its model is named as one of the demo', () async {
+    final (first, _) = await start();
+    const model = Model(id: 'demo/gemma-2-mini', name: 'Gemma');
+    await ComposerDraftStore(
+      first.container.read(directLocalDatabaseProvider),
+    ).sending(
+      const Uuid().v4(),
+      'new:',
+      '',
+      const SentWords('High tide?', plain: true),
+      withItems: true,
+      model: storedModel(first.container.read, model, usual: true),
+    );
+    await first.dispose();
+    final (_, drafts) = await start();
+    check((await drafts.get(const DraftRef())).text).equals('High tide?');
+  });
 }
 
 /// Once [ok] holds for what [provider] says.

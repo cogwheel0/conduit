@@ -77,6 +77,7 @@ mod answer_group;
 mod earlier;
 mod message_actions;
 mod names;
+mod not_read;
 pub mod queue_calls;
 mod queue_read;
 mod queued_state;
@@ -923,7 +924,7 @@ pub struct ChatStore {
     pub detail: names::Held,
     pub loading: bool,
     pub missing: bool,
-    /// Why the chat couldn't be read, while the page has nothing of it to show.
+    /// Why the last read of the chat failed ([`Self::not_loaded`]).
     pub load_failed: Option<RpcError>,
     pub live: Option<LiveTurn>,
     pub pending: Option<PendingMessage>,
@@ -1612,17 +1613,10 @@ impl ChatStore {
             },
             Err(e) => {
                 log::warn!("chats.get: {e}");
-                // A Hermes chat whose history may have changed on the
-                // gateway, which could not be read: what it showed before is
-                // not shown as current.
-                if e.args.get("reason").map(String::as_str) == Some("staleNotRead")
-                    && let Some(detail) = self.detail.get_mut()
-                {
-                    detail.messages.clear();
+                if e.args.get("reason").map(String::as_str) == Some("staleNotRead") {
+                    self.forget_stale();
                 }
-                if self.detail.as_ref().is_none_or(|d| d.messages.is_empty()) {
-                    self.load_failed = Some(e.clone());
-                }
+                self.load_failed = Some(e.clone());
                 cx.emit(ChatStoreEvent::Failed {
                     action: ChatAction::Load,
                     error: e.to_string(),

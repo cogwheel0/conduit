@@ -1,6 +1,8 @@
 //! A chat that couldn't be read.
 
 use super::*;
+use conduit_protocol::Event;
+
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::session::SessionEvent;
 
@@ -51,6 +53,104 @@ fn a_chat_that_cannot_be_read_says_so_until_it_is(cx: &mut TestAppContext) {
     refuse();
     read(vcx);
     assert_eq!(said(vcx), (false, 1), "with its messages there");
+}
+
+/// A chat with an answer on screen keeps it when the read after its end fails, a
+/// new one too, which is stored nowhere before that read. The next good reason
+/// reads it again. A Hermes chat an undo took turns from doesn't.
+#[gpui_kit::test]
+fn an_answer_on_screen_stays_when_the_read_after_it_fails(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let settle = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|window, _| window.refresh());
+        vcx.run_until_parked();
+    };
+    let shown = |vcx: &mut VisualTestContext| {
+        settle(vcx);
+        let answers = pane.read_with(vcx, |p, cx| {
+            let store = p.chat.as_ref().unwrap().store.read(cx);
+            let answer = store.live.as_ref().map(|l| l.text.clone());
+            answer.or_else(|| store.messages().last().map(|m| m.content.clone()))
+        });
+        let failed = vcx.debug_bounds("chat-not-loaded").is_some();
+        (answers.unwrap_or_default(), failed)
+    };
+    // LibreChat's, Open WebUI's, a Hermes session and a chat of this device.
+    for chat in ["loom-1", "chat-a", "local:hermes_s1", "direct-local:1"] {
+        for (new, stale) in [(true, false), (false, false), (false, true)] {
+            if stale && !chat.contains("hermes") {
+                continue;
+            }
+            let case = format!("{chat}, new: {new}, after an undo: {stale}");
+            let id = format!("{chat}-{new}-{stale}");
+            let question = serde_json::json!(
+                {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1}
+            );
+            let answer = serde_json::json!(
+                {"id": "a1", "role": "assistant", "content": "Runner beans.", "timestampMs": 2}
+            );
+            let stored = |messages: serde_json::Value| -> conduit_protocol::ChatResult {
+                serde_json::from_value(serde_json::json!({"chat": {
+                    "summary": {"id": id, "title": "Beans", "updatedAtMs": 1},
+                    "messages": messages,
+                }}))
+                .unwrap()
+            };
+            daemon.returns::<methods::ChatsGet>(match new {
+                true => serde_json::from_value(serde_json::json!({"chat": null})).unwrap(),
+                false => stored(serde_json::json!([question])),
+            });
+            let tell = |event: serde_json::Value, vcx: &mut VisualTestContext| {
+                let name = event["event"].as_str().unwrap().to_string();
+                let event = Event::decode(&name, event["payload"].clone()).unwrap();
+                pane.update(vcx, |p, cx| {
+                    p.on_connection(&ConnectionEvent::Daemon(Box::new(event)), cx)
+                });
+            };
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open(id.clone(), cx));
+            tell(
+                serde_json::json!({"event": "turn.started", "payload":
+                    {"chatId": id, "messageId": "a1", "model": "heron"}}),
+                vcx,
+            );
+            settle(vcx);
+            let mut away = conduit_daemon::protocol::error("net.connectionFailed", "away");
+            if stale {
+                away.args.insert("reason".into(), "staleNotRead".into());
+            }
+            daemon.once::<methods::ChatsGet>(Err(away));
+            tell(
+                serde_json::json!({"event": "turn.completed", "payload":
+                    {"chatId": id, "messageId": "a1", "text": "Runner beans."}}),
+                vcx,
+            );
+            let kept = if stale { "" } else { "Runner beans." };
+            assert_eq!(shown(vcx), (kept.to_string(), stale), "{case}");
+            // The network is back.
+            daemon.returns::<methods::ChatsGet>(stored(serde_json::json!([question, answer])));
+            pane.update(vcx, |p, cx| {
+                p.on_connection(&ConnectionEvent::Reachable, cx)
+            });
+            assert_eq!(shown(vcx), ("Runner beans.".into(), false), "{case}: again");
+            pane.read_with(vcx, |p, cx| {
+                let store = p.chat.as_ref().unwrap().store.read(cx);
+                assert_eq!(store.messages().len(), 2, "{case}: stored now");
+            });
+            let reads = daemon.calls::<methods::ChatsGet>().len();
+            pane.update(vcx, |p, cx| {
+                p.on_connection(&ConnectionEvent::Reachable, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::ChatsGet>().len(),
+                reads,
+                "{case}: read"
+            );
+        }
+    }
 }
 
 /// Behind inbuilt Tailscale, it is read once that is up: also the second time.

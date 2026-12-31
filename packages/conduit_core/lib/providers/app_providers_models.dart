@@ -96,7 +96,7 @@ class Models extends _$Models with HeldForAccount<List<Model>> {
     ref.onDispose(_repeats.cancel);
     // Reviewer mode returns mock models
     if (ref.watch(reviewerModeProvider)) {
-      return _demoModels;
+      return demoModels;
     }
 
     final hermesUsable = ref.watch(
@@ -835,7 +835,7 @@ class Models extends _$Models with HeldForAccount<List<Model>> {
 
   Future<void> _refresh(ListLoad load, _ListRead why) async {
     if (ref.read(reviewerModeProvider)) {
-      state = AsyncData<List<Model>>(_reconcileLocalSelection(_demoModels));
+      state = AsyncData<List<Model>>(_reconcileLocalSelection(demoModels));
       return;
     }
     _noteAsked();

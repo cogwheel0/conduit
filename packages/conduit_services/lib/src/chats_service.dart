@@ -1119,8 +1119,6 @@ final class ChatsService {
       );
       if (!account.isCurrent) return null;
       if (_notRead(error) case final notRead?) throw notRead;
-      // Any other transcript that will not load is worth showing the envelope
-      // for rather than pretending the conversation does not exist.
     }
     final conversation = full ?? summary;
     if (conversation == null) return null;
@@ -1192,7 +1190,8 @@ final class ChatsService {
   }
 
   /// Why a chat whose load failed with [error] could not be read; null where
-  /// its server has no such chat, or that can't be told.
+  /// it is gone. A window that is told of an empty chat shows it so, over what it
+  /// had of it.
   static RpcError? _notRead(Object error) {
     final code = switch (error) {
       DioException() => switch (mutations.sharedChatRefusal(error)) {
@@ -1204,7 +1203,8 @@ final class ChatsService {
       LibreChatSessionExpiredException() => ConduitErrorCodes.sessionExpired,
       LibreChatApiException(statusCode: 404) => null,
       LibreChatApiException() => failedOrNotReachedCode(error),
-      _ => null,
+      LibreChatChatUnavailableException() || ChatNotKeptException() => null,
+      _ => ConduitErrorCodes.internal,
     };
     return code == null
         ? null
