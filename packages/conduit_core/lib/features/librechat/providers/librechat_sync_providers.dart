@@ -210,7 +210,15 @@ class LibreChatPulling extends Notifier<bool> {
 
 /// The [PrimarySync] of a LibreChat account that owns the Chats tab.
 final libreChatPrimarySyncProvider = Provider<PrimarySync>(
-  (ref) => LibreChatPrimarySync(ref),
+  (ref) {
+    final sync = LibreChatPrimarySync(ref);
+    // What was asked as the connection went may have had no answer.
+    final online = ref.container.listen<bool>(isOnlineProvider, (_, online) {
+      if (!online) sync._begunAt = null;
+    });
+    ref.onDispose(online.close);
+    return sync;
+  },
 );
 
 /// Drives the signed-in LibreChat account's [LibreChatSyncEngine] from the
@@ -273,7 +281,8 @@ final class LibreChatPrimarySync implements PrimarySync {
       }
       final now = _ref.read(syncClockProvider).nowEpochSeconds();
       final since = now - (_begunAt ?? 0);
-      if (joins && since >= 0 && since < 5) return;
+      // The clock counts whole seconds: together can be across one's end.
+      if (joins && since >= 0 && since < 2) return;
       _begunAt = now;
       _ref.read(libreChatListPullsBegunProvider.notifier)._ran();
     }

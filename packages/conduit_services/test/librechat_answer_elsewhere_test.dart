@@ -31,6 +31,8 @@ void main() {
   late List<EventEnvelope> window;
   late Map<String, Object?> status;
   late DateTime now;
+  Completer<void>? asking;
+  Completer<void>? holdStatus;
 
   Map<String, dynamic> question(String id, String text, {String to = root}) => {
     'messageId': id,
@@ -65,6 +67,9 @@ void main() {
   Iterable<FakeLibreChatRequest> asked(String path) =>
       libreChat.fake.requests.where((request) => request.path.contains(path));
 
+  /// Completes as the server is next asked whether it writes an answer.
+  Future<void> nextLook() => (asking = Completer<void>()).future;
+
   setUp(() async {
     final folder = Directory.systemTemp.createTempSync('librechat-elsewhere');
     addTearDown(() => folder.deleteSync(recursive: true));
@@ -72,10 +77,18 @@ void main() {
     addTearDown(libreChat.close);
     libreChat.fake.addUser(email: 'avery@example.com', password: 'pw-avery');
     status = {'active': false};
+    holdStatus = null;
     libreChat.fake.on(
       'GET',
       '/api/agents/chat/status/$chatId',
-      (_, _) => FakeLibreChatResponse.json(status),
+      (_, _) async {
+        final hold = holdStatus;
+        final says = status;
+        asking?.complete();
+        asking = null;
+        await hold?.future;
+        return FakeLibreChatResponse.json(says);
+      },
     );
     stored(const []);
     runtime = await startTestCore(folder, overrides: [onlineIsTheTests]);
@@ -105,19 +118,28 @@ void main() {
     await runtime.container.read(libreChatSyncEngineProvider)!.pull();
     window = <EventEnvelope>[];
     events.attach('window', window.add);
-    subscribeWindow(events, turns, 'window', [chatId]);
     // Opening it asks once.
-    while (asked('/chat/status/').isEmpty) {
-      await pumpEventQueue();
-    }
+    final opened = nextLook();
+    subscribeWindow(events, turns, 'window', [chatId]);
+    await opened;
     await pumpEventQueue();
     window.clear();
   });
 
-  Future<void> until(bool Function() ok) async {
-    while (!ok()) {
-      await pumpEventQueue();
-    }
+  /// Completes once what the window has heard makes [ok] true.
+  Future<void> until(bool Function() ok) {
+    if (ok()) return Future<void>.value();
+    final done = Completer<void>();
+    late final void Function() untap;
+    untap = events.tap(
+      // The window has the event once this one is through.
+      (_, _, _) => scheduleMicrotask(() {
+        if (done.isCompleted || !ok()) return;
+        done.complete();
+        untap();
+      }),
+    );
+    return done.future;
   }
 
   Iterable<EventEnvelope> heard(String event) =>
@@ -175,8 +197,9 @@ void main() {
       await sync.requestPull(reason: 'test');
       await pumpEventQueue(times: 200);
       final before = asked('/chat/status/').length;
+      final looked = nextLook();
       await sync.requestPull(reason: 'test');
-      await until(() => asked('/chat/status/').length > before);
+      await looked;
       await pumpEventQueue(times: 200);
       check(asked('/chat/status/')).length.equals(before + 1);
       check(turns.isRunning(chatId)).isFalse();
@@ -201,9 +224,9 @@ void main() {
         () async {
       final list = Completer<FakeLibreChatResponse>();
       libreChat.fake.on('GET', '/api/convos', (_, _) => list.future);
-      final before = asked('/chat/status/').length;
+      final looked = nextLook();
       final back = comesBack(how);
-      await until(() => asked('/chat/status/').length > before);
+      await looked;
       list.complete(
         FakeLibreChatResponse.json({'conversations': <Object>[]}),
       );
@@ -214,8 +237,9 @@ void main() {
   test('a chat no window shows is not asked about, and one that is shown once',
       () async {
     final before = asked('/chat/status/').length;
+    final looked = nextLook();
     await comesBack('front');
-    await until(() => asked('/chat/status/').length > before);
+    await looked;
     await pumpEventQueue();
     check(asked('/chat/status/')).length.equals(before + 1);
 
@@ -225,5 +249,42 @@ void main() {
         .requestPull(reason: 'test');
     await pumpEventQueue();
     check(asked('/chat/status/')).length.equals(before + 1);
+  });
+
+  /// Another pull of the list begins, and is through.
+  Future<void> pulls() =>
+      runtime.container.read(primarySyncProvider).requestPull(reason: 'test');
+
+  test('a chat is not looked at once more after its window left it', () async {
+    final before = asked('/chat/status/').length;
+    final hold = holdStatus = Completer<void>();
+    final looked = nextLook();
+    await pulls();
+    await looked;
+    await pulls();
+    holdStatus = null;
+    subscribeWindow(events, turns, 'window', const []);
+    hold.complete();
+    await pumpEventQueue(times: 200);
+    check(asked('/chat/status/')).length.equals(before + 1);
+  });
+
+  test('a look asked for while following found nothing is not lost', () async {
+    status = {'active': true, 'createdAt': 43};
+    final looked = nextLook();
+    final first = holdStatus = Completer<void>();
+    await pulls();
+    await looked;
+    // Found there, it is asked about once more to be followed: over by then.
+    status = {'active': false};
+    final following = nextLook();
+    final second = holdStatus = Completer<void>();
+    first.complete();
+    await following;
+    await pulls();
+    status = {'active': true, 'createdAt': 44};
+    holdStatus = null;
+    second.complete();
+    await libreChat.streamOpened;
   });
 }

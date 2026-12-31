@@ -49,12 +49,16 @@ void main() {
   late ScriptedLibreChat chat;
   late FakeAppLifecycle lifecycle;
   late Map<String, Object?> status;
+  Completer<void>? asking;
   var online = true;
   final clock = _Clock();
 
   Iterable<FakeLibreChatRequest> askedStatus() => device.libreChat.requests.where(
     (request) => request.path.contains('/chat/status/'),
   );
+
+  /// Completes as the server is next asked whether it writes an answer.
+  Future<void> nextLook() => (asking = Completer<void>()).future;
 
   void stored(List<Map<String, dynamic>> more, {int minute = 0}) =>
       device.libreChat.addConversation(
@@ -77,7 +81,11 @@ void main() {
     device.libreChat.on(
       'GET',
       '/api/agents/chat/status/$_chat',
-      (_, _) => FakeLibreChatResponse.json(status),
+      (_, _) {
+        asking?.complete();
+        asking = null;
+        return FakeLibreChatResponse.json(status);
+      },
     );
     stored(const []);
     final before = await device.start(save: ['owui']);
@@ -99,13 +107,12 @@ void main() {
     app.listen(chatMessagesProvider, (_, _) {});
     await _reaches(app, libreChatStreamClientProvider, _there);
     await app.read(libreChatPrimarySyncProvider).requestPull(reason: 'test');
+    // Opening it asks once.
+    final opened = nextLook();
     app
         .read(activeConversationProvider.notifier)
         .set(await app.read(loadConversationProvider(_chat).future));
-    // Opening it asks once.
-    while (askedStatus().isEmpty) {
-      await pumpEventQueue();
-    }
+    await opened;
     await pumpEventQueue();
   });
 
@@ -135,8 +142,8 @@ void main() {
 
 
   /// The app comes to the front, or is online again.
-  void comesBack(String how) {
-    clock.now += 60;
+  void comesBack(String how, {int after = 60}) {
+    clock.now += after;
     if (how == 'front') {
       lifecycle
         ..emit(AppLifecyclePhase.paused)
@@ -195,11 +202,9 @@ void main() {
     chat.finish('a2', 'At one.');
     await shows('$all | At one.');
 
-    final before = askedStatus().length;
+    final looked = nextLook();
     comesBack('front');
-    while (askedStatus().length == before) {
-      await pumpEventQueue();
-    }
+    await looked;
     await pumpEventQueue();
     check(chat.streams).length.equals(1);
     check(answer()).equals('$all | At one.');
@@ -240,13 +245,29 @@ void main() {
       if (!reached.isCompleted) reached.complete();
       return list.future;
     });
-    final before = askedStatus().length;
     comesBack('front');
     await reached.future;
+    final looked = nextLook();
+    comesBack('front', after: 2);
+    await looked;
+    list.complete(
+      FakeLibreChatResponse.json({'conversations': <Object>[]}),
+    );
+  });
+
+  test('the open chat is asked about again once online, though the list is still '
+      'being read', () async {
+    final list = Completer<FakeLibreChatResponse>();
+    final reached = Completer<void>();
+    device.libreChat.on('GET', '/api/convos', (_, _) {
+      if (!reached.isCompleted) reached.complete();
+      return list.future;
+    });
     comesBack('front');
-    while (askedStatus().length < before + 2) {
-      await pumpEventQueue();
-    }
+    await reached.future;
+    final looked = nextLook();
+    comesBack('online', after: 1);
+    await looked;
     list.complete(
       FakeLibreChatResponse.json({'conversations': <Object>[]}),
     );
@@ -257,11 +278,10 @@ void main() {
     final before = askedStatus().length;
     for (var i = 1; i <= 2; i++) {
       final pulls = app.read(libreChatListPullsProvider);
+      final looked = nextLook();
       comesBack('front');
       await _reaches(app, libreChatListPullsProvider, (now) => now > pulls);
-      while (askedStatus().length < before + i) {
-        await pumpEventQueue();
-      }
+      await looked;
       await pumpEventQueue();
       check(askedStatus()).length.equals(before + i);
     }

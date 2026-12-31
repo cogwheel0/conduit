@@ -61,6 +61,7 @@ extension _AnswersElsewhere on TurnsService {
       await _lookOnceInLibreChat(chatId);
     } while (_lookAgain.contains(chatId) &&
         !_disposed &&
+        _events.watches(chatId) &&
         !isRunning(chatId));
   }
 
@@ -91,11 +92,12 @@ extension _AnswersElsewhere on TurnsService {
       final before = session.turn;
       session.followsElsewhere = true;
       await followLibreChatReplyIn(session.scope.container, chat);
-      _lookAgain.remove(chatId);
+      final followed = !identical(session.turn, before);
+      if (followed) _lookAgain.remove(chatId);
       if (session.scope.isDisposed || !account.isCurrent) return;
       if (!TurnsService._busy(session)) session.followsElsewhere = false;
       // It ended before it could be followed.
-      if (identical(session.turn, before)) {
+      if (!followed) {
         _container.invalidate(loadConversationProvider(chatId));
         _announce(chatId);
       }
