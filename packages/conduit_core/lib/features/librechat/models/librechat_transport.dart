@@ -11,6 +11,12 @@ const String kLibreChatTransport = 'libreChat';
 /// and conversation state. Open WebUI payloads lose them on parse too.
 const String kLibreChatMetadataPrefix = 'librechat';
 
+/// Set in a stored reply's metadata where LibreChat has it as `unfinished`: the
+/// half it saves while it writes, or a reply that was stopped. Without the
+/// prefix, which parsing takes out of a stored message as well; only a LibreChat
+/// chat's is read.
+const String kLibreChatUnfinishedReplyKey = 'unfinishedReply';
+
 /// Whether [key] is LibreChat-owned metadata.
 bool isLibreChatMetadataKey(Object? key) =>
     key.toString().toLowerCase().startsWith(kLibreChatMetadataPrefix);

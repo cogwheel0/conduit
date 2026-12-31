@@ -108,6 +108,11 @@ class EventBus {
   bool watches(String scope) =>
       _subscribers.values.any((subscriber) => subscriber.scopes.contains(scope));
 
+  /// Every scope a window is listening to.
+  Set<String> get watchedScopes => {
+    for (final subscriber in _subscribers.values) ...subscriber.scopes,
+  };
+
   /// Replaces [sessionId]'s interest set.
   ///
   /// Replace rather than merge: a reconnecting window sends its whole set in

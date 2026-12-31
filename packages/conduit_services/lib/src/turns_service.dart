@@ -137,11 +137,17 @@ import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
     show libreChatUploadedFilesProvider;
+import 'package:conduit_core/database/database_provider.dart'
+    show chatDatabaseRepositoryProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatStreamClientProvider;
+import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart'
+    show LibreChatStreamClient;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart'
-    show kLibreChatTransport;
+    show kLibreChatTransport, kLibreChatUnfinishedReplyKey;
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show Override;
@@ -343,6 +349,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _container.listen<Set<String>>(
           activeChatIdsProvider,
           (_, _) => _followElsewhere(),
+        ),
+        // A window that was open before the account had signed in again.
+        _container.listen<LibreChatStreamClient?>(
+          libreChatStreamClientProvider,
+          (before, now) {
+            if (before == null && now != null) {
+              _followLibreChat(_events.watchedScopes);
+            }
+          },
         ),
       ],
     ];
@@ -1003,6 +1018,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool wants(String event) =>
         subscription.events.isEmpty || subscription.events.contains(event);
     _followElsewhere();
+    _followLibreChat(subscription.scopes.toSet().difference(alreadySubscribed));
     for (final chatId in subscription.scopes) {
       // The app's open chat is followed from now on; a turn already running
       // there is taken now, its `turn.started` sent as it is taken.
@@ -4832,6 +4848,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             : (session.scope.conversation?.id ?? turn.chatId),
         answerId: failed ? null : turn.messageId,
         switches: switches,
+        stopped: turn.stopped,
       );
     }
     // Only this turn's: a queued send installed meanwhile keeps its own,
@@ -6529,6 +6546,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String Function() chatId, {
     String? answerId,
     int? switches,
+    bool stopped = false,
   }) async {
     final asOf = switches ?? _container.read(accountSwitchCountProvider);
     bool over() =>
@@ -6575,7 +6593,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
           _announce(current());
           return;
         }
-        await _announceWhenSynced(current, answerId: answerId, switches: asOf);
+        await _announceWhenSynced(
+          current,
+          answerId: answerId,
+          switches: asOf,
+          stopped: stopped,
+        );
       }());
       return;
     }
@@ -6586,7 +6609,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // A disposal under way waits only for what was out as it began.
       if (over()) return;
       // No answer to wait for (a failed turn's): one pull is all it gets.
-      if (answerId == null || await _hasAnswer(chatId(), answerId)) break;
+      if (answerId == null ||
+          await _hasAnswer(chatId(), answerId, stopped: stopped)) {
+        break;
+      }
     }
     if (!over()) _announce(chatId());
   }
@@ -6607,7 +6633,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _container.invalidate(loadConversationProvider(chatId));
   });
 
-  Future<bool> _hasAnswer(String chatId, String answerId) => _synced(() async {
+  /// Whether [answerId] is stored as it ended. LibreChat saves half of an answer
+  /// while it writes, and leaves a [stopped] one marked so.
+  Future<bool> _hasAnswer(
+    String chatId,
+    String answerId, {
+    required bool stopped,
+  }) => _synced(() async {
     try {
       // The copy the pull stored. Opening the chat would schedule a pull of
       // its own, which nothing waits for.
@@ -6615,7 +6647,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // Nothing stored to look in: announce what there is.
       if (stored == null) return true;
       return stored.messages.any(
-        (message) => message.id == answerId && message.content.isNotEmpty,
+        (message) =>
+            message.id == answerId &&
+            message.content.isNotEmpty &&
+            (stopped ||
+                message.metadata?[kLibreChatUnfinishedReplyKey] != true),
       );
     } on Object {
       // Unreadable is not the same as missing, and retrying would not make

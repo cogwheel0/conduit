@@ -29,6 +29,57 @@ extension _AnswersElsewhere on TurnsService {
     }
   }
 
+  /// The LibreChat chats among [chatIds], which a window has just opened, whose
+  /// answer their server is still writing: this service was started again in the
+  /// middle of it, say.
+  void _followLibreChat(Iterable<String> chatIds) {
+    if (_followsAppChat || _disposed) return;
+    if (_container.read(libreChatStreamClientProvider) == null) return;
+    for (final chatId in chatIds) {
+      if (_events.watches(chatId) && !isRunning(chatId)) {
+        unawaited(_followIn(chatId, look: _lookInLibreChat));
+      }
+    }
+  }
+
+  Future<void> _lookInLibreChat(String chatId) async {
+    // A window listens to more than chats, and to other backends'.
+    final database = _container
+        .read(chatDatabaseRepositoryProvider)
+        .libreChatLocation
+        ?.database;
+    if (await database?.chatsDao.getChat(chatId) == null) return;
+    final chat = await loadConversationOnce(_container, chatId);
+    if (!isLibreChatConversation(chat) || isRunning(chatId)) return;
+    final found = await lookAtLibreChatReply(_container, chat);
+    if (_disposed || isRunning(chatId)) return;
+    switch (found) {
+      case LibreChatReplyLook.nothing:
+        return;
+      case LibreChatReplyLook.readAgain:
+        _container.invalidate(loadConversationProvider(chatId));
+        _announce(chatId);
+        return;
+      case LibreChatReplyLook.writing:
+    }
+    final session = await _sessionFor(chatId, follow: false);
+    try {
+      if (TurnsService._busy(session) || !_events.watches(chatId)) return;
+      final before = session.turn;
+      session.followsElsewhere = true;
+      await followLibreChatReplyIn(session.scope.container, chat);
+      if (session.scope.isDisposed) return;
+      if (!TurnsService._busy(session)) session.followsElsewhere = false;
+      // It ended before it could be followed.
+      if (identical(session.turn, before)) {
+        _container.invalidate(loadConversationProvider(chatId));
+        _announce(chatId);
+      }
+    } finally {
+      _release(session);
+    }
+  }
+
   void _endedElsewhere(_ChatSession session, _Turn turn) {
     session.followsElsewhere = false;
     if (_startedMeanwhile.remove(turn.chatId)) {
@@ -39,12 +90,15 @@ extension _AnswersElsewhere on TurnsService {
   /// Follows an answer of this account's that the server's copy of [chatId] ends
   /// with and has as not done, where no turn runs here: whatever says that one
   /// may be there leads here.
-  Future<void> _followIn(String chatId) async {
+  Future<void> _followIn(
+    String chatId, {
+    Future<void> Function(String chatId)? look,
+  }) async {
     if (!_lookingElsewhere.add(chatId)) return;
     try {
       do {
         _startedMeanwhile.remove(chatId);
-        await _lookIn(chatId);
+        await (look ?? _lookIn)(chatId);
       } while (!_disposed &&
           !isRunning(chatId) &&
           _startedMeanwhile.contains(chatId));

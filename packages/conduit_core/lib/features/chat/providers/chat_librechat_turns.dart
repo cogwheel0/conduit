@@ -1136,6 +1136,68 @@ List<ChatMessage> _restoreLiveLibreChatRunState(
   return List<ChatMessage>.unmodifiable(next);
 }
 
+/// What the server says of the reply it writes in [chat] now, or null with
+/// whether [chat] was read again: a reply that ended after [chat] was read is
+/// only half there.
+Future<(Map<String, dynamic>? status, bool readAgain)> _lookAtLibreChatReply(
+  dynamic ref,
+  LibreChatStreamClient streams,
+  Conversation chat,
+) async {
+  final sleep =
+      ref.read(libreChatTurnSleepProvider) as Future<void> Function(Duration);
+  for (var tries = 1; ; tries++) {
+    try {
+      final status = await streams.status(chat.id);
+      if (status['active'] == true) return (status, false);
+      break;
+    } on LibreChatApiException catch (error) {
+      // It is saving the end of a reply just now.
+      if (error.statusCode != 503 || tries == 3) return (null, false);
+    } catch (_) {
+      return (null, false);
+    }
+    await sleep(const Duration(seconds: 1));
+  }
+  final tail = chat.messages.lastOrNull;
+  final half =
+      tail != null &&
+      (tail.role == 'user' ||
+          tail.metadata?[kLibreChatUnfinishedReplyKey] == true);
+  if (half) await _pullLibreChatConversation(ref, chat.id);
+  return (null, half);
+}
+
+/// What [lookAtLibreChatReply] found.
+enum LibreChatReplyLook { writing, readAgain, nothing }
+
+/// Whether the server is writing a reply in [chat], for a host that opens a page
+/// for a chat only while something runs in it. A chat whose reply has ended
+/// since it was read is read again.
+Future<LibreChatReplyLook> lookAtLibreChatReply(
+  ProviderContainer container,
+  Conversation chat,
+) async {
+  final streams = container.read(libreChatStreamClientProvider);
+  if (streams == null) return LibreChatReplyLook.nothing;
+  final (status, again) = await _lookAtLibreChatReply(container, streams, chat);
+  if (status != null) return LibreChatReplyLook.writing;
+  return again ? LibreChatReplyLook.readAgain : LibreChatReplyLook.nothing;
+}
+
+/// Follows the reply the server is writing in [chat], open in [page], and
+/// completes once it is over, or none was found.
+Future<void> followLibreChatReplyIn(
+  ProviderContainer page,
+  Conversation chat,
+) async {
+  await _followLibreChatGenerationOnOpen(page, chat);
+  await page
+      .read(libreChatRunRegistryProvider)
+      .forConversation(chat.id)
+      ?.done;
+}
+
 /// Follows a reply the server is still writing in [conversation], opened
 /// while no run of this session follows it (after a restart, or a reply
 /// started elsewhere).
@@ -1145,25 +1207,25 @@ Future<void> _followLibreChatGenerationOnOpen(
 ) async {
   final LibreChatRunRegistry registry;
   final LibreChatStreamClient? streams;
+  // The chat notifier calls this with its own ref, which cannot read the
+  // messages it holds; the registry's can.
+  final Ref runRef;
   try {
     registry = ref.read(libreChatRunRegistryProvider) as LibreChatRunRegistry;
-    streams = ref.read(libreChatStreamClientProvider) as LibreChatStreamClient?;
+    runRef = registry._ref;
+    streams = runRef.read(libreChatStreamClientProvider);
   } catch (_) {
     return;
   }
   if (streams == null || registry.forConversation(conversation.id) != null) {
     return;
   }
-  final Map<String, dynamic> status;
-  try {
-    status = await streams.status(conversation.id);
-  } catch (_) {
-    return;
-  }
-  if (status['active'] != true) return;
-  // The chat notifier calls this with its own ref, which cannot read the
-  // messages it holds; the registry's can.
-  final runRef = registry._ref;
+  final (status, _) = await _lookAtLibreChatReply(
+    runRef,
+    streams,
+    conversation,
+  );
+  if (status == null || !runRef.mounted) return;
   final active = runRef.read(activeConversationProvider);
   if (active == null ||
       !isLibreChatConversation(active) ||

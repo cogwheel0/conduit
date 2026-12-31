@@ -182,6 +182,33 @@ final class FakeLibreChatChat {
     'pendingEvents': <Object>[],
   });
 
+  /// The stream is picked up again: the server's snapshot of [answer], which
+  /// has written [soFar].
+  void pickedUp(String answer, String soFar) => _emit({
+    'sync': true,
+    'resumeState': {
+      'responseMessageId': answer,
+      'aggregatedContent': [
+        {'type': 'text', 'text': soFar},
+      ],
+    },
+    'pendingEvents': <Object>[],
+  });
+
+  /// The answer [responseId] is whole: [text].
+  void finished(String responseId, String text) {
+    _emit({
+      'final': true,
+      'responseMessage': {
+        'messageId': responseId,
+        'content': [
+          {'type': 'text', 'text': text},
+        ],
+      },
+    });
+    unawaited(_streams.last.close());
+  }
+
   /// The run pauses on [action] (`on_pending_action`): a tool call or a
   /// question waiting for the user.
   void paused(Map<String, dynamic> action) =>
