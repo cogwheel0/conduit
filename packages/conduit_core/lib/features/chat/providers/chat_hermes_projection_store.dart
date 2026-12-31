@@ -80,6 +80,27 @@ final class _HermesRunProjection {
   int askedSinceRow = 0;
   int? sentAfterRow;
 
+  /// Keeps the turn over a restart, where a chat stores it.
+  _HermesOpenTurnKeeper? keeper;
+
+  void keepOpen(
+    dynamic ref,
+    _HermesConversationOwner owner,
+    _HermesRunProjectionStore store,
+    _HermesProjectionPersistenceContext context,
+  ) {
+    final database = owner._mutationOwner.openWebUiDatabase;
+    if (!requiresDurablePersistence || database == null) return;
+    keeper = _HermesOpenTurnKeeper(
+      ref,
+      owner: owner,
+      store: store,
+      projection: this,
+      context: context,
+      database: database,
+    )..begin();
+  }
+
   /// What is kept of the turn, for a transcript that has its answer [at] some
   /// place. One [takenOff] the chat is not to be found again by its question; a
   /// running one can't be.
@@ -100,7 +121,12 @@ final class _HermesRunProjection {
     Future<HermesResponseStream> turn,
   ) async {
     final stream = await turn;
-    unawaited(stream.newestRowBefore?.then((row) => sentAfterRow = row));
+    unawaited(
+      stream.newestRowBefore?.then((row) {
+        sentAfterRow = row;
+        keeper?.look();
+      }),
+    );
     return stream;
   }
 
@@ -243,8 +269,26 @@ final class _HermesRunProjectionStore {
     final updated = updater(current);
     _replaceProjectionMessage(projection, current: current, updated: updated);
     projection.persistenceRevision += 1;
+    projection.keeper?.look();
     return true;
   }
+
+  /// [projection]'s answer as it is now, also while it is written.
+  ChatMessage read(_HermesRunProjection projection) =>
+      _materializeContent(projection);
+
+  /// Whether answer [messageId] is being written here.
+  bool writes(String messageId) => _byKey.values.any(
+    (projection) =>
+        !projection.finalized && projection.message.id == messageId,
+  );
+
+  /// Stores what each running answer has by now, of a chat that isn't shown, too:
+  /// the app may be ended before one does.
+  Future<void> storeRunning() => Future.wait([
+    for (final projection in _byKey.values)
+      if (!projection.finalized) ?projection.keeper?.storeWords(),
+  ]);
 
   bool appendContent(_HermesRunProjection projection, String content) {
     if (content.isEmpty || !isCurrent(projection) || projection.finalized) {
@@ -267,6 +311,7 @@ final class _HermesRunProjectionStore {
     final updated = updater(current);
     _replaceProjectionMessage(projection, current: current, updated: updated);
     projection.persistenceRevision += 1;
+    projection.keeper?.look();
     return true;
   }
 

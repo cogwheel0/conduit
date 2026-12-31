@@ -1287,6 +1287,8 @@ Future<({String text, String status})?> recoverHermesCheckpoint({
   required CancelToken cancelToken,
   int maxPolls = 120,
   Duration pollInterval = const Duration(seconds: 1),
+  int maxExtendedPolls = 0,
+  HermesReachWait? reach,
 }) {
   final sensitiveValues = _hermesSensitiveValues(service);
   final safeRunId = _validatedHermesOpaqueIdentifier(
@@ -1313,8 +1315,9 @@ Future<({String text, String status})?> recoverHermesCheckpoint({
       service,
       safeResponseId,
       cancelToken: cancelToken,
-      maxPolls: maxPolls,
+      maxPolls: maxPolls + maxExtendedPolls,
       pollInterval: pollInterval,
+      reach: reach,
     );
   }
   if (safeRunId == null) {
@@ -1326,6 +1329,8 @@ Future<({String text, String status})?> recoverHermesCheckpoint({
     cancelToken: cancelToken,
     maxPolls: maxPolls,
     pollInterval: pollInterval,
+    maxExtendedPolls: maxExtendedPolls,
+    reach: reach,
   );
 }
 

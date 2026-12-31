@@ -641,9 +641,8 @@ bool hermesTranscriptHasNewPrompt(Set<String> baseline, Set<String> current) =>
     current.difference(baseline).isNotEmpty;
 
 /// Hermes Dashboard REST + Desktop Gateway implementation.
-///
 final class HermesDesktopApiService
-    implements HermesBackendService, HermesSessionHistoryService {
+    implements HermesSessionHistoryService, HermesSessionTurns {
   HermesDesktopApiService({
     required this.config,
     Dio? dio,
@@ -938,6 +937,7 @@ final class HermesDesktopApiService
           ..onCancel = subscription.cancel;
       });
 
+  @override
   HermesDesktopTurnState turnStateFor(String storedId) {
     if (!_authoritativeRunning) {
       return HermesDesktopTurnState.unsupportedGateway;
@@ -1417,6 +1417,7 @@ final class HermesDesktopApiService
     truncateBeforeRowId: truncateBeforeRowId,
     truncateSeenThroughRowId: truncateSeenThroughRowId,
   );
+  @override
   Future<void> interrupt(String storedId) => _runtimeInterrupt(storedId);
   Future<bool> steer(String storedId, String text) =>
       _runtimeSteer(storedId, text);
