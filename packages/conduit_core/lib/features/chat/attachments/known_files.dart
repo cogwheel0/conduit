@@ -41,16 +41,23 @@ class KnownFiles {
 
   Future<void> note(String id, KnownFile file) async {
     final database = _database;
-    if (_files[id] == file || database == null) return;
-    _files[id] = file;
-    await _try(
-      'write',
-      () => database.appCacheDao.setValue(
+    if (database == null) return;
+    // Seen last, so the last to go.
+    _files
+      ..remove(id)
+      ..[id] = file;
+    final oldest = _files.length > maxKept ? _files.keys.first : null;
+    _files.remove(oldest);
+    await _try('write', () async {
+      await database.appCacheDao.setValue(
         '$_prefix$id',
         file.name,
         updatedAt: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
+      );
+      if (oldest != null) {
+        await database.appCacheDao.deleteKey('$_prefix$oldest');
+      }
+    });
   }
 
   Future<void> _read() async {
@@ -60,10 +67,17 @@ class KnownFiles {
       final kinds = KnownFile.values.asNameMap();
       final rows = await database.appCacheDao.entriesWithPrefix(_prefix);
       final old = rows.take(max(0, rows.length - maxKept));
-      for (final row in rows.skip(old.length)) {
-        if (kinds[row.value] case final kind?) {
-          _files[row.key.substring(_prefix.length)] ??= kind;
-        }
+      final noted = {..._files};
+      _files
+        ..clear()
+        ..addAll({
+          for (final row in rows.skip(old.length))
+            row.key.substring(_prefix.length): ?kinds[row.value],
+        });
+      for (final MapEntry(:key, :value) in noted.entries) {
+        _files
+          ..remove(key)
+          ..[key] = value;
       }
       if (old.isNotEmpty) {
         await database.appCacheDao.deleteKeys(old.map((row) => row.key));

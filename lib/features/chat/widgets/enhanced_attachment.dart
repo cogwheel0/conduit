@@ -123,6 +123,15 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
 
       final known = ref.read(knownFilesProvider);
       _knownAs = known[widget.attachmentId];
+      if (_knownAs == null) {
+        // A chat opened right as the app starts: still before it is on screen.
+        unawaited(
+          known.ready.then((_) {
+            final kind = known[widget.attachmentId];
+            if (mounted && kind != null) setState(() => _knownAs = kind);
+          }),
+        );
+      }
       final info = Map<String, dynamic>.from(
         await api.getFileInfo(widget.attachmentId),
       );
@@ -272,7 +281,7 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     final cardConstraints = widget.constraints?.copyWith(
       maxHeight: double.infinity,
     );
-    if (_failed && name == null) {
+    if (_failed && name == null && kind == null) {
       return Container(
         constraints: cardConstraints,
         padding: const EdgeInsets.all(Spacing.sm),
@@ -316,14 +325,18 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
             l10n.file,
         contentType: _contentTypeOf(_fileInfo),
         sizeBytes: _sizeOf(_fileInfo ?? const {}),
-        sizeComes: _isLoading && kind == KnownFile.videoWithDetails,
+        sizeComes: _fileInfo == null && kind == KnownFile.videoWithDetails,
       );
     }
 
     final reference = _reference;
     final keptHere = isDeviceDocumentId(widget.attachmentId);
-    final filename =
-        reference?.title ?? name ?? (keptHere ? l10n.document : l10n.file);
+    // In the one line there is, where the file is known to have no other.
+    final failsAsName =
+        _failed && name == null && kind == KnownFile.file;
+    final filename = failsAsName
+        ? l10n.attachmentLoadFailed
+        : reference?.title ?? name ?? (keptHere ? l10n.document : l10n.file);
     final size = _size;
     final sizeLabel = size == null ? null : _formatSize(size);
     final lowerName = filename.toLowerCase();
@@ -368,19 +381,23 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.labelStyle.copyWith(
-                    color: context.conduitTheme.textPrimary,
+                    color: failsAsName
+                        ? context.conduitTheme.error
+                        : context.conduitTheme.textPrimary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                if (_failed)
+                if (_failed && !failsAsName)
                   Text(
                     l10n.attachmentLoadFailed,
+                    maxLines: kind == null ? null : 1,
+                    overflow: kind == null ? null : TextOverflow.ellipsis,
                     style: AppTypography.labelMediumStyle.copyWith(
                       color: context.conduitTheme.error,
                     ),
                   )
                 else if (metaLabel.isNotEmpty ||
-                    _isLoading && kind == KnownFile.fileWithDetails)
+                    _fileInfo == null && kind == KnownFile.fileWithDetails)
                   Text(
                     metaLabel,
                     style: AppTypography.labelMediumStyle.copyWith(

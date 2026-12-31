@@ -25,17 +25,37 @@ void main() {
     check((await started())['tide']).equals(KnownFile.picture);
   });
 
-  test('the oldest go once there are too many', () async {
-    for (var i = 0; i <= KnownFiles.maxKept; i++) {
+  Future<void> keep(int count) async {
+    for (var i = 0; i < count; i++) {
       await database.appCacheDao.setValue(
         'known_file.v1:$i',
         'file',
         updatedAt: i,
       );
     }
+  }
+
+  test('the oldest go once there are too many', () async {
+    await keep(KnownFiles.maxKept + 1);
     final files = await started();
     check(files['0']).isNull();
     check(files['1']).isNotNull();
     check(await database.appCacheDao.getValue('known_file.v1:0')).isNull();
+  });
+
+  test('one that is seen again is no longer the oldest, and a new one takes '
+      'the place of that', () async {
+    await keep(KnownFiles.maxKept);
+    final files = await started();
+    await files.note('0', KnownFile.file);
+    await files.note('new', KnownFile.picture);
+    for (final known in [files, await started()]) {
+      check(known['0']).isNotNull();
+      check(known['1']).isNull();
+      check(known['new']).isNotNull();
+    }
+    check(await database.appCacheDao.keysWithPrefix('known_file.v1:'))
+        .length
+        .equals(KnownFiles.maxKept);
   });
 }

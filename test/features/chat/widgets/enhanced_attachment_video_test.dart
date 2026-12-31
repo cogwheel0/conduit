@@ -164,9 +164,12 @@ void main() {
       {'filename': 'tide', 'meta': {'content_type': 'video/mp4'}},
     ),
   ]) {
-    testWidgets('a $what seen before has its room before the server answers', (
-      tester,
-    ) async {
+    for (final (state, atStart, answers) in [
+      ('before the server answers', false, true),
+      ('where its chat is there before what is kept was read', true, true),
+      ('where the server can\'t be reached', false, false),
+    ]) {
+      testWidgets('a $what seen before has its room $state', (tester) async {
       final database = AppDatabase(
         DatabaseConnection(
           NativeDatabase.memory(),
@@ -188,7 +191,9 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      await tester.runAsync(() => container.read(knownFilesProvider).ready);
+      Future<void> read() =>
+          tester.runAsync(() => container.read(knownFilesProvider).ready);
+      if (!atStart) await read();
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -209,10 +214,18 @@ void main() {
         ),
       );
       final place = find.byType(EnhancedAttachment);
+      if (atStart) {
+        await read();
+        await tester.pump();
+      }
       final first = tester.getSize(place);
       check(api.asked).isTrue();
 
-      api.answer.complete();
+      if (answers) {
+        api.answer.complete();
+      } else {
+        api.answer.completeError(StateError('offline'));
+      }
       await tester.pump();
       await tester.pump();
       check(
@@ -220,6 +233,9 @@ void main() {
       ).isFalse();
       check(tester.getSize(place).height).equals(first.height);
       check(container.read(knownFilesProvider)['file-1']).equals(known);
-    });
+      // What an error fades in with.
+      await tester.pump(const Duration(seconds: 1));
+      });
+    }
   }
 }
