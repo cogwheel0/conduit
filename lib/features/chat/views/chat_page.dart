@@ -3898,12 +3898,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _turns.show(
       rowIds,
       running: running == null ? null : _rowId(running),
-      elsewhere: ref
-          .read(chatMessagesProvider.notifier)
-          .followsAnswerNotAskedHere,
+      askedHere:
+          running != null &&
+          ref.read(chatMessagesProvider.notifier).wasAskedHere(running),
       unfinished: isUnfinishedAnswer(messages.lastOrNull),
       mode: _timelineScrollMode,
-      spoken: ref.read(chatVoiceModeControllerProvider).isActive,
     );
     final viewport = ChatTimelineViewport(
       controller: _timelineViewportController,

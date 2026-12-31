@@ -66,22 +66,21 @@ class ShownTurns {
     _running = _along = _openedAt = _coming = null;
   }
 
-  /// [rows] are shown, [running] being the one whose answer is written, for a
-  /// question from [elsewhere] or from here. [unfinished]: the last answer is not
-  /// known to have ended.
+  /// [rows] are shown, [running] being the one whose answer is written, and
+  /// [askedHere] whether that was begun in this app. [unfinished]: the last
+  /// answer is not known to have ended.
   ///
   /// The page goes along with an answer asked here, one it went along with
   /// before, and one that was running as the chat was opened. The news of a turn
   /// from elsewhere comes in pieces and in any order: its rows, that its answer
   /// is written, its question under its answer. None of them moves a page at
-  /// rest. A question from here goes to the top, unless it is [spoken].
+  /// rest.
   void show(
     List<String> rows, {
     required String? running,
-    required bool elsewhere,
+    required bool askedHere,
     required bool unfinished,
     required ChatTimelineScrollMode mode,
-    required bool spoken,
   }) {
     final shown = _rows;
     _rows = rows;
@@ -97,7 +96,6 @@ class ShownTurns {
           if (!_under.contains(row)) row,
       ];
       if (restsAtEnd(mode) &&
-          !spoken &&
           rows.length >= known.length &&
           listEquals(rows.sublist(0, known.length), known)) {
         _under = {...rows.skip(known.length)};
@@ -106,12 +104,10 @@ class ShownTurns {
         _under = const {};
       }
     }
-    if (running == null ||
-        _rest && running != _along && (elsewhere || _under.contains(running))) {
-      return;
-    }
+    if (running == null || _rest && !askedHere && running != _along) return;
     _rest = false;
     _along = running;
+    _under = const {};
   }
 
   /// Takes in what [answer] says, and tells whether [rest] changed. [running]:

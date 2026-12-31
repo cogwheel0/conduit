@@ -1408,9 +1408,3 @@ MessageRowData _endedAnswerRow(
     payload: payload,
   );
 }
-
-extension AnswerNotAskedHere on ChatMessagesNotifier {
-  /// Whether the answer being written at the end is only followed here: its
-  /// request went out from another device, or before the app was started.
-  bool get followsAnswerNotAskedHere => _isReopenedStreamingTail;
-}

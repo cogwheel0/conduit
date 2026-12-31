@@ -556,6 +556,7 @@ Future<void> _runLibreChatTurn(
     final current = runRef.read(chatMessagesProvider);
     final runUser = run.user;
     final shown = current.any((m) => m.id == run.assistantMessageId);
+    notifier().answersAskedHere.follow(run.assistantMessageId);
     notifier().addMessages([
       if (runUser != null && !current.any((m) => m.id == runUser.id)) runUser,
       if (!shown) run.assistant!,
@@ -752,6 +753,7 @@ Future<void> _runLibreChatTurn(
       );
     }
     if (!ownerActive()) return;
+    if (following) notifier().answersAskedHere.follow(serverId);
     final existing = runRef
         .read(chatMessagesProvider)
         .where((message) => message.id == serverId)
@@ -1287,10 +1289,9 @@ Future<void> _regenerateLibreChatMessage(
   );
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
-  notifier.setMessages([
-    ...messages.sublist(0, replayedIndex + 1),
-    placeholder,
-  ]);
+  notifier
+    ..answersAskedHere.add(placeholder)
+    ..setMessages([...messages.sublist(0, replayedIndex + 1), placeholder]);
   final parent = replayed.metadata?['parentId'];
   final request = LibreChatTurnRequest(
     text: replayed.content,

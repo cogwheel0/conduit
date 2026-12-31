@@ -3,8 +3,8 @@ import 'package:conduit/features/chat/views/shown_turns.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// What the page shows at one moment: its rows, the one whose answer is being
-/// written, and whether that was asked elsewhere.
-typedef _News = (List<String> rows, String? running, bool elsewhere);
+/// written, and whether that was begun here.
+typedef _News = (List<String> rows, String? running, bool askedHere);
 
 const _old = ['q1', 'a1'];
 const _new = ['q1', 'a1', 'q2', 'a2'];
@@ -18,10 +18,9 @@ void main() {
   }) => turns.show(
     news.$1,
     running: news.$2,
-    elsewhere: news.$3,
+    askedHere: news.$3,
     unfinished: unfinished || news.$2 != null,
     mode: mode,
-    spoken: false,
   );
 
   setUp(() {
@@ -31,31 +30,25 @@ void main() {
   });
 
   for (final (order, news) in <(String, List<_News>)>[
-    ('at once', [(_new, 'a2', true)]),
-    ('its rows first', [(_new, null, false), (_new, 'a2', true)]),
-    // Before the core's word that it only follows it.
-    ('its rows first, then the mark alone', [
-      (_new, null, false),
-      (_new, 'a2', false),
-      (_new, 'a2', true),
-    ]),
+    ('at once', [(_new, 'a2', false)]),
+    ('its rows first', [(_new, null, false), (_new, 'a2', false)]),
     ('its question first', [
       (['q1', 'a1', 'q2'], null, false),
-      (_new, 'a2', true),
+      (_new, 'a2', false),
     ]),
     ('its answer before its question', [
-      (['q1', 'a1', 'a2'], 'a2', true),
-      (_new, 'a2', true),
+      (['q1', 'a1', 'a2'], 'a2', false),
+      (_new, 'a2', false),
     ]),
     ('that one runs first, on the old answer', [
-      (_old, 'a1', true),
-      (_new, 'a2', true),
+      (_old, 'a1', false),
+      (_new, 'a2', false),
     ]),
     ('twice', [
-      (_new, 'a2', true),
+      (_new, 'a2', false),
       (_new, null, false),
       ([..._new, 'q3'], null, false),
-      ([..._new, 'q3', 'a3'], 'a3', true),
+      ([..._new, 'q3', 'a3'], 'a3', false),
     ]),
   ]) {
     test('a page at rest stays with a turn from elsewhere, its news coming '
@@ -73,7 +66,7 @@ void main() {
   test('a page that was taken to the end before the turn came rests', () {
     turns.goAlong();
     show((_new, null, false));
-    show((_new, 'a2', true));
+    show((_new, 'a2', false));
     check(turns.rest).isTrue();
   });
 
@@ -81,27 +74,32 @@ void main() {
       'known to be written', () {
     show((_new, null, false));
     turns.goAlong();
-    show((_new, 'a2', true));
-    check(turns.rest).isFalse();
-  });
-
-  test('a page goes along with an answer written anew here', () {
-    show((_old, 'a1', false));
-    check(turns.rest).isFalse();
-  });
-
-  test('a page goes along with a question asked here', () {
-    show((_new, 'a2', false), mode: ChatTimelineScrollMode.anchoringNewTurn);
     show((_new, 'a2', false));
     check(turns.rest).isFalse();
   });
+
+  for (final (what, rows, running) in [
+    ('written on in its row', _old, 'a1'),
+    ('in place of the old one', ['q1', 'a1b'], 'a1b'),
+    // While it is prepared, the old one is still in the list.
+    ('under the old one', ['q1', 'a1', 'a1b'], 'a1b'),
+    ('to a question asked here', _new, 'a2'),
+  ]) {
+    test('a page goes along with an answer begun here, $what', () {
+      show((rows, null, false));
+      show((rows, running, true));
+      check(turns.rest).isFalse();
+      show((rows, running, false));
+      check(because: 'once along', turns.rest).isFalse();
+    });
+  }
 
   for (final known in [true, false]) {
     test('a page goes along with an answer that was running as the chat was '
         'opened, ${known ? 'known at once' : 'found out later'}', () {
       turns.reset();
-      show((_old, known ? 'a1' : null, known), unfinished: true);
-      show((_old, 'a1', true));
+      show((_old, known ? 'a1' : null, false), unfinished: true);
+      show((_old, 'a1', false));
       check(turns.rest).isFalse();
     });
   }

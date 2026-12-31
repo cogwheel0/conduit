@@ -526,8 +526,8 @@ void main() {
         check(
           page.container
               .read(chatMessagesProvider.notifier)
-              .followsAnswerNotAskedHere,
-        ).isTrue();
+              .wasAskedHere('m3'),
+        ).isFalse();
         await Future<void>.delayed(const Duration(seconds: 5));
         final reads = page.web.reads;
         write('wr');

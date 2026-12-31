@@ -106,6 +106,107 @@ void _restsOrGoesAlong() {
       });
     }
 
+    // As the buttons under a message ask for it, with the server writing on.
+    final failed = answered.copyWith(
+      error: const ChatMessageError(content: 'It broke off.'),
+    );
+    for (final (what, last, start)
+        in <(String, ChatMessage, FutureOr<void> Function(ProviderContainer))>[
+          (
+            'the answer is asked for again',
+            answered,
+            (app) => regenerateHistoricalMessageById(app, 'a'),
+          ),
+          (
+            'a failed answer is asked for again',
+            failed,
+            (app) => regenerateHistoricalMessageById(app, 'a'),
+          ),
+          (
+            'the answer is to go on',
+            answered,
+            (app) => app
+                .read(chatMessagesProvider.notifier)
+                .updateMessageById(
+                  'a',
+                  (answer) => answer.copyWith(isStreaming: true),
+                ),
+          ),
+          (
+            'the question is edited and sent',
+            answered,
+            (app) => resendEditedUserMessage(
+              app,
+              messageId: 'q',
+              newText: 'markEditedx and in winter?',
+              isCancelled: () => false,
+            ),
+          ),
+        ]) {
+      testWidgets('goes along with the new words where $what', (tester) async {
+        final (:app, :close) = await _open(tester, realCore: true);
+        final chat = app.read(chatMessagesProvider.notifier);
+        final server = _WritingServer();
+        app.read(_client).dio
+          ..httpClientAdapter = server
+          ..interceptors.clear();
+        try {
+          app
+              .read(activeConversationProvider.notifier)
+              .set(_chat('stored').copyWith(messages: [asked, last]));
+          await _settle(tester);
+          check(_lines(tester)).containsKey('markEndx');
+
+          Future.sync(() => start(app)).ignore();
+          await _settle(tester);
+          check(chat.state.last.isStreaming).isTrue();
+          chat.appendToLastMessage('\n\n${_answer(12)}\n\nmarkNowx');
+          await _settle(tester);
+          check(_lines(tester)).containsKey('markNowx');
+        } finally {
+          server.end();
+          await _settle(tester);
+          chat.finishStreaming();
+          await _settle(tester);
+          await close();
+        }
+      });
+    }
+
+    testWidgets('shows the end of another version of its answer, and stays there '
+        'with a question from another device', (tester) async {
+      final (:app, :close) = await _open(tester, realCore: true);
+      final chat = app.read(chatMessagesProvider.notifier);
+      try {
+        await opened(tester, app, [asked, answered]);
+        final other = said('b', 'assistant', '${_answer(14)}\n\nmarkOtherx');
+        chat.setMessages([asked, other]);
+        await _settle(tester);
+        final before = _lines(tester);
+        check(before).containsKey('markOtherx');
+
+        app
+            .read(activeConversationProvider.notifier)
+            .set(
+              _chat('read').copyWith(
+                messages: [
+                  asked,
+                  other,
+                  later,
+                  said('a2', 'assistant', _answer(9)).copyWith(
+                    isStreaming: true,
+                  ),
+                ],
+                updatedAt: DateTime.utc(2026, 7, 14),
+              ),
+            );
+        await _settle(tester);
+        check(_lines(tester)['markOtherx']).equals(before['markOtherx']);
+      } finally {
+        await close();
+      }
+    });
+
     // The rows come from the store, and the server's task list says a moment
     // later that the answer is being written.
     testWidgets('stays with a question from another device whose answer is only '
@@ -190,4 +291,29 @@ void _restsOrGoesAlong() {
       }
     });
   });
+}
+
+/// Leaves the request for an answer open, as a server that writes one does.
+class _WritingServer implements HttpClientAdapter {
+  final _over = Completer<ResponseBody>();
+
+  void end() => _over.complete(ResponseBody.fromString('{}', 503));
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => options.path.contains('completions')
+      ? _over.future
+      : ResponseBody.fromString(
+          '{}',
+          200,
+          headers: {
+            'content-type': ['application/json'],
+          },
+        );
+
+  @override
+  void close({bool force = false}) {}
 }
