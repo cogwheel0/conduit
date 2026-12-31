@@ -65,6 +65,12 @@ ComposerDraftContext ephemeralComposerDraftContext({
   temporary: true,
 );
 
+/// Whether drafts of [owner] are the demo's: they are stored nowhere.
+bool isDemoDraftOwner(ComposerDraftOwner owner) =>
+    owner.backend == 'account' && owner.account.startsWith(_demoAccount);
+
+const _demoAccount = 'demo ';
+
 ComposerDraftKey composerDraftKey(ComposerDraftContext context) =>
     (owner: context.owner, scope: context.scope, chatId: context.chatId);
 
@@ -318,7 +324,7 @@ ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => demoIsOn(read)
     // is another after a sign-in that was given up.
     ? (
         backend: 'account',
-        account: 'demo ${read(demoRunProvider)}',
+        account: '$_demoAccount${read(demoRunProvider)}',
         principal: '',
         session: null,
       )

@@ -59,6 +59,7 @@ final class _Box implements ComposerDraftInput {
 void main() {
   late ProviderContainer container;
   late AuthService auth;
+  late _Box shown;
   late FakeOwuiAuthServer owui;
 
   setUp(() async {
@@ -137,41 +138,73 @@ void main() {
   });
 
   for (final beside in [false, true]) {
-    test('words typed in it are there again after a sign-in was given up, '
-        '${beside ? 'beside an account' : 'with none'}', () async {
-      if (beside) await withStudio();
-      await enterDemo();
-      final box = _Box();
-      final binding = ComposerDraftBinding(box, onFailure: (_, _) {});
-      addTearDown(binding.dispose);
-      container.listen(
-        composerDraftContextProvider,
-        (_, next) => unawaited(binding.bind(next)),
-        fireImmediately: true,
-      );
-      await pumpEventQueue(times: 200);
-      box.type('Keep these words');
-      await pumpEventQueue(times: 200);
-      if (beside) {
+    for (final pageGoes in [false, true]) {
+      test('words typed in it and its chats are there again after a sign-in was '
+          'given up, ${beside ? 'at the server of the account beside it' : 'with '
+          'no account beside it'}, ${pageGoes ? 'the chat page gone meanwhile' : 'the '
+          'chat page still there'}', () async {
+        if (beside) await withStudio();
+        await enterDemo();
+        container.listen(conversationsProvider, (_, _) {});
+        // The chat page's box, while the page is there.
+        void Function() page() {
+          final box = shown = _Box();
+          final binding = ComposerDraftBinding(
+            box,
+            boxes: container.read(messageBoxesProvider),
+            onFailure: (_, _) {},
+          );
+          final draft = container.listen(
+            composerDraftContextProvider,
+            (_, next) => unawaited(binding.bind(next)),
+            fireImmediately: true,
+          );
+          return () {
+            draft.close();
+            unawaited(binding.dispose());
+          };
+        }
+
+        Future<List<(String, DateTime)>> chats() async => [
+          for (final chat in await container.read(conversationsProvider.future))
+            (chat.id, chat.createdAt),
+        ];
+        var leaves = page();
+        await pumpEventQueue(times: 200);
+        shown.type('Keep these words');
+        await pumpEventQueue(times: 200);
+        final before = await chats();
+        check(before).isNotEmpty();
+
+        // "Continue" with a server that is saved, as the page to add an account does.
         container
             .read(accountAdditionOriginProvider.notifier)
             .begin(container.read(primaryAccountProvider));
-      }
-      await begin('harbour');
-      await pumpEventQueue(times: 200);
+        if (pageGoes) leaves();
+        await begin('harbour');
+        await pumpEventQueue(times: 200);
+        check(inDemo()).isFalse();
 
-      check(await giveUpForDemo(container)).isTrue();
-      await pumpEventQueue(times: 200);
-      check(inDemo()).isTrue();
-      check(box.text).equals('Keep these words');
+        // Back.
+        check(await giveUpForDemo(container)).isTrue();
+        if (pageGoes) leaves = page();
+        await pumpEventQueue(times: 200);
+        check(inDemo()).isTrue();
+        check(shown.text).equals('Keep these words');
+        check(await chats()).deepEquals(before);
 
-      // Those of a demo that is signed out of go with it.
-      await switchDemo(container, on: false);
-      await pumpEventQueue(times: 200);
-      await enterDemo();
-      await pumpEventQueue(times: 200);
-      check(box.text).equals('');
-    });
+        // Those of a demo that is signed out of go with it.
+        if (pageGoes) leaves();
+        await switchDemo(container, on: false);
+        await pumpEventQueue(times: 200);
+        await enterDemo();
+        if (pageGoes) leaves = page();
+        await pumpEventQueue(times: 200);
+        check(shown.text).equals('');
+        check((await chats()).single.$2).isGreaterThan(before.last.$2);
+        leaves();
+      });
+    }
   }
 
   test('a cancel that a sign-in overtakes keeps the account and its session',
