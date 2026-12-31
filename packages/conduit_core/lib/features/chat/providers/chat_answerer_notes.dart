@@ -25,7 +25,9 @@ NoteAnswerer answererToNote(
   final own = onlyAnswerer || models.length != 1
       ? null
       : _noteOnDevice(read, models.single);
-  final picks = own == null ? null : read(chatPicksElsewhereProvider).now?.call();
+  final picks = own == null
+      ? null
+      : read(chatPicksElsewhereProvider).now?.call();
   final notes = [
     for (final model in keptThere)
       ?switch (directBindingOf(model)) {
@@ -208,6 +210,31 @@ HermesConnectionProfile? _notedHermesElsewhere(
       .firstOrNull;
 }
 
+/// What [model], the Hermes agent of the connection in use, is called in [chat]
+/// where that is on another saved one: by that one's name, until a message has
+/// asked whether to switch. Null anywhere else. A chat put on the one in use is
+/// on it, whichever its last session was on.
+String? hermesNameElsewhere(
+  ChatModelRead read,
+  Conversation? chat,
+  Model? model,
+) {
+  if (chat == null || model == null || !isHermesModel(model)) return null;
+  HermesConnectionProfile? own;
+  if (_notedOnDevice(read, chat)?.note?.profileId != null) {
+    own = _notedHermesElsewhere(read, chat);
+  } else {
+    try {
+      own = _hermesConnectionOwningMixedChatSession((read: read), chat);
+    } catch (_) {
+      // It can't be told: the one in use is named.
+    }
+  }
+  return own == null
+      ? null
+      : displayNameForModel(hermesSyntheticModel(name: own.name));
+}
+
 /// The connection the open chat is on, where another is in use: the one it is
 /// noted to be on, else its session's.
 HermesConnectionProfile? _hermesConnectionToOffer(
@@ -261,6 +288,9 @@ final openChatModelShownProvider = Provider.autoDispose<OpenChatModelShown>((
   switch (chatModelNow(ref.watch, chat)) {
     // The selection follows a moment later, or as a message is sent.
     case UsesModel(:final model):
+      if (hermesNameElsewhere(ref.watch, chat, model) case final own?) {
+        return (pending: false, own: own);
+      }
       return isSelected(model)
           ? selectedOne
           : model == null

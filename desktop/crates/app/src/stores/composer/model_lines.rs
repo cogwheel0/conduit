@@ -1,4 +1,5 @@
-//! What the picker and the `@` menu say of a model, beside its name.
+//! What a model is called in a chat, and what the picker and the `@` menu say beside
+//! its name.
 
 use super::*;
 
@@ -67,4 +68,16 @@ pub fn match_models<'a>(
     starts.extend(beside);
     starts.truncate(limit);
     starts
+}
+
+impl ComposerStore {
+    /// What [`Self::selected_model`] is called: a chat on another Hermes
+    /// connection than the one in use says its own.
+    pub fn selected_model_name(&self) -> Option<String> {
+        let model = self.selected_model()?;
+        let list = self.models.as_ref()?;
+        let own = (list.selected_name.clone())
+            .filter(|_| list.selected_id.as_deref() == Some(model.id.as_str()));
+        Some(own.unwrap_or_else(|| model_label(model)))
+    }
 }

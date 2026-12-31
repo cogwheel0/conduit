@@ -12,7 +12,7 @@ import 'package:conduit_core/database/daos/app_cache_dao.dart'
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart'
-    show ChatConnectionNote, encodeChatNotes;
+    show ChatConnectionNote, chatConnectionNotesProvider, encodeChatNotes;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         answererToNote,
@@ -22,6 +22,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show isAuthenticatedProvider2;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart'
+    show HermesConnectionProfile;
+
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show hermesSyntheticModel, kHermesModelIdPrefix;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -155,8 +158,10 @@ LibreChatSessionHandle _signedIn() {
 
 final class _HermesOff extends HermesConfigController {
   @override
-  HermesConfig build() =>
-      const HermesConfig(baseUrl: 'https://hermes.example', apiKey: 'synthetic');
+  HermesConfig build() => const HermesConfig(
+    baseUrl: 'https://hermes.example',
+    apiKey: 'synthetic',
+  );
 }
 
 /// Set up, at an address where nothing answers.
@@ -167,6 +172,29 @@ final class _HermesOn extends HermesConfigController {
     baseUrl: 'http://127.0.0.1:9',
     apiKey: 'synthetic',
   );
+}
+
+/// On Harbour, with Skerry saved beside it.
+final class _TwoAgents extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://harbour.example',
+    apiKey: 'synthetic',
+    connectionId: 'harbour',
+    name: 'Harbour',
+  );
+
+  @override
+  List<HermesConnectionProfile> get connections => [
+    for (final name in ['Harbour', 'Skerry'])
+      HermesConnectionProfile(
+        id: name.toLowerCase(),
+        name: name,
+        baseUrl: 'https://${name.toLowerCase()}.example',
+        documentTrustPrincipalId: name,
+      ),
+  ];
 }
 
 final class _OpenChat extends ActiveConversationNotifier {
@@ -411,17 +439,19 @@ void main() {
     );
     await db.customStatement('ALTER TABLE app_cache RENAME TO away');
     final registry = DirectModelRegistry();
-    final kept = registry.replaceProfileModels(
-      DirectConnectionProfile(
-        id: 'second',
-        name: 'second',
-        adapterKey: kOpenAiCompatibleAdapterKey,
-        baseUrl: 'https://second.example/v1',
-      ),
-      [DirectRemoteModel(id: 'shared')],
-      source: DirectModelSource.openWebUi,
-      openWebUiUrlIndex: 0,
-    ).single;
+    final kept = registry
+        .replaceProfileModels(
+          DirectConnectionProfile(
+            id: 'second',
+            name: 'second',
+            adapterKey: kOpenAiCompatibleAdapterKey,
+            baseUrl: 'https://second.example/v1',
+          ),
+          [DirectRemoteModel(id: 'shared')],
+          source: DirectModelSource.openWebUi,
+          openWebUiUrlIndex: 0,
+        )
+        .single;
     const own = core.Model(id: 'shared', name: 'Shared');
     final container = ProviderContainer(
       overrides: [
@@ -464,6 +494,59 @@ void main() {
 
     await db.customStatement('ALTER TABLE away RENAME TO app_cache');
     check(await models.modelFor('chat')).equals('shared');
+  });
+
+  test('a window\'s chat that is on another Hermes connection than the one in '
+      'use says its own name, until it is on that one', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    const own = core.Model(id: 'shared', name: 'Shared');
+    final agent = hermesSyntheticModel(name: 'Harbour');
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(_AgentApi()),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        appDatabaseProvider.overrideWithValue(db),
+        openWebUiAccountAvailableProvider.overrideWithValue(true),
+        hermesConfigProvider.overrideWith(_TwoAgents.new),
+        modelsProvider.overrideWith(() => _Listed([own, agent])),
+        directModelDiscoveryProvider.overrideWith(() => _Discovery()),
+        defaultModelProvider.overrideWith((ref) async => own),
+        loadConversationProvider.overrideWith((ref, id) async => _harbour(id)),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+    container.listen(modelsProvider, (_, _) {});
+    final events = EventBus();
+    var told = 0;
+    events.tap((event, _, _) {
+      if (event == ConduitEvents.modelsChanged) told++;
+    });
+    final models = ModelsService(container, events: events);
+    addTearDown(models.dispose);
+    Future<void> put(String connection) =>
+        container.read(chatConnectionNotesProvider.notifier).put(db, 'chat', [
+          ChatConnectionNote.onDevice(agent.id, connection: connection),
+        ]);
+    Future<(String?, String?)> shown(String chat) async {
+      final list = await models.list(ModelListQuery(chatId: chat));
+      return (list.selectedId, list.selectedName);
+    }
+
+    await container.read(chatConnectionNotesProvider.future);
+    await put('skerry');
+    check(await shown('chat')).equals((agent.id, 'Skerry'));
+    check(await shown('other')).equals(('shared', null));
+
+    // A message was sent on the one in use: the windows are told.
+    await pumpEventQueue();
+    final before = told;
+    await put('harbour');
+    await pumpEventQueue();
+    check(told).isGreaterThan(before);
+    check(await shown('chat')).equals((agent.id, null));
   });
 
   test('a Direct model picked in a window\'s chat of the account is its model '
@@ -517,10 +600,7 @@ void main() {
     for (final (chat, late) in [('made', false), ('late', true)]) {
       await first.select(direct);
       final sending = await first.sending(null, picked: direct);
-      void taken() => answererToNote(app, const [own])(
-        _harbour(chat),
-        db,
-      );
+      void taken() => answererToNote(app, const [own])(_harbour(chat), db);
       if (!late) taken();
       first.sent(sending, toChat: chat, model: 'shared');
       await pumpEventQueue();
@@ -643,9 +723,8 @@ void main() {
       check(list.revision).isGreaterThan(0);
 
       await models.select(harbor.id, temporary: temporary);
-      check(
-        await models.modelFor(null, temporary: temporary),
-      ).equals(harbor.id);
+      check(await models.modelFor(null, temporary: temporary))
+          .equals(harbor.id);
     });
   }
 
@@ -849,49 +928,50 @@ void main() {
   });
 
   for (final signedIn in [true, false]) {
-    test('an Open WebUI chat whose model is not offered, '
-        '${signedIn ? 'signed in, is told it is gone' : 'signed out, is asked to sign in'}',
-        () async {
-      final container = ProviderContainer(
-        overrides: [
-          reviewerModeProvider.overrideWithValue(false),
-          apiServiceProvider.overrideWithValue(_AgentApi()),
-          isAuthenticatedProvider2.overrideWithValue(signedIn),
-          openWebUiAccountAvailableProvider.overrideWithValue(signedIn),
-          modelsProvider.overrideWith(() => _Listed(const [])),
-          directModelDiscoveryProvider.overrideWith(() => _Discovery()),
-          defaultModelProvider.overrideWith((ref) async => null),
-          loadConversationProvider.overrideWith(
-            (ref, id) async => Conversation(
-              id: id,
-              title: 'Harbour',
-              createdAt: DateTime.utc(2026),
-              updatedAt: DateTime.utc(2026),
-              model: 'retired',
-            ),
-          ),
-        ],
-        retry: (_, _) => null,
-      );
-      addTearDown(container.dispose);
-      container.listen(modelsProvider, (_, _) {});
-      final models = ModelsService(container);
-      addTearDown(models.dispose);
-      await check(models.modelFor('chat')).throws<RpcError>(
-        (it) => it
-          ..has((e) => e.code, 'code').equals(
-            signedIn
-                ? ConduitErrorCodes.notFound
-                : ConduitErrorCodes.unauthenticated,
-          )
-          ..has((e) => e.args, 'args')
-              .deepEquals(
-                signedIn
-                    ? {'model': 'retired'}
-                    : {'backend': 'openWebUi', 'reason': 'openWebUiSignedOut'},
+    test(
+      'an Open WebUI chat whose model is not offered, '
+      '${signedIn ? 'signed in, is told it is gone' : 'signed out, is asked to sign in'}',
+      () async {
+        final container = ProviderContainer(
+          overrides: [
+            reviewerModeProvider.overrideWithValue(false),
+            apiServiceProvider.overrideWithValue(_AgentApi()),
+            isAuthenticatedProvider2.overrideWithValue(signedIn),
+            openWebUiAccountAvailableProvider.overrideWithValue(signedIn),
+            modelsProvider.overrideWith(() => _Listed(const [])),
+            directModelDiscoveryProvider.overrideWith(() => _Discovery()),
+            defaultModelProvider.overrideWith((ref) async => null),
+            loadConversationProvider.overrideWith(
+              (ref, id) async => Conversation(
+                id: id,
+                title: 'Harbour',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+                model: 'retired',
               ),
-      );
-    });
+            ),
+          ],
+          retry: (_, _) => null,
+        );
+        addTearDown(container.dispose);
+        container.listen(modelsProvider, (_, _) {});
+        final models = ModelsService(container);
+        addTearDown(models.dispose);
+        await check(models.modelFor('chat')).throws<RpcError>(
+          (it) => it
+            ..has((e) => e.code, 'code').equals(
+              signedIn
+                  ? ConduitErrorCodes.notFound
+                  : ConduitErrorCodes.unauthenticated,
+            )
+            ..has((e) => e.args, 'args').deepEquals(
+              signedIn
+                  ? {'model': 'retired'}
+                  : {'backend': 'openWebUi', 'reason': 'openWebUiSignedOut'},
+            ),
+        );
+      },
+    );
   }
 
   test('a gone model\'s place is taken by a selection that fits without '
@@ -1015,10 +1095,10 @@ void main() {
     await check(models.modelFor('chat')).throws<RpcError>(
       (it) => it
         ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unauthenticated)
-        ..has((e) => e.args, 'args').deepEquals({
-          'backend': 'hermes',
-          'reason': 'hermesTurnedOff',
-        }),
+        ..has(
+          (e) => e.args,
+          'args',
+        ).deepEquals({'backend': 'hermes', 'reason': 'hermesTurnedOff'}),
     );
   });
 
@@ -1051,7 +1131,9 @@ void main() {
           apiServiceProvider.overrideWithValue(null),
           openWebUiAccountAvailableProvider.overrideWithValue(false),
           libreChatSessionHandleProvider.overrideWithValue(_signedIn()),
-          libreChatModelCatalogProvider.overrideWith((ref) async => [libreChat]),
+          libreChatModelCatalogProvider.overrideWith(
+            (ref) async => [libreChat],
+          ),
           modelsProvider.overrideWith(() => _Listed([direct, libreChat])),
           directModelRegistryProvider.overrideWithValue(registry),
           directModelDiscoveryProvider.overrideWith(() => _Discovery([direct])),
@@ -1091,7 +1173,12 @@ void main() {
         (
           'a message',
           () => turns.send(
-            SendTurn(chatId: id, model: model, text: 'And you?', openChat: true),
+            SendTurn(
+              chatId: id,
+              model: model,
+              text: 'And you?',
+              openChat: true,
+            ),
           ),
         ),
         (
@@ -1104,19 +1191,23 @@ void main() {
         await check(because: what, turn()).throws<RpcError>(
           (it) => it
             ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported)
-            ..has((e) => e.args, 'args')
-                .deepEquals({'reason': 'modelCannotAnswer'}),
+            ..has(
+              (e) => e.args,
+              'args',
+            ).deepEquals({'reason': 'modelCannotAnswer'}),
         );
-        check(because: what, container.read(chatMessagesProvider))
-            .length
-            .equals(2);
+        check(
+          because: what,
+          container.read(chatMessagesProvider),
+        ).length.equals(2);
       }
       // Nor is it offered there, as it is for a new chat.
       final models = ModelsService(container);
       addTearDown(models.dispose);
       Future<List<String>> offered(String? chatId) async => [
-        for (final model
-            in (await models.list(ModelListQuery(chatId: chatId))).models)
+        for (final model in (await models.list(
+          ModelListQuery(chatId: chatId),
+        )).models)
           model.id,
       ];
       check(await offered(id))
@@ -1154,9 +1245,7 @@ void main() {
           reviewerModeProvider.overrideWithValue(false),
           if (extra.isEmpty) apiServiceProvider.overrideWithValue(null),
           ...extra,
-          openWebUiAccountAvailableProvider.overrideWithValue(
-            extra.isNotEmpty,
-          ),
+          openWebUiAccountAvailableProvider.overrideWithValue(extra.isNotEmpty),
           modelsProvider.overrideWith(() => _Listed([own, harbor, cloud])),
           directModelRegistryProvider.overrideWithValue(registry),
           directModelDiscoveryProvider.overrideWith(() => _Discovery()),

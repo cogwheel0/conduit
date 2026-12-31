@@ -76,6 +76,49 @@ bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
     identical(a.terminals, b.terminals);
 
 extension on ModelsService {
+  /// [plain] with mobile's picker layout: the pinned models, the default,
+  /// and what goes under "More Models".
+  ModelList _arranged(List<core.Model> models, ModelList plain) {
+    final pinned = _container.read(effectivePinnedModelIdsProvider);
+    final defaultId = _defaultModelId();
+    final layout = buildModelSelectorLayout(
+      models: models,
+      pinnedModelIds: pinned,
+      defaultModelId: defaultId,
+      selectedModelId: plain.selectedId,
+      // A terminal's coding agents come last, under their own heading, and
+      // lead the list only when pinned or selected, as mobile lays them out.
+      sectionOf: (model) =>
+          libreChatModelSection(model) ??
+          (isTerminalAgentModel(model) ? _agentsSection : null),
+      fillsFallback: (model) => !isTerminalAgentModel(model),
+    );
+    final pinnedSet = pinned.toSet();
+    return plain.copyWith(
+      models: <ModelSummary>[
+        for (final model in plain.models)
+          model.copyWith(pinned: pinnedSet.contains(model.id)),
+      ],
+      agents: <ModelSummary>[
+        for (final model in plain.agents)
+          model.copyWith(pinned: pinnedSet.contains(model.id)),
+      ],
+      featuredIds: <String>[for (final model in layout.featured) model.id],
+      moreSections: <ModelSection>[
+        if (layout.more.isNotEmpty)
+          ModelSection(ids: <String>[for (final m in layout.more) m.id]),
+        for (final section in layout.sections)
+          if (section.label != _agentsSection.label)
+            ModelSection(
+              label: section.label,
+              ids: <String>[for (final m in section.models) m.id],
+            ),
+      ],
+      canPin: _container.read(canTogglePinnedModelsProvider),
+      defaultId: defaultId,
+    );
+  }
+
   /// The picks of the account in charge, for the core
   /// ([ChatPicksElsewhere.now]).
   core.Model? Function(String chatId) _picksNow() {

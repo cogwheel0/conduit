@@ -75,6 +75,20 @@ void main() {
       error: const ChatMessageError(content: 'boom'),
     );
 
+    test('an answer names its model where Open WebUI\'s page looks for it, and '
+        'a question names none', () {
+      // A model its server doesn't have, a Hermes agent's say, would stand
+      // there by its id.
+      final answer = localEchoRowForMessage('chat-1', message).payload;
+      check(answer['modelName']).equals('GPT-4o');
+      final question = message.copyWith(role: 'user', error: null);
+      check(localEchoRowForMessage('chat-1', question).payload)
+          .not((p) => p.containsKey('modelName'));
+      final unnamed = message.copyWith(metadata: null);
+      check(localEchoRowForMessage('chat-1', unnamed).payload)
+          .not((p) => p.containsKey('modelName'));
+    });
+
     test('carries every durable field the sync outbox must replay', () {
       // The outbox rebuilds the full chat blob from these rows and the server
       // replaces each message object wholesale — a key missing here is a key

@@ -453,6 +453,14 @@ void _onThisDevice() {
         );
         app.discovery.list(const []);
         openIt(app);
+        app.container.listen(openChatModelShownProvider, (_, _) {});
+        if (!early) {
+          await pumpEventQueue();
+          check(app.container.read(openChatModelShownProvider)).equals((
+            pending: false,
+            own: 'pier',
+          ));
+        }
         final sending = sendsWith(app);
         await pumpEventQueue();
         if (early) read.complete();
@@ -465,6 +473,15 @@ void _onThisDevice() {
         check(model!.name).equals(now);
         check(openChatIsOnAnotherHermesConnection(app.container))
             .equals(!agreed);
+
+        // Taken there, the chat is on the one that was kept.
+        answererToNote(app.container, [model])(
+          app.container.read(activeConversationProvider)!,
+          store,
+        );
+        await pumpEventQueue();
+        final shown = app.container.read(openChatModelShownProvider);
+        check(shown.own ?? selected(app)?.name).equals(now);
       });
     }
 

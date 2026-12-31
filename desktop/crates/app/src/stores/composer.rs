@@ -2153,6 +2153,7 @@ impl ComposerStore {
         // Shown at once; the daemon's answer replaces it.
         if let Some(list) = &mut self.models {
             list.selected_id = Some(id.to_string());
+            list.selected_name = None;
         }
         // The daemon keeps the pick for this chat; its answer is the chat's
         // list, shown while that chat is (the composer keeps nothing).
@@ -6224,6 +6225,7 @@ mod tests {
             agents: vec![],
             agent_names: Default::default(),
             chat_agent: None,
+            selected_name: None,
             revision: 0,
         }
     }
