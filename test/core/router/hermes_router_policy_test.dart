@@ -436,7 +436,7 @@ void main() {
       await container.read(authStateManagerProvider.future);
 
       final state = _MockGoRouterState();
-      when(() => state.uri).thenReturn(Uri.parse(Routes.authentication));
+      when(() => state.uri).thenReturn(Uri.parse(Routes.splash));
 
       check(
         container

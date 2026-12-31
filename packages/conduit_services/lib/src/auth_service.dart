@@ -27,7 +27,7 @@ import 'package:crypto/crypto.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
-import 'demo_mode.dart' show switchDemo;
+import 'package:conduit_core/providers/demo_mode.dart' show switchDemo;
 import 'event_bus.dart';
 import 'settled.dart';
 import 'tailscale_refusal_error.dart';

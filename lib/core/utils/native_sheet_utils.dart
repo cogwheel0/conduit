@@ -237,6 +237,7 @@ class NativeProfileRootVisibility {
     this.showNotificationsWithoutAccount = false,
     this.showLibreChatPersonalization = false,
     this.showLabs = false,
+    this.inDemo = false,
   });
 
   final bool showCalendar;
@@ -258,6 +259,10 @@ class NativeProfileRootVisibility {
   /// offered, a build with them on an iPhone.
   final bool showLabs;
 
+  /// The demo is on, which is nobody's account: Sign out leaves it, and touches no
+  /// account that was there before.
+  final bool inDemo;
+
   @override
   bool operator ==(Object other) =>
       other is NativeProfileRootVisibility &&
@@ -269,7 +274,8 @@ class NativeProfileRootVisibility {
       other.showNotificationsWithoutAccount ==
           showNotificationsWithoutAccount &&
       other.showLibreChatPersonalization == showLibreChatPersonalization &&
-      other.showLabs == showLabs;
+      other.showLabs == showLabs &&
+      other.inDemo == inDemo;
 
   @override
   int get hashCode => Object.hash(
@@ -281,6 +287,7 @@ class NativeProfileRootVisibility {
     showNotificationsWithoutAccount,
     showLibreChatPersonalization,
     showLabs,
+    inDemo,
   );
 }
 
@@ -493,7 +500,22 @@ List<NativeSheetSectionConfig> buildNativeProfileRootSections(
         ...buildNativeSupportItems(l10n),
       ],
     ),
-    if (hasAccount)
+    if (visibility.inDemo)
+      NativeSheetSectionConfig(
+        items: [
+          NativeSheetItemConfig(
+            id: nativeDemoLeaveActionId,
+            title: l10n.signOut,
+            sfSymbol: 'rectangle.portrait.and.arrow.right',
+            destructive: true,
+            dismissOnSelect: true,
+            showsDisclosure: false,
+            actionId: nativeDemoLeaveActionId,
+            actionValue: true,
+          ),
+        ],
+      )
+    else if (hasAccount)
       NativeSheetSectionConfig(
         items: [
           // With several accounts, Sign out leaves this one and the next
@@ -1093,6 +1115,9 @@ const nativeSignOutActionId = 'sign-out';
 const nativeAccountSwitchActionId = 'account-switch';
 const nativeAccountAddActionId = 'account-add';
 const nativeAccountSignOutActionId = 'account-sign-out';
+
+/// Leaves the demo.
+const nativeDemoLeaveActionId = 'demo-leave';
 
 /// Signs out of the saved Open WebUI account it names, active or not.
 const nativeAccountSignOutOfActionId = 'account-sign-out-of';

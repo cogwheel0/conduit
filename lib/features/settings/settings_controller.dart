@@ -14,12 +14,15 @@ import 'package:conduit_core/features/push/models/push_status.dart'
 import 'package:conduit_core/features/push/models/push_target.dart'
     show OpenWebUiPushTarget;
 import 'package:conduit_core/features/push/providers/push_providers.dart';
+import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart' show switchDemo;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show OpenWebUiAccountChangeResult;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart' show TextInput;
 import 'package:flutter/widgets.dart';
 
@@ -332,6 +335,14 @@ class SettingsController {
         await ref
             .read(nativeSheetHydrationServiceProvider)
             .hydrateDetail(serverAddressesPageId(entry.server.id));
+        return true;
+      case nativeDemoLeaveActionId:
+        // Nothing of the demo is kept, so nothing is asked.
+        await switchDemo(
+          ProviderScope.containerOf(ref.context, listen: false),
+          on: false,
+        );
+        if (context != null && context.mounted) context.go(Routes.chat);
         return true;
       case nativeAccountSignOutActionId:
         if (context == null) return true;
