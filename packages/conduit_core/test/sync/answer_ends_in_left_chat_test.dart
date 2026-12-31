@@ -26,16 +26,17 @@ const _config = ServerConfig(
 );
 
 void main() {
-  for (final (what, event, follows, saved, fetches) in [
-    ('that was left', <String, Object?>{'done': true}, false, true, 1),
+  for (final (what, event, followed, saved, fetches) in [
+    ('that was left', <String, Object?>{'done': true}, null, true, 1),
     // As Open WebUI does with Stream Chat Response off.
-    ('that the server saves after it says so', {'done': true}, false, false, 2),
-    ('that is followed here', {'done': true}, true, true, 0),
-    ('that writes on', {'content': 'At'}, false, true, 0),
+    ('that the server saves after it says so', {'done': true}, null, false, 2),
+    ('that is followed here', {'done': true}, 'by its stream', true, 0),
+    ('that was asked for here just now', {'done': true}, 'soon', true, 0),
+    ('that writes on', {'content': 'At'}, null, true, 0),
     (
       'with another reply to come',
       {'done': true, 'has_upcoming_reply': true},
-      false,
+      null,
       true,
       0,
     ),
@@ -105,7 +106,10 @@ void main() {
             await pumpEventQueue();
             check(socket.followsChat('c1')).equals(id == 'c1');
           }
-          if (follows) {
+          if (followed == 'soon') {
+            // Its request is out: its stream comes with the reply to that.
+            socket.startBuffering('c1', messageId: 'm2');
+          } else if (followed != null) {
             stream = socket.addChatEventHandler(
               conversationId: 'c1',
               handler: (_, _) {},
