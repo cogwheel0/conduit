@@ -11,6 +11,8 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -96,11 +98,31 @@ final class _Hermes {
   });
 }
 
+/// Fails the next reads of what is stored, as many as [failing].
+final class _Reads extends QueryInterceptor {
+  int failing = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (failing > 0 && statement.contains('composer_drafts')) {
+      failing--;
+      throw StateError('busy');
+    }
+    return super.runSelect(executor, statement, args);
+  }
+}
+
 void main() {
+  late _Reads reads;
   late AppDatabase database;
   late _Hermes hermes;
   setUp(() {
-    database = AppDatabase(NativeDatabase.memory());
+    reads = _Reads();
+    database = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     addTearDown(database.close);
     hermes = _Hermes();
   });
@@ -276,6 +298,77 @@ void main() {
             .toList(),
       ),
     ).equals('[]');
+  });
+
+  test('one written while another is on its way outlasts the app, too', () async {
+    var (room, shown, container) = opens();
+    await room.refresh();
+    unawaited(room.send('one').then<void>((_) {}, onError: (_) {}));
+    await pumpEventQueue();
+    check(hermes.texts).deepEquals(['one']);
+    unawaited(room.send('two').then<void>((_) {}, onError: (_) {}));
+    await pumpEventQueue();
+    // Still behind the first, whose answer never came.
+    check(hermes.texts).deepEquals(['one']);
+    container.dispose();
+
+    (room, shown, container) = opens();
+    await pumpEventQueue();
+    await room.refresh();
+    check(shown()).deepEquals(['!one', '!two']);
+  });
+
+  test('what could not be read is not written over, and is there once it can '
+      'be', () async {
+    var (room, shown, container) = opens();
+    await room.refresh();
+    unawaited(room.send('one').then<void>((_) {}, onError: (_) {}));
+    await pumpEventQueue();
+    container.dispose();
+
+    reads.failing = 1;
+    (room, shown, container) = opens();
+    await pumpEventQueue();
+    await room.refresh();
+    check(reads.failing).equals(0);
+    check(shown()).isEmpty();
+    unawaited(room.send('two').then<void>((_) {}, onError: (_) {}));
+    await pumpEventQueue();
+    check(shown()).deepEquals(['!one', '~two']);
+    container.dispose();
+
+    (room, shown, container) = opens();
+    await pumpEventQueue();
+    await room.refresh();
+    check(shown()).deepEquals(['!one', '!two']);
+  });
+
+  test('one stored that makes no sense costs no other', () async {
+    var (room, shown, container) = opens();
+    await room.refresh();
+    for (final text in ['one', 'two']) {
+      unawaited(room.send(text).then<void>((_) {}, onError: (_) {}));
+    }
+    await pumpEventQueue();
+    container.dispose();
+    final row = await database.select(database.composerDrafts).getSingle();
+    final [one, two] = jsonDecode(row.content) as List;
+    await (database.update(database.composerDrafts)).write(
+      ComposerDraftsCompanion(
+        content: Value(
+          jsonEncode([
+            {...one as Map, 'at': 1 << 62},
+            'nothing of ours',
+            two,
+          ]),
+        ),
+      ),
+    );
+
+    (room, shown, container) = opens();
+    await pumpEventQueue();
+    await room.refresh();
+    check(shown()).deepEquals(['!two']);
   });
 
   for (final first in [<String>[], ['Morning']]) {

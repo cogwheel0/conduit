@@ -78,6 +78,9 @@ final class HermesRoomUnsent {
     'after': after,
   };
 
+  /// The last there is a [DateTime] for.
+  static const _lastDate = 8640000000000000;
+
   /// One an earlier run left: nobody knows whether Hermes has it, until the log
   /// is read.
   static HermesRoomUnsent? _fromJson(Object? json) => switch (json) {
@@ -87,7 +90,8 @@ final class HermesRoomUnsent {
       'text': final String text,
       'at': final int at,
       'after': final int? after,
-    } =>
+    }
+        when at.abs() <= _lastDate =>
       HermesRoomUnsent(
         send: HermesRoomSend(text: text, eventId: id, threadId: thread),
         at: DateTime.fromMillisecondsSinceEpoch(at),
@@ -117,34 +121,55 @@ class HermesRoomSends
   /// One post at a time for a room, in the order written.
   final _lines = <HermesRoomPlace, Lock>{};
   final _stores = <HermesRoomPlace, Lock>{};
-  final _read = <HermesRoomPlace, Future<void>>{};
+  final _read = <HermesRoomPlace, Future<bool>>{};
 
   @override
   Map<HermesRoomPlace, List<HermesRoomUnsent>> build() => const {};
 
   List<HermesRoomUnsent> of(HermesRoomPlace room) => state[room] ?? const [];
 
-  /// Brings what an earlier run left unsent in [room].
-  Future<void> open(HermesRoomPlace room) => _read[room] ??= () async {
+  /// Brings what an earlier run left unsent in [room]. Answers whether that is
+  /// known: one that couldn't be read is read anew the next time.
+  Future<bool> open(HermesRoomPlace room) async {
+    final read = _read[room] ??= _bring(room);
+    final known = await read;
+    if (!known && identical(_read[room], read)) unawaited(_read.remove(room));
+    return known;
+  }
+
+  Future<bool> _bring(HermesRoomPlace room) async {
+    final String? stored;
     try {
-      final stored = await ref
-          .read(directLocalDatabaseProvider)
-          .composerDraftsDao
-          .readDraft(_scope(room), room.roomId);
-      if (stored == null || !ref.mounted) return;
-      final left = [
-        for (final one in jsonDecode(stored.content) as List)
-          ?HermesRoomUnsent._fromJson(one),
-      ];
-      final here = {for (final one in of(room)) one.id};
-      _put(room, [
-        ...left.where((one) => !here.contains(one.id)),
-        ...of(room),
-      ]);
+      stored =
+          (await ref
+                  .read(directLocalDatabaseProvider)
+                  .composerDraftsDao
+                  .readDraft(_scope(room), room.roomId))
+              ?.content;
     } catch (error) {
       _unstored('hermes-room-unsent-unread', error);
+      return false;
     }
-  }();
+    if (stored == null || !ref.mounted) return true;
+    final here = {for (final one in of(room)) one.id};
+    _put(room, [
+      ..._left(stored).where((one) => !here.contains(one.id)),
+      ...of(room),
+    ]);
+    return true;
+  }
+
+  static List<HermesRoomUnsent> _left(String stored) {
+    try {
+      return [
+        for (final one in jsonDecode(stored) as List)
+          ?HermesRoomUnsent._fromJson(one),
+      ];
+    } catch (error) {
+      _unstored('hermes-room-unsent-unreadable', error);
+      return const [];
+    }
+  }
 
   /// Sends [text] to [room] over [service]. It completes once Hermes has it,
   /// and throws when it hasn't: the message then stands there as not sent.
@@ -161,7 +186,7 @@ class HermesRoomSends
       after: after,
     );
     _put(room, [...of(room), unsent]);
-    return _post(room, unsent, service);
+    return _post(room, unsent, service, _store(room));
   }
 
   /// Sends the message [id] that wasn't sent once more, behind those written
@@ -175,7 +200,7 @@ class HermesRoomSends
     if (unsent == null || !unsent.failed) return Future.value();
     final sending = unsent._with(state: HermesRoomSendState.sending);
     _put(room, [...of(room).where((one) => one.id != id), sending]);
-    return _post(room, sending, service);
+    return _post(room, sending, service, _store(room));
   }
 
   /// Lets go of the message [id] that wasn't sent.
@@ -208,12 +233,14 @@ class HermesRoomSends
     unawaited(_store(room));
   }
 
+  /// [stored] by now, not once it has its turn: the one before it can hang.
   Future<void> _post(
     HermesRoomPlace room,
     HermesRoomUnsent unsent,
     HermesDesktopApiService service,
+    Future<void> stored,
   ) => (_lines[room] ??= Lock()).synchronized(() async {
-    await _store(room);
+    await stored;
     try {
       await service.sendRoomMessage(room.roomId, unsent.send);
       _change(
@@ -259,9 +286,10 @@ class HermesRoomSends
     };
   }
 
-  /// Stores what Hermes doesn't have of [room], as it is by its turn.
+  /// Stores what Hermes doesn't have of [room], as it is by its turn. Nothing is
+  /// written over what couldn't be read.
   Future<void> _store(HermesRoomPlace room) async {
-    await open(room);
+    if (!await open(room)) return;
     await (_stores[room] ??= Lock()).synchronized(() async {
       if (!ref.mounted) return;
       final waiting = [
