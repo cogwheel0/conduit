@@ -328,8 +328,13 @@ void _switchCases(_Pump pump) {
     await rig.change(_modelRow('active', _model1Key));
     await rig.change(_modelRow('active', _model1Key));
     check(asked.sides).deepEquals([false, true]);
+    // Typed meanwhile, it is not given up for what is read.
+    await rig.change(_modelRow('description', _model1Key), 'Charts stars');
     read.complete();
     await rig.settle(Future<void>.value());
+    check(rig.row(_model1, _modelRow('description', _model1Key))!.value)
+        .equals('Charts stars');
+    check(rig.page(_model1).confirmActionId).isNotNull();
   });
 
   for (final (name, page, row) in [

@@ -152,12 +152,15 @@ mixin WorkspaceSwitching<T>
         shows: (_) => _update(session, (items) => items),
       );
     } catch (_) {
-      if (session.isCurrent(ref)) _takeConfirmed(session, id);
+      if (session.isCurrent(ref) && _takeConfirmed(session, id) != null) {
+        await _refreshed(session);
+      }
       rethrow;
     }
     session.ensureCurrent(ref);
     final item = last ? _takeConfirmed(session, id) : its.confirmed(id);
     if (last && item != null) {
+      await _refreshed(session);
       // Read after it failed, and still on the other side.
       if (its._failed[id] case (
         final error,
@@ -165,10 +168,13 @@ mixin WorkspaceSwitching<T>
       )? when its.isOn(item) != on) {
         Error.throwWithStackTrace(error, stackTrace);
       }
-      await refreshWorkspaceAfterWrite(session, ref, 'switch', refresh, () {});
     }
     return (last: last, item: item);
   }
+
+  /// The chat follows the list as it is read: what it offers and has chosen.
+  Future<void> _refreshed(WorkspaceSessionIdentity session) =>
+      refreshWorkspaceAfterWrite(session, ref, 'switch', refresh, () {});
 
   /// Lists item [id] as the server confirmed it, if it did, and answers it so.
   T? _takeConfirmed(WorkspaceSessionIdentity session, String id) {

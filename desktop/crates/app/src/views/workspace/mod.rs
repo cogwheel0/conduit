@@ -824,6 +824,7 @@ impl WorkspacePane {
         cx: &mut Context<Self>,
     ) {
         match event {
+            EditorEvent::Adopted => self.editor_follows_press(section, cx),
             EditorEvent::Created(id) => {
                 self.selected.insert(section, id.clone());
                 self.load(section, false, cx);

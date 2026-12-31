@@ -45,6 +45,9 @@ final class _Tools implements HttpClientAdapter {
   /// The requests about the tool itself: `flip` and `read`.
   final asked = <String>[];
 
+  /// How often the list was read, which the chat follows.
+  int lists = 0;
+
   /// Holds the next answer.
   Completer<void>? hold;
 
@@ -91,6 +94,7 @@ final class _Tools implements HttpClientAdapter {
       if (!readable) unheard();
       return _json(_tool);
     }
+    lists++;
     // Only the list says what the account may do.
     return _json([
       {..._tool, 'write_access': true},
@@ -269,12 +273,14 @@ void main() {
       'that one', () async {
     server.goes.addAll([_Goes.taken, _Goes.refused]);
     final held = server.hold = Completer<void>();
+    final read = server.lists;
     final off = press(false);
     final on = check(press(true)).throws<DioException>();
     await pumpEventQueue();
     held.complete();
     await on;
     check((await off).last).isFalse();
+    check(server.lists).equals(read + 1);
     check(server.asked).deepEquals(['flip', 'flip']);
     check((server.on, shown())).equals((false, false));
     final its = container.read(workspaceSwitchesProvider).tools;

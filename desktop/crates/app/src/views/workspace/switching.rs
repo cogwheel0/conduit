@@ -78,8 +78,27 @@ impl WorkspacePane {
         };
         let row = self.list(section).items.iter().find(|i| i.id == id);
         if let Some(on) = row.and_then(|item| item.active)
-            && !self.pressed.is_out(&key(section, &id))
+            && self.pressed.pressed(&key(section, &id)).is_none()
         {
+            match &editor {
+                EditorView::Model(e) => e.update(cx, |e, cx| {
+                    e.active_is(on);
+                    cx.notify();
+                }),
+                _ => {
+                    editor.turn(Some(on), cx);
+                }
+            }
+        }
+    }
+
+    /// Read anew while a press is on its way, the open editor shows that one's side.
+    pub(super) fn editor_follows_press(&mut self, section: WorkspaceSection, cx: &mut App) {
+        let Some(editor) = self.editors.get(&section).cloned() else {
+            return;
+        };
+        let id = editor.item_id(cx);
+        if let Some(on) = id.and_then(|id| self.pressed.pressed(&key(section, &id))) {
             editor.turn(Some(on), cx);
         }
     }
@@ -310,5 +329,67 @@ mod tests {
         assert_eq!(state(vcx), (false, true), "and pressed");
         vcx.run_until_parked();
         assert_eq!(state(vcx), (true, true), "and refused");
+
+        // The switch changed in the editor stays unsaved over a list read again, and is
+        // nothing to save any more once the server has it so.
+        open.update(vcx, |e, _| {
+            e.model.hidden = !e.model.hidden;
+            e.model.active = false;
+        });
+        for (listed, dirty) in [(true, true), (false, false)] {
+            daemon.returns::<methods::WorkspaceList>(
+                serde_json::from_value(json!({
+                    "kind": "models", "items": [row(listed)], "total": 1
+                }))
+                .unwrap(),
+            );
+            pane.update(vcx, |p, cx| p.load(WorkspaceSection::Models, false, cx));
+            vcx.run_until_parked();
+            assert!(!open.read_with(vcx, |e, _| e.model.active));
+            assert_eq!(vcx.update(|_, cx| editor.is_dirty(cx)), dirty);
+        }
+    }
+
+    /// The item read by its editor from before the press shows the side pressed all the same.
+    #[gpui_kit::test]
+    fn a_late_read_shows_the_side_pressed(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let skill =
+            |on: bool| json!({"kind": "skills", "id": "tides", "name": "Tides", "active": on});
+        daemon.returns::<methods::WorkspaceList>(
+            serde_json::from_value(json!({"kind": "skills", "items": [skill(true)], "total": 1}))
+                .unwrap(),
+        );
+        daemon.returns::<methods::WorkspaceGet>(editor::bench::detail(
+            WorkspaceKind::Skills,
+            json!({"id": "tides", "name": "Tides", "active": true}),
+        ));
+        daemon.returns::<methods::WorkspaceToggle>(serde_json::from_value(skill(false)).unwrap());
+        let pane = vcx.update(|window, cx| {
+            let stores = stores.clone();
+            cx.new(|cx| WorkspacePane::new(stores, WorkspaceSection::Skills, window, cx))
+        });
+        vcx.run_until_parked();
+        let read = daemon.hold::<methods::WorkspaceGet>();
+        let answer = daemon.hold::<methods::WorkspaceToggle>();
+        vcx.update(|window, cx| {
+            pane.update(cx, |p, cx| {
+                p.open_now(WorkspaceSection::Skills, Some("tides".into()), window, cx);
+                p.toggle(WorkspaceSection::Skills, "tides".into(), cx);
+            })
+        });
+        vcx.run_until_parked();
+        read.release();
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            pane.update(vcx, |p, cx| {
+                let editor = p.editors[&WorkspaceSection::Skills].clone();
+                editor.turn(None, cx)
+            })
+        };
+        assert_eq!(shown(vcx), Some(false));
+        answer.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), Some(false));
     }
 }

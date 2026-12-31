@@ -885,7 +885,11 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
 
   // -- Loading -----------------------------------------------------------------
 
-  Future<void> _load(WorkspaceModelEditor editor) async {
+  /// Not [overEdits], what was typed since stays, and what was read is dropped.
+  Future<void> _load(
+    WorkspaceModelEditor editor, {
+    bool overEdits = true,
+  }) async {
     final l10n = _l10n;
     final id = workspaceIdOfKey(editor.key);
     if (l10n == null || id == null) return;
@@ -913,7 +917,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
     editor.loading = false;
     if (summary == null) {
       editor.loadFailed = true;
-    } else {
+    } else if (overEdits || !editor.edited) {
       editor.adopt(_stateFor(summary), from: summary);
     }
     await _applyEditor(l10n, editor);
@@ -1452,14 +1456,15 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
 
   Future<void> _reload(
     AppLocalizations l10n,
-    WorkspaceModelEditor editor,
-  ) async {
+    WorkspaceModelEditor editor, {
+    bool overEdits = true,
+  }) async {
     final id = workspaceIdOfKey(editor.key);
     if (id == null) return;
     _ref.invalidate(workspaceModelDetailProvider(id));
     final notice = editor.notice;
     final noticeIsError = editor.noticeIsError;
-    await _load(editor);
+    await _load(editor, overEdits: overEdits);
     if (!_current(editor)) return;
     editor
       ..notice = notice
@@ -1509,28 +1514,18 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
       draw,
     );
     if (again || editor.busy) return;
-    // Switching on or off reads the model again, so what is typed would go.
+    // Switching on or off reads the model again, so what is typed goes, now.
     if (editor.edited) {
-      final answer = await _surface.ask(
-        title: l10n.workspaceEditorDiscardTitle,
-        message: l10n.workspaceEditorDiscardMessage,
-        actions: [
-          NativeSheetAlertAction(
-            'keep',
-            l10n.workspaceEditorKeepEditing,
-            style: NativeSheetAlertStyle.cancel,
-          ),
-          NativeSheetAlertAction(
-            'discard',
-            l10n.workspaceEditorDiscardConfirm,
-            style: NativeSheetAlertStyle.destructive,
-          ),
-        ],
-      );
-      if (answer != 'discard' || !_current(editor)) return;
+      final discards = await mayDiscardEdits(_surface, l10n);
+      if (!discards || !_current(editor)) return;
+      final active = state.draft.isActive;
+      if (editor.summary case final read?) {
+        editor.adopt(_stateFor(read), from: read);
+        editor.state!.draft.isActive = active;
+      }
     }
     var taken = false;
-    editor.active.begin(!state.draft.isActive);
+    editor.active.begin(!editor.state!.draft.isActive);
     await _operate(
       l10n,
       editor,
@@ -1542,7 +1537,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
       failure: l10n.workspaceModelSaveFailed,
       done: () async => _say(editor, l10n.workspaceModelSaved, error: false),
     );
-    if (taken && _current(editor)) await _reload(l10n, editor);
+    if (taken && _current(editor)) await _reload(l10n, editor, overEdits: false);
   }
 
   Future<void> _toggleHidden(

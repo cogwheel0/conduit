@@ -624,6 +624,7 @@ impl ModelEditor {
         self.initial_builtin = builtin;
         self.id_typed = true;
         self.submitted = false;
+        cx.emit(EditorEvent::Adopted);
         cx.notify();
     }
 
@@ -1113,6 +1114,17 @@ impl ModelEditor {
     pub(super) fn has_active(&mut self, on: bool) {
         self.model.active = on;
         self.initial.active = on;
+    }
+
+    /// The server has the model's switch `on`. One changed here and not saved stays.
+    pub(super) fn active_is(&mut self, on: bool) {
+        if self.model.active == self.initial.active {
+            self.model.active = on;
+        }
+        self.initial.active = on;
+        if let Some(model) = self.detail.as_mut().and_then(|d| d.model.as_mut()) {
+            model.active = on;
+        }
     }
 }
 

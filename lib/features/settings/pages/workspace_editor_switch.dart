@@ -1,7 +1,32 @@
 import 'dart:async';
 
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/features/settings/settings_pages.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_switches.dart';
+
+/// Whether what was changed in an editor may go.
+Future<bool> mayDiscardEdits(
+  SettingsSurface surface,
+  AppLocalizations l10n,
+) async =>
+    await surface.ask(
+      title: l10n.workspaceEditorDiscardTitle,
+      message: l10n.workspaceEditorDiscardMessage,
+      actions: [
+        NativeSheetAlertAction(
+          'keep',
+          l10n.workspaceEditorKeepEditing,
+          style: NativeSheetAlertStyle.cancel,
+        ),
+        NativeSheetAlertAction(
+          'discard',
+          l10n.workspaceEditorDiscardConfirm,
+          style: NativeSheetAlertStyle.destructive,
+        ),
+      ],
+    ) ==
+    'discard';
 
 /// The switch of an item whose editor is open. It shows each press at once; the rest of
 /// the editor waits for the answer. What handles a press is not awaited: Settings hands

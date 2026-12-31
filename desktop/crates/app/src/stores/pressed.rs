@@ -43,9 +43,9 @@ impl Pressed {
         }
     }
 
-    /// Whether a press of `id` is not answered yet.
-    pub fn is_out(&self, id: &str) -> bool {
-        self.out.contains_key(id)
+    /// The side pressed last for `id`, while that is not answered.
+    pub fn pressed(&self, id: &str) -> Option<bool> {
+        self.out.get(id).map(|press| press.on)
     }
 
     /// Press `number` of `id` was answered: the daemon's last word before that, or nothing
