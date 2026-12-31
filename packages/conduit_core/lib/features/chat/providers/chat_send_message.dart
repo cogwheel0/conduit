@@ -492,7 +492,9 @@ Future<void> _sendMessageInternal(
       );
     });
   }
-  messagesNotifier.addMessages([userMessage, assistantPlaceholder]);
+  messagesNotifier
+    ..answersAskedHere.add(placeholder)
+    ..addMessages([userMessage, assistantPlaceholder]);
   if (!reviewerMode && !usesHermes && directRoute == null) {
     _markThroughAccount(ref, openWebUiDirectRoute, turn: assistantMessageId);
   }

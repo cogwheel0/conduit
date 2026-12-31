@@ -288,6 +288,13 @@ void main() {
       );
       clock.elapse(const Duration(seconds: 1));
       readsOn(clock);
+      final reply = app.container.read(chatMessagesProvider).last;
+      check(reply.content).equals('Two.');
+      check(
+        app.container
+            .read(chatMessagesProvider.notifier)
+            .wasAskedHere(reply.id),
+      ).isTrue();
     });
 
     inSync('a chat that is opened is read at once', (clock) {

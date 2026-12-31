@@ -47,6 +47,10 @@ import 'package:conduit_core/ports/database_opener.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
+import 'package:conduit_core/utils/model_display_name.dart';
+
 import 'package:conduit_core/services/direct_replay_output.dart'
     show kSavedOnDirectConnectionMetadataKey;
 import 'package:conduit_core/services/api_service.dart';
@@ -101,7 +105,11 @@ final class _Api extends ApiService {
   Future<List<Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) async => [_accountDefault, ...more, if (includeHidden) ...hidden];
+  }) async => away
+      ? throw StateError('no way to the server')
+      : [_accountDefault, ...more, if (includeHidden) ...hidden];
+
+  static bool away = false;
 
   /// The chat as the server has it, saying nothing of where it is kept.
   @override
@@ -1226,7 +1234,18 @@ void main() {
       open(
         app,
         withChatStorageProvenance(
-          _chat('librechat:Sample:kept'),
+          _chat('librechat:Sample:kept').copyWith(
+            messages: [
+              ChatMessage(
+                id: 'answer',
+                role: 'assistant',
+                content: 'Kept.',
+                timestamp: DateTime.utc(2026),
+                model: 'kept',
+                metadata: const {'modelName': 'The keeper'},
+              ),
+            ],
+          ),
           ChatStorageKind.libreChat,
         ),
       );
@@ -1236,6 +1255,10 @@ void main() {
             .read(selectedModelProvider.notifier)
             .show(const Model(id: 'librechat:Sample:kept', name: 'Kept'));
       }
+      // Nor does the page wait for its name.
+      check(
+        app.container.read(openChatModelShownProvider),
+      ).equals((pending: false, own: 'The keeper'));
       await check(
         Future<void>.sync(() => prepareChatTurnBackend(app.container)),
       ).throws<ChatBackendNotReadyException>(

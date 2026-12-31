@@ -39,11 +39,16 @@ class ConversationSelectionState {
   const ConversationSelectionState({
     this.generation = 0,
     this.pendingConversationId,
+    this.pendingTitle,
     this.isLoading = false,
   });
 
   final int generation;
   final String? pendingConversationId;
+
+  /// What the list it was chosen from calls that chat; null where nothing did,
+  /// as for a link.
+  final String? pendingTitle;
   final bool isLoading;
 }
 
@@ -229,6 +234,7 @@ class ConversationSelectionController
     state = ConversationSelectionState(
       generation: generation,
       pendingConversationId: scopedId,
+      pendingTitle: summary.title.isEmpty ? null : summary.title,
       isLoading: true,
     );
     ref.read(chat.isLoadingConversationProvider.notifier).set(true);

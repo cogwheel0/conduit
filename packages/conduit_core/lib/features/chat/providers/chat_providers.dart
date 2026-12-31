@@ -434,6 +434,7 @@ part 'chat_direct_routing.dart';
 part 'chat_direct_send_checks.dart';
 part 'chat_direct_turns.dart';
 part 'chat_direct_completion.dart';
+part 'chat_answers_asked_here.dart';
 part 'chat_earlier_messages.dart';
 part 'chat_error_content.dart';
 part 'chat_feature_defaults.dart';

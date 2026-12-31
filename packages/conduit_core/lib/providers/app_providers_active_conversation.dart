@@ -613,6 +613,10 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
     if (started != null) {
       return withChatStorageProvenance(started, ChatStorageKind.libreChat);
     }
+    // Another account's by now: its server is told nothing of this chat.
+    if (!libreChatReadIsCurrent(libreChatDatabase)) {
+      throw const LibreChatAccountChangedException();
+    }
     ref.read(conversationReadsProvider)._fromServer(conversationId);
     final pulled = await ref
         .read(libreChatPrimarySyncProvider)

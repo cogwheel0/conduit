@@ -47,6 +47,21 @@
       "title": "Herons"
     },
     {
+      "name": "a refused delete says where the chat is",
+      "refused": [{"refusal": "deleted", "title": "Herons"}],
+      "says": "chatDeleteRefused",
+      "title": "Herons"
+    },
+    {
+      "name": "one chat, a delete and a change that waited for it",
+      "refused": [
+        {"refusal": "deleted", "title": "Herons"},
+        {"refusal": "changed", "title": "Herons"}
+      ],
+      "says": "chatChangeRefused",
+      "title": "Herons"
+    },
+    {
       "name": "one chat, a change, and then it is gone",
       "refused": [
         {"refusal": "changed", "title": "Herons"},

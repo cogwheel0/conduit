@@ -22,7 +22,8 @@ NoteAnswerer answererToNote(
   final ChatModelRead read = ref.read;
   final keptThere = accountMayKeepConnections(read) ? models : <Model?>[];
   final notes = [
-    if (!onlyAnswerer && models.length == 1) ?_noteOnDevice(read, models.single),
+    if (!onlyAnswerer && models.length == 1)
+      ?_noteOnDevice(read, models.single),
     for (final model in keptThere)
       ?switch (directBindingOf(model)) {
         null when model != null && ModelService.of(model).isOpenWebUi =>
@@ -54,9 +55,8 @@ void noteModelPicked(dynamic ref, Conversation? chat, Model model) {
   final note = _noteOnDevice(read, model);
   if (note == null) return;
   unawaited(
-    read(
-      chatConnectionNotesProvider.notifier,
-    ).put(read(appDatabaseProvider), chat!.id, [note]),
+    read(chatConnectionNotesProvider.notifier)
+        .put(read(appDatabaseProvider), chat!.id, [note]),
   );
 }
 
@@ -85,17 +85,14 @@ ChatConnectionNote? _noteOnDevice(ChatModelRead read, Model? model) {
 ) {
   if (chat == null || !isKeptInOpenWebUi(chat)) return (note: null);
   final notes = read(chatConnectionNotesProvider);
-  final told = read(
-    chatConnectionNotesProvider.notifier,
-  ).of(chat.id, ChatConnectionNote.ownModel);
+  final told = read(chatConnectionNotesProvider.notifier)
+      .of(chat.id, ChatConnectionNote.ownModel);
   if (told != null) return told.note?.profileId == null ? (note: null) : told;
   // A chat its server has no model of is on the one selected, as ever, and
   // where nothing else hangs on them, notes that can't be read hold no chat
   // back.
   return _savedModelId(chat).isEmpty ||
-          notes.hasError &&
-              !notes.isLoading &&
-              !accountMayKeepConnections(read)
+          notes.hasError && !notes.isLoading && !accountMayKeepConnections(read)
       ? (note: null)
       : null;
 }
@@ -175,26 +172,65 @@ ChatModel? _notedIn(ChatModelRead read, Conversation? chat) {
       const NoModel();
 }
 
-/// Whether it is still to be found which model the open chat uses, so that the
-/// one selected may be another's: a header or a message box names none then.
-final openChatModelPendingProvider = Provider.autoDispose<bool>((ref) {
+/// What a header or a message box may say of the open chat's model: the one
+/// selected, unless it is [pending], for that may be another chat's then. [own]
+/// is the chat's own by what this device knows of it, in place of the selected.
+typedef OpenChatModelShown = ({bool pending, String? own});
+
+final openChatModelShownProvider = Provider.autoDispose<OpenChatModelShown>((
+  ref,
+) {
+  const selectedOne = (pending: false, own: null);
+  const pending = (pending: true, own: null);
+  if (ref.watch(isLoadingConversationProvider)) return pending;
   final chat = ref.watch(activeConversationProvider);
   // A pick is read from its notifier.
   ref.watch(isManualModelSelectionProvider);
   final selected = ref.watch(selectedModelProvider);
-  if (chat == null) return false;
+  if (chat == null) return selectedOne;
   bool isSelected(Model? model) =>
       model?.id == selected?.id &&
-      (model == null ||
-          ModelService.of(model) == ModelService.of(selected!));
-  return switch (chatModelNow(ref.watch, chat)) {
+      (model == null || ModelService.of(model) == ModelService.of(selected!));
+  switch (chatModelNow(ref.watch, chat)) {
     // The selection follows a moment later.
-    UsesModel(:final model) => !isSelected(model),
-    FindingModel(answerer: true) => true,
-    FindingModel(:final shown) => shown == null || !isSelected(shown),
-    NoModel() => false,
-  };
+    case UsesModel(:final model):
+      return isSelected(model) ? selectedOne : pending;
+    case FindingModel(:final shown?, answerer: false) when isSelected(shown):
+      return selectedOne;
+    case FindingModel(answerer: false, loading: false)
+        when _listsAreCutOff(ref.watch, chat):
+      final own = _ownModelName(chat);
+      return own == null ? pending : (pending: false, own: own);
+    case FindingModel():
+      return pending;
+    case NoModel():
+      return selectedOne;
+  }
 });
+
+/// Whether no list that could name [chat]'s model is on its way.
+bool _listsAreCutOff(ChatModelRead read, Conversation chat) {
+  bool failed(AsyncValue<Object?> list) => list.hasError && !list.isLoading;
+  return !read(isOnlineProvider) ||
+      failed(read(modelsProvider)) ||
+      isLibreChatConversation(chat) &&
+          failed(read(libreChatModelCatalogProvider));
+}
+
+/// The name of [chat]'s saved model as its answers show it, else its id. A
+/// LibreChat id is the app's own, so there only an answer names it.
+String? _ownModelName(Conversation chat) {
+  final libreChat = isLibreChatConversation(chat);
+  final id = _savedModelId(chat);
+  final answer = chat.messages.reversed
+      .where((m) => m.role == 'assistant' && (libreChat || m.model == id))
+      .firstOrNull;
+  return chatModelPresentation(
+    rawModel: libreChat ? answer?.model : id,
+    fallbackModelName: answer == null ? null : _messageModelName(answer),
+    models: null,
+  ).displayName;
+}
 
 String? _addressOf(ChatModelRead read, String profileId) =>
     read(openWebUiDirectConnectionsProvider).value?.records

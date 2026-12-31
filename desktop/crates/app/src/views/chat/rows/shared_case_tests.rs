@@ -3,7 +3,8 @@
 use gpui_kit::TestAppContext;
 
 use super::*;
-use crate::shared_cases::{bool_at, cases_at, same, str_at, verdict};
+use crate::shared_cases::{bool_at, cases, cases_at, same, str_at, strings_at, verdict};
+use crate::stores::chat::empty_block;
 
 /// The gates hold for a row: a question is edited by the chat, an answer run
 /// again by the chat and by what the daemon lists for it, which it takes from
@@ -226,4 +227,105 @@ fn retry_in_another_columns_error_moves_the_chat_there_first(cx: &mut TestAppCon
             assert_eq!(asked(), (vec![], one));
         }
     }
+}
+
+/// The suggestions a row offers, as the core's `assistantFollowUpsView` has
+/// it. The daemon trims them and sends three at most, as here. The desktop
+/// makes room for them (`shown`) only where it offers some.
+#[test]
+fn the_core_shared_follow_up_cases() {
+    let results = cases("transcript/follow_ups.json")
+        .iter()
+        .map(|case| {
+            let f = case.take(&["input", "expected"]);
+            let input = f["input"].as_object().unwrap();
+            let mut block = empty_block(MessageBlockKind::FollowUps);
+            block.follow_ups = Some(
+                strings_at(input, "followUps")
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .take(3)
+                    .collect(),
+            );
+            let item = RowItem {
+                last_answer: bool_at(input, "rowShowsFollowUps", false),
+                streaming: !bool_at(input, "responseCompleted", false),
+                blocks: vec![block],
+                ..Default::default()
+            };
+            let flags = RowFlags {
+                can_follow_up: !bool_at(input, "readOnly", false),
+                ..Default::default()
+            };
+            let offered = follow_ups_of(&item, &flags)
+                .filter(|_| offers_follow_ups(&item, bool_at(input, "footerShown", false)));
+            let expected = f["expected"].as_object().unwrap();
+            let room = same(offered.is_some(), bool_at(expected, "shown", false));
+            let want = strings_at(expected, "offered");
+            assert_eq!(offered.unwrap_or_default(), want, "{:?}", case.name);
+            (case.name.clone(), room)
+        })
+        .collect();
+    verdict("transcript/follow_ups.json", results, FOLLOW_UP_DIFFERENCES);
+}
+
+/// Cases on which the desktop differs from the core, on purpose.
+const FOLLOW_UP_DIFFERENCES: &[(&str, &str)] = &[
+    (
+        "kept odd case: a read-only chat makes room for suggestions but offers none",
+        "the desktop leaves no empty room",
+    ),
+    (
+        "kept odd case: only blank suggestions make room but offer none",
+        "the desktop leaves no empty room",
+    ),
+];
+
+/// When a running answer says that it waits, as the core's
+/// `assistantShowsThinkingLabel` has it. The answer comes as the daemon sends
+/// it: a hidden status line not at all.
+#[test]
+fn the_core_shared_thinking_label_cases() {
+    let results = cases("transcript/thinking_label.json")
+        .iter()
+        .map(|case| {
+            let f = case.take(&["message", "hasStreamedContent", "expected"]);
+            let message = f["message"].as_object().unwrap();
+            let count = |field: &str| message.get(field).and_then(|n| n.as_u64()).unwrap_or(0);
+            let streamed = bool_at(f, "hasStreamedContent", false);
+            let mut text = empty_block(MessageBlockKind::Text);
+            text.markdown = Some(if streamed {
+                "Sure,".into()
+            } else {
+                str_at(message, "content").unwrap().to_string()
+            });
+            let mut blocks = vec![text];
+            let lines = message.get("statusHistory").and_then(|s| s.as_array());
+            let visible = |l: &serde_json::Value| l["hidden"].as_bool() != Some(true);
+            if lines.is_some_and(|l| l.iter().any(visible)) {
+                let mut status = empty_block(MessageBlockKind::Status);
+                status.summary = Some("Reading the tide table".into());
+                blocks.push(status);
+            }
+            if count("fileCount") > 0 {
+                let mut files = empty_block(MessageBlockKind::Files);
+                files.files = Some(vec![
+                    serde_json::from_value(serde_json::json!({"name": "Tides.png"})).unwrap(),
+                ]);
+                blocks.push(files);
+            }
+            if count("codeExecutionCount") > 0 {
+                blocks.push(empty_block(MessageBlockKind::CodeInterpreter));
+            }
+            (
+                case.name.clone(),
+                same(
+                    nothing_to_show(&blocks, |_| None),
+                    bool_at(f, "expected", false),
+                ),
+            )
+        })
+        .collect();
+    verdict("transcript/thinking_label.json", results, &[]);
 }

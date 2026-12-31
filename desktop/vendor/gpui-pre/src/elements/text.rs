@@ -18,6 +18,47 @@ use std::{
     sync::Arc,
 };
 
+/// Conduit patch 16: a text placed while [`watch_text`] ran.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextPlace {
+    /// A hash of the text.
+    pub says: u64,
+    /// The text, up to its first line break.
+    pub text: SharedString,
+    /// Where it is, in window coordinates.
+    pub bounds: Bounds<Pixels>,
+}
+
+thread_local! {
+    static WATCHED_TEXT: RefCell<Option<Vec<TextPlace>>> = const { RefCell::new(None) };
+}
+
+/// How many texts were told so far, for a prepaint that may be discarded.
+pub(crate) fn watched_texts() -> usize {
+    WATCHED_TEXT.with_borrow(|texts| texts.as_ref().map_or(0, Vec::len))
+}
+
+pub(crate) fn forget_watched_texts(from: usize) {
+    WATCHED_TEXT.with_borrow_mut(|texts| {
+        if let Some(texts) = texts {
+            texts.truncate(from);
+        }
+    });
+}
+
+/// Conduit patch 16: runs `prepaint`, and tells each text it placed, in order.
+pub fn watch_text<R>(prepaint: impl FnOnce() -> R) -> (R, Vec<TextPlace>) {
+    let outer = WATCHED_TEXT.replace(Some(Vec::new()));
+    let result = prepaint();
+    let texts = WATCHED_TEXT.replace(outer).unwrap_or_default();
+    WATCHED_TEXT.with_borrow_mut(|outer| {
+        if let Some(outer) = outer {
+            outer.extend_from_slice(&texts);
+        }
+    });
+    (result, texts)
+}
+
 /// An [`Element`] that renders text.
 ///
 /// In general, [`Text`] objects should be created via the [`text`] macro:
@@ -794,6 +835,19 @@ impl TextLayout {
             .with_context(|| format!("measurement has not been performed on {text}"))
             .unwrap();
         element_state.bounds = Some(bounds);
+        WATCHED_TEXT.with_borrow_mut(|texts| {
+            if let Some(texts) = texts {
+                use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+                let mut says = DefaultHasher::new();
+                text.hash(&mut says);
+                let line = element_state.lines.first();
+                texts.push(TextPlace {
+                    says: says.finish(),
+                    text: line.map(|line| line.text.clone()).unwrap_or_default(),
+                    bounds,
+                });
+            }
+        });
     }
 
     fn paint(&self, text: &str, window: &mut Window, cx: &mut App) {

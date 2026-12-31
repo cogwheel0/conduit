@@ -12,6 +12,7 @@ import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 
 import 'assistant_message_widget.dart' show AssistantMessageWidget;
+import 'chat_timeline_row.dart' show TimelineRowLayout;
 import 'streaming_turn_footer.dart' show kStreamingTurnFooterRowHeight;
 
 /// The id message [id] was first shown with, which its state goes by: under a
@@ -43,10 +44,25 @@ class AnswerButtonsRoom extends StatelessWidget {
   );
 }
 
-/// All words of an answer that ended are on screen: nothing it still gets
-/// takes the page along.
-class AnswerWholeNotification extends Notification {
-  const AnswerWholeNotification();
+/// What an answer's row says of the words of an answer that ended.
+sealed class AnswerNotification extends Notification {
+  AnswerNotification(BuildContext answer)
+    : row = answer
+          .findAncestorWidgetOfExactType<TimelineRowLayout>()
+          ?.messageId;
+
+  /// The transcript's row it is in.
+  final String? row;
+}
+
+/// They are prepared beside the frames, and come later.
+class AnswerComesNotification extends AnswerNotification {
+  AnswerComesNotification(super.answer);
+}
+
+/// All of them are on screen: nothing it still gets takes the page along.
+class AnswerWholeNotification extends AnswerNotification {
+  AnswerWholeNotification(super.answer);
 }
 
 /// For an answer's row: tells the page once an ended answer is laid out whole.
@@ -68,6 +84,13 @@ mixin TellsAnswerWhole on ConsumerState<AssistantMessageWidget> {
       ..awaitsFormulas = answerRuns(widget)
       ..drawsAtOnce = answerRuns(widget)
       ..addListener(_nothingLeft);
+    if (answerRuns(widget)) return;
+    // Its text says what it lacks as it is built.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || answerKeeper.isWhole || answerRuns(widget)) return;
+      _ended = true;
+      AnswerComesNotification(context).dispatch(context);
+    });
   }
 
   @override
@@ -117,7 +140,7 @@ mixin TellsAnswerWhole on ConsumerState<AssistantMessageWidget> {
       if (!mounted || !_ended || !answerKeeper.isWhole) return;
       _formulas?.cancel();
       answerKeeper.stopAwaitingFormulas();
-      const AnswerWholeNotification().dispatch(context);
+      AnswerWholeNotification(context).dispatch(context);
       if (holdsSuggestions) setState(() => holdsSuggestions = false);
     });
   }

@@ -52,6 +52,12 @@ copied, and says `publish = false`, so the licence notices list the crate once
    so Shift-Tab into the row above scrolls by that row, not a whole page.
    `conduit-components`' `focus_reveal` tests cover both.
 
+   A list goes to one place in a frame. A focused element whose request came
+   after another was taken asks once more in the next frame
+   (`Window::reveal_focused_again`); it asks once per focus change, so its
+   control stayed out of view. The chat's transcript moves its list for what
+   comes above the words read (its `asked_place` tests).
+
 4. `src/elements/div.rs`, `InteractiveElement::aria_live` and
    `Interactivity::write_a11y_info`: an element can be a live region
    (AccessKit's `Node::set_live`); `src/gpui.rs` re-exports `Live`.
@@ -194,6 +200,26 @@ copied, and says `publish = false`, so the licence notices list the crate once
     ⌘C on selected text and in a text field, and a code block's button, are
     written by views that know nothing of it. Covered by the app's
     `a_waiting_copy_gives_way_to_what_came_after_it`.
+
+16. `src/elements/text.rs`, `watch_text` and `TextPlace`: runs a prepaint and
+    tells each text it placed: what it says, a hash of that, and its bounds. In
+    `src/window.rs`, `Window::transact` drops those of a discarded prepaint.
+
+    The desktop chat holds the first words on its page while a message gets
+    something above them. It finds them again by what they say, and nothing
+    else tells where a paragraph inside a text view stands. Outside
+    `watch_text` it costs one look at a thread-local for each text. Covered by
+    the app's `what_one_reads_stays_whatever_comes_above_it`.
+
+17. `src/elements/list.rs`, `ListState::prepaint_items`: the items are laid out
+    under a content mask of the list's bounds, as they are placed.
+
+    A long answer in the desktop chat keeps the height of its pieces that are
+    far from the page, and has to know in layout whether the page still is as
+    wide as when they were measured. The mask there was the window's, which a
+    side pane beside the list doesn't change, so they kept a wrong height for
+    one frame. Covered by the app's
+    `what_one_reads_stays_as_the_page_gets_narrower`.
 
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
