@@ -24,6 +24,7 @@ extension _LateFollowUps on TurnsService {
       return;
     }
     turn.lateFollowUps = now;
+    final switches = _container.read(accountSwitchCountProvider);
     unawaited(() async {
       // The windows are given the stored copy, which has them after this one's
       // write: that is asked for once the listeners of the messages are through.
@@ -31,12 +32,16 @@ extension _LateFollowUps on TurnsService {
       await _container
           .read(chatLocksProvider)
           .runExclusive(chatId, () async {});
-      if (!_disposed) _announce(chatId);
+      if (_disposed ||
+          _container.read(accountSwitchCountProvider) != switches) {
+        return;
+      }
+      _announce(chatId);
     }());
   }
 
-  /// The server runs nothing in [chatId] any more, so what it made after the answer
-  /// is saved. No turn here may be left to hear of it.
+  /// The server says that [chatId] runs nothing any more ([ActiveChatIds.idle]), so
+  /// what it made after the answer is saved. No turn here may be left to hear of it.
   void _readOnceIdle(String chatId) {
     if (_followsAppChat ||
         _disposed ||

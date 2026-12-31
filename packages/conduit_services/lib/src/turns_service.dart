@@ -369,10 +369,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ..._followHermesOnceThere(),
         _container.listen<Set<String>>(
           activeChatIdsProvider,
-          (before, now) {
-            _followElsewhere();
-            before?.difference(now).forEach(_readOnceIdle);
-          },
+          (_, _) => _followElsewhere(),
         ),
         // A window that was open before the account had signed in again.
         _container.listen<LibreChatStreamClient?>(
@@ -396,6 +393,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           .read(activeChatIdsProvider.notifier)
           .startedAgain
           .listen(_startedElsewhere);
+      _idles = _container
+          .read(activeChatIdsProvider.notifier)
+          .idle
+          .listen(_readOnceIdle);
     }
     _remaps = _container
         .read(syncEngineProvider.notifier)
@@ -427,7 +428,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   final Set<String> _lookAgain = <String>{};
   final Set<String> _lookAgainInHermes = <String>{};
 
-  StreamSubscription<String>? _startsElsewhere;
+  StreamSubscription<String>? _startsElsewhere, _idles;
   StreamSubscription<String>? _hermesSessions;
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
@@ -3584,6 +3585,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _disposed = true;
     await _remaps?.cancel();
     await _startsElsewhere?.cancel();
+    await _idles?.cancel();
     _hearHermesSessions(null);
     for (final watch in _accountWatches) {
       watch.close();
