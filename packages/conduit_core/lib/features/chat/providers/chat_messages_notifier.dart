@@ -4379,6 +4379,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               ? null
               : localEchoRowForMessage(chatId, trailingUser),
           assistant: localEchoRowForMessage(chatId, assistant),
+          followsNothing:
+              trailingUser?.metadata?.containsKey('parentId') == true &&
+              message_tree.chatMessageParentId(trailingUser!) == null,
         );
       });
     } catch (error, stackTrace) {

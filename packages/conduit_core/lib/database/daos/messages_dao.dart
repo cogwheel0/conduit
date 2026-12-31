@@ -509,17 +509,19 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  /// D-07 completed-turn echo. Caller holds the chat lock. Reads the current
-  /// active branch tip, links the echoed user to that tip, links the assistant
+  /// D-07 completed-turn echo. Caller holds the chat lock. Links the echoed
+  /// user to the message it follows ([_parentOfEchoedTurn]) and the assistant
   /// to the echoed user, and advances chats.currentMessageId to the assistant
-  /// in the same transaction as the message writes. Replaying the same turn is
-  /// idempotent: existing turn rows are used to recover the pre-turn tip so the
-  /// user row is never re-parented to its own assistant. What was marked as
+  /// in the same transaction as the message writes. What was marked as
   /// changed here and is still to be saved stays marked ([_wasWhole]).
+  ///
+  /// With [followsNothing] the user's is a first question, as one edited can be
+  /// in a chat with more turns.
   Future<bool> upsertLocalEchoTurn({
     required String chatId,
     required MessageRowData? user,
     required MessageRowData assistant,
+    bool followsNothing = false,
   }) {
     return transaction(() async {
       final chat = await (select(
@@ -527,15 +529,14 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       )..where((t) => t.id.equals(chatId))).getSingleOrNull();
       if (chat == null) return false;
 
-      final previousTip = await _previousTipBeforeEchoTurn(
-        chatId: chatId,
-        currentTip: chat.currentMessageId,
-        userId: user?.id,
-        assistantId: assistant.id,
+      final parent = await _parentOfEchoedTurn(
+        user ?? assistant,
+        currentTip: followsNothing ? null : chat.currentMessageId,
+        turn: {?user?.id, assistant.id},
       );
       for (final row in [
-        if (user != null) _withParent(user, previousTip),
-        _withParent(assistant, user?.id ?? previousTip),
+        if (user != null) _withParent(user, parent),
+        _withParent(assistant, user?.id ?? parent),
       ]) {
         final existing = await _messageById(chatId, row.id);
         await _upsertLocalEchoRow(
@@ -551,36 +552,26 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<String?> _previousTipBeforeEchoTurn({
-    required String chatId,
+  /// What [first], the first message of a turn, follows: a stored one what it
+  /// did, a new one the message it names, where that is stored, else the last of
+  /// the chat. A question answered again, or edited, is not at the end of the
+  /// stored chat: hung there, it would follow its own later turns.
+  Future<String?> _parentOfEchoedTurn(
+    MessageRowData first, {
     required String? currentTip,
-    required String? userId,
-    required String assistantId,
+    required Set<String> turn,
   }) async {
-    if (currentTip == assistantId) {
-      final assistant = await _messageById(chatId, assistantId);
-      final assistantParent = _safeTip(
-        assistant?.parentId,
-        userId: userId,
-        assistantId: assistantId,
-      );
-      if (userId != null && assistant?.parentId == userId) {
-        final user = await _messageById(chatId, userId);
-        return _safeTip(
-          user?.parentId,
-          userId: userId,
-          assistantId: assistantId,
-        );
-      }
-      return assistantParent;
+    final stored = await _messageById(first.chatId, first.id);
+    if (stored != null) {
+      return turn.contains(stored.parentId) ? null : stored.parentId;
     }
-
-    if (userId != null && currentTip == userId) {
-      final user = await _messageById(chatId, userId);
-      return _safeTip(user?.parentId, userId: userId, assistantId: assistantId);
+    final named = first.parentId;
+    if (named != null &&
+        !turn.contains(named) &&
+        await _messageById(first.chatId, named) != null) {
+      return named;
     }
-
-    return _safeTip(currentTip, userId: userId, assistantId: assistantId);
+    return turn.contains(currentTip) ? null : currentTip;
   }
 
   Future<MessageRow?> _messageById(String chatId, String messageId) {
@@ -772,17 +763,6 @@ LIMIT ?
       return value.map((key, value) => MapEntry(key.toString(), value));
     }
     return <String, dynamic>{};
-  }
-
-  String? _safeTip(
-    String? tip, {
-    required String? userId,
-    required String assistantId,
-  }) {
-    if (tip == null || tip == userId || tip == assistantId) {
-      return null;
-    }
-    return tip;
   }
 
   /// The messages of [rows], a server's copy of a chat. In a clone or fork
