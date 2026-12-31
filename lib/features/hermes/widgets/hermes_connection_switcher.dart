@@ -130,17 +130,22 @@ final hermesMarkedConnectionNameProvider = Provider<String?>((ref) {
   return saved.where((c) => c.id == picked).firstOrNull?.name ?? active;
 });
 
-/// Makes [connectionId] the active Hermes connection, reporting a failure to
-/// the user. Returns whether the switch happened.
+/// Makes [connectionId] the active Hermes connection, marked at once, reporting a
+/// failure to the user. Returns whether the switch happened.
 Future<bool> switchHermesConnection(
   BuildContext context,
   WidgetRef ref,
   String connectionId,
-) => switchHermesConnectionOf(
-  context,
-  ref.read(hermesConfigProvider.notifier),
-  connectionId,
-);
+) => ref
+    .read(hermesConnectionPressedProvider.notifier)
+    .during(
+      connectionId,
+      () => switchHermesConnectionOf(
+        context,
+        ref.read(hermesConfigProvider.notifier),
+        connectionId,
+      ),
+    );
 
 /// [switchHermesConnection] through [config], for a caller with no widget
 /// ref, such as a tapped notification.
@@ -171,8 +176,8 @@ Future<bool> switchHermesConnectionOf(
   }
 }
 
-/// Switches to [picked] in either picker, marking it at once. A connection can
-/// change or disappear while a picker is open.
+/// Switches to [picked] in either picker. A connection can change or disappear while
+/// a picker is open.
 Future<void> _switchToPicked(
   BuildContext context,
   WidgetRef ref,
@@ -185,9 +190,7 @@ Future<void> _switchToPicked(
     saved: ref.read(hermesConnectionsProvider).map((c) => c.id),
   );
   if (!canSwitch) return;
-  await ref
-      .read(hermesConnectionPressedProvider.notifier)
-      .during(picked, () => switchHermesConnection(context, ref, picked));
+  await switchHermesConnection(context, ref, picked);
 }
 
 /// Lists the saved connections with the active one checked; picking another

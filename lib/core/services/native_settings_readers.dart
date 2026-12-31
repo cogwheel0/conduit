@@ -90,6 +90,14 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   inDemo: read(reviewerModeProvider),
 );
 
+/// The Hermes connection to show as in use: the one picked last until the switch to
+/// it has ended; null while Hermes is off.
+String? _hermesMarkedId(NativeSheetProviderReader read) =>
+    read(hermesConnectionPressedProvider) ??
+    (read(hermesEnabledProvider)
+        ? read(hermesActiveConnectionIdProvider)
+        : null);
+
 /// Whom the account card atop the native Settings root is for, and what it
 /// says, read now. An Open WebUI account's card opens its profile, with
 /// Accounts in a row of its own, so it does not count the others.
@@ -104,9 +112,7 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
     signedInEmail: account?.email,
     accounts: read(openWebUiAccountsProvider).value ?? const [],
     hermesConnections: read(hermesConnectionsProvider),
-    hermesInUseId: read(hermesEnabledProvider)
-        ? read(hermesActiveConnectionIdProvider)
-        : null,
+    hermesInUseId: _hermesMarkedId(read),
     countsOthers: account == null,
     libreChatPrimary:
         read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
@@ -202,11 +208,7 @@ NativeSheetDetailConfig readNativeAccountsDetail(
     libreChatInChargeSignedIn: libreChatSession is LibreChatSignedInState,
     accounts: read(openWebUiAccountsProvider).value,
     hermesConnections: read(hermesConnectionsProvider),
-    hermesInUseId:
-        read(hermesConnectionPressedProvider) ??
-        (read(hermesEnabledProvider)
-            ? read(hermesActiveConnectionIdProvider)
-            : null),
+    hermesInUseId: _hermesMarkedId(read),
     directProfiles: read(directConnectionProfilesProvider).value,
     appleOnDevice: apple && read(appleOnDeviceEnabledProvider),
     applePcc: apple && read(applePccEnabledProvider),

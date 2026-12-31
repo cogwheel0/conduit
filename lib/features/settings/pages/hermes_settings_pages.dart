@@ -32,7 +32,7 @@ import '../../../shared/utils/headers_not_sent.dart';
 import '../../hermes/controllers/hermes_connection_controller.dart';
 import '../../hermes/services/hermes_dashboard_sign_in.dart';
 import '../../hermes/widgets/hermes_connection_switcher.dart'
-    show hermesConnectionSummary;
+    show hermesConnectionPressedProvider, hermesConnectionSummary;
 import '../../hermes/widgets/hermes_session_tile.dart'
     show openHermesSessionReading;
 import '../settings_page_module.dart';
@@ -1323,6 +1323,14 @@ class HermesSettingsPages extends SettingsPageModule {
     await _applyRoot(l10n);
   }
 
+  /// Marked at once wherever the connection in use is named.
+  Future<void> _setActive(String id) => _ref
+      .read(hermesConnectionPressedProvider.notifier)
+      .during(
+        id,
+        () => _ref.read(hermesConfigProvider.notifier).setActiveConnection(id),
+      );
+
   Future<void> _switchTo(AppLocalizations l10n, String connectionId) async {
     if (!canSwitchHermesConnection(
       picked: connectionId,
@@ -1342,9 +1350,7 @@ class HermesSettingsPages extends SettingsPageModule {
     final editor = _editors[Uri.encodeComponent(connectionId)];
     if (editor != null) await Future.wait(editor.tokenWork.toList());
     try {
-      await _ref
-          .read(hermesConfigProvider.notifier)
-          .setActiveConnection(connectionId);
+      await _setActive(connectionId);
     } catch (error) {
       DebugLogger.warning(
         'connection-switch-failed',
@@ -1766,7 +1772,7 @@ class HermesSettingsPages extends SettingsPageModule {
     await Future.wait(editor.tokenWork.toList());
     var switched = false;
     try {
-      await _ref.read(hermesConfigProvider.notifier).setActiveConnection(id);
+      await _setActive(id);
       switched = true;
       editor
         ..stored = null

@@ -76,6 +76,13 @@ void _hermesAccountCases() {
       check(rig.container.read(hermesActiveConnectionIdProvider))
           .equals('Harbour');
       check(because: 'on its way', rig.ticked()).deepEquals(['Orchard']);
+      // As the card atop Settings names it.
+      final card = readNativeAccountCard(
+        rig.container.read,
+        _l10n,
+        account: null,
+      );
+      check(card.title).equals('Orchard');
       hermes.mayEnd.complete();
       await tester.pumpAndSettle();
       check(because: 'done', rig.ticked()).deepEquals(['Orchard']);

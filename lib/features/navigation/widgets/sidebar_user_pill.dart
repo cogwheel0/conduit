@@ -698,7 +698,7 @@ final class NativeSettingsSheet {
         : null;
     final api = ref.read(apiServiceProvider);
     final l10n = AppLocalizations.of(context)!;
-    final hermesName = ref.read(hermesActiveConnectionNameProvider);
+    final hermesName = ref.read(hermesMarkedConnectionNameProvider);
     final displayName = demo
         ? l10n.demoBadge
         : libreChatUser != null
