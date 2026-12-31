@@ -68,6 +68,7 @@ import 'spoken_sentence.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import 'enhanced_attachment.dart';
+import 'held_line.dart' show PressedSpot;
 
 import 'package:conduit/shared/widgets/chat_action_button.dart';
 
@@ -758,7 +759,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         )
       : (widget.message as ChatMessage).mergedResponse;
 
-  void _setActiveVersionIndex(int nextIndex) {
+  void _setActiveVersionIndex(int nextIndex, {required bool pressedBelow}) {
+    AnswerVersionNotification(context, below: pressedBelow).dispatch(context);
     final raw = _resolvedMessageContent(null, nextIndex);
     _copiedTimer?.cancel();
     setState(() {
@@ -1523,11 +1525,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           // Every saved answer of a multi-model turn stays reachable, whether
           // or not Advanced is on: only comparison setup depends on it.
           if (_comparisonGroup case final group? when group.isComparison) ...[
-            ChatComparisonTabs(
-              group: group,
-              activeMessageId: _activeAnswerId,
-              onSelected: (answer) =>
-                  _setActiveVersionIndex(answer.versionIndex ?? -1),
+            PressedSpot(
+              below: false,
+              child: ChatComparisonTabs(
+                group: group,
+                activeMessageId: _activeAnswerId,
+                onSelected: (answer) => _setActiveVersionIndex(
+                  answer.versionIndex ?? -1,
+                  pressedBelow: false,
+                ),
+              ),
             ),
             const SizedBox(height: Spacing.sm),
           ],
@@ -1931,6 +1938,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         enableStreamingTextFade: false,
         askConduitComposerTargetId: chatComposerTextInsertionTargetId,
         stateScopeId: '${_markdownStateScopeId()}${piece > 0 ? '|$piece' : ''}',
+        answerId: _messageId,
         onTapLink: _markdownLinkTapCallback,
         keeper: answerKeeper,
         sources: activeSources,
@@ -2335,7 +2343,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     ];
     final pagerIndices = _pagerIndices();
     final versionPager = pagerIndices.length > 1
-        ? _buildVersionPager(pagerIndices)
+        ? PressedSpot(below: true, child: _buildVersionPager(pagerIndices))
         : null;
     // While an alternative is previewed (a regeneration through the pager, or
     // another model's response of a comparison through its tabs), continuing
@@ -3033,7 +3041,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               : Icons.chevron_left,
           label: l10n.previousLabel,
           onTap: current > 0
-              ? () => _setActiveVersionIndex(indices[current - 1])
+              ? () => _setActiveVersionIndex(
+                  indices[current - 1],
+                  pressedBelow: true,
+                )
               : null,
         ),
         Text(
@@ -3049,7 +3060,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               : Icons.chevron_right,
           label: l10n.nextLabel,
           onTap: current < indices.length - 1
-              ? () => _setActiveVersionIndex(indices[current + 1])
+              ? () => _setActiveVersionIndex(
+                  indices[current + 1],
+                  pressedBelow: true,
+                )
               : null,
         ),
       ],

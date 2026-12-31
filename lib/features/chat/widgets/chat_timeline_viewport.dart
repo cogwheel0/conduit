@@ -21,9 +21,15 @@ import 'package:conduit_core/database/models/chat_transcript_window.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/markdown/renderer/chunked_block_column.dart'
+    show BlocksFromTheEnd;
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import 'answer_words.dart'
-    show AnswerComesNotification, AnswerNotification, AnswerWholeNotification;
+    show
+        AnswerComesNotification,
+        AnswerNotification,
+        AnswerVersionNotification,
+        AnswerWholeNotification;
 import 'chat_row_extent_index.dart';
 import 'chat_timeline_reserve.dart';
 import 'chat_timeline_row.dart';
@@ -655,6 +661,18 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// answer is prepared beside the frames. Found once it is there.
   ChatScrollAnchor? _awaitedPlace;
   final Set<String> _comingRows = {};
+
+  /// The answer another version was chosen of, until the next touch: what was
+  /// pressed for it is held, wherever its words go.
+  ({String row, bool below})? _pressed;
+
+  /// Those of them that show no words yet.
+  final Set<String> _textlessRows = {};
+  Timer? _opening;
+
+  /// How long a chat that opens stays hidden at most: for the words it opens on,
+  /// and for all of them to be laid out up to its place.
+  static const _maxOpening = Duration(seconds: 1);
   bool _centerRecoveryPending = false;
   ChatTimelineViewportMetrics? _metricsSnapshot;
   ChatTimelineViewportMetrics? _lastReportedMetrics;
@@ -737,16 +755,19 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
             !_userDragging &&
             !_programmaticNavigationActive) {
       final contentTop = _laidOutContentTop(place.messageId);
-      if (contentTop != null && !_isTooShortFor(place)) {
+      // Nothing of the turn it was left at is still to come.
+      final isAllThere =
+          widget.turnEnded && _comingRows.isEmpty && !_isOlderCopy(_messageIds);
+      if (contentTop != null && isAllThere && _isTooShortFor(place)) {
+        _awaitedPlace = null;
+      } else if (contentTop != null && !_isTooShortFor(place)) {
         _freeAnchor = null;
         final target =
             contentTop - place.offsetForContentHeight(_contentHeight(place));
         // The rest of a long answer comes over the next frames, and that of
         // one being written as it is.
         if (target <= newMetrics.maxScrollExtent + _geometryEpsilon ||
-            widget.turnEnded &&
-                _comingRows.isEmpty &&
-                !_isOlderCopy(_messageIds)) {
+            isAllThere) {
           _awaitedPlace = null;
         }
         return target
@@ -1069,6 +1090,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _setCenterMessageId(_resolveInitialCenter());
     _goesElsewhere();
     _comingRows.clear();
+    _textlessRows.clear();
+    _opening?.cancel();
+    _opening = null;
     if (_scrollController.hasClients) {
       final position =
           _scrollController.position as _ChatTimelineScrollPosition;
@@ -1150,6 +1174,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       final onUserDragEnd = widget.onUserDragEnd;
       WidgetsBinding.instance.addPostFrameCallback((_) => onUserDragEnd());
     }
+    _opening?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.controller._detach(this);
     _metricsSnapshot = null;
@@ -1461,6 +1486,14 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     if (viewport == null) return null;
     final top = viewport.top + widget.topContentInset;
     final bottom = viewport.bottom - widget.bottomPadding;
+    if (_pressed case (row: final id, :final below)) {
+      final rect = (rowRects ?? _mountedRowRectSnapshot())[id];
+      final row = _mountedRows[id];
+      final spot = row == null ? null : HeldLine.spotOf(row, below: below);
+      if (rect != null && spot != null) {
+        return _anchorAt(id, rect.top + _leadOf(id) - top, spot);
+      }
+    }
     final rows =
         (rowRects ?? _mountedRowRectSnapshot()).entries
             .where((row) => row.value.bottom > top)
@@ -1623,7 +1656,8 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       final metrics = _currentMetrics(_frameRowRectSnapshot());
       if (metrics == null) return;
       _metricsSnapshot = metrics;
-      if (metrics == _lastReportedMetrics) return;
+      // On its way to its first place the page is hidden.
+      if (!_initialPositionResolved || metrics == _lastReportedMetrics) return;
       _lastReportedMetrics = metrics;
       widget.onMetricsChanged(metrics);
     });
@@ -1815,6 +1849,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       _scheduleInitialPositionCallback(_restoreInitialPosition);
       return;
     }
+    _opening ??= Timer(_maxOpening, _openAnyway);
     if (!_scrollController.hasClients) {
       if (_initialPositionAttempts >= _maxInitialPositionAttempts) {
         _finishInitialPosition(ownerGeneration);
@@ -1969,7 +2004,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       final atLatest =
           (_contentLatestOffset(position) - position.pixels).abs() <=
           _geometryEpsilon;
-      if ((!endReady || !atLatest) &&
+      if (endReady && !atLatest && _comingRows.contains(_messageIds.last)) {
+        // Its last blocks stand; the others come in above them.
+        position.jumpTo(_contentLatestOffset(position));
+      } else if ((!endReady || !atLatest) &&
           _initialPositionAttempts < _maxInitialPositionAttempts) {
         _initialPositionAttempts += 1;
         _settleInitialLatestPosition(ownerGeneration);
@@ -1985,8 +2023,13 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     return last != null && !messages.contains(last);
   }
 
+  /// Whether the chat is on its way to its end, for the first time.
+  bool get _opensAtEnd =>
+      !_initialPositionResolved &&
+      !_messageIdSet.contains(widget.initialAnchor?.messageId);
+
   void _finishInitialPosition(int ownerGeneration) {
-    if (!_ownsInitialPosition(ownerGeneration)) return;
+    if (!_ownsInitialPosition(ownerGeneration) || _awaitsText()) return;
     _invalidateInitialPositionCallback();
     if (_isOlderCopy(_messageIds)) _awaitedPlace = widget.initialAnchor;
     _freeAnchor = _captureVisibleMaintenanceAnchor();
@@ -2000,6 +2043,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// The page is taken to another place: neither what is held nor a remembered
   /// place still waited for counts any more.
   void _goesElsewhere() {
+    _pressed = null;
     _awaitedPlace = null;
     _freeAnchor = null;
   }
@@ -2779,13 +2823,49 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       switch (answer) {
         case AnswerComesNotification():
           _comingRows.add(row);
+          if (!answer.hasText) {
+            _textlessRows.add(row);
+          } else {
+            _textThere([row]);
+          }
         case AnswerWholeNotification():
           _comingRows.remove(row);
+          _textThere([row]);
           // It has all its height now, and the place was found if there is one.
           if (_awaitedPlace?.messageId == row) _awaitedPlace = null;
+        case AnswerVersionNotification(:final below):
+          _goesElsewhere();
+          _pressed = (row: row, below: below);
+          _freeAnchor = _captureVisibleMaintenanceAnchor();
       }
     }
     return false;
+  }
+
+  /// Whether what the chat would open on is still prepared. Words shown in the
+  /// meantime would be replaced under whoever began to read them.
+  bool _awaitsText() {
+    final viewport = _viewportRect;
+    if (viewport == null || _opening?.isActive != true) return false;
+    return _textlessRows.any(
+      (row) => _rowRect(row)?.overlaps(viewport) ?? false,
+    );
+  }
+
+  /// Shows the page as it is.
+  void _openAnyway() {
+    if (_initialPositionResolved) return;
+    _initialPositionAttempts = _maxInitialPositionAttempts;
+    _invalidateInitialPositionCallback();
+    _scheduleInitialPositionCallback(_restoreInitialPosition);
+  }
+
+  void _textThere(List<String> rows) {
+    final waited = _textlessRows.length;
+    _textlessRows.removeAll(rows);
+    if (_textlessRows.length == waited || _initialPositionResolved) return;
+    if (_opening?.isActive ?? false) _initialPositionAttempts = 0;
+    _scheduleInitialPositionCallback(_restoreInitialPosition);
   }
 
   double? _resolveRecenterOffset(ScrollMetrics metrics) {
@@ -2883,6 +2963,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           onPointerDown: (_) {
             _cancelProgrammaticNavigation();
             _centerRecoveryPending = false;
+            _pressed = null;
             widget.onPointerDown();
           },
           child: CustomScrollView(
@@ -2918,6 +2999,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                 sliver: ChatTimelineSliverList(
                   holdsPlace: _holdsPlace,
                   isScrolled: _scrollOwnsOffset,
+                  blocksCome: () => _comingRows.isNotEmpty,
                   heldRow: _heldRow,
                   topInset: widget.topContentInset,
                   delegate: _TimelineRowDelegate(
@@ -2949,6 +3031,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                     sliver: ChatTimelineSliverList(
                       holdsPlace: _holdsPlace,
                       isScrolled: _scrollOwnsOffset,
+                      blocksCome: () => _comingRows.isNotEmpty,
                       heldRow: _heldRow,
                       topInset: widget.topContentInset,
                       delegate: _TimelineRowDelegate(
@@ -3008,7 +3091,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   }) {
     final transcript = NotificationListener<AnswerNotification>(
       onNotification: _noteAnswer,
-      child: _buildTranscript(centerIndex: centerIndex, anchor: anchor),
+      child: BlocksFromTheEnd(
+        when: () => _pressed?.below ?? (widget.restsAtEnd || _opensAtEnd),
+        child: _buildTranscript(centerIndex: centerIndex, anchor: anchor),
+      ),
     );
 
     // Platform scrollbars take their track insets from MediaQuery padding.

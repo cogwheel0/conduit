@@ -1,6 +1,7 @@
 import 'dart:math' show min;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
 
 /// How far below [ancestor]'s top [box] is laid out. By the plain offsets: a
 /// transform may ask a box for its size, which layout forbids here.
@@ -21,6 +22,28 @@ double _offsetInParent(RenderObject box) => switch (box.parentData) {
   TextParentData(:final offset?) => offset.dy,
   _ => 0,
 };
+
+/// A control of a row that shows something else in the row when pressed: it
+/// stays under the finger then. [below]: it stands under what it changes.
+class PressedSpot extends SingleChildRenderObjectWidget {
+  const PressedSpot({required this.below, required super.child, super.key});
+
+  final bool below;
+
+  @override
+  RenderPressedSpot createRenderObject(BuildContext context) =>
+      RenderPressedSpot(below);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderPressedSpot spot) =>
+      spot.below = below;
+}
+
+class RenderPressedSpot extends RenderProxyBox {
+  RenderPressedSpot(this.below);
+
+  bool below;
+}
 
 /// The words somebody reads in a row of the transcript, found again after the
 /// row was laid out anew: something may have come above them by then, and a
@@ -102,6 +125,22 @@ class HeldLine {
     ]);
   }
 
+  /// The [PressedSpot] of [row] that stands [below] what it changes, or above.
+  static HeldLine? spotOf(RenderObject row, {required bool below}) =>
+      switch (_spotTop(row, 0, below)) {
+        final top? => _HeldSpot(top, below: below),
+        _ => null,
+      };
+
+  static double? _spotTop(RenderObject box, double top, bool below) {
+    if (box is RenderPressedSpot && box.below == below) return top;
+    double? found;
+    box.visitChildrenForSemantics((child) {
+      found ??= _spotTop(child, top + _offsetInParent(child), below);
+    });
+    return found;
+  }
+
   /// One of them may be the very text that changes.
   static const int _kept = 3;
 
@@ -153,6 +192,17 @@ class HeldLine {
     }
     return at != null;
   }
+}
+
+class _HeldSpot extends HeldLine {
+  _HeldSpot(this.top, {required this.below}) : super._(const []);
+
+  @override
+  final double top;
+  final bool below;
+
+  @override
+  double? topIn(RenderObject row) => HeldLine._spotTop(row, 0, below);
 }
 
 /// [top] is of [line] in it, or of the text itself where that is null.

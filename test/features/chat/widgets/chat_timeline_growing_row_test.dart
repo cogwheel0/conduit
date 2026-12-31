@@ -1,6 +1,8 @@
 // A long answer comes in above the screen with its first blocks and gets the
 // rest over the next frames. What is on screen stays under the finger, and the
 // answer's last line is the first one seen.
+import 'dart:math' show max, min;
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/answer_words.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
@@ -14,9 +16,9 @@ const _lines = 100;
 
 /// An answer of [_lines] short paragraphs, as the markdown renderer builds a
 /// settled one.
-Widget _shortLines() => ChunkedBlockColumn(
+Widget _shortLines([int lines = _lines]) => ChunkedBlockColumn(
   children: [
-    for (var line = 1; line <= _lines; line++)
+    for (var line = 1; line <= lines; line++)
       SizedBox(height: 62, child: Text('line $line')),
   ],
 );
@@ -50,6 +52,9 @@ Future<ScrollPosition> _openRows(
   String? pinned,
   bool restsAtEnd = false,
   bool settles = true,
+  bool followLatest = false,
+  ValueChanged<ChatTimelineViewportMetrics>? onMetrics,
+  bool turnEnded = false,
 }) async {
   tester.view
     ..physicalSize = const Size(411, 914)
@@ -65,20 +70,21 @@ Future<ScrollPosition> _openRows(
           messageIds: ids,
           initialAnchor: place,
           restsAtEnd: restsAtEnd,
+          turnEnded: turnEnded,
           topContentInset: 60,
           bottomPadding: 80,
           horizontalPadding: 16,
           cacheExtent: 1200,
           physics: const AlwaysScrollableScrollPhysics(),
           pinnedUserMessageId: pinned,
-          maintainVisibleAnchor: pinned == null,
-          followLatest: false,
+          maintainVisibleAnchor: pinned == null && !followLatest,
+          followLatest: followLatest,
           pinAutomatic: pinned != null,
           hideUntilSettled: false,
           onPointerDown: () {},
           onUserDragStart: () {},
           onUserDragEnd: () {},
-          onMetricsChanged: (_) {},
+          onMetricsChanged: onMetrics ?? (_) {},
           onPinEndSpaceChanged: (_) {},
           onTrailingRefresh: () async {},
           onNativeScrollToTop: () async {},
@@ -99,16 +105,16 @@ Future<ScrollPosition> _openRows(
 
 /// The texts on screen, from the top, with where each starts.
 Map<String, double> _onScreen(WidgetTester tester) {
-  final shown =
-      [
-          for (final element in find.byType(Text).evaluate())
-            (
-              text: (element.widget as Text).data!,
-              rect: tester.getRect(find.byWidget(element.widget)),
-            ),
-        ].where((text) => text.rect.bottom > 0 && text.rect.top < 914).toList()
-        ..sort((a, b) => a.rect.top.compareTo(b.rect.top));
-  return {for (final text in shown) text.text: text.rect.top};
+  final shown = <({String text, double top})>[];
+  for (final element in find.byType(Text).evaluate()) {
+    final box = element.renderObject! as RenderBox;
+    final top = box.localToGlobal(Offset.zero).dy;
+    if (top + box.size.height > 0 && top < 914) {
+      shown.add((text: (element.widget as Text).data!, top: top));
+    }
+  }
+  shown.sort((a, b) => a.top.compareTo(b.top));
+  return {for (final text in shown) text.text: text.top};
 }
 
 /// Moves a finger down, a step a frame, until [there] is so of what is on
@@ -150,9 +156,10 @@ Future<void> _dragUntil(
 
 /// A row that says, as it comes, that its text is still being prepared.
 class _Coming extends StatefulWidget {
-  const _Coming({required this.child});
+  const _Coming({required this.child, this.hasText = true});
 
   final Widget child;
+  final bool hasText;
 
   @override
   State<_Coming> createState() => _ComingState();
@@ -163,7 +170,10 @@ class _ComingState extends State<_Coming> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => AnswerComesNotification(context).dispatch(context),
+      (_) => AnswerComesNotification(
+        context,
+        hasText: widget.hasText,
+      ).dispatch(context),
     );
   }
 
@@ -366,6 +376,39 @@ void main() {
     });
   }
 
+  testWidgets('a place in an answer that has been made shorter is given up with '
+      'the turn that comes after it', (tester) async {
+    final height = ValueNotifier(400.0);
+    addTearDown(height.dispose);
+    final list = ChatTimelineViewportController();
+    Future<void> show(int count) => _openRows(
+      tester,
+      count,
+      (index) => index == 1
+          ? ValueListenableBuilder(
+              valueListenable: height,
+              builder: (_, height, _) =>
+                  SizedBox(height: height, child: const Text('the answer')),
+            )
+          : SizedBox(height: 700, child: Text('short $index')),
+      place: const ChatScrollAnchor(
+        messageId: 'message-1',
+        offsetWithinMessage: -2000,
+        lastMessageId: 'message-3',
+      ),
+      controller: list,
+      turnEnded: true,
+    );
+    await show(2);
+    await show(4);
+    final before = _onScreen(tester);
+    height.value = 3000;
+    await tester.pumpAndSettle();
+    check(_onScreen(tester)).deepEquals({
+      for (final text in ['short 0', 'the answer']) text: before[text]!,
+    });
+  });
+
   // Under a pinned question the place is its own.
   for (final frames in [0, 1, 2, 3, 30]) {
     testWidgets('a place in a message that comes $frames frames after an older '
@@ -393,6 +436,94 @@ void main() {
       await tester.pumpAndSettle();
       check(_onScreen(tester)['short 2']).equals(100);
     });
+  }
+
+  for (final (what, place, line) in [
+    ('at its end', null, 'line 600'),
+    (
+      'at a place in it',
+      const ChatScrollAnchor(
+        messageId: 'message-1',
+        offsetWithinMessage: -62.0 * 40,
+      ),
+      'line 41',
+    ),
+  ]) {
+    for (final comes in [true, false]) {
+      testWidgets('an answer still prepared as its chat opens $what '
+          '${comes ? 'is the first thing seen' : 'holds nothing back for good'}', (
+        tester,
+      ) async {
+        bool isShown() =>
+            tester
+                .widget<Opacity>(
+                  find.byKey(
+                    const ValueKey<String>('sliver-transcript-visibility'),
+                  ),
+                )
+                .opacity ==
+            1;
+        final hasText = ValueNotifier(false);
+        addTearDown(hasText.dispose);
+        late BuildContext answer;
+        final told = <double>[];
+        await _openRows(
+          tester,
+          2,
+          onMetrics: (metrics) {
+            if (!isShown()) told.add(metrics.distanceFromLatest);
+          },
+          (index) => index == 0
+              ? _short(index)
+              : _Coming(
+                  hasText: false,
+                  child: ValueListenableBuilder(
+                    valueListenable: hasText,
+                    builder: (context, hasText, _) {
+                      answer = context;
+                      return hasText
+                          ? _shortLines(600)
+                          : const SizedBox(height: 260);
+                    },
+                  ),
+                ),
+          place: place,
+          // As the page has it once an answer's text is said to come.
+          followLatest: place == null,
+          settles: false,
+        );
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        check(isShown()).isFalse();
+
+        if (!comes) {
+          await tester.pump(const Duration(seconds: 1));
+          for (var frame = 0; frame < 3; frame++) {
+            await tester.pump();
+          }
+          check(isShown()).isTrue();
+          return;
+        }
+        hasText.value = true;
+        AnswerComesNotification(answer).dispatch(answer);
+        while (!isShown()) {
+          await tester.pump();
+        }
+        check(because: 'a way down before the page', told).isEmpty();
+        if (place == null) {
+          // Not only once all of it is laid out.
+          check(find.text('line 1').evaluate()).isEmpty();
+        }
+        final first = _onScreen(tester);
+        check(first).containsKey(line);
+        do {
+          check(_onScreen(tester)).deepEquals(first);
+          await tester.pump();
+        } while (tester.binding.hasScheduledFrame);
+        check(_onScreen(tester)).deepEquals(first);
+      });
+    }
   }
 
   for (final (what, copy) in <(String, List<String>)>[
@@ -772,6 +903,85 @@ void main() {
       await tester.pump();
       check(tester.getSize(find.byKey(formula)).height).equals(160);
       check(lastLine()).equals(end);
+    });
+  }
+
+  // As a chat opens at the end of a very long answer: its blocks come in above
+  // over the next frames.
+  for (final (what, frames, moves) in <(String, int, List<double>)>[
+    ('before the first of them', 0, [30, 25, 25, 25, 25, 25, 25, 25]),
+    ('between two of them', 2, [30, 25, 25, 25, 25, 25, 25, 25]),
+    ('at once with a fling', 1, [90, 160, 160]),
+    ('down on it at first', 1, [0, 0, 30, 25, 25, 25]),
+  ]) {
+    testWidgets('an answer whose blocks come in above stays under a finger that '
+        'comes $what', (tester) async {
+      final text = ValueNotifier(false);
+      addTearDown(text.dispose);
+      late BuildContext answer;
+      final position = await _openRows(
+        tester,
+        2,
+        (index) => index == 0
+            ? _short(0)
+            : _Coming(
+                hasText: false,
+                child: ValueListenableBuilder(
+                  valueListenable: text,
+                  builder: (context, hasText, _) {
+                    answer = context;
+                    return hasText
+                        ? _shortLines(1500)
+                        : const SizedBox(height: 260);
+                  },
+                ),
+              ),
+        restsAtEnd: true,
+      );
+      text.value = true;
+      AnswerComesNotification(answer).dispatch(answer);
+      while (_onScreen(tester)['line 1500'] == null ||
+          tester
+                  .widget<Opacity>(
+                    find.byKey(
+                      const ValueKey<String>('sliver-transcript-visibility'),
+                    ),
+                  )
+                  .opacity ==
+              0) {
+        await tester.pump();
+      }
+      for (var frame = 0; frame < frames; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      check(find.text('line 1').evaluate()).isEmpty();
+
+      var last = _onScreen(tester);
+      void movedBy(double most) {
+        final now = _onScreen(tester);
+        final kept = now.keys.where(last.containsKey);
+        check(because: '${last.keys} then ${now.keys}', kept).isNotEmpty();
+        final moved = {for (final line in kept) now[line]! - last[line]!};
+        check(moved.reduce(max) - moved.reduce(min)).isLessThan(0.5);
+        check(because: 'the page moved', moved.first)
+          ..isGreaterOrEqual(-0.5)
+          ..isLessOrEqual(most);
+        last = now;
+      }
+
+      final finger = await tester.startGesture(const Offset(200, 300));
+      for (final by in moves) {
+        await finger.moveBy(Offset(0, by));
+        await tester.pump(const Duration(milliseconds: 16));
+        movedBy(by + 0.5);
+      }
+      await finger.up();
+      for (var frame = 0; frame < 25; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        movedBy(300);
+      }
+      check(because: 'all blocks came', position.extentBefore + position.extentAfter)
+          .isGreaterThan(1400 * 62);
     });
   }
 
