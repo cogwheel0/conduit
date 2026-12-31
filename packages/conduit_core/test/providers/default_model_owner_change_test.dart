@@ -190,8 +190,9 @@ void main() {
         expect(container.read(selectedModelProvider)?.id, row['selected']);
         if (delay > at) clock.elapse(Duration(milliseconds: delay - at));
         expect(api.calls, row['calls']);
-        expect(storage.cached?.id, row['saved'] ?? row['selected']);
-        expect(container.read(selectedModelProvider)?.id, row['selected']);
+        final last = row['late'] ?? row['selected'];
+        expect(storage.cached?.id, row['saved'] ?? last);
+        expect(container.read(selectedModelProvider)?.id, last);
       });
     });
   }
@@ -244,7 +245,7 @@ void main() {
     }
   });
 
-  test('a stalled model-list lookup falls back before the host deadline and cannot overwrite the result', () {
+  test('a stalled model-list lookup falls back before the host deadline, and its answer is kept for the next time', () {
     fakeAsync((clock) {
       final modelsAnswer = Completer<List<Model>>();
       final storage = _Storage()..cached = _oldDefault;
@@ -262,7 +263,8 @@ void main() {
       check(selected).equals(_oldDefault);
       modelsAnswer.complete(const [_remoteOnlyDefault]);
       clock.flushMicrotasks();
-      check(storage.cached).equals(_oldDefault);
+      check(selected).equals(_oldDefault);
+      check(storage.cached).equals(_remoteOnlyDefault);
     });
   });
   test(

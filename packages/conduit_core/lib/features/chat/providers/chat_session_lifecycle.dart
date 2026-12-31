@@ -385,6 +385,7 @@ Future<void> restoreFolderDraftModel(
     );
     if (!counts()) return;
     if (saved.isEmpty) {
+      lookups._saysNone();
       await restoreDefault(counts);
       return;
     }
@@ -415,6 +416,7 @@ Future<void> restoreFolderDraftModel(
       return;
     }
 
+    lookups._saysNone();
     await restoreDefault(counts);
     if (onItsPage &&
         models.isNotEmpty &&

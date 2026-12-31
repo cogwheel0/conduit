@@ -88,14 +88,22 @@ void noteGivenModel(ChatModelRead read, Model model) {
     .._id = model.id;
 }
 
+/// Offers [model] to what is on show. A new chat that takes it was given it by
+/// the app.
+void _give(ChatModelRead read, Model model) {
+  read(selectedModelProvider.notifier).offer(model);
+  if (read(activeConversationProvider) == null &&
+      read(selectedModelProvider)?.id == model.id) {
+    noteGivenModel(read, model);
+  }
+}
+
 /// Has the new chat on show name the default at once ([knownDefaultModel]), or
 /// none: never the model of the chat before. A model of its own stays.
 void startOnKnownDefault(ChatModelRead read) {
   if (read(activeConversationProvider) != null) return;
-  final selection = read(selectedModelProvider.notifier);
   if (knownDefaultModel(read) case final known?) {
-    noteGivenModel(read, known);
-    selection.offer(known);
+    _give(read, known);
   } else {
     forgetLastChatsModel(read);
   }
@@ -115,8 +123,7 @@ void forgetLastChatsModel(ChatModelRead read) {
 
 /// Whether the new chat on show stays on the model it was given though its
 /// server names another by now: something is written in it, or on its way.
-bool newChatKeepsItsModel(ProviderContainer container) {
-  final read = container.read;
+bool newChatKeepsItsModel(ChatModelRead read) {
   final given = read(_givenModelProvider);
   return given._stands(read) &&
       (read(modelsProvider).value?.any((model) => model.id == given._id) ??
@@ -132,7 +139,61 @@ bool newChatKeepsItsModel(ProviderContainer container) {
 void _offerDefault(Ref ref, Model model) {
   final read = ref.container.read;
   _noteDefault(read, model);
-  if (newChatKeepsItsModel(ref.container)) return;
-  if (read(activeConversationProvider) == null) noteGivenModel(read, model);
-  read(selectedModelProvider.notifier).offer(model);
+  if (!newChatKeepsItsModel(read)) _give(read, model);
 }
+
+/// What was asked of the server's default, and what of that was answered. An
+/// answer can come once nobody waits for it: it is still the last word.
+final class _DefaultAnswers {
+  _DefaultAnswers(this._ref);
+
+  /// Its own: the one that asked may be over by then.
+  final Ref _ref;
+  int _asked = 0;
+
+  /// The newest question that was answered.
+  int get answered => _answered;
+  int _answered = 0;
+
+  int ask() => ++_asked;
+
+  /// [model] answers [question]: it is known from now on, and kept, whatever is
+  /// selected. False where something newer was answered before.
+  bool hears(int question, Model model) {
+    if (question < _answered) return false;
+    _answered = question;
+    final read = _ref.container.read;
+    _noteDefault(read, model);
+    if (ModelService.of(model).isOpenWebUi) {
+      unawaited(
+        read(optimizedStorageServiceProvider)
+            .saveLocalDefaultModel(model)
+            .catchError((Object _) {}),
+      );
+    }
+    return true;
+  }
+
+  /// Whether the default would still be asked for the same account and from the
+  /// same settings.
+  bool asksTheSame(OpenWebUiCacheOwnershipSnapshot? owner, Object isFrom) =>
+      _ref.mounted &&
+      owner != null &&
+      openWebUiCacheOwnershipIsCurrent(_ref, owner) &&
+      !_ref.read(reviewerModeProvider) &&
+      _defaultIsFrom(_ref.container.read) == isFrom;
+
+  /// [model] was heard once nobody waited for it any more: a new chat that
+  /// nothing was done in takes it.
+  void apply(Model model) {
+    final read = _ref.container.read;
+    if (read(activeConversationProvider) == null &&
+        !read(isManualModelSelectionProvider) &&
+        !chatOwnsSelection(read) &&
+        !newChatKeepsItsModel(read)) {
+      _give(read, model);
+    }
+  }
+}
+
+final _defaultAnswersProvider = Provider(_DefaultAnswers.new);

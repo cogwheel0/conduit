@@ -22,7 +22,7 @@
     {"case":"a hidden cached choice falls back to the first visible row", "cached":"hidden", "saved":"hidden", "answer":null, "calls":1, "selected":"first"},
     {"case":"nothing configured", "answer":null, "calls":1, "selected":"first"},
     {"case":"just before timeout", "cached":"first", "answer":"preferred", "delayMs":2999, "resolveMs":2999, "calls":1, "selected":"preferred"},
-    {"case":"stall with cache ignores late answer", "cached":"preferred", "answer":"first", "delayMs":3500, "resolveMs":3000, "calls":1, "selected":"preferred"},
+    {"case":"stall with cache goes on, and takes the late answer when it comes", "cached":"preferred", "answer":"first", "delayMs":3500, "resolveMs":3000, "calls":1, "selected":"preferred", "late":"first"},
     {"case":"no cached choice keeps waiting", "answer":"preferred", "delayMs":3500, "resolveMs":3500, "calls":1, "selected":"preferred"}
   ]
 }

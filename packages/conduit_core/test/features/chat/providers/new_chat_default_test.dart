@@ -38,6 +38,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../../support/draft_input.dart';
+import '../../../support/on_fake_time.dart';
 
 const _account = ServerConfig(
   id: 'harbour',
@@ -50,13 +51,14 @@ final class _Storage implements OptimizedStorageService {
   static Model? kept;
 
   @override
-  Future<List<Model>> getLocalModels() async => const [];
+  Future<List<Model>> getLocalModels() async => _listed;
+  List<Model> _listed = const [];
   @override
-  Future<void> saveLocalModels(List<Model> models) async {}
+  Future<void> saveLocalModels(List<Model> models) async => _listed = models;
   @override
   Future<Model?> getLocalDefaultModel() async => kept;
   @override
-  Future<void> saveLocalDefaultModel(Model? model) async {}
+  Future<void> saveLocalDefaultModel(Model? model) async => kept = model;
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError(invocation.memberName.toString());
@@ -71,6 +73,9 @@ final class _Server implements HttpClientAdapter {
 
   /// While set, the account's settings, a folder's and the server's are not answered.
   Completer<void>? held;
+
+  /// The same for a folder alone.
+  Completer<void>? heldFolder;
 
   @override
   Future<ResponseBody> fetch(
@@ -93,6 +98,7 @@ final class _Server implements HttpClientAdapter {
     } else {
       final said = standard;
       await held?.future;
+      if (options.path.contains('/folders/')) await heldFolder?.future;
       body = options.path.contains('/user/settings')
           ? {
               'ui': {
@@ -155,6 +161,7 @@ void main() {
     database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     addTearDown(PreferencesStore.debugReset);
+    addTearDown(() => _Storage.kept = null);
   });
 
   Future<ProviderContainer> app() async {
@@ -390,14 +397,21 @@ void main() {
       await theNextChatHasIt();
     });
 
-    test('one with a model picked stays on that', () async {
-      chooseModelByHand(
-        c,
-        c.read(modelsProvider).value!.singleWhere((m) => m.id == 'storm-desk'),
-      );
-      await answered();
-      check(shown(c)).equals('Storm desk');
-    });
+    test(
+      'one with a model picked stays on that, and the next has it',
+      () async {
+        chooseModelByHand(
+          c,
+          c
+              .read(modelsProvider)
+              .value!
+              .singleWhere((m) => m.id == 'storm-desk'),
+        );
+        await answered();
+        check(shown(c)).equals('Storm desk');
+        await theNextChatHasIt();
+      },
+    );
 
     test('one whose first message is on its way stays', () async {
       c
@@ -412,6 +426,103 @@ void main() {
           );
       await answered();
       check(shown(c)).equals('Harbour desk');
+    });
+  });
+
+  group('where the server takes four seconds to name another, one more than '
+      'it is waited for,', () {
+    late ProviderContainer c;
+
+    /// New Chat, on what the device kept, and then [meanwhile] until the answer
+    /// has come.
+    void slowly(Future<void> Function() meanwhile, String then) =>
+        onFakeTime(() async {
+          _Storage.kept = const Model(id: 'harbour-desk', name: 'Harbour desk');
+          c = await inAChat();
+          server.standard = 'night-desk';
+          final slow = server.held!;
+          startNewChat(c);
+          unawaited(Future.delayed(const Duration(seconds: 4), slow.complete));
+          await Future<void>.delayed(const Duration(milliseconds: 3500));
+          check(shown(c)).equals('Harbour desk');
+          await meanwhile();
+          await Future<void>.delayed(const Duration(seconds: 1));
+          check(shown(c)).equals(then);
+
+          // Whatever became of that one, the next has it.
+          box.replacePlainText('');
+          openChatOn(c, 'storm-desk');
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+          startNewChat(c);
+          check(shown(c)).equals('Night desk');
+          await Future<void>.delayed(const Duration(seconds: 5));
+          check(shown(c)).equals('Night desk');
+          check(_Storage.kept?.name).equals('Night desk');
+        });
+
+    test('a chat nothing was done in takes it all the same', () {
+      slowly(() async {}, 'Night desk');
+    });
+
+    test('one with words in it stays', () {
+      slowly(
+        () async => box.replacePlainText('When does it blow over?'),
+        'Harbour desk',
+      );
+    });
+
+    test('one with a model picked stays on that', () {
+      slowly(
+        () async => chooseModelByHand(
+          c,
+          c
+              .read(modelsProvider)
+              .value!
+              .singleWhere((m) => m.id == 'storm-desk'),
+        ),
+        'Storm desk',
+      );
+    });
+
+    test('another chat opened meanwhile stays on its own', () {
+      slowly(() async => openChatOn(c, 'storm-desk'), 'Storm desk');
+    });
+
+    test('a Default Model chosen in Settings meanwhile is not undone', () {
+      onFakeTime(() async {
+        _Storage.kept = const Model(id: 'harbour-desk', name: 'Harbour desk');
+        c = await inAChat();
+        server.standard = 'night-desk';
+        final slow = server.held!;
+        startNewChat(c);
+        await Future<void>.delayed(const Duration(milliseconds: 3500));
+        (c.read(appSettingsProvider.notifier) as _Settings).choose(
+          'storm-desk',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+        slow.complete();
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(shown(c)).equals('Storm desk');
+        startNewChat(c);
+        check(shown(c)).equals('Storm desk');
+      });
+    });
+
+    test('a second New Chat, asked for before it came, has it and does not go '
+        'back', () {
+      slowly(() async {
+        server.held = Completer<void>();
+        unawaited(
+          Future.delayed(const Duration(seconds: 4), server.held!.complete),
+        );
+        startNewChat(c);
+        check(shown(c)).equals('Harbour desk');
+        await Future<void>.delayed(const Duration(seconds: 1));
+        // The first answer.
+        check(shown(c)).equals('Night desk');
+        // The second has been waited for by now.
+        await Future<void>.delayed(const Duration(milliseconds: 2200));
+      }, 'Night desk');
     });
   });
 
@@ -464,5 +575,54 @@ void main() {
         check(shown(c)).equals(first ?? 'Harbour desk');
       });
     }
+
+    for (final written in [false, true]) {
+      test(
+        'whose own model is gone by now, a new chat '
+        '${written ? 'with words stays on it' : 'takes the usual one'}',
+        () async {
+          await folder({
+            'model_ids': ['night-desk'],
+          });
+          server.folder = {'model_ids': <String>[]};
+          final c = await inAChat();
+          await c.read(foldersProvider.future);
+          c.read(pendingFolderIdProvider.notifier).set('log');
+          c.read(activeConversationProvider.notifier).clear();
+          unawaited(restoreFolderDraftModel(c, 'log'));
+          check(shown(c)).equals('Night desk');
+          await pumpEventQueue();
+        if (written) box.replacePlainText('When does it blow over?');
+          await answered();
+          check(shown(c)).equals(written ? 'Night desk' : 'Harbour desk');
+        },
+      );
+    }
+
+    test('a default answered meanwhile does not have the folder change the '
+        'model under words written since', () async {
+      await folder({
+        'model_ids': ['night-desk'],
+      });
+      server.folder = {
+        'model_ids': ['storm-desk'],
+      };
+      final c = await inAChat();
+      await c.read(foldersProvider.future);
+      final slow = server.heldFolder = Completer<void>();
+      server.held!.complete();
+      server.held = null;
+      c.read(pendingFolderIdProvider.notifier).set('log');
+      c.read(activeConversationProvider.notifier).clear();
+      unawaited(restoreFolderDraftModel(c, 'log'));
+      check(shown(c)).equals('Night desk');
+      c.invalidate(defaultModelProvider);
+      await c.read(defaultModelProvider.future);
+      check(shown(c)).equals('Night desk');
+      box.replacePlainText('When does it blow over?');
+      slow.complete();
+      await pumpEventQueue();
+      check(shown(c)).equals('Night desk');
+    });
   });
 }

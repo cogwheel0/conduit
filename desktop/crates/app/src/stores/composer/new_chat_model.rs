@@ -130,6 +130,27 @@ impl ComposerStore {
         folders.or_else(|| offered(chat.along.as_ref()?, ModelFrom::Account))
     }
 
+    /// What `list` has selected for the chat shown. A new chat whose own list is
+    /// still out names what New Chat was on last, never the model of the chat
+    /// before, whose list is there meanwhile.
+    pub(super) fn selected_id<'a>(&'a self, list: &'a ModelList) -> Option<&'a str> {
+        let of_a_chat = |asked: &conduit_protocol::ModelListQuery| asked.chat_id.is_some();
+        if self.chat_id().is_none() && self.models_for.as_ref().is_some_and(of_a_chat) {
+            return self.usual_model.as_deref();
+        }
+        list.selected_id.as_deref()
+    }
+
+    pub(super) fn note_usual_model(
+        &mut self,
+        list: &ModelList,
+        asked: &conduit_protocol::ModelListQuery,
+    ) {
+        if asked.chat_id.is_none() && !asked.temporary {
+            self.usual_model = list.selected_id.clone();
+        }
+    }
+
     /// Where the model shown comes from.
     pub(super) fn model_from(&self) -> ModelFrom {
         self.new_chats_model()

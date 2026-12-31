@@ -122,7 +122,7 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
   bool _take(String id, Model model) {
     final read = ref.container.read;
     if (read(selectedModelProvider)?.id != model.id &&
-        newChatKeepsItsModel(ref.container)) {
+        newChatKeepsItsModel(read)) {
       return false;
     }
     _said = (id, model);
@@ -163,6 +163,12 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
       state?._end();
       state = null;
     }
+  }
+
+  /// The folder has no model of its own any more: the default may take the place
+  /// of the one it said, unless something is written for that.
+  void _saysNone() {
+    if (!newChatKeepsItsModel(ref.container.read)) _said = null;
   }
 
   /// Runs [take], which takes a default, unless the new chat is on the model that

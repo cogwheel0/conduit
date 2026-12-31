@@ -544,16 +544,24 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       return await Future<Model?>.value(ref.read(selectedModelProvider));
     }
     _noteKeptDefault(ref.container.read, cached);
+    final answers = ref.read(_defaultAnswersProvider);
+    final question = answers.ask();
+    final heard = answers.answered;
+    final isFrom = _defaultIsFrom(ref.container.read);
 
     try {
+      // Whatever is selected by then: it is heard in any case.
+      bool counts() =>
+          answers.asksTheSame(authenticatedOwnershipSnapshot, isFrom);
+      final read = ref.container.read;
       Future<Model?> resolveServerDefault() async {
         // The first list of a session is read behind it: one answer serves all.
-        final availableModels = await ref.read(modelsProvider.future);
-        if (!ref.mounted) return null;
-        final justRead = await ref
-            .read(modelsProvider.notifier)
-            .serverModelsJustRead();
-        if (!ref.mounted) return null;
+        final availableModels = await read(modelsProvider.future);
+        if (!counts()) return null;
+        final justRead = await read(
+          modelsProvider.notifier,
+        ).serverModelsJustRead();
+        if (!counts()) return null;
         // Unread, the account's own setting can still name a Direct model.
         var models = const <Model>[];
         (Object, StackTrace)? unread;
@@ -565,17 +573,13 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         } catch (error, stackTrace) {
           unread = (error, stackTrace);
         }
-        if (!ref.mounted) return null;
-        if (reviewerRedirectAfterAwait() != null) return null;
-        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
+        if (!counts()) return null;
         final serverDefault = await api.getDefaultModel(listed: models);
-        if (!ref.mounted) return null;
-        if (reviewerRedirectAfterAwait() != null) return null;
-        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
+        if (!counts()) return null;
         if (serverDefault == null || serverDefault.isEmpty) return null;
-        final directResolved = ref
-            .read(directModelRegistryProvider)
-            .resolveOpenWebUiWireModel(availableModels, serverDefault);
+        final directResolved = read(
+          directModelRegistryProvider,
+        ).resolveOpenWebUiWireModel(availableModels, serverDefault);
         if (directResolved != null) return directResolved;
         if (unread case (final error, final stackTrace)?) {
           Error.throwWithStackTrace(error, stackTrace);
@@ -585,10 +589,25 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
 
       // Stay inside the host's five-second default resolution window when
       // a cached choice is available and any server lookup stalls.
-      final lookup = resolveServerDefault();
+      final lookup = resolveServerDefault().then((model) {
+        return model != null && counts() && answers.hears(question, model)
+            ? model
+            : null;
+      });
       final resolved = await (cached == null
           ? lookup
-          : lookup.timeout(const Duration(seconds: 3)));
+          : lookup.timeout(
+              const Duration(seconds: 3),
+              onTimeout: () {
+                // It still counts when it comes.
+                unawaited(
+                  lookup.then((model) {
+                    if (model != null) answers.apply(model);
+                  }, onError: (Object _) {}),
+                );
+                throw TimeoutException('the default model');
+              },
+            ));
       if (!ref.mounted) return null;
       reviewerRedirect = reviewerRedirectAfterAwait();
       if (reviewerRedirect != null) return await reviewerRedirect;
@@ -597,20 +616,6 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       }
       if (resolved != null && !_pickedElsewhere(ref)) {
         _offerDefault(ref, resolved);
-        if (!isLocallyMintedDirectModel(resolved) &&
-            !isHermesModel(resolved) &&
-            !isLibreChatModel(resolved)) {
-          unawaited(
-            storage.saveLocalDefaultModel(resolved).onError((error, stack) {
-              DebugLogger.error(
-                'Failed to save default model to cache',
-                scope: 'models/default',
-                error: error,
-                stackTrace: stack,
-              );
-            }),
-          );
-        }
         DebugLogger.log(
           'server-default',
           scope: 'models/default',
@@ -631,6 +636,13 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       return await Future<Model?>.value(ref.read(selectedModelProvider));
     }
     try {
+      // An earlier question was answered meanwhile: that is news to the cached.
+      if (answers.answered != heard && !_pickedElsewhere(ref)) {
+        if (knownDefaultModel(ref.container.read) case final known?) {
+          _offerDefault(ref, known);
+          return known;
+        }
+      }
       if (cached != null && !_pickedElsewhere(ref)) {
         final cachedMatch = await selectCachedModel(storage, cached.id);
         if (!ref.mounted) return null;

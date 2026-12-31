@@ -636,4 +636,24 @@ void main() {
     usual.complete(null);
     await tester.pumpAndSettle();
   });
+
+  testWidgets('with nothing but coding agents to choose from, the list waits '
+      'for them longer', (tester) async {
+    final agents = Completer<List<Model>>();
+    await pumpChat(
+      tester,
+      pinned: const [],
+      models: const [],
+      overrides: [
+        terminalAgentModelsProvider.overrideWith((ref) => agents.future),
+      ],
+    );
+    await tester.tap(find.byType(ConduitAdaptiveAppBarModelSelector));
+    await tester.pump(const Duration(milliseconds: 500));
+    agents.complete(const [Model(id: 'agent:shed:codex:dory', name: 'Dory')]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ModelSelectorSheet), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
 }
