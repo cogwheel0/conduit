@@ -70,7 +70,7 @@ use crate::views::chat::queue::{
 use crate::views::chat::rows::again::failed_words;
 use crate::views::chat::rows::queued::refused_for_https;
 use crate::views::chat::rows::{RowHost, RowSink, whole_markdown, with_copied_words};
-use crate::views::chat::transcript::Transcript;
+use crate::views::chat::transcript::{Place, Transcript};
 use crate::views::main_window::SidebarReveal;
 
 /// The open chat: its store and transcript.
@@ -92,6 +92,9 @@ pub struct NewChatTicket {
     /// Its place among the requests: one can land after a newer one.
     number: u64,
 }
+
+/// How many chats the window knows the place in.
+const PLACES: usize = 20;
 
 /// What [`ChatPane::compose_new_chat`] writes into a new chat.
 #[derive(Default)]
@@ -163,6 +166,8 @@ pub struct ChatPane {
     thread_chat: Option<String>,
     /// A new chat's first send handing over to its transcript: when it
     /// began, and the greeting that fades out (see [`Handoff`]).
+    /// Where the chats shown before were left, the one left last behind.
+    places: Vec<(String, Place)>,
     handoff: Option<Handoff>,
     /// The height of the empty chat's page, which its greeting stands in.
     greeting_page: Rc<std::cell::Cell<f32>>,
@@ -796,6 +801,7 @@ impl ChatPane {
             hermes_continuing: false,
             cloning_shared: false,
             thread_chat: None,
+            places: vec![],
             handoff: None,
             greeting_page: Rc::default(),
             handoff_ask: None,
@@ -1390,6 +1396,11 @@ impl ChatPane {
     /// A chat's id moved, shown here or not: what this pane keeps for it
     /// follows. A temporary chat leaves its `local:` id only by Save Chat.
     fn chat_moved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        for (chat, _) in &mut self.places {
+            if chat == from {
+                *chat = to.to_string();
+            }
+        }
         let mut saved = false;
         // Opened again meanwhile, it may not be read yet.
         let saving = self.composer_store.read(cx).is_saving(from);
@@ -1521,6 +1532,8 @@ impl ChatPane {
         self.unsent_of_last_account(cx);
         // The new account's draft for what is shown.
         self.sync_selection(cx);
+        // Also that of the chat this left just now.
+        self.places.clear();
         self.composer_store
             .update(cx, |c, cx| c.take_up_left_behind(cx));
     }
@@ -1893,12 +1906,29 @@ impl ChatPane {
     /// The chat on screen stops being shown, for another chat, a new one
     /// or another area's item: it is read up to now.
     fn leave_chat(&mut self, cx: &mut Context<Self>) {
+        self.keep_place(cx);
         let Some(left) = self.chat_left(cx) else {
             return;
         };
         self.stores
             .chat_list
             .update(cx, |c, cx| c.mark_left(&left, cx));
+    }
+
+    /// Another chat is about to be shown: this one is where it is once it comes back.
+    fn keep_place(&mut self, cx: &App) {
+        let Some(chat) = &self.chat else {
+            return;
+        };
+        let id = chat.store.read(cx).chat_id().to_string();
+        let place = chat.transcript.read(cx).place(cx);
+        self.places.retain(|(chat, _)| *chat != id);
+        if let Some(place) = place {
+            self.places.push((id, place));
+        }
+        if self.places.len() > PLACES {
+            self.places.remove(0);
+        }
     }
 
     /// The chat on screen, which stops being shown. None while nothing is
@@ -2030,6 +2060,11 @@ impl ChatPane {
         let query = self.find_input.read(cx).value().to_string();
         if self.find_open && !query.is_empty() {
             transcript.update(cx, |t, cx| t.set_find(Some(query), cx));
+        } else if !self.stores.navigation.read(cx).is_at_end()
+            && let Some((_, place)) = self.places.iter().find(|(chat, _)| *chat == id)
+        {
+            let place = place.clone();
+            transcript.update(cx, |t, _| t.come_back(place));
         }
         let subscriptions = vec![
             cx.observe(&store, move |this, store, cx| {
@@ -6335,6 +6370,7 @@ mod tests {
     mod pane {
         mod auto_playback;
         mod behind_the_box;
+        mod came_back;
         mod chat_menu;
         mod docked_over;
         mod draft_read;

@@ -252,6 +252,12 @@ impl ChatStore {
             .map(|row| self.row_key(row))
     }
 
+    /// The message a row shows, once it has an id.
+    pub fn message_of(&self, row: Row) -> Option<String> {
+        let has_id = !matches!(row, Row::Pending | Row::Waiting);
+        has_id.then(|| self.message_key(row))
+    }
+
     /// How much the last answer says, as it is shown.
     pub fn last_says(&self) -> usize {
         let stored = || self.messages().last().map_or(0, |last| last.content.len());

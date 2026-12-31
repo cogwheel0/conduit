@@ -82,6 +82,7 @@ impl Transcript {
     }
 
     fn pin(&mut self, key: String, before: HashSet<String>, at_once: bool, cx: &mut Context<Self>) {
+        self.has_come();
         self.let_go();
         // From far up, only the last page is gone through.
         let far =
@@ -96,6 +97,38 @@ impl Transcript {
             key,
             before,
             at_once,
+            at: At::Awaited(0),
+            top: None,
+        });
+        cx.notify();
+    }
+
+    /// The question on top of the page, or on its way there.
+    pub(super) fn pinned_question(&self) -> Option<&String> {
+        self.turn_pin.as_ref().map(|pin| &pin.key)
+    }
+
+    /// As if question `id` had just been sent.
+    #[cfg(test)]
+    pub fn pin_question(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.pin_again(id.to_string(), cx);
+    }
+
+    /// The chat is shown again with its question `key` on top.
+    pub(super) fn pin_again(&mut self, key: String, cx: &mut Context<Self>) {
+        let ix = self.keys.iter().position(|is| *is == key).unwrap_or(0);
+        let before = self.questions(cx).into_iter().filter(|is| *is != key);
+        let before = before.collect();
+        self.list.set_follow_mode(FollowMode::Normal);
+        // Laid out from there, it is known where it stands.
+        self.list.scroll_to(gpui_kit::ListOffset {
+            item_ix: ix,
+            offset_in_item: px(0.),
+        });
+        self.turn_pin = Some(TurnPin {
+            key,
+            before,
+            at_once: true,
             at: At::Awaited(0),
             top: None,
         });

@@ -263,6 +263,8 @@ pub struct NavigationStore {
     back: Vec<Selection>,
     /// What Back left, most recent last (Forward pops it).
     forward: Vec<Selection>,
+    /// The chat shown was asked for at its end ([`Self::open_at_end`]).
+    at_end: bool,
 }
 
 impl Default for NavigationStore {
@@ -275,6 +277,7 @@ impl Default for NavigationStore {
             chosen_folder: None,
             back: vec![],
             forward: vec![],
+            at_end: false,
         }
     }
 }
@@ -318,6 +321,17 @@ impl NavigationStore {
             None => Selection::Chat(id),
         };
         self.set(selection, cx);
+    }
+
+    /// [`Self::open`] from a link or a notification, which are about what is new in chat
+    /// `id`: it is shown at its end, not where it was left.
+    pub fn open_at_end(&mut self, id: impl Into<String>, cx: &mut Context<Self>) {
+        self.open(id, cx);
+        self.at_end = true;
+    }
+
+    pub fn is_at_end(&self) -> bool {
+        self.at_end
     }
 
     /// Shows `item` in its area's pane.
@@ -557,6 +571,7 @@ impl NavigationStore {
     }
 
     fn announce(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        self.at_end = false;
         if !matches!(selection, Selection::New { .. }) {
             self.new_chat += 1;
             self.new_chat_folder = None;

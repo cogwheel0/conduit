@@ -22,6 +22,8 @@ use super::*;
 
 /// One of them may be the very text that changes.
 const KEPT: usize = 3;
+/// For so many frames a row is as high before the lines looked for count as gone.
+const SETTLED: u8 = 12;
 /// Moves smaller than this are not seen.
 const SEEN: f32 = 0.5;
 
@@ -34,10 +36,10 @@ type Words = (u64, f32);
 
 /// The first words on the page, as last laid out.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Held {
-    row: String,
+pub(super) struct Held {
+    pub row: String,
     /// Where the row begins, below the page's top.
-    row_top: f32,
+    pub row_top: f32,
     /// The row reaches past the page's top.
     is_cut: bool,
     height: f32,
@@ -78,6 +80,10 @@ pub(super) struct HeldWords {
     /// What was read before all of it was taken out, until somebody scrolls: a copy can
     /// have only half of the answer for a while.
     lost: Option<Held>,
+    /// The lines the chat was left at, until the page has them.
+    looking: Option<Held>,
+    /// How high their row was in the last frame, and for how many it has been.
+    settled: (f32, u8),
     /// The row read is brought in, wherever the page went for that.
     brought: bool,
     laid: Option<Laid>,
@@ -237,6 +243,31 @@ impl HeldWords {
     fn is_resized(&self, width: f32) -> bool {
         self.laid
             .is_some_and(|laid| (laid.width - width).abs() > SEEN)
+    }
+
+    /// The lines read, where there are some.
+    pub(super) fn read(&self) -> Option<Held> {
+        self.now.clone().filter(|now| !now.words.is_empty())
+    }
+
+    pub(super) fn look_for(&mut self, lines: Held) {
+        self.looking = Some(lines);
+        self.settled = (0., 0);
+    }
+
+    pub(super) fn looks(&self) -> bool {
+        self.looking.is_some()
+    }
+
+    pub(super) fn stop_looking(&mut self) {
+        self.looking = None;
+    }
+
+    /// Whether the row, `height` high, is as it stays: its text comes after it.
+    fn has_settled(&mut self, height: f32) -> bool {
+        let same = (self.settled.0 - height).abs() < 0.5;
+        self.settled = (height, if same { self.settled.1 + 1 } else { 0 });
+        self.settled.1 >= SETTLED
     }
 
     /// The row read, where nothing is on the page any more. Once: else it has none of the
@@ -417,6 +448,10 @@ impl Transcript {
                 held.last = read;
             }
         }
+        if let Some(lines) = held.looking.clone() {
+            held.last = Some(lines);
+            (held.scrolled, held.at_end) = (Some(0.), false);
+        }
         held.any_row = (held.last.as_ref()).is_some_and(|last| !self.keys.contains(&last.row));
         held.asked = None;
         held.placed = None;
@@ -582,6 +617,14 @@ impl Element for HeldRow {
             held.lost = held.last.clone().filter(|last| !last.words.is_empty());
         }
         let by = back.unwrap_or(by);
+        if held.looking.is_some() && held.asked.is_none() {
+            let height = f32::from(bounds.size.height);
+            if !lost || held.has_settled(height) {
+                held.looking = None;
+            } else {
+                return;
+            }
+        }
         if let Some(inside) = inside {
             held.keep_running(width, inside);
         }

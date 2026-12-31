@@ -32,6 +32,11 @@ impl Transcript {
         if self.follows_end() || !self.has_row_read() {
             return self.drop_kept_room();
         }
+        self.make_room(cx);
+    }
+
+    /// The page may go past the chat's end, for as long as its rows are laid out at least.
+    pub(super) fn make_room(&mut self, cx: &mut Context<Self>) {
         let _timer = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(LAID_OUT_WITHIN).await;
             let _ = this.update(cx, |t, cx| {
@@ -67,6 +72,10 @@ impl Transcript {
             return;
         };
         kept.at = at;
+        if self.coming.is_some() {
+            // Its text is still to come.
+            return;
+        }
         let into = end.map(|end| at - end);
         // All of the chat fits the page: that shows it.
         let fits = end.is_some_and(|end| end <= 0.5);
