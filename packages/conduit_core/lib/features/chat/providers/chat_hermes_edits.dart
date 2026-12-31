@@ -164,7 +164,125 @@ void _backToHermesSession(
       made,
       deadline: _hermesLateSessionCleanupDeadline,
     );
+    if (from.metadata[kHermesConnectionIdentityMetadataKey]
+        case final String connection) {
+      (ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore)
+          .forgetSession(connectionIdentity: connection, sessionId: made)
+          .ignore();
+    }
     ref.invalidate(hermesSessionsProvider);
+  }
+}
+
+/// A REST copy's earlier messages live only on this device (see
+/// [HermesCopiedHistoryStore]). When the copy moves to another session (a
+/// new Responses chain's, or one Hermes moved its chain to), they follow it
+/// with the turns the copy stored: Hermes gives the new session neither, so
+/// reopening it would drop them. When those turns are over the bound a copy
+/// may keep, the earlier messages alone follow. Throws when none can be kept
+/// for the new session.
+///
+/// With [before] the new session goes on from there, in any chat: what follows
+/// that in [fromSessionId], or can't be read there, stays behind.
+Future<void> _carryHermesCopiedHistory(
+  dynamic ref,
+  HermesApiService service, {
+  required String connectionIdentity,
+  required String? fromSessionId,
+  required String toSessionId,
+  List<ChatMessage>? before,
+}) async {
+  final store =
+      ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore;
+  final saved = fromSessionId == null
+      ? null
+      : await store.load(
+          connectionIdentity: connectionIdentity,
+          sessionId: fromSessionId,
+        );
+  if (saved == null && before == null) return;
+  // The copy's own turns join them when they can be read; without them
+  // the earlier messages still follow, rather than none.
+  List<Map<String, dynamic>> own = const [];
+  try {
+    if (fromSessionId != null) {
+      own = await service.getSessionMessages(fromSessionId);
+    }
+  } catch (error) {
+    DebugLogger.warning(
+      'copied-history-carry-read-failed',
+      scope: 'hermes/sessions',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
+  var merged = mergeHermesCopiedHistory(saved ?? const [], own);
+  if (before != null) {
+    final cut = hermesBranchCut(
+      transcript: merged,
+      messages: before,
+      index: before.length - 1,
+    );
+    merged = cut == null
+        ? _hermesHistoryAsText(
+            _hermesVisibleHistory(before, inputImagesSupported: false).history,
+          )
+        : merged.sublist(0, cut.end);
+  }
+  final kept = await store.save(
+    connectionIdentity: connectionIdentity,
+    sessionId: toSessionId,
+    messages: merged,
+  );
+  if (kept.isNotEmpty || merged.isEmpty) return;
+  if (saved == null || before != null) return;
+  // The newest of the copy's own messages alone is over the bound, so none
+  // was kept: the earlier messages are, without the copy's own turns.
+  DebugLogger.warning('copied-history-carry-trimmed', scope: 'hermes/sessions');
+  final earlier = await store.save(
+    connectionIdentity: connectionIdentity,
+    sessionId: toSessionId,
+    messages: saved,
+  );
+  if (earlier.isEmpty && saved.isNotEmpty) {
+    throw StateError("Hermes could not keep this chat's earlier messages.");
+  }
+}
+
+/// A question asked again over the API server goes into session [toSessionId], made
+/// for it: Hermes takes no cut there, and stores nothing of what was said [before].
+/// This device keeps that, as a copy's. What it can't keep is missing as the chat is
+/// opened again, but the question goes out all the same.
+Future<void> _keepTurnsBefore(
+  dynamic ref,
+  HermesBackendService service,
+  Conversation? chat, {
+  required String? connectionIdentity,
+  required String toSessionId,
+  required List<ChatMessage> before,
+}) async {
+  if (service is! HermesApiService ||
+      connectionIdentity == null ||
+      before.isEmpty ||
+      !isNativeHermesConversation(chat)) {
+    return;
+  }
+  try {
+    await _carryHermesCopiedHistory(
+      ref,
+      service,
+      connectionIdentity: connectionIdentity,
+      fromSessionId: _leavesHermesConnection(ref, chat)
+          ? null
+          : validateHermesOpaqueIdentifier(chat!.metadata['hermesSessionId']),
+      toSessionId: toSessionId,
+      before: before,
+    );
+  } catch (error) {
+    DebugLogger.warning(
+      'turns-before-not-kept',
+      scope: 'hermes/sessions',
+      data: {'errorType': error.runtimeType.toString()},
+    );
   }
 }
 

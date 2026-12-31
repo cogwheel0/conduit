@@ -12,6 +12,7 @@ import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
     show regenerateHistoricalMessageById;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -25,6 +26,7 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
     show hermesMessagesToChatMessages;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesResponsesMode;
+import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -191,6 +193,53 @@ class _ApiServer extends HermesApiService {
   var turn = StreamController<HermesRunEvent>();
   var _sessions = 0;
   bool refuses = false;
+
+  /// What each session has: only the turns that were sent to it.
+  final stored = <String, List<Map<String, dynamic>>>{
+    'stored-1': [
+      {'id': 11, 'role': 'user', 'content': 'Snacks?'},
+      {'id': 12, 'role': 'assistant', 'content': 'Rolls.'},
+      {'id': 13, 'role': 'user', 'content': 'Drinks?'},
+      {'id': 14, 'role': 'assistant', 'content': 'Lemonade.'},
+    ],
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> getSessionMessages(
+    String id, {
+    CancelToken? cancelToken,
+  }) async => stored[id] ?? const [];
+
+  @override
+  Future<HermesResponseStream> streamResponseWithReasoning(
+    HermesChatInput input, {
+    String? instructions,
+    String? sessionId,
+    String? conversation,
+    String? previousResponseId,
+    List<Map<String, dynamic>>? conversationHistory,
+    String? reasoningEffort,
+    CancelToken? cancelToken,
+  }) async {
+    turn = StreamController<HermesRunEvent>();
+    return HermesResponseStream(
+      sessionId: 'made-${++_sessions}',
+      events: turn.stream,
+    );
+  }
+
+  /// Ends the turn that made the newest session, which has [words] of it then.
+  Future<void> answers(String asked, String words) async {
+    stored['made-$_sessions'] = [
+      {'id': 11, 'role': 'user', 'content': asked},
+      {'id': 12, 'role': 'assistant', 'content': words},
+    ];
+    turn
+      ..add(HermesTokenDelta(words))
+      ..add(const HermesRunDone())
+      ..close().ignore();
+    await pumpEventQueue();
+  }
 
   @override
   Future<String> createSession({
@@ -437,6 +486,19 @@ class _Chat {
     return chat;
   }
 
+  /// What [session] of the API server shows as it is opened here.
+  Future<List<Object?>> inSession(String session) async {
+    final (:connectionIdentity, endpointIdentity: _) =
+        hermesSessionConnectionIdentity(api!, 'principal');
+    final rows = await withHermesCopiedHistory(
+      hermesCopiedHistoryFor(app, api!, connectionIdentity),
+      connectionIdentity,
+      session,
+      await api!.getSessionMessages(session),
+    );
+    return [for (final row in rows) row['content']];
+  }
+
   /// [words] sent in this app, and answered.
   Future<void> asks(String words, {required bool receipt}) async {
     final sent = sendMessageWithContainer(app, words, null);
@@ -652,8 +714,10 @@ void main() {
       check(open.metadata['hermesSessionId']).equals('stored-1');
       check(open.messages).deepEquals(before);
       check(chat.app.read(hermesActiveSessionProvider)).equals('stored-1');
-      // The one made for it holds nothing.
+      // The one made for it holds nothing, here neither.
       check(api.log).deepEquals(['made-1 deleted']);
+      await pumpEventQueue();
+      check(await chat.inSession('made-1')).isEmpty();
 
       // It is still one of Hermes's own: saved once more, the edit goes to a session
       // made for it again.
@@ -1276,6 +1340,44 @@ void main() {
           check(kept()).isNull();
         });
       }
+    });
+  }
+
+  for (final responses in [false, true]) {
+    test('the turns before a question asked again over the API server are in its '
+        'new session\'s chat here'
+        '${responses ? ', by its Responses' : ''}', () async {
+      final api = _ApiServer();
+      final chat = await _Chat.opened(api: api);
+      if (responses) {
+        chat.app
+            .read(chatMessagesProvider.notifier)
+            .updateMessageById(
+              'a2',
+              (it) => it.copyWith(
+                metadata: const {'hermesTransportMode': kHermesResponsesMode},
+              ),
+            );
+      }
+
+      final asked = regenerateHistoricalMessageById(chat.app, 'a2');
+      await pumpEventQueue();
+      await api.answers('Drinks?', 'Water.');
+      await asked;
+      check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Drinks?', 'Water.']);
+      check(
+        await chat.inSession('made-1'),
+      ).deepEquals(['Snacks?', 'Rolls.', 'Drinks?', 'Water.']);
+
+      // From that chat, whose first turns only this device has.
+      final edited = chat.edit('Ice?');
+      await pumpEventQueue();
+      await api.answers('Ice?', 'Cubes.');
+      await edited;
+      check(
+        await chat.inSession('made-2'),
+      ).deepEquals(['Snacks?', 'Rolls.', 'Ice?', 'Cubes.']);
+      check(await chat.inSession('stored-1')).length.equals(4);
     });
   }
 
