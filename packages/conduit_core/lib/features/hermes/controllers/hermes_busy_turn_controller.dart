@@ -91,8 +91,8 @@ final class HermesBusyTurnController {
             (conversationSessionId == null ||
                 service.turnStateFor(conversationSessionId) !=
                     HermesDesktopTurnState.running)) ||
-        selectedModel == null ||
-        !isHermesModel(selectedModel) ||
+        // None is chosen yet in a chat of Hermes's own that has just been opened.
+        selectedModel != null && !isHermesModel(selectedModel) ||
         !isNativeHermesConversation(conversation) ||
         conversationSessionId == null ||
         !service.sessionIdsReferToSameBinding(

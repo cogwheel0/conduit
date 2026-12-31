@@ -110,6 +110,9 @@ final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   /// What comes of the turns that began by themselves, for who follows them.
   final List<HermesHeldEvents> held = [];
 
+  /// The questions on their way ([HermesQuestionsAhead]), each with its session.
+  final Map<Completer<void>, String> ahead = {};
+
   final started = StreamController<HermesStartedTurn>.broadcast();
   StreamSubscription<HermesDesktopEvent>? starts;
 
@@ -117,6 +120,32 @@ final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
     unawaited(changes.close());
     unawaited(starts?.cancel());
     unawaited(started.close());
+  }
+}
+
+/// Hermes runs nothing while a question is on its way to it, or while it cuts a session
+/// for one that is asked again. A message for its queue would be asked at once then, and
+/// the cut refused.
+extension HermesQuestionsAhead on HermesDesktopApiService {
+  /// A question for session [sessionId] is on its way: a message for that queue waits
+  /// until what this gives is called, once Hermes has the question or won't get it.
+  void Function() questionAhead(String sessionId) {
+    final over = Completer<void>();
+    _queues.ahead[over] = sessionId;
+    return () {
+      if (_queues.ahead.remove(over) != null) over.complete();
+    };
+  }
+
+  Future<void> _behindQuestions(String sessionId) async {
+    while (true) {
+      final ahead = [
+        for (final MapEntry(key: over, value: session) in _queues.ahead.entries)
+          if (_queueOf(session) == _queueOf(sessionId)) over.future,
+      ];
+      if (ahead.isEmpty) return;
+      await Future.wait(ahead);
+    }
   }
 }
 
@@ -157,6 +186,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     // prompt is still queued once.
     final submissionId = const Uuid().v4();
     return _fromHere(storedId, submissionId, () => _whileSent(storedId, submissionId, text, () async {
+      await _behindQuestions(storedId);
       final binding = await _resume(storedId);
       if (!_canonical) {
         await _queueByWords(storedId, binding, text);
