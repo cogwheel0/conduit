@@ -2127,7 +2127,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Future<String?> Function()? selectedNow,
   }) async {
     final account = AccountScope.capture(_container);
-    _sessionOf(request.chatId)?.stopAsked = false;
+    final asked = ++_presses;
     // The model of this moment, before anything is waited for: whatever is
     // picked meanwhile is the next turn's.
     var turn = _openTurn(request.chatId);
@@ -2229,7 +2229,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         modelId: model.id,
         userMessageId: target.userMessage.id,
         // Until Hermes has it, the old answer can come back.
-        startsOnceTaken: hermesSessionOf(request.chatId) != null,
+        startsOnceTaken: hermesSessionOf(request.chatId) == null ? null : asked,
         start: (_) async {
           final pending = session.pending;
           await regenerateHistoricalMessageById(
@@ -2393,7 +2393,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     final account = AccountScope.capture(_container);
     // As in [regenerate].
-    _sessionOf(request.chatId)?.stopAsked = false;
+    final asked = ++_presses;
     var turn = _openTurn(request.chatId);
     final shown = request.model != null || turn != null
         ? null
@@ -2457,7 +2457,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         refuseIfBusy: true,
         modelId: model.id,
         userMessageId: null,
-        startsOnceTaken: true,
+        startsOnceTaken: asked,
         start: (_) async {
           final pending = session.pending;
           final bool sent;
@@ -3035,7 +3035,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         return (null, null);
       }
     }
-    final session = _sessionOf(chatId)?..stopAsked = true;
+    final session = _sessionOf(chatId)?..stoppedAt = ++_presses;
+    if (session == null) _opening[chatId]?.stoppedAt = ++_presses;
     final turn = session?.turn;
     if (session == null || turn == null || turn.finished) {
       // A send not yet started: dropped now, not once the server answers
@@ -3638,7 +3639,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool continues = false,
     bool refuseIfBusy = false,
     bool regenerates = false,
-    bool startsOnceTaken = false,
+    int? startsOnceTaken,
     Future<void> Function()? onAdmitted,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -3710,7 +3711,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required String? assistantMessageId,
     bool continues = false,
     bool regenerates = false,
-    bool startsOnceTaken = false,
+    int? startsOnceTaken,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
     )
@@ -3740,8 +3741,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // known by its id from the start.
     pending.assistantMessageId = assistantMessageId;
     pending.continues = continues;
-    pending.startsOnceTaken = startsOnceTaken;
-    if (startsOnceTaken && session.stopAsked) pending.drop.complete();
+    if (startsOnceTaken != null) pending.askedAgain(startsOnceTaken, session);
     pending.queues =
         _container.read(primaryAccountProvider).kind ==
         PrimaryAccountKind.openWebUi;
@@ -5522,20 +5522,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
       session.holds++;
       return session;
     }
-    final open = _openSession(chatId, account);
-    final opening = (open: open, account: account);
-    _opening[chatId] = opening;
+    final opening = _opening[chatId] = _Opening(account);
+    opening.open = _openSession(chatId, account).then(opening.opened);
     try {
-      return await open;
+      return await opening.open;
     } finally {
       if (identical(_opening[chatId], opening)) _opening.remove(chatId);
     }
   }
 
-  /// Chats a scope is being opened for now, by the id they were asked by,
-  /// with the account each is opened for.
-  final Map<String, ({Future<_ChatSession> open, AccountScope account})>
-  _opening = <String, ({Future<_ChatSession> open, AccountScope account})>{};
+  /// Chats a scope is being opened for now, by the id they were asked by.
+  final Map<String, _Opening> _opening = <String, _Opening>{};
+
+  /// Counts each Stop and each question asked again, in the order they come.
+  int _presses = 0;
 
   /// Opens [chatId]'s scope ([_sessionFor]), held once by the caller.
   Future<_ChatSession> _openSession(

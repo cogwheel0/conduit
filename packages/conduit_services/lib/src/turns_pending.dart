@@ -90,6 +90,13 @@ final class _PendingTurn {
   bool startsOnceTaken = false;
   bool taken = false;
 
+  /// It was asked at press [asked] ([TurnsService._presses]), and starts once taken.
+  /// A Stop since then takes it back.
+  void askedAgain(int asked, _ChatSession session) {
+    startsOnceTaken = true;
+    if (asked < session.stoppedAt) drop.complete();
+  }
+
   /// Refuses one that a Stop took back before the chat had it.
   void requireNotStopped() {
     if (!startsOnceTaken || !dropped || taken) return;

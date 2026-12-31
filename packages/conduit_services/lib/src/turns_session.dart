@@ -76,9 +76,9 @@ final class _ChatSession {
   /// them ([TurnsService._untilQuiet]).
   int claims = 0;
 
-  /// Stop was pressed since a question was last asked again: what of that has not
-  /// begun yet does not.
-  bool stopAsked = false;
+  /// When Stop was last pressed ([TurnsService._presses]): a question asked again
+  /// before that, which has not begun yet, does not.
+  int stoppedAt = 0;
 
   /// The last turn's post-turn sync, while it runs.
   Future<void>? settling;
@@ -257,6 +257,23 @@ final class _SessionHolds implements ChatTurnHostHolds {
         session.deleting ||
         session.saving ||
         (!ownPending && session.claims > 0);
+  }
+}
+
+/// A chat's scope that is being opened, for [account].
+final class _Opening {
+  _Opening(this.account);
+
+  final AccountScope account;
+  late final Future<_ChatSession> open;
+
+  /// Its [_ChatSession.stoppedAt], until there is one.
+  int stoppedAt = 0;
+
+  /// [session] is open, before anybody who waits for it goes on.
+  _ChatSession opened(_ChatSession session) {
+    if (session.stoppedAt < stoppedAt) session.stoppedAt = stoppedAt;
+    return session;
   }
 }
 
