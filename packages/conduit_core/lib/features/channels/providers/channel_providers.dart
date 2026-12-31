@@ -338,8 +338,10 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     if (ref.read(apiServiceProvider) == null) return;
     final isTheirs = stillHeldForNow();
     final active = ref.read(activeChannelProvider);
-    final open = _openMutes[channelId] ??= UnansweredChanges(inTurn: false)
-      ..read(active?.isChannelMuted ?? !isChannelMuted);
+    final open = _openMutes[channelId] ??= UnansweredChanges(inTurn: false);
+    if (active != null && active.id == channelId && open.said == null) {
+      open.read(active.isChannelMuted);
+    }
     await open.change(
       over: (_) => isChannelMuted,
       // In turn by the list's changes.

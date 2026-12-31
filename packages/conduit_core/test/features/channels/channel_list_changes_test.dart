@@ -40,32 +40,21 @@ void main() {
 
       // The server has not taken it yet.
       await list().refresh();
+      list().setUserCount('reef', 7);
       check(muted('reef')).equals(!refused);
 
-      await pumpEventQueue();
+      final asked = await server.asked();
       if (refused) {
-        server.answers.single.completeError(StateError('refused'));
+        asked.completeError(StateError('refused'));
         await check(answer).throws<StateError>();
       } else {
-        server.answers.single.complete();
+        asked.complete();
         await answer;
       }
       check(muted('reef')).isTrue();
       check(open()!.isChannelMuted).isTrue();
-      server.answers.clear();
+      check(shown().first.userCount).equals(7);
     }
-  });
-
-  test('the count of members that comes while a channel is being muted leaves '
-      'the mute to the server', () async {
-    final answer = check(list().updateMuted('reef', true)).throws<StateError>();
-    list().setUserCount('reef', 7);
-    check(muted('reef')).isTrue();
-    await pumpEventQueue();
-    server.answers.single.completeError(StateError('refused'));
-    await answer;
-    check(muted('reef')).isFalse();
-    check(shown().first.userCount).equals(7);
   });
 
   for (final listed in [true, false]) {
@@ -83,21 +72,31 @@ void main() {
             .throws<StateError>();
         check(open()!.isChannelMuted).isFalse();
         for (final answer in [first, second]) {
-          await pumpEventQueue();
-          server.answers.last.completeError(StateError('refused'));
+          (await server.asked()).completeError(StateError('refused'));
           await answer;
           check(open()!.isChannelMuted).isFalse();
         }
         // The user's other device muted it since.
         final third = check(list().updateMuted(id, true)).throws<StateError>();
         list().setMuted(id, true);
-        await pumpEventQueue();
-        server.answers.last.completeError(StateError('refused'));
+        (await server.asked()).completeError(StateError('refused'));
         await third;
         check(open()!.isChannelMuted).isTrue();
       },
     );
   }
+
+  test('a refused change to a channel without a row, made before it was open, '
+      'says nothing of the one that was open', () async {
+    list().setMuted('reef', true);
+    final answer = check(list().updateMuted('cove', true)).throws<StateError>();
+    container
+        .read(activeChannelProvider.notifier)
+        .set(Channel.fromJson({'id': 'cove', 'name': 'Cove'}));
+    (await server.asked()).completeError(StateError('refused'));
+    await answer;
+    check(open()!.isChannelMuted).isFalse();
+  });
 
   test('a channel left or deleted goes at once, and a refusal brings it back '
       'with what came meanwhile', () async {
@@ -110,17 +109,14 @@ void main() {
       check(ids()).deepEquals(['quay']);
 
       final refused = check(answer).throws<StateError>();
-      await pumpEventQueue();
-      server.answers.single.completeError(StateError('refused'));
+      (await server.asked()).completeError(StateError('refused'));
       await refused;
       check(ids()).deepEquals(['reef', 'quay']);
-      server.answers.clear();
     }
     final left = list().leave('reef');
-    await pumpEventQueue();
-    server
-      ..rows.removeWhere((row) => row['id'] == 'reef')
-      ..answers.single.complete();
+    final asked = await server.asked();
+    server.rows.removeWhere((row) => row['id'] == 'reef');
+    asked.complete();
     await left;
     check(ids()).deepEquals(['quay']);
   });
@@ -132,11 +128,18 @@ final class _Server implements ApiService {
     {'id': 'reef', 'name': 'Reef', 'updated_at': 2},
     {'id': 'quay', 'name': 'Quay', 'updated_at': 1},
   ];
-  final answers = <Completer<void>>[];
+  final _changes = StreamController<Completer<void>>();
+  late final _asked = StreamIterator(_changes.stream);
+
+  /// The next change that comes, by what answers it.
+  Future<Completer<void>> asked() async {
+    await _asked.moveNext();
+    return _asked.current;
+  }
 
   Future<void> _answered() {
     final answer = Completer<void>();
-    answers.add(answer);
+    _changes.add(answer);
     return answer.future;
   }
 
