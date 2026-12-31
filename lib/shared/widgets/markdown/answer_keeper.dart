@@ -13,6 +13,7 @@ class AnswerKeeper extends ChangeNotifier {
   final Set<Object> _preparing = {};
   final Set<Object> _making = {};
   final Set<Object> _made = {};
+  final Set<_FormulaInTheMakingState> _givenUp = {};
   final Set<_DrawnFormulaState> _waiting = {};
   bool _disposed = false;
 
@@ -53,16 +54,32 @@ class AnswerKeeper extends ChangeNotifier {
   /// The engine never started for the formulas under [text], and no try is
   /// left: they stay as their source, and nothing waits for them.
   void engineGivenUp(BuildContext text) {
-    for (final formula
-        in _making.whereType<_FormulaInTheMakingState>().toList()) {
-      var isUnder = false;
-      formula.context.visitAncestorElements((above) {
-        isUnder = identical(above, text);
-        return !isUnder;
-      });
-      if (isUnder) _formulaDone(formula);
+    for (final formula in _under(text, _making.whereType())) {
+      _givenUp.add(formula);
+      _formulaDone(formula);
     }
   }
+
+  /// The engine runs after all: the formulas under [text] come in one frame, as
+  /// those of any answer. The buttons don't wait for them again.
+  void engineRuns(BuildContext text) {
+    for (final formula in _under(text, _givenUp)) {
+      _givenUp.remove(formula);
+      _making.add(formula);
+    }
+  }
+
+  static List<_FormulaInTheMakingState> _under(
+    BuildContext text,
+    Iterable<_FormulaInTheMakingState> formulas,
+  ) => formulas.where((formula) {
+    var isUnder = false;
+    formula.context.visitAncestorElements((above) {
+      isUnder = identical(above, text);
+      return !isUnder;
+    });
+    return isUnder;
+  }).toList();
 
   void _formulaDone(Object formula) {
     if (!_making.remove(formula)) return;
@@ -214,8 +231,14 @@ class _FormulaInTheMakingState extends State<FormulaInTheMaking> {
 
   /// Whether the drawing has been on screen, or is from the start: whatever
   /// builds it anew then draws it at once.
-  late bool _wasDrawn = widget.isDrawn;
-  late bool _isDone = widget.isDrawn;
+  late bool _wasDrawn;
+  late bool _isDone;
+
+  @override
+  void initState() {
+    super.initState();
+    _wasDrawn = _isDone = widget.isDrawn;
+  }
 
   void _done() {
     if (_isDone) return;
@@ -236,6 +259,7 @@ class _FormulaInTheMakingState extends State<FormulaInTheMaking> {
   void dispose() {
     final keeper = _keeper;
     if (keeper != null) {
+      keeper._givenUp.remove(this);
       SchedulerBinding.instance.addPostFrameCallback(
         (_) => keeper._formulaDone(this),
       );

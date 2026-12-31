@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tex/flutter_tex.dart';
 import 'package:flutter_tex/src/tex_server/tex_rendering_cache.dart';
+import 'package:flutter_tex/src/tex_server/tex_rendering_queue.dart';
 
 void main() {
   Widget buildHarness(String content) {
@@ -505,6 +506,37 @@ void main() {
     },
   );
 
+  testWidgets('a formula whose picture comes from the cache as its text is '
+      'built anew waits for the others of its answer', (tester) async {
+    final keeper = AnswerKeeper();
+    addTearDown(keeper.dispose);
+    Future<void> show({required bool cached}) => tester.pumpWidget(
+      MaterialApp(
+        home: AnswerKeeperScope(
+          keeper: keeper,
+          child: Column(
+            children: [
+              FormulaInTheMaking(
+                isDrawn: cached,
+                child: cached
+                    ? const DrawnFormula(
+                        source: Text('source'),
+                        drawn: Text('drawn'),
+                      )
+                    : const SizedBox(),
+              ),
+              const FormulaInTheMaking(isDrawn: false, child: SizedBox()),
+            ],
+          ),
+        ),
+      ),
+    );
+    await show(cached: false);
+    await show(cached: true);
+    await tester.pump();
+    expect(find.text('source'), findsOneWidget);
+  });
+
   for (final (moment, tries) in [
     ('before its next try', 1),
     ('after its last try', debugMaxLatexStartupRetryCount + 1),
@@ -533,7 +565,7 @@ void main() {
           ),
         ),
       );
-      final early = 'Early \$e^$tries\$ here.';
+      final early = 'Early \$e^$tries\$ and \$g^$tries\$ here.';
       final later = 'Later \$f^$tries\$ here.';
       var starts = false;
       LatexRenderingServer.debugStartOverride = () async {
@@ -551,13 +583,30 @@ void main() {
       for (final (n, tex) in ['e^$tries', 'f^$tries'].indexed) {
         renders(tex, redThenPlain.replaceFirst('2.403ex', '2.4$tries${n}ex'));
       }
-      await tester.pumpWidget(answer([early, later]));
-      for (var i = 0; i < 4; i++) {
-        await tester.pump(const Duration(milliseconds: 200));
-        await tester.runAsync(() => FormulaPicture.settled);
+      final last = Completer<String>();
+      TexRenderingCache.render(
+        math: 'g^$tries',
+        mathInputType: MathInputType.teX,
+        onMissing: () =>
+            TexRenderingRequest(future: last.future, cancel: () {}),
+      ).future.ignore();
+      Future<void> drawn() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+          await tester.runAsync(() => FormulaPicture.settled);
+        }
       }
+
+      await tester.pumpWidget(answer([early, later]));
+      await drawn();
+      // All of an answer's formulas come in one frame.
+      expect(find.text('e^$tries'), findsOneWidget);
+
+      last.complete(redThenPlain.replaceFirst('2.403ex', '2.5${tries}ex'));
+      await drawn();
       await tester.pumpAndSettle();
       expect(find.text('e^$tries'), findsNothing);
+      expect(find.text('g^$tries'), findsNothing);
       expect(find.text('f^$tries'), findsNothing);
     });
   }
