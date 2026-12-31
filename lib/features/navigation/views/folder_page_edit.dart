@@ -63,7 +63,12 @@ final class _FolderEditing {
       final l10n = AppLocalizations.of(context)!;
       AdaptiveSnackBar.show(
         context,
-        message: failedOrNotReached(l10n, error, l10n.errorMessage),
+        message: folderFailedOrNotReached(
+          l10n,
+          error,
+          l10n.errorMessage,
+          name: edit.name ?? _listed.name,
+        ),
         type: AdaptiveSnackBarType.error,
         duration: const Duration(seconds: 8),
         action: l10n.editFolder,

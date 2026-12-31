@@ -1443,7 +1443,14 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         error: e,
         stackTrace: stackTrace,
       );
-      await _showDrawerError(l10n.failedToMoveFolder, e);
+      await _showDrawerError(
+        folderFailedOrNotReached(
+          l10n,
+          e,
+          l10n.failedToMoveFolder,
+          name: folder.name,
+        ),
+      );
     }
   }
 
@@ -1586,7 +1593,14 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         error: e,
         stackTrace: stackTrace,
       );
-      await _showDrawerError(l10n.failedToRenameFolder, e);
+      await _showDrawerError(
+        folderFailedOrNotReached(
+          l10n,
+          e,
+          l10n.failedToRenameFolder,
+          name: newName.trim(),
+        ),
+      );
     }
   }
 

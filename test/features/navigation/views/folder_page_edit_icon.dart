@@ -10,6 +10,34 @@ final class _NamedFolderApi extends _FakeFolderApiService {
   );
 }
 
+/// One whose server knows a folder of the name asked for, not listed here yet.
+final class _TakenThereApi extends _FakeFolderApiService {
+  bool taken = true;
+
+  @override
+  Future<Map<String, dynamic>?> updateFolder(
+    String id, {
+    String? name,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    String? parentId,
+  }) async {
+    if (!taken) {
+      return super.updateFolder(id, name: name, data: data, meta: meta);
+    }
+    final request = RequestOptions();
+    throw DioException.badResponse(
+      statusCode: 400,
+      requestOptions: request,
+      response: Response<Object?>(
+        requestOptions: request,
+        statusCode: 400,
+        data: const {'detail': '[ERROR: Folder already exists]'},
+      ),
+    );
+  }
+}
+
 void _editIconTests() {
   testWidgets('a folder edited without a look at its icon keeps it', (
     tester,
@@ -82,6 +110,39 @@ void _editIconTests() {
     await tester.pumpAndSettle();
     expect(api.lastUpdatedName, 'Renamed Work');
     expect(api.lastUpdatedMeta?['icon'], 'fire');
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a folder name only the server knows is taken is told of by '
+      'name, and its form comes back', (tester) async {
+    final api = _TakenThereApi();
+    await tester.pumpWidget(
+      _buildHarness(
+        api: api,
+        folders: const [Folder(id: 'work', name: 'Work')],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(overflow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit Folder'));
+    await tester.pumpAndSettle();
+    await tester.enterText(name, 'Garden');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('The name “Garden” is already taken.'), findsOneWidget);
+
+    api.taken = false;
+    await tester.tap(find.text('Edit Folder'));
+    await tester.pumpAndSettle();
+    expect(typed(tester), 'Garden');
+    await tester.enterText(name, 'Orchard');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(api.lastUpdatedName, 'Orchard');
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpWidget(const SizedBox.shrink());
   });
