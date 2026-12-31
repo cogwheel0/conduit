@@ -43,12 +43,14 @@ impl HermesAdminStore {
         self.picked.id = None;
     }
 
-    /// Another picked since stays marked.
-    fn pick_ended(&mut self, press: u64, cx: &mut Context<Self>) {
-        if self.picked.presses == press {
+    /// Another picked since stays marked. Returns whether none was.
+    fn pick_ended(&mut self, press: u64, cx: &mut Context<Self>) -> bool {
+        let newest = self.picked.presses == press;
+        if newest {
             self.picked.id = None;
             self.changed(cx);
         }
+        newest
     }
 }
 
@@ -69,7 +71,7 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
         if let Err(e) = &result {
             log::info!("hermes admin: {e}");
         }
-        let _ = admin.update(cx, |a, cx| {
+        let newest = admin.update(cx, |a, cx| {
             if let Ok(list) = result {
                 // The list follows the order lists were asked in. The clean-up
                 // goes by whose page is shown: a Hermes chat, room or bot that
@@ -79,9 +81,9 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
                 a.answer_list(ticket, list, cx);
                 close_other_connections_page(a, &navigation, cx);
             }
-            a.pick_ended(press, cx);
+            a.pick_ended(press, cx)
         });
-        if refused {
+        if refused && newest.unwrap_or(true) {
             let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
         }
     })
@@ -147,7 +149,15 @@ mod tests {
         assert_eq!(now(cx), is("c", "b"), "the first is through, the last not");
         switches.release();
         assert_eq!(now(cx), is("a", "a"), "the last failed");
-        assert_eq!(stores.toasts.read_with(cx, |t, _| t.toasts.len()), 1);
+        let told = |cx: &mut TestAppContext| stores.toasts.read_with(cx, |t, _| t.toasts.len());
+        assert_eq!(told(cx), 1);
+        // One that fails once another was picked says nothing over that one.
+        let switches = daemon.hold::<methods::HermesConnectionsActivate>();
+        press("c", cx);
+        press("a", cx);
+        switches.release();
+        assert_eq!(now(cx), is("a", "a"));
+        assert_eq!(told(cx), 1);
 
         // What is drawn from the store is drawn again with the mark.
         let revision =
