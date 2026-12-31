@@ -2358,6 +2358,34 @@ void main() {
       check(gateway.calls('session.undo')).isEmpty();
     });
 
+    test('that Hermes refuses reads what another client took away meanwhile', () async {
+      final gateway = EditGateway(authority: true);
+      final service = desktopGatewayService(gateway, StoredTranscript(_transcript));
+      gateway.handler = (method, params) {
+        if (method != 'session.mutate') return null;
+        gateway.incoming.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'method': 'event',
+            'params': {
+              'type': 'session.updated',
+              'session_id': 'rt-1',
+              'payload': {'rewound_count': 2},
+            },
+          }),
+        );
+        throw const GatewayRefusal(4001, 'refused');
+      };
+      final reloads = <String>[];
+      service.transcriptChanges.listen(reloads.add);
+
+      await check(service.undoLastTurn('stored-1')).throws<Object>();
+      await _settle();
+
+      check(reloads).contains('stored-1');
+      check(service.isTranscriptShortened('stored-1')).isTrue();
+    });
+
     test('a chat reopened while it was undone reads its transcript again',
         () async {
       final gateway = EditGateway();

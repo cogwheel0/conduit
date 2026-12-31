@@ -30,6 +30,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatMessagesNotifier,
         chatMessagesProvider,
         durableSend,
+        hermesStopsRefusedProvider,
         hermesTrustedMixedSessionProvider,
         stopGenerationSettledProvider;
 import 'package:conduit_core/models/chat_message.dart';

@@ -637,7 +637,7 @@ final class HermesService {
         archived: session.archived,
         hidden: session.hidden,
         source: session.source,
-        running: _isRunning(session.id),
+        running: _tellsRunning(session.id),
         unread: session.unread == null
             ? null
             : session.unread! && !_readOnScreen(session),
@@ -823,6 +823,21 @@ final class HermesService {
     final service = _container.read(hermesApiServiceProvider);
     return service is HermesDesktopApiService &&
         service.turnStateFor(sessionId) == HermesDesktopTurnState.running;
+  }
+
+  /// The sessions that the windows were last told run.
+  final Set<String> _toldRunning = <String>{};
+
+  bool _tellsRunning(String sessionId) {
+    final runs = _isRunning(sessionId);
+    runs ? _toldRunning.add(sessionId) : _toldRunning.remove(sessionId);
+    return runs;
+  }
+
+  /// Hermes says that [sessionId] runs no more. A Stop is told before that, with the
+  /// session still running there.
+  void ranOut(String sessionId) {
+    if (_toldRunning.contains(sessionId) && !_isRunning(sessionId)) _announce();
   }
 
   /// A turn started or ended in [sessionId]: its row's spinner follows.
@@ -1373,9 +1388,13 @@ final class HermesService {
     if (service is HermesDesktopApiService) {
       // An undo that comes while this is read is the next read's.
       final undone = service.takeShortenedTranscript(sessionId);
-      final page = await _guard(
-        () => service.getSessionMessagesPage(sessionId),
-      );
+      final HermesTranscriptPage page;
+      try {
+        page = await _guard(() => service.getSessionMessagesPage(sessionId));
+      } on Object {
+        if (undone) service.leaveTranscriptShortened(sessionId);
+        rethrow;
+      }
       final compacted = service.takeCompactedTranscript(sessionId);
       final wasShortened = undone || compacted;
       final existing = _transcripts.find(sessionId)?.paging;

@@ -55,33 +55,32 @@ ProviderContainer _container(
 );
 
 void main() {
-  for (final (what, event, followed, saved, fetches)
-      in <(String, Map<String, Object?>, String?, bool, int)>[
-        ('that was left', {'done': true}, null, true, 1),
+  for (final (what, event, follows, saved, fetches)
+      in <(String, Map<String, Object?>, bool, bool, int)>[
+        ('that was left', {'done': true}, false, true, 1),
         (
           'that was left, an error,',
           {'error': 'No model.', 'done': true},
-          null,
+          false,
           true,
           1,
         ),
         // The answer goes on, and says so itself once it is over.
-        ('with an error on the way', {'error': 'No tool.'}, null, true, 0),
+        ('with an error on the way', {'error': 'No tool.'}, false, true, 0),
         // As Open WebUI does with Stream Chat Response off.
         (
           'that the server saves after it says so',
           {'done': true},
-          null,
+          false,
           false,
           2,
         ),
-        ('that is followed here', {'done': true}, 'by its stream', true, 0),
-        ('that was asked for here just now', {'done': true}, 'soon', true, 0),
-        ('that writes on', {'content': 'At'}, null, true, 0),
+        ('that is followed here', {'done': true}, true, true, 0),
+        ('that writes on', {'content': 'At'}, false, true, 0),
         (
           'with another reply to come',
           {'done': true, 'has_upcoming_reply': true},
-          null,
+          false,
           true,
           0,
         ),
@@ -127,10 +126,7 @@ void main() {
             await pumpEventQueue();
             check(socket.followsChat('c1')).equals(id == 'c1');
           }
-          if (followed == 'soon') {
-            // Its request is out: its stream comes with the reply to that.
-            socket.startBuffering('c1', messageId: 'm2');
-          } else if (followed != null) {
+          if (follows) {
             stream = socket.addChatEventHandler(
               conversationId: 'c1',
               handler: (_, _) {},

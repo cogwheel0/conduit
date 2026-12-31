@@ -71,11 +71,17 @@ extension HermesSessionsRunning on HermesDesktopApiService {
   bool isTranscriptShortened(String storedId) =>
       _shortenedTranscripts.contains(storedId);
 
+  /// The read that took the mark of [storedId] ([takeShortenedTranscript]) failed: it is
+  /// the next one's.
+  void leaveTranscriptShortened(String storedId) =>
+      _shortenedTranscripts.add(storedId);
+
   /// Tells of a session, by its stored id, in which one begins or ends, and of one
   /// that has something new to read. Not of what a read itself finds unchanged: who
   /// reads at each news would read for ever.
   Stream<String> get sessionNews => Stream.multi((news) {
-    final last = <String, (HermesDesktopTurnState, String?)>{};
+    // On another connection it may all be new.
+    final last = <String, (HermesDesktopTurnState, String?, int)>{};
     final heard = [
       _transcriptChanges.stream.listen(news.add),
       _rpc.events
@@ -85,7 +91,11 @@ extension HermesSessionsRunning on HermesDesktopApiService {
       _sessionTurnStateChanges.stream
           .map((id) => _storedIdForRuntime(id) ?? id)
           .listen((id) {
-            final now = (turnStateFor(id), runningTurnFor(id)?.id);
+            final now = (
+              turnStateFor(id),
+              runningTurnFor(id)?.id,
+              _rpc.socketGeneration,
+            );
             if (last[id] == now) return;
             last[id] = now;
             news.add(id);

@@ -397,7 +397,8 @@ class SocketService {
     }
   }
 
-  /// Buffers a pending send's events until its streaming handler is attached.
+  /// Start buffering events for a pending send before the streaming handler
+  /// is attached.
   void startBuffering(String chatId, {String? sessionId, String? messageId}) {
     _expireBufferScopes();
     final aliases = _bufferAliases(
@@ -1065,10 +1066,9 @@ class SocketService {
     }
   }
 
-  /// Whether chat [id] is followed itself, or a message to it is on its way.
+  /// Whether something follows chat [id] itself, as its page does.
   bool followsChat(String id) =>
-      _chatEventHandlers.values.any((h) => h.conversationId == id) ||
-      _findBufferScope(conversationId: id) != null;
+      _chatEventHandlers.values.any((h) => h.conversationId == id);
 
   SocketEventSubscription addChatEventHandler({
     String? conversationId,

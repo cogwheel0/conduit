@@ -96,7 +96,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
     show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
-    show mergeHermesTranscriptResetPage;
+    show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
@@ -3069,7 +3069,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<void> _stopTurn(_ChatSession session, _Turn turn) async {
     turn.stopped = true;
     _withdrawLibreChatPause(session);
-    if (turn.clientOwned) {
+    if (_answerOf(session, turn) case final it?
+        when isRestoredHermesDesktopRunningMessage(it)) {
+      await _stopHermesSession(session, turn);
+    } else if (turn.clientOwned) {
       await _stopClientRun(session, turn);
     } else {
       await _stopInScope(session);

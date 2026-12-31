@@ -12,7 +12,10 @@ extension _HermesElsewhere on TurnsService {
         ? service.sessionNews.listen((id) {
             if (_hermesRuns(service, id)) {
               _followHermes([hermesChatId(id)]);
-            } else if (service.isTranscriptShortened(id)) {
+              return;
+            }
+            _hermes?.ranOut(id);
+            if (service.isTranscriptShortened(id)) {
               unawaited(_readShortenedHermes(service, id));
             }
           })
@@ -28,7 +31,12 @@ extension _HermesElsewhere on TurnsService {
     // What was read before has the turn still.
     _hermes?.forget(id);
     try {
-      final rows = await _hermes?.transcript(id, reload: true);
+      final rows = await _untilRead(
+        () async => _hermes?.transcript(id, reload: true),
+        while_: () =>
+            !_disposed &&
+            identical(_container.read(hermesApiServiceProvider), service),
+      );
       if (rows == null ||
           _disposed ||
           !identical(_container.read(hermesApiServiceProvider), service)) {
@@ -51,6 +59,39 @@ extension _HermesElsewhere on TurnsService {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
+  }
+
+  /// What [read] gives, asked for again a few times where it fails: nothing else would
+  /// come to have it read. Not where [while_] no longer holds.
+  Future<T> _untilRead<T>(
+    Future<T> Function() read, {
+    required bool Function() while_,
+  }) async {
+    for (var tries = 1; ; tries++) {
+      try {
+        return await read();
+      } on Object {
+        if (tries == 4 || !while_()) rethrow;
+        await _pause(Duration(seconds: 1 << tries));
+        if (!while_()) rethrow;
+      }
+    }
+  }
+
+  /// Stops [turn], which something else began. Where Hermes refuses, it goes on.
+  Future<void> _stopHermesSession(_ChatSession session, _Turn turn) async {
+    final stopped = await session.scope.container.read(
+      stopGenerationSettledProvider,
+    )();
+    if (stopped || turn.finished || session.scope.isDisposed) return;
+    turn.stopped = false;
+    // What came meanwhile was left unread.
+    session.hermesReads?.call();
+    throw const RpcError(
+      code: ConduitErrorCodes.connectionFailed,
+      retryable: true,
+      debugMessage: 'Hermes did not stop the turn',
+    );
   }
 
   /// [rows], session [id] as it is stored, with each turn that was followed here as one
@@ -113,13 +154,13 @@ extension _HermesElsewhere on TurnsService {
       // Asked first: that is what attaches the session, and has its state.
       final waits = await service.pendingDecisionsForSession(sessionId);
       if (!stands() || !atEnd && !_hermesRuns(service, sessionId)) return null;
-      words ??= service.liveWords(sessionId).listen((parts) {
-        said = parts;
-        says?.call();
-      });
       ran = true;
       final began = service.runningTurnFor(sessionId);
       turnId ??= began?.id;
+      words ??= service.liveWords(sessionId, turn: turnId).listen((parts) {
+        said = parts;
+        says?.call();
+      }, onDone: () => words = null);
       late List<ChatMessage> rows;
       late bool ranBefore, running;
       do {
@@ -170,7 +211,11 @@ extension _HermesElsewhere on TurnsService {
         follow: false,
       );
       try {
-        if (TurnsService._busy(session) || !_events.watches(chatId)) return;
+        if (!stands() ||
+            TurnsService._busy(session) ||
+            !_events.watches(chatId)) {
+          return;
+        }
         session.followsElsewhere = true;
         session.hermesTurns[place!.key] = place!;
         _showHermesSession(session, messages);
@@ -185,7 +230,7 @@ extension _HermesElsewhere on TurnsService {
           final messages = await read(atEnd: true);
           if (messages != null) session.hermesTurns[place!.key] = place!;
           return messages;
-        });
+        }, runs: () => _hermesRuns(service, sessionId));
         says = () {
           if (!turn.finished && !turn.stopped && !session.scope.isDisposed) {
             _showHermesSession(session, shown!());
@@ -233,9 +278,16 @@ extension _HermesElsewhere on TurnsService {
     _ChatSession session,
     _Turn turn,
     _HermesNews news,
-    Future<List<ChatMessage>?> Function() read,
-  ) {
+    Future<List<ChatMessage>?> Function() read, {
+    required bool Function() runs,
+  }) {
     bool over() => turn.finished || turn.stopped || session.scope.isDisposed;
+    void left() => _showHermesSession(session, [
+      for (final message in session.scope.messages)
+        message.id == turn.messageId
+            ? hermesRunningAnswerLeft(message)
+            : message,
+    ]);
     var reading = false;
     var again = false;
     Future<void> readAgain() async {
@@ -245,39 +297,40 @@ extension _HermesElsewhere on TurnsService {
       try {
         while (again && !over()) {
           again = false;
-          final messages = await read();
-          if (messages != null && !over()) {
-            _showHermesSession(session, messages);
+          try {
+            final messages = await _untilRead(
+              read,
+              // While it runs, the next change reads it.
+              while_: () => !runs() && !again && !over(),
+            );
+            if (messages != null && !over()) {
+              _showHermesSession(session, messages);
+            }
+          } on Object catch (error) {
+            DebugLogger.warning(
+              'session-not-read',
+              scope: 'daemon/turns',
+              data: {'errorType': error.runtimeType.toString()},
+            );
+            // It is over there, and what it said last can't be had.
+            if (!runs() && !again && !over()) left();
           }
         }
-      } on Object catch (error) {
-        // The next change reads it.
-        DebugLogger.warning(
-          'session-not-read',
-          scope: 'daemon/turns',
-          data: {'errorType': error.runtimeType.toString()},
-        );
       } finally {
         reading = false;
       }
     }
 
+    session.hermesReads = () => unawaited(readAgain());
     news.tell(
       () => unawaited(readAgain()),
       // Another connection is in use: nothing tells of this one any more.
-      gone: () {
-        if (over()) return;
-        _showHermesSession(session, [
-          for (final message in session.scope.messages)
-            message.id == turn.messageId
-                ? hermesRunningAnswerLeft(message)
-                : message,
-        ]);
-      },
+      gone: () => over() ? null : left(),
     );
     unawaited(
       turn.ended.future.whenComplete(() {
         news.close();
+        session.hermesReads = null;
         // The next one can have begun by then.
         if (turn.stopped) {
           session.hermesTurnStopped = session.hermesTurns.keys.last;

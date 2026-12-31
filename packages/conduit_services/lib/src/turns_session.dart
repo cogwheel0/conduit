@@ -30,6 +30,9 @@ final class _ChatSession {
   /// here still ([withHermesRunningAnswer]), for as long as Hermes has it.
   final Map<String, HermesTurnPlace> hermesTurns = {};
 
+  /// Reads the one that is followed now again.
+  void Function()? hermesReads;
+
   /// The last of them, if Stop ended it here: Hermes can say for a moment that it runs.
   String? hermesTurnStopped;
 

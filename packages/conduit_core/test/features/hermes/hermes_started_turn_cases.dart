@@ -188,10 +188,21 @@ void _startedTurnCases(
               isRunning: true,
             ),
           );
-      await app.read(stopGenerationSettledProvider)();
+      // Hermes refuses the first: the turn goes on there.
+      gateway().handler = (method, params) => method == 'session.interrupt'
+          ? throw const _Refusal(4001, 'refused')
+          : gateway().defaults(method, params);
+      check(await app.read(stopGenerationSettledProvider)()).isFalse();
       await _settle();
-      check(gateway().calls('session.interrupt')).length.equals(1);
+      check(shown().last.$3).isTrue();
+      check(app.read(hermesStopsRefusedProvider)).equals(1);
+
+      gateway().handler = null;
+      check(await app.read(stopGenerationSettledProvider)()).isTrue();
+      await _settle();
+      check(gateway().calls('session.interrupt')).length.equals(2);
       check(shown().last.$3).isFalse();
+      check(app.read(hermesStopsRefusedProvider)).equals(1);
     });
   }
 

@@ -608,6 +608,7 @@ Future<bool> _stopAnswers(
     ].every((ok) => ok);
   }
 
+  Future<bool>? sessionTurnStopped;
   var stoppedClientOwnedRun = false;
   var stoppedOpenWebUiRun = false;
   var hadStreamingAssistant = false;
@@ -751,11 +752,29 @@ Future<bool> _stopAnswers(
                   assistantMessageId: last.id,
                 ),
               );
-        // One that something else began has no run here, only its session.
-        final ended = stop ?? _stopHermesSessionTurn(ref, active, last);
-        ownRunStopped = ended?.then((_) => true);
-        _observeDetachedCancellation(ended, scope: 'hermes/cancel');
-        if (stop == null) {
+        ownRunStopped = stop?.then((_) => true);
+        _observeDetachedCancellation(stop, scope: 'hermes/cancel');
+        // One that something else began has no run here, only its session. It is over
+        // once Hermes says so, and goes on where that refuses.
+        final session = stop == null
+            ? _stopHermesSessionTurn(ref, active, last)
+            : null;
+        if (session != null) {
+          sessionTurnStopped = session.then((stopped) {
+            if (stopped && ref.mounted) {
+              ref
+                  .read(chatMessagesProvider.notifier)
+                  .finishStreamingMessage(
+                    last.id,
+                    ownerConversationId: chatMutationOwnerScopeForConversation(
+                      active!,
+                    ),
+                    requireConversationOwner: true,
+                  );
+            }
+            return stopped;
+          });
+        } else if (stop == null) {
           // A restored placeholder may outlive its registry generation (for
           // example after process death or a provenance/key migration). It
           // still belongs to the client transport, so settle only this exact
@@ -874,6 +893,7 @@ Future<bool> _stopAnswers(
   // completion task or requestCompletion outbox operation. Do not send a
   // broad server-side stop (or delete a queued completion) for an unrelated
   // OpenWebUI generation that happens to share the transcript.
+  if (sessionTurnStopped != null) return sessionTurnStopped;
   if (stoppedClientOwnedRun) {
     if (named == null || ownRunStopped == null) {
       ownRunStopped?.ignore();

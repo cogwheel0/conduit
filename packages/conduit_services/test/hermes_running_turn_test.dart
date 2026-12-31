@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session.dart'
+    show HermesSessionSummary;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show kHermesCanonicalGatewayProtocol;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
@@ -37,6 +39,9 @@ void main() {
   /// What the gateway lists as running, and what it does as the messages are read.
   late List<Map<String, Object?>> pending;
   FutureOr<void> Function()? asRead;
+
+  /// How many reads of the messages are refused from now on.
+  late int refusesReads;
   late List<EventEnvelope> told;
   late StreamController<EventEnvelope> arrivals;
 
@@ -156,6 +161,14 @@ void main() {
     frame('session.info', {'running': false, 'pending': <Object?>[]});
   }
 
+  Future<void> shows(String answer) async {
+    final wanted = ('assistant', answer, true);
+    for (var i = 0; i < 400 && (await shown()).last != wanted; i++) {
+      await pumpEventQueue();
+    }
+    check((await shown()).last).equals(('assistant', answer, true));
+  }
+
   setUp(() async {
     running = false;
     rows = [
@@ -178,7 +191,12 @@ void main() {
     gateway = await FakeHermesGateway.start();
     addTearDown(gateway.close);
     gateway.ready = {'session_authority': true};
+    refusesReads = 0;
     gateway.rest['GET /api/sessions/stored-1/messages'] = (uri, _) async {
+      if (refusesReads > 0) {
+        refusesReads--;
+        return (409, {'detail': 'not now'});
+      }
       final now = [...rows];
       final then = asRead;
       asRead = null;
@@ -220,6 +238,7 @@ void main() {
       events,
       uiRequests: requests,
       hermes: hermes,
+      pause: (_) async {},
     );
     cards = turns.hermesCards = HermesCardsService(
       container,
@@ -237,6 +256,7 @@ void main() {
       over = true;
       cards.dispose();
       await turns.dispose();
+      chats.dispose();
     };
     addTearDown(quit);
     await hermes.saveSettings(
@@ -379,6 +399,83 @@ void main() {
     check(stops()).deepEquals(['session.interrupt']);
   });
 
+  test('leaves no mark in the list once Hermes has stopped, which it does after the Stop', () async {
+    const listed = HermesSessionSummary(id: 'stored-1', title: 'Boats');
+    begins();
+    await open();
+    await event(ConduitEvents.turnStarted);
+    final interrupted = asked('session.interrupt');
+    await turns.stop(_chat);
+    await interrupted;
+    await event(ConduitEvents.turnFinished);
+    // Read at once, as a window does.
+    check(hermes.remember(listed).running).isTrue();
+    await asksNoMore();
+    told.clear();
+    ends();
+    await event(ConduitEvents.hermesChanged);
+    check(hermes.remember(listed).running).isFalse();
+  });
+
+  test(
+    'goes on where Hermes refuses the Stop, and is stopped by the next',
+    () async {
+      begins();
+      await open();
+      await event(ConduitEvents.turnStarted);
+      gateway.answers['session.interrupt'] = (_) =>
+          const FakeRpcRefusal(5000, 'busy');
+      await check(turns.stop(_chat)).throws<RpcError>();
+      check(turns.isRunning(_chat)).isTrue();
+      check((await shown()).last.$3).isTrue();
+      check(of(ConduitEvents.turnFinished)).isEmpty();
+
+      // Its words and its cards still come.
+      rows.add(row(15, 'assistant', 'Now the ropes.'));
+      prompts.add(approval);
+      frame('approval.request', approval);
+      await event(ConduitEvents.uiRequest);
+      await shows('I will look at it first.\n\nNow the ropes.');
+
+      final interrupted = asked('session.interrupt');
+      await turns.stop(_chat);
+      await interrupted;
+      await event(ConduitEvents.turnFinished);
+      check(turns.isRunning(_chat)).isFalse();
+      check((await shown()).last).equals((
+        'assistant',
+        'I will look at it first.\n\nNow the ropes.',
+        false,
+      ));
+    },
+  );
+
+  test(
+    'is whole at its end where the read of that is refused at first',
+    () async {
+      begins();
+      await open();
+      await event(ConduitEvents.turnStarted);
+      await asksNoMore();
+      refusesReads = 2;
+      ends();
+      await event(ConduitEvents.turnFinished);
+      check((await shown()).last.$2).endsWith('The list is tidy.');
+    },
+  );
+
+  test('ends where Hermes gives its messages out no more', () async {
+    begins();
+    await open();
+    await event(ConduitEvents.turnStarted);
+    await asksNoMore();
+    refusesReads = 1000;
+    ends();
+    await event(ConduitEvents.turnFinished);
+    check((await shown()).last)
+        .equals(('assistant', 'I will look at it first.', false));
+  });
+
   test('is one answer where several of its steps are stored already', () async {
     begins();
     rows.add(row(15, 'assistant', 'Now the ropes.'));
@@ -424,6 +521,26 @@ void main() {
       ('assistant', 'I will look at it first.\n\nThe list is tidy.', false),
     ]);
   });
+
+  // The first read for it is refused.
+  test(
+    'an undo elsewhere of the only turn holds, also where Hermes answers late',
+    () async {
+      await open();
+      await asksNoMore();
+      refusesReads = 1;
+      rows = [];
+      frame('session.updated', {
+        'operation': 'rewind',
+        'rewound_count': 2,
+        'revision': 4,
+        'execution_generation': 2,
+      });
+      await asksNoMore();
+      check(refusesReads).equals(0);
+      check(await hermes.transcript('stored-1', reload: true)).isEmpty();
+    },
+  );
 
   // A read that is out from before the undo has the turn still.
   for (final (left, isLast) in [(2, true), (2, false), (0, true), (0, false)]) {
@@ -593,14 +710,6 @@ void main() {
     'seq': seq,
   };
 
-  Future<void> shows(String answer) async {
-    final wanted = ('assistant', answer, true);
-    for (var i = 0; i < 400 && (await shown()).last != wanted; i++) {
-      await pumpEventQueue();
-    }
-    check((await shown()).last).equals(('assistant', answer, true));
-  }
-
   for (final (what, kept) in [
     ('since the turn began', true),
     ('from its next step on, where Hermes no longer has its start', false),
@@ -736,6 +845,54 @@ void main() {
       check(stops()).isEmpty();
     });
   }
+
+  test('has all its words again after the connection was lost', () async {
+    begins();
+    final kept = [
+      numbered(3, 'message.start'),
+      numbered(4, 'message.delta', {'text': 'Three '}),
+    ];
+    gateway.answers['session.events.since'] = (_) => {
+      'epoch': 'epoch-1',
+      'truncated': false,
+      'events': [...kept],
+    };
+    await open();
+    await event(ConduitEvents.turnStarted);
+    const first = 'I will look at it first.\n\n';
+    await shows('${first}Three');
+    // Said while nobody heard it.
+    kept.add(numbered(5, 'message.delta', {'text': 'boats '}));
+    await gateway.dropSockets();
+    await shows('${first}Three boats');
+    kept.add(numbered(6, 'message.delta', {'text': 'are in.'}));
+    gateway.frame(kept.last);
+    await shows('${first}Three boats are in.');
+  });
+
+  test(
+    'keeps its words as another message is taken out of the queue',
+    () async {
+      begins();
+      gateway.answers['session.events.since'] = (_) => {
+        'epoch': 'epoch-1',
+        'truncated': false,
+        'events': [
+          numbered(3, 'message.start'),
+          numbered(4, 'message.delta', {'text': 'Three boats '}),
+        ],
+      };
+      await open();
+      const first = 'I will look at it first.\n\n';
+      await shows('${first}Three boats');
+      gateway.frame({
+        ...numbered(5, 'message.complete', {'outcome': 'cancelled'}),
+        'admission_id': 'adm-7',
+      });
+      gateway.frame(numbered(6, 'message.delta', {'text': 'are in.'}));
+      await shows('${first}Three boats are in.');
+    },
+  );
 
   for (final (what, followed) in [
     ('a turn that was there', false),

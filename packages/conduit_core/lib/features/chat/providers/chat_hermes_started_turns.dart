@@ -51,9 +51,22 @@ void leaveFollowedHermesAnswer(ProviderContainer container, String answerId) {
       .forEach(registry.leave);
 }
 
+/// Counts the Stops that Hermes refused, or never heard: the turn goes on, and whoever
+/// shows it says so.
+final hermesStopsRefusedProvider = NotifierProvider<HermesStopsRefused, int>(
+  HermesStopsRefused.new,
+);
+
+final class HermesStopsRefused extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void _add() => state++;
+}
+
 /// Stops the turn that the gateway's session of [chat] runs, where [answer] stands for
-/// it. Null where it doesn't.
-Future<void>? _stopHermesSessionTurn(
+/// it, and says whether Hermes did. Null where it doesn't.
+Future<bool>? _stopHermesSessionTurn(
   dynamic ref,
   Conversation? chat,
   ChatMessage answer,
@@ -64,7 +77,23 @@ Future<void>? _stopHermesSessionTurn(
           isRestoredHermesDesktopRunningMessage(answer) &&
           session is String &&
           service is HermesSessionTurns
-      ? (service as HermesSessionTurns).interrupt(session)
+      ? (service as HermesSessionTurns)
+            .interrupt(session)
+            .then(
+              (_) => true,
+              onError: (Object error) {
+                DebugLogger.warning(
+                  'session-turn-not-stopped',
+                  scope: 'hermes/cancel',
+                  data: {'errorType': error.runtimeType.toString()},
+                );
+                final refused = ref.read(
+                  hermesStopsRefusedProvider.notifier,
+                ) as HermesStopsRefused;
+                refused._add();
+                return false;
+              },
+            )
       : null;
 }
 

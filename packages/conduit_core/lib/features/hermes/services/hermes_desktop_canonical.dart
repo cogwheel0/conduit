@@ -15,6 +15,9 @@ final class _HermesCanonicalSession {
 
   /// An undo from here is on its way.
   bool undoing = false;
+
+  /// One was told meanwhile: that one, or another client's.
+  bool undone = false;
 }
 
 /// The most sessions whose fences are kept; the least recently used go.
@@ -311,10 +314,11 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
           (fences ? payload['execution_generation'] : null),
     );
     // An undo by another client: nothing here took its rows away.
-    if (event.type == 'session.updated' &&
-        payload['rewound_count'] is int &&
-        _canonicalSessions[sessionId]?.undoing != true) {
-      if (_storedIdForRuntime(sessionId) case final storedId?) {
+    if (event.type == 'session.updated' && payload['rewound_count'] is int) {
+      final session = _canonicalSessions[sessionId];
+      if (session?.undoing ?? false) {
+        session!.undone = true;
+      } else if (_storedIdForRuntime(sessionId) case final storedId?) {
         refreshShortenedTranscript(storedId);
       }
     }
@@ -390,7 +394,8 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       };
     }
     final session = _canonicalSession(sessionId)
-      ..undoing = operation == 'rewind';
+      ..undoing = operation == 'rewind'
+      ..undone = false;
     try {
       final result = _object(
         await _rpc.request<Object?>(
@@ -405,6 +410,8 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       );
       return result;
     } on HermesDesktopRpcException catch (error) {
+      // Ours took nothing away, or may not have: the one told was another's.
+      if (session.undone) refreshShortenedTranscript(binding.storedId);
       if (error.deliveryAmbiguous) {
         if (_canonicalMutations.length >= 32) {
           _canonicalMutations.remove(_canonicalMutations.keys.first);
