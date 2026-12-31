@@ -111,7 +111,8 @@ final class _ScriptedHermesApi extends HermesApiService {
     CancelToken? cancelToken,
   }) async => 'session-new';
 
-  bool refusesRuns = false;
+  /// What comes back for a run that is asked for, in place of one.
+  DioException? runFails;
 
   @override
   Future<String> createRun({
@@ -122,7 +123,7 @@ final class _ScriptedHermesApi extends HermesApiService {
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
   }) async {
-    if (refusesRuns) throw StateError('run refused');
+    if (runFails case final failure?) throw failure;
     if (!started.isCompleted) started.complete();
     return 'run-1';
   }
@@ -180,6 +181,29 @@ final class _ScriptedHermesApi extends HermesApiService {
     if (!streaming.isCompleted) streaming.complete(open);
     return open.stream;
   }
+}
+
+/// The list as [account] has it: the server's chat has another name by now.
+final class _Listed extends Conversations {
+  _Listed(this.account);
+
+  final String account;
+
+  @override
+  Future<List<Conversation>> build() async => [
+    withChatStorageProvenance(
+      Conversation(
+        id: 'server-chat',
+        title: 'High tide',
+        createdAt: DateTime.utc(2026, 10, 10),
+        updatedAt: DateTime.utc(2026, 10, 10),
+      ),
+      ChatStorageKind.openWebUi,
+    ),
+  ];
+
+  @override
+  String? openWebUiAccountOf(List<Conversation> rows) => account;
 }
 
 final class _Host implements BackgroundExecutionPort {
@@ -1293,9 +1317,37 @@ void main() {
     ('without a session, with push for that,', _DesktopTurns.new, false, true, true),
     (
       'whose run is refused, with push for that,',
-      () => _ScriptedHermesApi(null)..refusesRuns = true,
+      () => _ScriptedHermesApi(null)
+        ..runFails = DioException.badResponse(
+          statusCode: 400,
+          requestOptions: RequestOptions(),
+          response: Response(requestOptions: RequestOptions(), statusCode: 400),
+        ),
       false,
       true,
+      true,
+    ),
+    // Sent, and nobody knows: if it ran, Hermes tells of it.
+    (
+      'whose start timed out, with push for that,',
+      () => _ScriptedHermesApi(null)
+        ..runFails = DioException.receiveTimeout(
+          timeout: const Duration(minutes: 1),
+          requestOptions: RequestOptions(),
+        ),
+      false,
+      true,
+      false,
+    ),
+    (
+      'whose start timed out',
+      () => _ScriptedHermesApi(null)
+        ..runFails = DioException.receiveTimeout(
+          timeout: const Duration(minutes: 1),
+          requestOptions: RequestOptions(),
+        ),
+      false,
+      false,
       true,
     ),
     ('that is stopped', () => _ScriptedHermesApi(null), true, false, false),
@@ -1314,7 +1366,7 @@ void main() {
         container,
         inOpenWebUiChat: true,
         whileRunning: (registry) async {
-          if (hermes is! _ScriptedHermesApi || hermes.refusesRuns) return;
+          if (hermes is! _ScriptedHermesApi || hermes.runFails != null) return;
           final live = await hermes.streaming.future;
           if (stops) return Future.wait(registry.cancelAll()).then((_) {});
           live.add(const HermesRunError('model overloaded'));
@@ -1322,6 +1374,39 @@ void main() {
         },
       );
       check(announced.map((turn) => turn.failed)).deepEquals([if (told) true]);
+    });
+  }
+
+  for (final (whose, account, title) in [
+    ('', 'account-1', 'High tide'),
+    (', not as another account lists that id', 'account-2', 'Server chat'),
+  ]) {
+    test('a prompt and the end of a Hermes answer in an Open WebUI chat that was '
+        'left are told with the name it is listed by now$whose', () async {
+      final service = _ScriptedHermesApi(null);
+      final container = _container(
+        service,
+        databases: _accountDatabases(),
+        host: [conversationsProvider.overrideWith(() => _Listed(account))],
+      );
+      addTearDown(container.dispose);
+      final changes = <WaitingPromptChange>[];
+      container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+      await container.read(conversationsProvider.future);
+      final announced = await _runTurn(
+        container,
+        inOpenWebUiChat: true,
+        whileRunning: (_) async {
+          final live = await service.streaming.future;
+          container.read(activeConversationProvider.notifier).clear();
+          live.add(const HermesApprovalRequested(approvalId: 'approval-7'));
+          await pumpEventQueue();
+          live.add(const HermesRunDone());
+          await live.close();
+        },
+      );
+      check((changes.first as WaitingPromptOpened).title).equals(title);
+      check(announced.single.title).equals(title);
     });
   }
 

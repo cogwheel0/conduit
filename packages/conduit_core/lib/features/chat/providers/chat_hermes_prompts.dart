@@ -213,8 +213,22 @@ HermesPromptChat? _hermesPromptChat(
     chatId: chatId,
     title: owner.isActive(ref)
         ? (ref.read(activeConversationProvider) as Conversation?)?.title
-        : began?.title,
+        : _listedOpenWebUiTitle(ref, accountId, chatId) ?? began?.title,
   );
+}
+
+/// The name that Open WebUI account [accountId] has listed for chat [chatId]. Null
+/// where it isn't, or no list of that account is there.
+String? _listedOpenWebUiTitle(dynamic ref, String accountId, String chatId) {
+  if (!(ref.exists(conversationsProvider) as bool)) return null;
+  final rows = (ref.read(conversationsProvider) as AsyncValue<List<Conversation>>)
+      .value;
+  final lists = ref.read(conversationsProvider.notifier) as Conversations;
+  if (rows == null || lists.openWebUiAccountOf(rows) != accountId) return null;
+  return rows
+      .where((chat) => chat.id == chatId && conversationUsesOpenWebUiStorage(chat))
+      .firstOrNull
+      ?.title;
 }
 
 /// What to tell of the end of [owner]'s turn, answered by [message] in run
