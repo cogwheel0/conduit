@@ -1975,7 +1975,7 @@
     },
     {
       "name": "workspace.toggle",
-      "params": "WorkspaceRef",
+      "params": "WorkspaceToggle",
       "result": "WorkspaceItem"
     },
     {

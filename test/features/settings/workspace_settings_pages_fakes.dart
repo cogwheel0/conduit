@@ -3,6 +3,7 @@ part of 'workspace_settings_pages_test.dart';
 final class _Models extends WorkspaceModels {
   /// Holds the answers to a switch, when a test sets it.
   AskedSides? switching;
+  Object? switchError;
 
   _Models([this.items = const []]);
 
@@ -77,8 +78,10 @@ final class _Models extends WorkspaceModels {
     bool on,
   ) async {
     toggled.add(id);
+    final last = await switching?.ask(on) ?? true;
+    if (switchError case final error?) throw error;
     return (
-      last: await switching?.ask(on) ?? true,
+      last: last,
       item: WorkspaceModelSummary(id: id, name: id, userId: 'u', isActive: on),
     );
   }
@@ -312,6 +315,41 @@ void _switchCases(_Pump pump) {
       asked: asked,
     );
   });
+
+  for (final another in [false, true]) {
+    testWidgets('a refused switch in the list '
+        "${another ? "is nothing of the next account's" : 'is told of'}", (
+      tester,
+    ) async {
+      final asked = AskedSides();
+      final models = _Models([_writableModel()])
+        ..switching = asked
+        ..switchError = StateError('refused');
+      final rig = await pump(tester, models: models);
+      final page = workspaceSectionPageId(WorkspaceSection.models);
+      await rig.open(page);
+      final row = workspaceRowId('list-active', 'models', 'model-1');
+      await rig.change(row);
+      if (another) {
+        rig.container
+            .read(_signedInProvider.notifier)
+            .use(
+              const User(
+                id: 'user-2',
+                username: 'grace',
+                email: 'grace@example.com',
+                role: 'user',
+              ),
+            );
+      }
+      asked.answer.complete();
+      await rig.settle(Future<void>.value());
+      final told = rig
+          .rows(page)
+          .where((row) => row.title == _l10n.workspaceModelSaveFailed);
+      check(told).length.equals(another ? 0 : 1);
+    });
+  }
 
   testWidgets('a prompt switches with each tap on its page, also while the '
       'server is asked', (tester) async {

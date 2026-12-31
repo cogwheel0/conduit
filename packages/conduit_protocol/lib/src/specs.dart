@@ -2240,11 +2240,12 @@ abstract final class ConduitMethodSpecs {
     params: WorkspaceRef.fromJson,
     result: OkResult.fromJson,
   );
-  static const workspaceToggle = ConduitMethodSpec<WorkspaceRef, WorkspaceItem>(
-    ConduitMethods.workspaceToggle,
-    params: WorkspaceRef.fromJson,
-    result: WorkspaceItem.fromJson,
-  );
+  static const workspaceToggle =
+      ConduitMethodSpec<WorkspaceToggle, WorkspaceItem>(
+        ConduitMethods.workspaceToggle,
+        params: WorkspaceToggle.fromJson,
+        result: WorkspaceItem.fromJson,
+      );
   static const workspaceSetAccess =
       ConduitMethodSpec<WorkspaceAccessEdit, WorkspaceDetail>(
         ConduitMethods.workspaceSetAccess,

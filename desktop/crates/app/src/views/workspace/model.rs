@@ -1013,7 +1013,6 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
                 .call::<methods::WorkspaceGet>(&WorkspaceRef {
                     kind: WorkspaceKind::Models,
                     id,
-                    active: None,
                 })
                 .await;
             // Read under one account, it is never saved under the next.
@@ -1108,6 +1107,15 @@ impl ModelEditor {
     }
 }
 
+impl ModelEditor {
+    /// The model's switch was turned `on`, here or in the list: nothing of it is left to
+    /// save.
+    pub(super) fn has_active(&mut self, on: bool) {
+        self.model.active = on;
+        self.initial.active = on;
+    }
+}
+
 impl ItemEditor for ModelEditor {
     fn item_id(&self) -> Option<String> {
         self.id.clone()
@@ -1133,7 +1141,7 @@ impl ItemEditor for ModelEditor {
         };
         self.failure.take_if(|_| self.detail.is_none());
         let kind = WorkspaceKind::Models;
-        let item = super::switching::item_ref(kind, id);
+        let item = WorkspaceRef { kind, id };
         let call = self.rpc.call::<methods::WorkspaceGet>(&item);
         let handle = window.window_handle();
         self._load = Some(

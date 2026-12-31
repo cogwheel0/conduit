@@ -9,8 +9,8 @@ use conduit_components::announce::Says as _;
 use conduit_components::views::kit::{Segment, Segmented, Switch};
 use conduit_components::views::markdown::text_view;
 use conduit_protocol::{
-    NoticeLevel, WorkspaceDetail, WorkspaceKind, WorkspaceSave, WorkspaceSectionAccess,
-    WorkspaceSkillDto, methods,
+    NoticeLevel, WorkspaceDetail, WorkspaceKind, WorkspaceRef, WorkspaceSave,
+    WorkspaceSectionAccess, WorkspaceSkillDto, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::text::TextViewState;
@@ -314,7 +314,7 @@ impl ItemEditor for SkillEditor {
         };
         self.failure.take_if(|_| self.detail.is_none());
         let kind = WorkspaceKind::Skills;
-        let item = super::switching::item_ref(kind, id);
+        let item = WorkspaceRef { kind, id };
         let call = self.rpc.call::<methods::WorkspaceGet>(&item);
         let handle = window.window_handle();
         self._load = Some(

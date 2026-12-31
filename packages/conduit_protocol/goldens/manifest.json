@@ -1169,6 +1169,7 @@
   "workspaceSectionAccess": "WorkspaceSectionAccess",
   "workspaceSkillDto": "WorkspaceSkillDto",
   "workspaceTextFile": "WorkspaceTextFile",
+  "workspaceToggle": "WorkspaceToggle",
   "workspaceToolDto": "WorkspaceToolDto",
   "workspaceUrl": "WorkspaceUrl",
   "workspaceValves": "WorkspaceValves",

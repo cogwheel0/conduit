@@ -193,7 +193,7 @@ void main() {
                 .duplicate(WorkspaceDuplicate(kind: kind, id: 'tides')),
         'workspace ${kind.name}: toggle': (c) =>
             WorkspaceService(c).toggle(
-              WorkspaceRef(kind: kind, id: 'tides', active: false),
+              WorkspaceToggle(kind: kind, id: 'tides', active: false),
             ),
       },
     },

@@ -1085,6 +1085,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
         .firstOrNull;
     if (item == null) return;
     final on = !item.isActive;
+    final session = WorkspaceSessionIdentity.read(_ref);
     _notices.remove(section);
     try {
       await switch (section) {
@@ -1100,6 +1101,8 @@ class WorkspaceSettingsPages extends SettingsPageModule {
       // Another account's list now: it says nothing of this.
       return;
     } catch (error, stackTrace) {
+      // Refused, but of the account before.
+      if (!session.isCurrent(_ref)) return;
       DebugLogger.error(
         'workspace-switch-failed',
         scope: 'settings/workspace',

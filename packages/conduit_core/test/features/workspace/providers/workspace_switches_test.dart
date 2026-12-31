@@ -217,6 +217,29 @@ void main() {
     },
   );
 
+  test('a press that is lost says nothing once the next one asked for what '
+      'the item is', () async {
+    final held = server.hold = Completer<void>();
+    server.goes.add(_Goes.lost);
+    final presses = [press(false), press(true)];
+    await pumpEventQueue();
+    held.complete();
+    check((await Future.wait(presses)).map((it) => it.last))
+        .deepEquals([false, true]);
+    check(server.asked).deepEquals(['flip', 'read']);
+    check((server.on, shown())).equals((true, true));
+  });
+
+  test('one that fails twice shows the side that was read then', () async {
+    // The list is from before somebody else turned it.
+    server.on = false;
+    server.goes.addAll([_Goes.lost, _Goes.lost]);
+    container.listen(workspaceToolsProvider, (_, _) {});
+    await check(press(true)).throws<DioException>();
+    check(server.asked).deepEquals(['flip', 'read', 'flip', 'read']);
+    check(shown()).isFalse();
+  });
+
   test(
     'one that could not be looked up is, before the next press turns it',
     () async {

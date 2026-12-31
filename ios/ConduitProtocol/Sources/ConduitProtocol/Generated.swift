@@ -51253,14 +51253,43 @@ public struct WorkspacePage: Codable, Equatable, Sendable {
 public struct WorkspaceRef: Codable, Equatable, Sendable {
   public var kind: WorkspaceKind
   public var id: String
-  /// For `workspace.toggle` alone, which needs it: the side the item is to
-  /// have.
-  public var active: Bool?
+
+  public init(
+    kind: WorkspaceKind,
+    id: String
+  ) {
+    self.kind = kind
+    self.id = id
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case id
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try container.decode(WorkspaceKind.self, forKey: .kind)
+    self.id = try container.decode(String.self, forKey: .id)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encode(self.id, forKey: .id)
+  }
+}
+
+/// `workspace.toggle` params: the side item [id] is to have.
+public struct WorkspaceToggle: Codable, Equatable, Sendable {
+  public var kind: WorkspaceKind
+  public var id: String
+  public var active: Bool
 
   public init(
     kind: WorkspaceKind,
     id: String,
-    active: Bool? = nil
+    active: Bool
   ) {
     self.kind = kind
     self.id = id
@@ -51277,14 +51306,14 @@ public struct WorkspaceRef: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.kind = try container.decode(WorkspaceKind.self, forKey: .kind)
     self.id = try container.decode(String.self, forKey: .id)
-    self.active = try container.decodeIfPresent(Bool.self, forKey: .active)
+    self.active = try container.decode(Bool.self, forKey: .active)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.id, forKey: .id)
-    try container.encodeIfPresent(self.active, forKey: .active)
+    try container.encode(self.active, forKey: .active)
   }
 }
 
@@ -57055,10 +57084,10 @@ public enum Methods {
 
   /// Switches a model, prompt or skill on or off; answers with it.
   ///
-  /// `workspace.toggle`: WorkspaceRef -> WorkspaceItem.
+  /// `workspace.toggle`: WorkspaceToggle -> WorkspaceItem.
   public enum WorkspaceToggle: ConduitMethod {
     public static let name = "workspace.toggle"
-    public typealias Params = ConduitProtocol.WorkspaceRef
+    public typealias Params = ConduitProtocol.WorkspaceToggle
     public typealias Result = ConduitProtocol.WorkspaceItem
   }
 
@@ -58898,7 +58927,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "workspace.get", params: "WorkspaceRef", result: "WorkspaceDetail"),
   MethodSpec(name: "workspace.save", params: "WorkspaceSave", result: "WorkspaceDetail"),
   MethodSpec(name: "workspace.delete", params: "WorkspaceRef", result: "OkResult"),
-  MethodSpec(name: "workspace.toggle", params: "WorkspaceRef", result: "WorkspaceItem"),
+  MethodSpec(name: "workspace.toggle", params: "WorkspaceToggle", result: "WorkspaceItem"),
   MethodSpec(name: "workspace.setAccess", params: "WorkspaceAccessEdit", result: "WorkspaceDetail"),
   MethodSpec(name: "workspace.principals", params: "WorkspacePrincipalQuery", result: "WorkspacePrincipals"),
   MethodSpec(name: "workspace.export", params: "WorkspaceExportQuery", result: "WorkspaceExportFile"),
@@ -60724,6 +60753,7 @@ public enum Conformance {
     "WorkspaceSectionAccess",
     "WorkspaceSkillDto",
     "WorkspaceTextFile",
+    "WorkspaceToggle",
     "WorkspaceToolDto",
     "WorkspaceUrl",
     "WorkspaceValves",
@@ -61628,6 +61658,7 @@ public enum Conformance {
     case "WorkspaceSectionAccess": return try json.roundTrip(WorkspaceSectionAccess.self)
     case "WorkspaceSkillDto": return try json.roundTrip(WorkspaceSkillDto.self)
     case "WorkspaceTextFile": return try json.roundTrip(WorkspaceTextFile.self)
+    case "WorkspaceToggle": return try json.roundTrip(WorkspaceToggle.self)
     case "WorkspaceToolDto": return try json.roundTrip(WorkspaceToolDto.self)
     case "WorkspaceUrl": return try json.roundTrip(WorkspaceUrl.self)
     case "WorkspaceValves": return try json.roundTrip(WorkspaceValves.self)
@@ -62539,12 +62570,13 @@ let wireEntries: [UInt64] = [
   0x1c0e6a5d6bbd, // dto WorkspacePromptVersion
   0x8221e597c73d, // dto WorkspacePromptVersionRef
   0xcaaf85af8aaf, // dto WorkspaceQuery
-  0x7663e8adebd3, // dto WorkspaceRef
+  0x47d339b0f24d, // dto WorkspaceRef
   0xbcc715d1907a, // dto WorkspaceRelation
   0x1f4803b7483e, // dto WorkspaceSave
   0x2f821da3a591, // dto WorkspaceSectionAccess
   0x891c19aea565, // dto WorkspaceSkillDto
   0xf25fe8cccfcc, // dto WorkspaceTextFile
+  0xabfede5df81f, // dto WorkspaceToggle
   0xa5ae5a0b53d9, // dto WorkspaceToolDto
   0xfdbcc1444853, // dto WorkspaceUrl
   0x81708b4d6b72, // dto WorkspaceValves
@@ -63305,7 +63337,7 @@ let wireEntries: [UInt64] = [
   0x830009964cb7, // method workspace.saveValves
   0x36893f8663cc, // method workspace.setAccess
   0xa86cb25fb851, // method workspace.skillFromMarkdown
-  0x611eb1c2f824, // method workspace.toggle
+  0x59a2d9339ec5, // method workspace.toggle
   0x3efd3b45f875, // method workspace.toolFromUrl
   0x2eb9b737db00, // method workspace.valves
   0x49d44b40f9d4, // name ConduitErrorCodes.accountArchived

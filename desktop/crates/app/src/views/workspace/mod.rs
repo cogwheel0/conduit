@@ -981,7 +981,6 @@ impl WorkspacePane {
         let call = self.rpc.call::<methods::WorkspaceDelete>(&WorkspaceRef {
             kind: kind_of(section),
             id: id.clone(),
-            active: None,
         });
         let account = active_account(&self.stores, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {

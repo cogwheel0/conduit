@@ -527,10 +527,9 @@ final class WorkspaceService {
     _announce(ref.kind, ref.id);
   });
 
-  Future<WorkspaceItem> toggle(WorkspaceRef ref) => _guard(() async {
-    final on = ref.active ?? (throw _invalid('the side to switch to'));
+  Future<WorkspaceItem> toggle(WorkspaceToggle ref) => _guard(() async {
     Future<T> turned<T>(WorkspaceSwitching<T> items) async =>
-        (await items.setActive(ref.id, on)).item ??
+        (await items.setActive(ref.id, ref.active)).item ??
         (throw StateError('Pressed once more, and refused.'));
     final item = switch (ref.kind) {
       WorkspaceKind.models => _modelItem(

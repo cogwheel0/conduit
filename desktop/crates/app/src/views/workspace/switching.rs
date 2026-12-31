@@ -1,20 +1,12 @@
 //! The items' switches: each shows the side pressed last, in the list and in its editor,
 //! until the daemon has answered.
 
-use conduit_protocol::{
-    NoticeLevel, WorkspaceDetail, WorkspaceItem, WorkspaceKind, WorkspaceRef, methods,
-};
+use conduit_protocol::{NoticeLevel, WorkspaceDetail, WorkspaceItem, WorkspaceToggle, methods};
 use gpui_kit::{App, AsyncApp, Context, WeakEntity};
 
 use super::{EditorView, WorkspacePane, active_account, editor, kind_of};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::navigation::WorkspaceSection;
-
-/// Names an item, for a call that turns nothing.
-pub(super) fn item_ref(kind: WorkspaceKind, id: String) -> WorkspaceRef {
-    let active = None;
-    WorkspaceRef { kind, id, active }
-}
 
 fn key(section: WorkspaceSection, id: &str) -> String {
     format!("{}:{id}", section.id())
@@ -40,7 +32,7 @@ impl EditorView {
         match self {
             Self::Model(e) => e.update(cx, |e, cx| {
                 if let Some(on) = on {
-                    e.model.active = on;
+                    e.has_active(on);
                 }
                 cx.notify();
                 turned(&mut e.detail, on)
@@ -103,10 +95,10 @@ impl WorkspacePane {
         let on = !self.show_switch(section, &id, None, cx).unwrap_or(true);
         self.show_switch(section, &id, Some(on), cx);
         let number = self.pressed.press(&key(section, &id), on, !on);
-        let call = self.rpc.call::<methods::WorkspaceToggle>(&WorkspaceRef {
+        let call = self.rpc.call::<methods::WorkspaceToggle>(&WorkspaceToggle {
             kind: kind_of(section),
             id: id.clone(),
-            active: Some(on),
+            active: on,
         });
         let account = active_account(&self.stores, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -143,7 +135,7 @@ impl WorkspacePane {
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::WorkspacePage;
+    use conduit_protocol::{WorkspaceKind, WorkspacePage};
     use gpui_kit::AppContext as _;
     use serde_json::json;
 
@@ -217,5 +209,58 @@ mod tests {
         assert_eq!(shown(vcx), (Some(true), Some(true)));
         vcx.run_until_parked();
         assert_eq!(shown(vcx), (Some(false), Some(false)), "refused");
+    }
+
+    /// A model's switch pressed in the list leaves its open editor with nothing to save, also
+    /// once that was refused, and one with changes of its own as it was.
+    #[gpui_kit::test]
+    fn a_press_in_the_list_is_no_change_of_the_open_model(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let model = json!({"id": "tides", "name": "Tides", "active": true});
+        let row =
+            |on: bool| json!({"kind": "models", "id": "tides", "name": "Tides", "active": on});
+        let page: WorkspacePage =
+            serde_json::from_value(json!({"kind": "models", "items": [row(true)], "total": 1}))
+                .unwrap();
+        daemon.returns::<methods::WorkspaceList>(page);
+        daemon
+            .returns::<methods::WorkspaceGet>(editor::bench::detail(WorkspaceKind::Models, model));
+        let pane = vcx.update(|window, cx| {
+            let stores = stores.clone();
+            cx.new(|cx| WorkspacePane::new(stores, WorkspaceSection::Models, window, cx))
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            pane.update(cx, |p, cx| {
+                p.open_now(WorkspaceSection::Models, Some("tides".into()), window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        let editor = pane.read_with(vcx, |p, _| p.editors[&WorkspaceSection::Models].clone());
+        let state = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|_, cx| (editor.turn(None, cx), editor.is_dirty(cx)))
+        };
+        let refused = || Err(conduit_daemon::protocol::error("server.error", "refused"));
+        let press = |vcx: &mut gpui_kit::VisualTestContext| {
+            daemon.once::<methods::WorkspaceToggle>(refused());
+            pane.update(vcx, |p, cx| {
+                p.toggle(WorkspaceSection::Models, "tides".into(), cx)
+            });
+        };
+        assert_eq!(state(vcx), (Some(true), false));
+        press(vcx);
+        assert_eq!(state(vcx), (Some(false), false), "pressed");
+        vcx.run_until_parked();
+        assert_eq!(state(vcx), (Some(true), false), "refused");
+
+        let EditorView::Model(open) = &editor else {
+            panic!("a model's editor")
+        };
+        open.update(vcx, |e, _| e.model.hidden = !e.model.hidden);
+        assert_eq!(state(vcx), (Some(true), true), "changed");
+        press(vcx);
+        assert_eq!(state(vcx), (Some(false), true), "and pressed");
+        vcx.run_until_parked();
+        assert_eq!(state(vcx), (Some(true), true), "and refused");
     }
 }

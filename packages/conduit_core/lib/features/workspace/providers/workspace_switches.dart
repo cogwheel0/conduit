@@ -145,9 +145,6 @@ mixin WorkspaceSwitching<T>
     );
     final answered = its._answered[id];
     session.ensureCurrent(ref);
-    if (its._failed[id] case (final error, final stackTrace)? when last) {
-      Error.throwWithStackTrace(error, stackTrace);
-    }
     // The answer leaves out what the account may do with it.
     final listed = (state.asData?.value.items ?? <T>[])
         .where((it) => its._idOf(it) == id)
@@ -161,6 +158,13 @@ mixin WorkspaceSwitching<T>
         (items) => [for (final it in items) its._idOf(it) == id ? item : it],
       );
       its._forgets(ref, id);
+      // Read after it failed, and still on the other side.
+      if (its._failed[id] case (
+        final error,
+        final stackTrace,
+      )? when its.isOn(item) != on) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
       await refreshWorkspaceAfterWrite(session, ref, 'switch', refresh, () {});
     }
     return (last: last, item: item);
