@@ -27,6 +27,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/models/shared_link_chat.dart' show isSharedLinkChatId;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart' show demoWentTo;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show libreChatAuthNavigationStateProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -42,7 +43,6 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'composer_wire.dart' show contextToDto;
-import 'demo_mode.dart' show demoWentTo;
 import 'draft_items_service.dart';
 import 'draft_mentions.dart';
 import 'hermes_service.dart';
@@ -456,7 +456,7 @@ final class DraftsService {
             picked: _windowsPickModels
                 ? DraftMentions.encode(request.text, request.mentions)
                 : null,
-            boxHasIt: fromBox,
+            boxTakesBack: fromBox,
           );
       await sent?.stored;
       return sent;

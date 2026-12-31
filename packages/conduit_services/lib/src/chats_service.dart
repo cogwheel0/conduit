@@ -42,7 +42,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatShareLinkState,
         ShareLinkUnavailable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatCapabilitiesProvider;
+    show libreChatSharingOfferedProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show
         LibreChatChatUnavailableException,
@@ -550,8 +550,7 @@ final class ChatsService {
 
     follow(openWebUiChatActionAllowedProvider('export'));
     follow(openWebUiChatPermissionsProvider);
-    // As last loaded: a read that fails and is retried says nothing new.
-    follow(libreChatCapabilitiesProvider.select((state) => state.value));
+    follow(libreChatSharingOfferedProvider);
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);

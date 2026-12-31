@@ -389,7 +389,11 @@ Future<void> durableSend(
   /// The message as a host keeps it that knows its message box better, and says
   /// itself what becomes of one that fails; or as it waited in a queue.
   SentMessage? sent,
-}) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () => _whileKept(
+
+  /// The message as the page shows it already ([showTurnOnItsWay]): it goes into the
+  /// chat under the same ids, and is over then.
+  TurnOnItsWay? shownAhead,
+}) => goingAhead(ref, (ahead) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () => _whileKept(
   ref,
   // The voice has answered already: it is stored as said.
   sent ??
@@ -406,7 +410,10 @@ Future<void> durableSend(
             )
           : null),
   own: sent?.waited ?? true,
-  onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+  onAssistantPlaceholderCreated: (handle) {
+    shownAhead?.over();
+    onAssistantPlaceholderCreated?.call(handle);
+  },
   send: (onAssistantPlaceholderCreated) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   void committed() {
@@ -455,6 +462,13 @@ Future<void> durableSend(
     if (onAdmissionCommitted != null && !enforcedLate) {
       throw const ChatAdmissionNotDurableException();
     }
+    // Another service's answer is not waited for, and not told of here.
+    if (turnModelNow(ref, agreed, asked.model) case final Model model
+        when isHermesModel(model) ||
+            isLibreChatModel(model) ||
+            hasReservedDirectIdentity(model)) {
+      ahead?.end();
+    }
     return _sendMessageInternal(
       ref,
       message,
@@ -463,6 +477,7 @@ Future<void> durableSend(
       isVoiceMode,
       pendingFolderIdOverride,
       (handle) {
+        ahead?.asksFor({handle.assistantMessageId});
         if (shown == null) onAssistantPlaceholderCreated(handle);
         inSharedChat == null ? committed() : inSharedChat(handle);
       },
@@ -478,6 +493,7 @@ Future<void> durableSend(
       enforcedLate ? _askedAsTemporary(asked) : asked,
       shown,
       agreed,
+      shownAhead,
     );
   }
 
@@ -691,8 +707,9 @@ Future<void> durableSend(
 
   // Mint both ids ONCE (R8): the placeholder, the DB row, and the completion
   // payload all share `assistantMessageId`.
-  final userMessageId = const Uuid().v4();
-  final assistantMessageId = const Uuid().v4();
+  final userMessageId = shownAhead?.userMessageId ?? const Uuid().v4();
+  final assistantMessageId =
+      shownAhead?.assistantMessageId ?? const Uuid().v4();
 
   // ---- optimistic UI (instant; NON-NEGOTIABLE 4) ----
   final sentContextAttachments =
@@ -1011,6 +1028,9 @@ Future<void> durableSend(
     // The rows and the outbox operation are committed: the send is admitted,
     // whatever the drain below does. The placeholder above is only optimistic.
     sendHandle.accepted = true;
+    await _storedAhead(ahead, db, storedChatId, {
+      if (voiceReply == null) assistantMessageId,
+    });
     noteAnswerer(activeConversation.copyWith(id: storedChatId), db);
     if (onAdmissionCommitted != null) {
       onAdmissionCommitted(
@@ -1076,7 +1096,22 @@ Future<void> durableSend(
   } finally {
     await databaseLease?.release();
   }
-})));
+}))));
+
+/// [message] is in the outbox now: it goes on by itself, unless it waits behind another
+/// answer of its chat.
+Future<void> _storedAhead(
+  GoingMessage? message,
+  AppDatabase db,
+  String chatId,
+  Set<String> answers,
+) async {
+  if (message == null) return;
+  message.stored(chatId, answers);
+  final queue = await db.outboxDao.chatQueueWithCompletions(chatId);
+  final asked = queue.where((op) => op.kind == OutboxKind.requestCompletion.name);
+  if (asked.length > 1) message.end();
+}
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,

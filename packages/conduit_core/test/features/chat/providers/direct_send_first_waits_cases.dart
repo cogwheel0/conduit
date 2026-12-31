@@ -134,6 +134,77 @@ void _firstWaitsCases() {
   ];
 
   for (final (wait, begin) in waits) {
+    for (final end in ['it goes', 'it is refused', 'the chat is left']) {
+      test('a page shows a message at once while $wait, until $end', () async {
+        final adapter = _WaitingAdapter();
+        final messages = _OwesAStop();
+        final container = await answered(adapter, messages);
+        final before = container.read(chatMessagesProvider);
+        List<String> shown() => [
+          for (final message in container.read(shownChatMessagesProvider))
+            message.id,
+        ];
+        final release = begin(container, adapter, messages);
+
+        ChatSendPlaceholderHandle? placed;
+        Object? failed;
+        final ahead = showTurnOnItsWay(
+          container,
+          message: 'And egrets?',
+          owner: captureChatSendOwner(container),
+          files: const [],
+        )!;
+        final sent = durableSend(
+          container,
+          'And egrets?',
+          null,
+          shownAhead: ahead,
+          onAssistantPlaceholderCreated: (handle) => placed = handle,
+        ).catchError((Object error) => failed = error).whenComplete(ahead.over);
+        await pumpEventQueue();
+
+        final turn = [ahead.userMessageId, ahead.assistantMessageId];
+        final ids = [for (final message in before) message.id];
+        check(shown()).deepEquals([...ids, ...turn]);
+        // It isn't in the chat yet.
+        check([
+          for (final message in container.read(chatMessagesProvider))
+            message.id,
+        ]).deepEquals(ids);
+        check(placed).isNull();
+
+        switch (end) {
+          case 'the chat is left':
+            startNewChat(container);
+            check(shown()).isEmpty();
+          case 'it is refused':
+            await container
+                .read(directConnectionProfilesProvider.notifier)
+                .remove('profile-one');
+        }
+        release();
+        await Future.any([sent, adapter.asked.future]);
+        if (end == 'it goes') {
+          check(placed!.userMessageId).equals(turn.first);
+          check(container.read(turnOnItsWayProvider)).isNull();
+          check(shown()).deepEquals([...ids, ...turn]);
+          check(container.read(chatMessagesProvider)).length.equals(4);
+          adapter.events
+            ..add(const DirectContentDelta('Three.'))
+            ..add(const DirectStreamDone());
+        }
+        unawaited(adapter.finish());
+        await sent;
+        check(failed == null).equals(end == 'it goes');
+        check(shown()).deepEquals([
+          if (end != 'the chat is left') ...ids,
+          if (end == 'it goes') ...turn,
+        ]);
+      });
+    }
+  }
+
+  for (final (wait, begin) in waits) {
     for (final (way, send) in ways) {
       // The answer it takes the place of ended long ago.
       if (way == 'Regenerate' && wait == 'a stopped answer is stored') continue;

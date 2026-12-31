@@ -159,6 +159,9 @@ void main() {
       await tester.pumpWidget(
         _app(
           overrides: [
+            libreChatSessionProvider.overrideWithBuild(
+              (_, _) => signedInToLibreChat(),
+            ),
             libreChatCapabilitiesProvider.overrideWith(
               (ref) async => capabilities,
             ),

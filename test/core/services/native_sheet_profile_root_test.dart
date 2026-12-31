@@ -153,6 +153,26 @@ void main() {
       expect(sections[5].footer, _l10n.supportConduitFooter);
     });
 
+    test('the demo has Accounts and a Sign out of its own, whatever account '
+        'there is beside it', () {
+      for (final account in [null, _account]) {
+        final sections = _root(
+          account: account,
+          visibility: const NativeProfileRootVisibility(inDemo: true),
+          otherAccountCount: 2,
+          messagesWait: true,
+        );
+        final leave = sections.last.items.single;
+        expect(leave.actionId, nativeDemoLeaveActionId);
+        expect(leave.title, _l10n.signOut);
+        expect(leave.dismissOnSelect, isTrue);
+        final ids = _ids(sections).expand((ids) => ids);
+        expect(ids, contains(nativeAccountsDetailId));
+        expect(ids, isNot(contains(nativeSignOutActionId)));
+        expect(ids, isNot(contains(nativeAccountSignOutActionId)));
+      }
+    });
+
     test('every row symbol is an outline', () {
       final sections = _root(visibility: _everything);
 

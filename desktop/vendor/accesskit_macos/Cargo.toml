@@ -15,6 +15,7 @@ rust-version = "1.85"
 name = "accesskit_macos"
 version = "0.26.3"
 authors = ["The AccessKit contributors"]
+publish = false
 build = false
 autolib = false
 autobins = false

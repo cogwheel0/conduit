@@ -113,6 +113,10 @@ sealed class AppNotification with _$AppNotification {
     /// Body text — the message / completion content.
     required String body,
 
+    /// [body] as the push for the same event carries it, where the app writes it
+    /// otherwise: only to tell that the two are one message.
+    String? pushBody,
+
     /// What this notification points at, within [scope]: the chat id for an
     /// Open WebUI or Direct reply, the channel id for a channel message, the
     /// session id for a Hermes reply, the task's id for a scheduled task. Used

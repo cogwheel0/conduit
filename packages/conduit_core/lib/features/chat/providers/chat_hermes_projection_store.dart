@@ -78,6 +78,7 @@ final class _HermesRunProjection {
   ChatMessage? question;
   int lastRowBefore = 0;
   int askedSinceRow = 0;
+  int? sentAfterRow;
 
   /// What is kept of the turn, for a transcript that has its answer [at] some
   /// place. One [takenOff] the chat is not to be found again by its question; a
@@ -90,8 +91,18 @@ final class _HermesRunProjection {
         question: finalized && takenOff ? null : question,
         after: lastRowBefore,
         askedSince: askedSinceRow,
+        sentAfter: sentAfterRow,
         at: at,
       );
+
+  /// Notes the row that the started [turn] comes after.
+  Future<HermesResponseStream> started(
+    Future<HermesResponseStream> turn,
+  ) async {
+    final stream = await turn;
+    unawaited(stream.newestRowBefore?.then((row) => sentAfterRow = row));
+    return stream;
+  }
 
   /// Notes the turn's [rows], which find it without its question: that may hold
   /// pictures, and is let go.

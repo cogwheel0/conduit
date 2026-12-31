@@ -26,3 +26,15 @@ final _changesWhileASendWaits = <String, void Function(ProviderContainer)>{
 void _attachPage(ProviderContainer container) => container
     .read(contextAttachmentsProvider.notifier)
     .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
+
+/// The notice [text], where a screen reader says it.
+Finder _saidAloud(String text) => find.ancestor(
+  of: find.text(text),
+  matching: find.byWidgetPredicate(
+    (widget) => widget is Semantics && widget.properties.liveRegion == true,
+  ),
+);
+
+/// The top of what stands over the message box, which moves the list as it does.
+double _composerTop(WidgetTester tester) =>
+    tester.getTopLeft(find.byType(OpenWebUiTaskList)).dy;

@@ -36,6 +36,8 @@ import '../network/image_header_utils.dart';
 
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/providers/kept_only_here.dart';
+import 'package:conduit_core/navigation/route_redirect.dart'
+    show isSettingsPageClosedInDemo;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatRegistryProvider, libreChatSessionProvider;
@@ -875,6 +877,8 @@ class NativeSheetHydrationService {
     if (ctx == null || !ctx.mounted) return;
     final l10n = AppLocalizations.of(ctx);
     if (l10n == null) return;
+
+    if (demoIsOn(_ref.read) && isSettingsPageClosedInDemo(detailId)) return;
 
     // Another page on screen means the health page is not.
     if (detailId != nativeSocketHealthDetailId) _stopFollowingHealth();

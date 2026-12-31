@@ -10,6 +10,7 @@ final class HermesResponseStream {
     this.sessionId,
     this.promptAccepted,
     this.promptUnsure,
+    this.newestRowBefore,
   });
 
   final Stream<HermesRunEvent> events;
@@ -22,6 +23,11 @@ final class HermesResponseStream {
   /// Whether the prompt was sent, with no answer that says whether Hermes has
   /// it; never while it is accepted.
   final bool Function()? promptUnsure;
+
+  /// The newest row the session held as the turn went out, 0 for none. What it
+  /// names is another turn's, also one that this device never read. Null where
+  /// Hermes can't say.
+  final Future<int?>? newestRowBefore;
 }
 
 final class HermesDesktopSessionOptions {
