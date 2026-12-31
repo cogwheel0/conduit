@@ -475,6 +475,52 @@ void main() {
     });
   }
 
+  // An editor keeps a note's unsaved words while another account is in charge.
+  for (final (name, atHome) in [
+    ('somebody else signed in to the other account', false),
+    ('somebody else signed in to its own account', true),
+  ]) {
+    test('a note opened before $name is '
+        '${atHome ? 'refused' : 'saved once its account is back'}', () async {
+      final bench = await _Bench.start();
+      final [mine, other] = bench.openWebUi;
+      final notes = NotesService(bench.container);
+      addTearDown(notes.dispose);
+      await bench.pick(mine);
+      await bench.settled();
+      final made = await notes.save(const NoteSave(title: 'Beds'));
+      Future<NoteDetail> save(String words) => notes.save(
+        NoteSave(id: made.summary.id, title: 'Beds', markdown: words, accountId: mine),
+      );
+      await save('Peas');
+
+      if (!atHome) await bench.pick(other);
+      await bench.settled();
+      await bench.container
+          .read(authStateManagerProvider.notifier)
+          .onTokenInvalidated();
+      await bench.settled();
+      await bench.signIn('cleo');
+      check((await bench.settled()).activeAccountId)
+          .equals(atHome ? mine : other);
+      if (!atHome) {
+        await bench.pick(mine);
+        await bench.settled();
+      }
+
+      if (atHome) {
+        await check(save('Peas and beans')).throws<RpcError>(
+          (it) => it
+              .has((e) => e.args['reason'], 'reason')
+              .equals('account'),
+        );
+      } else {
+        final saved = await save('Peas and beans');
+        check(saved.markdown.trim()).equals('Peas and beans');
+      }
+    });
+  }
+
   // Its server is slow to answer while other accounts are picked.
   for (final (name, from, leaves, next, picks) in [
     ('a LibreChat account not in charge', 'L0', 'L1', null, ['O0', 'L0']),

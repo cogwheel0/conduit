@@ -25,10 +25,14 @@ pub fn start_over(stores: &Stores, cx: &mut App) {
 /// ([`DraftsRead`]), whichever window is there by then.
 pub fn follow_person(stores: &Stores, cx: &mut App) {
     let s = stores.clone();
-    let mut seen = DraftsRead::others(cx);
+    let mut seen = DraftsRead::persons(cx);
     cx.observe_global::<DraftsRead>(move |cx| {
-        let others = DraftsRead::others(cx);
-        if std::mem::replace(&mut seen, others) != others {
+        let now = DraftsRead::persons(cx);
+        let before = std::mem::replace(&mut seen, now.clone());
+        // What is shown is of the account in charge. Another starts over as it comes back.
+        if let Some(shown) = s.accounts.read(cx).in_charge_id()
+            && before.get(&shown) != now.get(&shown)
+        {
             start_over(&s, cx);
         }
     })
@@ -63,7 +67,7 @@ pub fn follow_person(stores: &Stores, cx: &mut App) {
 /// Another person has the account in charge.
 #[cfg(test)]
 pub fn another_person(stores: &Stores, cx: &mut App) {
-    let account = stores.accounts.read(cx).in_charge_id();
-    DraftsRead::another_person(account.as_deref(), cx);
+    let account = stores.accounts.read(cx).in_charge_id().unwrap_or_default();
+    DraftsRead::another_person(&account, cx);
     start_over(stores, cx);
 }

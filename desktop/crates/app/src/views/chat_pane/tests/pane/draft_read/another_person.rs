@@ -312,3 +312,65 @@ fn a_box_knows_the_sign_in_it_starts_in(cx: &mut TestAppContext) {
     wait_past_saves(vcx);
     assert!(asks("a", "seven", &pane, vcx), "in a new window");
 }
+
+/// What is shown starts over for another person at the account in charge, and for nobody
+/// at another one.
+#[gpui_kit::test]
+fn another_person_elsewhere_changes_nothing_here(cx: &mut TestAppContext) {
+    use crate::stores::composer::DraftsRead;
+    let (daemon, stores, _pane, vcx) = bench(cx);
+    vcx.update(|_, cx| crate::stores::chat_list::follow_person(&stores, cx));
+    let accounts = two_accounts(&daemon);
+    has_the_chats("b", &accounts, &stores, vcx);
+    (stores.chat_list).update(vcx, |c, cx| c.set_query("lantern", cx));
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let shown = |vcx: &mut VisualTestContext| {
+        let query = (stores.chat_list).read_with(vcx, |c, _| c.query().to_string());
+        let open = (stores.navigation).read_with(vcx, |n, _| n.selection().clone());
+        (query, open)
+    };
+    let before = shown(vcx);
+    assert_eq!(before.0, "lantern");
+    for (who, stays) in [("a", true), ("a", true), ("b", false)] {
+        vcx.update(|_, cx| DraftsRead::another_person(who, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx) == before, stays, "another person at {who}");
+    }
+    assert_eq!(shown(vcx).0, "");
+}
+
+/// The list that is to say whose drafts were read doesn't come at first. It is asked for
+/// again, so another person is noticed after that, though no window is there any more.
+#[gpui_kit::test]
+fn another_person_is_noticed_though_the_first_list_failed(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    use conduit_protocol::AccountList;
+    let (daemon, stores, pane, vcx) = bench(cx);
+    vcx.update(|_, cx| crate::stores::chat_list::follow_person(&stores, cx));
+    let accounts = two_accounts(&daemon);
+    let says = |word: &str, vcx: &mut VisualTestContext| {
+        accounts.lock().unwrap().said.0 = word.into();
+        stores.accounts.update(vcx, |a, cx| {
+            let all = list(vec![account("a", "Avery", true, true)]);
+            let in_charge = word.to_string();
+            a.adopt(AccountList { in_charge, ..all }, cx)
+        });
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+    };
+    says("one", vcx);
+    lists_accounts(&daemon, &accounts);
+    drop(pane);
+    vcx.update(|window, _| window.remove_window());
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(15));
+    vcx.run_until_parked();
+    (stores.chat_list).update(vcx, |c, cx| c.set_query("lantern", cx));
+    accounts.lock().unwrap().kept_in = Some("second".into());
+    says("two", vcx);
+    let query = (stores.chat_list).read_with(vcx, |c, _| c.query().to_string());
+    assert_eq!(query, "");
+}

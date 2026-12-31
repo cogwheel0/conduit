@@ -19,21 +19,27 @@ struct Account {
     unsure: bool,
     /// How often it turned out to have others than before.
     person: u64,
+    /// The sign-in, and those that a list is asked about ([`DraftsRead::say`]).
+    asking: Option<(String, String)>,
 }
 
 /// The stored drafts each account has, and since when.
 #[derive(Default)]
 pub struct DraftsRead {
     of: HashMap<String, Account>,
-    others: u64,
 }
 
 impl gpui_kit::Global for DraftsRead {}
 
 impl DraftsRead {
-    /// Changes as another person has any account.
-    pub fn others(cx: &App) -> u64 {
-        cx.try_global::<Self>().map_or(0, |read| read.others)
+    /// [`Self::person_of`] each account that ever had another person.
+    pub fn persons(cx: &App) -> HashMap<String, u64> {
+        let of = cx.try_global::<Self>().map(|read| read.of.iter());
+        let persons = of
+            .into_iter()
+            .flatten()
+            .map(|(id, a)| (id.clone(), a.person));
+        persons.filter(|(_, person)| *person > 0).collect()
     }
 
     /// Changes as another person has `account`; any, where it isn't known which.
@@ -43,7 +49,7 @@ impl DraftsRead {
         };
         match account {
             Some(account) => read.of.get(account).map_or(0, |a| a.person),
-            None => read.others,
+            None => read.of.values().map(|a| a.person).sum(),
         }
     }
 
@@ -64,31 +70,27 @@ impl DraftsRead {
     }
 
     /// Another person has `account`.
-    pub fn another_person(account: Option<&str>, cx: &mut App) {
-        let read = cx.default_global::<Self>();
-        read.others += 1;
-        if let Some(account) = account {
-            read.of.entry(account.into()).or_default().person += 1;
-        }
+    pub fn another_person(account: &str, cx: &mut App) {
+        let of = &mut cx.default_global::<Self>().of;
+        of.entry(account.into()).or_default().person += 1;
     }
 
-    /// A draft was read while `account` was thought to be in charge, one of those `now`.
-    /// It counts once a list asked for after that says so too: the daemon can have been on
-    /// the next account, or sign-in, before the app heard. Whether it counts.
-    async fn say(account: &str, now: &str, rpc: &Rpc, cx: &mut AsyncApp) -> bool {
-        let word = cx.update(|cx| {
-            let of = cx
-                .try_global::<Self>()
-                .and_then(|read| read.of.get(account));
-            of.map_or(String::new(), |of| of.signed_in.clone())
-        });
-        let Ok(list) = rpc.call::<methods::AccountsList>(&NoParams).await else {
-            return false;
-        };
+    /// A draft was read while `account` was thought to be in charge, in the sign-in `word`,
+    /// one of those `now`. It counts once a list asked for after that says so too: the
+    /// daemon can have been on the next account, or sign-in, before the app heard. Whether
+    /// it counts; None where no list came.
+    async fn say(
+        account: &str,
+        word: &str,
+        now: &str,
+        rpc: &Rpc,
+        cx: &mut AsyncApp,
+    ) -> Option<bool> {
+        let list = rpc.call::<methods::AccountsList>(&NoParams).await.ok()?;
         if in_charge(&list) != Some(account) || list.in_charge != word {
-            return false;
+            return Some(false);
         }
-        cx.update(|cx| {
+        Some(cx.update(|cx| {
             let of = &mut cx.default_global::<Self>().of;
             let known = of.entry(account.into()).or_default();
             if known.signed_in != word {
@@ -97,17 +99,19 @@ impl DraftsRead {
             known.unsure = false;
             let before = known.kept_in.replace(now.into());
             if before.is_some_and(|before| before != now) {
-                Self::another_person(Some(account), cx);
+                Self::another_person(account, cx);
             }
             true
-        })
+        }))
     }
 
     /// Somebody signed in to `account`: asks which drafts it has, as there may be no window
     /// that reads one. Not where none was read before: nothing is told by it then.
     pub fn ask(account: String, rpc: Rpc, cx: &App) -> Option<Task<()>> {
         let read = cx.try_global::<Self>()?;
-        read.of.get(&account)?.kept_in.as_ref()?;
+        let known = read.of.get(&account)?;
+        known.kept_in.as_ref()?;
+        let word = known.signed_in.clone();
         Some(cx.spawn(async move |cx: &mut AsyncApp| {
             for wait in std::iter::once(Duration::ZERO).chain(owed::waits()) {
                 cx.background_executor().timer(wait).await;
@@ -116,7 +120,7 @@ impl DraftsRead {
                     folder_id: None,
                 });
                 if let Ok(Some(now)) = call.await.map(|draft| draft.kept_in)
-                    && Self::say(&account, &now, &rpc, cx).await
+                    && Self::say(&account, &word, &now, &rpc, cx).await == Some(true)
                 {
                     return;
                 }
@@ -132,12 +136,33 @@ impl ComposerStore {
         };
         let known = (cx.try_global::<DraftsRead>()).and_then(|read| read.of.get(&account));
         // Of a LibreChat account none is kept: it is one person's.
-        if known.is_none_or(|of| !of.unsure && of.kept_in.as_deref() == Some(now)) {
+        let asks = known.filter(|of| of.unsure || of.kept_in.as_deref() != Some(now));
+        let Some(word) = asks.map(|of| of.signed_in.clone()) else {
+            return;
+        };
+        let known = cx.default_global::<DraftsRead>().of.entry(account.clone());
+        let asks = Some((word, now.to_string()));
+        let asking = &mut known.or_default().asking;
+        if *asking == asks {
             return;
         }
-        let (now, rpc) = (now.to_string(), self.rpc.clone());
+        asking.clone_from(&asks);
+        let rpc = self.rpc.clone();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
-            DraftsRead::say(&account, &now, &rpc, cx).await;
+            let Some((word, now)) = &asks else { return };
+            for wait in std::iter::once(Duration::ZERO).chain(owed::waits()) {
+                cx.background_executor().timer(wait).await;
+                if (DraftsRead::say(&account, word, now, &rpc, cx).await).is_some() {
+                    break;
+                }
+            }
+            cx.update(|cx| {
+                let known = cx.default_global::<DraftsRead>().of.entry(account);
+                let asking = &mut known.or_default().asking;
+                if *asking == asks {
+                    *asking = None;
+                }
+            });
         })
         .detach();
     }
@@ -156,8 +181,12 @@ mod tests {
     async fn an_answer_counts_only_for_the_account_and_sign_in_it_is_of(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         let person = |cx: &mut TestAppContext, id: &str| {
-            cx.update(|cx| (DraftsRead::person_of(Some(id), cx), DraftsRead::others(cx)))
+            cx.update(|cx| {
+                let one = DraftsRead::person_of(Some(id), cx);
+                (one, DraftsRead::person_of(None, cx))
+            })
         };
+        let word = std::cell::Cell::new("one");
         let answered = |now: &'static str, by: (&str, &str), cx: &mut TestAppContext| {
             let mut in_charge = list(vec![
                 account("a", "Avery", by.0 == "a", true),
@@ -166,7 +195,10 @@ mod tests {
             in_charge.in_charge = by.1.into();
             daemon.returns::<methods::AccountsList>(in_charge);
             let rpc = daemon.rpc();
-            cx.spawn(async move |mut cx| DraftsRead::say("a", now, &rpc, &mut cx).await)
+            let word = word.get();
+            cx.spawn(async move |mut cx| {
+                DraftsRead::say("a", word, now, &rpc, &mut cx).await == Some(true)
+            })
         };
         cx.update(|cx| assert!(!DraftsRead::signed_in("a", "one", cx)));
         assert!(answered("first", ("a", "one"), cx).await);
@@ -175,11 +207,13 @@ mod tests {
         assert!(!answered("second", ("a", "three"), cx).await);
         assert_eq!(person(cx, "a"), (0, 0));
 
+        word.set("three");
         cx.update(|cx| assert!(DraftsRead::signed_in("a", "three", cx)));
         assert!(answered("first", ("a", "three"), cx).await);
         cx.update(|cx| assert!(!DraftsRead::signed_in("a", "three", cx)));
         assert_eq!(person(cx, "a"), (0, 0));
 
+        word.set("four");
         cx.update(|cx| assert!(DraftsRead::signed_in("a", "four", cx)));
         assert!(answered("second", ("a", "four"), cx).await);
         assert_eq!(person(cx, "a"), (1, 1));
