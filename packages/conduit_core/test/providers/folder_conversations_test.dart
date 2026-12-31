@@ -246,14 +246,15 @@ void main() {
         .unorderedEquals(['local:moth', 'heron', 'theirs']);
 
     api.chats = {'theirs': 'wren', 'heron': 'linnet', 'moth': 'linnet'};
-    final held = api.held = Completer<void>();
     await db.delete(db.outboxOps).go();
     await drops('local:moth');
     await stores('moth');
-    await readsAgain();
+    final held = await readsAgain();
     check(shown()).isNotNull().unorderedEquals(['moth', 'heron', 'theirs']);
     await answers(held);
-    await answers(api.held ?? Completer<void>());
+    check(
+      container.read(folderConversationSummariesProvider(_folder)).isLoading,
+    ).isFalse();
     check(shown()).isNotNull().unorderedEquals(['moth', 'heron', 'theirs']);
   });
 
