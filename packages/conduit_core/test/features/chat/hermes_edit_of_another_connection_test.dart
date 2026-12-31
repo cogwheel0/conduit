@@ -12,8 +12,6 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
-import 'package:conduit_core/features/chat/views/transcript_rows.dart'
-    show messageModelNameFallback;
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -322,7 +320,7 @@ void main() {
     final answer = app.read(chatMessagesProvider).last;
     check(answer.role).equals('assistant');
     check(answer.id).not((it) => it.equals('high-told'));
-    check(messageModelNameFallback(answer)).equals('Orchard');
+    check(messageModelName(answer)).equals('Orchard');
     check(app.read(selectedModelProvider)?.name).equals('Orchard');
   });
 

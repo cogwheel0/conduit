@@ -564,6 +564,94 @@ void main() {
       },
     );
 
+    // Three turns are stored and the last answer shows as a turn that branches
+    // off ends: one answered again, or an earlier question edited.
+    for (final (what, question, parent, shown) in [
+      ('the first question answered again', 'u-1', null, ['u-1', 'new-a']),
+      (
+        'an earlier question answered again',
+        'u-2',
+        'a-1',
+        ['u-1', 'a-1', 'u-2', 'new-a'],
+      ),
+      (
+        'the last question answered again',
+        'u-3',
+        'a-2',
+        ['u-1', 'a-1', 'u-2', 'a-2', 'u-3', 'new-a'],
+      ),
+      (
+        'an earlier question edited',
+        'new-u',
+        'a-1',
+        ['u-1', 'a-1', 'new-u', 'new-a'],
+      ),
+      ('the first question edited', 'new-u', null, ['new-u', 'new-a']),
+    ]) {
+      test('$what shows under the turns before it, and no later ones', () async {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: 'chat-cut',
+          title: 'Cut',
+          createdAt: 1,
+          updatedAt: 1,
+        );
+        MessageRowData user(String id, String? parentId) => echo(
+          chatId: 'chat-cut',
+          id: id,
+          parentId: parentId,
+          role: 'user',
+          payload: {'id': id, 'role': 'user', 'parentId': parentId},
+        );
+        for (var turn = 1; turn <= 3; turn++) {
+          await db.messagesDao.upsertLocalEchoTurn(
+            chatId: 'chat-cut',
+            user: user('u-$turn', turn == 1 ? null : 'a-${turn - 1}'),
+            assistant: echo(chatId: 'chat-cut', id: 'a-$turn'),
+          );
+        }
+
+        await db.messagesDao.upsertLocalEchoTurn(
+          chatId: 'chat-cut',
+          user: user(question, parent),
+          assistant: echo(chatId: 'chat-cut', id: 'new-a'),
+          followsNothing: parent == null,
+        );
+
+        final page = await db.messagesDao.getActiveBranchPage('chat-cut');
+        check([for (final row in page.primaryRows) row.id]).deepEquals(shown);
+        final row = (await db.messagesDao.getMessage('chat-cut', question))!;
+        check((jsonDecode(row.payload) as Map)['parentId']).equals(parent);
+      });
+    }
+
+    // As its follow-ups come late, or it ends while the next is queued.
+    test('an earlier turn stored again leaves the later ones in the chat, and '
+        'a new answer in it does not', () async {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'chat-late',
+        title: 'Late',
+        createdAt: 1,
+        updatedAt: 1,
+      );
+      Future<List<String>> store(String question, String answer) async {
+        await db.messagesDao.upsertLocalEchoTurn(
+          chatId: 'chat-late',
+          user: echo(chatId: 'chat-late', id: question, role: 'user'),
+          assistant: echo(chatId: 'chat-late', id: answer),
+        );
+        final page = await db.messagesDao.getActiveBranchPage('chat-late');
+        return [for (final row in page.primaryRows) row.id];
+      }
+
+      await store('u-1', 'a-1');
+      final both = ['u-1', 'a-1', 'u-2', 'a-2'];
+      check(await store('u-2', 'a-2')).deepEquals(both);
+      check(await store('u-1', 'a-1')).deepEquals(both);
+      check(await store('u-1', 'b-1')).deepEquals(['u-1', 'b-1']);
+      // The one it had before, chosen by being answered to its end.
+      check(await store('u-2', 'a-2')).deepEquals(both);
+    });
+
     test(
       'replaying a completed turn preserves the original parent chain',
       () async {

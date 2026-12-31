@@ -251,16 +251,23 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
     }
   }
 
-  Future<void> dropOpenHermesTurn(String chatId, String answerId) async {
+  /// With [only], where that says yes to the turn that is kept by now.
+  Future<void> dropOpenHermesTurn(
+    String chatId,
+    String answerId, {
+    bool Function(Map<String, dynamic> turn)? only,
+  }) => transaction(() async {
     for (final kept in await openHermesTurns()) {
-      if (kept.answerId == answerId && await _isChat(kept.chatId, chatId)) {
+      if (kept.answerId == answerId &&
+          (only?.call(kept.turn) ?? true) &&
+          await _isChat(kept.chatId, chatId)) {
         await (delete(syncMeta)..where(
               (t) => t.key.equals(_openHermesKey(kept.chatId, answerId)),
             ))
             .go();
       }
     }
-  }
+  });
 
   /// Whether [chatId] is the chat kept as [keptId], which can have got its server id
   /// since.

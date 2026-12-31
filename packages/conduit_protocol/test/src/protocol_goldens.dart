@@ -3549,6 +3549,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "s1"
 }''',
 
+  'workspaceToggle': r'''
+{
+  "kind": "skills",
+  "id": "s1",
+  "active": false
+}''',
+
   'workspaceRelation': r'''
 {
   "id": "k1",
@@ -11215,6 +11222,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "showImageGenerationModel": false,
   "selectedId": "fake-model",
+  "selectedName": "Garage agent",
   "featuredIds": [
     "fake-model"
   ],

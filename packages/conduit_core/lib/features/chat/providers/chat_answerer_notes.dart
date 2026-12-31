@@ -25,7 +25,9 @@ NoteAnswerer answererToNote(
   final own = onlyAnswerer || models.length != 1
       ? null
       : _noteOnDevice(read, models.single);
-  final picks = own == null ? null : read(chatPicksElsewhereProvider).now?.call();
+  final picks = own == null
+      ? null
+      : read(chatPicksElsewhereProvider).now?.call();
   final notes = [
     for (final model in keptThere)
       ?switch (directBindingOf(model)) {
@@ -208,6 +210,44 @@ HermesConnectionProfile? _notedHermesElsewhere(
       .firstOrNull;
 }
 
+/// What [model], the Hermes agent of the connection in use, is called in [chat]
+/// where that is on another saved one: by that one's name, until a message has
+/// asked whether to switch. Null anywhere else. A chat put on the one in use is
+/// on it, whichever its last session was on.
+String? hermesNameElsewhere(
+  ChatModelRead read,
+  Conversation? chat,
+  Model? model,
+) {
+  if (chat == null || model == null || !isHermesModel(model)) return null;
+  HermesConnectionProfile? own;
+  if (_notedOnDevice(read, chat)?.note?.profileId != null) {
+    own = _notedHermesElsewhere(read, chat);
+  } else {
+    // Nothing notes a pick in a chat of Hermes's own: that goes first while the
+    // connection it was made on is in use.
+    final open = read(activeConversationProvider);
+    final pick =
+        read(chatPicksElsewhereProvider).now?.call()(chat.id) ??
+        (open?.id == chat.id ? _pickIn(read, chat) : null);
+    final pickedOn = pick == null ? null : pickedOnHermes(pick);
+    if (pickedOn != null &&
+        pickedOn == read(hermesConfigProvider).connectionId) {
+      return null;
+    }
+    // That asks for them past their provider, and a new name is told there.
+    read(hermesConnectionsProvider);
+    try {
+      own = _hermesConnectionOwningMixedChatSession((read: read), chat);
+    } catch (_) {
+      // It can't be told: the one in use is named.
+    }
+  }
+  return own == null
+      ? null
+      : displayNameForModel(hermesSyntheticModel(name: own.name));
+}
+
 /// The connection the open chat is on, where another is in use: the one it is
 /// noted to be on, else its session's.
 HermesConnectionProfile? _hermesConnectionToOffer(
@@ -261,6 +301,9 @@ final openChatModelShownProvider = Provider.autoDispose<OpenChatModelShown>((
   switch (chatModelNow(ref.watch, chat)) {
     // The selection follows a moment later, or as a message is sent.
     case UsesModel(:final model):
+      if (hermesNameElsewhere(ref.watch, chat, model) case final own?) {
+        return (pending: false, own: own);
+      }
       return isSelected(model)
           ? selectedOne
           : model == null
@@ -298,7 +341,7 @@ String? _ownModelName(Conversation chat) {
       .firstOrNull;
   return chatModelPresentation(
     rawModel: libreChat ? answer?.model : id,
-    fallbackModelName: answer == null ? null : _messageModelName(answer),
+    fallbackModelName: answer == null ? null : messageModelName(answer),
     models: null,
   ).displayName;
 }

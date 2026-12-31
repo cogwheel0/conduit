@@ -2584,8 +2584,7 @@ impl ChatComposer {
     pub fn model_name(&self, cx: &App) -> String {
         self.composer
             .read(cx)
-            .selected_model()
-            .map(model_label)
+            .selected_model_name()
             .unwrap_or_else(|| cx.l10n().desktop_shortcut_focus_model_picker())
     }
 
@@ -4431,8 +4430,7 @@ impl Render for ChatComposer {
         let filter_ids = store.filter_ids.clone();
         let busy = self.busy_action(cx);
         let model_name = store
-            .selected_model()
-            .map(model_label)
+            .selected_model_name()
             .unwrap_or_else(|| l10n.desktop_shortcut_focus_model_picker());
 
         let frame = conduit_components::views::composer::composer_frame(&t);
