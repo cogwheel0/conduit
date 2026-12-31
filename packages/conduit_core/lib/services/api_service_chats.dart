@@ -65,8 +65,7 @@ mixin _ChatsApi on _ApiServiceBase {
         'timestamp': msg.timestamp.millisecondsSinceEpoch ~/ 1000,
         // Assistant message fields
         if (msg.role == 'assistant' && msg.model != null) 'model': msg.model,
-        if (msg.role == 'assistant' && msg.model != null)
-          'modelName': msg.model,
+        if (msg.role == 'assistant') 'modelName': ?messageModelName(msg),
         if (msg.role == 'assistant') 'modelIdx': 0,
         if (assistantMessageResponseCompleted(msg)) 'done': true,
         // User message fields
@@ -106,8 +105,7 @@ mixin _ChatsApi on _ApiServiceBase {
         'timestamp': msg.timestamp.millisecondsSinceEpoch ~/ 1000,
         // Assistant message fields
         if (msg.role == 'assistant' && msg.model != null) 'model': msg.model,
-        if (msg.role == 'assistant' && msg.model != null)
-          'modelName': msg.model,
+        if (msg.role == 'assistant') 'modelName': ?messageModelName(msg),
         if (msg.role == 'assistant') 'modelIdx': 0,
         if (assistantMessageResponseCompleted(msg)) 'done': true,
         // User message fields

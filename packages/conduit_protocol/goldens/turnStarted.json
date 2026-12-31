@@ -4,5 +4,6 @@
   "model": "gpt-4o",
   "companionIds": [],
   "over": [],
-  "displayNames": {}
+  "displayNames": {},
+  "queuedHere": false
 }

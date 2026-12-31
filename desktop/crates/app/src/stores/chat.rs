@@ -89,6 +89,7 @@ pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
 pub use queued_state::QueuedState;
 pub use sending::Unstored;
+use stale::Finished;
 pub use stale::{Stale, stored_behind};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
@@ -183,6 +184,8 @@ pub struct LiveTurn {
     /// It was asked for in this window, as was known when it began.
     asked_here: bool,
     began_ms: i64,
+    /// To a message that waited in Hermes's queue, put there from here.
+    pub queued_here: bool,
     /// The store's newest `chats.get` when the overlay opened or its turn
     /// started: a copy asked for by then knows nothing of this turn.
     since: u64,
@@ -212,6 +215,7 @@ impl LiveTurn {
             heard: false,
             asked_here: false,
             began_ms: chrono::Local::now().timestamp_millis(),
+            queued_here: false,
             since: 0,
             missed: false,
             before: None,
@@ -936,6 +940,8 @@ pub struct ChatStore {
     /// Why the last read of the chat failed ([`Self::not_loaded`]).
     pub load_failed: Option<RpcError>,
     pub live: Option<LiveTurn>,
+    /// The answer before it, until the stored copy has that ([`Self::keep_finished`]).
+    finished: Option<Finished>,
     pub pending: Option<PendingMessage>,
     /// `turns.send` or `turns.edit` is on its way: an answer is coming.
     awaiting: bool,
@@ -1152,6 +1158,7 @@ impl ChatStore {
             missing: false,
             load_failed: None,
             live: None,
+            finished: None,
             pending: None,
             awaiting: false,
             sent: Default::default(),
@@ -1591,7 +1598,7 @@ impl ChatStore {
         }
         self.read_answered();
         self.loading = false;
-        self.load_failed = None;
+        let failed_before = self.load_failed.take().is_some();
         match result {
             Ok(result) => match result.chat {
                 Some(mut detail) => {
@@ -1633,13 +1640,20 @@ impl ChatStore {
                     self.forget_stale();
                 }
                 self.load_failed = Some(e.clone());
-                cx.emit(ChatStoreEvent::Failed {
-                    action: ChatAction::Load,
-                    error: e.to_string(),
-                    code: Some(e.code.clone()),
-                    reason: e.args.get("reason").cloned(),
-                    args: Default::default(),
-                });
+                let again = self.still_comes_back(cx);
+                if again {
+                    self.fetch_again(false, cx);
+                }
+                // The first failure told it.
+                if !(again && failed_before) {
+                    cx.emit(ChatStoreEvent::Failed {
+                        action: ChatAction::Load,
+                        error: e.to_string(),
+                        code: Some(e.code.clone()),
+                        reason: e.args.get("reason").cloned(),
+                        args: Default::default(),
+                    });
+                }
             }
         }
         self.rebuild(cx);
@@ -1657,6 +1671,7 @@ impl ChatStore {
     /// fetches later, when the stored copy wins).
     fn settle(&mut self) -> bool {
         self.pictures_stored();
+        self.lay_finished();
         let Some(detail) = self.detail.as_ref() else {
             return false;
         };
@@ -2013,7 +2028,8 @@ impl ChatStore {
                     live.before = before;
                 }
                 live.heard = true;
-                live.asked_here |= asked;
+                live.asked_here |= asked || e.queued_here;
+                live.queued_here = e.queued_here;
                 live.missed = false;
                 live.model = Some(e.model.clone());
                 live.model_name = e.display_names.get(&e.message_id).cloned();
@@ -2324,6 +2340,7 @@ impl ChatStore {
                 );
             }
             live.since = self.generation;
+            self.keep_finished();
             self.live = Some(live);
         }
         self.live.as_mut().expect("just set")
@@ -6221,6 +6238,7 @@ mod tests {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
                     display_names: Default::default(),
+                    queued_here: false,
                     over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
@@ -6844,6 +6862,7 @@ mod tests {
     fn turn_started(id: &str, companions: &[&str]) -> Event {
         Event::TurnStarted(TurnStarted {
             display_names: Default::default(),
+            queued_here: false,
             over: vec![],
             companion_ids: companions.iter().map(|c| c.to_string()).collect(),
             chat_id: "c1".into(),
@@ -7982,6 +8001,7 @@ mod tests {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
                     display_names: Default::default(),
+                    queued_here: false,
                     over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
@@ -9019,17 +9039,7 @@ mod tests {
         daemon.returns::<methods::ChatsGet>(queued_answer());
         let (store, _) = open(&daemon, "c1", cx);
         store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(TurnStarted {
-                    display_names: Default::default(),
-                    chat_id: "c1".into(),
-                    message_id: "a9".into(),
-                    model: "m".into(),
-                    over: vec![],
-                    companion_ids: vec![],
-                }),
-                cx,
-            );
+            s.on_event(&turn_started("a9", &[]), cx);
             s.fetch(cx);
         });
         cx.run_until_parked();
@@ -9162,17 +9172,7 @@ mod tests {
         let (store, _) = open(&daemon, "c1", cx);
         daemon.returns::<methods::ChatsGet>(held_question());
         store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(TurnStarted {
-                    display_names: Default::default(),
-                    chat_id: "c1".into(),
-                    message_id: "a9".into(),
-                    model: "m".into(),
-                    over: vec![],
-                    companion_ids: vec!["a9".into(), "b9".into()],
-                }),
-                cx,
-            );
+            s.on_event(&turn_started("a9", &["a9", "b9"]), cx);
             assert_eq!(s.companions.len(), 1);
             s.on_event(&held("a9"), cx);
         });
@@ -9197,17 +9197,7 @@ mod tests {
         ));
         let (store, _) = open(&daemon, "c1", cx);
         store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(TurnStarted {
-                    display_names: Default::default(),
-                    chat_id: "c1".into(),
-                    message_id: "a9".into(),
-                    model: "m".into(),
-                    over: vec![],
-                    companion_ids: vec![],
-                }),
-                cx,
-            );
+            s.on_event(&turn_started("a9", &[]), cx);
         });
         cx.run_until_parked();
         assert!(store.read_with(cx, |s, _| s.is_streaming()));
@@ -9236,17 +9226,7 @@ mod tests {
         // The held question is answered, and the next turn starts before
         // that copy comes back.
         store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::TurnStarted(TurnStarted {
-                    display_names: Default::default(),
-                    chat_id: "c1".into(),
-                    message_id: "a10".into(),
-                    model: "m".into(),
-                    over: vec![],
-                    companion_ids: vec!["a10".into(), "b10".into()],
-                }),
-                cx,
-            );
+            s.on_event(&turn_started("a10", &["a10", "b10"]), cx);
         });
         reply.release();
         cx.run_until_parked();

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit/features/settings/pages/workspace_editor_switch.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
@@ -24,6 +25,7 @@ import '../settings_pages.dart';
 import 'workspace_access_settings_pages.dart';
 import 'workspace_page_ids.dart';
 import 'workspace_settings_pages.dart' show workspaceSectionCapabilities;
+import 'workspace_tags_section.dart';
 
 /// How many versions a page of a prompt's history holds.
 const workspacePromptHistoryPageSize = 20;
@@ -54,6 +56,7 @@ final class WorkspacePromptEditor {
 
   bool dirty = false;
   bool busy = false;
+  final active = WorkspaceEditorSwitch();
   String? notice;
   bool noticeIsError = true;
   bool shownEdited = false;
@@ -141,7 +144,6 @@ NativeSheetDetailConfig buildWorkspacePromptPage(
     );
   }
   final readOnly = editor.readOnly;
-  final locked = readOnly || editor.busy;
   final summary = editor.summary;
   NativeSheetItemConfig field(
     String field,
@@ -170,11 +172,13 @@ NativeSheetDetailConfig buildWorkspacePromptPage(
     title: editor.isCreate
         ? l10n.workspacePromptCreateTitle
         : (editor.name.trim().isEmpty ? fallbackTitle : editor.name.trim()),
-    confirmActionId: readOnly ? null : workspaceRowId('prompt-save', key),
+    confirmActionId: readOnly || editor.active.isTurning
+        ? null
+        : workspaceRowId('prompt-save', key),
     confirmActionLabel: l10n.save,
     discardPrompt: readOnly ? null : nativeDiscardPrompt(l10n),
     edited: editor.dirty,
-    busy: editor.busy,
+    busy: editor.busy && !editor.active.isTurning,
     announcement: editor.notice,
     sections: [
       if (editor.notice != null)
@@ -231,35 +235,16 @@ NativeSheetDetailConfig buildWorkspacePromptPage(
           ),
         ],
       ),
-      NativeSheetSectionConfig(
+      workspaceTagsSection(
+        l10n,
+        pageId: pageId,
+        kind: 'prompt',
+        editorKey: key,
         title: l10n.workspacePromptTags,
-        items: [
-          for (final tag in editor.tags)
-            NativeSheetItemConfig(
-              id: '$pageId-tag-${Uri.encodeComponent(tag)}',
-              title: tag,
-              sfSymbol: 'tag',
-              kind: NativeSheetItemKind.info,
-              rowActions: [
-                if (!locked)
-                  NativeSheetRowAction(
-                    id: workspaceRowId('prompt-tag-remove', key, tag),
-                    label: l10n.delete,
-                    sfSymbol: 'trash',
-                    destructive: true,
-                  ),
-              ],
-            ),
-          if (!locked)
-            NativeSheetItemConfig(
-              id: workspaceRowId('prompt-tag-add', key),
-              title: l10n.workspacePromptTagAdd,
-              sfSymbol: 'plus.circle',
-              kind: NativeSheetItemKind.textField,
-              value: '',
-              placeholder: l10n.workspacePromptTagAdd,
-            ),
-        ],
+        add: l10n.workspacePromptTagAdd,
+        tags: editor.tags,
+        readOnly: readOnly,
+        busy: editor.busy,
       ),
       if (!readOnly && !editor.isCreate)
         NativeSheetSectionConfig(
@@ -287,6 +272,7 @@ NativeSheetDetailConfig buildWorkspacePromptPage(
         items: [
           NativeSheetItemConfig(
             id: workspaceAccessPageId(WorkspaceSection.prompts, key),
+            disabled: editor.busy,
             title: l10n.workspacePromptManageAccess,
             subtitle: workspaceAccessSummary(l10n, editor.grants),
             sfSymbol: 'person.2',
@@ -294,6 +280,7 @@ NativeSheetDetailConfig buildWorkspacePromptPage(
           if (!editor.isCreate && summary != null)
             NativeSheetItemConfig(
               id: '$workspacePromptHistoryPagePrefix$key',
+              disabled: editor.busy,
               title: l10n.workspacePromptHistory,
               sfSymbol: 'clock.arrow.circlepath',
             ),
@@ -316,14 +303,12 @@ NativeSheetDetailConfig buildWorkspacePromptPage(
               showsDisclosure: false,
               disabled: editor.busy,
             ),
-            NativeSheetItemConfig(
-              id: workspaceRowId('prompt-active', key),
-              title: summary.isActive
-                  ? l10n.workspacePromptDeactivate
-                  : l10n.workspacePromptActivate,
-              sfSymbol: summary.isActive ? 'pause.circle' : 'play.circle',
-              showsDisclosure: false,
-              disabled: editor.busy,
+            editor.active.row(
+              workspaceRowId('prompt-active', key),
+              said: summary.isActive,
+              activate: l10n.workspacePromptActivate,
+              deactivate: l10n.workspacePromptDeactivate,
+              busy: editor.busy,
             ),
             NativeSheetItemConfig(
               id: workspaceRowId('prompt-delete', key),
@@ -991,6 +976,7 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
       await _load(editor);
       return true;
     }
+    if (field == 'active') unawaited(_toggleActive(l10n, editor));
     if (!editor.ready || editor.busy) return true;
     switch (field) {
       case 'name' when value is String && !editor.readOnly:
@@ -1049,8 +1035,6 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
         await _saveDetails(l10n, editor);
       case 'clone':
         await _clone(l10n, editor);
-      case 'active':
-        await _toggleActive(l10n, editor);
       case 'delete':
         await _delete(l10n, editor);
       case 'history-retry':
@@ -1283,14 +1267,18 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
   ) async {
     final summary = editor.summary;
     if (summary == null || !editor.writeAccess) return;
-    WorkspacePromptSummary? toggled;
-    final ok = await _operate(
-      l10n,
-      editor,
-      () async => toggled = await _notifier.toggle(summary.id),
-    );
+    Future<void> draw() => _applyEditor(l10n, editor, withPages: false);
+    final mine = _current(editor);
+    final again = editor.active.pressedAgain(_notifier, summary.id, mine, draw);
+    if (again || editor.busy) return;
+    editor.active.begin(!summary.isActive);
+    final ok = await _operate(l10n, editor, () {
+      // The answer leaves out what the account may do here.
+      void taken(WorkspacePromptSummary it) =>
+          editor.summary = summary.turned(it.isActive);
+      return editor.active.ask(_notifier, summary.id, taken);
+    });
     if (!ok) return;
-    if (toggled != null) editor.summary = toggled;
     _say(editor, l10n.workspacePromptSaved, error: false);
     await _applyEditor(l10n, editor, withPages: false);
   }

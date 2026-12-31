@@ -19,6 +19,7 @@
 pub mod editor;
 pub mod event_sheet;
 pub mod format;
+mod make_default;
 pub mod new_calendar;
 mod stale;
 
@@ -174,12 +175,7 @@ impl CalendarPane {
 
     pub fn on_menu(&mut self, a: &CalendarMenu, window: &mut Window, cx: &mut Context<Self>) {
         match a.command.as_str() {
-            "make-default" => {
-                let id = a.id.clone();
-                self.stores
-                    .calendar
-                    .update(cx, |c, cx| c.make_default(&id, cx));
-            }
+            "make-default" => make_default::send(self.stores.clone(), a.id.clone(), cx),
             "only" => self.show_only(&a.id.clone(), cx),
             "open" => self.open(&a.id.clone(), window, cx),
             "edit" => editor::open(self.stores.clone(), Some(a.id.clone()), None, window, cx),
@@ -1237,7 +1233,7 @@ mod tests {
         );
     }
 
-    fn make_active(stores: &Stores, id: &str, vcx: &mut gpui_kit::VisualTestContext) {
+    pub(super) fn make_active(stores: &Stores, id: &str, vcx: &mut gpui_kit::VisualTestContext) {
         use crate::stores::accounts::tests::{account, list};
         stores.accounts.update(vcx, |a, cx| {
             a.adopt(

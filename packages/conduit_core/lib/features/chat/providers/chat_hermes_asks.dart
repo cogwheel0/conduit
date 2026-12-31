@@ -304,7 +304,7 @@ Future<void> _lookAtUnheardRun(Ref ref) async {
       answer.isStreaming ||
       !(answer.error?.turnMayHaveRun ?? false) ||
       id == null ||
-      ref.read(_hermesRunProjectionStoreProvider).writes(answer.id) ||
+      _writesHermesAnswer(ref, conversation.id, answer.id) ||
       !chat._canRecoverHermesCheckpointFromProvider(conversation, answer)) {
     return;
   }

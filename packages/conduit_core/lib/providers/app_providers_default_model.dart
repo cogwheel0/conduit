@@ -937,15 +937,27 @@ Future<Model?> modelForUnpickedSend(
 
 /// Somebody tries again what found no model, while Open WebUI's list is unread
 /// ([openWebUiModelsUnread]): asks for it, or waits for a read under way, for
-/// [limit] at most. Whether the list is there now.
+/// [limit] at most. Only a read that began after this one's start and failed
+/// ends it without a list: one from before says nothing of the server now, and
+/// one can lose its answer as the account's database settles. Whether the list
+/// is there now.
 Future<bool> readOpenWebUiModelsAnew(
   T Function<T>(ProviderListenable<T> provider) read, {
   required Duration limit,
 }) async {
   if (limit <= Duration.zero || !openWebUiModelsUnread(read)) return false;
-  await read(modelsProvider.notifier)
-      .readAgain(asked: true)
-      .timeout(limit, onTimeout: () {});
+  final models = read(modelsProvider.notifier);
+  final newest = models.loads.started;
+  Future<void> again() async {
+    for (var tries = 0; tries < 3; tries++) {
+      await models.readAgain(asked: true);
+      if (!openWebUiModelsUnread(read) || models.loads.failedAfter(newest)) {
+        return;
+      }
+    }
+  }
+
+  await again().timeout(limit, onTimeout: () {});
   return !openWebUiModelsUnread(read);
 }
 

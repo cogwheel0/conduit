@@ -118,7 +118,6 @@ class CalendarSettingsPages extends SettingsPageModule {
   final _editors = <String, _Editor>{};
   final _people = <String, _People>{};
   bool _calendarsShown = false;
-  bool _calendarsBusy = false;
   String? _calendarsError;
   CalendarNewState? _newCalendar;
 
@@ -243,7 +242,6 @@ class CalendarSettingsPages extends SettingsPageModule {
     _editors.clear();
     _people.clear();
     _calendarsShown = false;
-    _calendarsBusy = false;
     _calendarsError = null;
     _newCalendar = null;
     // The next visit reads a month that came back for another range again.
@@ -1036,7 +1034,6 @@ class CalendarSettingsPages extends SettingsPageModule {
       l10n,
       CalendarCalendarsState(
         data: _current(_owner) ? _data : null,
-        busy: _calendarsBusy,
         error: _calendarsError,
         failure: _failure,
       ),

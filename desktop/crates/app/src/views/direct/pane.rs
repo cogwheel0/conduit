@@ -7,9 +7,6 @@
 //!   never offered: this build has no entitlement for it.
 //! * **Open WebUI History**: keep direct chats on this Mac or save them to
 //!   the account (`direct.setHistory`), while they could be saved there.
-//! * **Open WebUI Server**: the connections kept in the account
-//!   (`ui.directConnections`), listed, edited and switched like this Mac's;
-//!   read again each time the pane opens (`direct.reload`).
 //! * **On This Mac**: this Mac's own connections.
 //! * **MCP Servers**: Streamable HTTP servers whose tools direct models
 //!   may call (`mcp.*`).
@@ -18,11 +15,16 @@
 //! * **Attachments**: images per request (`direct.setImagesPerRequest`).
 //! * **Web Search**: the engine, safe search and region of the search the
 //!   app runs itself (`webSearch.*`).
+//! * **Open WebUI Server**: the connections kept in the account
+//!   (`ui.directConnections`), listed, edited and switched like this Mac's;
+//!   read again each time the pane opens (`direct.reload`), and so last.
 //!
 //! Each connection and server opens in a sheet ([`DirectEditorSheet`],
 //! [`McpServerSheet`]); its switch turns it on or off in place.
 
 mod history;
+#[cfg(test)]
+mod late_group_tests;
 mod not_loaded;
 
 use conduit_components::views::kit::settings_row;
@@ -1294,64 +1296,6 @@ impl Render for DirectPane {
         if list.history_offered {
             sections.push(self.history_section(!list.local_history, &l10n, cx));
         }
-        if list.open_web_ui_available {
-            let mut owui = vec![self.connections(
-                Connections {
-                    title: Some(l10n.open_web_ui_direct_connections_section_title()),
-                    footer: Some(l10n.open_web_ui_direct_connections_section_description()),
-                    connections: account,
-                    empty: (
-                        l10n.open_web_ui_direct_profiles_empty_title(),
-                        l10n.open_web_ui_direct_profiles_empty_subtitle(),
-                    ),
-                    open_web_ui: true,
-                },
-                &l10n,
-                cx,
-            )];
-            if list.open_web_ui_load_failed {
-                owui.push(
-                    controls::buttons(vec![
-                        div()
-                            .flex_1()
-                            .text_size(px(cx.conduit().metrics.small))
-                            .text_color(cx.conduit().roles.text_subtle)
-                            .child(l10n.open_web_ui_direct_connections_load_failed())
-                            .into_any_element(),
-                        Button::new("direct-owui-retry", l10n.retry())
-                            .on_click(self.listener(cx, |s, w, cx| s.refresh(w, cx)))
-                            .into_any_element(),
-                    ])
-                    .into_any_element(),
-                );
-            }
-            sections.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .children(owui)
-                    .into_any_element(),
-            );
-        }
-        // A server that moved its users' connections to Tether says so where
-        // they were.
-        if !list.open_web_ui_available && list.open_web_ui_moved_to_tether {
-            sections.push(
-                settings_section(
-                    l10n.open_web_ui_direct_connections_section_title(),
-                    None,
-                    vec![
-                        controls::lead(l10n.open_web_ui_direct_connections_moved_to_tether(), cx)
-                            .debug_selector(|| "direct-owui-moved".into())
-                            .p(px(10.))
-                            .into_any_element(),
-                    ],
-                    cx,
-                )
-                .into_any_element(),
-            );
-        }
         sections.push(
             self.connections(
                 Connections {
@@ -1415,6 +1359,66 @@ impl Render for DirectPane {
             sections.push(self.web_search_section(&w, &l10n, window, cx));
         }
         sections.extend(self.search_not_loaded(&l10n, cx));
+        // It comes, fails and grows with the server: last, as on the phone,
+        // where it moves nothing.
+        if list.open_web_ui_available {
+            let mut owui = vec![self.connections(
+                Connections {
+                    title: Some(l10n.open_web_ui_direct_connections_section_title()),
+                    footer: Some(l10n.open_web_ui_direct_connections_section_description()),
+                    connections: account,
+                    empty: (
+                        l10n.open_web_ui_direct_profiles_empty_title(),
+                        l10n.open_web_ui_direct_profiles_empty_subtitle(),
+                    ),
+                    open_web_ui: true,
+                },
+                &l10n,
+                cx,
+            )];
+            if list.open_web_ui_load_failed {
+                owui.push(
+                    controls::buttons(vec![
+                        div()
+                            .flex_1()
+                            .text_size(px(cx.conduit().metrics.small))
+                            .text_color(cx.conduit().roles.text_subtle)
+                            .child(l10n.open_web_ui_direct_connections_load_failed())
+                            .into_any_element(),
+                        Button::new("direct-owui-retry", l10n.retry())
+                            .on_click(self.listener(cx, |s, w, cx| s.refresh(w, cx)))
+                            .into_any_element(),
+                    ])
+                    .into_any_element(),
+                );
+            }
+            sections.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .children(owui)
+                    .into_any_element(),
+            );
+        }
+        // A server that moved its users' connections to Tether says so where
+        // they were.
+        if !list.open_web_ui_available && list.open_web_ui_moved_to_tether {
+            sections.push(
+                settings_section(
+                    l10n.open_web_ui_direct_connections_section_title(),
+                    None,
+                    vec![
+                        controls::lead(l10n.open_web_ui_direct_connections_moved_to_tether(), cx)
+                            .debug_selector(|| "direct-owui-moved".into())
+                            .p(px(10.))
+                            .into_any_element(),
+                    ],
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
         div().flex().flex_col().gap(px(22.)).children(sections)
     }
 }

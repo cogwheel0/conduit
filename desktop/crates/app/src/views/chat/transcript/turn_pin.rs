@@ -195,7 +195,9 @@ impl Transcript {
         // An answer deleted or a branch left can show an older question last.
         let came = |known: &String| known != "pending" && questions.contains(known);
         let came = new && known.as_ref().is_some_and(came);
-        if !new || !self.queue_sends {
+        // Hermes's own queue says it of the turn.
+        let began = (self.store.read(cx).live.as_ref()).is_some_and(|live| live.queued_here);
+        if !new || !(self.queue_sends || began) {
             return came && self.turn_pin.is_none();
         }
         self.queue_sends = false;

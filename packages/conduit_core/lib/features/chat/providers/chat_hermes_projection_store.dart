@@ -221,6 +221,11 @@ final class _HermesProjectionPersistenceContext {
   final bool databaseRequiresLifetimeLease;
 }
 
+/// Whether answer [answerId] of chat [chatId] is being written here.
+bool _writesHermesAnswer(Ref ref, String chatId, String answerId) => ref
+    .read(_hermesRunProjectionStoreProvider)
+    .writes(answerId, chat: {chatId});
+
 final class _HermesRunProjectionStore {
   _HermesRunProjectionStore({
     this.maxRetainedProjections = _maxRetainedHermesProjections,
@@ -292,11 +297,22 @@ final class _HermesRunProjectionStore {
   ChatMessage read(_HermesRunProjection projection) =>
       _materializeContent(projection);
 
-  /// Whether answer [messageId] is being written here.
-  bool writes(String messageId) => _byKey.values.any(
-    (projection) =>
-        !projection.finalized && projection.message.id == messageId,
-  );
+  /// Whether answer [messageId] is being written here, in the chat that goes by the ids
+  /// [chat]. A copy of the chat has an answer of the same id.
+  bool writes(String messageId, {required Set<String> chat}) {
+    final owners = {
+      for (final id in chat) ...[
+        openWebUiChatMutationOwnerScope(id),
+        hermesChatMutationOwnerScope(id),
+      ],
+    };
+    return _byKey.values.any(
+      (projection) =>
+          !projection.finalized &&
+          projection.message.id == messageId &&
+          owners.contains(projection.key.ownerConversationId),
+    );
+  }
 
   /// Stores what each running answer has by now, of a chat that isn't shown, too:
   /// the app may be ended before one does.

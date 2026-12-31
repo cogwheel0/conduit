@@ -374,5 +374,4 @@ bool _messageHasRunningAnswer(ChatMessage message) {
       unfinished.any((id) => id is String && id.isNotEmpty);
 }
 
-String? answerModelNameOf(ChatMessage message) =>
-    messageModelNameFallback(message);
+String? answerModelNameOf(ChatMessage message) => messageModelName(message);

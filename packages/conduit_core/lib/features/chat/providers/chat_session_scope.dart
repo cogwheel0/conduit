@@ -255,6 +255,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   stopGenerationProvider.overrideWith(_stopGenerationAction),
   stopGenerationSettledProvider.overrideWith(_stopGenerationSettledAction),
   stopAnswerProvider.overrideWith(_stopAnswerAction),
+  stoppedAnswersProvider.overrideWith(StoppedAnswers.new),
   stopOneAnswerProvider.overrideWith(_stopOneAnswerAction),
   stopOpenWebUiMainResponseProvider.overrideWith(
     _stopOpenWebUiMainResponseAction,

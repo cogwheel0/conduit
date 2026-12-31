@@ -258,6 +258,7 @@ class ChatConnectionNotes extends AsyncNotifier<Map<String, ChatNotes>> {
       noted
         ..add(id, added)
         ..unsaved.add(id);
+      if (identical(noted, _noted)) ref.notifyListeners();
     }
     return noted.save();
   }

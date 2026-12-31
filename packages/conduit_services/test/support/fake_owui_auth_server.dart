@@ -76,7 +76,7 @@ final class FakeOwuiAuthServer {
   /// completes as one reaches it.
   Completer<void>? holdModels;
 
-  /// Whether that read is refused with a 500.
+  /// Whether a read that begins now is refused with a 500.
   bool modelsBroken = false;
   Completer<void> modelsAsked = Completer<void>();
 
@@ -653,11 +653,12 @@ final class FakeOwuiAuthServer {
       return json(tools);
     }
     if (path == '/api/models' || path == '/api/v1/models') {
+      final broken = modelsBroken;
       if (holdModels case final hold?) {
         if (!modelsAsked.isCompleted) modelsAsked.complete();
         await hold.future;
       }
-      if (modelsBroken) return json(<String, dynamic>{}, 500);
+      if (broken) return json(<String, dynamic>{}, 500);
       return json(<String, dynamic>{
         'data': <Object>[
           for (final id in models)
