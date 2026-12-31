@@ -223,7 +223,7 @@ void main() {
   test('one that is refused or gets no answer keeps its place, holds up no '
       'other, and goes again under its id', () async {
     hermes.say('Morning');
-    final (room, shown, container) = opens();
+    var (room, shown, container) = opens();
     await room.refresh();
     final first = room.send('one');
     final second = room.send('two');
@@ -234,6 +234,15 @@ void main() {
     hermes.post(1);
     hermes.take(1);
     await second;
+    await room.refresh();
+    check(shown()).deepEquals(['Morning', '!one', 'two']);
+    check(container.read(hermesRoomProvider('standup')).unsent.single.reason)
+        .equals('The room is full.');
+
+    await pumpEventQueue();
+    container.dispose();
+    (room, shown, container) = opens();
+    await pumpEventQueue();
     await room.refresh();
     check(shown()).deepEquals(['Morning', '!one', 'two']);
     final one = container.read(hermesRoomProvider('standup')).unsent.single;
@@ -379,7 +388,7 @@ void main() {
           jsonEncode([
             {...one as Map, 'at': 1 << 62},
             'nothing of ours',
-            two,
+            {...two as Map, 'reason': 7},
           ]),
         ),
       ),
@@ -389,6 +398,8 @@ void main() {
     await pumpEventQueue();
     await room.refresh();
     check(shown()).deepEquals(['!two']);
+    check(container.read(hermesRoomProvider('standup')).unsent.single.reason)
+        .isNull();
   });
 
   for (final first in [<String>[], ['Morning']]) {

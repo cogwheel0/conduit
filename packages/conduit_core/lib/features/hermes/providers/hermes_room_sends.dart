@@ -9,7 +9,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart'
-    show hermesRoomRefusalDetail;
+    show hermesRoomRefusalDetail, hermesRoomRefusalWords;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/unsent_place.dart';
 
@@ -79,6 +79,7 @@ final class HermesRoomUnsent {
     'text': text,
     'at': at.millisecondsSinceEpoch,
     'after': after,
+    'reason': ?reason,
   };
 
   /// The last there is a [DateTime] for.
@@ -93,13 +94,14 @@ final class HermesRoomUnsent {
       'text': final String text,
       'at': final int at,
       'after': final int? after,
-    }
+    } && final stored
         when at.abs() <= _lastDate =>
       HermesRoomUnsent(
         send: HermesRoomSend(text: text, eventId: id, threadId: thread),
         at: DateTime.fromMillisecondsSinceEpoch(at),
         after: after,
         state: HermesRoomSendState.failed,
+        reason: hermesRoomRefusalWords(stored['reason']),
       ),
     _ => null,
   };
