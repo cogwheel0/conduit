@@ -119,6 +119,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
             ? Icons.notifications_none_rounded
             : Icons.check_rounded,
         label: l10n.channelNotifyAllMessages,
+        checked: !muted,
         onSelected: () async => _setChannelMuted(channel, false),
       ),
       ConduitContextMenuAction(
@@ -130,6 +131,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
             ? Icons.check_rounded
             : Icons.notifications_off_outlined,
         label: l10n.channelNotifyMentionsOnly,
+        checked: muted,
         onSelected: () async => _setChannelMuted(channel, true),
       ),
     ];
