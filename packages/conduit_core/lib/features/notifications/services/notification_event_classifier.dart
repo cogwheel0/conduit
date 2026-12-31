@@ -102,6 +102,21 @@ class NotificationEventClassifier {
     return _asNonEmptyString(event['chat_id']);
   }
 
+  /// The chat in which [event] says that a reply is over, finished or with an
+  /// error; null for any other event.
+  ///
+  /// An error that ends its reply says `done`, from Open WebUI 0.12.0 on. After
+  /// one that doesn't, the reply may go on, and its end is then told as any is.
+  String? chatOfEndedReply(Map<String, dynamic> event) {
+    final envelope = _asMap(event['data']);
+    if (envelope?['type'] != 'chat:message:error') {
+      return chatOfFinishedReply(event);
+    }
+    if (event['internal'] == true) return null;
+    if (_asMap(envelope?['data'])?['done'] != true) return null;
+    return _asNonEmptyString(event['chat_id']);
+  }
+
   /// Classifies an event from the `events:channel` socket stream.
   ///
   /// Notifiable: `type == 'message'` authored by someone other than the current

@@ -26,20 +26,36 @@ const _config = ServerConfig(
 );
 
 void main() {
-  for (final (what, event, follows, saved, fetches) in [
-    ('that was left', <String, Object?>{'done': true}, false, true, 1),
-    // As Open WebUI does with Stream Chat Response off.
-    ('that the server saves after it says so', {'done': true}, false, false, 2),
-    ('that is followed here', {'done': true}, true, true, 0),
-    ('that writes on', {'content': 'At'}, false, true, 0),
-    (
-      'with another reply to come',
-      {'done': true, 'has_upcoming_reply': true},
-      false,
-      true,
-      0,
-    ),
-  ]) {
+  for (final (what, event, follows, saved, fetches)
+      in <(String, Map<String, Object?>, bool, bool, int)>[
+        ('that was left', {'done': true}, false, true, 1),
+        (
+          'that was left, an error,',
+          {'error': 'No model.', 'done': true},
+          false,
+          true,
+          1,
+        ),
+        // The answer goes on, and says so itself once it is over.
+        ('with an error on the way', {'error': 'No tool.'}, false, true, 0),
+        // As Open WebUI does with Stream Chat Response off.
+        (
+          'that the server saves after it says so',
+          {'done': true},
+          false,
+          false,
+          2,
+        ),
+        ('that is followed here', {'done': true}, true, true, 0),
+        ('that writes on', {'content': 'At'}, false, true, 0),
+        (
+          'with another reply to come',
+          {'done': true, 'has_upcoming_reply': true},
+          false,
+          true,
+          0,
+        ),
+      ]) {
     test(
       'an answer in a chat $what is ${fetches > 0 ? 'fetched $fetches times, and '
                 'shows Unread' : 'not fetched'}',
@@ -149,7 +165,12 @@ void main() {
           }
 
           answer(done: saved);
-          await say('chat:completion', event);
+          await say(
+            event.containsKey('error')
+                ? 'chat:message:error'
+                : 'chat:completion',
+            event,
+          );
           check(client.chatFetchStarts.length - before)
               .equals(fetches.clamp(0, 1));
           answer(done: true);

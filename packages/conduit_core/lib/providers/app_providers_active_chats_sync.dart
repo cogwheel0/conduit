@@ -605,7 +605,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
         );
   }
 
-  /// Fetches a chat whose reply has finished where nothing follows the chat, as
+  /// Fetches a chat whose reply is over where nothing follows the chat, as
   /// its page would: it was left meanwhile, or asked from another device. Only
   /// then does its row say Unread, as a notification of the reply says now.
   ///
@@ -613,7 +613,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   /// is then without it, and is fetched once more as nothing runs in the chat any
   /// more. A server too old to say that leaves it to the next sync.
   void _handleReplyFinished(SocketService socket, Map<String, dynamic> map) {
-    final id = const NotificationEventClassifier().chatOfFinishedReply(map);
+    final id = const NotificationEventClassifier().chatOfEndedReply(map);
     if (id == null || isTemporaryChat(id) || socket.followsChat(id)) return;
     final generation = _bindingGeneration;
     final idle = _untilIdle[id] = Completer<void>();
