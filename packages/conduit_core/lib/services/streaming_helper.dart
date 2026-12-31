@@ -588,6 +588,13 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   /// `has_upcoming_reply` says.
   void Function(String messageId, String? title)? onFoundFinished,
 
+  /// Stores the texts the server's outlet filters left, by message id, and says
+  /// which of them count: an answer can have changed while a filter ran.
+  Future<Map<String, TextLeftByOutlet>> Function(
+    Map<String, TextLeftByOutlet> left,
+  )?
+  onTextsLeftByOutlet,
+
   /// Flushes buffered streaming content into state so
   /// [getMessages] returns up-to-date content. Must be
   /// called before checking content on completion.
@@ -3350,45 +3357,19 @@ ActiveChatStream attachUnifiedChunkedStreaming({
         return;
       }
 
-      // 2. Apply outlet filter modifications if any.
-      // OpenWebUI does a full object spread; we merge all returned fields.
-      final modifiedMsgs = completedResp?['messages'];
-      if (modifiedMsgs is List) {
-        for (final msg in modifiedMsgs) {
-          if (msg is! Map) continue;
-          final id = msg['id']?.toString();
-          if (id == null) continue;
-          updateMessageById(id, (current) {
-            if (msg['output'] is List ||
-                (current.output?.isNotEmpty ?? false)) {
-              return applyOpenWebUiOutletMessage(current, msg);
-            }
-            final newContent = msg['content']?.toString();
-            if (newContent == null) return current;
-            if (current.content == newContent) return current;
-            // A server echo of the (possibly stale) payload we sent must not
-            // truncate streamed content: compare answer bodies with rendered
-            // semantic <details> stripped (attribute differences such as the
-            // reasoning duration would otherwise defeat the prefix check),
-            // and skip echoes that only differ by those wrappers or are a
-            // strict prefix of the streamed body.
-            if (stripRenderedSemanticDetails(newContent) ==
-                    stripRenderedSemanticDetails(current.content) ||
-                serverBodyDropsLocalSemanticDetails(
-                  current.content,
-                  newContent,
-                ) ||
-                serverBodyTruncatesLocal(current.content, newContent)) {
-              return current;
-            }
-            // Preserve original content before filter modification
-            final meta = <String, dynamic>{
-              ...?current.metadata,
-              'originalContent': current.content,
-            };
-            return current.copyWith(content: newContent, metadata: meta);
-          });
-        }
+      // 2. Apply what the outlet filters changed, and have it stored: this
+      // server leaves that to the client, and its own copy has the text from
+      // before.
+      final left = textsLeftByOutlet(
+        messagesForCompleted,
+        completedResp?['messages'],
+      );
+      if (left.isEmpty) return;
+      final taken = await (onTextsLeftByOutlet?.call(left) ??
+          Future.value(left));
+      if (!stillOwnsCompletionContext()) return;
+      for (final MapEntry(key: id, value: text) in taken.entries) {
+        updateMessageById(id, text.appliedTo);
       }
     } catch (e, st) {
       DebugLogger.error(

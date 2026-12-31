@@ -305,6 +305,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
         _showModelOf(previous, next);
         _answersFinishedWithoutTask.clear();
+        leftByOutlet.clear();
         // Cancel any existing message stream when switching conversations
         _cancelMessageStream();
         _stopRemoteTaskMonitor();
@@ -644,6 +645,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
   }
 
+  /// Answers as the server's filters left them, until the store has them so.
+  final leftByOutlet = <String, TextLeftByOutlet>{};
   /// The open chat's list the page last held off, while an answer was being
   /// written or replaced here. Null once the page takes any newer copy.
   List<ChatMessage>? _heldOffMessages;

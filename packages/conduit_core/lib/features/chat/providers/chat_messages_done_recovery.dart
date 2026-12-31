@@ -1323,6 +1323,61 @@ Future<T> _withChatNow<T>(
   }
 }
 
+/// Stores the answers of [chatId] as the server's filters left them
+/// ([textsLeftByOutlet]), sends them, and says which it took: a server that has to be asked for its
+/// filters keeps the text from before until the client saves that. The chat is read
+/// first: the row can be behind this answer, or behind an edit made elsewhere while
+/// the filter ran.
+Future<Map<String, TextLeftByOutlet>> Function(
+  Map<String, TextLeftByOutlet> left,
+)?
+storesTextsLeftByOutlet(
+  dynamic ref,
+  String? chatId,
+) {
+  final database = ref.read(appDatabaseProvider) as AppDatabase?;
+  if (database == null || chatId == null) return null;
+  final locks = ref.read(chatLocksProvider) as ChatLocks;
+  final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+  final now = ref.read(syncClockProvider).nowEpochSeconds as int Function();
+  return (left) async {
+    try {
+      await engine.pullChatNow(chatId);
+    } catch (_) {
+      // The row says it, then.
+    }
+    try {
+      final taken = await _withChatNow(database, locks, chatId, (id) async {
+        final taken = <String, TextLeftByOutlet>{};
+        for (final MapEntry(key: answerId, value: text) in left.entries) {
+          final saved = await database.chatsDao.saveAnswerTextWithOutbox(
+            id,
+            answerId,
+            text: text.left,
+            updatedAt: now(),
+            leftOf: text.before,
+          );
+          if (saved == AnswerTextSave.saved) taken[answerId] = text;
+        }
+        return taken;
+      });
+      if (taken.isNotEmpty) {
+        unawaited(
+          engine.drainNowForDatabase(database).catchError((Object _) {}),
+        );
+      }
+      return taken;
+    } catch (error) {
+      DebugLogger.warning(
+        'filtered-answer-not-stored',
+        scope: 'chat/streaming',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return const {};
+    }
+  };
+}
+
 Map<String, dynamic> _payloadOf(MessageRow stored) {
   final decoded = jsonDecode(stored.payload);
   return decoded is Map ? Map<String, dynamic>.from(decoded) : {};
