@@ -286,6 +286,8 @@ pub struct ChannelStore {
     subscribe: Subscribe,
     channel_id: String,
     pub details: Option<ChannelDetails>,
+    /// The edits of its name under way.
+    naming: naming::Naming,
     pub list: MessageList,
     /// The first page has arrived.
     pub loaded: bool,
@@ -339,44 +341,13 @@ pub struct ChannelStore {
 impl EventEmitter<ChannelStoreEvent> for ChannelStore {}
 
 impl ChannelStore {
-    /// The channel is called `named.0` and described as `named.1` now, for its pane where
-    /// the list has no row of it. Answers what it was called.
-    pub fn name(
-        &mut self,
-        named: (String, Option<String>),
-        cx: &mut Context<Self>,
-    ) -> Option<(String, Option<String>)> {
-        let channel = &mut self.details.as_mut()?.channel;
-        // A direct message is titled by the people in it.
-        if channel.title == channel.name {
-            channel.title = named.0.clone();
-        }
-        let before = std::mem::replace(&mut channel.name, named.0);
-        let described = std::mem::replace(&mut channel.description, named.1);
-        cx.notify();
-        Some((before, described))
-    }
-
-    /// The server refused `named`: it is called as `before`, unless it is called
-    /// something else by now.
-    pub fn unname(
-        &mut self,
-        named: &(String, Option<String>),
-        before: (String, Option<String>),
-        cx: &mut Context<Self>,
-    ) {
-        let now = self.details.as_ref().map(|d| &d.channel);
-        if now.is_some_and(|c| (&c.name, &c.description) == (&named.0, &named.1)) {
-            self.name(before, cx);
-        }
-    }
-
     pub fn new(rpc: Rpc, subscribe: Subscribe, channel_id: String, cx: &mut Context<Self>) -> Self {
         let mut store = Self {
             rpc,
             subscribe,
             channel_id,
             details: None,
+            naming: Default::default(),
             list: MessageList::default(),
             loaded: false,
             unavailable: false,
@@ -1080,6 +1051,7 @@ pub fn focus(rpc: &Rpc, id: Option<String>, cx: &mut App) {
 pub mod edits;
 #[cfg(test)]
 mod live_changes;
+mod naming;
 #[cfg(test)]
 mod refused;
 pub mod sending;
@@ -1137,7 +1109,7 @@ pub mod tests {
 
     type Subscribed = Rc<RefCell<Vec<Option<String>>>>;
 
-    fn open(
+    pub(super) fn open(
         daemon: &FakeDaemon,
         cx: &mut TestAppContext,
     ) -> (gpui_kit::Entity<ChannelStore>, Subscribed) {
@@ -1197,35 +1169,6 @@ pub mod tests {
         assert_eq!(pace.sent(), None);
         pace.changed(true, t0);
         assert_eq!(pace.sent(), Some(false));
-    }
-
-    /// A channel edited from its pane is called so at once. Refused, it is called as before,
-    /// unless the server has said something newer of it.
-    #[gpui_kit::test]
-    fn a_name_the_server_refuses_goes_back_unless_there_is_a_newer_one(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChannelsOpen>(details("c1"));
-        let (store, _) = open(&daemon, cx);
-        cx.run_until_parked();
-        let shown = |cx: &mut TestAppContext| {
-            store.read_with(cx, |s, _| {
-                let channel = &s.details.as_ref().unwrap().channel;
-                assert_eq!(channel.title, channel.name);
-                channel.name.clone()
-            })
-        };
-        for newer in [false, true] {
-            let named = ("allotments".to_string(), None);
-            let before = store
-                .update(cx, |s, cx| s.name(named.clone(), cx))
-                .expect("it is open");
-            assert_eq!(shown(cx), "allotments");
-            if newer {
-                store.update(cx, |s, cx| s.name(("orchard".into(), None), cx));
-            }
-            store.update(cx, |s, cx| s.unname(&named, before, cx));
-            assert_eq!(shown(cx), if newer { "orchard" } else { "garden-club" });
-        }
     }
 
     #[gpui_kit::test]
