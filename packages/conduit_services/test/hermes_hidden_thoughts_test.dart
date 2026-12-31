@@ -70,19 +70,21 @@ void main() {
     int thoughts(List<ChatMessage> messages) => messages
         .where((m) => hermesThoughtsOf(m.metadata).isNotEmpty)
         .length;
-    // The setting is read as a connection opens.
-    Future<int> readAgain(String display) async {
+    // The setting is read as a connection opens, beside the chat: that is read
+    // until its answer counts, and refused on the socket that is gone.
+    Future<int> readAgain(String display, {required int until}) async {
       int asked() => gateway.calls.where((it) => it.$1 == 'config.get').length;
       gateway.answers['config.get'] = (_) => {'display': display};
       final before = asked();
       await gateway.dropSockets();
-      await pumpEventQueue();
-      await hermes.transcript('sess-1', reload: true);
-      while (asked() == before) {
+      var messages = <ChatMessage>[];
+      for (var read = 0; read < 100; read++) {
         await pumpEventQueue();
+        messages = await hermes
+            .transcript('sess-1', reload: true)
+            .onError((_, _) => messages);
+        if (asked() > before && thoughts(messages) == until) break;
       }
-      await pumpEventQueue();
-      final messages = await hermes.transcript('sess-1', reload: true);
       expect(messages, hasLength(80), reason: 'both pages');
       return thoughts(messages);
     }
@@ -102,8 +104,8 @@ void main() {
       await hermes.loadOlder('sess-1');
     }
 
-    expect(await readAgain('show'), 40);
-    expect(await readAgain('hide'), 0);
-    expect(await readAgain('show'), 40);
+    expect(await readAgain('show', until: 40), 40);
+    expect(await readAgain('hide', until: 0), 0);
+    expect(await readAgain('show', until: 40), 40);
   });
 }
