@@ -695,3 +695,19 @@ Future<void> _stopStoredHermesTurn(
     );
   }
 }
+
+/// The run id of the newest Hermes `/v1/runs` answer when that answer ended
+/// in an error, which is when its outcome may still be unknown to Hermes.
+String? _lastFailedHermesRunId(List<ChatMessage> messages) {
+  for (final message in messages.reversed) {
+    if (message.role != 'assistant') continue;
+    final metadata = message.metadata;
+    if (metadata?['transport'] != kHermesTransport) return null;
+    final runId = metadata?['hermesRunId'];
+    if (runId is! String || runId.isEmpty || message.error == null) {
+      return null;
+    }
+    return runId;
+  }
+  return null;
+}

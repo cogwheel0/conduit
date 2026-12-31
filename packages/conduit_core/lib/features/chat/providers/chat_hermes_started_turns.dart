@@ -7,6 +7,38 @@ final _followed = Expando<HermesStartedTurn>();
 /// host tells them as not its own: only a Stop ends one at Hermes.
 final followedHermesAnswersProvider = Provider<Set<String>>((_) => {});
 
+/// The turn of a message queued here that Hermes began last, in the chat open where this
+/// is read. Each is its own event: no two are equal.
+final class HermesTurnBegunHere {
+  const HermesTurnBegunHere({required this.questionId, required this.answerId});
+
+  final String questionId;
+  final String answerId;
+}
+
+final hermesTurnBegunHereProvider =
+    NotifierProvider<HermesTurnBegunHereNotifier, HermesTurnBegunHere?>(
+      HermesTurnBegunHereNotifier.new,
+    );
+
+final class HermesTurnBegunHereNotifier extends Notifier<HermesTurnBegunHere?> {
+  @override
+  HermesTurnBegunHere? build() => null;
+
+  void _begins(HermesTurnBegunHere turn) => state = turn;
+}
+
+/// The chat with the turn of [owner], as its session is bound to it: [messages], as the
+/// turn was sent. A followed one takes them as they are by then: it isn't waited for,
+/// and the next can have begun.
+List<ChatMessage> _messagesOfTurn(
+  dynamic ref,
+  _HermesConversationOwner owner,
+  List<ChatMessage> messages,
+) => _followed[owner] == null || !owner.isActive(ref)
+    ? messages
+    : ref.read(chatMessagesProvider) as List<ChatMessage>;
+
 /// Lets go of [answerId] of [followedHermesAnswersProvider], as its chat closes: Hermes
 /// goes on with it, and is told nothing.
 void leaveFollowedHermesAnswer(ProviderContainer container, String answerId) {
@@ -116,7 +148,15 @@ void _followHermesTurn(
     );
   }
   final followed = ref.read(followedHermesAnswersProvider)..add(answerId);
+  if (!started.queuedHere) notifier.answersAskedHere.follow(answerId);
   notifier.addMessages([question, answer]);
+  if (started.queuedHere) {
+    ref
+        .read(hermesTurnBegunHereProvider.notifier)
+        ._begins(
+          HermesTurnBegunHere(questionId: question.id, answerId: answerId),
+        );
+  }
   // It runs already: a watch that its run asks for only now can come after its end.
   // Then the push stays silent, and the app has to tell of it.
   _noteHermesRunStart(ref, service, storedId, usesOpenWebUiBackend: false);

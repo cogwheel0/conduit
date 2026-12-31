@@ -135,6 +135,9 @@ void _startedTurnCases(
       check(
         app.read(chatMessagesProvider).first.metadata?[kHermesRowIdMeta],
       ).equals(27);
+      check(
+        app.read(chatMessagesProvider.notifier).wasAskedHere(ids.last),
+      ).equals(here);
       // What another device sent along is told by the stored chat alone.
       check(changed).deepEquals([if (!here) 'local-1']);
       // It runs: nothing is sent for it.
@@ -178,6 +181,41 @@ void _startedTurnCases(
       check(gateway().calls('session.interrupt')).isEmpty();
     });
   }
+
+  // The first is still getting ready as the second begins.
+  test('stays in the open chat as the one before it is settled', () async {
+    final watched = Completer<void>();
+    var asked = 0;
+    open(
+      _NativeHermesChat.new,
+      more: [
+        pushHermesSessionWatchProvider.overrideWithValue(
+          (_, _) => asked++ == 0 ? watched.future : Future.value(),
+        ),
+      ],
+    );
+    await service().readQueue('local-1');
+    final last = _pendingRow('adm-2', 3, text: 'And back?');
+    await waits(_pendingRow('adm-1', 2, text: 'When does the ferry go?'));
+    info([_pendingRow('adm-1', 2, text: 'When does the ferry go?'), last],
+        running: false);
+    turn('message.start', 'adm-1');
+    turn('message.complete', 'adm-1', {'text': 'At nine.'});
+    info([last], running: false, admission: 'adm-1');
+    turn('message.start', 'adm-2');
+    await _settle();
+    watched.complete();
+    await _settle();
+    await pumpEventQueue();
+    const questions = ['When does the ferry go?', 'And back?'];
+    List<String> asks(List<ChatMessage> messages) => [
+      for (final message in messages)
+        if (message.role == 'user') message.content,
+    ];
+    check(asks(app.read(chatMessagesProvider))).deepEquals(questions);
+    check(asks(app.read(activeConversationProvider)!.messages))
+        .deepEquals(questions);
+  });
 
   // Hermes can end it before the push hears that this chat is watched.
   test('counts on the push only for a watch that was there as it began',

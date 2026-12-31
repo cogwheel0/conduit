@@ -200,6 +200,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
     () => ChatMessagesNotifier(followsOthers: false),
   ),
   isLoadingConversationProvider.overrideWith(IsLoadingConversation.new),
+  hermesTurnBegunHereProvider.overrideWith(HermesTurnBegunHereNotifier.new),
   streamingContentProvider.overrideWith(StreamingContent.new),
   isChatStreamingProvider.overrideWith(_isChatStreaming),
   openChatAnswersProvider.overrideWith(_readAnswerStates),

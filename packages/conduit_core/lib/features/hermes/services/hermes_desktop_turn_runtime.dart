@@ -167,8 +167,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // ends, its transcript is read again. A later replay cannot clear it,
     // since live events moved [lastSeq] past the gap.
     // Nor are another device's files told here.
-    var unrecoveredGap =
-        follows != null && !_queues.queuedHere.contains(submissionId);
+    var unrecoveredGap = follows != null && !follows.queuedHere;
     // The socket dropped again while a reconciliation ran: another follows.
     var droppedAgain = false;
     final eventsBeforePromptAcknowledgement = Queue<HermesDesktopEvent>();

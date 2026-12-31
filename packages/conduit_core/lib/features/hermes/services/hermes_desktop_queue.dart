@@ -78,8 +78,9 @@ final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   /// of them.
   final Map<String, List<_HermesSentTurn>> sent = {};
 
-  /// The submissions queued from here: their words are all there is of them.
-  final Set<String> queuedHere = {};
+  /// The submissions queued from here, each until its turn begins or it is out of the
+  /// queue: with its session, once Hermes has said that it took it.
+  final Map<String, String?> queuedHere = {};
 
   final started = StreamController<HermesStartedTurn>.broadcast();
   StreamSubscription<HermesDesktopEvent>? starts;
@@ -127,8 +128,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     // Sent again under the same submission id after a lost answer, the
     // prompt is still queued once.
     final submissionId = const Uuid().v4();
-    _queues.queuedHere.add(submissionId);
-    return _whileSent(storedId, submissionId, text, () async {
+    return _fromHere(storedId, submissionId, () => _whileSent(storedId, submissionId, text, () async {
       final binding = await _resume(storedId);
       if (!_canonical) {
         await _queueByWords(storedId, binding, text);
@@ -156,7 +156,31 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         if (!error.deliveryAmbiguous) rethrow;
         return submit((await _resumeSnapshot(storedId, refresh: true)).binding);
       }
-    });
+    }));
+  }
+
+  /// Runs [queues], which queues submission [id] from here: until then no list has it.
+  /// [took] tells of an answer whether Hermes has it, or may have.
+  Future<T> _fromHere<T>(
+    String storedId,
+    String id,
+    Future<T> Function() queues, [
+    bool Function(T answer)? took,
+  ]) async {
+    final mine = _queues.queuedHere..[id] = null;
+    var has = false;
+    try {
+      final answer = await queues();
+      has = took?.call(answer) ?? true;
+      return answer;
+    } finally {
+      // Its turn can have begun by now.
+      if (!has) {
+        mine.remove(id);
+      } else if (mine.containsKey(id)) {
+        mine[id] = _queueOf(storedId);
+      }
+    }
   }
 
   /// Queues [text] on a gateway without submission ids.
@@ -278,6 +302,10 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     );
     // Told of here, whatever became of them, or taken before this list was made.
     final queue = storedId ?? _storedIdForRuntime(runtime) ?? runtime;
+    _queues.queuedHere.removeWhere(
+      (id, session) =>
+          session == queue && !rows.any((row) => row['input_id'] == id),
+    );
     final told = _forgetSent(
       queue,
       (sent) =>
@@ -320,6 +348,8 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
       return;
     }
     _queues[runtime] = listing.without(turn.id);
+    final here = _queues.queuedHere.containsKey(turn.submissionId);
+    _queues.queuedHere.remove(turn.submissionId);
     final queue = _storedIdForRuntime(runtime) ?? runtime;
     if (listing.asked.contains(turn.id) && !_queues.started.isClosed) {
       _queues.started.add(
@@ -327,6 +357,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
           storedId: queue,
           turn: turn,
           socket: _rpc.socketGeneration,
+          queuedHere: here,
         ),
       );
     }
@@ -506,7 +537,23 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String? submissionId,
   }) async {
     final id = submissionId ?? const Uuid().v4();
-    _queues.queuedHere.add(id);
+    return _fromHere(
+      storedId,
+      id,
+      () => _editQueued(storedId, turnId, text, id),
+      (result) => const {
+        HermesQueueOutcome.done,
+        HermesQueueOutcome.unknown,
+      }.contains(result.outcome),
+    );
+  }
+
+  Future<HermesQueueEditResult> _editQueued(
+    String storedId,
+    String turnId,
+    String text,
+    String id,
+  ) async {
     var binding = await _resume(storedId);
     if (!_canonical) {
       return (outcome: HermesQueueOutcome.unsupported, submissionId: id);

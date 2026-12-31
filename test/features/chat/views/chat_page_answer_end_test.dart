@@ -4,6 +4,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
@@ -28,6 +30,12 @@ import 'package:conduit_core/features/chat/services/historical_message_regenerat
     show regenerateHistoricalMessageById;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -37,6 +45,8 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/answer_copies.dart'
     show storedAnswerShows;
@@ -53,6 +63,7 @@ import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:conduit/shared/widgets/markdown/renderer/formula_picture.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
 import 'package:flutter_tex/flutter_tex.dart' show MathInputType;
@@ -60,11 +71,13 @@ import 'package:flutter_tex/src/tex_server/tex_rendering_cache.dart';
 import 'package:flutter_tex/src/tex_server/tex_rendering_queue.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../../support/native_database.dart';
 import '../../../support/temporary_folder.dart';
 
 part 'chat_page_formula_cases.dart';
+part 'chat_page_hermes_begun_cases.dart';
 part 'chat_page_rest_cases.dart';
 
 class _Active extends ActiveConversationNotifier {
@@ -143,8 +156,12 @@ class _Tools extends ToolsList {
 }
 
 class _Selected extends SelectedModel {
+  _Selected(this.model);
+
+  final Model model;
+
   @override
-  Model? build() => const Model(id: 'alpha', name: 'Alpha');
+  Model? build() => model;
 }
 
 Conversation _chat(String id) => withChatStorageProvenance(
@@ -365,6 +382,7 @@ void main() {
   });
 
   _restsOrGoesAlong();
+  _hermesBegins();
 
   // The way down ends at the buttons, whenever the suggestions come.
   for (final when in [
@@ -843,6 +861,8 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
   bool newChat = false,
   bool realCore = false,
   MarkdownCompileService? compiler,
+  Model model = const Model(id: 'alpha', name: 'Alpha'),
+  List<Override> more = const [],
 }) async {
   tester.view.physicalSize = const Size(400, 800);
   tester.view.devicePixelRatio = 1;
@@ -880,7 +900,7 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       syncEngineProvider.overrideWith(_Engine.new),
       isAuthenticatedProvider2.overrideWithValue(true),
       reviewerModeProvider.overrideWithValue(false),
-      selectedModelProvider.overrideWith(_Selected.new),
+      selectedModelProvider.overrideWith(() => _Selected(model)),
       activeConversationProvider.overrideWith(
         () => _Active(newChat ? null : _chat('stored')),
       ),
@@ -895,6 +915,7 @@ Future<({ProviderContainer app, Future<void> Function() close})> _open(
       personalizationSettingsProvider.overrideWith(_Pers.new),
       directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
       currentUserProvider2.overrideWith((ref) => ref.watch(_signedIn)),
+      ...more,
     ],
   );
   await tester.pumpWidget(

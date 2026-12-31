@@ -25,6 +25,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        AnswerAskedHere,
         ChatMessagesNotifier,
         chatMessagesProvider,
         hermesTrustedMixedSessionProvider,

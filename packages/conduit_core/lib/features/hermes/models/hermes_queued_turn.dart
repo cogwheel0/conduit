@@ -44,6 +44,7 @@ final class HermesStartedTurn {
     required this.storedId,
     required this.turn,
     required this.socket,
+    required this.queuedHere,
   });
 
   /// The session it runs in.
@@ -51,6 +52,9 @@ final class HermesStartedTurn {
 
   /// As the gateway listed it while it waited.
   final HermesQueuedTurn turn;
+
+  /// It was queued from here: another device's can have more than its words.
+  final bool queuedHere;
 
   /// The socket that told of it.
   final int socket;

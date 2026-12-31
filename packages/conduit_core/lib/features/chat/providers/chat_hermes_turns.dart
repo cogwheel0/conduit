@@ -944,6 +944,7 @@ void _bindHermesSessionToConversation(
   }
 
   final ownerIsActive = owner.isActive(ref);
+  ownerMessages = _messagesOfTurn(ref, owner, ownerMessages);
   projectionStore.update(projection, (message) {
     final metadata = Map<String, dynamic>.from(message.metadata ?? const {});
     metadata['hermesSessionId'] = normalizedSessionId;
@@ -2109,7 +2110,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       ownerMessages: ownerMessages,
       sendHandle: sendHandle,
     );
-    await _watchHermesSessionForPush(
+    final watched = _watchHermesSessionForPush(
       ref,
       service,
       sessionId,
@@ -2117,6 +2118,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       voiceCall: voiceCall,
       cancelToken: cancelToken,
     );
+    // One that runs already counts as it was at its start.
+    if (_followed[owner] == null) await watched;
     if (cancelled()) return;
   }
 
@@ -2592,22 +2595,6 @@ String _hermesAnswerSettledWith(String? output, ChatMessage message) {
       (status) => status.action?.startsWith('hermes_tool_') ?? false,
     ),
   );
-}
-
-/// The run id of the newest Hermes `/v1/runs` answer when that answer ended
-/// in an error, which is when its outcome may still be unknown to Hermes.
-String? _lastFailedHermesRunId(List<ChatMessage> messages) {
-  for (final message in messages.reversed) {
-    if (message.role != 'assistant') continue;
-    final metadata = message.metadata;
-    if (metadata?['transport'] != kHermesTransport) return null;
-    final runId = metadata?['hermesRunId'];
-    if (runId is! String || runId.isEmpty || message.error == null) {
-      return null;
-    }
-    return runId;
-  }
-  return null;
 }
 
 /// Waits in the background for the answer of the message Hermes saved in
