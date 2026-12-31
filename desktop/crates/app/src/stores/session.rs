@@ -55,7 +55,7 @@ use gpui_kit::{AsyncApp, Context, Entity, EventEmitter, Subscription, Task, Weak
 use serde_json::Value;
 
 mod account_rule;
-mod coming_back;
+pub mod coming_back;
 mod server_status;
 
 use super::accounts::AccountsStore;
@@ -419,6 +419,7 @@ impl SessionStore {
         }
         if self.facts_for != active {
             self.facts_for = active;
+            self.coming_back = false;
             self.auth = None;
             self.system_capabilities = None;
             self.capabilities_failed = false;
@@ -585,6 +586,7 @@ impl SessionStore {
         }
         let in_charge = self.accounts.read(cx).scope_key();
         self.forget_other_account(in_charge);
+        self.stays_if_signed_in(cx);
         let auth = self.rpc.call::<methods::AuthStatus>(&NoParams);
         // Only probe onboarding again when no Open WebUI or LibreChat account
         // is active (`derive_route` never reads `needs_onboarding` when one is).

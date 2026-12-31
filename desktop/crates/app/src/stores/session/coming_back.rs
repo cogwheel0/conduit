@@ -3,6 +3,7 @@
 //! window shows the same as before meanwhile: it is the same account's.
 
 use super::*;
+use crate::stores::Stores;
 
 impl SessionStore {
     /// Where the window goes: it stays where it is while the daemon comes back. Who asks
@@ -24,10 +25,65 @@ impl SessionStore {
         }
     }
 
+    /// The account list is there: an account that was signed out of meanwhile shows its
+    /// page no more.
+    pub(super) fn stays_if_signed_in(&mut self, cx: &gpui_kit::App) {
+        let accounts = self.accounts.read(cx);
+        let signed_in = accounts
+            .list
+            .as_ref()
+            .is_none_or(|list| match list.primary {
+                PrimaryAccount::LibreChat => {
+                    list.libre_chat_session != LibreChatSessionPhase::NeedsSignIn
+                }
+                _ => accounts.active().is_none_or(|a| a.has_session),
+            });
+        self.coming_back &= signed_in;
+    }
+
     pub(super) fn route_is_known(&mut self) {
         self.coming_back = false;
         self.resolve_attempts = 0;
         self._resolve = None;
+    }
+}
+
+/// Follows the session for a store whose lists the main frame shows. They stay while the
+/// daemon comes back, and are asked for again once the route is known.
+#[derive(Default)]
+pub struct Following {
+    /// The Open WebUI account last in use, `None` before the first list of them.
+    account: Option<Option<String>>,
+    came_back: bool,
+}
+
+/// What is to be done as things are now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Now {
+    pub account: Option<String>,
+    /// Another one than before.
+    pub changed: bool,
+    /// The main frame shows, after a time in which nobody could ask.
+    pub again: bool,
+}
+
+impl Following {
+    /// `None` while the daemon comes back: nobody knows then who is in charge.
+    pub fn now(&mut self, stores: &Stores, cx: &gpui_kit::App) -> Option<Now> {
+        let session = stores.session.read(cx);
+        let main = session.route(cx) == Route::Main;
+        if !main && session.shown_route(cx) == Route::Main {
+            self.came_back = true;
+            return None;
+        }
+        let list = stores.accounts.read(cx).list.as_ref();
+        let account = list.and_then(|l| l.active_account_id.clone());
+        let last = self.account.replace(account.clone());
+        Some(Now {
+            changed: last.is_some_and(|last| last != account),
+            again: main && std::mem::take(&mut self.came_back),
+            account,
+        })
     }
 }
 
@@ -41,6 +97,55 @@ mod tests {
     use super::*;
     use crate::stores::accounts::tests::{account, list};
     use crate::stores::rpc::fake::FakeDaemon;
+
+    /// The lists beside the chat stay, too, and are read again once the route is known;
+    /// another account's go.
+    #[gpui_kit::test]
+    fn the_lists_stay_while_the_daemon_comes_back(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        daemon.returns::<methods::AccountsList>(list(vec![account("a", "Avery", true, true)]));
+        daemon.returns::<methods::AuthStatus>(auth(AuthPhase::Authenticated, true));
+        daemon.returns::<methods::SystemCapabilities>(Capabilities {
+            notes: true,
+            ..Default::default()
+        });
+        daemon.on::<methods::NotesList>(|_| Ok(json!({"notes": []})));
+        let stores = cx.update(|cx| {
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            crate::stores::areas::wire(&stores, cx);
+            stores
+        });
+        let connects = |cx: &mut TestAppContext| {
+            (stores.session).update(cx, |s, cx| {
+                s.on_connected(&handshake(Some(false)), request(), cx)
+            });
+            cx.run_until_parked();
+        };
+        let notes = |cx: &mut TestAppContext| {
+            let held = stores.areas.read_with(cx, |a, _| a.notes.is_some());
+            (held, daemon.calls::<methods::NotesList>().len())
+        };
+        connects(cx);
+        assert_eq!(notes(cx), (true, 1));
+
+        let held = daemon.hold::<methods::AuthStatus>();
+        let accounts = daemon.hold::<methods::AccountsList>();
+        connects(cx);
+        assert_eq!(notes(cx), (true, 1), "nobody is known");
+        accounts.release();
+        cx.run_until_parked();
+        assert_eq!(notes(cx), (true, 1), "the same one");
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(notes(cx), (true, 2), "read again");
+
+        daemon.returns::<methods::AccountsList>(list(vec![account("b", "Blake", true, true)]));
+        let _held = daemon.hold::<methods::AuthStatus>();
+        connects(cx);
+        assert_eq!(notes(cx), (false, 2), "another's");
+    }
 
     /// The window stays as the daemon comes back, also where it does so twice, and goes
     /// where the answer says then. A first start, one after a sign-in page and one that
@@ -95,6 +200,27 @@ mod tests {
         assert_eq!(routes(cx), (Route::Unknown, Route::Unknown), "a change");
         held.release();
         assert_eq!(routes(cx), (Route::Main, Route::Main));
+
+        // Another one is in charge as it comes back, or this one was signed out of: the
+        // list of them says so before anybody's page can show.
+        for (list, why) in [
+            (list(vec![account("c", "Cory", true, true)]), "another"),
+            (list(vec![account("c", "Cory", true, false)]), "signed out"),
+        ] {
+            daemon.returns::<methods::AccountsList>(list);
+            let accounts = daemon.hold::<methods::AccountsList>();
+            let held = daemon.hold::<methods::AuthStatus>();
+            connects(cx);
+            assert_eq!(
+                routes(cx),
+                (Route::Unknown, Route::Main),
+                "{why}: not known"
+            );
+            accounts.release();
+            assert_eq!(routes(cx), (Route::Unknown, Route::Unknown), "{why}: known");
+            held.release();
+            assert_eq!(routes(cx), (Route::Main, Route::Main), "{why}: answered");
+        }
 
         // It was signed out of as it comes back.
         signed_in(false);
