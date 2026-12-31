@@ -47,7 +47,8 @@ class WordsBegin {
       (at: read.at, lines: read.lines.copy(), words: read.words);
 
   static _Read _next(_Read read, String text, int end, int at) {
-    read.lines.read(text.substring(read.at, end));
+    final hasReturn = end > read.at && text.codeUnitAt(end - 1) == 0x0D;
+    read.lines.read(text.substring(read.at, hasReturn ? end - 1 : end));
     final ended = read.lines.sectionEnd;
     return (
       at: at,

@@ -19,11 +19,31 @@ void main() {
       '```html\n<details>\n<details>\n```\nLow.',
     ),
     ('open behind code', '```html\n<details>\n```\n\n$_tool\n> tide', null),
-    ('behind code whose quote ends', '> ```\n> low\n\n$_tool\n> tide', null),
+    ('behind code whose quote ends', '> ```\n> low\n$_tool\n> tide', null),
     (
       'in code behind a closed one',
       '$_tool\n</details>\n\n```\n<details>\nLow.',
       '\n\n```\n<details>\nLow.',
+    ),
+    (
+      'behind code whose quote ends in its line',
+      '> ```\n> low\n$_tool\n</details>\nHigh.',
+      '\nHigh.',
+    ),
+    (
+      'behind code whose item ends in its line',
+      '- ```\n  low\n$_tool\n</details>\nHigh.',
+      '\nHigh.',
+    ),
+    (
+      'in code of an item',
+      '- ```\n  <details>\n  ```\nLow.',
+      '- ```\n  <details>\n  ```\nLow.',
+    ),
+    (
+      'behind code, with a carriage return at each end',
+      '```\r\nlow\r\n```\r\n$_tool\r\n</details>\r\nHigh.',
+      '\r\nHigh.',
     ),
     ('in capitals', 'Low.\n\n<DETAILS>\nx\n</Details>\nHigh.', '\nHigh.'),
     ('another tag', '<detailsview>\nLow.', '<detailsview>\nLow.'),

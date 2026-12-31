@@ -38,6 +38,7 @@ final class FenceScanner {
       sections = other.sections,
       _depth = other._depth,
       _fenceDepth = other._fenceDepth,
+      _sectionEnd = other._sectionEnd,
       _fence = other._fence;
 
   /// How many quotes and items are followed into each other, as each costs a look
@@ -252,12 +253,18 @@ final class FenceScanner {
   /// Whether [line] begins or ends a section. Code goes on over the tags of one
   /// that begins in it, and ends with the section it is in.
   bool _readTags(String line) {
-    if (_fence != null && _fenceDepth == 0) return false;
+    // In code, unless its container ends in this line, and the code with it.
+    if (_fence != null &&
+        _fenceDepth == 0 &&
+        _enter(line).$1 == _open.length) {
+      return false;
+    }
     if (!inSection &&
         (_sectionOpening.matchAsPrefix(line) == null ||
             _inCodeByIndent && place(line).indent > 3)) {
       return false;
     }
+    if (_fenceDepth == 0) _fence = null;
     var found = false;
     var ends = _fence == null;
     for (final tag in _sectionTag.allMatches(line)) {
