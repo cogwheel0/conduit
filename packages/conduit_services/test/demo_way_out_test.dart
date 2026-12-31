@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -22,6 +24,35 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+
+/// The message box of a phone.
+final class _Box implements ComposerDraftInput {
+  void Function()? _changed;
+  String text = '';
+
+  void type(String words) {
+    text = words;
+    _changed?.call();
+  }
+
+  @override
+  String snapshotDraft() => text;
+
+  @override
+  bool restoreDraft(String snapshot) {
+    text = snapshot;
+    return true;
+  }
+
+  @override
+  void replacePlainText(String words) => text = words;
+
+  @override
+  void addListener(void Function() listener) => _changed = listener;
+
+  @override
+  void removeListener(void Function() listener) => _changed = null;
+}
 
 /// The ways out of the demo that the phones take: over the core's switcher, with no
 /// service between.
@@ -104,6 +135,44 @@ void main() {
     check(await accounts()).isEmpty();
     check(await giveUpForDemo(container)).isFalse();
   });
+
+  for (final beside in [false, true]) {
+    test('words typed in it are there again after a sign-in was given up, '
+        '${beside ? 'beside an account' : 'with none'}', () async {
+      if (beside) await withStudio();
+      await enterDemo();
+      final box = _Box();
+      final binding = ComposerDraftBinding(box, onFailure: (_, _) {});
+      addTearDown(binding.dispose);
+      container.listen(
+        composerDraftContextProvider,
+        (_, next) => unawaited(binding.bind(next)),
+        fireImmediately: true,
+      );
+      await pumpEventQueue(times: 200);
+      box.type('Keep these words');
+      await pumpEventQueue(times: 200);
+      if (beside) {
+        container
+            .read(accountAdditionOriginProvider.notifier)
+            .begin(container.read(primaryAccountProvider));
+      }
+      await begin('harbour');
+      await pumpEventQueue(times: 200);
+
+      check(await giveUpForDemo(container)).isTrue();
+      await pumpEventQueue(times: 200);
+      check(inDemo()).isTrue();
+      check(box.text).equals('Keep these words');
+
+      // Those of a demo that is signed out of go with it.
+      await switchDemo(container, on: false);
+      await pumpEventQueue(times: 200);
+      await enterDemo();
+      await pumpEventQueue(times: 200);
+      check(box.text).equals('');
+    });
+  }
 
   test('a cancel that a sign-in overtakes keeps the account and its session',
       () async {

@@ -4676,7 +4676,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _greetingAccount = account;
       _cachedGreetingName = null;
     }
-    final user = ref.watch(primaryUserProvider);
+    // The demo is nobody's.
+    final demo = ref.watch(reviewerModeProvider);
+    final user = demo ? null : ref.watch(primaryUserProvider);
     String? greetingName;
     if (user != null) {
       // "Hello, Robin", not a form letter's full name; the whole name when
@@ -4687,7 +4689,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _cachedGreetingName = derived;
       }
     }
-    greetingName ??= _cachedGreetingName;
+    if (!demo) greetingName ??= _cachedGreetingName;
     final hasGreetingName = greetingName != null && greetingName.isNotEmpty;
     if (!_greetingReady) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

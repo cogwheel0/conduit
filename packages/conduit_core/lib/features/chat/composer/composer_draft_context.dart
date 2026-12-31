@@ -313,19 +313,25 @@ bool _isDirect(ComposerDraftRead read, Model? model) => model == null
     : read(directModelRegistryProvider).resolve(model) != null;
 
 /// The account that has the chats, as the owner of what is no Hermes draft.
-ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => (
-  backend: 'account',
-  // The demo is nobody's, whichever account it is shown over. Two LibreChat
-  // accounts share the rest of the owner: without its own id, one's unsent text
-  // would stay in the other's composer.
-  account: demoIsOn(read)
-      ? 'demo ${read(demoRunProvider)}'
-      : read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
-      ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
-      : read(activeServerProvider).value?.id ?? 'local',
-  principal: _userId(read),
-  session: read(openWebUiAuthSessionEpochProvider),
-);
+ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => demoIsOn(read)
+    // The demo is nobody's, whichever account it is shown over: that one's session
+    // is another after a sign-in that was given up.
+    ? (
+        backend: 'account',
+        account: 'demo ${read(demoRunProvider)}',
+        principal: '',
+        session: null,
+      )
+    : (
+        backend: 'account',
+        // Two LibreChat accounts share the rest of the owner: without its own id,
+        // one's unsent text would stay in the other's composer.
+        account: read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+            ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
+            : read(activeServerProvider).value?.id ?? 'local',
+        principal: _userId(read),
+        session: read(openWebUiAuthSessionEpochProvider),
+      );
 
 /// Where a new chat's draft is kept: with the account that has the chats,
 /// or [onDevice], where no Open WebUI account can keep it.
