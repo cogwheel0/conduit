@@ -34,11 +34,8 @@ final class HermesListNews<Began> {
   final bool Function(String id) _isArchived;
   late final ProviderSubscription<({int count, Set<String>? named})> _news;
 
-  /// The read that a window was told of, until one has asked for it.
-  Began? _read;
-
-  /// How old that was then: it can have taken long.
-  Duration _age = Duration.zero;
+  /// The read that a window was told of, and when, until one has asked for it.
+  ({Began began, DateTime toldAt})? _read;
 
   void dispose() => _news.close();
 
@@ -49,15 +46,12 @@ final class HermesListNews<Began> {
     final read = _read;
     _read = null;
     if (read == null) return null;
-    final age = _ageNow();
     final list = _container.read(hermesSessionsProvider);
     // One that failed since is asked for again.
-    if (age == null || list.hasError && !list.isLoading) return null;
-    return age - _age < const Duration(seconds: 5) ? read : null;
+    if (list.hasError && !list.isLoading) return null;
+    final since = hermesSessionsTime().difference(read.toldAt);
+    return since < const Duration(seconds: 5) ? read.began : null;
   }
-
-  Duration? _ageNow() =>
-      hermesSessionsAge(_container.read(hermesApiServiceProvider));
 
   Future<void> _look(Set<String>? named) async {
     // No window has asked for the list.
@@ -74,8 +68,7 @@ final class HermesListNews<Began> {
       return;
     }
     if (!inArchive && before != null && _sameRows(before, now)) return;
-    _read = began;
-    _age = _ageNow() ?? Duration.zero;
+    _read = (began: began, toldAt: hermesSessionsTime());
     _announce();
   }
 

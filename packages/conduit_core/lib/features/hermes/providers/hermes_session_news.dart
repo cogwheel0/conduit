@@ -66,16 +66,14 @@ void Function() beginHermesSessionsRead(HermesBackendService service) {
   return () => _hermesSessionsReadAt[service] = asked;
 }
 
-/// How long ago the last read of [service]'s list was asked for that answered.
-Duration? hermesSessionsAge(HermesBackendService? service) {
-  final readAt = service == null ? null : _hermesSessionsReadAt[service];
-  return readAt == null ? null : clock.now().difference(readAt);
-}
+/// The time that the reads of the list are told by.
+DateTime hermesSessionsTime() => clock.now();
 
 /// Whether [service]'s list was read, [kHermesSessionsFresh] ago or earlier.
 bool _hermesSessionsAreOld(HermesBackendService? service) {
-  final age = hermesSessionsAge(service);
-  return age != null && age >= kHermesSessionsFresh;
+  final readAt = service == null ? null : _hermesSessionsReadAt[service];
+  return readAt != null &&
+      clock.now().difference(readAt) >= kHermesSessionsFresh;
 }
 
 /// Reads the session lists again if they were read long enough ago

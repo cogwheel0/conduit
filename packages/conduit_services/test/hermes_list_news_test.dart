@@ -251,6 +251,35 @@ void main() {
     },
   );
 
+  test('a window that asks long after it was told has a new list, though that '
+      'took long, and was read again since', () async {
+    await withClock(time, () async {
+      await hermes.sessions();
+      await connected();
+      final held = (
+        matches: (Object? _) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      gateway.holds['GET /api/sessions'] = held;
+      rows = [
+        {...rows.single, 'title': 'Ferry timetable'},
+      ];
+      final over = tell();
+      await held.arrived.future;
+      ahead = const Duration(seconds: 8);
+      held.release.complete();
+      await over;
+      ahead = const Duration(seconds: 20);
+      container.invalidate(hermesSessionsProvider);
+      await container.read(hermesSessionsProvider.future);
+      final before = listReads();
+      ahead = const Duration(seconds: 30);
+      await hermes.sessions();
+      check(listReads()).equals(before + 1);
+    });
+  });
+
   test('a read that has failed since is made again for the window', () async {
     await hermes.sessions();
     await connected();
