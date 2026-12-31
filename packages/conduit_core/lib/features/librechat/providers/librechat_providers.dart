@@ -20,6 +20,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/providers/account_change_chats.dart'
     show AccountChange;
 import 'package:conduit_core/providers/account_change_superseded.dart';
+import 'package:conduit_core/providers/app_providers.dart' show demoIsOn;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
@@ -396,8 +397,10 @@ final libreChatSessionHandleProvider = Provider<LibreChatSessionHandle?>((
   return state is LibreChatSignedInState ? state.handle : null;
 });
 
-/// The HTTP client of the signed-in LibreChat account.
+/// The HTTP client of the signed-in LibreChat account. None in the demo, which
+/// reaches no backend.
 final libreChatHttpClientProvider = Provider<LibreChatHttpClient?>((ref) {
+  if (demoIsOn(ref.watch)) return null;
   final state = ref.watch(libreChatSessionProvider).asData?.value;
   if (state is! LibreChatSignedInState) return null;
   final client = LibreChatHttpClient(

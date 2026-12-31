@@ -30,6 +30,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationProvider,
         activeServerProvider,
         deviceConnectionsHeldProvider,
+        demoIsOn,
         reviewerModeProvider,
         selectedModelProvider;
 
@@ -2352,8 +2353,10 @@ final hermesOnlyModeProvider = Provider<bool>((ref) {
   return !openWebUiAuthenticated;
 });
 
-/// The Hermes client, or null when Hermes is disabled / not fully configured.
+/// The Hermes client, or null when Hermes is disabled / not fully configured, and
+/// in the demo, which reaches no backend.
 final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
+  if (demoIsOn(ref.watch)) return null;
   ref.watch(hermesConnectionGenerationProvider);
   ref.watch(
     hermesConfigProvider.select(
