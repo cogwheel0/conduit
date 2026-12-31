@@ -215,6 +215,9 @@ class HermesRoomController extends Notifier<HermesRoomView> {
       return;
     }
     try {
+      // Theirs is a place in the log, and the log tells which of them arrived.
+      await _sends.open(_place);
+      if (!_current(service)) return;
       final snapshot = await service.roomState(roomId);
       if (!_current(service)) return;
       final room = snapshot.room;

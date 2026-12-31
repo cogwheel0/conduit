@@ -318,8 +318,8 @@ void main() {
     check(shown()).deepEquals(['!one', '!two']);
   });
 
-  test('what could not be read is not written over, and is there once it can '
-      'be', () async {
+  test('what could not be read at first comes with the next read of the '
+      'room', () async {
     var (room, shown, container) = opens();
     await room.refresh();
     unawaited(room.send('one').then<void>((_) {}, onError: (_) {}));
@@ -329,10 +329,30 @@ void main() {
     reads.failing = 1;
     (room, shown, container) = opens();
     await pumpEventQueue();
-    await room.refresh();
     check(reads.failing).equals(0);
+    await room.refresh();
+    check(shown()).deepEquals(['!one']);
+  });
+
+  test('what could not be read is not written over, and is there once it can '
+      'be', () async {
+    var (room, shown, container) = opens();
+    await room.refresh();
+    unawaited(room.send('one').then<void>((_) {}, onError: (_) {}));
+    await pumpEventQueue();
+    container.dispose();
+
+    // As the room opens, as its log is read, and as the next is stored.
+    reads.failing = 3;
+    (room, shown, container) = opens();
+    await pumpEventQueue();
+    await room.refresh();
     check(shown()).isEmpty();
     unawaited(room.send('two').then<void>((_) {}, onError: (_) {}));
+    await pumpEventQueue();
+    check(reads.failing).equals(0);
+    check(shown()).deepEquals(['~two']);
+    await room.refresh();
     await pumpEventQueue();
     check(shown()).deepEquals(['!one', '~two']);
     container.dispose();

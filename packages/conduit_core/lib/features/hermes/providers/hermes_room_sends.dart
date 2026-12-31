@@ -153,8 +153,11 @@ class HermesRoomSends
       _unstored('hermes-room-unsent-unread', error);
       return false;
     }
-    if (stored == null || !ref.mounted) return true;
+    if (!ref.mounted) return true;
     final here = {for (final one in of(room)) one.id};
+    // Those written before this was known are still to be stored.
+    if (here.isNotEmpty) unawaited(_store(room));
+    if (stored == null) return true;
     _put(room, [
       ..._left(stored).where((one) => !here.contains(one.id)),
       ...of(room),

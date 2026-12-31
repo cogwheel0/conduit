@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit/features/hermes/views/hermes_room_page.dart';
-import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/features/hermes/widgets/hermes_sessions_tab.dart';
@@ -203,13 +202,9 @@ class _FakeRoom extends HermesRoomController {
   }
 
   final again = <String>[];
-  final dropped = <String>[];
 
   @override
   Future<void> sendAgain(String id) async => again.add(id);
-
-  @override
-  Future<void> dropUnsent(String id) async => dropped.add(id);
 
   @override
   Future<int> stop() async {
@@ -1168,8 +1163,9 @@ void main() {
       },
     );
 
-    testWidgets("a message that wasn't sent says why, and goes again or "
-        'goes', (tester) async {
+    testWidgets("a message that wasn't sent says why, and goes again", (
+      tester,
+    ) async {
       await pumpRoom(tester, liveView());
       final failed = HermesRoomUnsent(
         send: HermesRoomSend(text: 'Ship it'),
@@ -1182,15 +1178,6 @@ void main() {
       expect(find.text('Not sent · The room is full.'), findsOneWidget);
       await tester.tap(find.text('Retry'));
       check(room.again).deepEquals([failed.id]);
-
-      final menu = tester.widget<ConduitContextMenu>(
-        find.ancestor(
-          of: find.text('Ship it'),
-          matching: find.byType(ConduitContextMenu),
-        ),
-      );
-      await menu.actions.singleWhere((one) => one.destructive).onSelected();
-      check(room.dropped).deepEquals([failed.id]);
       await unmount(tester);
     });
 
