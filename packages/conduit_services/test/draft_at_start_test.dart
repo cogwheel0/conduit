@@ -25,6 +25,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
     show AuthNavigationState;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show libreChatAuthNavigationStateProvider;
+import 'package:conduit_core/providers/storage_providers.dart'
+    show optimizedStorageServiceProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/misc.dart' show Override, ProviderListenable;
@@ -289,6 +291,46 @@ void main() {
       }
     },
   );
+
+  // The first owner marker could not be written, so nothing says who signed in.
+  test('is not stored elsewhere for an account with a saved session that '
+      'nobody is known of', () async {
+    final (first, before) = await start();
+    final ada = await signIn(first);
+    await before.save(DraftSave(text: 'High tide?', account: ada));
+    await first.container
+        .read(optimizedStorageServiceProvider)
+        .saveLocalUser(null);
+    await first.dispose();
+    for (final key in preferences.keys) {
+      if (key == PreferenceKeys.openWebUiAccountSummaries ||
+          key.startsWith(PreferenceKeys.openWebUiAccountOwnerPrefix)) {
+        await preferences.remove(key);
+      }
+    }
+    await owui.close();
+
+    final (next, drafts) = await start();
+    await next.container.setOnline(false);
+    await until(
+      next.container,
+      authStateManagerProvider,
+      (auth) => auth.value?.status == AuthStatus.unauthenticated,
+    );
+    check(
+      await next.container
+          .read(optimizedStorageServiceProvider)
+          .accountIdsWithSession(),
+    ).contains(ada);
+    await check(
+      drafts.save(DraftSave(text: 'Low tide?', account: ada)),
+    ).throws<RpcError>();
+    await check(drafts.get(const DraftRef())).throws<RpcError>();
+    final device = ComposerDraftStore(
+      next.container.read(directLocalDatabaseProvider),
+    );
+    check(await device.read('new:', '')).isNull();
+  });
 
   group('In the demo', () {
     Future<void> demo(CoreRuntime runtime, {required bool on}) {
