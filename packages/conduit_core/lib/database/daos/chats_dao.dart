@@ -313,6 +313,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   int _readStateClock = 0;
   final _readStateTouchedAt = <String, int>{};
   final _unreadMarks = UnreadMarks();
+  final _allReads = UnansweredAllReads();
 
   /// Advances on every read or unread made on this device. Capture it before
   /// requesting a chat list and pass it as `readStateSince`: the list's
@@ -3705,6 +3706,35 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     return read;
   }
 
+  /// The chats of [boundary] show as read until the function it returns is called,
+  /// as the server's answer to Mark All as Read is dealt with.
+  void Function() showAllRead(AllReadBoundary boundary) {
+    void changed() =>
+        notifyUpdates({TableUpdate.onTable(chats, kind: UpdateKind.update)});
+    _allReads.add(boundary);
+    changed();
+    return () {
+      _allReads.remove(boundary);
+      changed();
+    };
+  }
+
+  /// The read chat [chatId], stored as given, shows in a list.
+  int? shownReadOf(
+    String chatId, {
+    required int? lastReadAt,
+    required int updatedAt,
+    required bool heldUnread,
+    required int? heldTextAt,
+  }) => _allReads.shownRead(
+    chatId,
+    lastReadAt: lastReadAt,
+    updatedAt: updatedAt,
+    heldUnread: heldUnread,
+    heldTextAt: heldTextAt,
+    pressedAt: _readStatePressedAt[chatId] ?? 0,
+  );
+
   Future<void> _readThrough(String chatId, ChatReadThrough seen) {
     // `IS` compares NULL as a value: the hold as it was seen.
     const same = 'held_unread = ?3 AND held_text_at IS ?4';
@@ -4074,10 +4104,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       pinned: row.read(chats.pinned)!,
       archived: row.read(chats.archived)!,
       folderId: row.read(chats.folderId),
-      lastReadAt: shownLastReadAt(
-        row.read(chats.lastReadAt),
-        row.read(chats.updatedAt)!,
+      lastReadAt: shownReadOf(
+        row.read(chats.id)!,
+        lastReadAt: row.read(chats.lastReadAt),
+        updatedAt: row.read(chats.updatedAt)!,
         heldUnread: row.read(chats.heldUnread)!,
+        heldTextAt: row.read(chats.heldTextAt),
       ),
       heldTextUnstored:
           row.read(chats.heldUnread)! && row.read(chats.heldTextAt) != null,
@@ -4095,10 +4127,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       pinned: row.read<bool>('pinned'),
       archived: row.read<bool>('archived'),
       folderId: row.readNullable<String>('folder_id'),
-      lastReadAt: shownLastReadAt(
-        row.readNullable<int>('last_read_at'),
-        row.read<int>('updated_at'),
+      lastReadAt: shownReadOf(
+        row.read<String>('id'),
+        lastReadAt: row.readNullable<int>('last_read_at'),
+        updatedAt: row.read<int>('updated_at'),
         heldUnread: row.read<bool>('held_unread'),
+        heldTextAt: row.readNullable<int>('held_text_at'),
       ),
       heldTextUnstored:
           row.read<bool>('held_unread') &&

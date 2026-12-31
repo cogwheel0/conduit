@@ -52,6 +52,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -2058,16 +2059,30 @@ void main() {
       check(after.serverWrites).deepEquals(['unread dated']);
     });
 
-    test('a refused one marks nothing here', () async {
-      final api = _MutationApi()..failure = StateError('refused');
+    test('the list shows the chats read at the press, and as they were again '
+        'when it is refused, with nothing stored', () async {
+      final api = _MutationApi()..markAllGate = Completer<void>();
       final container = containerWith(
         pulls: <String>[],
         apiOverride: apiServiceProvider.overrideWithValue(api),
         extraOverrides: [signedIn],
       );
       await seedServer('dated', title: 'Dated', updatedAt: 100);
+      bool unread(List<Conversation> list) =>
+          isConversationUnread(list.singleWhere((c) => c.id == 'dated'));
+      await listShows(container, unread);
 
-      await check(markAllConversationsRead(container)).throws<StateError>();
+      final refused = check(
+        markAllConversationsRead(container),
+      ).throws<StateError>();
+      await api.markAllArrived.future;
+      await listShows(container, (list) => !unread(list));
+      check(await storedReadAt(serverDb, 'dated')).isNull();
+
+      api.failure = StateError('refused');
+      api.markAllGate!.complete();
+      await refused;
+      await listShows(container, unread);
       check(await storedReadAt(serverDb, 'dated')).isNull();
     });
 

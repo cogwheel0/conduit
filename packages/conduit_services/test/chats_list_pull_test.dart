@@ -855,7 +855,8 @@ void main() {
     Future<int?> readAt(AppDatabase database, String id) async =>
         (await database.chatsDao.getChat(id))!.lastReadAt;
 
-    ChatsService service(PrimaryAccountKind primary) {
+    late ProviderContainer signedIn;
+    ChatsService service(PrimaryAccountKind primary, {EventBus? events}) {
       final container = ProviderContainer(
         overrides: [
           syncEngineProvider.overrideWith(() => engine),
@@ -877,7 +878,8 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      return ChatsService(container, now: () => now);
+      signedIn = container;
+      return ChatsService(container, events: events, now: () => now);
     }
 
     setUp(() async {
@@ -895,6 +897,32 @@ void main() {
       }
       owui = NotingOwuiApi();
       addTearDown(owui.dispose);
+    });
+
+    test('the windows are told at once that the chats show as read, before the '
+        'server has answered', () async {
+      owui.markAllGate = Completer<void>();
+      var told = 0;
+      final events = EventBus();
+      addTearDown(events.close);
+      events.attach('window', (event) {
+        if (event.event == ConduitEvents.chatsChanged) told++;
+      });
+      final chats = service(PrimaryAccountKind.openWebUi, events: events);
+      await signedIn.read(conversationsProvider.future);
+      void shows(List<Conversation> list) =>
+          signedIn.read(conversationsProvider.notifier).state = AsyncData(list);
+
+      final marking = chats.markAllRead();
+      shows([]);
+      await pumpEventQueue();
+      check(told).equals(1);
+      // Any other waits for those that come with it.
+      shows([]);
+      await pumpEventQueue();
+      check(told).equals(1);
+      owui.markAllGate!.complete();
+      await marking;
     });
 
     test('a refused one is answered as a failure, with nothing marked '

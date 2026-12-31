@@ -94,9 +94,13 @@ final class NotingOwuiApi extends ApiService {
   /// Thrown by Mark All as Read when set.
   Object? markAllRefused;
 
+  /// Holds the answer to Mark All as Read, when set.
+  Completer<void>? markAllGate;
+
   @override
   Future<void> markAllConversationsRead() async {
     toggles.add('mark all read');
+    await markAllGate?.future;
     if (markAllRefused case final refused?) throw refused;
   }
 

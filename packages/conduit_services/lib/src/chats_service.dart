@@ -490,6 +490,9 @@ final class ChatsService {
       );
   }
 
+  /// The next change of the list is the answer to a press.
+  bool _nextListAtOnce = false;
+
   /// Publishes `chats.changed` whenever the list itself changes.
   ///
   /// Keyed on the projection rather than on whatever caused the change.
@@ -518,7 +521,9 @@ final class ChatsService {
     ) {
       if (!next.hasValue || identical(previous?.value, next.value)) return;
       pending?.cancel();
-      pending = Timer(const Duration(milliseconds: 250), () {
+      final wait = _nextListAtOnce ? 0 : 250;
+      _nextListAtOnce = false;
+      pending = Timer(Duration(milliseconds: wait), () {
         _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
       });
     });
@@ -2737,6 +2742,7 @@ final class ChatsService {
   /// (the server not reached, too slow, or failing) says so, for Try Again.
   /// Asked twice, both run: each write only raises a read.
   Future<ChatList> markAllRead() async {
+    _nextListAtOnce = true;
     try {
       await _asSession(
         'the chats were marked read',
