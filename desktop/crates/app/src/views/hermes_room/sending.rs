@@ -6,6 +6,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, ClipboardItem, MouseButton, MouseDownEvent};
 
 use super::*;
+use crate::stores::hermes_admin::{Opened, follow::tell};
 use crate::views::channels::{MessageCommand, MessageMenu, unsent};
 
 impl HermesRoomPane {
@@ -35,12 +36,13 @@ impl HermesRoomPane {
         self.list.scroll_to_end();
         let call = rpc.call::<methods::HermesRoomsSend>(&message);
         let (stores, key) = (self.stores.clone(), self.key.clone());
+        let opened = stores.hermes_admin.read(cx).opened();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
             if let Err(e) = call.await {
                 log::warn!("hermes.rooms.send: {e}");
                 cx.update(|cx| {
                     (stores.hermes_rooms).update(cx, |h, cx| h.give_back(&key, &typed, cx));
-                    say_failed(&stores, &e, cx);
+                    say_failed(&stores, &opened, &e, cx);
                 });
             }
         })
@@ -77,10 +79,11 @@ impl HermesRoomPane {
             connection: self.view(cx).and_then(|v| v.connection.clone()),
         });
         let stores = self.stores.clone();
+        let opened = stores.hermes_admin.read(cx).opened();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
             if let Err(e) = call.await {
                 log::warn!("{}: {e}", M::NAME);
-                cx.update(|cx| say_failed(&stores, &e, cx));
+                cx.update(|cx| say_failed(&stores, &opened, &e, cx));
             }
         })
         .detach();
@@ -154,7 +157,7 @@ impl HermesRoomPane {
     }
 }
 
-fn say_failed(stores: &Stores, error: &conduit_daemon::RpcError, cx: &mut App) {
+fn say_failed(stores: &Stores, opened: &Opened, error: &conduit_daemon::RpcError, cx: &mut App) {
     let text = hermes_rooms::failure_text(error, &cx.l10n().clone());
-    (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Warning, text, cx));
+    tell(stores, opened, NoticeLevel::Warning, text, cx);
 }

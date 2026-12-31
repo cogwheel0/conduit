@@ -326,10 +326,13 @@ pub fn toggle_terminal(id: String, chat: Option<String>, cx: &mut App) {
         .map_or_else(|| id.clone(), |t| t.name.clone());
     let next = (selected.as_deref() != Some(id.as_str())).then_some(id);
     let rpc = stores.connection.read(cx).rpc();
+    let began = InSession::now(&stores.accounts, cx);
     let asked = select_server(&rpc, next, chat, cx);
     cx.spawn(async move |cx| {
         let answer = asked.await;
         cx.update(|cx| match answer {
+            // Neither the list nor the name is the next account's.
+            _ if !began.lasts(cx) => {}
             Some(servers) => stores
                 .areas
                 .update(cx, |a, cx| a.set_terminals(servers, cx)),
@@ -423,6 +426,51 @@ mod tests {
             [serde_json::json!({"serverId": "per-chat", "scopeId": "chat-lighthouse"})],
             "the daemon was not told which chat the terminal is for"
         );
+    }
+
+    /// A terminal picked for one account: neither its name nor the list with it comes
+    /// under the next.
+    #[gpui_kit::test]
+    fn a_pick_answered_after_a_switch_says_and_changes_nothing(cx: &mut TestAppContext) {
+        use crate::views::sheet::bench::{bench, switch_account};
+        for (late, taken) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (daemon, stores, vcx) = bench(cx);
+            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+            let servers = vec![terminal("box", "Boathouse", false)];
+            let list = |selected: Option<&str>| TerminalServers {
+                servers: servers.clone(),
+                selected_id: selected.map(Into::into),
+            };
+            (stores.areas).update(vcx, |a, cx| a.set_terminals(list(None), cx));
+            daemon.once::<methods::TerminalSelect>(if taken {
+                Ok(list(Some("box")))
+            } else {
+                Err(conduit_daemon::protocol::error("x", "no"))
+            });
+            let held = daemon.hold::<methods::TerminalSelect>();
+            vcx.update(|_, cx| toggle_terminal("box".into(), None, cx));
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::TerminalSelect>().len(), 1);
+            if late {
+                switch_account(&stores, vcx);
+            }
+            drop(held);
+            vcx.run_until_parked();
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            assert_eq!(
+                told,
+                usize::from(!late && !taken),
+                "late {late}, taken {taken}"
+            );
+            let selected = stores
+                .areas
+                .read_with(vcx, |a, _| a.terminal_selected.clone());
+            assert_eq!(
+                selected.is_some(),
+                !late && taken,
+                "late {late}, taken {taken}"
+            );
+        }
     }
 
     /// The answer's own model reaches the daemon, a session serves the next

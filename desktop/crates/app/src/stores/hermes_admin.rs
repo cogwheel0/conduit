@@ -1938,7 +1938,7 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
     );
 }
 
-mod follow;
+pub mod follow;
 #[cfg(test)]
 mod runs_tests;
 

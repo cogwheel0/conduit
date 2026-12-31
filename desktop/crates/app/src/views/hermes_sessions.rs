@@ -24,6 +24,7 @@ use crate::menus::ChatCommandSlot;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::chat_list::ChatsDeleted;
+use crate::stores::hermes_admin::{Opened, follow::tell};
 use crate::stores::navigation::{AreaItem, hermes_chat_id};
 use gpui_kit::component::native_menu::NativeMenu;
 
@@ -191,8 +192,9 @@ pub fn native_menu(
     menu
 }
 
-fn toast(stores: &Stores, level: NoticeLevel, text: String, cx: &mut App) {
-    stores.toasts.update(cx, |t, cx| t.show(level, text, cx));
+/// `stores`, and the connection in use as something is asked ([`tell`]).
+fn asked(stores: &Stores, cx: &App) -> (Stores, Opened) {
+    (stores.clone(), stores.hermes_admin.read(cx).opened())
 }
 
 /// Carries out `command` on `session`, except Rename, which the sidebar
@@ -268,7 +270,7 @@ fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
         .read(cx)
         .rpc()
         .call::<methods::HermesSessionsUpdate>(&update);
-    let stores = stores.clone();
+    let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| match result {
@@ -284,13 +286,13 @@ fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
                 });
                 if hid {
                     let text = cx.l10n().desktop_hermes_chat_hidden();
-                    toast(&stores, NoticeLevel::Info, text, cx);
+                    tell(&stores, &opened, NoticeLevel::Info, text, cx);
                 }
             }
             Err(e) => {
                 log::warn!("hermes.sessions.update: {e}");
                 let text = cx.l10n().hermes_session_update_failed();
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
     })
@@ -308,7 +310,7 @@ pub fn rename(stores: &Stores, session: &HermesSessionRef, title: &str, cx: &mut
             title: title.to_string(),
             connection: session.connection.clone(),
         });
-    let stores = stores.clone();
+    let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| match result {
@@ -318,7 +320,7 @@ pub fn rename(stores: &Stores, session: &HermesSessionRef, title: &str, cx: &mut
             Err(e) => {
                 log::warn!("hermes.renameSession: {e}");
                 let text = cx.l10n().hermes_session_rename_failed();
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
     })
@@ -333,7 +335,7 @@ fn fork(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
         .read(cx)
         .rpc()
         .call::<methods::HermesForkSession>(session);
-    let stores = stores.clone();
+    let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| match result {
@@ -343,7 +345,7 @@ fn fork(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
             Err(e) => {
                 log::warn!("hermes.forkSession: {e}");
                 let text = cx.l10n().hermes_session_fork_failed();
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
     })
@@ -362,7 +364,7 @@ fn confirm_delete(stores: &Stores, session: &HermesSessionRef, window: &mut Wind
     )
     .destructive();
     let ask = present_sheet(window, spec, cx);
-    let stores = stores.clone();
+    let (stores, opened) = asked(stores, cx);
     let session = session.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         if !ask.await {
@@ -395,7 +397,7 @@ fn confirm_delete(stores: &Stores, session: &HermesSessionRef, window: &mut Wind
             Err(e) => {
                 log::warn!("hermes.deleteSession: {e}");
                 let text = cx.l10n().hermes_session_delete_failed();
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
     })
@@ -410,8 +412,12 @@ fn leave(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
     }
 }
 
-/// Opens session `session`'s chat (a branch, a fork or a copy just made).
-fn open(stores: &Stores, session: &HermesSessionDto, cx: &mut App) {
+/// Opens session `session`'s chat (a branch, a fork or a copy just made), while the
+/// connection it was made on is in use.
+fn open(stores: &Stores, opened: &Opened, session: &HermesSessionDto, cx: &mut App) {
+    if stores.hermes_admin.read(cx).is_another(opened) {
+        return;
+    }
     stores.areas.update(cx, |a, cx| {
         a.refresh(crate::stores::navigation::Area::Hermes, cx)
     });
@@ -437,13 +443,13 @@ pub fn continue_chat(
             chat_id: chat_id.to_string(),
             copy,
         });
-    let stores = stores.clone();
+    let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| {
             done(cx);
             match result {
-                Ok(session) => open(&stores, &session, cx),
+                Ok(session) => open(&stores, &opened, &session, cx),
                 Err(e) => {
                     log::warn!("hermes.sessions.continue: {e}");
                     let l = cx.l10n();
@@ -452,7 +458,7 @@ pub fn continue_chat(
                     } else {
                         l.hermes_continue_here_failed()
                     };
-                    toast(&stores, NoticeLevel::Warning, text, cx);
+                    tell(&stores, &opened, NoticeLevel::Warning, text, cx);
                 }
             }
         });
@@ -471,15 +477,15 @@ pub fn branch(stores: &Stores, chat_id: &str, message_id: &str, cx: &mut App) {
             chat_id: chat_id.to_string(),
             message_id: message_id.to_string(),
         });
-    let stores = stores.clone();
+    let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| match result {
-            Ok(session) => open(&stores, &session, cx),
+            Ok(session) => open(&stores, &opened, &session, cx),
             Err(e) => {
                 log::warn!("hermes.history.branch: {e}");
                 let text = cx.l10n().hermes_branch_failed();
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
     })
@@ -496,13 +502,13 @@ pub fn undo(stores: &Stores, chat_id: &str, cx: &mut App) {
         .call::<methods::HermesHistoryUndo>(&ChatRef {
             id: chat_id.to_string(),
         });
-    let stores = stores.clone();
+    let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| match result {
             Ok(done) if done.ok => {
                 let text = cx.l10n().hermes_undo_last_turn_done();
-                toast(&stores, NoticeLevel::Info, text, cx);
+                tell(&stores, &opened, NoticeLevel::Info, text, cx);
             }
             // Nothing was undone: nothing to say.
             Ok(_) => {}
@@ -523,7 +529,7 @@ pub fn undo(stores: &Stores, chat_id: &str, cx: &mut App) {
                     }
                     _ => cx.l10n().hermes_undo_last_turn_failed(),
                 };
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
     })
@@ -1143,6 +1149,42 @@ mod tests {
             vcx.run_until_parked();
             assert_eq!(shown(vcx).as_ref(), Some(&before), "refused {name}");
             assert_eq!(&last_toast(vcx), said, "refused {name}");
+        }
+
+        // Answered once another connection is in use, it says nothing.
+        let connect = |id: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            let list = serde_json::from_value(serde_json::json!({
+                "enabled": true, "activeId": id, "connection": format!("run1:{id}"),
+                "connections": [
+                    {"id": "a", "name": "Potting shed", "active": id == "a"},
+                    {"id": "b", "name": "Greenhouse", "active": id == "b"},
+                ],
+            }));
+            (stores.hermes_admin).update(vcx, |h, cx| h.adopt_connections(list.unwrap(), cx));
+            vcx.run_until_parked();
+        };
+        for late in [false, true] {
+            for (name, _, act) in &failures {
+                connect("a", vcx);
+                stores.toasts.update(vcx, |t, _| t.toasts.clear());
+                daemon.once::<methods::HermesSessionsUpdate>(refused());
+                daemon.once::<methods::HermesRenameSession>(refused());
+                daemon.once::<methods::HermesDeleteSession>(refused());
+                let held = (
+                    daemon.hold::<methods::HermesSessionsUpdate>(),
+                    daemon.hold::<methods::HermesRenameSession>(),
+                    daemon.hold::<methods::HermesDeleteSession>(),
+                );
+                vcx.update(|window, cx| act(&stores, window, cx));
+                vcx.run_until_parked();
+                if late {
+                    connect("b", vcx);
+                }
+                drop(held);
+                vcx.run_until_parked();
+                let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+                assert_eq!(told, usize::from(!late), "{name}, late {late}");
+            }
         }
     }
 }
