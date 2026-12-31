@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/notes/utils/note_from_chat.dart';
 import 'package:conduit/features/notes/views/note_editor_page.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
@@ -45,6 +47,10 @@ class _Online extends Notifier<bool> {
 class _QuietSyncEngine extends SyncEngine {
   @override
   Future<void> sendRestingNotes() async {}
+  @override
+  Future<void> drainNow() async {}
+  @override
+  Future<void> drainOutbox() async {}
 }
 
 class _Notes extends ApiService {
@@ -60,16 +66,21 @@ class _Notes extends ApiService {
 
   String text = 'High at six';
   int updatedAt = 1713786305000000000;
+  bool writeAccess = true;
   DioException? fails;
+
+  /// While set, its answer is on the way.
+  Completer<void>? held;
 
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
+    await held?.future;
     if (fails case final error?) throw error;
     return {
       'id': id,
-      'user_id': 'ada',
+      'user_id': writeAccess ? 'ada' : 'bo',
       'title': 'Tide times',
-      'write_access': true,
+      'write_access': writeAccess,
       'data': {
         'content': {'md': text, 'html': '', 'json': null},
       },
@@ -181,6 +192,136 @@ void main() {
     await open(tester);
     expect(shown(tester), 'High at seven');
     await close(tester);
+  });
+
+  group('a note stored here is shown while its server is asked', () {
+    FleatherController editor(WidgetTester tester) =>
+        tester.widget<FleatherEditor>(find.byType(FleatherEditor)).controller;
+
+    bool readOnly(WidgetTester tester) =>
+        tester.widget<FleatherEditor>(find.byType(FleatherEditor)).readOnly;
+
+    /// Opened again with the server's answer on the way.
+    Future<AppLocalizations> openStored(WidgetTester tester) async {
+      await open(tester);
+      await close(tester);
+      api.held = Completer<void>();
+      final l10n = await open(tester);
+      expect(shown(tester), 'High at six');
+      expect(readOnly(tester), isFalse);
+      return l10n;
+    }
+
+    Future<void> answer(WidgetTester tester) async {
+      api.held!.complete();
+      api.held = null;
+      await settle(tester);
+    }
+
+    void type(WidgetTester tester, int at, String text) => editor(
+      tester,
+    ).replaceText(at, 0, text, selection: TextSelection.collapsed(offset: at));
+
+    testWidgets('and stays as it is when the answer is the same', (
+      tester,
+    ) async {
+      await openStored(tester);
+      final before = editor(tester);
+      before.updateSelection(const TextSelection.collapsed(offset: 4));
+      await answer(tester);
+      expect(editor(tester), same(before));
+      expect(before.selection, const TextSelection.collapsed(offset: 4));
+      await close(tester);
+    });
+
+    testWidgets('and takes other words with the caret where it was', (
+      tester,
+    ) async {
+      await openStored(tester);
+      editor(tester).updateSelection(const TextSelection.collapsed(offset: 11));
+      api
+        ..text = 'Always high at six'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      expect(shown(tester), 'Always high at six');
+      expect(editor(tester).selection.baseOffset, 18);
+      await close(tester);
+    });
+
+    testWidgets('and keeps what was typed meanwhile', (tester) async {
+      await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump();
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      expect(shown(tester), 'High at six sharp');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(shown(tester), 'High at six sharp');
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('and closes to edits when the right is gone', (tester) async {
+      final l10n = await openStored(tester);
+      api.writeAccess = false;
+      await answer(tester);
+      expect(shown(tester), 'High at six');
+      expect(readOnly(tester), isTrue);
+      expect(find.text(l10n.noteAccessRevokedNotice), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('and offers what was typed until the right was found gone', (
+      tester,
+    ) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump();
+      api.writeAccess = false;
+      await answer(tester);
+      expect(shown(tester), 'High at six sharp');
+      expect(readOnly(tester), isTrue);
+      expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('and goes on where the right to edit is back', (tester) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      api.writeAccess = false;
+      await answer(tester);
+      await close(tester);
+
+      api
+        ..writeAccess = true
+        ..held = Completer<void>();
+      await open(tester);
+      expect(shown(tester), 'High at six sharp');
+      expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+      await answer(tester);
+      expect(shown(tester), 'High at six sharp');
+      expect(readOnly(tester), isFalse);
+      expect(find.text(l10n.noteAccessRevokedNotice), findsNothing);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('and is not shown any more once it may not be read', (
+      tester,
+    ) async {
+      await openStored(tester);
+      api.fails = _failure(status: 403, body: const {'detail': 'Forbidden'});
+      await answer(tester);
+      expect(find.byType(FleatherEditor), findsNothing);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
   });
 
   testWidgets('a note not on the device says so while its server is not '

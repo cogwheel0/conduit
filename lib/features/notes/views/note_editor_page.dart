@@ -96,6 +96,7 @@ import '../widgets/note_editor_theme.dart';
 import '../widgets/note_file_attachment.dart';
 import '../widgets/note_floating_actions.dart';
 
+part 'note_editor_opening.dart';
 part 'note_editor_page_formatting.dart';
 
 /// Page for editing a note with OpenWebUI-style layout.
@@ -175,6 +176,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
 
   /// The server refused to show the note (403), which is not a missing note.
   bool _loadForbidden = false;
+
+  /// Its server is being asked for the note shown as it is stored here.
+  bool _readingBehind = false;
 
   /// The note isn't on the device, and its server was not reached for it.
   bool _loadNotReached = false;
@@ -807,6 +811,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       return;
     }
     if (!_persistence.dirty) {
+      // The answer on its way brings the right, too.
+      if (_readingBehind) return;
       _persistence.writeRefused = false;
       return _loadNote();
     }
@@ -821,146 +827,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (!_persistence.writeRefused) await _saveNote();
   }
 
-  Future<void> _loadNote() async {
-    setState(() {
-      _isLoading = true;
-      _loadNotReached = false;
-      _loadFailed = false;
-    });
-
-    try {
-      // The kept answer may be from before a change made elsewhere. A note the
-      // server doesn't know yet has none but that.
-      if (!widget.noteId.startsWith('local:')) {
-        ref.invalidate(noteByIdProvider(widget.noteId));
-      }
-      final note = await _readNoteById(widget.noteId);
-      if (mounted && note != null) await _readStanding(note.id);
-      if (mounted) {
-        // The provider may have rebuilt for another account while loading; its
-        // note is not this page's to show.
-        if (!_isOpenSessionCurrent) {
-          setState(() {
-            _isLoading = false;
-            _sessionChanged = true;
-          });
-          return;
-        }
-        if (note == null) {
-          return _showNoNote(reached: ref.read(isOnlineProvider));
-        }
-        _showNote(note);
-      }
-    } catch (e) {
-      if (mounted) {
-        // A refusal is not a deleted note: say so, and show nothing else.
-        if (e is DioException && e.response?.statusCode == 403) {
-          setState(() {
-            _isLoading = false;
-            _loadForbidden = true;
-          });
-          return;
-        }
-        if (noteServerNotReached(e)) return _showNoNote(reached: false);
-        final gone =
-            e is DioException && e.response?.statusCode == 404 ||
-            await noteDeletedHere(ref.read(appDatabaseProvider), widget.noteId);
-        if (!mounted) return;
-        setState(() {
-          _isLoading = false;
-          _loadFailed = !gone;
-        });
-      }
-    }
-  }
-
-  /// Read before the note is shown: what is said of it has its place then.
-  Future<void> _readStanding(String id) async {
-    final standing = storedNoteStandingProvider(id);
-    _standingSub?.close();
-    _standingSub = ref.listenManual(standing, (_, _) {});
-    try {
-      await ref.read(standing.future);
-    } catch (_) {}
-  }
-
-  void _showNote(Note note) {
-    setState(() {
-      _note = note;
-      _titleController.text = note.title;
-      _settlePage(note);
-      _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
-      _persistence.tookStored(
-        _contentMarkdown,
-        title: note.title,
-        stored: _pageMarkdown(note),
-      );
-      _linkBase = _pageMarkdown(note);
-      _updateWordCount();
-      _isLoading = false;
-      _persistence.dirty = false;
-    });
-    unawaited(_attachments.loadPending());
-    _standingSub?.close();
-    _standingSub = ref.listenManual(
-      storedNoteStandingProvider(note.id),
-      (_, next) => _onStanding(next.value),
-      fireImmediately: true,
-    );
-  }
-
-  /// There is no note to show. With its server not [reached] it may be there
-  /// all the same, unless it was deleted here.
-  Future<void> _showNoNote({required bool reached}) async {
-    final gone =
-        reached ||
-        await noteDeletedHere(ref.read(appDatabaseProvider), widget.noteId);
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _loadNotReached = !gone;
-    });
-  }
-
-  Future<Note?> _readNoteById(String noteId) {
-    final provider = noteByIdProvider(noteId);
-    // An invalidated provider keeps its previous value or error while it
-    // recomputes (e.g. right after this note was saved), so only a state that
-    // is no longer loading is the result for this opening.
-    final current = ref.read(provider);
-    if (!current.isLoading) {
-      if (current.hasValue) {
-        return Future<Note?>.value(current.value);
-      }
-      if (current.hasError) {
-        return Future<Note?>.error(
-          current.error ?? StateError('Failed to load note'),
-        );
-      }
-    }
-
-    final completer = Completer<Note?>();
-    ProviderSubscription<AsyncValue<Note?>>? subscription;
-
-    void completeFromState(AsyncValue<Note?> state) {
-      if (completer.isCompleted || state.isLoading) return;
-      if (state.hasValue) {
-        completer.complete(state.value);
-      } else if (state.hasError) {
-        completer.completeError(
-          state.error ?? StateError('Failed to load note'),
-        );
-      }
-    }
-
-    subscription = ref.listenManual<AsyncValue<Note?>>(
-      provider,
-      (_, next) => completeFromState(next),
-      fireImmediately: true,
-    );
-
-    return completer.future.whenComplete(() => subscription?.close());
-  }
+  void _rebuild(VoidCallback change) => setState(change);
 
   void _onContentChanged() {
     if (!mounted || _isLoading || _note == null || _readOnly) return;
@@ -3094,7 +2961,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         final String owner => l10n.libraryNoteSharedBy(owner),
         null => l10n.noteReadOnlyNotice,
       },
-      NoteWriteAccess.unknown => l10n.noteAccessUnverifiedNotice,
+      NoteWriteAccess.unknown =>
+        _readingBehind ? null : l10n.noteAccessUnverifiedNotice,
     };
   }
 
