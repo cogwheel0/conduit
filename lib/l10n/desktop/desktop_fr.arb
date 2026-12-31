@@ -1723,7 +1723,7 @@
   "desktopTrayOpen": "Ouvrir Conduit",
   "desktopTrayQuickAsk": "Question rapide",
   "desktopCloseToMenuBar": "Fermer dans la barre des menus",
-  "desktopCloseToMenuBarDescription": "Quand vous fermez la fenêtre, Conduit reste ouvert dans la barre des menus, pour que la question rapide et les notifications continuent de fonctionner.",
+  "desktopCloseToMenuBarDescription": "Quand vous fermez la fenêtre, Conduit reste ouvert dans la barre des menus, pour que la question rapide et les notifications continuent de fonctionner. Tant que cette option est activée, Conduit n’a ni icône dans le Dock ni menus en haut de l’écran.",
   "desktopLaunchAtLoginHint": "Conduit s'ouvre à la connexion. Avec « Fermer dans la barre des menus » activé, il démarre dans la barre des menus.",
   "desktopLoginItemNeedsApproval": "Autorisez Conduit dans Réglages Système › Général › Ouverture.",
   "desktopLoginItemNotFound": "macOS ne trouve pas cette copie de Conduit. Placez-la dans Applications et réessayez.",

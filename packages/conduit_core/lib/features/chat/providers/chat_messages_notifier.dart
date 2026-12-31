@@ -112,7 +112,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   Object? _activeOpenWebUiApi;
   SocketService? _activeOpenWebUiSocket;
   Object? _activeOpenWebUiAuthSessionEpoch;
-  _OpenWebUiOwner _activeOpenWebUiOwner = (user: null, account: null);
+  OpenWebUiOwner _activeOpenWebUiOwner = (user: null, account: null);
   bool _activeOpenWebUiContextCoherent = false;
   bool _openWebUiContextChangedSinceConversation = false;
   int _openWebUiContextRebindGeneration = 0;
@@ -223,7 +223,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
 
         if (conversationUsesOpenWebUiStorage(next) &&
-            !openWebUiAccountStorageIsCertified(ref)) {
+            !mayShowOpenWebUiChat(ref)) {
           _cancelMessageStream();
           _stopRemoteTaskMonitor();
           _stopNonTailToolTaskMonitor();
@@ -392,7 +392,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final activeConversation = ref.read(activeConversationProvider);
     _captureActiveOpenWebUiContext();
     if (conversationUsesOpenWebUiStorage(activeConversation) &&
-        !openWebUiAccountStorageIsCertified(ref)) {
+        !mayShowOpenWebUiChat(ref)) {
       _clearStaleOpenWebUiActiveConversation(activeConversation);
       return const <ChatMessage>[];
     }
@@ -460,7 +460,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   void _clearStaleOpenWebUiActiveConversation(Conversation? expected) {
     if (expected == null) return;
     Future.microtask(() {
-      if (_disposed || openWebUiAccountStorageIsCertified(ref)) return;
+      if (_disposed || mayShowOpenWebUiChat(ref)) return;
       final current = ref.read(activeConversationProvider);
       if (identical(current, expected) ||
           isSameStoredConversation(current, expected)) {
@@ -477,7 +477,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _activeOpenWebUiApi,
     );
     _activeOpenWebUiAuthSessionEpoch = _readOpenWebUiAuthSessionEpoch(ref);
-    _activeOpenWebUiOwner = _readOpenWebUiOwner(ref, _activeOpenWebUiOwner);
+    _activeOpenWebUiOwner = readOpenWebUiOwner(ref, _activeOpenWebUiOwner);
     _activeOpenWebUiContextCoherent = _openWebUiContextTupleIsCoherent(
       ref,
       database: _activeOpenWebUiDatabase,
@@ -528,7 +528,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _stopNonTailToolTaskMonitor();
     _teardownPassiveConversationSync();
     _cancelDbMessagesWatch();
-    state = _messagesOutsideTheStore(active);
+    state = _messagesOfSameAccount();
     _finishStreamingProfile(reason: 'openwebui_context_changed');
     final generation = ++_openWebUiContextRebindGeneration;
     Future.microtask(() {
@@ -2178,7 +2178,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }
 
   void _touchStreamingActivity() {
-    _lastStreamingActivity = DateTime.now();
+    _lastStreamingActivity = clock.now();
     if (_isReopenedStreamingTail &&
         _shouldProtectLocalStreamingState &&
         _awaitingFirstReopenedSocketActivity) {
@@ -2243,7 +2243,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (lastMessage.role != 'assistant' || !lastMessage.isStreaming) return;
 
     // Check if streaming has been inactive for too long
-    final now = DateTime.now();
+    final now = clock.now();
     if (_lastStreamingActivity != null) {
       final inactiveTime = now.difference(_lastStreamingActivity!);
       // If inactive for more than 3 minutes, consider recovery

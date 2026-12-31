@@ -20,8 +20,7 @@ final chatDataControlsEntryVisibleProvider = Provider<bool>((ref) {
 /// always may, and anyone else may unless `chat.<action>` is explicitly off.
 /// For what is about to be done: it waits for a read under way. Where that
 /// fails, what the server said last counts, and nothing is off while it said
-/// nothing. An answer for an earlier account or session is denied. The shared
-/// [userPermissionsProvider] owns the transport; this adds no request.
+/// nothing. An answer for an earlier account or session is denied.
 final openWebUiChatActionAllowedProvider = FutureProvider.family<bool, String>((
   ref,
   action,
@@ -42,6 +41,18 @@ final openWebUiChatActionAllowedProvider = FutureProvider.family<bool, String>((
       user.id == ref.read(currentUserProvider2)?.id &&
       openWebUiAccountMay(ref.read, action);
 });
+
+/// What [allowed] says for something the user asks for now: a no by an answer
+/// that is no longer fresh, or that failed to be read again, is asked for once
+/// more before it is told.
+Future<bool> allowedNow(
+  FeatureAvailabilityReader read,
+  FutureProvider<bool> allowed,
+) async {
+  if (await read(allowed.future)) return true;
+  await read(userPermissionsRereadsProvider).mayHaveChanged();
+  return read(allowed.future);
+}
 
 /// [openWebUiChatActionAllowedProvider] for a menu, which waits for nothing.
 final openWebUiChatActionOfferedProvider = Provider.family<bool, String>(

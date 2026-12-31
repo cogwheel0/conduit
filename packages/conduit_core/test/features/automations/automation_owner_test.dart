@@ -9,6 +9,7 @@ import 'package:conduit_core/features/automations/automation_schedule.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -53,11 +54,15 @@ void main() {
   group('capability', () {
     // Each case is one way the account may not use scheduled tasks. The list
     // load and every operation must refuse before any request.
+    // Not known is no refusal, and nothing the requests for tasks said.
+    final unread = <String, void Function(_Session session)>{
+      'config from another server': (s) =>
+          s.config = _config(serverId: 'other-server'),
+    };
     final denied = <String, void Function(_Session session)>{
       'server flag off': (s) => s.config = _config(enabled: false),
       'server flag missing': (s) => s.config = _config(enabled: null),
-      'config from another server': (s) =>
-          s.config = _config(serverId: 'other-server'),
+      ...unread,
       'no permission document entry': (s) => s.permissions = const {},
       'permission off': (s) => s.permissions = const {
         'features': {'automations': false},
@@ -70,15 +75,18 @@ void main() {
         addTearDown(session.dispose);
         final tasks = session.container.read(automationsProvider.notifier);
         final owner = tasks.captureOwner()!;
+        final refusal = unread.containsKey(key)
+            ? isA<RightsUnread>()
+            : isA<AutomationsUnavailableException>();
 
         await expectLater(
           session.container.read(automationsProvider.future),
-          throwsA(isA<AutomationsUnavailableException>()),
+          throwsA(refusal),
         );
         for (final MapEntry(key: name, value: run) in _operations.entries) {
           await expectLater(
             run(tasks, owner),
-            throwsA(isA<AutomationsUnavailableException>()),
+            throwsA(refusal),
             reason: name,
           );
         }

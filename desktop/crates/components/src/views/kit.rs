@@ -255,6 +255,7 @@ pub struct Button {
     radius: Option<f32>,
     disabled: bool,
     on_click: Option<ClickHandler>,
+    shrinks: bool,
 }
 
 impl Button {
@@ -267,6 +268,7 @@ impl Button {
             leading: None,
             trailing_shortcut: None,
             full_width: false,
+            shrinks: false,
             large: false,
             radius: None,
             disabled: false,
@@ -308,6 +310,12 @@ impl Button {
     }
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
+        self
+    }
+    /// Where there is no room for all of it, the shortcut goes first, and then the
+    /// end of the label; the button itself is never cut.
+    pub fn shrinks(mut self) -> Self {
+        self.shrinks = true;
         self
     }
     /// The taller onboarding size.
@@ -415,9 +423,26 @@ impl RenderOnce for Button {
             })
             .text_color(fg)
             .when_some(self.leading, |d, i| d.child(icon(i, 15., fg)))
-            .child(self.label)
-            .when_some(self.trailing_shortcut, |d, k| {
-                d.child(shortcut(k, shortcut_color, size - 1.))
+            .map(|d| {
+                let keys = (self.trailing_shortcut).map(|k| shortcut(k, shortcut_color, size - 1.));
+                if !self.shrinks {
+                    return d.child(self.label).children(keys);
+                }
+                // One line of it shows: what wraps to the next is out of sight.
+                let line = px(18.);
+                d.flex_shrink_1().min_w_0().child(
+                    div()
+                        .min_w_0()
+                        .h(line)
+                        .line_height(line)
+                        .overflow_hidden()
+                        .flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap_x(px(6.))
+                        .child(div().min_w_0().truncate().child(self.label))
+                        .children(keys),
+                )
             });
         // A disabled button runs nothing, whether clicked or pressed by
         // VoiceOver, and is no Tab stop.

@@ -79,7 +79,7 @@ Future<Map<String, dynamic>> _readUserPermissions(
         userId != ref.read(currentUserProvider2)?.id) {
       throw const StaleUserPermissionsException();
     }
-    rereads._readBy((api, epoch, userId));
+    rereads._readBy((api, epoch, userId), permissions);
     return permissions;
   } catch (e) {
     DebugLogger.error('permissions-failed', scope: 'permissions', error: e);
@@ -187,7 +187,10 @@ class UserPermissionsRereads {
         clock.now().difference(last.$2) >= freshFor;
   }
 
-  void _readBy(_PermissionsAsker asker) => _lastRead = (asker, clock.now());
+  void _readBy(_PermissionsAsker asker, Map<String, dynamic> answer) {
+    _lastRead = (asker, clock.now());
+    unawaited(_keepPermissions(asker, answer));
+  }
 
   _PermissionsAsker get _asker => (
     _ref.read(apiServiceProvider),
@@ -218,7 +221,7 @@ class UserPermissionsRereads {
       return;
     }
     if (!_ref.mounted || asker != _asker) return;
-    _readBy(asker);
+    _readBy(asker, answer);
     final current = settledServerAnswer(_ref.read(userPermissionsProvider));
     if (const DeepCollectionEquality().equals(current, answer)) return;
     _next = (asker, answer);
@@ -252,26 +255,30 @@ typedef _PermissionsAsker = (ApiService?, Object, String?);
 /// Mirrors the web client, which offers Personalization to admins and to users
 /// whose `features.memories` permission is not explicitly off (missing means
 /// allowed). The result is scoped to the current API and auth session, so a
-/// permission fetched for one account is never reused for the next. An
-/// unreadable permission document is treated as allowed and left to the server,
-/// which rejects disallowed requests itself.
-final memoriesPermittedProvider = FutureProvider<bool>((ref) async {
+/// permission fetched for one account is never reused for the next. Until
+/// the server has said so, or while it can't be asked, its last word counts;
+/// without one it is allowed and left to the server, which rejects disallowed
+/// requests itself.
+final memoriesPermittedProvider = FutureProvider<bool>((ref) {
   if (ref.watch(apiServiceProvider) == null) return false;
   final user = ref.watch(currentUserProvider2);
   if (user?.role == 'admin') return true;
 
-  final Map<String, dynamic> permissions;
-  try {
-    permissions = await ref.watch(userPermissionsProvider.future);
-  } catch (_) {
-    // userPermissions has logged the failure.
-    return true;
-  }
-  return _userCanUseFeature(
+  bool may(Map<String, dynamic> permissions) => _userCanUseFeature(
     user: user,
     permissions: permissions,
     featureKey: 'memories',
   );
+  // Not watched while it is waited for: it changes with what is waited for,
+  // which would cut this short.
+  if (ref.read(accountPermissionsProvider) case final known?) {
+    ref.watch(accountPermissionsProvider);
+    return may(known);
+  }
+  // userPermissions logs its failure.
+  return ref
+      .watch(userPermissionsProvider.future)
+      .then(may, onError: (Object _) => true);
 });
 
 /// Resolves the memories permission for the account [ownership] was captured
@@ -308,7 +315,7 @@ Future<bool> _fetchMemoriesPermitted(
 }
 
 /// Whether the signed-in account may start calls on the server: true, false,
-/// or null when its permissions could not be read.
+/// or null when its permissions could not be read and never were.
 ///
 /// Mirrors the web client, which offers calls to admins and to users whose
 /// `chat.call` permission is not explicitly off (missing means allowed). The
@@ -325,7 +332,10 @@ final chatCallPermittedProvider = FutureProvider<bool?>((ref) async {
     permissions = await ref.watch(userPermissionsProvider.future);
   } catch (_) {
     // userPermissions has logged the failure.
-    return null;
+    if (!ref.mounted || ref.read(accountPermissionsProvider) == null) {
+      return null;
+    }
+    return openWebUiAccountMay(ref.read, 'call');
   }
   final chat = permissions['chat'];
   if (chat is Map) return _coerceFeatureFlag(chat['call'], fallback: true);
@@ -405,10 +415,11 @@ T? settledServerAnswer<T>(AsyncValue<T> answer) =>
 T? lastServerAnswerWhileRefreshed<T>(AsyncValue<T> answer) =>
     answer.isReloading || answer.hasError ? null : answer.value;
 
-/// What the server last said this account may do in this session, which is what
-/// decides whether a feature is offered. It counts while it is read again, and
-/// when that fails; null until the first answer. What another account or
-/// session was told never counts.
+/// What the server last said this account may do, which is what decides whether
+/// a feature is offered. It counts while it is read again, and when that fails.
+/// Until the first answer of a session it is what the device kept for this
+/// person of this account, and null where the server never said it. What
+/// another account was told never counts.
 final accountPermissionsProvider =
     NotifierProvider<AccountPermissions, Map<String, dynamic>?>(
       AccountPermissions.new,
@@ -422,7 +433,7 @@ const Duration kAccountPermissionsWait = Duration(seconds: 3);
 /// asked, and after [kAccountPermissionsWait] at the latest: until it has said
 /// so, nothing counts as switched off.
 Future<void> accountPermissionsRead(FeatureAvailabilityReader read) async {
-  if (read(accountPermissionsProvider) != null) return;
+  if (accountPermissionsSaid(read)) return;
   try {
     await read(userPermissionsProvider.future).timeout(kAccountPermissionsWait);
   } on Object {
@@ -430,7 +441,104 @@ Future<void> accountPermissionsRead(FeatureAvailabilityReader read) async {
   }
 }
 
+/// Whether the server has said in this session what the account may do: until
+/// then [accountPermissionsProvider] is its word of an earlier one, if any.
+bool accountPermissionsSaid(FeatureAvailabilityReader read) =>
+    read(_saidPermissionsProvider) != null;
+
+/// That it isn't known whether the account may use something the server has only
+/// where [switchedOn] says so; null once it is known. For who would refuse it:
+/// this is no refusal.
+RightsUnread? accountPermissionsUnread(
+  FeatureAvailabilityReader read, {
+  required bool? Function(BackendConfig config) switchedOn,
+}) {
+  final server = read(apiServiceProvider)?.serverConfig.id;
+  if (server == null) return null;
+  final permissions = read(userPermissionsProvider);
+  final config = read(backendConfigProvider);
+  final said = config.value;
+  // The one kept on the device can be another server's.
+  if (said == null || said.serverId != server) {
+    return RightsUnread(config.error ?? permissions.error);
+  }
+  final known =
+      switchedOn(said) != true ||
+      read(currentUserProvider2)?.role == 'admin' ||
+      read(accountPermissionsProvider) != null;
+  return known ? null : RightsUnread(permissions.error);
+}
+
 class AccountPermissions extends Notifier<Map<String, dynamic>?> {
+  @override
+  Map<String, dynamic>? build() =>
+      ref.watch(_saidPermissionsProvider) ??
+      ref.watch(_keptPermissionsProvider);
+}
+
+/// What the device kept of the server's last word to this person. It never
+/// throws, as every screen hangs on it: where it can't be read, there is none.
+final _keptPermissionsProvider = Provider<Map<String, dynamic>?>((ref) {
+  if (!PreferencesStore.isReady) return null;
+  // Read anew for each session: the one before has kept what it was told.
+  ref.watch(openWebUiAuthSessionEpochProvider);
+  try {
+    final account = ref.watch(
+      apiServiceProvider.select((api) => api?.serverConfig.id),
+    );
+    final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
+    if (account == null || userId == null) return null;
+    final kept = PreferencesStore.getString(_keptPermissionsKey(account));
+    if (kept == null) return null;
+    if (jsonDecode(kept) case {
+      'user': final String user,
+      'permissions': final Map<String, dynamic> permissions,
+    } when user == userId) {
+      return permissions;
+    }
+  } catch (error) {
+    DebugLogger.warning(
+      'kept-permissions-unread',
+      scope: 'permissions',
+      data: {'error': error.runtimeType.toString()},
+    );
+  }
+  return null;
+});
+
+String _keptPermissionsKey(String accountId) =>
+    accountScopedPreferenceKey(PreferenceKeys.accountPermissions, accountId);
+
+/// Nobody waits for it, and what goes wrong is only logged: the answer itself
+/// is there.
+Future<void> _keepPermissions(
+  _PermissionsAsker asker,
+  Map<String, dynamic> answer,
+) async {
+  final (api, _, userId) = asker;
+  if (api == null || userId == null || !PreferencesStore.isReady) return;
+  try {
+    final key = _keptPermissionsKey(api.serverConfig.id);
+    if (isClearedAccountPreferenceKey(key)) return;
+    final now = jsonEncode({'user': userId, 'permissions': answer});
+    if (PreferencesStore.getString(key) == now) return;
+    await PreferencesStore.put(key, now);
+    await removeClearedAccountPreferences([key]);
+  } catch (error) {
+    DebugLogger.warning(
+      'permissions-not-kept',
+      scope: 'permissions',
+      data: {'error': error.runtimeType.toString()},
+    );
+  }
+}
+
+final _saidPermissionsProvider =
+    NotifierProvider<_SaidPermissions, Map<String, dynamic>?>(
+      _SaidPermissions.new,
+    );
+
+class _SaidPermissions extends Notifier<Map<String, dynamic>?> {
   Object? _session;
   Map<String, dynamic>? _said;
 
@@ -507,26 +615,21 @@ bool _imageGenerationFor(
 /// model is selected: the server's switch and the account's permission.
 ///
 /// False without a signed-in Open WebUI account (a Direct or Hermes session
-/// has no server to ask), and until the permissions have loaded: unlike the
-/// composer's gate, which offers the feature meanwhile, this one is false
+/// has no server to ask), and while nothing is known of its permissions: unlike
+/// the composer's gate, which offers the feature meanwhile, this one is false
 /// until it is known. The selected model's own rules are
 /// [imageGenerationAvailableProvider]'s.
 final openWebUiImageGenerationAllowedProvider = Provider<bool>(
   (ref) =>
       ref.watch(openWebUiAccountAvailableProvider) &&
-      _userPermissionsLoaded(ref) &&
+      _userPermissionsKnown(ref) &&
       _openWebUiAllowsImageGeneration(ref.watch),
 );
 
-/// Whether the account's permissions have been read and are settled: not
-/// loading, failed, or refreshing (which keeps the previous answer as data
-/// while the new one is pending, or after it failed).
-bool _userPermissionsLoaded(Ref ref) {
-  final permissions = ref.watch(userPermissionsProvider);
-  return permissions is AsyncData &&
-      !permissions.isLoading &&
-      !permissions.hasError;
-}
+/// Whether it is known what the account may do, if only from before.
+bool _userPermissionsKnown(Ref ref) =>
+    ref.watch(currentUserProvider2)?.role == 'admin' ||
+    ref.watch(accountPermissionsProvider) != null;
 
 /// The Open WebUI server's image generation switch and the account's
 /// permission, whatever model is selected. What the server does not say, or
@@ -553,11 +656,13 @@ bool _accountHasFeature(
   FeatureAvailabilityReader read,
   String featureKey,
   User? user,
-) => _userCanUseFeature(
-  user: user,
-  permissions: read(accountPermissionsProvider) ?? const {},
-  featureKey: featureKey,
-);
+) =>
+    !demoIsOn(read) &&
+    _userCanUseFeature(
+      user: user,
+      permissions: read(accountPermissionsProvider) ?? const {},
+      featureKey: featureKey,
+    );
 
 /// Whether Image Generation has a place in the app's settings: not while the
 /// server or the account has it switched off.
@@ -639,6 +744,11 @@ bool answeredByOpenWebUi(FeatureAvailabilityReader read, Model model) =>
 /// Whether the Open WebUI account has `chat.<permission>`: an admin has all of
 /// them, and what the server doesn't say, or hasn't yet, is not off.
 bool openWebUiAccountMay(FeatureAvailabilityReader read, String permission) {
+  // The demo has no server to take them.
+  if ((permission == 'file_upload' || permission == 'web_upload') &&
+      demoIsOn(read)) {
+    return false;
+  }
   if (read(currentUserProvider2)?.role == 'admin') return true;
   final chat = read(accountPermissionsProvider)?['chat'];
   return chat is! Map || _coerceFeatureFlag(chat[permission], fallback: true);
@@ -755,14 +865,14 @@ bool webSearchAvailableFor(
 /// model is selected: the server's web search switch and the account's
 /// permission.
 ///
-/// False without a signed-in Open WebUI account, and until the permissions
-/// have loaded (as [openWebUiImageGenerationAllowedProvider]). The selected
+/// False without a signed-in Open WebUI account, and while nothing is known of
+/// its permissions (as [openWebUiImageGenerationAllowedProvider]). The selected
 /// model's own rules (and a Direct model's search) are
 /// [webSearchAvailableProvider]'s.
 final openWebUiWebSearchAllowedProvider = Provider<bool>(
   (ref) =>
       ref.watch(openWebUiAccountAvailableProvider) &&
-      _userPermissionsLoaded(ref) &&
+      _userPermissionsKnown(ref) &&
       _openWebUiAllowsWebSearch(ref.watch),
 );
 
@@ -829,6 +939,8 @@ class NotesFeatureEnabledNotifier extends Notifier<bool> {
   @override
   bool build() {
     _scope = _featureAvailabilityScope(ref);
+    // The demo has no server to keep them.
+    if (demoIsOn(ref.watch)) return false;
     return _FeatureAvailabilityCache.read('notes', scope: _scope) ?? true;
   }
 

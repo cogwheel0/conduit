@@ -597,15 +597,23 @@ int? _findDetailsBlockEnd(String content, int searchFrom, NextInText closes) {
   return null;
 }
 
-/// True when [serverBody] is a strict prefix of [localBody] — a stale or
-/// mid-write server frame that must not truncate content already streamed.
-/// Callers pass comparable bodies (usually already details-stripped).
-bool isStaleServerPrefix({
-  required String localBody,
-  required String serverBody,
-}) {
-  return serverBody.length < localBody.length &&
-      localBody.startsWith(serverBody);
+/// The message body with rendered semantic `<details>` blocks removed and its
+/// whitespace evened out: two renders of one answer set the blank lines around
+/// a taken-out block differently.
+String assistantBodyWords(String content) => stripRenderedSemanticDetails(
+  content,
+).replaceAll(_whitespaceRun, ' ').trim();
+
+final RegExp _whitespaceRun = RegExp(r'\s+');
+
+/// True when the words of [serverContent]'s body are only the beginning of
+/// [localContent]'s — a stale or mid-write server frame that must not truncate
+/// content already streamed.
+bool serverBodyTruncatesLocal(String localContent, String serverContent) {
+  final localWords = assistantBodyWords(localContent);
+  final serverWords = assistantBodyWords(serverContent);
+  return serverWords.length < localWords.length &&
+      localWords.startsWith(serverWords);
 }
 
 /// The message body with rendered semantic `<details>` blocks removed and
@@ -620,8 +628,7 @@ bool serverBodyDropsLocalSemanticDetails(
 ) {
   return containsRenderedSemanticDetails(localContent) &&
       !containsRenderedSemanticDetails(serverContent) &&
-      comparableAssistantBody(localContent) ==
-          comparableAssistantBody(serverContent);
+      assistantBodyWords(localContent) == assistantBodyWords(serverContent);
 }
 
 bool _hasReasoningOpener(String content, {required bool withDuration}) {
@@ -658,14 +665,5 @@ bool serverBodyDropsLocalReasoningTiming(
     // serverBodyDropsLocalSemanticDetails.
     return false;
   }
-  return comparableAssistantBody(localContent) ==
-      comparableAssistantBody(serverContent);
-}
-
-/// [isStaleServerPrefix] on details-stripped renders of the two contents.
-bool serverBodyTruncatesLocal(String localContent, String serverContent) {
-  return isStaleServerPrefix(
-    localBody: stripRenderedSemanticDetails(localContent),
-    serverBody: stripRenderedSemanticDetails(serverContent),
-  );
+  return assistantBodyWords(localContent) == assistantBodyWords(serverContent);
 }

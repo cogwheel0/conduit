@@ -338,3 +338,36 @@ class _MissedDoneRecovery {
     }
   }
 }
+
+/// Whether a message that waits its turn is under answer [answerId]: the server
+/// answers it next.
+bool _hasWaitingMessage(Map<String, dynamic>? messages, Object? answerId) =>
+    messages?.values.any(
+      (message) =>
+          message is Map &&
+          message['role'] == 'user' &&
+          message['parentId'] == answerId &&
+          message['meta'] is Map &&
+          (message['meta'] as Map)['status'] == 'pending',
+    ) ??
+    false;
+
+/// Whether a sub-agent or a command of chat [chatId] still runs: its report starts
+/// another reply. Not where the server can't say, as an older one.
+Future<bool> _runsGoOn(ApiService api, String chatId) async {
+  try {
+    final response = await api.dio
+        .get<Object?>('/api/v1/chats/$chatId/children')
+        .timeout(const Duration(seconds: 5));
+    final children = response.data;
+    return children is List &&
+        children.any(
+          (child) =>
+              child is Map &&
+              const {'subagent', 'process'}.contains(child['type']) &&
+              const {'waiting', 'running'}.contains(child['status']),
+        );
+  } catch (_) {
+    return false;
+  }
+}

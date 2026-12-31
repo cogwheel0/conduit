@@ -43,11 +43,23 @@ pub struct Sending {
     pub message: ChannelMessageDto,
     pub failed: bool,
     unsent: Unsent,
-    /// The newest message there was as it was sent.
+    /// The newest message there was as it was sent; 0 where none was known.
     after_ms: i64,
     /// What the daemon calls it, once it failed.
     send_id: Option<String>,
     version: u64,
+}
+
+impl Sending {
+    /// Where it stands among the messages' times: at the end while it is on its
+    /// way, and where it isn't known what was there as it was sent.
+    fn place(&self) -> i64 {
+        if self.failed && self.after_ms > 0 {
+            self.after_ms
+        } else {
+            i64::MAX
+        }
+    }
 }
 
 impl ChannelStore {
@@ -243,17 +255,11 @@ impl ChannelStore {
             if s.unsent.written.parent_id.as_ref() != parent {
                 continue;
             }
-            let at = if s.failed {
-                // Behind the ones it was sent after, its own included.
-                let behind = |m: &ChannelMessageDto| {
-                    self.sending(&m.id).map_or(m.created_at_ms, |o| {
-                        if o.failed { o.after_ms } else { i64::MAX }
-                    }) <= s.after_ms
-                };
-                all.iter().position(|m| !behind(m)).unwrap_or(all.len())
-            } else {
-                all.len()
+            // Behind the ones it was sent after, its own included.
+            let behind = |m: &ChannelMessageDto| {
+                self.sending(&m.id).map_or(m.created_at_ms, Sending::place) <= s.place()
             };
+            let at = all.iter().position(|m| !behind(m)).unwrap_or(all.len());
             all.insert(at, s.message.clone());
         }
         debug_assert!(all.len() >= held);
@@ -392,6 +398,31 @@ pub(crate) mod tests {
         cx.run_until_parked();
         assert_eq!(shown(&store, cx), ["Tide?", "Two", "One"]);
         assert_eq!(daemon.calls::<methods::ChannelsPost>().len(), 3);
+    }
+
+    /// Written before the channel's messages were there: it stands at the end of
+    /// them, not out of sight before the first.
+    #[gpui_kit::test]
+    fn one_not_sent_before_the_list_was_there_stands_at_its_end(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChannelsOpen>(details("c1"));
+        daemon.returns::<methods::ChannelsMessages>(page(
+            vec![message("m2", 20, "At six"), message("m1", 10, "Tide?")],
+            false,
+        ));
+        let list = daemon.hold::<methods::ChannelsMessages>();
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+        cx.run_until_parked();
+        for id in ["s1", "s2"] {
+            daemon.once::<methods::ChannelsPost>(Err(refusal(id)));
+            post(&store, id, cx);
+            cx.run_until_parked();
+        }
+        assert_eq!(shown(&store, cx), ["s1!", "s2!"]);
+        list.release();
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx), ["Tide?", "At six", "s1!", "s2!"]);
     }
 
     /// Its answer was lost, and the server has it: the daemon names it.

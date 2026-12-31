@@ -352,6 +352,10 @@ final class PreferenceKeys {
   /// server id: `transport_options:<safeServerId>`.
   static const String transportOptionsPrefix = 'transport_options';
 
+  /// What an Open WebUI account may do, as its server last said, and to whom
+  /// (stored per account): for the time until the server says it again.
+  static const String accountPermissions = 'account_permissions_v1';
+
   /// The chats an Open WebUI MCP server's form waits in, by when the server
   /// stops waiting (chat id to milliseconds since the epoch), so a relaunch
   /// can join them again in time.

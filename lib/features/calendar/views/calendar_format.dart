@@ -1,4 +1,6 @@
+import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit/shared/utils/server_said_text.dart';
+import 'package:conduit_core/models/rights_unread.dart';
 import 'package:conduit_core/services/server_said.dart';
 import 'package:dio/dio.dart';
 import 'package:intl/intl.dart';
@@ -174,6 +176,7 @@ String calendarErrorText(
       CalendarDenial.notLoaded => fallback,
     };
   }
+  if (error is RightsUnread) return failedOrNotReached(l10n, error, fallback);
   if (error is DioException) {
     switch (error.response?.statusCode) {
       case 403:

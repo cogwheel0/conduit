@@ -351,7 +351,7 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
           _tasksDoneGracePolls <=
               ChatMessagesNotifier._tasksDoneSocketGracePolls;
       completionGraceActive = socketResumeGraceActive;
-      final now = DateTime.now();
+      final now = clock.now();
       final protectedResumeNeedsSnapshot =
           reopenedTail &&
           this._shouldProtectLocalStreamingState &&
