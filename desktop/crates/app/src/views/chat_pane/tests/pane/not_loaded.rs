@@ -229,6 +229,43 @@ fn a_chat_that_cannot_be_read_keeps_its_listed_title(cx: &mut TestAppContext) {
     }
 }
 
+/// Opened from a notification before the sidebar's list is read, it is headed as the
+/// notification calls it, under its id of today too; the list's name goes first.
+#[gpui_kit::test]
+fn a_chat_from_a_notification_is_called_by_its_name(cx: &mut TestAppContext) {
+    use crate::views::chat_pane::not_loaded::{listed_title, told_name};
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let away = || conduit_daemon::protocol::error("net.connectionFailed", "away");
+    daemon.on::<methods::ChatsGet>(move |_| Err(away()));
+    let title = |chat: &str, vcx: &mut VisualTestContext| {
+        stores.navigation.update(vcx, |n, cx| n.open(chat, cx));
+        vcx.run_until_parked();
+        pane.read_with(vcx, |p, cx| {
+            let store = p.chat.as_ref().unwrap().store.read(cx);
+            listed_title(&p.stores, store, cx)
+        })
+    };
+    for chat in ["chat-a", "local:hermes_s1"] {
+        vcx.update(|_, cx| told_name(chat.into(), "Bean rows".into(), cx));
+        assert_eq!(title(chat, vcx).as_deref(), Some("Bean rows"), "{chat}");
+        assert_eq!(title("chat-b", vcx), None, "another chat's");
+    }
+    vcx.update(|_, cx| told_name("local:new".into(), "Bean rows".into(), cx));
+    (stores.router).update(vcx, |r, cx| {
+        r.on_remap("local:new".into(), "chat-c".into(), cx)
+    });
+    assert_eq!(title("chat-c", vcx).as_deref(), Some("Bean rows"));
+    daemon.returns::<methods::ChatsList>(
+        serde_json::from_value(serde_json::json!({
+            "chats": [{"id": "chat-c", "title": "Bean poles", "updatedAtMs": 1}]
+        }))
+        .unwrap(),
+    );
+    stores.chat_list.update(vcx, |l, cx| l.on_chats_changed(cx));
+    vcx.run_until_parked();
+    assert_eq!(title("chat-c", vcx).as_deref(), Some("Bean poles"));
+}
+
 /// A regeneration that failed is a notice, unless its answer says so itself.
 #[gpui_kit::test]
 fn a_failed_regeneration_is_told_once(cx: &mut TestAppContext) {

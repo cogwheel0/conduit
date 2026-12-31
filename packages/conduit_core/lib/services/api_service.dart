@@ -114,6 +114,7 @@ import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
 import 'package:conduit_core/services/conversation_parsing.dart';
+import 'package:conduit_core/sync/sends_ahead.dart' show SendsAhead;
 
 import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/services/settings_service.dart';

@@ -317,11 +317,16 @@ void main() {
       ];
       box.addNote(noteId: 'seen', displayName: 'Seen');
       await send();
-      final failed = c.read(activeConversationProvider)!;
-      check(isUnstoredChat(failed)).isTrue();
+      final failed = c.read(activeConversationProvider);
+      // A message stands there with Retry. A comparison is New Chat's again.
+      check(failed == null).equals(compares);
+      check(isUnstoredChat(failed)).equals(!compares);
       check(shown()).deepEquals(['seen']);
       if (compares) {
-        final other = failed.copyWith(id: 'other');
+        final at = DateTime.utc(2026);
+        final other = Conversation(
+          id: 'other', title: 'Other', createdAt: at, updatedAt: at,
+        );
         c.read(draftBoxesProvider).opening(other);
         c.read(activeConversationProvider.notifier).set(other);
         check(shown()).isEmpty();

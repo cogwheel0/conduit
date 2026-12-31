@@ -164,6 +164,8 @@ pub struct ChatPane {
     /// A new chat's first send handing over to its transcript: when it
     /// began, and the greeting that fades out (see [`Handoff`]).
     handoff: Option<Handoff>,
+    /// The height of the empty chat's page, which its greeting stands in.
+    greeting_page: Rc<std::cell::Cell<f32>>,
     /// The handoff question showing now (its request) and what takes it
     /// away once another window answers it or it runs out of time.
     handoff_ask: Option<(String, crate::shell::sheet::SheetCloser)>,
@@ -265,7 +267,7 @@ pub mod earlier;
 mod first_message;
 pub mod more_items;
 pub mod new_chat_folder;
-mod not_loaded;
+pub(crate) mod not_loaded;
 mod queue;
 mod send_here;
 pub mod send_refusal;
@@ -312,6 +314,9 @@ struct OfferKey {
 pub struct Handoff {
     pub start: std::time::Instant,
     pub greeting: String,
+    /// The height it stood in, above the message box: the chat's page goes on under
+    /// that, and the box gets lower as it is emptied.
+    pub page: f32,
     pub temporary: bool,
     /// Its model's server keeps every chat ([`ChatPane::kept_elsewhere`]).
     pub kept_elsewhere: bool,
@@ -343,6 +348,13 @@ impl Handoff {
         use conduit_components::motion::specs;
         elapsed >= specs::HANDOFF_IN.duration.max(specs::HANDOFF_OUT.duration)
     }
+}
+
+/// The daemon's word for the sign-in that is in charge. None for a LibreChat account: that
+/// is one person's.
+fn sign_in_word(accounts: &crate::stores::accounts::AccountsStore) -> String {
+    let list = (accounts.list.as_ref()).filter(|_| !accounts.libre_chat_in_charge());
+    list.map_or_else(String::new, |l| l.in_charge.clone())
 }
 
 impl ChatPane {
@@ -389,8 +401,10 @@ impl ChatPane {
         // Settings › Chat's choices, before the composer first draws.
         let prefs = ComposerPrefs::from_settings(stores.app_settings.read(cx).settings());
         let accounts = UploadAccounts::now(stores.accounts.read(cx));
+        let word = sign_in_word(stores.accounts.read(cx));
         composer_store.update(cx, |c, cx| {
             c.accounts = accounts;
+            c.starts_in(&word);
             c.keep_items(draft_copies::daemon_copies(), cx);
             c.set_prefs(prefs, cx)
         });
@@ -494,12 +508,13 @@ impl ChatPane {
                 if active != this.account {
                     this.start_over_for(active, cx);
                 }
-                let all = this.stores.accounts.read(cx).accounts();
-                let ended = all.iter().filter(|a| !a.has_session);
+                let accounts = this.stores.accounts.read(cx);
+                let ended = accounts.accounts().iter().filter(|a| !a.has_session);
                 let ended: Vec<_> = ended.map(|a| a.id.clone()).collect();
+                let word = sign_in_word(accounts);
                 this.composer_store.update(cx, |c, cx| {
                     ended.iter().for_each(|id| c.session_ended(id, cx));
-                    c.sessions_are(&ended, cx);
+                    c.sessions_are(&ended, &word, cx);
                 });
             }),
             cx.subscribe(&stores.accounts, |this, _, event, cx| {
@@ -775,6 +790,7 @@ impl ChatPane {
             cloning_shared: false,
             thread_chat: None,
             handoff: None,
+            greeting_page: Rc::default(),
             handoff_ask: None,
             handoff_settled: Default::default(),
             find_input,
@@ -1486,9 +1502,11 @@ impl ChatPane {
         crate::stores::chat::forget_held_edits(cx);
         self.account = active;
         let accounts = UploadAccounts::now(self.stores.accounts.read(cx));
+        let word = sign_in_word(self.stores.accounts.read(cx));
         self.composer_store.update(cx, |c, cx| {
             c.reset(cx);
             c.accounts = accounts;
+            c.starts_in(&word);
         });
         self.composer.update(cx, |c, cx| c.forget_account(cx));
         // A first send of the last account's no longer holds
@@ -2431,6 +2449,7 @@ impl ChatPane {
         self.handoff = Some(Handoff {
             start: cx.background_executor().now(),
             greeting: self.greeting(cx),
+            page: self.greeting_page.get(),
             temporary,
             kept_elsewhere,
         });
@@ -4603,7 +4622,10 @@ impl ChatPane {
         let leaving = (greeting > 0.001).then(|| {
             div()
                 .absolute()
-                .inset_0()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(h.page))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -5353,6 +5375,18 @@ impl Render for ChatPane {
                         .px(px(32.))
                         // At the optical centre: a little above the middle.
                         .pb(px(EMPTY_LIFT))
+                        .relative()
+                        .child({
+                            let page = self.greeting_page.clone();
+                            gpui_kit::canvas(
+                                move |bounds, _, _| page.set(f32::from(bounds.size.height)),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                        })
                         .child(empty_chat_words(self.greeting(cx), &t))
                         .when(temporary && !self.kept_elsewhere(cx), |d| {
                             d.child(

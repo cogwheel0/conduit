@@ -401,7 +401,10 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         _heldAnswers.addAll(answerIds);
         refusalWindow = Timer(
           ApiService.heldRefusalWindow,
-          () => onAnswersHeld?.call(answerIds),
+          () {
+            sendsAhead.answered(answerIds);
+            onAnswersHeld?.call(answerIds);
+          },
         );
       }
       return _dio.post<ResponseBody>(
@@ -452,6 +455,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       } finally {
         refusalWindow?.cancel();
         _heldAnswers.removeAll(answerIds);
+        sendsAhead.answered(answerIds);
       }
     }
 

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:conduit/features/chat/controllers/composer_draft_binding.dart';
 import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
 import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart'
+    show MessageBoxes;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:drift/native.dart';
@@ -43,8 +45,9 @@ class _Store extends ComposerDraftStore {
   Future<void> saveOver(
     String scope,
     String chatId,
-    String Function(String row) content,
-  ) => save(scope, chatId, content(values[chatId] ?? ''));
+    String Function(String row) content, {
+    Set<String> instead = const {},
+  }) => save(scope, chatId, content(values[chatId] ?? ''));
 
   @override
   Future<void> save(String scope, String chatId, String content) async {

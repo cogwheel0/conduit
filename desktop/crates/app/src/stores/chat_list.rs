@@ -9,7 +9,7 @@
 //!   locally. Answers that arrive after a newer fetch or change are dropped.
 //! * **Folders.** Which folders are open is seeded once per account from
 //!   each folder's `expanded` flag (where the account last left it), then
-//!   belongs to this window. An open folder's chats come from
+//!   belongs to this window; what is pressed is kept there ([`kept_folders`]). An open folder's chats come from
 //!   `chats.folder`, which reaches past the loaded page.
 //! * **Sync.** `sync.get`, then the `sync.status` event.
 //! * **Search.** `chats.search`, 200 ms after the last keystroke; re-run
@@ -33,13 +33,15 @@ use conduit_protocol::{
     ArchivedVisibility, BulkChatAction, BulkChats, ChatList, ChatRef, ChatSearchQuery,
     ChatSearchResults, ChatShare, ChatSummary, ChatTree, ChatView, CreateFolder, Event, FolderRef,
     FolderSummary, HermesSessionSearch, HermesSessionSearchResults, ModelListQuery, ModelSummary,
-    MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag, SharedChatList, ShownChat,
-    SyncState, TagList, events, methods,
+    MoveChat, NoParams, RenameChat, RenameFolder, SetChatFlag, SetFolderExpanded, SharedChatList,
+    ShownChat, SyncState, TagList, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
+mod kept_folders;
 mod new_chat_folders;
 mod search;
+mod start_over;
 
 pub use search::SideSearch;
 use search::{connections_of, merged_search};
@@ -195,6 +197,7 @@ pub struct ChatListStore {
     changes_out: Rc<Cell<usize>>,
     /// Open folders; `None` until seeded from the first list with folders.
     expanded: Option<BTreeSet<String>>,
+    kept_folders: kept_folders::KeptFolders,
     /// `chats.folder` answers for the open folders.
     folder_contents: HashMap<String, Vec<ChatSummary>>,
     pub sync: Option<SyncState>,
@@ -280,6 +283,7 @@ impl ChatListStore {
             more_archived: Paging::default(),
             changes_out: Rc::default(),
             expanded: None,
+            kept_folders: Default::default(),
             folder_contents: HashMap::new(),
             sync: None,
             query: String::new(),
@@ -388,6 +392,7 @@ impl ChatListStore {
         // holds none of this one's pages back.
         self.changes_out = Rc::default();
         self.expanded = None;
+        self.kept_folders.clear();
         self.folder_contents.clear();
         self.folder_fetches.clear();
         self.sync = None;
@@ -614,6 +619,7 @@ impl ChatListStore {
         self.expanded.clone().unwrap_or_default()
     }
 
+    /// Opens or closes a folder that was pressed.
     pub fn toggle_folder(&mut self, folder_id: &str, cx: &mut Context<Self>) {
         let expanded = self.expanded.get_or_insert_with(BTreeSet::new);
         if expanded.remove(folder_id) {
@@ -623,6 +629,7 @@ impl ChatListStore {
             expanded.insert(folder_id.to_string());
             self.fetch_folder(folder_id.to_string(), cx);
         }
+        self.keep_folder(folder_id, self.is_expanded(folder_id), cx);
         self.changed(cx);
     }
 
@@ -1794,8 +1801,13 @@ pub fn scope_change(last: Option<&Scope>, next: &Scope) -> ScopeChange {
     }
 }
 
+#[cfg(test)]
+pub use start_over::another_person;
+pub use start_over::{follow_person, start_over};
+
 /// Wires the list to the daemon's events and to account and route changes.
 pub fn wire(stores: &Stores, cx: &mut App) {
+    follow_person(stores, cx);
     stores.connection.update(cx, |c, _| {
         c.subscribe(
             "chat-list",
@@ -1813,11 +1825,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         let s = stores.clone();
         cx.subscribe(&stores.connection, move |_, event, cx| match event {
             ConnectionEvent::Connected { .. } | ConnectionEvent::Gap if main(&s, cx) => {
-                s.chat_list.update(cx, |c, cx| {
-                    c.refresh(cx);
-                    c.refresh_sync(cx);
-                    c.refresh_pinned_models(cx);
-                });
+                s.chat_list.update(cx, |c, cx| c.refresh_all(cx));
             }
             ConnectionEvent::Daemon(event) => match event.as_ref() {
                 Event::ModelsChanged if main(&s, cx) => {
@@ -1863,11 +1871,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                 s.chat_list.update(cx, |c, cx| c.reset(cx));
             }
             if change.refresh {
-                s.chat_list.update(cx, |c, cx| {
-                    c.refresh(cx);
-                    c.refresh_sync(cx);
-                    c.refresh_pinned_models(cx);
-                });
+                s.chat_list.update(cx, |c, cx| c.refresh_all(cx));
             }
         }
     };

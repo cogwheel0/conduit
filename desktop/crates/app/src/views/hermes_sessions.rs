@@ -406,7 +406,7 @@ fn confirm_delete(stores: &Stores, session: &HermesSessionRef, window: &mut Wind
 fn leave(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
     let item = AreaItem::HermesSession(session.id.clone());
     if stores.navigation.read(cx).selected_item() == Some(&item) {
-        stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
+        (stores.navigation).update(cx, |n, cx| n.leave_hermes_chat(cx));
     }
 }
 

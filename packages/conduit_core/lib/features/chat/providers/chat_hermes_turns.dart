@@ -2191,7 +2191,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       startThrows: service is HermesDesktopTurnService
           ? HermesTurnStart.notSent
           : HermesTurnStart.sent,
-      startTurn: (turnCancelToken) => switch (service) {
+      startTurn: (turnCancelToken) => projection.started(switch (service) {
         HermesDesktopTurnService() => service.streamDesktopResponse(
           responseInput ?? HermesChatInput.text(input),
           sessionId: sessionId,
@@ -2212,11 +2212,10 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           cancelToken: turnCancelToken,
         ),
         _ => throw StateError('Hermes turn transport is unavailable.'),
-      },
+      }),
       sensitiveValues: hermesSentSecrets(service),
-      recoverResponse: service is HermesApiService
-          ? hermesResponseRecoverer(service)
-          : null,
+      recoverResponse: _hermesRecoverer(ref, service, owner),
+      reach: _hermesReachWait(ref, owner),
       registry: registry,
       assistantMessageId: assistantMessageId,
       runKey: currentRunKey(),
@@ -2556,6 +2555,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       told,
     ),
     onTurnAccepted: markPromptAccepted,
+    reach: _hermesReachWait(ref, owner),
     onSessionRefused: markSessionRefused,
     finishStreaming: finishOwned,
     completeStreamingUi: completeStreamingUiOwned,

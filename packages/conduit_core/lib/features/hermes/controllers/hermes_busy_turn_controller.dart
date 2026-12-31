@@ -66,10 +66,13 @@ final class HermesBusyTurnController {
   /// Throws [HermesSteerUncertain], while they still own it, when Hermes did
   /// not say whether the turn saw the steer: the caller keeps the text and
   /// says so.
+  ///
+  /// [onTaken] runs once Hermes has it, whoever owns the acknowledgement.
   Future<bool> submit({
     required HermesBusyTurnAction action,
     required String text,
     required bool localStreaming,
+    void Function()? onTaken,
   }) async {
     final trimmed = text.trim();
     final sessionId = _ref.read(hermesActiveSessionProvider);
@@ -122,6 +125,7 @@ final class HermesBusyTurnController {
       );
       return false;
     }
+    onTaken?.call();
     return stillOwned();
   }
 }

@@ -114,7 +114,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
 
   /// As for [durableSend].
   List<FileUploadState>? attachmentStates,
-}) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () async {
+}) => goingAhead(ref, (ahead) => _whileNewChatSettingsTaken(ref, () => onItsWay(ref, () async {
   final activeAtSendStart = ref.read(activeConversationProvider);
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
@@ -380,12 +380,25 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       ),
   ];
 
+  // From here on a stored question tells that the words of this press are safe.
+  if (PressedMessage.take() case final sent?) handles.first._keptAs(sent);
   onAssistantPlaceholderCreated?.call(handles.first);
 
   void withdrawOptimisticTurn() {
-    if (!chatMutationTokenStillActive(ref, sendMutationOwner)) return;
+    if (!chatMutationTokenStillActive(ref, sendMutationOwner) &&
+        !handles.first.ownsActiveChat(ref)) {
+      return;
+    }
     for (final id in [userMessageId, ...assistantIds]) {
       messagesNotifier.removeMessageById(id);
+    }
+    // The new chat it is shown in by now was never stored.
+    if (activeAtSendStart == null &&
+        ref.read(activeConversationProvider) != null) {
+      ref.read(activeConversationProvider.notifier).clear();
+      if (chatFolderId != null) {
+        ref.read(pendingFolderIdProvider.notifier).set(chatFolderId);
+      }
     }
   }
 
@@ -570,6 +583,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     // goes wrong next, the outbox owns the send.
     committed = true;
     handles.first.accepted = true;
+    await _storedAhead(ahead, db, activeConversation.id, {...assistantIds});
     noteAnswerer(activeConversation, db);
     final presentingTurn = handles.first.ownsActiveChat(ref);
     try {
@@ -604,7 +618,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   } finally {
     await databaseLease?.release();
   }
-}));
+})));
 
 Map<String, dynamic> _durableComparisonAssistantPayload({
   required ComparisonSlotSnapshot slot,
