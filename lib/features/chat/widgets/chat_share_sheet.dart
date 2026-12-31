@@ -115,7 +115,7 @@ Future<void> showChatShareSheet({
         message: gone == ChatGone.deleted
             ? l10n.notificationDeviceChatGone
             : l10n.chatShareUnavailableUnsent,
-        type: AdaptiveSnackBarType.info,
+        type: AdaptiveSnackBarType.error,
       );
       return;
     }
@@ -205,10 +205,7 @@ Future<void> _showNativeChatShareSheet({
   String? unconfirmedShareId = state.confirmed ? null : linkShareId;
   final canPublish = state.canPublish;
 
-  void showMessage(
-    String message, {
-    AdaptiveSnackBarType type = AdaptiveSnackBarType.info,
-  }) {
+  void showMessage(String message, {required AdaptiveSnackBarType type}) {
     if (!context.mounted) return;
     AdaptiveSnackBar.show(context, message: message, type: type);
   }
@@ -217,6 +214,7 @@ Future<void> _showNativeChatShareSheet({
     showMessage(
       _nothingToShare(l10n, container.read, conversation) ??
           l10n.unableToConnectServer,
+      type: AdaptiveSnackBarType.error,
     );
     return;
   }

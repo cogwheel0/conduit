@@ -83,6 +83,7 @@ mod queue_read;
 mod queued_state;
 mod sending;
 mod stale;
+mod whole;
 pub use answer_group::{AnswerGroup, hover_moves, words_of};
 pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
@@ -1093,6 +1094,9 @@ pub struct ChatStore {
     _older_fetch: Option<Task<()>>,
     /// How often other names were told of (`models.renamed`), and their read.
     names_told: u64,
+    /// Until when a stored copy may be only the beginning of the answer shown, since the
+    /// daemon came back ([`Self::keep_whole`]).
+    whole_until: Option<std::time::Instant>,
     _names: Option<Task<()>>,
     _refetch: Option<Task<()>>,
     _queue: Option<Task<()>>,
@@ -1214,6 +1218,7 @@ impl ChatStore {
             _fetch: None,
             _older_fetch: None,
             names_told: 0,
+            whole_until: None,
             _names: None,
             _refetch: None,
             _queue: None,
@@ -1589,7 +1594,8 @@ impl ChatStore {
         self.load_failed = None;
         match result {
             Ok(result) => match result.chat {
-                Some(detail) => {
+                Some(mut detail) => {
+                    let kept = self.keep_whole(&mut detail, cx);
                     self.tasks = detail.tasks.clone();
                     // A Hermes agent works here: follow its work while the
                     // chat is open.
@@ -1605,8 +1611,9 @@ impl ChatStore {
                         super::files::retry_failed_images(cx);
                     }
                     let ends = self.missed_ends();
-                    if self.settle() {
-                        self.fetch_again(cx);
+                    let behind = self.settle();
+                    if behind || kept {
+                        self.fetch_again(behind, cx);
                     }
                     self.tell_missed(ends, cx);
                     self.follow_stored_reply(cx);
@@ -1723,20 +1730,6 @@ impl ChatStore {
         self.ratings
             .retain(|id, rating| !messages.iter().any(|m| &m.id == id && m.rating == *rating));
         behind
-    }
-
-    /// The stored copy is behind the finished answer: fetch again shortly.
-    fn fetch_again(&mut self, cx: &mut Context<Self>) {
-        let Some(live) = &mut self.live else {
-            return;
-        };
-        live.behind += 1;
-        self._refetch = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                cx.background_executor().timer(BEHIND_RETRY).await;
-                let _ = this.update(cx, |s, cx| s.fetch(cx));
-            }),
-        );
     }
 
     // ── Events ──────────────────────────────────────────────────────────
@@ -2384,6 +2377,7 @@ impl ChatStore {
             .extend(self.artifacts_told.keys().cloned());
         // If the turn still runs, its start is replayed and says so.
         self.companions_over();
+        self.may_be_half(cx);
         self.resubscribe(cx);
         self.on_gap(cx);
         self.hermes.update(cx, |h, cx| h.on_reconnected(cx));
@@ -4662,7 +4656,7 @@ mod tests {
         }
     }
 
-    fn text_block(md: &str) -> MessageBlockDto {
+    pub(super) fn text_block(md: &str) -> MessageBlockDto {
         MessageBlockDto {
             markdown: Some(md.into()),
             ..empty_block(MessageBlockKind::Text)
@@ -4704,7 +4698,7 @@ mod tests {
         }
     }
 
-    fn blocks(chat: &str, message: &str, blocks: Vec<MessageBlockDto>) -> Event {
+    pub(super) fn blocks(chat: &str, message: &str, blocks: Vec<MessageBlockDto>) -> Event {
         Event::TurnBlocks(TurnBlocks {
             open_web_ui_links: None,
             artifacts: vec![],

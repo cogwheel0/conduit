@@ -200,8 +200,7 @@ enum PlatformNativeScreen {
 
 /// How a native screen ended.
 enum PlatformNativeScreenExit {
-  /// Not shown: this build or platform has no such screen, or another native
-  /// screen is up.
+  /// Not shown: no such screen here, or another native screen is up.
   unavailable,
   /// The person went back.
   closed,
@@ -1917,8 +1916,7 @@ class PlatformNativeSheetItem {
   /// Draws the row in the accent color, as an action.
   bool? accent;
 
-  /// Draws the row as the sheet's profile summary: its large avatar beside
-  /// the row's own title and subtitle.
+  /// The sheet's profile summary: a large avatar beside title and subtitle.
   bool? usesProfileAvatar;
 
   String? filterAllLabel;
@@ -2522,6 +2520,7 @@ class PlatformNativeSheetDetail {
     this.discardCancelLabel,
     this.busy,
     this.announcement,
+    this.notice,
     this.edited,
     this.search,
     this.calendar,
@@ -2548,8 +2547,7 @@ class PlatformNativeSheetDetail {
 
   String? trailingActionSfSymbol;
 
-  /// With it, the bar button pushes this page, as a row leading to it
-  /// would, rather than sending [trailingActionId].
+  /// With it, the bar button pushes this page and sends no action.
   String? trailingActionDetailId;
 
   /// What the page asks before its unsaved changes are dropped, by Back,
@@ -2567,6 +2565,9 @@ class PlatformNativeSheetDetail {
 
   /// Read out by assistive technology as the page is described with it.
   String? announcement;
+
+  /// The row that says [announcement], shown over the page, not in its list.
+  PlatformNativeSheetItem? notice;
 
   /// Holds changes not yet saved, made on this page or on the pages it
   /// leads to: leaving asks the discard question.
@@ -2597,6 +2598,7 @@ class PlatformNativeSheetDetail {
       discardCancelLabel,
       busy,
       announcement,
+      notice,
       edited,
       search,
       calendar,
@@ -2626,9 +2628,10 @@ class PlatformNativeSheetDetail {
       discardCancelLabel: result[14] as String?,
       busy: result[15] as bool?,
       announcement: result[16] as String?,
-      edited: result[17] as bool?,
-      search: result[18] as PlatformNativeSheetSearch?,
-      calendar: result[19] as PlatformNativeSheetMonthCalendar?,
+      notice: result[17] as PlatformNativeSheetItem?,
+      edited: result[18] as bool?,
+      search: result[19] as PlatformNativeSheetSearch?,
+      calendar: result[20] as PlatformNativeSheetMonthCalendar?,
     );
   }
 
@@ -2641,7 +2644,7 @@ class PlatformNativeSheetDetail {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(id, other.id) && _deepEquals(title, other.title) && _deepEquals(subtitle, other.subtitle) && _deepEquals(items, other.items) && _deepEquals(sections, other.sections) && _deepEquals(confirmActionId, other.confirmActionId) && _deepEquals(confirmActionLabel, other.confirmActionLabel) && _deepEquals(maxHeightFraction, other.maxHeightFraction) && _deepEquals(trailingActionId, other.trailingActionId) && _deepEquals(trailingActionSfSymbol, other.trailingActionSfSymbol) && _deepEquals(trailingActionDetailId, other.trailingActionDetailId) && _deepEquals(discardTitle, other.discardTitle) && _deepEquals(discardMessage, other.discardMessage) && _deepEquals(discardConfirmLabel, other.discardConfirmLabel) && _deepEquals(discardCancelLabel, other.discardCancelLabel) && _deepEquals(busy, other.busy) && _deepEquals(announcement, other.announcement) && _deepEquals(edited, other.edited) && _deepEquals(search, other.search) && _deepEquals(calendar, other.calendar);
+    return _deepEquals(id, other.id) && _deepEquals(title, other.title) && _deepEquals(subtitle, other.subtitle) && _deepEquals(items, other.items) && _deepEquals(sections, other.sections) && _deepEquals(confirmActionId, other.confirmActionId) && _deepEquals(confirmActionLabel, other.confirmActionLabel) && _deepEquals(maxHeightFraction, other.maxHeightFraction) && _deepEquals(trailingActionId, other.trailingActionId) && _deepEquals(trailingActionSfSymbol, other.trailingActionSfSymbol) && _deepEquals(trailingActionDetailId, other.trailingActionDetailId) && _deepEquals(discardTitle, other.discardTitle) && _deepEquals(discardMessage, other.discardMessage) && _deepEquals(discardConfirmLabel, other.discardConfirmLabel) && _deepEquals(discardCancelLabel, other.discardCancelLabel) && _deepEquals(busy, other.busy) && _deepEquals(announcement, other.announcement) && _deepEquals(notice, other.notice) && _deepEquals(edited, other.edited) && _deepEquals(search, other.search) && _deepEquals(calendar, other.calendar);
   }
 
   @override
@@ -2650,7 +2653,7 @@ class PlatformNativeSheetDetail {
 
   @override
   String toString() {
-    return 'PlatformNativeSheetDetail(id: $id, title: $title, subtitle: $subtitle, items: $items, sections: $sections, confirmActionId: $confirmActionId, confirmActionLabel: $confirmActionLabel, maxHeightFraction: $maxHeightFraction, trailingActionId: $trailingActionId, trailingActionSfSymbol: $trailingActionSfSymbol, trailingActionDetailId: $trailingActionDetailId, discardTitle: $discardTitle, discardMessage: $discardMessage, discardConfirmLabel: $discardConfirmLabel, discardCancelLabel: $discardCancelLabel, busy: $busy, announcement: $announcement, edited: $edited, search: $search, calendar: $calendar)';
+    return 'PlatformNativeSheetDetail(id: $id, title: $title, subtitle: $subtitle, items: $items, sections: $sections, confirmActionId: $confirmActionId, confirmActionLabel: $confirmActionLabel, maxHeightFraction: $maxHeightFraction, trailingActionId: $trailingActionId, trailingActionSfSymbol: $trailingActionSfSymbol, trailingActionDetailId: $trailingActionDetailId, discardTitle: $discardTitle, discardMessage: $discardMessage, discardConfirmLabel: $discardConfirmLabel, discardCancelLabel: $discardCancelLabel, busy: $busy, announcement: $announcement, notice: $notice, edited: $edited, search: $search, calendar: $calendar)';
   }
 }
 
@@ -3071,8 +3074,7 @@ class PlatformNativeSheetModelSelectorRequest {
 
   String customReasoningEffortHint;
 
-  /// The selected model's own settings (a coding agent's effort or service
-  /// tier), one row each.
+  /// The selected model's own settings (effort, service tier), a row each.
   List<PlatformNativeSheetModelControl> modelControls;
 
   /// What a control's row says while nothing is picked and it has no default.

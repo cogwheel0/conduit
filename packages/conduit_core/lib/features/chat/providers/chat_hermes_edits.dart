@@ -203,8 +203,13 @@ Future<void> regenerateEditedHermesUserMessage(
     final String stored => stored,
     _ => original.content,
   };
+  final now = clock.now();
   final edited = original.copyWith(
     content: content,
+    // Hermes stores it as a new message: the time line is above it, not above
+    // its answer.
+    timestamp: now,
+    timeUnknown: false,
     // The text Hermes stored for the prompt as read is the old prompt's: a
     // replayed history gives the model the edited words. The row it was
     // read from stays, and is where the edit cuts.
@@ -221,7 +226,7 @@ Future<void> regenerateEditedHermesUserMessage(
     id: const Uuid().v4(),
     role: 'assistant',
     content: '',
-    timestamp: clock.now(),
+    timestamp: now,
     model: (ref.read(selectedModelProvider) as Model?)?.id,
     isStreaming: true,
     metadata: const {'transport': kHermesTransport},

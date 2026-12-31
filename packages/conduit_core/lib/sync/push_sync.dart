@@ -27,7 +27,11 @@ import 'package:conduit_core/models/chat_comparison.dart'
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
     show openWebUiChatStopRejectsPrompt;
 import 'package:conduit_core/services/answer_copies.dart'
-    show showsMoreTextThan, storedAnswerHoldsMoreThan, storedAnswerShows;
+    show
+        answerParts,
+        showsMoreTextThan,
+        storedAnswerHoldsMoreThan,
+        storedAnswerShows;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart'
@@ -147,12 +151,16 @@ class PushSync {
           // chat left dirty keeps that change through a pull (one asked for
           // by name refreshes a clean chat) until its update sends it.
           final sent = _snapshotMatches(chat, messages, contentHash);
-          final owed = await _db.outboxDao.owesServer(localId);
-          await _clearDirty(
-            chatId: localId,
-            messageIds: sent ? [for (final m in messages) m.id] : const [],
-            chatRow: sent && !owed,
-          );
+          // In one: a chat deleted in between would lose its mark, and a pull
+          // could bring it back.
+          await _db.transaction(() async {
+            final owed = await _db.outboxDao.owesServer(localId);
+            await _clearDirty(
+              chatId: localId,
+              messageIds: sent ? [for (final m in messages) m.id] : const [],
+              chatRow: sent && !owed,
+            );
+          });
         }
         return localId;
       });

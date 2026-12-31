@@ -207,29 +207,7 @@ class RpcSession {
 
   Future<void> _close() async {
     _events.detach(sessionId);
-    // The chats it showed are no longer on screen.
-    for (final view in _shownViews) {
-      _chats?.setShown(sessionId, ShownChat(view: view));
-    }
-    // If that was the last window, nobody is left to answer: questions
-    // still waiting take their conservative default now rather than hang
-    // the turn that asked them.
-    _uiRequests?.onWindowsChanged();
-    _handoff?.onWindowsChanged();
-    _channels?.forgetWindow(sessionId);
-    // The Hermes chats it watched are no longer shown here.
-    _hermesCards?.forgetWindow(sessionId);
-    // And the rooms it showed or listed.
-    _hermesRooms?.forgetWindow(sessionId);
-    // Its Apple engine runs nothing more; its commands are not answered.
-    _apple?.forgetWindow(sessionId);
-    // The Settings pages it had open are on no screen.
-    _settingsPages?.forgetWindow(sessionId);
-    _data?.forgetWindow(this);
-    // The import it read, passwords and all, goes with it.
-    _admin?.forgetWindow(sessionId);
-    // What its open pages still wanted to save is not sent.
-    _mcpApps?.forgetWindow(sessionId);
+    _forgetWindow();
     // What this window was recording is kept for its next launch.
     await _recordings?.closeOwnedBy(sessionId);
     await _peer.close();
@@ -274,7 +252,7 @@ class RpcSession {
             debugMessage: '${namespace.name}.* is not offered by this host',
           );
         }
-        return withTailscaleRefusals(() => handler(params));
+        return _answer(spec.name, () => handler(params));
       },
       // The window is told only the error's text; the trace stays here.
       onUnexpected: (error, stack) => DebugLogger.error(

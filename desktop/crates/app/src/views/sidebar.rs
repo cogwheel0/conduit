@@ -1187,7 +1187,7 @@ impl SidebarView {
     /// allow, once the main frame is up.
     pub fn areas(&self, cx: &App) -> Vec<Area> {
         let session = self.stores.session.read(cx);
-        if session.route(cx) != session::Route::Main {
+        if session.shown_route(cx) != session::Route::Main {
             return vec![Area::Chats];
         }
         visible_areas(&session.capabilities())
