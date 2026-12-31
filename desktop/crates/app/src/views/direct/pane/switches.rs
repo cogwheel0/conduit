@@ -1,0 +1,145 @@
+//! A connection's switch.
+
+use conduit_protocol::{DirectEnable, NoticeLevel, methods};
+use gpui_kit::{AsyncWindowContext, Context, WeakEntity, Window};
+
+use super::DirectPane;
+use crate::l10n::ActiveL10n as _;
+use crate::stores::accounts::InSession;
+use crate::views::direct::form::save_error;
+
+impl DirectPane {
+    /// Turns connection `id` on or off: shown at once, and as it was again where that
+    /// is refused, which is said.
+    pub fn set_enabled(
+        &mut self,
+        id: String,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let number = self.enabled_pressed.press(&id, on, !on);
+        self.show_enabled(&id, on);
+        cx.notify();
+        let call = self
+            .rpc(cx)
+            .call::<methods::DirectSetEnabled>(&DirectEnable {
+                id: id.clone(),
+                enabled: on,
+            });
+        let asked = self.history_writes;
+        let session = self.stores.session.clone();
+        let toasts = self.stores.toasts.clone();
+        let asked_in = InSession::now(&self.stores.accounts, cx);
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let result = call.await;
+                session.update(cx, |s, cx| s.refresh(cx));
+                if let Err(e) = &result {
+                    log::warn!("direct.setEnabled: {e}");
+                }
+                let said = this.update(cx, |s, cx| {
+                    if let Ok(list) = &result
+                        && let Some(c) = list.connections.iter().find(|c| c.id == id)
+                    {
+                        s.enabled_pressed.confirmed(&id, c.enabled);
+                    }
+                    let last = s.enabled_pressed.answered(&id, number);
+                    match &result {
+                        Ok(list) => s.adopt_list(list.clone(), asked),
+                        Err(_) => {
+                            if let Some(said) = last {
+                                s.show_enabled(&id, said);
+                                // It may have gone through all the same.
+                                s.refresh_quietly(cx);
+                            }
+                        }
+                    }
+                    cx.notify();
+                    last.is_some()
+                });
+                // With the pane gone, nothing newer was pressed that could be told.
+                if let Err(e) = result
+                    && said.unwrap_or(true)
+                {
+                    let _ = cx.update(|_, cx| {
+                        if asked_in.lasts(cx) {
+                            let text = save_error(&e, cx.l10n());
+                            toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                        }
+                    });
+                }
+            },
+        )
+        .detach();
+    }
+
+    fn show_enabled(&mut self, id: &str, on: bool) {
+        let shown = self.list.iter_mut().flat_map(|l| &mut l.connections);
+        for c in shown.filter(|c| c.id == id) {
+            c.enabled = on;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::{DirectConnectionList, DirectConnectionSummary};
+    use gpui_kit::TestAppContext;
+    use serde_json::json;
+
+    use super::*;
+    use crate::stores::Stores;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    fn list(on: bool) -> DirectConnectionList {
+        let connection: DirectConnectionSummary = serde_json::from_value(json!({
+            "id": "kiln", "name": "Kiln", "kind": "openai", "openWebUi": true, "enabled": on,
+            "baseUrl": "https://kiln.example.test/v1", "compatible": true,
+        }))
+        .unwrap();
+        DirectConnectionList {
+            open_web_ui_available: true,
+            connections: vec![connection],
+            ..Default::default()
+        }
+    }
+
+    /// It goes over with the press, over a list from before that, too. Refused, it is
+    /// as it was again, and the notice says so.
+    #[gpui_kit::test]
+    fn a_connections_switch_goes_over_with_the_press(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.returns::<methods::DirectReload>(list(true));
+        daemon.returns::<methods::DirectList>(list(true));
+        daemon.on::<methods::DirectSetEnabled>(|_| {
+            Err(conduit_daemon::protocol::error("server.error", "refused"))
+        });
+        let toasts = stores.toasts.clone();
+        let (pane, vcx) = cx.add_window_view(move |window, cx| DirectPane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let held = daemon.hold::<methods::DirectSetEnabled>();
+        pane.update_in(vcx, |p, window, cx| {
+            p.set_enabled("kiln".into(), false, window, cx)
+        });
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            pane.read_with(vcx, |p, _| p.list.as_ref().unwrap().connections[0].enabled)
+        };
+        assert!(!shown(vcx), "with the press");
+        pane.update(vcx, |p, cx| p.refresh_quietly(cx));
+        vcx.run_until_parked();
+        assert!(!shown(vcx), "over a list from before");
+        assert_eq!(toasts.read_with(vcx, |t, _| t.toasts.len()), 0);
+
+        held.release();
+        vcx.run_until_parked();
+        assert!(shown(vcx), "refused");
+        assert_eq!(toasts.read_with(vcx, |t, _| t.toasts.len()), 1);
+    }
+}

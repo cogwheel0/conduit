@@ -26,6 +26,7 @@ mod history;
 #[cfg(test)]
 mod late_group_tests;
 mod not_loaded;
+mod switches;
 
 use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
@@ -37,7 +38,7 @@ use conduit_components::views::kit::{Button, ClickHandler, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppleAvailability, AppleModelKind, AppleModelStatus, AppleModels, AppleUnavailableReason,
-    DirectConnectionList, DirectConnectionSummary, DirectContextLimit, DirectEnable, DirectHistory,
+    DirectConnectionList, DirectConnectionSummary, DirectContextLimit, DirectHistory,
     DirectImagesPerRequest, DirectKind, DirectOptions, Event, McpAuth, McpEnable, McpServerList,
     McpServerSummary, NoParams, WebSearchSettings, WebSearchSettingsPatch, methods,
 };
@@ -52,6 +53,7 @@ use super::mcp::McpServerSheet;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::pressed::Pressed;
 use crate::views::forms;
 use crate::views::model_logo;
 use crate::views::settings::controls::{self, Choice};
@@ -89,6 +91,7 @@ pub struct DirectPane {
     /// Goes up as a history switch is sent and as it is answered: a list
     /// asked for before the latest may hold the setting from before it.
     history_writes: u64,
+    enabled_pressed: Pressed,
     /// Apple Intelligence on this Mac, once asked; and whether it is being
     /// asked (again) now. An ask that failed reads as unknown, which keeps
     /// Check Again on screen.
@@ -114,6 +117,7 @@ impl DirectPane {
             history_confirmed: None,
             history_out: 0,
             history_writes: 0,
+            enabled_pressed: Pressed::default(),
             apple: None,
             apple_checking: false,
             apple_ask: 0,
@@ -396,35 +400,6 @@ impl DirectPane {
                             }
                             s.refresh_quietly(cx);
                         }
-                    }
-                    cx.notify();
-                });
-            },
-        )
-        .detach();
-    }
-
-    pub fn set_enabled(
-        &mut self,
-        id: String,
-        on: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let call = self
-            .rpc(cx)
-            .call::<methods::DirectSetEnabled>(&DirectEnable { id, enabled: on });
-        let asked = self.history_writes;
-        let session = self.stores.session.clone();
-        cx.spawn_in(
-            window,
-            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                let result = call.await;
-                session.update(cx, |s, cx| s.refresh(cx));
-                let _ = this.update(cx, |s, cx| {
-                    match result {
-                        Ok(l) => s.adopt_list(l, asked),
-                        Err(e) => log::warn!("direct.setEnabled: {e}"),
                     }
                     cx.notify();
                 });

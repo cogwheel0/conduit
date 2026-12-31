@@ -25,6 +25,9 @@ impl DirectPane {
         {
             list.local_history = shown;
         }
+        for c in &mut list.connections {
+            c.enabled = self.enabled_pressed.shown(&c.id, c.enabled);
+        }
         self.list = Some(list);
         self.list_failed = false;
     }

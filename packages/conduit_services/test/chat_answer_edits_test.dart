@@ -246,6 +246,7 @@ void main() {
       'glaze-q',
       'parts-root',
     ]);
+    await chats.sent();
     expect(serverCurrentId(), 'reply');
   });
 
@@ -435,6 +436,103 @@ void main() {
       ]);
     },
   );
+
+  test('a saved answer, a copy, a pair and another version are answered '
+      'before the server has them', () async {
+    await signIn();
+    await answeredChat();
+    String? copyId;
+    Future<ChatDetail?> edit(String text, {bool asCopy = false}) =>
+        chats.editAnswer(
+          EditAnswer(
+            chatId: chatId,
+            messageId: 'glaze-a',
+            text: text,
+            asCopy: asCopy,
+          ),
+        );
+    for (final (ask, said) in <(Future<ChatDetail?> Function(), String)>[
+      (() => edit('Two days.'), 'Two days.'),
+      (() => edit('Overnight.', asCopy: true), 'Overnight.'),
+      (
+        () => chats.setCurrent(
+          ChatCurrent(
+            chatId: chatId,
+            messageId: 'glaze-a',
+            alternativeTo: copyId,
+          ),
+        ),
+        'Two days.',
+      ),
+      (
+        () async => (await chats.addPair(
+          const AddMessagePair(
+            chatId: chatId,
+            text: 'And a thick coat?',
+            model: 'kiln-model',
+          ),
+        )).chat,
+        '',
+      ),
+    ]) {
+      final before = serverCurrentId();
+      final held = owui.chats.holdChatSaves = Completer<void>();
+      addTearDown(() {
+        if (!held.isCompleted) held.complete();
+      });
+
+      final shown = (await ask())!.messages.last;
+
+      expect(shown.content, said);
+      expect(serverCurrentId(), before);
+      if (said == 'Overnight.') copyId = shown.id;
+      held.complete();
+      await owui.chats.storedAs(
+        () =>
+            serverCurrentId() == shown.id &&
+            (serverMessages()[shown.id] as Map)['content'] == said,
+      );
+      await chats.sent();
+    }
+  });
+
+  test('a copy saved while the version chosen before is still checked stays '
+      'the one shown', () async {
+    await signIn();
+    await answeredChat();
+    Future<ChatMessageDto> copy(String text) async =>
+        (await chats.editAnswer(
+          EditAnswer(
+            chatId: chatId,
+            messageId: 'glaze-a',
+            text: text,
+            asCopy: true,
+          ),
+        ))!.messages.last;
+    final first = await copy('Overnight.');
+    await owui.chats.storedAs(() => serverCurrentId() == first.id);
+    final check = owui.chats.holdChatReads = Completer<void>();
+    owui.chats.chatReadAsked = Completer<void>();
+    addTearDown(() {
+      if (!check.isCompleted) check.complete();
+    });
+    await chats.setCurrent(
+      ChatCurrent(
+        chatId: chatId,
+        messageId: 'glaze-a',
+        alternativeTo: first.id,
+      ),
+    );
+    await owui.chats.chatReadAsked.future;
+
+    final second = await copy('Three days.');
+    await owui.chats.storedAs(() => serverCurrentId() == second.id);
+    check.complete();
+    await chats.sent();
+
+    expect((await chats.get(chatId))!.messages.last.id, second.id);
+    expect(serverCurrentId(), second.id);
+  });
 
   test('a message pair reaches the server with no completion asked', () async {
     await signIn();

@@ -631,7 +631,8 @@ void main() {
       ChatCurrent(chatId: old, messageId: answer.id),
     );
     final now = await moved;
-    expect(detail?.summary.id, now);
+    await chats.sent();
+    expect(detail?.summary.id, isIn([old, now]));
     expect(told.last, now);
     expect(checks, greaterThan(1));
     expect(history()['currentId'], answer.id);
@@ -1079,9 +1080,11 @@ void main() {
           .firstWhere((m) => m.role == 'assistant');
       var switched = false;
       var from = 0;
+      final answered = Completer<void>();
       beforeBranchCheck = () async {
         if (switched) return;
         switched = true;
+        await answered.future;
         await signIn('bob@example.com', 'pw-bob');
         from = owui.requests.length;
       };
@@ -1090,71 +1093,59 @@ void main() {
       final detail = await chats.setCurrent(
         ChatCurrent(chatId: now, messageId: first.id),
       );
+      expect(detail?.summary.id, now);
+      final toldBefore = told.length;
+      answered.complete();
+      await chats.sent();
 
       expect(switched, isTrue);
-      expect(detail, isNull);
-      expect(
-        owui.requests.skip(from),
-        isNot(contains('GET /api/v1/chats/$now')),
-      );
-      expect(told, isNot(contains(now)));
-      final history =
-          (owui.chats.stored[now]!['chat'] as Map)['history'] as Map;
-      expect(history['currentId'], first.id);
-    });
-
-    step('while it looks up where its chat went, after the check: the choice '
-        'stands, and nothing is read or told under the account now in '
-        'charge', () async {
-      holdSyncCycles();
-      await signIn('ada@example.com', 'pw-ada');
-      // Made here and stored by the choice's own drain, so the id it was
-      // asked by is looked up again once the server has been checked.
-      final old = await localChat();
-      final answer = (await chats.get(old))!.messages.last;
-      final moved = remapOf(old);
-      reachServer();
-      // The check's read of the server is held until the lookup that
-      // follows it can be: that lookup is the one an account change meets.
-      final read = Completer<void>();
-      final readAsked = Completer<void>();
-      addTearDown(() {
-        if (!read.isCompleted) read.complete();
-      });
-      var checks = 0;
-      beforeBranchCheck = () async {
-        if (checks++ > 0) return;
-        owui.chats
-          ..holdChatReads = read
-          ..chatReadAsked = readAsked;
-      };
-      final told = toldChanged();
-
-      final choosing = chats.setCurrent(
-        ChatCurrent(chatId: old, messageId: answer.id),
-      );
-      final now = await moved;
-      await readAsked.future;
-      moves.asked = Completer<void>();
-      final lookup = moves.held = Completer<void>();
-      addTearDown(() {
-        if (!lookup.isCompleted) lookup.complete();
-      });
-      owui.chats.holdChatReads = null;
-      read.complete();
-      await moves.asked.future;
-      await signIn('bob@example.com', 'pw-bob');
-      final from = owui.requests.length;
-      final toldBefore = told.length;
-      moves.held = null;
-      lookup.complete();
-
-      expect(await choosing, isNull);
       expect(
         owui.requests.skip(from),
         isNot(contains('GET /api/v1/chats/$now')),
       );
       expect(told.skip(toldBefore), isNot(contains(now)));
+      final history =
+          (owui.chats.stored[now]!['chat'] as Map)['history'] as Map;
+      expect(history['currentId'], first.id);
+    });
+
+    step('while it looks up where its chat went, before the check: the server '
+        'is not asked under the account now in charge', () async {
+      holdSyncCycles();
+      await signIn('ada@example.com', 'pw-ada');
+      // Made here and stored by the choice's own sending, so the id it was
+      // asked by is looked up again before the server is checked.
+      final old = await localChat();
+      final answer = (await chats.get(old))!.messages.last;
+      final moved = remapOf(old);
+      reachServer();
+      final lookup = Completer<void>();
+      addTearDown(() {
+        if (!lookup.isCompleted) lookup.complete();
+      });
+      final asked = Completer<void>();
+      final answered = Completer<void>();
+      beforeBranchCheck = () async {
+        await answered.future;
+        moves
+          ..asked = asked
+          ..held = lookup;
+      };
+
+      await chats.setCurrent(ChatCurrent(chatId: old, messageId: answer.id));
+      final now = await moved;
+      answered.complete();
+      await asked.future;
+      await signIn('bob@example.com', 'pw-bob');
+      final from = owui.requests.length;
+      moves.held = null;
+      lookup.complete();
+      await chats.sent();
+
+      expect(
+        owui.requests.skip(from),
+        isNot(contains('GET /api/v1/chats/$now')),
+      );
     });
 
     step('while it reads the chat back to make the choice again: the choice '
@@ -1166,6 +1157,7 @@ void main() {
       await turns.settled(now);
       final transcript = (await chats.get(now))!.messages;
       final answer = transcript.last;
+      final told = toldChanged();
       Map<String, dynamic> history() =>
           (owui.chats.stored[now]!['chat'] as Map<String, dynamic>)['history']
               as Map<String, dynamic>;
@@ -1186,18 +1178,15 @@ void main() {
           ..chatReadAsked = pullAsked;
       };
 
-      final choosing = chats.setCurrent(
-        ChatCurrent(chatId: now, messageId: answer.id),
-      );
-      // Reported here, not as an unhandled error, if it ends before it is
-      // looked at.
-      unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
+      await chats.setCurrent(ChatCurrent(chatId: now, messageId: answer.id));
       await pullAsked.future;
+      final chosen = told.length;
       await signIn('bob@example.com', 'pw-bob');
       owui.chats.holdChatReads = null;
       pull.complete();
+      await chats.sent();
 
-      expect(await choosing, isNull);
+      expect(told.skip(chosen), isNot(contains(now)));
     });
 
     step('while it looks up its chat to make the choice again: the choice '
@@ -1232,10 +1221,7 @@ void main() {
           ..chatReadAsked = pullAsked;
       };
 
-      final choosing = chats.setCurrent(
-        ChatCurrent(chatId: old, messageId: answer.id),
-      );
-      unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
+      await chats.setCurrent(ChatCurrent(chatId: old, messageId: answer.id));
       final now = await moved;
       await pullAsked.future;
       moves.asked = Completer<void>();
@@ -1250,8 +1236,8 @@ void main() {
       final from = owui.requests.length;
       moves.held = null;
       lookup.complete();
+      await chats.sent();
 
-      expect(await choosing, isNull);
       expect(
         owui.requests.skip(from),
         isNot(contains('GET /api/v1/chats/$now')),

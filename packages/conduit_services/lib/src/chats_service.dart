@@ -1983,9 +1983,9 @@ final class ChatsService {
   /// The core's own branch switch, as a phone's version pager and version
   /// list make it: the newest reply down from there becomes the chat's
   /// current message, stored and queued for the server under the chat's lock,
-  /// then sent. With [ChatCurrent.alternativeTo] the message must be another
-  /// answer to the same message in the same role (Continue from This
-  /// Response). Refused while the chat is answering.
+  /// and sent behind the answer. With [ChatCurrent.alternativeTo] the message
+  /// must be another answer to the same message in the same role (Continue from
+  /// This Response). Refused while the chat is answering.
   Future<ChatDetail?> setCurrent(ChatCurrent request) async {
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
@@ -2036,11 +2036,16 @@ final class ChatsService {
     }
 
     final leaf = await select();
-    // Sent now, so the server's copy (and another device) has it before the
-    // window reads the chat again.
-    await _drain();
-    // The drain stores a chat made here, which moves it to its server id.
-    await _confirmBranch(request.chatId, leaf, select, account);
+    final choice = _BranchChoice(leaf, {
+      for (final node in (await tree(loadedAs)).nodes) node.id,
+    });
+    if (!account.isCurrent) return null;
+    _lastChosen[loadedAs] = choice.leaf;
+    _inBackground(
+      _drain().then(
+        (_) => _confirmBranch(request.chatId, choice, select, account),
+      ),
+    );
     // The choice stands. An account in charge since is told nothing of it,
     // and the chat is not read under it.
     if (!account.isCurrent) return null;
@@ -2052,6 +2057,28 @@ final class ChatsService {
     _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: chatId));
     return get(chatId);
   }
+
+  /// The message last made current in each chat by a choice here.
+  final Map<String, String> _lastChosen = <String, String>{};
+
+  final Set<Future<void>> _background = <Future<void>>{};
+
+  void _inBackground(Future<void> work) {
+    late final Future<void> over;
+    over = work
+        .catchError((Object error) {
+          DebugLogger.error(
+            'background-send-failed',
+            scope: 'daemon/chats',
+            error: error,
+          );
+        })
+        .whenComplete(() => _background.remove(over));
+    _background.add(over);
+  }
+
+  /// Once what the changes answered so far still send and check is over.
+  Future<void> sent() => Future.wait([..._background]);
 
   /// Sends what this account has queued for the server, for at most a few
   /// seconds; a slow server gets it with the next sync.
@@ -2534,7 +2561,8 @@ final class ChatsService {
   }
 
   /// Save, or Save as Copy, on an answer edited in place: the core's
-  /// [editChatAnswer], stored and queued under the chat's lock, then sent.
+  /// [editChatAnswer], stored and queued under the chat's lock, and sent behind
+  /// the answer.
   /// Refused while the chat is answering. Answers with the chat afterwards.
   Future<ChatDetail?> editAnswer(EditAnswer request) async {
     final account = AccountScope.capture(_container);
@@ -2590,7 +2618,7 @@ final class ChatsService {
   }
 
   /// Runs [change] on the stored copy of [chatId] once no answer runs in it,
-  /// sends what it queued, and answers with the chat afterwards: for
+  /// and answers with the chat afterwards; the core sends what it queued. For
   /// [account], which asked, only (refused once another is in charge, and
   /// answered with no chat when one took charge after the change landed).
   Future<ChatDetail?> _changeStoredTurns(
@@ -2611,7 +2639,6 @@ final class ChatsService {
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }
-    await _drain();
     if (!account.isCurrent) return null;
     turns?.forgetIdle(chatId);
     _container.invalidate(loadConversationProvider(chatId));
