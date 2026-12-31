@@ -74,6 +74,7 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
     show HermesReadMarks, hermesReadMarksProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
@@ -4132,7 +4133,7 @@ final hermesJobDeliveryOptionsProvider =
       final (targets, bots, rooms) = await (
         orElse(service.listJobDeliveryTargets(), <Map<String, dynamic>>[]),
         orElse(service.listBots(), <HermesBot>[]),
-        orElse(service.listRooms(), <HermesRoom>[]),
+        orElse(readHermesRooms(ref, service), <HermesRoom>[]),
       ).wait;
       // A provider closed during the lookup has nothing left to retry.
       if (partial && ref.mounted) {

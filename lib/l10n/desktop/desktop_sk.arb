@@ -1933,6 +1933,7 @@
   "desktopMarkAllRead": "Označiť všetko ako prečítané",
   "desktopMenuHermesShowArchived": "Zobraziť archivované chaty Hermes",
   "desktopHermesRoomInfoMenu": "Informácie o miestnosti…",
+  "desktopHermesRoomRenameRefused": "Conduit nemohol premenovať „{room}“. Skúste to znova.",
   "desktopHermesDisbandRoomMenu": "Rozpustiť miestnosť…",
   "desktopHermesOpenBotChat": "Otvoriť chat s botom",
   "desktopHermesShowChanges": "Zobraziť zmeny",

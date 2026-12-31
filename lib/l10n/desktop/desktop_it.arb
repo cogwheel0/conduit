@@ -1933,6 +1933,7 @@
   "desktopMarkAllRead": "Segna tutto come letto",
   "desktopMenuHermesShowArchived": "Mostra chat Hermes archiviate",
   "desktopHermesRoomInfoMenu": "Info stanza…",
+  "desktopHermesRoomRenameRefused": "Conduit non è riuscito a rinominare “{room}”. Riprova.",
   "desktopHermesDisbandRoomMenu": "Sciogli stanza…",
   "desktopHermesOpenBotChat": "Apri la chat del bot",
   "desktopHermesShowChanges": "Mostra modifiche",

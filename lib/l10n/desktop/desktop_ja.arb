@@ -1933,6 +1933,7 @@
   "desktopMarkAllRead": "すべて既読にする",
   "desktopMenuHermesShowArchived": "アーカイブ済みのHermesチャットを表示",
   "desktopHermesRoomInfoMenu": "ルーム情報…",
+  "desktopHermesRoomRenameRefused": "「{room}」の名前を変更できませんでした。もう一度お試しください。",
   "desktopHermesDisbandRoomMenu": "ルームを解散…",
   "desktopHermesOpenBotChat": "ボットチャットを開く",
   "desktopHermesShowChanges": "変更を表示",

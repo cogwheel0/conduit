@@ -24,6 +24,7 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -273,6 +274,7 @@ void main() {
       List<HermesRoom> rooms = const [],
       List<HermesBot> bots = _bots,
       HermesDesktopApiService? service,
+      Map<String, String> names = const {},
     }) async {
       roomReads = 0;
       await tester.pumpWidget(
@@ -287,6 +289,7 @@ void main() {
             }),
             hermesBotsProvider.overrideWith((ref) async => bots),
             hermesApiServiceProvider.overrideWithValue(service),
+            hermesRoomNamesProvider.overrideWithBuild((_, _) => names),
           ],
           home: const Scaffold(
             body: CustomScrollView(slivers: [HermesRoomsSection()]),
@@ -318,6 +321,19 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('hermes-rooms-header')));
       await tester.pump();
       expect(find.text('Daily standup'), findsNothing);
+    });
+
+    testWidgets('a room has the name asked for before Hermes took it', (
+      tester,
+    ) async {
+      await pumpSection(
+        tester,
+        capabilities: const HermesRoomCapabilities(driver: true),
+        rooms: [_room],
+        names: {_room.id: 'Weekly'},
+      );
+      expect(find.text('Weekly'), findsOneWidget);
+      expect(find.text(_room.name), findsNothing);
     });
 
     testWidgets('a room with news has its dot, but not while it is open', (

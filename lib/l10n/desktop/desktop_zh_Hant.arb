@@ -1933,6 +1933,7 @@
   "desktopMarkAllRead": "全部標為已讀",
   "desktopMenuHermesShowArchived": "顯示已封存的 Hermes 聊天",
   "desktopHermesRoomInfoMenu": "聊天室資訊…",
+  "desktopHermesRoomRenameRefused": "Conduit 無法重新命名「{room}」。請再試一次。",
   "desktopHermesDisbandRoomMenu": "解散聊天室…",
   "desktopHermesOpenBotChat": "打開機器人聊天",
   "desktopHermesShowChanges": "顯示變更",

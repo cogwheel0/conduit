@@ -5817,6 +5817,15 @@
   "@desktopHermesRoomInfoMenu": {
     "description": "Menu item and toolbar button that opens a Hermes Group Chat's Room Info sheet (purpose, notes, who answers, its bots)."
   },
+  "desktopHermesRoomRenameRefused": "Conduit couldn't rename “{room}”. Try again.",
+  "@desktopHermesRoomRenameRefused": {
+    "description": "Notice when Hermes did not take a Group Chat's new name that already showed; the room has its old name again. Its button opens Room Info with the name that was typed.",
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
   "desktopHermesDisbandRoomMenu": "Disband Room…",
   "@desktopHermesDisbandRoomMenu": {
     "description": "Menu item and button that asks before ending a Hermes Group Chat for good."

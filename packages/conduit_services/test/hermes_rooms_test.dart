@@ -13,6 +13,8 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart'
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart'
     as core;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart'
+    as core;
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
     as core;
 import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart'
@@ -262,6 +264,11 @@ final _connection = NotifierProvider<_Connection, HermesDesktopApiService?>(
 /// The gateways a test's services tried to reach: none is reachable.
 final _reached = <String>[];
 
+/// Names asked for that no gateway has answered.
+final class _Names extends core.HermesRoomNames {
+  void ask(Map<String, String> names) => state = names;
+}
+
 HermesDesktopApiService _gateway(String address) {
   final service = HermesDesktopApiService(
     config: HermesConfig(
@@ -319,6 +326,7 @@ void main() {
     _reached.clear();
     container = ProviderContainer(
       overrides: [
+        core.hermesRoomNamesProvider.overrideWith(_Names.new),
         hermesApiServiceProvider.overrideWith((ref) => ref.watch(_connection)),
         hermesBotsProvider.overrideWith((ref) async {
           await Future<void>.value();
@@ -419,6 +427,24 @@ void main() {
     final action = view.actions.single;
     expect(action.summary, 'ls seeds');
     expect(action.choices, ['once', 'deny']);
+  });
+
+  test('a name asked for goes out with the list before Hermes took it, and '
+      'the old one again', () async {
+    await rooms.rooms('w1');
+    final names =
+        container.read(core.hermesRoomNamesProvider.notifier) as _Names;
+    for (final (asked, listed) in [
+      ({'room-1': 'Weekly'}, 'Weekly'),
+      (const <String, String>{}, 'Greenhouse crew'),
+    ]) {
+      names.ask(asked);
+      await pumpEventQueue();
+      final list = seen.lastWhere(
+        (e) => e.event == ConduitEvents.hermesRoomsListChanged,
+      );
+      expect(HermesRooms.fromJson(list.payload).rooms.single.name, listed);
+    }
   });
 
   test('a watched room goes out when it changes, and stops after', () async {
