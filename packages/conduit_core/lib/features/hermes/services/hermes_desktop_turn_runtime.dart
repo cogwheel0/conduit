@@ -759,13 +759,14 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
 
     controller.add(HermesResponseCreated(binding.runtimeId));
     if (follows != null) {
-      for (final event in before) {
-        // Once it is over, they are of the turn after it.
-        if (terminal) {
-          _eventBuffer.add(event);
-        } else if (event.admissionId == admissionId) {
-          handleEvent(event);
-        }
+      for (final event in follows.events.take()) {
+        if (!terminal) handleEvent(event);
+      }
+      // Other turns' of the session, which nobody shows yet.
+      if (terminal) {
+        before
+            .where((event) => event.admissionId != admissionId)
+            .forEach(_eventBuffer.add);
       }
       if (follows.socket != _rpc.socketGeneration) reconcileAfterDisconnect();
       return response();

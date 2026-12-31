@@ -388,13 +388,14 @@ void _startedTurnCases(
   }
 
   /// Hermes answers what [beginsAsTheSocketGoes] left silent, and all that comes.
-  void answersReads() {
+  /// Each is answered by itself, the [last] first or as they were asked.
+  Future<void> answersReads({bool last = false}) async {
     gateway().handler = null;
     final reads = [
       for (final frame in gateway().sent)
         if (frame['method'] == 'session.resume') frame['id'],
     ];
-    for (final id in reads) {
+    for (final id in last ? reads.reversed : reads) {
       gateway().incoming.add(
         jsonEncode({
           'jsonrpc': '2.0',
@@ -402,6 +403,7 @@ void _startedTurnCases(
           'result': gateway().snapshot('local-1'),
         }),
       );
+      await _settle();
     }
   }
 
@@ -424,15 +426,17 @@ void _startedTurnCases(
     check(shown().last.$3).isTrue();
     unawaited(app.read(stopGenerationSettledProvider)());
     await _settle();
-    answersReads();
+    await answersReads();
     await _settle();
     await pumpEventQueue();
     check(gateway().calls('prompt.cancel').map((call) => call['admission_id']))
         .deepEquals(['adm-1']);
   });
 
-  test('and the next are both whole when this device follows the first only after '
-      'they ended', () async {
+  for (final first in [true, false]) {
+    test('and the next are both whole when this device follows '
+      '${first ? 'the first' : 'both'} only after they ended'
+      '${first ? '' : ', the next before the first'}', () async {
     open(_NativeHermesChat.new);
     await beginsAsTheSocketGoes((_) => _Authority.silent);
     final last = _pendingRow('adm-2', 3, text: 'And back?');
@@ -447,8 +451,7 @@ void _startedTurnCases(
     check([for (final (_, _, streams) in shown()) streams])
         .deepEquals([false, true, false, true]);
 
-    answersReads();
-    await _settle();
+    await answersReads(last: !first);
     await pumpEventQueue();
     check(shown()).deepEquals([
       ('user', 'When does the ferry go?', false),
@@ -456,7 +459,8 @@ void _startedTurnCases(
       ('user', 'And back?', false),
       ('assistant', 'At ten.', false),
     ]);
-  });
+    });
+  }
 
   for (final (what, chat, more) in <
     (String, ActiveConversationNotifier Function(), Map<String, Object?>)

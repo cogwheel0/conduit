@@ -133,6 +133,12 @@ void _ownTurnCases(
         (started) => began.add(started.turn.id),
       );
       addTearDown(told.cancel);
+      gateway().event('session.info', {
+        'running': false,
+        'pending': gateway().pending,
+      }, seq: 40);
+      await _settle();
+      check(queued()).deepEquals(['adm-1', 'adm-2']);
       for (final id in ['adm-1', 'adm-2']) {
         gateway().event('message.start', {}, admission: id);
       }

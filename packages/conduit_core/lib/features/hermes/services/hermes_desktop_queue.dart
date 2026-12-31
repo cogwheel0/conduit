@@ -101,6 +101,13 @@ final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   /// queue: with its session, once Hermes has said that it took it.
   final Map<String, String?> queuedHere = {};
 
+  /// The submissions sent from here as turns that wait after all: each has its question
+  /// in its chat, with an answer that says so.
+  final Set<String> inChat = {};
+
+  /// What comes of the turns that began by themselves, for who follows them.
+  final List<HermesHeldEvents> held = [];
+
   final started = StreamController<HermesStartedTurn>.broadcast();
   StreamSubscription<HermesDesktopEvent>? starts;
 
@@ -376,7 +383,9 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
       own: own,
       asked: {
         for (final row in rows)
-          if (row['automation'] != true && row['display_kind'] == null)
+          if (row['automation'] != true &&
+              row['display_kind'] == null &&
+              !_queues.inChat.contains(row['input_id']))
             '${row['admission_id']}',
       },
     );
@@ -415,6 +424,9 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
   /// A turn that waited runs now: it is out of the queue in the same step in which
   /// its chat hears of it. A turn sent from here has a run already.
   void _turnBegan(HermesDesktopEvent event) {
+    _queues.held
+      ..forEach((held) => held.add(event))
+      ..removeWhere((held) => !held.open);
     if (event.type != 'message.start' || !_rpc.sessionAuthority) return;
     final runtime = event.sessionId;
     final listing = _queues[runtime];
@@ -431,13 +443,16 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     final here = _queues.queuedHere.containsKey(turn.submissionId);
     _queues.queuedHere.remove(turn.submissionId);
     final queue = _storedIdForRuntime(runtime) ?? runtime;
-    if (listing.asked.contains(turn.id) && !_queues.started.isClosed) {
+    if (listing.asked.contains(turn.id) && _queues.started.hasListener) {
+      final events = HermesHeldEvents(turn.id)..add(event);
+      _queues.held.add(events);
       _queues.started.add(
         HermesStartedTurn(
           storedId: queue,
           turn: turn,
           socket: _rpc.socketGeneration,
           queuedHere: here,
+          events: events,
         ),
       );
     }
@@ -456,6 +471,10 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         in _queues.entries.toList()) {
       final own = listing.own;
       if (own == null || own.submissionId != submissionId) continue;
+      _queues.inChat.add(submissionId!);
+      if (_queues.inChat.length > _kMaxHermesQueueListings) {
+        _queues.inChat.remove(_queues.inChat.first);
+      }
       _queues[runtime] = _HermesQueueListing(
         socket: listing.socket,
         epoch: listing.epoch,
