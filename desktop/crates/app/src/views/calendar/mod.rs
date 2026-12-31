@@ -47,6 +47,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::views::settings::controls;
+use crate::views::status::EndRoom;
 
 /// The calendars column's width.
 pub const CALENDARS_WIDTH: f32 = 224.;
@@ -380,8 +381,14 @@ impl CalendarPane {
             crate::views::a11y::announce_row(&row, next, items.len(), cx);
         }
         self.selected = Some((key, day));
-        self.scroll
-            .scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
+        let above = (self.agenda(cx)).map_or(0., |agenda| {
+            let rows = agenda_rows(&agenda);
+            rows.iter().take(row + 1).map(height_of).sum::<f32>()
+        });
+        if !EndRoom::clear(&self.scroll, px(above), cx) {
+            self.scroll
+                .scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
+        }
         cx.notify();
     }
 
@@ -415,7 +422,7 @@ impl CalendarPane {
             .iter()
             .enumerate()
             .map(|(i, calendar)| {
-                let badges = badges(calendar, &l);
+                let badges = format::badges(calendar, &l);
                 let only = calendar.visible && shown <= 1;
                 let dot = format::parse_color(calendar.color.as_deref()).unwrap_or(r.text_faint);
                 let id = calendar.id.clone();
@@ -554,6 +561,7 @@ impl CalendarPane {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .pb(crate::views::status::EndRoom::of(cx))
                     .px(px(6.))
                     .flex()
                     .flex_col()
@@ -601,6 +609,7 @@ impl CalendarPane {
             .map(|a| format::range_label(a, &l))
             .unwrap_or_default();
         div()
+            .debug_selector(|| "calendar-header".into())
             .flex_none()
             .h(px(52.))
             .px(px(16.))
@@ -712,6 +721,7 @@ impl CalendarPane {
                     let item = agenda.days[*d].items[*n].clone();
                     self.item_row(&agenda, &item, *d, i, window, cx)
                 }
+                // The room at the end.
                 None => div().into_any_element(),
             })
             .collect()
@@ -811,6 +821,7 @@ impl CalendarPane {
         let menu_item = item.clone();
         div()
             .id(ElementId::NamedInteger("calendar-item".into(), row as u64))
+            .debug_selector(move || format!("calendar-row-{row}"))
             .role(Role::Row)
             .aria_label(SharedString::from(label))
             .aria_selected(selected)
@@ -967,19 +978,12 @@ impl CalendarPane {
                     .then(|| ("calendar-empty-add", l.calendar_add_event(), false)),
             );
         }
+        let rows = agenda_rows(agenda);
+        let heights = rows.iter().map(height_of);
+        let sizes = heights.map(|height| size(px(AGENDA_WIDTH), px(height)));
         let sizes = Rc::new(
-            agenda_rows(agenda)
-                .iter()
-                .map(|row| {
-                    size(
-                        px(AGENDA_WIDTH),
-                        px(match row {
-                            AgendaRow::Stale => NOTICE_HEIGHT,
-                            AgendaRow::Day(_) => DAY_HEIGHT,
-                            AgendaRow::Item(..) => ITEM_HEIGHT,
-                        }),
-                    )
-                })
+            sizes
+                .chain(EndRoom::row(AGENDA_WIDTH, cx))
                 .collect::<Vec<_>>(),
         );
         v_virtual_list(
@@ -995,22 +999,12 @@ impl CalendarPane {
     }
 }
 
-/// What a calendar's row says about it: Default, Shared, Read-only.
-fn badges(calendar: &CalendarDto, l: &L10n) -> String {
-    if calendar.scheduled {
-        return l.calendar_read_only_badge();
+fn height_of(row: &AgendaRow) -> f32 {
+    match row {
+        AgendaRow::Stale => NOTICE_HEIGHT,
+        AgendaRow::Day(_) => DAY_HEIGHT,
+        AgendaRow::Item(..) => ITEM_HEIGHT,
     }
-    let mut out = vec![];
-    if calendar.owned && calendar.is_default {
-        out.push(l.calendar_default_badge());
-    }
-    if !calendar.owned {
-        out.push(l.calendar_shared_badge());
-    }
-    if !calendar.writable {
-        out.push(l.calendar_read_only_badge());
-    }
-    out.join(" · ")
 }
 
 /// A calendar's colour as a dot.

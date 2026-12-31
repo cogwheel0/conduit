@@ -497,6 +497,7 @@ impl ChannelTimeline {
             }
         };
         div()
+            .debug_selector(|| format!("page-row-{ix}"))
             .w_full()
             .flex()
             .justify_center()

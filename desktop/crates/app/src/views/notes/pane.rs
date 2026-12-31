@@ -105,6 +105,9 @@ const RUN_END_WAIT: Duration = Duration::from_secs(3);
 /// The text column's widest.
 const COLUMN: f32 = 720.;
 
+/// How much of its lower edge the status line takes, with its button.
+pub const FOOTER: f32 = 40.;
+
 /// The pane's commands from its toolbar menus (AI, More, Pages, Format).
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = conduit_notes, no_json)]
@@ -1377,7 +1380,10 @@ impl Render for NotePane {
                     .child(self.editor.clone())
                     .children(self.waiting_recordings(&t, cx))
                     .children(self.listed_files(&t, cx))
-                    .child(div().h(px(40.) + self.still.room.get()));
+                    // Both can lie over it at once, the window's banner above the note's.
+                    .child(div().debug_selector(|| "note-end".into()).h(px(40.)
+                        + self.still.room.get()
+                        + crate::views::status::EndRoom::of(cx)));
                 let scroll = self.editor.read(cx).scroll.clone();
                 let editor_focus = self.editor.read(cx).focus.clone();
                 let editor = self.editor.downgrade();

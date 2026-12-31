@@ -31,6 +31,7 @@ use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::accounts::InSession;
+use crate::views::status::EndRoom;
 use crate::views::terminal::names::{spelled_out_name, undisguised_name};
 use crate::views::terminal::viewer::{Turn, Until};
 
@@ -801,8 +802,13 @@ impl FilesView {
             Some(i) => (i as isize + by).clamp(0, self.entries.len() as isize - 1) as usize,
         };
         self.selected = Some(self.entries[next].path.clone());
-        self.scroll
-            .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+        // A folder being named has the first row; no key comes here then.
+        let bottom = px((next + 1) as f32 * ROW_HEIGHT);
+        let scroll = self.scroll.0.borrow().base_handle.clone();
+        if !EndRoom::clear(&scroll, bottom, cx) {
+            self.scroll
+                .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+        }
         cx.notify();
     }
 
@@ -1076,7 +1082,9 @@ impl Render for FilesView {
             };
             rows.push(RowData::Entry(entry.clone(), edit));
         }
-        let count = rows.len();
+        // Rows of one height: as many empty ones as the room at the end takes.
+        let room = (f32::from(EndRoom::of(cx)) / ROW_HEIGHT).ceil() as usize;
+        let count = rows.len() + if rows.is_empty() { 0 } else { room };
         let selected = self.selected.clone();
         let focused = self.focus.contains_focused(window, cx);
         let weak = cx.entity().downgrade();
@@ -1085,7 +1093,10 @@ impl Render for FilesView {
             let rows = rows.clone();
             move |range, _window, cx| {
                 range
-                    .map(|i| file_row(&rows[i], i, selected.as_deref(), focused, &weak, cx))
+                    .map(|i| match rows.get(i) {
+                        Some(row) => file_row(row, i, selected.as_deref(), focused, &weak, cx),
+                        None => div().h(px(ROW_HEIGHT)).into_any_element(),
+                    })
                     .collect::<Vec<_>>()
             }
         })
@@ -1230,6 +1241,7 @@ fn file_row(
     };
     let mut d = div()
         .id(SharedString::from(format!("terminal-file-{index}")))
+        .debug_selector(|| format!("page-row-{index}"))
         .role(Role::ListBoxOption)
         .aria_label(SharedString::from(label))
         .aria_selected(is_selected)
