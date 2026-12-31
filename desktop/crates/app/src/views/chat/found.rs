@@ -2,8 +2,8 @@
 //! note's title, a citation, a PDF's chip, a formula. The text view paints a fill
 //! behind words alone, and scrolls to words alone. An element has its place in the
 //! source, which says where its text is: with a match there it stands on that one's
-//! fill, whole, and Find scrolls to it. A code block marks the letters itself: its
-//! text is what it shows.
+//! fill, whole, and Find scrolls to it. A picture, a card and a diagram are framed in
+//! it. A code block marks the letters itself: its text is what it shows.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -97,8 +97,8 @@ pub fn is_marked(state: EntityId, cx: &App) -> bool {
         .is_some_and(|found| found.strong_count() > 0)
 }
 
-/// The matches in the code of a block, `node` in `state`'s text.
-pub fn in_code(state: EntityId, node: &MarkdownNode, cx: &App) -> CodeMarks {
+/// The matches in the text of a block, `node` in `state`'s text.
+pub fn in_block(state: EntityId, node: &MarkdownNode, cx: &App) -> CodeMarks {
     let found = (cx.try_global::<AllFound>()).and_then(|all| all.texts.get(&state)?.upgrade());
     let at = |found: &Found| found.text.range_for_source(node.source_range()?);
     let Some((found, at)) = found.and_then(|found| at(&found).map(|at| (found, at))) else {
@@ -122,6 +122,21 @@ pub fn in_code(state: EntityId, node: &MarkdownNode, cx: &App) -> CodeMarks {
         fills,
         show: (shown.filter(|_| shows).and_then(inside)).map(|range| (range, found.place.clone())),
     }
+}
+
+/// The fill of an element that stands for `part` of a block's text: that of the current
+/// match, if it holds more than one.
+pub fn fill_in(marks: &CodeMarks, part: Range<usize>) -> Option<Fill> {
+    let here = (marks.fills.iter()).filter(|(at, _)| at.start < part.end && part.start < at.end);
+    let color = here
+        .map(|(_, color)| *color)
+        .max_by(|one, other| one.a.total_cmp(&other.a))?;
+    let shown = marks.show.as_ref();
+    let place = shown.filter(|(at, _)| part.contains(&at.start));
+    Some(Fill {
+        color,
+        place: place.map(|(_, place)| place.clone()),
+    })
 }
 
 /// The fill of an element in `state`'s text: that of the current match, if it holds
@@ -163,5 +178,27 @@ pub fn scroll_to_shown(_: Vec<Bounds<Pixels>>, window: &mut Window, cx: &mut App
         found.to_show.take();
     } else {
         window.request_animation_frame();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Of several pictures in one block only those with a match have its fill, and only
+    /// the one with the current match is scrolled to.
+    #[test]
+    fn a_part_has_the_fill_of_the_matches_in_it() {
+        let soft = gpui_kit::black().opacity(0.1);
+        let strong = gpui_kit::black().opacity(0.3);
+        let marks = CodeMarks {
+            fills: vec![(5..8, soft), (9..11, strong), (20..22, soft)],
+            show: Some((9..11, Place::default())),
+        };
+        let of = |part| fill_in(&marks, part).map(|fill| (fill.color, fill.place.is_some()));
+        assert_eq!(of(0..5), None);
+        assert_eq!(of(5..12), Some((strong, true)));
+        assert_eq!(of(11..20), None);
+        assert_eq!(of(20..30), Some((soft, false)));
     }
 }

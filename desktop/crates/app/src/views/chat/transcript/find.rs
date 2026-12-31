@@ -796,6 +796,35 @@ mod tests {
         finds_zephyr(&format!("Read $\\frac{{{long} zephyr$ first."), cx);
     }
 
+    /// What stands on a line of its own, and a picture in one, is marked and brought into
+    /// view, too.
+    #[gpui_kit::test]
+    fn a_match_in_a_block_or_a_picture_is_marked(cx: &mut TestAppContext) {
+        let far = "Plain words about harbours.\n\n".repeat(30);
+        for text in [
+            "$$\nzephyr + 1\n$$",
+            "$$\n\\frac{zephyr\n$$",
+            "![Zephyr](https://pics.example.org/a.png)",
+            "![Quay](https://pics.example.org/a.png)\n![Zephyr](https://pics.example.org/b.png)",
+            "See ![Zephyr](https://pics.example.org/a.png) here.",
+            "[Zephyr](https://docs.example.org/guide.pdf)",
+            "```mermaid\ngraph LR\n  zephyr --> quay\n```",
+        ] {
+            let (.., cx) = finds_zephyr(&format!("First.\n\n{text}\n\nLast."), cx);
+            let mark = cx.debug_bounds(STRONG).expect(text).size;
+            assert!(mark.width > px(4.) && mark.height > px(4.), "{text}");
+            assert!(cx.debug_bounds(SOFT).is_none(), "{text}");
+
+            let text = format!("{far}{text}\n\n{far}");
+            let (transcript, cx) = painted(vec![message("a1", "assistant", &text)], cx);
+            transcript.update(cx, |t, cx| t.set_find(Some("zephyr".into()), cx));
+            frames(cx);
+            let mark = cx.debug_bounds(STRONG).expect("a mark far down");
+            let seen = mark.top() < px(400.) && mark.bottom() > px(0.);
+            assert!(seen, "{text}: {mark:?}");
+        }
+    }
+
     /// A link to a PDF that nothing opens is words like any other: they wrap, and the
     /// text view has a place for each, on which it paints a match.
     #[gpui_kit::test]

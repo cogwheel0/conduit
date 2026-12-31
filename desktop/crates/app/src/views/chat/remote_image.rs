@@ -23,6 +23,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, IconButton};
+use conduit_components::views::markdown::{Fill, FillOf, framed};
 use gpui_kit::base::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
     markdown_ast as mdast,
@@ -30,11 +31,12 @@ use gpui_kit::base::text::{
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ElementId, ImageSource, MouseButton, MouseDownEvent, Role, SharedString,
-    Window, div, img, px,
+    AnyElement, App, ElementId, EntityId, ImageSource, MouseButton, MouseDownEvent, Role,
+    SharedString, Window, div, img, px,
 };
 
 use super::blocks::{fit_image, spinner};
+use super::found;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::files::{file_image_state, retry_file_image};
 use crate::stores::media::{
@@ -50,7 +52,9 @@ struct ImageLink {
 }
 
 /// `![alt](url)` that is not a `data:` picture (TextView draws those).
-pub struct ImagePlugin;
+pub struct ImagePlugin {
+    pub fill: FillOf,
+}
 
 impl MarkdownPlugin for ImagePlugin {
     fn name(&self) -> &str {
@@ -86,9 +90,14 @@ impl MarkdownPlugin for ImagePlugin {
         cx: &mut App,
     ) -> Option<InlineElement> {
         let link = node.data::<ImageLink>()?.clone();
-        Some(InlineElement::new(markdown_image(
-            &link.url, &link.alt, window, cx,
-        )))
+        let picture = markdown_image(&link.url, &link.alt, window, cx);
+        Some(InlineElement::new(match (self.fill)(node, cx) {
+            None => picture,
+            fill => {
+                let holder = div().flex().flex_none();
+                framed(holder, picture, fill, cx.conduit().card_radius())
+            }
+        }))
     }
 }
 
@@ -108,6 +117,18 @@ enum MediaItem {
 pub struct MediaBlockPlugin {
     /// As [`super::pdf_card::PdfLinkPlugin::server`].
     pub server: bool,
+    /// The state of the text it is in.
+    pub text: EntityId,
+}
+
+impl MediaItem {
+    /// The words it stands for.
+    fn words(&self) -> &str {
+        match self {
+            Self::Image { alt, .. } => alt,
+            Self::Pdf { label, .. } => label,
+        }
+    }
 }
 
 /// The paragraph's pictures and PDF links, when that is all it holds.
@@ -149,33 +170,35 @@ impl MarkdownPlugin for MediaBlockPlugin {
             return None;
         };
         let items = media_items(p, self.server)?;
-        let text: Vec<String> = items
-            .iter()
-            .map(|i| match i {
-                MediaItem::Image { alt, .. } => alt.clone(),
-                MediaItem::Pdf { label, .. } => label.clone(),
-            })
-            .collect();
-        Some(MarkdownNode::new("conduit-chat-media", items).text(text.join("\n")))
+        let text: Vec<&str> = items.iter().map(MediaItem::words).collect();
+        let text = text.join("\n");
+        Some(MarkdownNode::new("conduit-chat-media", items).text(text))
     }
 
     fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let items = node.data::<Vec<MediaItem>>().cloned().unwrap_or_default();
         let t = cx.conduit().clone();
-        let children: Vec<AnyElement> = items
+        let marks = found::in_block(self.text, node, cx);
+        let mut end = 0;
+        let children: Vec<(AnyElement, Option<Fill>)> = items
             .iter()
-            .map(|item| match item {
-                MediaItem::Image { url, alt } => markdown_image(url, alt, window, cx),
-                MediaItem::Pdf { url, label } => {
-                    super::pdf_card::pdf_card(url, label, self.server, window, cx).unwrap_or_else(
-                        || {
-                            div()
-                                .text_color(t.roles.text_subtle)
-                                .child(SharedString::from(label.clone()))
-                                .into_any_element()
-                        },
-                    )
-                }
+            .map(|item| {
+                let start = end;
+                end += item.words().len() + 1;
+                let fill = found::fill_in(&marks, start..end - 1);
+                let element = match item {
+                    MediaItem::Image { url, alt } => markdown_image(url, alt, window, cx),
+                    MediaItem::Pdf { url, label } => {
+                        super::pdf_card::pdf_card(url, label, self.server, window, cx)
+                            .unwrap_or_else(|| {
+                                div()
+                                    .text_color(t.roles.text_subtle)
+                                    .child(SharedString::from(label.clone()))
+                                    .into_any_element()
+                            })
+                    }
+                };
+                (element, fill)
             })
             .collect();
         // Each at its own width (a picture's frame hugs it), not stretched.
@@ -185,12 +208,11 @@ impl MarkdownPlugin for MediaBlockPlugin {
         column()
             .id(ElementId::NamedInteger("media".into(), at as u64))
             .gap(px(4.))
-            .children(
-                children
-                    .into_iter()
-                    .enumerate()
-                    .map(|(n, child)| column().id(n).child(child)),
-            )
+            .children(children.into_iter().enumerate().map(|(n, (child, fill))| {
+                column()
+                    .id(n)
+                    .child(framed(column(), child, fill, t.card_radius()))
+            }))
     }
 }
 
