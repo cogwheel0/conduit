@@ -121,8 +121,9 @@ final class HermesService {
       hermesThinkingChangesProvider,
       (_, _) => _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged()),
     );
-    _listNews = HermesListNews(_container, _announce,
-        begins: _listBegins, isArchived: (id) => _known[id]?.archived ?? false);
+    listNews = HermesListNews(_container, _announce,
+        begins: _listBegins, isRunning: _isRunning,
+        isArchived: (id) => _known[id]?.archived ?? false);
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(
@@ -166,7 +167,7 @@ final class HermesService {
     _archivedFailed = null;
   }
 
-  late final HermesListNews<_ListBegan> _listNews;
+  late final HermesListNews<_ListBegan> listNews;
   ProviderSubscription<bool>? _scheduledWatch;
   ProviderSubscription<int>? _askedWatch;
   ProviderSubscription<int>? _thinkingWatch;
@@ -197,7 +198,7 @@ final class HermesService {
     _askedWatch?.close();
     _thinkingWatch?.close();
     _titleWatch?.close();
-    _listNews.dispose();
+    listNews.dispose();
   }
 
   void _announceChat(String sessionId) => _events?.emit(
@@ -520,7 +521,7 @@ final class HermesService {
       if (hermesIsChangingSessions(_container.read(hermesApiServiceProvider))) {
         if (_lastListed() case final last?) return last;
       }
-      final justRead = _listNews.takeRead();
+      final justRead = listNews.takeRead();
       final began = justRead ?? _listBegins();
       final read = await _readLists(again: justRead == null);
       if (generation == _generationNow) return _listed(read, began);
@@ -642,7 +643,7 @@ final class HermesService {
         archived: session.archived,
         hidden: session.hidden,
         source: session.source,
-        running: _tellsRunning(session.id),
+        running: listNews.tellsRunning(session.id),
         unread: session.unread == null
             ? null
             : session.unread! && !_readOnScreen(session),
@@ -828,21 +829,6 @@ final class HermesService {
     final service = _container.read(hermesApiServiceProvider);
     return service is HermesDesktopApiService &&
         service.turnStateFor(sessionId) == HermesDesktopTurnState.running;
-  }
-
-  /// The sessions that the windows were last told run.
-  final Set<String> _toldRunning = <String>{};
-
-  bool _tellsRunning(String sessionId) {
-    final runs = _isRunning(sessionId);
-    runs ? _toldRunning.add(sessionId) : _toldRunning.remove(sessionId);
-    return runs;
-  }
-
-  /// Hermes says that [sessionId] runs no more. A Stop is told before that, with the
-  /// session still running there.
-  void ranOut(String sessionId) {
-    if (_toldRunning.contains(sessionId) && !_isRunning(sessionId)) _announce();
   }
 
   /// A turn started or ended in [sessionId]: its row's spinner follows.
@@ -1392,16 +1378,11 @@ final class HermesService {
     HermesTranscriptPagingState? nextPaging;
     if (service is HermesDesktopApiService) {
       // An undo that comes while this is read is the next read's.
-      final undone = service.takeShortenedTranscript(sessionId);
-      final HermesTranscriptPage page;
-      try {
-        page = await _guard(() => service.getSessionMessagesPage(sessionId));
-      } on Object {
-        if (undone) service.leaveTranscriptShortened(sessionId);
-        rethrow;
-      }
+      final (page, undone) = await service.readShortened(
+        sessionId,
+        () => _guard(() => service.getSessionMessagesPage(sessionId)),
+      );
       final compacted = service.takeCompactedTranscript(sessionId);
-      final wasShortened = undone || compacted;
       final existing = _transcripts.find(sessionId)?.paging;
       final merged = mergeHermesTranscriptTailPage(
         existingRaw: existing?.loadedRaw ?? const [],
@@ -1409,7 +1390,7 @@ final class HermesService {
         existingHasOlder: existing?.hasOlder ?? false,
         existingNextOffset: existing?.nextOffset,
         existingNextCursor: existing?.nextCursor,
-        shortened: wasShortened,
+        shortened: undone || compacted,
       );
       raw = merged.raw;
       nextPaging = HermesTranscriptPagingState(

@@ -71,10 +71,20 @@ extension HermesSessionsRunning on HermesDesktopApiService {
   bool isTranscriptShortened(String storedId) =>
       _shortenedTranscripts.contains(storedId);
 
-  /// The read that took the mark of [storedId] ([takeShortenedTranscript]) failed: it is
-  /// the next one's.
-  void leaveTranscriptShortened(String storedId) =>
-      _shortenedTranscripts.add(storedId);
+  /// What [read] gives of [storedId], and whether it has the mark of an undo from before
+  /// it ([takeShortenedTranscript]). Where it fails, the mark is the next one's.
+  Future<(T, bool)> readShortened<T>(
+    String storedId,
+    Future<T> Function() read,
+  ) async {
+    final shortened = takeShortenedTranscript(storedId);
+    try {
+      return (await read(), shortened);
+    } on Object {
+      if (shortened) _shortenedTranscripts.add(storedId);
+      rethrow;
+    }
+  }
 
   /// Tells of a session, by its stored id, in which one begins or ends, and of one
   /// that has something new to read. Not of what a read itself finds unchanged: who

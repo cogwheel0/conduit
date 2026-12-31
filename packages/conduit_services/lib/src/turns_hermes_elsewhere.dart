@@ -14,7 +14,7 @@ extension _HermesElsewhere on TurnsService {
               _followHermes([hermesChatId(id)]);
               return;
             }
-            _hermes?.ranOut(id);
+            _hermes?.listNews.ranOut(id);
             if (service.isTranscriptShortened(id)) {
               unawaited(_readShortenedHermes(service, id));
             }
