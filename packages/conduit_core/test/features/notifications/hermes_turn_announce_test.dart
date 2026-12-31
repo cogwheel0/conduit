@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
@@ -42,6 +43,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../../support/on_fake_time.dart';
 
 const _config = HermesConfig(
   enabled: true,
@@ -119,6 +122,9 @@ final class _ScriptedHermesApi extends HermesApiService {
   @override
   Future<void> stopRun(String runId, {CancelToken? cancelToken}) async {}
 
+  /// How many checks of a run don't reach Hermes.
+  int outOfReach = 0;
+
   /// How long the first check of a run takes: the turn's check of an
   /// earlier one.
   Duration getRunDelay = Duration.zero;
@@ -128,6 +134,10 @@ final class _ScriptedHermesApi extends HermesApiService {
     String runId, {
     CancelToken? cancelToken,
   }) {
+    if (outOfReach > 0) {
+      outOfReach--;
+      return Future.error(const SocketException('Network is unreachable'));
+    }
     final delay = getRunDelay;
     getRunDelay = Duration.zero;
     return Future<Map<String, dynamic>>.delayed(
@@ -162,6 +172,16 @@ final class _ScriptedHermesApi extends HermesApiService {
     if (!streaming.isCompleted) streaming.complete(open);
     return open.stream;
   }
+}
+
+final class _Host implements BackgroundExecutionPort {
+  final asked = <String>[];
+
+  @override
+  Future<void> begin(List<String> ids) async => asked.add('begin');
+
+  @override
+  Future<void> end(List<String> ids) async => asked.add('end');
 }
 
 /// A Desktop Gateway connection: not an API server service. Only what a
@@ -351,6 +371,25 @@ void main() {
           .equals(whole);
     });
   }
+
+  fakeTimeTest('a turn whose Hermes is out of reach holds the app only while it '
+      'can be reached, and is announced once, whole', () async {
+    final host = _Host();
+    final api = _ScriptedHermesApi(const <HermesRunEvent>[])
+      ..output = 'Low tide is at noon.'
+      ..outOfReach = 4;
+    final container = _container(
+      api,
+      host: [answerHoldHostProvider.overrideWithValue(host)],
+    )..listen(answerHoldProvider, (_, _) {});
+    addTearDown(container.dispose);
+
+    final turn = (await _runTurn(container)).single;
+    check(turn.failed).isFalse();
+    check(turn.message.content).equals('Low tide is at noon.');
+    await Future<void>.delayed(kAnswerHoldTail);
+    check(host.asked).deepEquals(['begin', 'end', 'begin', 'end']);
+  });
 
   // Hermes titles a chat during its turn. A gateway that announces no title
   // still lists it once the turn is over, and the open chat takes it.

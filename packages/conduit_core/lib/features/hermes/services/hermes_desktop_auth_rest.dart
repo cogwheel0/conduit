@@ -54,6 +54,14 @@ final class HermesDesktopHttpException implements Exception {
   String toString() => 'Hermes dashboard request failed ($status).';
 }
 
+@visibleForTesting
+Uri? parseHermesOAuthUrl(Object? value) {
+  final uri = parseAllowedExternalLink(value?.toString() ?? '');
+  return uri != null && const {'http', 'https'}.contains(uri.scheme)
+      ? uri
+      : null;
+}
+
 /// Whether [error] says that this connection's sign-in at Hermes has ended,
 /// whichever way it signs in.
 bool hermesSignedOut(Object? error) =>

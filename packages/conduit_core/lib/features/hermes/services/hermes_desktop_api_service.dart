@@ -54,6 +54,9 @@ import 'package:conduit_core/features/hermes/services/hermes_stream_parser.dart'
 import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart'
+    show hermesRowsEndInAnswer;
+import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show hermesSandboxApprovalSummary;
 import 'package:conduit_core/features/hermes/services/hermes_tool_failure.dart';
@@ -83,6 +86,7 @@ part 'hermes_desktop_session_titles.dart';
 part 'hermes_desktop_session_tools.dart';
 part 'hermes_desktop_todos.dart';
 part 'hermes_desktop_turn_runtime.dart';
+part 'hermes_desktop_unheard_ends.dart';
 part 'hermes_desktop_working_directories.dart';
 
 typedef HermesDesktopCredentialsWriter = Future<void> Function(
@@ -636,14 +640,6 @@ String hermesExpandedAliasCommand(String target, String original) {
 bool hermesTranscriptHasNewPrompt(Set<String> baseline, Set<String> current) =>
     current.difference(baseline).isNotEmpty;
 
-@visibleForTesting
-Uri? parseHermesOAuthUrl(Object? value) {
-  final uri = parseAllowedExternalLink(value?.toString() ?? '');
-  return uri != null && const {'http', 'https'}.contains(uri.scheme)
-      ? uri
-      : null;
-}
-
 /// Hermes Dashboard REST + Desktop Gateway implementation.
 ///
 final class HermesDesktopApiService
@@ -823,6 +819,7 @@ final class HermesDesktopApiService
   final _sessionTurnStateChanges = StreamController<String>.broadcast();
   final Map<String, HermesDesktopTurnState> _sessionTurnStates = {};
   final _transcriptChanges = StreamController<String>.broadcast();
+  final _unheardEnds = <String>{};
 
   /// The agent's task list per chat (stored id), and which chat's changed.
   final Map<String, HermesTodoState> _todoStates = {};
@@ -886,6 +883,7 @@ final class HermesDesktopApiService
   bool _authoritativeRunning = true;
   bool _supportsMcpRpcLifecycle = true;
   bool _reconciliationStale = false;
+  AppLifecyclePort? _lifecycle;
   StreamSubscription<AppLifecyclePhase>? _lifecycleSubscription;
   int _desktopContract = 0;
 
@@ -914,6 +912,7 @@ final class HermesDesktopApiService
   /// reconciliation simply never becomes necessary.
   void startLifecycleObservation(AppLifecyclePort lifecycle) {
     if (_closed || _lifecycleSubscription != null) return;
+    _lifecycle = lifecycle;
     _lifecycleSubscription = lifecycle.changes.listen(
       _runtimeDidChangeAppLifecycleState,
     );

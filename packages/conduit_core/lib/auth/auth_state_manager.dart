@@ -1493,7 +1493,7 @@ class AuthStateManager extends _$AuthStateManager {
                 await _refusalEndsValidatedSession(token, stillOwnsValidation)) {
               DebugLogger.auth('Stored token rejected during background check');
               clearUnpromotedInheritedOwnership();
-              await onTokenInvalidated();
+              await _answerRefusalOf(token);
               return;
             }
             lastTransientError = error;
@@ -4720,7 +4720,7 @@ class AuthStateManager extends _$AuthStateManager {
     // An answer for another user keeps the issue, with the session.
     if (refused != null || error == null) return;
     if (isConfirmedAuthFailure(error)) {
-      await onTokenInvalidated();
+      await _answerRefusalOf(token);
       return;
     }
     if (error is DioException &&

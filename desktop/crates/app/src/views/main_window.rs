@@ -73,6 +73,7 @@ use crate::views::status::{
 use crate::views::toasts::{toast_dock, toast_overlay};
 
 pub mod material_hold;
+mod new_chat;
 mod side_pane_beside;
 
 #[cfg(target_os = "macos")]
@@ -241,6 +242,7 @@ impl MainWindow {
             cx.observe(&proxy, |_, _, cx| cx.notify()),
             cx.observe(&stores.palette, |_, _, cx| cx.notify()),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
+            cx.subscribe(&stores.navigation, Self::hermes_chat_left),
             cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe(&layout, |this, _, cx| {
                 this.follow_hermes(cx);
@@ -502,31 +504,6 @@ impl MainWindow {
             .update(cx, |n, cx| n.new_chat_from_outside(cx));
         self.chat_pane
             .update(cx, |p, cx| p.focus_composer(window, cx));
-    }
-
-    /// A pinned model in the sidebar: a new chat, with that model picked
-    /// once the composer shows the new chat.
-    pub fn new_chat_with_model(
-        &mut self,
-        model_id: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.shows_main(cx) {
-            return;
-        }
-        self.new_chat(false, window, cx);
-        let store = self.chat_pane.read(cx).composer.read(cx).composer.clone();
-        let id = model_id.to_string();
-        // The pin is the model the message goes to: a one-message `@` model
-        // and a comparison chosen before go.
-        cx.defer(move |cx| {
-            store.update(cx, |c, cx| {
-                c.set_mention(None, cx);
-                c.clear_compare(cx);
-                c.select_model(&id, cx)
-            })
-        });
     }
 
     /// The open chat's id, when the Chat menu can act on it (not another
