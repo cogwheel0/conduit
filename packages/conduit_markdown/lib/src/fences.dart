@@ -65,6 +65,9 @@ final class FenceScanner {
   /// The backticks or tildes that opened the code the next line stands in.
   String? get fence => _fence;
 
+  /// How many list items and quotes are open, one in the other.
+  int get containers => _open.length;
+
   /// Whether a list item or a quote is open.
   bool get inContainer => _open.isNotEmpty;
 

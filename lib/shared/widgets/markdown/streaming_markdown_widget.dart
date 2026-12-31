@@ -29,6 +29,7 @@ import 'renderer/latex_rendering_server.dart';
 import 'renderer/block_renderer.dart';
 import 'renderer/chunked_block_column.dart';
 import 'renderer/conduit_markdown_widget.dart';
+import 'renderer/fading_words.dart';
 
 const int _streamingDiagnosticsSampleInterval = 16;
 
@@ -148,9 +149,7 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
 
   /// Controls fading newly appended visible text while streaming.
   ///
-  /// This stays enabled by default for existing standalone callers. Live chat
-  /// explicitly disables it so token updates remain immediate; low-frequency
-  /// preview surfaces can retain the decorative reveal.
+  /// It is painted alone: [FadingWords].
   final bool enableStreamingTextFade;
 
   @visibleForTesting
@@ -193,6 +192,10 @@ class _StreamingMarkdownWidgetState
   CompiledMarkdownDocument? _displayPartsSourceDocument;
   bool _displayPartsWereStreaming = false;
   List<MarkdownDisplayPart>? _displayPartsMemo;
+
+  /// Whether some of the text is on screen: a part that comes now is new.
+  bool _hasBuiltParts = false;
+  final FadingOrder _fadingOrder = FadingOrder();
   /// The [StreamingMarkdownWidget.stateScopeId] of the version still shown
   /// while the chosen one is prepared.
   String? _shownScopeId;
@@ -478,11 +481,27 @@ class _StreamingMarkdownWidgetState
     // snapshot is ready (streaming must never show the settled skeleton).
     _pendingSettledSnapshot = null;
     _settledPreparationPending = false;
-    if (scopeChanged) {
-      _documentController.clearDocument();
+    if (scopeChanged || !_grew(oldWidget.content, widget.content)) {
+      _retirePreparationSession();
+      _invalidatePendingAsyncSnapshot();
     }
+    if (scopeChanged) _documentController.clearDocument();
     _markPendingStreamingContent(widget.content);
     _scheduleStreamingRefresh();
+  }
+
+  /// Whether [text] is [before] with more in it: at its end, or inside, as a
+  /// thought grows whose block is closed behind it. What is being made of
+  /// [before] is worth drawing then: where text comes faster than it is made,
+  /// there would be nothing to draw otherwise.
+  static bool _grew(String before, String text) {
+    if (text.startsWith(before)) return true;
+    if (text.length < before.length) return false;
+    var same = 0;
+    while (before.codeUnitAt(same) == text.codeUnitAt(same)) {
+      same++;
+    }
+    return text.endsWith(before.substring(same));
   }
 
   bool get _isWidgetTest =>
@@ -584,8 +603,8 @@ class _StreamingMarkdownWidgetState
     if (_pendingStreamingContent == content) {
       return;
     }
+    // What is being prepared stays good: this one is that with more in it.
     _pendingStreamingContent = content;
-    _snapshotGeneration += 1;
   }
 
   void _scheduleStreamingRefreshFrame() {
@@ -955,8 +974,6 @@ class _StreamingMarkdownWidgetState
       return _buildMarkdownWithCitations(
         document: document,
         stateScopeId: _scopeId,
-        enableStreamingTextFade:
-            widget.isStreaming && widget.enableStreamingTextFade,
         trimLastBlockBottomPadding: true,
         trimFirstBlockTopPadding: true,
       );
@@ -976,19 +993,23 @@ class _StreamingMarkdownWidgetState
             context,
             stableParts[index].document,
             visualizationRows,
-            _buildMarkdownWithCitations(
-              document: stableParts[index].document,
-              stateScopeId: _stateScopeIdForPart(stableParts[index]),
-              enableStreamingTextFade:
-                  widget.isStreaming &&
-                  widget.enableStreamingTextFade &&
-                  stableParts[index].isMutableTail,
-              trimLastBlockBottomPadding: index == stableParts.length - 1,
-              trimFirstBlockTopPadding: index == 0,
+            FadingWords(
+              enabled: widget.isStreaming && widget.enableStreamingTextFade,
+              isWanted: widget.enableStreamingTextFade,
+              isNew: _hasBuiltParts,
+              order: _fadingOrder,
+              child: _buildMarkdownWithCitations(
+                document: stableParts[index].document,
+                stateScopeId: _stateScopeIdForPart(stableParts[index]),
+                trimLastBlockBottomPadding: index == stableParts.length - 1,
+                trimFirstBlockTopPadding: index == 0,
+              ),
             ),
           ),
         ),
     ];
+
+    _hasBuiltParts = true;
 
     // This column — not the per-part block columns — is where a giant
     // settled message inflates: the display-part split produces one
@@ -1044,7 +1065,6 @@ class _StreamingMarkdownWidgetState
   Widget _buildMarkdownWithCitations({
     required CompiledMarkdownDocument document,
     required String? stateScopeId,
-    required bool enableStreamingTextFade,
     required bool trimLastBlockBottomPadding,
     required bool trimFirstBlockTopPadding,
   }) {
@@ -1055,7 +1075,6 @@ class _StreamingMarkdownWidgetState
       sources: widget.sources,
       onSourceTap: widget.onSourceTap,
       stateScopeId: stateScopeId,
-      enableStreamingTextFade: enableStreamingTextFade,
       heavyBlockPolicy: widget.isStreaming
           ? MarkdownHeavyBlockPolicy.defer
           : MarkdownHeavyBlockPolicy.eager,

@@ -418,13 +418,6 @@ AssistantFollowUpsView assistantFollowUpsView({
 /// one.
 typedef ChatModelPresentation = ({String? displayName, Model? matchedModel});
 
-/// The model name [message] stored with it, when it kept one.
-String? messageModelNameFallback(ChatMessage message) {
-  final raw = message.metadata?['modelName'] ?? message.metadata?['model_name'];
-  final value = raw?.toString().trim();
-  return value == null || value.isEmpty ? null : value;
-}
-
 /// [models] by id and by name, for [chatModelPresentation]; null when there
 /// are none. A Direct model reached through an Open WebUI server is also
 /// found by the server's id for it, which only [directModelRegistry] trusts.
@@ -533,7 +526,7 @@ ChatModelPresentation transcriptRowModelPresentation(
   }
   return chatModelPresentation(
     rawModel: message.model,
-    fallbackModelName: messageModelNameFallback(message),
+    fallbackModelName: messageModelName(message),
     models: models,
     modelLookup: modelLookup,
   );

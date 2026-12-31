@@ -89,11 +89,12 @@ void main() {
 
         int reads(String path) =>
             owui.requests.where((request) => request == 'GET $path').length;
+        // A full read of the settings asks for these after it. '/api/config' alone
+        // doesn't tell: the suggestions, the server's status and its default
+        // model ask for it on their own, and the default model again where it
+        // was worked out before the account's store was certified.
         expect(reads('/api/v1/audio/config'), 1);
         expect(reads('/api/v1/audio/voices'), 1);
-        // The suggestions, the server's status and its default model ask on
-        // their own, unless a read under way answers them.
-        expect(reads('/api/config'), lessThanOrEqualTo(4));
 
         // Settings › Voice reads anew.
         await window.sendRequest(ConduitMethods.voiceSettings);

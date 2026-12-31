@@ -147,6 +147,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   int _streamingProfileCharacters = 0;
   int _streamingProfileUtf8Bytes = 0;
   int _coldHermesRecoveryGeneration = 0;
+  ({String answer, Future<void> stored})? _hermesStopStored;
   _HermesAsk? _coldHermesAsk;
   HermesRunKey? _coldHermesRecoveryKey;
   String? _coldHermesRecoveryMessageId;
@@ -1334,6 +1335,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final key = owner.runKey(checkpoint.id);
     final registry = ref.read(hermesRunRegistryProvider);
     final recoverySettled = Completer<void>();
+    Future<void>? stopped;
     _coldHermesAsk = ask;
     _coldHermesRecoveryKey = key;
     _coldHermesRecoveryMessageId = checkpoint.id;
@@ -1343,16 +1345,15 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       cancellationSettled: recoverySettled.future,
       onCancelled: () {
         final messages = state;
-        _settleColdHermesCheckpoint(owner, checkpoint);
-        unawaited(
-          _stopStoredHermesTurn(
-            ref,
-            service,
-            conversation,
-            messages,
-            checkpoint,
-          ),
+        _settleColdHermesCheckpoint(owner, checkpoint, store: !ask.isStored);
+        final stored = stopped = _stopStoredHermesTurn(
+          ref,
+          service,
+          conversation,
+          messages,
+          checkpoint,
         );
+        _hermesStopStored = (answer: checkpoint.id, stored: stored);
       },
     );
     final cleanupSubscription = const Stream<void>.empty().listen((_) {});
@@ -1416,6 +1417,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
       }
     } finally {
+      await stopped;
+      if (_hermesStopStored?.stored == stopped) _hermesStopStored = null;
       if (!recoverySettled.isCompleted) recoverySettled.complete();
       registry.complete(key, cancelToken: cancelToken);
       if (identical(_coldHermesAsk, ask)) {
@@ -4379,6 +4382,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               ? null
               : localEchoRowForMessage(chatId, trailingUser),
           assistant: localEchoRowForMessage(chatId, assistant),
+          followsNothing:
+              trailingUser?.metadata?.containsKey('parentId') == true &&
+              message_tree.chatMessageParentId(trailingUser!) == null,
         );
       });
     } catch (error, stackTrace) {
@@ -4508,9 +4514,9 @@ List<Map<String, dynamic>>? _outputContinuedWith(
 /// Top-level (rather than a notifier method) so tests can pin payload
 /// completeness against the ChatMessage model.
 ///
-/// The `parentId` written here is only a placeholder for the payload map:
-/// `MessagesDao.upsertLocalEchoTurn` re-parents these rows via `_withParent`,
-/// rewriting both the row and `payload['parentId']` to the branch tip.
+/// The `parentId` is the one the message names. `MessagesDao.upsertLocalEchoTurn`
+/// goes by it only for a question not stored yet, and writes the parent it finds
+/// to both the row and `payload['parentId']`.
 ///
 /// The payload must carry every durable server-shape field the message has:
 /// the sync outbox rebuilds the full chat blob from these rows and the
@@ -4561,6 +4567,7 @@ MessageRowData localEchoRowForMessage(String chatId, ChatMessage message) {
       'isStreaming': message.isStreaming,
       if (message.role == 'assistant' && !message.isStreaming) 'done': true,
       if (message.model != null) 'model': message.model,
+      if (message.role == 'assistant') 'modelName': ?messageModelName(message),
       // Open WebUI reads these two from the message itself. They are projected
       // into metadata when a chat is read, so an echo that left them out would
       // drop an answer's column and its merged response from the stored row.

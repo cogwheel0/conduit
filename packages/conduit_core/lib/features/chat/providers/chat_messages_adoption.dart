@@ -873,7 +873,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
                     message.content.trim().isNotEmpty ||
                     message.statusHistory.isNotEmpty ||
                     message.followUps.isNotEmpty ||
-                    _messageModelName(message) != null)) ||
+                    messageModelName(message) != null)) ||
             (message.id == localTrailingUserId &&
                 message.id == serverTrailingUserId &&
                 (message.attachmentIds?.isNotEmpty == true ||
@@ -958,8 +958,8 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
       // (notably an empty placeholder whose first token hasn't landed).
       final shouldPreserveModelName =
           serverMessage.role == 'assistant' &&
-          _messageModelName(localMessage) != null &&
-          _messageModelName(serverMessage) == null;
+          messageModelName(localMessage) != null &&
+          messageModelName(serverMessage) == null;
       if (!preserveContent &&
           !shouldPreserveFollowUps &&
           !shouldPreserveStatusHistory &&
@@ -991,7 +991,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
         // The raw server map may carry an empty/whitespace `modelName` that the
         // union spread on top of the local one; restore the normalized local
         // value so an empty server field can't blank the displayed model name.
-        metadata['modelName'] = _messageModelName(preservedLocalMessage);
+        metadata['modelName'] = messageModelName(preservedLocalMessage);
       }
       merged.add(
         serverMessage.copyWith(

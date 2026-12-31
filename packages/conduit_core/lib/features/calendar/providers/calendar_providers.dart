@@ -250,8 +250,8 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// agenda that was read after the server took it.
   final _changes = <_Change>[];
 
-  /// The last new default asked for: one is sent at a time.
-  Future<void> _defaultAsked = Future<void>.value();
+  /// The last new default asked for: an account's are sent one at a time.
+  ({CalendarOwner owner, Future<void> over})? _defaultAsked;
 
   /// A change was shown, or taken back, while the agenda was built anew.
   /// Riverpod drops what a build still brings once the state is set, so the
@@ -279,6 +279,9 @@ class CalendarAgenda extends _$CalendarAgenda {
     _filter = const <String>{};
     _answers.removeWhere((_, answer) => !_isCurrent(answer.owner));
     _changes.removeWhere((change) => !_isCurrent(change.owner));
+    if (_defaultAsked case final last? when !_isCurrent(last.owner)) {
+      _defaultAsked = null;
+    }
     _buildDropped = false;
     // A read under way is older than this one.
     ++_loadGeneration;
@@ -672,14 +675,30 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// it looks the calendar up, so a shared or virtual one must never be sent.
   ///
   /// It shows at once, and the one before it again when the server refuses. Of
-  /// several the last counts.
-  Future<CalendarModel> makeDefault(
+  /// several the last counts: only its refusal is thrown.
+  Future<void> makeDefault(
     CalendarModel calendar, {
     required CalendarOwner owner,
-  }) {
-    final before = _defaultAsked;
+  }) async {
+    // One of an account before is nothing to this one's.
+    if (!_isCurrent(owner)) throw CalendarOwnerChangedException();
+    final last = _defaultAsked;
+    final before = last != null && _isCurrent(last.owner) ? last.over : null;
     final asked = Completer<void>();
-    _defaultAsked = asked.future;
+    final mine = _defaultAsked = (owner: owner, over: asked.future);
+    try {
+      await _makeDefault(calendar, owner, before: before, asked: asked);
+    } catch (_) {
+      if (_defaultAsked == mine || !_isCurrent(owner)) rethrow;
+    }
+  }
+
+  Future<void> _makeDefault(
+    CalendarModel calendar,
+    CalendarOwner owner, {
+    required Future<void>? before,
+    required Completer<void> asked,
+  }) {
     return _atOnce(
       owner,
       shows: agendaOf(owner)?.access?.canMakeDefault(calendar) ?? false,
@@ -701,7 +720,7 @@ class CalendarAgenda extends _$CalendarAgenda {
               CalendarDenial.notOwnCalendar,
             );
           }
-          return await operation.api.setDefaultCalendar(
+          await operation.api.setDefaultCalendar(
             calendar.id,
             authSnapshot: operation.owner._auth,
           );

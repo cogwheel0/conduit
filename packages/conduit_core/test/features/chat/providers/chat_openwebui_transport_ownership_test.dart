@@ -9883,17 +9883,18 @@ void main() {
         final (:api, :container, :message, :a, :b) = await running(_admin);
         final acknowledge = Completer<void>();
         api.holdStop = acknowledge;
+        final told = <Set<String>>[];
+        container.listen(stoppedAnswersProvider, (_, ids) => told.add(ids));
 
         final stopping = container.read(stopComparisonAnswerProvider)(a);
         await Future<void>.delayed(Duration.zero);
         check(api.stoppedTasks).deepEquals(['task-0']);
-        check(message(a).isStreaming).isTrue();
-
+        check((message(a).isStreaming, told.length)).equals((true, 0));
         acknowledge.complete();
         await stopping;
-        check(message(a).isStreaming).isFalse();
-        check(message(a).content).equals('A partial');
-        check(message(b).isStreaming).isTrue();
+        check(told.map((it) => [...it])).deepEquals([[a], []]);
+        check((message(a).content, message(b).isStreaming))
+            .equals(('A partial', true));
       });
 
       // Whether its reply then comes back or is lost.
