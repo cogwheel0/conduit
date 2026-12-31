@@ -39,6 +39,7 @@ import 'platform/android_ime_inset_resync.dart';
 import 'platform/android_tailscale_networks.dart';
 import 'platform/android_user_certificates.dart';
 import 'platform/device_colors.dart';
+import 'platform/touch_exploration.dart';
 import 'platform/flutter_app_lifecycle.dart';
 import 'platform/flutter_clipboard_port.dart';
 import 'platform/flutter_connectivity_port.dart';
@@ -342,6 +343,7 @@ void main() {
       final platformUiFuture = PlatformUiCapabilities.initialize();
       final userCertificatesFuture = readAndroidUserCertificates();
       final deviceColorsFuture = readDeviceColors();
+      unawaited(readTouchExploration());
 
       try {
         await QuickActionsBootstrap.initialize();

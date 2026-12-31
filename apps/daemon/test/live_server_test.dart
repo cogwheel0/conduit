@@ -4407,7 +4407,11 @@ void main() {
             'kept',
           );
           final toggled = await workspace.toggle(
-            WorkspaceRef(kind: WorkspaceKind.models, id: id),
+            WorkspaceToggle(
+              kind: WorkspaceKind.models,
+              id: id,
+              active: false,
+            ),
           );
           expect(toggled.active, isFalse);
           final exported = await workspace.export(
@@ -4506,7 +4510,11 @@ void main() {
           );
           expect(created.skill!.content, 'Tidy the text.');
           final toggled = await workspace.toggle(
-            WorkspaceRef(kind: WorkspaceKind.skills, id: id),
+            WorkspaceToggle(
+              kind: WorkspaceKind.skills,
+              id: id,
+              active: false,
+            ),
           );
           expect(toggled.active, isFalse);
           final exported = await workspace.export(
@@ -4768,7 +4776,11 @@ void main() {
             expect(row.functionCount, greaterThan(0));
             if (row.active != null) {
               final off = await workspace.toggle(
-                WorkspaceRef(kind: WorkspaceKind.tools, id: toolId),
+                WorkspaceToggle(
+                  kind: WorkspaceKind.tools,
+                  id: toolId,
+                  active: false,
+                ),
               );
               expect(off.active, isFalse);
             }

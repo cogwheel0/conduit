@@ -990,3 +990,36 @@ fn a_pick_during_the_read_counts_over_what_was_left(cx: &mut TestAppContext) {
         assert_eq!(disk.of("new"), ("One".into(), is_for.into()));
     }
 }
+
+/// A chat on another Hermes connection than the one in use says its own
+/// name, until another model is picked in it.
+#[gpui_kit::test]
+fn a_chat_says_its_own_hermes_connection(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.on_unless_set::<methods::ComposerOptions>(verdicts(None));
+    daemon.returns::<methods::ModelsList>(ModelList {
+        models: vec![
+            model("kestrel", "Kestrel"),
+            model("hermes:agent:default", "Harbour"),
+        ],
+        selected_id: Some("hermes:agent:default".into()),
+        selected_name: Some("Skerry".into()),
+        ..Default::default()
+    });
+    daemon.returns::<methods::DraftsGet>(Draft::default());
+    let _pick = daemon.hold::<methods::ModelsSelect>();
+    let rpc = daemon.rpc();
+    let store = cx.new(|_| ComposerStore::new(rpc, None));
+    store.update(cx, |s, cx| {
+        s.switch_draft(Some(key(Some("c1"))), "", cx);
+        s.refresh_models(cx);
+    });
+    cx.run_until_parked();
+    let name = |cx: &mut TestAppContext| store.read_with(cx, |s, _| s.selected_model_name());
+    assert_eq!(name(cx).as_deref(), Some("Skerry"));
+    // The one in use has the same id.
+    store.update(cx, |s, cx| s.select_model("hermes:agent:default", cx));
+    assert_eq!(name(cx).as_deref(), Some("Harbour"));
+    store.update(cx, |s, cx| s.select_model("kestrel", cx));
+    assert_eq!(name(cx).as_deref(), Some("Kestrel"));
+}

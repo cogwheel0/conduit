@@ -18,6 +18,7 @@ import 'inline_renderer.dart';
 import 'latex_preprocessor.dart';
 import 'latex_rendering_server.dart';
 import 'markdown_style.dart';
+import 'markdown_text.dart';
 import 'reading_direction.dart';
 
 @visibleForTesting
@@ -59,7 +60,6 @@ class ConduitMarkdownWidget extends ConsumerStatefulWidget {
     this.sources,
     this.onSourceTap,
     this.stateScopeId,
-    this.enableStreamingTextFade = false,
     this.heavyBlockPolicy = MarkdownHeavyBlockPolicy.eager,
     this.trimLastBlockBottomPadding = true,
     this.trimFirstBlockTopPadding = true,
@@ -97,9 +97,6 @@ class ConduitMarkdownWidget extends ConsumerStatefulWidget {
 
   /// Optional scope used to preserve state for remounted markdown blocks.
   final String? stateScopeId;
-
-  /// Whether newly appended visible text should fade while streaming.
-  final bool enableStreamingTextFade;
 
   /// Controls how expensive preview-backed blocks should behave.
   final MarkdownHeavyBlockPolicy heavyBlockPolicy;
@@ -179,7 +176,6 @@ class _ConduitMarkdownWidgetState extends ConsumerState<ConduitMarkdownWidget> {
       sources: widget.sources,
       onSourceTap: widget.onSourceTap,
       stateScopeId: widget.stateScopeId,
-      enableStreamingTextFade: widget.enableStreamingTextFade,
       heavyBlockPolicy: widget.heavyBlockPolicy,
       trimLastBlockBottomPadding: widget.trimLastBlockBottomPadding,
       trimFirstBlockTopPadding: widget.trimFirstBlockTopPadding,
@@ -231,7 +227,6 @@ class _CompiledMarkdownView extends StatefulWidget {
     this.sources,
     this.onSourceTap,
     this.stateScopeId,
-    this.enableStreamingTextFade = false,
     this.heavyBlockPolicy = MarkdownHeavyBlockPolicy.eager,
     this.trimLastBlockBottomPadding = true,
     this.trimFirstBlockTopPadding = true,
@@ -246,7 +241,6 @@ class _CompiledMarkdownView extends StatefulWidget {
   final List<ChatSourceReference>? sources;
   final void Function(int sourceIndex)? onSourceTap;
   final String? stateScopeId;
-  final bool enableStreamingTextFade;
   final MarkdownHeavyBlockPolicy heavyBlockPolicy;
   final bool trimLastBlockBottomPadding;
   final bool trimFirstBlockTopPadding;
@@ -258,21 +252,16 @@ class _CompiledMarkdownView extends StatefulWidget {
   State<_CompiledMarkdownView> createState() => _CompiledMarkdownViewState();
 }
 
-class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
-    with SingleTickerProviderStateMixin
-    implements MarkdownStreamingFade {
+class _CompiledMarkdownViewState extends State<_CompiledMarkdownView> {
   InlineRenderer? _inlineRenderer;
   LatexPreprocessor _latexPreprocessor = LatexPreprocessor();
-  late final AnimationController _streamingTextFadeController;
-  late final CurvedAnimation _streamingTextFade;
   Future<void>? _latexStartupFuture;
   Timer? _latexStartupRetryTimer;
   int _latexStartupRetryCount = 0;
-  int? _streamingTextFadeStartOffset;
 
   /// Cached base render, rebuilt only when the document identity (or a render
-  /// input such as the resolved style / LaTeX startup future) changes — never
-  /// per fade frame. Recognizer churn happens here, not in [build].
+  /// input such as the resolved style / LaTeX startup future) changes.
+  /// Recognizer churn happens here, not in [build].
   CompiledMarkdownDocument? _renderedDocument;
   // Identity-stable theme inputs the derived style depends on. The style object
   // itself is freshly derived every build, so caching on it would never reuse;
@@ -287,7 +276,6 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
   // the base tree (e.g. heavy-block policy flips defer->eager when streaming
   // ends and must re-hydrate previews).
   MarkdownHeavyBlockPolicy? _renderedHeavyBlockPolicy;
-  bool? _renderedEnableStreamingTextFade;
   bool? _renderedTrimLastBlockBottomPadding;
   bool? _renderedTrimFirstBlockTopPadding;
   LinkTapCallback? _renderedOnLinkTap;
@@ -298,24 +286,9 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
   Widget? _cachedView;
 
   @override
-  Listenable get listenable => _streamingTextFade;
-
-  @override
-  InlineTextFadeSpec? get spec => _buildStreamingTextFadeSpec();
-
-  @override
   void initState() {
     super.initState();
     widget.debugOnMounted?.call();
-    _streamingTextFadeController = AnimationController(
-      duration: const Duration(milliseconds: 320),
-      vsync: this,
-      value: 1,
-    )..addListener(_handleStreamingTextFadeTick);
-    _streamingTextFade = CurvedAnimation(
-      parent: _streamingTextFadeController,
-      curve: Curves.easeOutCubic,
-    );
     _hydrateDocument(widget.document);
   }
 
@@ -323,11 +296,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
   void didUpdateWidget(covariant _CompiledMarkdownView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.document != widget.document) {
-      _primeStreamingTextFade(oldWidget.document, widget.document);
       _hydrateDocument(widget.document);
-    } else if (!widget.enableStreamingTextFade &&
-        oldWidget.enableStreamingTextFade) {
-      _clearStreamingTextFade();
     }
   }
 
@@ -336,8 +305,6 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     _cancelLatexStartupRetry();
     widget.debugOnDisposed?.call();
     _inlineRenderer?.disposeRecognizers();
-    _streamingTextFade.dispose();
-    _streamingTextFadeController.dispose();
     super.dispose();
   }
 
@@ -399,26 +366,6 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     }
   }
 
-  InlineTextFadeSpec? _buildStreamingTextFadeSpec() {
-    final startOffset = _streamingTextFadeStartOffset;
-    if (!widget.enableStreamingTextFade || startOffset == null) {
-      return null;
-    }
-    final opacity = _streamingTextFade.value;
-    if (opacity >= 1) {
-      return null;
-    }
-    return InlineTextFadeSpec(startOffset: startOffset, opacity: opacity);
-  }
-
-  /// The streaming fade source for this view, or `null` when fading is disabled.
-  ///
-  /// When disabled the cached base render is shown directly with no animation
-  /// listener, preserving the plain non-streaming render.
-  MarkdownStreamingFade? _fadeSourceOrNull() {
-    return widget.enableStreamingTextFade ? this : null;
-  }
-
   bool _canReuseBaseRender({
     required Object themeKey,
     required TextTheme textTheme,
@@ -434,7 +381,6 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
         identical(_renderedLatexStartupFuture, _latexStartupFuture) &&
         _renderedTier == widget.document.renderTier &&
         _renderedHeavyBlockPolicy == widget.heavyBlockPolicy &&
-        _renderedEnableStreamingTextFade == widget.enableStreamingTextFade &&
         _renderedTrimLastBlockBottomPadding ==
             widget.trimLastBlockBottomPadding &&
         _renderedTrimFirstBlockTopPadding == widget.trimFirstBlockTopPadding &&
@@ -445,12 +391,11 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
         _renderedStateScopeId == widget.stateScopeId;
   }
 
-  /// Rebuilds the opacity-1 base render after its cheap cache keys change.
+  /// Rebuilds the base render after its cheap cache keys change.
   ///
   /// The span tree and gesture recognizers are produced once per content change
   /// (or when a render input such as the resolved [style] or LaTeX startup
-  /// future changes). Fade frames reuse this cache, so they never rebuild the
-  /// span tree or recreate [TapGestureRecognizer]s.
+  /// future changes).
   void _rebuildBaseRender(
     ConduitMarkdownStyle style, {
     required Object themeKey,
@@ -487,7 +432,6 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     _renderedLatexStartupFuture = _latexStartupFuture;
     _renderedTier = widget.document.renderTier;
     _renderedHeavyBlockPolicy = widget.heavyBlockPolicy;
-    _renderedEnableStreamingTextFade = widget.enableStreamingTextFade;
     _renderedTrimLastBlockBottomPadding = widget.trimLastBlockBottomPadding;
     _renderedTrimFirstBlockTopPadding = widget.trimFirstBlockTopPadding;
     _renderedOnLinkTap = widget.onLinkTap;
@@ -506,7 +450,6 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     _renderedLatexStartupFuture = null;
     _renderedTier = null;
     _renderedHeavyBlockPolicy = null;
-    _renderedEnableStreamingTextFade = null;
     _renderedTrimLastBlockBottomPadding = null;
     _renderedTrimFirstBlockTopPadding = null;
     _renderedOnLinkTap = null;
@@ -517,66 +460,10 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     _cachedView = null;
   }
 
-  void _primeStreamingTextFade(
-    CompiledMarkdownDocument previous,
-    CompiledMarkdownDocument next,
-  ) {
-    if (!widget.enableStreamingTextFade) {
-      _clearStreamingTextFade();
-      return;
-    }
-
-    final previousText = _visibleTextContent(previous);
-    final nextText = _visibleTextContent(next);
-    if (previousText.isEmpty || nextText.length <= previousText.length) {
-      _clearStreamingTextFade();
-      return;
-    }
-
-    final commonPrefixLength = _commonPrefixLength(previousText, nextText);
-    if (commonPrefixLength >= nextText.length) {
-      _clearStreamingTextFade();
-      return;
-    }
-
-    // Only fade when `next` is a true append of `previous`. Streaming markdown
-    // is not strictly append-only: as content grows the compiler can
-    // re-segment earlier text (e.g. a lone `*` becoming part of `**bold**`).
-    // If the common prefix diverges before the end of `previousText`, fading
-    // from that point would re-fade already-visible, stable text and flicker.
-    if (commonPrefixLength < previousText.length) {
-      _clearStreamingTextFade();
-      return;
-    }
-
-    _streamingTextFadeStartOffset = commonPrefixLength;
-    _streamingTextFadeController.value = 0;
-    _streamingTextFadeController.forward();
-  }
-
-  void _clearStreamingTextFade() {
-    _streamingTextFadeStartOffset = null;
-    _streamingTextFadeController.value = 1;
-  }
-
-  void _handleStreamingTextFadeTick() {
-    // Intermediate frames repaint via the [FadableRichText] AnimatedBuilders
-    // that listen to [_streamingTextFade] directly, so the document subtree is
-    // never rebuilt per frame. This listener only needs to settle the terminal
-    // state: once the suffix reaches full opacity, drop the start offset so the
-    // fade spec returns null and a later unrelated rebuild shows no stale fade.
-    if (_streamingTextFadeStartOffset == null) {
-      return;
-    }
-    if (_streamingTextFade.value >= 1) {
-      _streamingTextFadeStartOffset = null;
-    }
-  }
-
   void _hydrateDocument(CompiledMarkdownDocument document) {
     // The document changed: the cached base span tree / block widgets and their
     // recognizers no longer match. Invalidate so the next build rebuilds them
-    // once (recognizer churn happens here, not per fade frame).
+    // once.
     _invalidateBaseRender();
     _cancelLatexStartupRetry();
     _latexStartupRetryCount = 0;
@@ -677,16 +564,10 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     if (text.trim().isEmpty) {
       return const SizedBox.shrink();
     }
-    final rendered = inlineRenderer.renderWithRanges([
-      CompiledMarkdownText(text),
-    ]);
+    final rendered = inlineRenderer.render([CompiledMarkdownText(text)]);
     return DirectedBlock(
       rightToLeft: nodesReadRightToLeft(widget.document.nodes),
-      child: FadableRichText(
-        rendered: rendered,
-        style: style,
-        fade: _fadeSourceOrNull(),
-      ),
+      child: MarkdownText(rendered),
     );
   }
 
@@ -698,14 +579,10 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     if (inlineNodes.isEmpty) {
       return _buildPlainText(inlineRenderer, style);
     }
-    final rendered = inlineRenderer.renderWithRanges(inlineNodes);
+    final rendered = inlineRenderer.render(inlineNodes);
     return DirectedBlock(
       rightToLeft: nodesReadRightToLeft(inlineNodes),
-      child: FadableRichText(
-        rendered: rendered,
-        style: style,
-        fade: _fadeSourceOrNull(),
-      ),
+      child: MarkdownText(rendered),
     );
   }
 
@@ -718,9 +595,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
   /// Streaming documents reveal immediately instead of chunking: streamed
   /// messages grow block-by-block and the mutable tail must mount whole.
   /// Streaming is detected via [MarkdownHeavyBlockPolicy] — every streaming
-  /// render path passes `defer` and every settled path `eager` (the
-  /// streaming fade flag is not usable here: live chat streams with the
-  /// fade disabled).
+  /// render path passes `defer` and every settled path `eager`.
   static const int _chunkedBlockInflationThreshold =
       markdownChunkedPartInflationThreshold;
 
@@ -738,7 +613,6 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
       widget.stateScopeId,
       null,
       widget.heavyBlockPolicy,
-      _fadeSourceOrNull(),
     );
     final blocks = widget.document.blocks;
     if (blocks.length <= _chunkedBlockInflationThreshold) {
@@ -794,34 +668,4 @@ List<CompiledMarkdownNode> _richInlineNodes(CompiledMarkdownDocument document) {
     return node.children;
   }
   return <CompiledMarkdownNode>[node];
-}
-
-String _visibleTextContent(CompiledMarkdownDocument document) {
-  return document.nodes.map((node) => node.textContent).join();
-}
-
-int _commonPrefixLength(String previous, String next) {
-  final maxLength = previous.length < next.length
-      ? previous.length
-      : next.length;
-  var index = 0;
-  while (index < maxLength &&
-      previous.codeUnitAt(index) == next.codeUnitAt(index)) {
-    index += 1;
-  }
-  // The split offset is later used to slice TextSpans. Snap it off any
-  // surrogate-pair boundary so the fade never splits a non-BMP character
-  // (e.g. emoji) into lone surrogate halves, which would render as tofu/
-  // replacement glyphs during the fade animation.
-  if (index > 0 && index < next.length) {
-    final highSurrogate = next.codeUnitAt(index - 1);
-    final lowSurrogate = next.codeUnitAt(index);
-    if (highSurrogate >= 0xD800 &&
-        highSurrogate <= 0xDBFF &&
-        lowSurrogate >= 0xDC00 &&
-        lowSurrogate <= 0xDFFF) {
-      index -= 1;
-    }
-  }
-  return index;
 }

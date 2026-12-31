@@ -87,6 +87,11 @@ abstract class ModelList with _$ModelList {
     /// discovering at send time.
     String? selectedId,
 
+    /// What [selectedId] is called in this chat, where [models] names another:
+    /// the chat is on a saved Hermes connection that is not the one in use,
+    /// whose agent has the same id. A message there asks whether to switch.
+    String? selectedName,
+
     /// The picker's first list, as mobile's: the pinned models, or with
     /// none pinned the first few, the default and the selected one.
     @Default(<String>[]) List<String> featuredIds,

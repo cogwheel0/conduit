@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesNewestRowBefore;
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
     show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
@@ -632,6 +634,51 @@ void main() {
       check(joined.messages).length.equals(2);
       check(joined.messages.last.statusHistory.single.items)
           .deepEquals(stored.items);
+    }
+  });
+
+  test('the question itself is not what was there before it, with a picture or a '
+      'file too', () {
+    const picture = {
+      'type': 'input_image',
+      'image_url': 'https://harbour.example/pier.png',
+    };
+    const words = {'type': 'input_text', 'text': 'Is the harbour open?'};
+    const file = {
+      'type': 'input_file',
+      'filename': 'tides.txt',
+      'file_data': 'data:text/plain;base64,SGlnaA==',
+    };
+    // As a gateway stores them: what it added of the files follows the words.
+    const root = '/home/owl/.hermes';
+    const pictured = 'Is the harbour open?\n@image:$root/images/one.png';
+    const filed = 'Is the harbour open?\n@file:$root/attachments/tides.txt';
+    const read =
+        '$filed\n\n--- Attached Context ---\n\n📄 @file:$root/attachments/'
+        'tides.txt (1 tokens)\n```\nHigh\n```';
+    for (final (stored, question, before) in <(Object, Object, int)>[
+      ('Is the harbour open?', 'Is the harbour open? ', 6),
+      ('Until ten.', 'Is the harbour open?', 7),
+      (pictured, [words, picture], 6),
+      (filed, [words, file], 6),
+      (read, [words, file], 6),
+      ('@file:$root/attachments/tides.txt', [file], 6),
+      ('[User attached a file]\n@file:$root/attachments/tides.txt', [file], 6),
+      // The same words with other files, or none, are another question.
+      ('Is the harbour open?', [words, picture], 7),
+      ('Is the harbour open?', [words, file], 7),
+      (pictured, [words, file], 7),
+      (pictured, 'Is the harbour open?', 7),
+      (filed.replaceAll('tides', 'boats'), [words, file], 7),
+      ('$pictured\n@image:$root/images/two.png', [words, picture], 7),
+    ]) {
+      check(
+        hermesNewestRowBefore([
+          {'id': 3, 'role': 'assistant', 'content': 'It is.'},
+          {'id': 7, 'role': 'user', 'content': stored},
+        ], question),
+        because: '$stored for $question',
+      ).equals(before);
     }
   });
 

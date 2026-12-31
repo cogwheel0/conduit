@@ -311,6 +311,40 @@ Future<void> _stopRequestTasksQuietly(
   }
 }
 
+/// The answers that were stopped and still run here: what arrived of them is
+/// shown at once.
+final stoppedAnswersProvider =
+    NotifierProvider<StoppedAnswers, Set<String>>(StoppedAnswers.new);
+
+class StoppedAnswers extends Notifier<Set<String>> {
+  ProviderSubscription<List<ChatMessage>>? _ends;
+
+  @override
+  Set<String> build() {
+    ref.onDispose(() {
+      _ends?.close();
+      _ends = null;
+    });
+    return const {};
+  }
+
+  void add(Set<String> ids) {
+    state = {...state, ...ids};
+    // Not by [ref], whose own stay silent while no row looks.
+    _ends ??= ref.container.listen(chatMessagesProvider, (_, messages) {
+      final running = {
+        for (final message in messages)
+          if (message.isStreaming && state.contains(message.id)) message.id,
+      };
+      if (running.length < state.length) state = running;
+      if (running.isEmpty) {
+        _ends?.close();
+        _ends = null;
+      }
+    });
+  }
+}
+
 // Stop generation provider
 final stopGenerationProvider = Provider<void Function()>(_stopGenerationAction);
 
@@ -623,6 +657,7 @@ Future<bool> _stopAnswers(
       ...notifier._answersThisAccountRuns(inMessage: answer.id),
     ],
   };
+  ref.read(stoppedAnswersProvider.notifier).add(stoppedIds);
   // Another person's goes on, and can still be read.
   ref.read(finishedAnswerReadersProvider).answersStopped({
     for (final answer in stopping)
@@ -838,7 +873,11 @@ Future<bool> _stopAnswers(
   if (stoppedClientOwnedRun) {
     if (named == null || ownRunStopped == null) {
       ownRunStopped?.ignore();
-      return Future<bool>.value(true);
+      final hermes = notifier._hermesStopStored;
+      // Read again before it is stored, the answer would be going on.
+      return hermes != null && stoppedIds.contains(hermes.answer)
+          ? hermes.stored.then((_) => true)
+          : Future<bool>.value(true);
     }
     return ownRunStopped.catchError((Object _) => false);
   }

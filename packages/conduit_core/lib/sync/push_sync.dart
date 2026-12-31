@@ -688,6 +688,12 @@ class PushSync {
             final sent = pushed[stored.key];
             return sent != null && !_showsOther(stored.value, sent);
           });
+      // One that the server ended before this last read. Where that left the
+      // chat's date as it was, no pull would see it.
+      final endedMeanwhile = {
+        for (final id in uncertain)
+          if (landed?[id]?.payload['done'] == true) id,
+      };
       // At once, so the marks go only with the landing that settles them.
       await _db.transaction(() async {
         // Store serverUpdatedAt + clear dirty ONLY for the captured snapshot:
@@ -743,14 +749,16 @@ class PushSync {
               ? serverUpdatedAt
               : null,
         );
-        if (!saved) return;
+        if (!saved && endedMeanwhile.isEmpty) return;
         // Text it took from the server's copy (marked, so a failed attempt's
         // take still counts) is news while the chat is still held unread
         // from when that text was stored: no read here since.
         final unseen =
             taken.isNotEmpty &&
             ((await _db.chatsDao.getChat(chatId))?.heldUnread ?? false);
-        if (unseen) {
+        if (!saved) {
+          // Nothing here dated the chat.
+        } else if (unseen) {
           await _db.chatsDao.dateThroughPushOfServerText(
             chatId,
             serverUpdatedAt,
@@ -765,7 +773,13 @@ class PushSync {
           // stores it. Unless the user's own Mark as Read covers it.
           final held = await _db.chatsDao.getChat(chatId);
           if (held != null && _coveredByMarkAsRead(held, landed, pushed)) {
-            await _db.chatsDao.keepReadThroughOwnPush(chatId, serverUpdatedAt);
+            // Held already, so a pull brings it.
+            if (saved) {
+              await _db.chatsDao.keepReadThroughOwnPush(
+                chatId,
+                serverUpdatedAt,
+              );
+            }
           } else {
             await _db.chatsDao.holdUnreadUntilPulled(chatId, serverUpdatedAt);
           }

@@ -49,16 +49,23 @@ final class _TwoAgents extends HermesConfigController {
     name: connectionId,
   );
 
+  final _names = {'pier': 'pier', 'gate': 'gate'};
+
   @override
   List<HermesConnectionProfile> get connections => [
-    for (final id in ['pier', 'gate'])
+    for (final MapEntry(key: id, value: name) in _names.entries)
       HermesConnectionProfile(
         id: id,
-        name: id,
+        name: name,
         baseUrl: 'https://$id.example',
         documentTrustPrincipalId: id,
       ),
   ];
+
+  void rename(String id, String name) {
+    _names[id] = name;
+    ref.read(hermesConnectionsRevisionProvider.notifier).bump();
+  }
 
   void turn({required bool on}) => state = state.copyWith(enabled: on);
 }
@@ -418,6 +425,57 @@ void _onThisDevice() {
           .equals('gate');
     });
 
+    test('Hermes: one that only its session says is on another connection is '
+        'called by the name that one has now', () async {
+      final app = await begin(agent: 'gate');
+      app.discovery.list(const []);
+      final gate = hermesSyntheticModel(name: 'gate');
+      app.container.read(selectedModelProvider.notifier).set(gate);
+      final hermes =
+          app.container.read(hermesConfigProvider.notifier) as _TwoAgents;
+      open(
+        app,
+        markNativeHermesConversation(
+          Conversation(
+            id: 'local:hermes_tides',
+            title: 'Tides',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: gate.id,
+            metadata: {
+              'hermesSessionId': 'tides',
+              kHermesConnectionIdentityMetadataKey:
+                  HermesConfigController.connectionIdentityFor(
+                    hermes.connections.first,
+                  ),
+            },
+          ),
+        ),
+      );
+      app.container.listen(openChatModelShownProvider, (_, _) {});
+      await pumpEventQueue();
+      check(app.container.read(openChatModelShownProvider).own).equals('pier');
+      hermes.rename('pier', 'Skerry');
+      check(app.container.read(openChatModelShownProvider).own)
+          .equals('Skerry');
+      // The one in use, picked there by hand, comes first.
+      check(
+        applyChatModelPick(
+          app.container,
+          gate,
+          target: captureChatSendOwner(app.container),
+        ),
+      ).isTrue();
+      await pumpEventQueue();
+      check(app.container.read(openChatModelShownProvider).own).isNull();
+      hermes.rename('gate', 'Harbour');
+      app.container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel(name: 'Harbour'));
+      await pumpEventQueue();
+      check(app.container.read(openChatModelShownProvider).own).isNull();
+    });
+
     for (final (agreed, early) in [
       (true, false),
       (false, false),
@@ -453,6 +511,14 @@ void _onThisDevice() {
         );
         app.discovery.list(const []);
         openIt(app);
+        app.container.listen(openChatModelShownProvider, (_, _) {});
+        if (!early) {
+          await pumpEventQueue();
+          check(app.container.read(openChatModelShownProvider)).equals((
+            pending: false,
+            own: 'pier',
+          ));
+        }
         final sending = sendsWith(app);
         await pumpEventQueue();
         if (early) read.complete();
@@ -465,6 +531,15 @@ void _onThisDevice() {
         check(model!.name).equals(now);
         check(openChatIsOnAnotherHermesConnection(app.container))
             .equals(!agreed);
+
+        // Taken there, the chat is on the one that was kept.
+        answererToNote(app.container, [model])(
+          app.container.read(activeConversationProvider)!,
+          store,
+        );
+        await pumpEventQueue();
+        final shown = app.container.read(openChatModelShownProvider);
+        check(shown.own ?? selected(app)?.name).equals(now);
       });
     }
 

@@ -32,7 +32,7 @@ void _formulas() {
       await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
       await _settle(tester);
       chat.appendToLastMessage('markBeforex\n\n\$\$$tex\$\$\n\nmarkAfterx');
-      await tester.pump(const Duration(milliseconds: 400));
+      await _settle(tester);
       chat.finishStreaming();
       await tester.pump(const Duration(milliseconds: 16));
     }
@@ -243,7 +243,7 @@ void _formulas() {
           '\$\$\\frac{h}{2}\$\$\n\nmarkUnderx\n\n'
           '\$\$\\frac{h}{3}\$\$\n\nmarkAfterx',
         );
-        await tester.pump(const Duration(milliseconds: 400));
+        await _settle(tester);
         early.complete(svg);
         await decoded(tester);
         await tester.pump(const Duration(milliseconds: 16));
