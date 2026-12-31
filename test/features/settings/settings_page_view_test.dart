@@ -197,6 +197,64 @@ void main() {
     });
   }
 
+  testWidgets('a reason too tall for the page, as it comes or once the keyboard '
+      'is up, is a row of it', (tester) async {
+    addTearDown(tester.view.reset);
+    NativeSheetDetailConfig page(String why) => NativeSheetDetailConfig(
+      id: 'chats',
+      title: 'Chats',
+      announcement: why,
+      items: [
+        NativeSheetItemConfig(
+          id: 'why',
+          title: why,
+          kind: NativeSheetItemKind.info,
+        ),
+        const NativeSheetItemConfig(
+          id: 'name',
+          title: 'Name',
+          kind: NativeSheetItemKind.textField,
+          value: 'Tides',
+        ),
+        for (var i = 0; i < 20; i++)
+          NativeSheetItemConfig(id: 'row-$i', title: 'Row $i'),
+      ],
+    );
+    final short = "Your server didn't accept the change. " * 8;
+    final shown = ValueNotifier(page(short));
+    addTearDown(shown.dispose);
+    await _pumpPage(tester, shown.value, follows: shown);
+    double topOf(String why) => tester.getTopLeft(find.text(why)).dy;
+    // All of it can be read there.
+    Future<void> isRow(String why) async {
+      final list = find.byType(Scrollable).first;
+      await tester.drag(list, const Offset(0, 900));
+      await tester.pumpAndSettle();
+      check(topOf(why)).isGreaterThan(0);
+      check(
+        find.descendant(of: list, matching: find.text(why)).evaluate(),
+      ).isNotEmpty();
+    }
+
+    check(topOf(short)).isGreaterThan(300);
+    await tester.tap(find.byType(EditableText));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 1200);
+    await tester.pumpAndSettle();
+    // What is typed in is still there, above the keyboard.
+    final field = find.byType(EditableText).hitTestable();
+    check(tester.widget<EditableText>(field).focusNode.hasFocus).isTrue();
+    await isRow(short);
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    shown.value = page('Another one.');
+    await tester.pumpAndSettle();
+    check(topOf('Another one.')).isGreaterThan(300);
+    final tall = "Your server didn't accept the change. " * 40;
+    shown.value = page(tall);
+    await tester.pumpAndSettle();
+    await isRow(tall);
+  });
+
   testWidgets('a reason there as the page opens is read out once, when the page '
       'describes itself, and again only after it was gone', (tester) async {
     const why = "Your server didn't accept the change.";

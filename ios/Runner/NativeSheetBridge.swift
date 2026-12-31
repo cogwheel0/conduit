@@ -856,7 +856,7 @@ private struct NativeSheetDetail {
     let id: String
     let title: String
     let subtitle: String?
-    let items: [NativeSheetItem]
+    private(set) var items: [NativeSheetItem]
     var sections: [NativeSheetSection]
     let confirmActionId: String?
     let confirmActionLabel: String?
@@ -876,7 +876,21 @@ private struct NativeSheetDetail {
     /// Read out by VoiceOver as the page is described with it.
     let announcement: String?
     /// The row that says the announcement, shown over the page's lower edge.
-    let notice: NativeSheetItem?
+    private(set) var notice: NativeSheetItem?
+
+    /// Has the notice as the page's first row, where it can be scrolled.
+    mutating func putNoticeInRows() {
+        guard let notice else { return }
+        if sections.isEmpty {
+            items.insert(notice, at: 0)
+        } else {
+            sections.insert(
+                NativeSheetSection(title: nil, footer: nil, items: [notice]), at: 0
+            )
+        }
+        self.notice = nil
+    }
+
     /// Holds changes not yet saved, as Dart counts them, here or on the
     /// pages it leads to: leaving asks the discard question.
     let edited: Bool
@@ -6586,6 +6600,12 @@ func leaveNativeDetailPageForTesting(_ page: UITableViewController) {
     (page as? NativeDetailTableViewController)?.startLeavingForTesting()
 }
 
+private extension UIView {
+    var holdsFirstResponder: Bool {
+        isFirstResponder || subviews.contains(where: \.holdsFirstResponder)
+    }
+}
+
 private final class NativeDetailTableViewController: UITableViewController, NativeSheetLeaveGuarding {
     private var detail: NativeSheetDetail
     private let canNavigate: (NativeSheetItem) -> Bool
@@ -6676,7 +6696,34 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
             withHorizontalFittingPriority: .required,
             verticalFittingPriority: .fittingSizeLevel
         ).height
-        let bottom = tableView.bounds.maxY - tableView.adjustedContentInset.bottom - 8
+        let inset = tableView.adjustedContentInset
+        if height + 16 > (tableView.bounds.height - inset.top - inset.bottom) / 2 {
+            // Nothing would scroll it there. Not within a layout of the rows.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.detail.notice != nil else { return }
+                let typing = self.tableView.visibleCells.first {
+                    $0.contentView.holdsFirstResponder
+                }
+                // Added rather than drawn anew: a field keeps its keyboard.
+                self.tableView.performBatchUpdates {
+                    let groups = self.tableSections.count
+                    self.detail.putNoticeInRows()
+                    if self.tableSections.count > groups {
+                        self.tableView.insertSections([0], with: .none)
+                    } else {
+                        self.tableView.insertRows(at: [[0, 0]], with: .none)
+                    }
+                }
+                self.showNotice()
+                // Its row went down with the others: back above the keyboard.
+                if let typing {
+                    self.tableView.layoutIfNeeded()
+                    self.tableView.scrollRectToVisible(typing.frame, animated: false)
+                }
+            }
+            return
+        }
+        let bottom = tableView.bounds.maxY - inset.bottom - 8
         noticeCard.frame = CGRect(
             x: safe.left + 20, y: bottom - height, width: width, height: height
         )

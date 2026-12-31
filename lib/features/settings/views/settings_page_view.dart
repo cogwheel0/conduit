@@ -476,6 +476,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   void didUpdateWidget(covariant SettingsPageView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.detail.search == null) _searchText = '';
+    if (widget.detail.notice?.title != _tallNotice) _tallNotice = null;
     final announcement = widget.detail.announcement;
     final isNew = announcement != _announced;
     _announced = announcement;
@@ -516,6 +517,16 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       _generation++;
       _textKeys.removeWhere((id, _) => !kept.containsKey(id));
     }
+  }
+
+  /// The notice that was too tall to lie over the page: it stays one of the
+  /// rows for as long as it is there.
+  String? _tallNotice;
+
+  /// What lies over the page.
+  NativeSheetItemConfig? get _notice {
+    final notice = widget.detail.notice;
+    return notice?.title == _tallNotice ? null : notice;
   }
 
   /// The key generation of each text field kept through an update.
@@ -903,10 +914,12 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     final page = UtilityPageScaffold.settings(
       title: widget.detail.title,
       trailing: _barAction(context),
-      notice: switch (widget.detail.notice) {
+      notice: switch (_notice) {
         final notice? => InsetGroupedList(children: [_row(notice)]),
         null => null,
       },
+      onNoticeTooTall: () =>
+          setState(() => _tallNotice = widget.detail.notice?.title),
       children: [
         if (search != null) ...[
           SettingsSearchField(
@@ -917,6 +930,16 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
           _sectionGap,
         ],
         ...widget.leading,
+        // Always there, or a field below would lose its focus as this comes.
+        Column(
+          children: [
+            if (widget.detail.notice case final tall?
+                when _notice == null) ...[
+              InsetGroupedList(children: [_row(tall)]),
+              _sectionGap,
+            ],
+          ],
+        ),
         for (var index = 0; index < sections.length; index++) ...[
           if (index > 0 || widget.leading.isNotEmpty) _sectionGap,
           _section(sections[index]),
