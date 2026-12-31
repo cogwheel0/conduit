@@ -136,6 +136,35 @@ void main() {
     );
   });
 
+  testWidgets('the switch goes over at once with the words under it, and back '
+      'with the reason where it is refused', (tester) async {
+    final rig = await _open(tester, {'work': 'Engineer'});
+    (Object?, String?) shown() {
+      final section = rig
+          .page(libreChatMemoriesPageId)
+          .sections
+          .singleWhere(
+            (it) => it.items.any((row) => row.id == libreChatMemoriesEnabledId),
+          );
+      return (section.items.single.value, section.footer);
+    }
+
+    final answer = rig.memories.switching = Completer<bool>();
+    await rig.change(libreChatMemoriesEnabledId, false);
+    expect(shown(), (false, _l10n.memoryDisabledDescription));
+
+    answer.completeError(
+      const LibreChatApiException(message: 'Not for this role.', said: true),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(shown(), (true, _l10n.memoryEnabledDescription));
+    expect(
+      rig.rows(libreChatMemoriesPageId).first.title,
+      contains('Not for this role.'),
+    );
+  });
+
   testWidgets('a page left open across an account switch says so and sends '
       'nothing', (tester) async {
     final rig = await _open(tester, {'work': 'Engineer'});
@@ -347,6 +376,22 @@ final class _FakeMemories extends LibreChatMemoriesController {
       ..remove(originalKey)
       ..[key] = value;
     ref.invalidateSelf();
+  }
+
+  /// What the switch is told, when set; it shows at once either way.
+  Completer<bool>? switching;
+
+  @override
+  Future<bool> setEnabled(bool enabled) async {
+    LibreChatMemoryState turned(bool on) =>
+        LibreChatMemoryState(memories: _read().memories, enabled: on);
+    state = AsyncData(turned(enabled));
+    try {
+      return await switching!.future;
+    } catch (_) {
+      state = AsyncData(turned(!enabled));
+      rethrow;
+    }
   }
 
   @override
