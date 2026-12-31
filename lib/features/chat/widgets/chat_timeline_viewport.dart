@@ -1056,6 +1056,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
 
     if (messageIdsChanged) {
+      // Its message is gone, not still to come as in an older copy.
+      if (_awaitedPlace case final place?
+          when previousMessageIds.contains(place.messageId) &&
+              !_messageIdSet.contains(place.messageId)) {
+        _awaitedPlace = null;
+      }
       if (!_initialPositionResolved && _messageIds.isNotEmpty) {
         final turnComes =
             _isOlderCopy(previousMessageIds) && !_isOlderCopy(_messageIds);

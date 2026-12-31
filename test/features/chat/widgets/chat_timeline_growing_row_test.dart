@@ -407,77 +407,81 @@ void main() {
     check(blocksCome(tester)).isTrue();
   });
 
-  testWidgets('a place in a shortened answer is given up also where one that was '
-      'still coming got another id', (tester) async {
-    final height = ValueNotifier(400.0);
-    addTearDown(height.dispose);
-    final list = ChatTimelineViewportController();
-    Future<void> show(List<String> ids) => _openRows(
-      tester,
-      ids.length,
-      (index) => switch (ids[index]) {
-        'shortened' => ValueListenableBuilder(
-          valueListenable: height,
-          builder: (_, height, _) =>
-              SizedBox(height: height, child: const Text('the answer')),
+  for (final (what, older, whole) in [
+    (
+      'the turn that comes after it',
+      ['question', 'shortened'],
+      ['question', 'shortened', 'next', 'last'],
+    ),
+    (
+      'a new id for an answer that was still coming',
+      ['question', 'shortened', 'first id'],
+      ['question', 'shortened', 'other id', 'last'],
+    ),
+  ]) {
+    testWidgets('a place in an answer that has been made shorter is given up with '
+        '$what', (tester) async {
+      final height = ValueNotifier(400.0);
+      addTearDown(height.dispose);
+      final list = ChatTimelineViewportController();
+      Future<void> show(List<String> ids) => _openRows(
+        tester,
+        ids.length,
+        (index) => switch (ids[index]) {
+          'shortened' => ValueListenableBuilder(
+            valueListenable: height,
+            builder: (_, height, _) =>
+                SizedBox(height: height, child: const Text('the answer')),
+          ),
+          'first id' => const _Coming(
+            child: SizedBox(height: 700, child: Text('comes')),
+          ),
+          final id => SizedBox(height: 700, child: Text(id)),
+        },
+        messageIds: ids,
+        place: const ChatScrollAnchor(
+          messageId: 'shortened',
+          offsetWithinMessage: -2000,
+          lastMessageId: 'last',
         ),
-        'first id' => const _Coming(
-          child: SizedBox(height: 700, child: Text('comes')),
-        ),
-        final id => SizedBox(height: 700, child: Text(id)),
-      },
-      messageIds: ids,
-      place: const ChatScrollAnchor(
-        messageId: 'shortened',
-        offsetWithinMessage: -2000,
-        lastMessageId: 'last',
-      ),
-      controller: list,
-      turnEnded: true,
-    );
-    await show(['question', 'shortened', 'first id']);
-    await show(['question', 'shortened', 'other id', 'last']);
-    final before = _onScreen(tester);
-    height.value = 3000;
-    await tester.pumpAndSettle();
-    final now = _onScreen(tester);
-    final above = before.keys.takeWhile((text) => text != 'other id');
-    check({for (final text in above) text: now[text]})
-        .deepEquals({for (final text in above) text: before[text]});
-    check(above).isNotEmpty();
-  });
-
-  testWidgets('a place in an answer that has been made shorter is given up with '
-      'the turn that comes after it', (tester) async {
-    final height = ValueNotifier(400.0);
-    addTearDown(height.dispose);
-    final list = ChatTimelineViewportController();
-    Future<void> show(int count) => _openRows(
-      tester,
-      count,
-      (index) => index == 1
-          ? ValueListenableBuilder(
-              valueListenable: height,
-              builder: (_, height, _) =>
-                  SizedBox(height: height, child: const Text('the answer')),
-            )
-          : SizedBox(height: 700, child: Text('short $index')),
-      place: const ChatScrollAnchor(
-        messageId: 'message-1',
-        offsetWithinMessage: -2000,
-        lastMessageId: 'message-3',
-      ),
-      controller: list,
-      turnEnded: true,
-    );
-    await show(2);
-    await show(4);
-    final before = _onScreen(tester);
-    height.value = 3000;
-    await tester.pumpAndSettle();
-    check(_onScreen(tester)).deepEquals({
-      for (final text in ['short 0', 'the answer']) text: before[text]!,
+        controller: list,
+        turnEnded: true,
+      );
+      await show(older);
+      await show(whole);
+      final before = _onScreen(tester);
+      height.value = 3000;
+      await tester.pumpAndSettle();
+      // What comes after the answer makes room.
+      check(_onScreen(tester)).deepEquals({
+        for (final text in ['question', 'the answer']) text: before[text]!,
+      });
     });
+  }
+
+  testWidgets('a place that is waited for is given up with its message', (
+    tester,
+  ) async {
+    final list = ChatTimelineViewportController();
+    Future<void> show(String answer) => _openRows(
+      tester,
+      3,
+      (index) => index == 1
+          ? const _Coming(child: SizedBox(height: 260, child: Text('comes')))
+          : SizedBox(height: 700, child: Text('short $index')),
+      messageIds: ['question', answer, 'next'],
+      place: const ChatScrollAnchor(
+        messageId: 'answer',
+        offsetWithinMessage: -2000,
+      ),
+      controller: list,
+    );
+    await show('answer');
+    check(list.captureTopVisibleAnchor()?.messageId).equals('answer');
+    await show('other answer');
+    check(list.captureTopVisibleAnchor()?.messageId)
+        .isNotNull()
+        .not((it) => it.equals('answer'));
   });
 
   // Under a pinned question the place is its own.
