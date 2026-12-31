@@ -10,9 +10,12 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -235,7 +238,14 @@ final class _Gateway extends Fake
     String? title,
     required HermesDesktopSessionOptions options,
     CancelToken? cancelToken,
-  }) async => 'session-1';
+  }) async {
+    created++;
+    return 'session-1';
+  }
+
+  /// How many sessions were made, and what was sent to which.
+  var created = 0;
+  final sent = <(String, String?)>[];
 
   @override
   void close() {}
@@ -254,11 +264,14 @@ final class _Gateway extends Fake
     String? voiceContext,
     int? truncateBeforeRowId,
     int? truncateSeenThroughRowId,
-  }) async => HermesResponseStream(
-    events: events.stream,
-    sessionId: 'session-1',
-    newestRowBefore: Future.value(newest),
-  );
+  }) async {
+    sent.add(((input as HermesTextChatInput).text, sessionId));
+    return HermesResponseStream(
+      events: events.stream,
+      sessionId: 'session-1',
+      newestRowBefore: Future.value(newest),
+    );
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
@@ -983,6 +996,76 @@ void main() {
     check(answers().last.content).equals('At six.');
     check(await open()).equals(0);
   });
+
+  for (final asks in [false, true]) {
+    fakeTimeTest('a message sent after a start waits until Hermes has ended the turn '
+        'from before, ${asks ? 'which asks something' : 'which still writes'}, and '
+        'one that waited before is in the box', () async {
+      void onHermes(ProviderContainer app) =>
+          app.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+      await seeded();
+      final before = _Gateway([_rows(ended: false)]);
+      final last = await answering(before);
+      onHermes(last);
+      last.listen(chatDraftQueueProvider, (_, _) {});
+      check(
+        last.read(chatDraftQueueProvider.notifier).enqueue('Bring a lamp.'),
+      ).isNotNull();
+      await pumpEventQueue();
+      check(before.sent).length.equals(1);
+
+      final hermes = _Gateway([
+        for (var i = 0; i < 999; i++) _rows(ended: false),
+      ]);
+      if (asks) {
+        hermes.waiting = [
+          HermesPendingDesktopDecision(
+            origin: _here,
+            storedSessionId: 'session-1',
+            runtimeId: 'live-2',
+            requestId: 'ask-1',
+            kind: HermesPendingDesktopDecisionKind.clarification,
+            expiresAt: clock.now().toUtc().add(const Duration(hours: 1)),
+            prompt: 'At which pier?',
+          ),
+        ];
+      }
+      final app = openedFromServer(hermes);
+      onHermes(app);
+      app.listen(chatDraftQueueProvider, (_, _) {});
+      Future<String?> box() {
+        final place = app.read(composerDraftContextProvider);
+        return place.store!.read(place.scope, place.chatId);
+      }
+
+      await Future<void>.delayed(const Duration(seconds: 10));
+      check(pendingHermesDecisionOf(app.read(chatMessagesProvider).last)?.prompt)
+          .equals(asks ? 'At which pier?' : null);
+      check(app.read(chatDraftQueueProvider)).isEmpty();
+      check(await box()).isNotNull().contains('Bring a lamp.');
+
+      check(app.read(chatDraftQueueOfferProvider)).isTrue();
+      check(
+        app
+            .read(chatDraftQueueProvider.notifier)
+            .enqueue('And high tide?', alone: true),
+      ).isNotNull();
+      await Future<void>.delayed(const Duration(minutes: 5));
+      check(hermes.sent).isEmpty();
+      check(app.read(chatDraftQueueProvider).single.drafts).length.equals(1);
+
+      hermes
+        ..waiting = const []
+        ..later.clear()
+        ..later.add(_rows(ended: true));
+      await untilQuiet();
+      check(hermes.sent).deepEquals([('And high tide?', 'session-1')]);
+      check(hermes.created).equals(0);
+      check(app.read(chatDraftQueueProvider)).isEmpty();
+      check((await stored()).content).endsWith(_whole);
+      check(await box()).isNotNull().contains('Bring a lamp.');
+    });
+  }
 
   fakeTimeTest('Stop on an answer the server has unfinished, while Hermes waits for '
       'the person, ends it there', () async {
