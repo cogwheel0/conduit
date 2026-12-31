@@ -213,7 +213,10 @@ final class _Sidebar {
     );
     String path(Folder folder) {
       final above = all.where((f) => f.id == folder.parentId).firstOrNull;
-      final name = folderIsBeingMade(folder) ? '[${folder.name}]' : folder.name;
+      final name = [
+        folderIsBeingMade(folder) ? '[${folder.name}]' : folder.name,
+        ?folder.meta?['icon'],
+      ].join('*');
       return above == null ? name : '${path(above)}/$name';
     }
 
@@ -234,6 +237,12 @@ void main() {
       (_Sidebar s) => s.folders.renameFolder('work', 'Field'),
       'Field, Home, Field/Quarter',
       'Field, Home, Field/Quarter',
+    ),
+    (
+      'edit of name and icon',
+      (_Sidebar s) => s.folders.editFolder('work', name: 'Field', icon: 'fire'),
+      'Field*fire, Home, Field*fire/Quarter',
+      'Field*fire, Home, Field*fire/Quarter',
     ),
     (
       'move',
@@ -282,6 +291,24 @@ void main() {
       check(await sidebar.drawn()).equals('Home, Work/Named elsewhere, Work');
     });
   }
+
+  test('only what was changed of a folder is sent, and nothing if that is '
+      'nothing', () async {
+    final sidebar = await _Sidebar.open();
+    final asked = sidebar.api.asked;
+    final icon = sidebar.folders.editFolder('work', name: 'Work', icon: 'fire');
+    await pumpEventQueue();
+    // Named elsewhere since the form was filled in.
+    sidebar.api.server.updateFolder('work', name: 'Field');
+    asked.single.complete();
+    check(await icon).isTrue();
+    await sidebar.read();
+    check(await sidebar.drawn()).equals('Field*fire, Home, Field*fire/Quarter');
+    check(
+      await sidebar.folders.editFolder('work', name: 'Field', icon: 'fire'),
+    ).isFalse();
+    check(asked).length.equals(1);
+  });
 
   test('two renames go out one after the other, and a refused one takes only '
       'itself back', () async {

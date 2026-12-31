@@ -1861,6 +1861,7 @@
   "desktopChatSettingsMenu": "Nastavenia chatu…",
   "desktopToolSettingsMenu": "Nastavenia nástrojov…",
   "desktopFolderSettingsMenu": "Nastavenia priečinka…",
+  "desktopFolderEditRefused": "Conduit nemohol zmeniť „{folder}“. Skúste to znova.",
   "desktopFolderSettingsTitle": "Nastavenia priečinka",
   "desktopShareFolderMenu": "Zdieľať priečinok…",
   "desktopCustomEllipsis": "Vlastná hodnota…",

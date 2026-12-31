@@ -264,7 +264,6 @@ void main() {
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         expect(ScaffoldMessenger.maybeOf(formContext), isNull);
       }
-      await _saveWhileAway(tester, api);
       await tester.ensureVisible(find.text('Save'));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
@@ -2949,6 +2948,7 @@ Widget _buildHarness({
     conversations: conversations,
     folders: folders,
     settings: settings,
+    extraOverrides: [foldersAvailableProvider.overrideWithValue(true)],
   );
   addTearDown(container.dispose);
   return _buildHarnessFromContainer(container, useCupertino: useCupertino);

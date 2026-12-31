@@ -1861,6 +1861,7 @@
   "desktopChatSettingsMenu": "Nastavení chatu…",
   "desktopToolSettingsMenu": "Nastavení nástrojů…",
   "desktopFolderSettingsMenu": "Nastavení složky…",
+  "desktopFolderEditRefused": "Conduit nemohl změnit „{folder}“. Zkuste to znovu.",
   "desktopFolderSettingsTitle": "Nastavení složky",
   "desktopShareFolderMenu": "Sdílet složku…",
   "desktopCustomEllipsis": "Vlastní…",

@@ -1861,6 +1861,7 @@
   "desktopChatSettingsMenu": "Impostazioni chat…",
   "desktopToolSettingsMenu": "Impostazioni strumenti…",
   "desktopFolderSettingsMenu": "Impostazioni cartella…",
+  "desktopFolderEditRefused": "Conduit non è riuscito a modificare “{folder}”. Riprova.",
   "desktopFolderSettingsTitle": "Impostazioni cartella",
   "desktopShareFolderMenu": "Condividi cartella…",
   "desktopCustomEllipsis": "Personalizzato…",

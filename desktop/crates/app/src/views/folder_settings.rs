@@ -38,6 +38,7 @@ use crate::views::settings::controls;
 use crate::views::sheet::{self, SheetBody};
 
 mod knowledge;
+mod renaming;
 
 use knowledge::{KnowledgePicker, KnowledgePickerEvent};
 
@@ -81,6 +82,8 @@ pub struct FolderSettingsSheet {
     pub settings: Option<FolderSettings>,
     pub edit: FolderEdit,
     initial: FolderEdit,
+    /// Chosen before, to fill in once the settings are there.
+    chosen: Option<renaming::Chosen>,
     name: Entity<InputState>,
     prompt: Entity<TextareaState>,
     /// Add Knowledge's list, while it is open.
@@ -143,6 +146,7 @@ impl FolderSettingsSheet {
             settings: None,
             edit: FolderEdit::default(),
             initial: FolderEdit::default(),
+            chosen: None,
             name,
             prompt,
             picker: None,
@@ -344,6 +348,7 @@ impl FolderSettingsSheet {
         self.initial = edit.clone();
         self.edit = edit;
         self.settings = Some(settings);
+        self.fill_in_chosen(window, cx);
         self.knowledge_changed(cx);
     }
 
@@ -379,7 +384,7 @@ impl FolderSettingsSheet {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_save() {
+        if !self.can_save() || self.renames(cx) {
             return;
         }
         self.saving = true;

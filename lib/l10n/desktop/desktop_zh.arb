@@ -1861,6 +1861,7 @@
   "desktopChatSettingsMenu": "聊天设置…",
   "desktopToolSettingsMenu": "工具设置…",
   "desktopFolderSettingsMenu": "文件夹设置…",
+  "desktopFolderEditRefused": "Conduit 无法更改“{folder}”。请重试。",
   "desktopFolderSettingsTitle": "文件夹设置",
   "desktopShareFolderMenu": "共享文件夹…",
   "desktopCustomEllipsis": "自定义…",

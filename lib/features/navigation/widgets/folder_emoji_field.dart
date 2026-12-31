@@ -13,14 +13,12 @@ class FolderEmojiField extends StatefulWidget {
   const FolderEmojiField({
     super.key,
     required this.icon,
-    required this.enabled,
     required this.onChanged,
   });
 
   /// The icon chosen, as a folder saves it. One chosen elsewhere empties the
   /// field.
   final String? icon;
-  final bool enabled;
 
   /// The icon to save for what is typed; null once the field is empty.
   final ValueChanged<String?> onChanged;
@@ -53,7 +51,6 @@ class _FolderEmojiFieldState extends State<FolderEmojiField> {
     return AdaptiveTextField(
       key: const ValueKey<String>('folder-emoji-field'),
       controller: _typed,
-      enabled: widget.enabled,
       autocorrect: false,
       enableSuggestions: false,
       inputFormatters: const [OneEmojiFormatter()],

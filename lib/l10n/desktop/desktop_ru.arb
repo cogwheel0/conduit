@@ -1861,6 +1861,7 @@
   "desktopChatSettingsMenu": "Настройки чата…",
   "desktopToolSettingsMenu": "Настройки инструментов…",
   "desktopFolderSettingsMenu": "Настройки папки…",
+  "desktopFolderEditRefused": "Conduit не удалось изменить «{folder}». Попробуйте ещё раз.",
   "desktopFolderSettingsTitle": "Настройки папки",
   "desktopShareFolderMenu": "Поделиться папкой…",
   "desktopCustomEllipsis": "Другое…",

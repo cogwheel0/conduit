@@ -379,29 +379,56 @@ class Folders extends _$Folders {
     await saveFolderExpanded(folderId, isExpanded);
   }
 
-  /// Renames a folder the account owns. Returns false, sending nothing, when
-  /// the trimmed [name] is the one it has.
+  Future<bool> renameFolder(String id, String name) =>
+      editFolder(id, name: name);
+
+  /// Gives a folder the account owns another [name] or [icon] (an alias of
+  /// [normalizeFolderIconAlias], or empty for none). Returns false, sending
+  /// nothing, when it has the trimmed name and the icon.
   ///
   /// Throws [FolderActionException] before sending anything when it cannot be
   /// done; a refusal from the server is rethrown as it came.
-  Future<bool> renameFolder(String id, String name) async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) {
+  Future<bool> editFolder(String id, {String? name, String? icon}) async {
+    final trimmed = name?.trim();
+    if (trimmed != null && trimmed.isEmpty) {
       throw const FolderActionException(FolderActionFailure.emptyName);
     }
     return _changeFolders((account, folders) async {
       final folder = _ownFolder(folders, id);
-      if (folder.name == trimmed) return false;
-      _refuseTakenName(
-        folders,
-        name: trimmed,
-        parentId: folder.parentId,
-        except: id,
+      // One it has is not sent: it would undo what another device changed since.
+      final newName = trimmed == folder.name ? null : trimmed;
+      final had = normalizeFolderIconAlias(folder.meta?['icon']?.toString());
+      final newIcon = icon == (had ?? '') ? null : icon;
+      if (newName == null && newIcon == null) return false;
+      if (newName != null) {
+        _refuseTakenName(
+          folders,
+          name: newName,
+          parentId: folder.parentId,
+          except: id,
+        );
+      }
+      Folder edited(Folder current) => current.copyWith(
+        name: newName ?? current.name,
+        meta: newIcon == null
+            ? current.meta
+            : {...?current.meta, 'icon': newIcon},
       );
-      Folder renamed(Folder current) => current.copyWith(name: trimmed);
-      await _changeAtOnce(account, _FolderChange.of(id, 'name', renamed), () async {
-        await account.send((api) => api.updateFolder(id, name: trimmed));
-        await _storeConfirmed(account, id, renamed, name: Value(trimmed));
+      await _changeAtOnce(account, _FolderChange.of(id, 'name', edited), () async {
+        await account.send(
+          (api) => api.updateFolder(
+            id,
+            name: newName,
+            meta: newIcon == null ? null : edited(folder).meta,
+          ),
+        );
+        await _storeConfirmed(
+          account,
+          id,
+          edited,
+          name: Value.absentIfNull(newName),
+          icon: newIcon,
+        );
       });
       return true;
     });
@@ -450,7 +477,7 @@ class Folders extends _$Folders {
     });
   }
 
-  /// A rename or move the server took: shown at once, and stored over the
+  /// An edit or move the server took: shown at once, and stored over the
   /// row as it is when the answer arrives, under the folder's lock. The list
   /// here can lag the database, and writing its copy back would drop what
   /// was stored meanwhile (an unsent project edit's dirty mark).
@@ -460,6 +487,7 @@ class Folders extends _$Folders {
     Folder Function(Folder folder) shown, {
     Value<String> name = const Value.absent(),
     Value<String?> parentId = const Value.absent(),
+    String? icon,
   }) async {
     if (account.isCurrent) {
       final current = _known;
@@ -471,10 +499,11 @@ class Folders extends _$Folders {
     await account.store(
       (db) => folderLocksOf(db).runExclusive(id, () async {
         if (!account.mayStore) return;
-        await db.foldersDao.recordServerNameOrParent(
+        await db.foldersDao.recordServerEdit(
           id,
           name: name,
           parentId: parentId,
+          icon: icon,
         );
       }),
     );

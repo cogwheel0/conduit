@@ -1861,6 +1861,7 @@
   "desktopChatSettingsMenu": "Chatinstellingen…",
   "desktopToolSettingsMenu": "Gereedschapsinstellingen…",
   "desktopFolderSettingsMenu": "Mapinstellingen…",
+  "desktopFolderEditRefused": "Conduit kon “{folder}” niet wijzigen. Probeer het opnieuw.",
   "desktopFolderSettingsTitle": "Mapinstellingen",
   "desktopShareFolderMenu": "Map delen…",
   "desktopCustomEllipsis": "Aangepast…",

@@ -1861,6 +1861,7 @@
   "desktopChatSettingsMenu": "チャット設定…",
   "desktopToolSettingsMenu": "ツール設定…",
   "desktopFolderSettingsMenu": "フォルダ設定…",
+  "desktopFolderEditRefused": "「{folder}」を変更できませんでした。もう一度お試しください。",
   "desktopFolderSettingsTitle": "フォルダ設定",
   "desktopShareFolderMenu": "フォルダを共有…",
   "desktopCustomEllipsis": "カスタム…",
