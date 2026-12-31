@@ -172,6 +172,13 @@ final class LibreChatAccountChangedException implements Exception {
 final libreChatListPullsProvider =
     NotifierProvider<LibreChatListPulls, int>(LibreChatListPulls.new);
 
+/// How many times that list began to be pulled: told before it is read, which can
+/// take a slow server seconds, for what is to be known sooner. Pulls asked for
+/// together are one; one asked for later is told although it joins another, which
+/// can hang since before the app was away.
+final libreChatListPullsBegunProvider =
+    NotifierProvider<LibreChatListPulls, int>(LibreChatListPulls.new);
+
 class LibreChatListPulls extends Notifier<int> {
   @override
   int build() => 0;
@@ -213,6 +220,9 @@ final class LibreChatPrimarySync implements PrimarySync {
 
   final Ref _ref;
 
+  /// When [libreChatListPullsBegunProvider] last told of a pull.
+  int? _begunAt;
+
   LibreChatSyncEngine? get _engine => _ref.read(libreChatSyncEngineProvider);
 
   void _notePulled(LibreChatSyncEngine engine, PullResult result) {
@@ -253,10 +263,25 @@ final class LibreChatPrimarySync implements PrimarySync {
       if (_ref.mounted) _ref.read(libreChatPullingProvider.notifier)._look();
     }
 
+    final joins = engine.pulling;
+    void begun() {
+      look();
+      if (!_ref.mounted ||
+          !identical(engine, _engine) ||
+          !_ref.read(isOnlineProvider)) {
+        return;
+      }
+      final now = _ref.read(syncClockProvider).nowEpochSeconds();
+      final since = now - (_begunAt ?? 0);
+      if (joins && since >= 0 && since < 5) return;
+      _begunAt = now;
+      _ref.read(libreChatListPullsBegunProvider.notifier)._ran();
+    }
+
     try {
       final pulled = engine.pull(forceReconcile: forceReconcile);
       // A provider that asks for the pull as it builds may change no other.
-      scheduleMicrotask(look);
+      scheduleMicrotask(begun);
       final result = await pulled;
       _notePulled(engine, result);
       return result;

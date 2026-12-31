@@ -991,6 +991,10 @@ Future<void> _runLibreChatTurn(
           applyTitle(title);
         case LibreChatTurnFinished(:final frame, :final lostTrack):
           run._overThere = true;
+          if ((owner.conversationId, run.generationCreatedAt)
+              case (final chat?, final began?) when frame != null && !lostTrack) {
+            runRef.read(_libreChatEndedRepliesProvider)[chat] = began;
+          }
           final responseId = frame?.responseMessage?['messageId'];
           confirmAssistant(responseId is String ? responseId : null);
           final title = frame?.title;
@@ -1167,23 +1171,36 @@ List<ChatMessage> _restoreLiveLibreChatRunState(
   return List<ChatMessage>.unmodifiable(next);
 }
 
+/// When the reply of each chat began that last ended here, by the server's clock: it
+/// can say for a moment after the end that it writes that one.
+final _libreChatEndedRepliesProvider = Provider<Map<String, int>>((ref) {
+  ref.watch(activeLibreChatAccountProvider.select((account) => account?.id));
+  return {};
+});
+
 /// What the server says of the reply it writes in [chat] now, or null with
 /// whether [chat] was read again: a reply that ended after [chat] was read is
 /// only half there.
 Future<(Map<String, dynamic>? status, bool readAgain)> _lookAtLibreChatReply(
   dynamic ref,
   LibreChatStreamClient streams,
-  Conversation chat,
+  String chatId,
+  FutureOr<Conversation> chat,
 ) async {
   final sleep =
       ref.read(libreChatTurnSleepProvider) as Future<void> Function(Duration);
   // Of the account [streams] is of: another can be in charge once it answers,
   // and its server is told nothing of this chat.
   final engine = ref.read(libreChatSyncEngineProvider) as LibreChatSyncEngine?;
+  final ended = ref.read(_libreChatEndedRepliesProvider) as Map<String, int>;
   for (var tries = 1; ; tries++) {
     try {
-      final status = await streams.status(chat.id);
-      if (status['active'] == true) return (status, false);
+      final status = await streams.status(chatId);
+      if (status['active'] == true &&
+          (status['createdAt'] == null ||
+              status['createdAt'] != ended[chatId])) {
+        return (status, false);
+      }
       break;
     } on LibreChatApiException catch (error) {
       // It is saving the end of a reply just now.
@@ -1193,12 +1210,12 @@ Future<(Map<String, dynamic>? status, bool readAgain)> _lookAtLibreChatReply(
     }
     await sleep(const Duration(seconds: 1));
   }
-  final tail = chat.messages.lastOrNull;
+  final tail = (await chat).messages.lastOrNull;
   final half =
       tail != null &&
       (tail.role == 'user' ||
           tail.metadata?[kLibreChatUnfinishedReplyKey] == true);
-  if (half) await _pullLibreChatConversation(engine, chat.id);
+  if (half) await _pullLibreChatConversation(engine, chatId);
   return (null, half);
 }
 
@@ -1207,14 +1224,21 @@ enum LibreChatReplyLook { writing, readAgain, nothing }
 
 /// Whether the server is writing a reply in [chat], for a host that opens a page
 /// for a chat only while something runs in it. A chat whose reply has ended
-/// since it was read is read again.
+/// since it was read is read again. The server is asked while [chat] is still
+/// being read.
 Future<LibreChatReplyLook> lookAtLibreChatReply(
   ProviderContainer container,
-  Conversation chat,
+  String chatId,
+  Future<Conversation> chat,
 ) async {
   final streams = container.read(libreChatStreamClientProvider);
   if (streams == null) return LibreChatReplyLook.nothing;
-  final (status, again) = await _lookAtLibreChatReply(container, streams, chat);
+  final (status, again) = await _lookAtLibreChatReply(
+    container,
+    streams,
+    chatId,
+    chat,
+  );
   if (status != null) return LibreChatReplyLook.writing;
   return again ? LibreChatReplyLook.readAgain : LibreChatReplyLook.nothing;
 }
@@ -1230,6 +1254,27 @@ Future<void> followLibreChatReplyIn(
       .read(libreChatRunRegistryProvider)
       .forConversation(chat.id)
       ?.done;
+}
+
+/// Looks at the open chat, whose messages are [shown], as opening it does, each time
+/// the chat list is about to be pulled: as the app comes to the front, say, or is
+/// online again. Another device can have had it answered since. A reply that ended
+/// meanwhile comes with the pull.
+void _followLibreChatRepliesElsewhere(
+  Ref ref,
+  List<ChatMessage> Function() shown,
+) {
+  ref.listen(libreChatListPullsBegunProvider, (_, _) {
+    final open = ref.read(activeConversationProvider);
+    if (open == null ||
+        !isLibreChatConversation(open) ||
+        isUnstoredChat(open)) {
+      return;
+    }
+    // What it was opened with can be older than the page.
+    final now = open.copyWith(messages: shown());
+    unawaited(_followLibreChatGenerationOnOpen(ref, now));
+  });
 }
 
 /// Follows a reply the server is still writing in [conversation], opened
@@ -1257,6 +1302,7 @@ Future<void> _followLibreChatGenerationOnOpen(
   final (status, _) = await _lookAtLibreChatReply(
     runRef,
     streams,
+    conversation.id,
     conversation,
   );
   if (status == null || !runRef.mounted) return;
