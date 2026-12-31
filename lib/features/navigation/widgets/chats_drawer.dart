@@ -540,13 +540,10 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
   }
 
+  /// As every row does, the sidebar makes way also for the page there already.
   void _openFolderPage(String folderId) {
-    if (!showSidebarFolderPage(ref, folderId)) return;
-    ConduitHaptics.selectionClick();
-
-    if (mounted) {
-      closeSidebarDrawerIfOverlay(context);
-    }
+    if (showSidebarFolderPage(ref, folderId)) ConduitHaptics.selectionClick();
+    closeSidebarDrawerIfOverlay(context);
   }
 
   String? _normalizeParentId(String? parentId) {
@@ -647,10 +644,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     final conversations = sidebarFolderRows(
       folderId: folder.id,
       filed: node.chats,
-      answered: folderConversationsAsync?.maybeWhen(
-        data: (loaded) => loaded,
-        orElse: () => null,
-      ),
+      answered: folderConversationsAsync?.value,
       listed: listed,
       folderChatIds: fetchFromServerForFolders
           ? folder.conversationIds
@@ -659,7 +653,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
     final isFolderLoading =
         fetchFromServerForFolders &&
-        (folderConversationsAsync?.isLoading == true);
+        (folderConversationsAsync?.isLoading == true) &&
+        folderConversationsAsync?.hasValue != true;
     final nextAncestorHasMoreSiblings = [
       ...ancestorHasMoreSiblings,
       hasMoreSiblings,

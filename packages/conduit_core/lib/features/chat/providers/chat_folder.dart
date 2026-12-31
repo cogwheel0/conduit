@@ -116,11 +116,61 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
 
   /// Selects what folder [id] says, which is the app's pick, not the user's: it
   /// changes with the folder.
-  void _take(String id, Model model) {
-    _said = (id, model);
+  ///
+  /// Not taken where something is written already for a model that the new chat
+  /// was given before ([newChatKeepsItsModel]): false then.
+  bool _take(String id, Model model) {
     final read = ref.container.read;
+    if (read(selectedModelProvider)?.id != model.id &&
+        newChatKeepsItsModel(read)) {
+      return false;
+    }
+    _said = (id, model);
+    noteGivenModel(read, model);
     read(selectedModelProvider.notifier).set(model);
     read(isManualModelSelectionProvider.notifier).set(false);
+    return true;
+  }
+
+  /// What each folder named last when it was asked, and to whom: for one whose
+  /// row says nothing of it.
+  final _named = <(Object, String), List<String>>{};
+
+  void _names(String id, List<String> models) =>
+      _named[(ref.container.read(activePersonProvider), id)] = models;
+
+  /// Has the new chat in folder [id] name at once what is known of its model:
+  /// the folder's own, else the usual one, else none. Nobody waits for the
+  /// folder where that is known.
+  void _startOnKnown(String id) {
+    final read = ref.container.read;
+    if (read(activeConversationProvider) != null ||
+        read(pendingFolderIdProvider) != id) {
+      return;
+    }
+    final cached = read(foldersProvider).value
+        ?.where((folder) => folder.id == id)
+        .firstOrNull;
+    // Changed here since, the folder's own row says it first.
+    final names = cached?.data == null
+        ? _named[(read(activePersonProvider), id)]
+        : cached!.projectModelIds;
+    final listed = read(modelsProvider).value;
+    if (names == null || names.isNotEmpty && listed == null) {
+      return forgetLastChatsModel(read);
+    }
+    final own = folderUsableDefaultModels(names, listed ?? const []).firstOrNull;
+    own == null ? startOnKnownDefault(read) : _take(id, own);
+    if (read(selectedModelProvider) != null) {
+      state?._end();
+      state = null;
+    }
+  }
+
+  /// The folder has no model of its own any more: the default may take the place
+  /// of the one it said, unless something is written for that.
+  void _saysNone() {
+    if (!newChatKeepsItsModel(ref.container.read)) _said = null;
   }
 
   /// Runs [take], which takes a default, unless the new chat is on the model that

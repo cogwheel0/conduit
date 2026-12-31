@@ -361,6 +361,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
       text,
       toolIds: _ref.read(selectedToolIdsProvider),
       contextAttachments: const [],
+      isVoiceMode: true,
       voice: ChatSendVoiceContext.delegated(
         userVoice: userVoice,
         spokenContext: spokenContext,

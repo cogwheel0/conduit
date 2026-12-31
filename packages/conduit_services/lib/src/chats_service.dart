@@ -2805,11 +2805,7 @@ final class ChatsService {
     }
     // Asked afresh each time it is opened: other users' chats reach this
     // account through no pull.
-    _container.invalidate(folderConversationSummariesProvider(folderId));
-    final chats = await readSettled(
-      _container,
-      folderConversationSummariesProvider(folderId).future,
-    );
+    final chats = await readFolderConversationsAgain(_container, folderId);
     return FolderContents(
       folder: folder,
       chats: folderChatSummaries(

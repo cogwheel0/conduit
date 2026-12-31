@@ -605,14 +605,14 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
   Future<void> _refreshFolderContents() async {
     ConduitHaptics.lightImpact();
+    final container = ProviderScope.containerOf(context, listen: false);
+    final folderId = widget.folderId;
     refreshConversationsCache(ref, includeFolders: true);
     try {
       await ref.read(foldersProvider.future);
     } catch (_) {}
     try {
-      await ref.read(
-        folderConversationSummariesProvider(widget.folderId).future,
-      );
+      await readFolderConversationsAgain(container, folderId);
     } catch (_) {}
   }
 
@@ -1516,14 +1516,15 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final folderConversationsAsync = ref.watch(
       folderConversationSummariesProvider(folder.id),
     );
-    final folderConversations = folderConversationsAsync.maybeWhen(
-      data: (conversations) => conversations,
-      orElse: () => cachedConversations,
-    );
+    // One that is known stays while it is read again.
+    final folderConversations =
+        folderConversationsAsync.value ?? cachedConversations;
     final sortedConversations = [...folderConversations]
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final isLoadingConversations =
-        folderConversationsAsync.isLoading && sortedConversations.isEmpty;
+        folderConversationsAsync.isLoading &&
+        !folderConversationsAsync.hasValue &&
+        sortedConversations.isEmpty;
 
     final topPadding =
         MediaQuery.of(context).padding.top +

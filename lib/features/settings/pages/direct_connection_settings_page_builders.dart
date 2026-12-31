@@ -379,25 +379,6 @@ NativeSheetDetailConfig buildDirectConnectionsPage(
           title: l10n.backendChooserAppleSectionTitle,
           items: apple,
         ),
-      if (contextModels.isNotEmpty)
-        NativeSheetSectionConfig(
-          title: l10n.directContextCompactionTitle,
-          footer: _contextLimitsFooter(l10n, contextModels),
-          items: contextModels.length > kDirectContextLimitsInlineLimit
-              ? [
-                  NativeSheetItemConfig(
-                    id: directContextLimitsPageId,
-                    title: l10n.directContextCompactionModelCount(
-                      contextModels.length,
-                    ),
-                    sfSymbol: 'gauge.with.dots.needle.67percent',
-                  ),
-                ]
-              : [
-                  for (final model in contextModels)
-                    _contextLimitRow(l10n, model, view.contextLengthOverrides),
-                ],
-        ),
       if (view.showHistorySync)
         NativeSheetSectionConfig(
           footer: view.syncWithOpenWebUi
@@ -563,6 +544,26 @@ NativeSheetDetailConfig buildDirectConnectionsPage(
           ),
         ],
       ),
+      // Of models that a connection may still have to name.
+      if (contextModels.isNotEmpty)
+        NativeSheetSectionConfig(
+          title: l10n.directContextCompactionTitle,
+          footer: _contextLimitsFooter(l10n, contextModels),
+          items: contextModels.length > kDirectContextLimitsInlineLimit
+              ? [
+                  NativeSheetItemConfig(
+                    id: directContextLimitsPageId,
+                    title: l10n.directContextCompactionModelCount(
+                      contextModels.length,
+                    ),
+                    sfSymbol: 'gauge.with.dots.needle.67percent',
+                  ),
+                ]
+              : [
+                  for (final model in contextModels)
+                    _contextLimitRow(l10n, model, view.contextLengthOverrides),
+                ],
+        ),
       // Read from the server, so it comes late: last, where it moves nothing.
       if (view.showOpenWebUi)
         NativeSheetSectionConfig(

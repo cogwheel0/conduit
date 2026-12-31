@@ -631,7 +631,7 @@ void main() {
     final held = server.heldDefault = Completer<void>();
     startNewChat(c);
     await pumpEventQueue();
-    check(c.read(selectedModelProvider)).isNull();
+    check(c.read(selectedModelProvider)?.id).equals(reef.id);
     held.complete();
     check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
   });
@@ -649,10 +649,11 @@ void main() {
 
       startNewChat(c);
       await pumpEventQueue();
-      check(c.read(selectedModelProvider)).isNull();
+      final usual = list == _List.one ? 'tide' : null;
+      check(c.read(selectedModelProvider)?.id).equals(usual);
       final sent = modelForUnpickedSend(c.read);
       held.complete();
-      check((await sent)?.id).equals(list == _List.one ? 'tide' : null);
+      check((await sent)?.id).equals(usual);
     }
   });
 

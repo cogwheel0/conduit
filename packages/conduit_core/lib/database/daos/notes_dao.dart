@@ -18,6 +18,7 @@ import 'outbox_timed_deferral.dart';
 import 'sync_meta_dao.dart';
 
 part 'notes_dao.g.dart';
+part 'note_reads.dart';
 
 /// Suffix appended to a conflict-copy note's title (D-11). Kept here as a
 /// constant rather than l10n so the PURE merge logic + tests stay
@@ -71,7 +72,8 @@ class NoteMergeWriteResult {
 /// transaction; the CALLER holds the NOTE lock; the DAO never locks; it uses
 /// `attachedDatabase.outboxDao` whose `enqueue` opens no transaction of its own.
 @DriftAccessor(tables: [Notes])
-class NotesDao extends DatabaseAccessor<AppDatabase> with _$NotesDaoMixin {
+class NotesDao extends DatabaseAccessor<AppDatabase>
+    with _$NotesDaoMixin, _NoteReads {
   NotesDao(super.db);
 
   static const Uuid _uuid = Uuid();
@@ -323,14 +325,24 @@ WHERE deleted = 0
   /// so the note is recorded as readable by it ([kNoteReadAccountsKey]) and
   /// then appears in its list, search and offline detail even though another
   /// account created it. Evidence already stored for other accounts is kept.
+  ///
+  /// [readAt] is when [serverRaw] was asked for ([beginServerRead]): a copy from
+  /// before the server took the note's delete from here is stored no more.
   Future<NoteMergeWriteResult> mergeServerNote({
     required Map<String, dynamic> serverRaw,
     String? readerId,
+    int? readAt,
   }) {
     final serverId = serverRaw['id'] as String;
     final serverUpdatedAt = asNs(serverRaw['updated_at']) ?? 0;
     return transaction(() async {
       final existing = await getNote(serverId);
+      if (existing == null && deletedAfterRead(serverId, readAt)) {
+        return const NoteMergeWriteResult(
+          kind: NoteMergeKind.skipDirtyTombstone,
+          mustPush: false,
+        );
+      }
       final readAccounts = <String>[
         if (existing != null)
           ...noteReadAccounts(decodeJsonMap(existing.rawExtra)),
@@ -947,10 +959,31 @@ WHERE deleted = 0
     );
   }
 
+  /// The server's list, read at [readAt], has note [id] pinned or not. Pinning moves
+  /// no date, so nothing else tells of a pin set elsewhere. One pressed here and
+  /// still to be sent stays, and so does one sent since the list was asked for.
+  /// Caller holds the note lock.
+  Future<void> storeListedPin(
+    String id, {
+    required bool isPinned,
+    required int readAt,
+  }) async {
+    if (pinnedAfterRead(id, readAt)) return;
+    await (update(notes)..where(
+          (t) =>
+              t.id.equals(id) &
+              t.deleted.equals(false) &
+              t.dirtyPinned.equals(false) &
+              t.isPinned.equals(!isPinned),
+        ))
+        .write(NotesCompanion(isPinned: Value(isPinned)));
+  }
+
   /// Server-confirmed pin mirror write: stores the current per-user pin state
   /// without enqueuing an outbox op or touching title/data watermarks.
   Future<void> storeNotePinMirror(String id, {required bool isPinned}) async {
     final noteId = await _resolveLocalRemapTarget(id);
+    notePinnedHere(noteId);
     await (update(notes)..where((t) => t.id.equals(noteId))).write(
       NotesCompanion(
         isPinned: Value(isPinned),
