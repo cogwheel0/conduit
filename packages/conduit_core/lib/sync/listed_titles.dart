@@ -13,15 +13,13 @@ import 'package:conduit_core/utils/debug_logger.dart';
 /// changed or was confirmed here since, or that had or has changes the server
 /// doesn't, keeps its own.
 ///
-/// [show] is told of each title taken, in the chat's lock. Returns how many
-/// were.
+/// Returns how many were taken.
 Future<int> applyListedTitles({
   required AppDatabase db,
   required ChatLocks locks,
   required Map<String, String> listed,
   required List<ServerChatReconcileEntry> before,
   required int since,
-  void Function(String id, String title)? show,
 }) async {
   var taken = 0;
   for (final held in before) {
@@ -48,7 +46,6 @@ Future<int> applyListedTitles({
         if (stored == null) return;
         db.chatsDao.noteTitleListed(held.id);
         taken++;
-        show?.call(held.id, stored);
       });
     } catch (error, stackTrace) {
       DebugLogger.error(

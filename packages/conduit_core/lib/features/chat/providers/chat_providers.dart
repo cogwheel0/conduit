@@ -99,6 +99,7 @@ import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_folder_moves.dart';
 import 'package:conduit_core/database/daos/stored_chat_params.dart';
+import 'package:conduit_core/database/daos/stored_chat_title.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/database_manager.dart';
 

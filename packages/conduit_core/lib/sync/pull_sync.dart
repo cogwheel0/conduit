@@ -337,7 +337,6 @@ class PullSync {
     PullFetchMemo? fetchMemo,
     String? Function()? readerAccountId,
     void Function(Map<String, int> lastReadAts)? onListedReads,
-    void Function(String id, String title)? onListedTitle,
   }) : _client = client,
        _db = db,
        _locks = locks,
@@ -348,8 +347,7 @@ class PullSync {
        _onAnswered = onAnswered,
        _fetchMemo = fetchMemo,
        _readerAccountId = readerAccountId,
-       _onListedReads = onListedReads,
-       _onListedTitle = onListedTitle;
+       _onListedReads = onListedReads;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -367,9 +365,6 @@ class PullSync {
 
   /// Told when the server says each chat it listed was last read, by its id.
   final void Function(Map<String, int> lastReadAts)? _onListedReads;
-
-  /// Told of each title taken from the list, in the chat's lock.
-  final void Function(String id, String title)? _onListedTitle;
   final _taskVersionsAtFetch = Expando<int>();
 
   /// [ChatsDao.modelListVersion] when each raw response was requested.
@@ -633,7 +628,6 @@ class PullSync {
       listed: listedTitles,
       before: heldBefore,
       since: listedSince,
-      show: _onListedTitle,
     );
 
     // 3b. Pins and archives, which Open WebUI 0.13.4 makes without moving a

@@ -151,7 +151,6 @@ void main() {
   late List<String> purgedIds;
   late Set<String> inBox;
   late List<String> lost;
-  late Map<String, String> shown;
 
   setUp(() {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
@@ -162,7 +161,6 @@ void main() {
     purgedIds = <String>[];
     inBox = {};
     lost = [];
-    shown = {};
     reconcile = DeletionReconcile(
       client: client,
       db: db,
@@ -171,7 +169,6 @@ void main() {
       onPurged: purgedIds.add,
       boxHolds: inBox.contains,
       onChangeLost: lost.add,
-      onListedTitle: (id, title) => shown[id] = title,
     );
   });
 
@@ -208,7 +205,6 @@ void main() {
       check(row).isNotNull();
       check(row!.title).equals('Generated on server');
       check(row.updatedAt).equals(100);
-      check(shown).deepEquals({'retitled': 'Generated on server'});
     });
 
     test('a chat the server has given no title keeps its own', () async {
@@ -224,7 +220,6 @@ void main() {
 
       check((await db.chatsDao.getChat('unnamed'))!.title)
           .equals('Title unnamed');
-      check(shown).isEmpty();
     });
 
     test('manual title reconcile preserves a pending local rename', () async {

@@ -24,7 +24,6 @@ extension _Reconcile on SyncEngine {
       locks: chatLocks,
       clock: clock,
       onPurged: ref.read(chatPurgesProvider).report,
-      onListedTitle: _showListedTitle(ref),
       boxHolds: (id) => boxes.holds(
         ChatStorageIdentity(
           rawId: id,
@@ -40,16 +39,6 @@ extension _Reconcile on SyncEngine {
         }
       },
     );
-  }
-
-  /// Shows titles the server listed, while the session that asked lasts.
-  void Function(String id, String title) _showListedTitle(Ref ref) {
-    final asked = _sessionEpoch;
-    return (id, title) {
-      if (ref.mounted && asked == _sessionEpoch) {
-        ref.read(conversationsProvider.notifier).showTitle(id, title);
-      }
-    };
   }
 
   /// What was written in a note that is gone is a new note, to be sent: every

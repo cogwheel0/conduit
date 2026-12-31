@@ -123,15 +123,13 @@ class DeletionReconcile {
     void Function(String chatId)? onPurged,
     bool Function(String chatId)? boxHolds,
     void Function(String title)? onChangeLost,
-    void Function(String id, String title)? onListedTitle,
   }) : _client = client,
        _db = db,
        _locks = locks,
        _clock = clock,
        _onPurged = onPurged,
        _boxHolds = boxHolds,
-       _onChangeLost = onChangeLost,
-       _onListedTitle = onListedTitle;
+       _onChangeLost = onChangeLost;
 
   /// Told of each chat purged, for what else holds something of it.
   final void Function(String chatId)? _onPurged;
@@ -143,9 +141,6 @@ class DeletionReconcile {
   /// Told the title of each chat let go with a change that was still to be
   /// sent.
   final void Function(String title)? _onChangeLost;
-
-  /// Told of each title taken from the list, in the chat's lock.
-  final void Function(String id, String title)? _onListedTitle;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -214,7 +209,6 @@ class DeletionReconcile {
       listed: completeServerChats,
       before: heldBefore,
       since: titleSince,
-      show: _onListedTitle,
     );
     // Reads and unreads on another device also leave `updated_at` alone.
     final reconciledReadStates = await applyServerReadStates(
