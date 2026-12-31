@@ -165,8 +165,8 @@ final class ModelsService {
   final TemporaryChatAccess? _temporary;
   final ProviderContainer? Function(String chatId)? _scopeOf;
 
-  /// Per account ([AccountScope.identity]: the server and user, the
-  /// LibreChat account, whichever backend is in charge), per chat (null:
+  /// Per account ([AccountScope.chooser]: the server and user, the
+  /// LibreChat account, whichever backend is in charge; or a demo), per chat (null:
   /// the New Chat slot), the model picked there: the one record of each
   /// chat's selection. A chat with no pick of its own has the account's
   /// default (never an agent picked for another chat); another account
@@ -183,7 +183,7 @@ final class ModelsService {
 
   /// The picks of [account].
   Map<String?, _Pick> _picksOf(AccountScope account) =>
-      _picks.putIfAbsent(account.identity, () => <String?, _Pick>{});
+      _picks.putIfAbsent(account.chooser, () => <String?, _Pick>{});
 
   /// The model picked by hand in the chat [chatId], if one is.
   core.Model? pickedIn(String chatId) =>
