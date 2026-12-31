@@ -84,6 +84,18 @@ class NotificationEventClassifier {
     );
   }
 
+  /// The reply that [event] says ran into an error; null for any other event.
+  /// Whether that ended it only the reply's last event tells.
+  String? replyWithError(Map<String, dynamic> event) {
+    final envelope = _asMap(event['data']);
+    if (envelope?['type'] != 'chat:completion' &&
+        envelope?['type'] != 'chat:message:error') {
+      return null;
+    }
+    if (_asMap(envelope?['data'])?['error'] == null) return null;
+    return _asNonEmptyString(event['message_id']);
+  }
+
   /// The chat whose reply [event] says is finished, for the user to read; null
   /// for any other event.
   String? chatOfFinishedReply(Map<String, dynamic> event) {
