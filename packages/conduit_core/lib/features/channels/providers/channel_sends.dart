@@ -273,6 +273,11 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
           }
         }
         _change(send.id, (send) => send._with(failed: true));
+        _placeUnsent(
+          send.channelId,
+          send.parentId,
+          _loaded(send.channelId, send.parentId) ?? const [],
+        );
       }
       rethrow;
     } finally {
@@ -388,6 +393,27 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
           ? _settle(send.id, found)
           : _change(send.id, (send) => send._with(foundAs: found.id));
     }
+    _placeUnsent(channelId, parentId, messages);
+  }
+
+  /// One that failed before any message of its place was known stands behind the
+  /// newest of the first [messages] read there, and those written later behind it.
+  void _placeUnsent(
+    String channelId,
+    String? parentId,
+    Iterable<ChannelMessage> messages,
+  ) {
+    final newest = _newestOf(messages);
+    for (final send in [...state]) {
+      if (send.failed &&
+          !send.wentOut &&
+          send.after == 0 &&
+          newest > 0 &&
+          send.channelId == channelId &&
+          send.parentId == parentId) {
+        _change(send.id, (send) => send._with(after: newest));
+      }
+    }
   }
 
   ChannelSend? _find(String id) =>
@@ -408,8 +434,8 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   }
 
   int _newest(String channelId, String? parentId) =>
-      (_loaded(channelId, parentId) ?? const []).fold(
-        0,
-        (at, message) => max(at, message.createdAt ?? 0),
-      );
+      _newestOf(_loaded(channelId, parentId) ?? const []);
+
+  static int _newestOf(Iterable<ChannelMessage> messages) =>
+      messages.fold(0, (at, message) => max(at, message.createdAt ?? 0));
 }

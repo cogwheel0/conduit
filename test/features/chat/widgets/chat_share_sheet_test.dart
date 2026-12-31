@@ -12,7 +12,8 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
+import 'package:conduit_core/testing.dart'
+    show openWebUiStorageOpenOverrides, signedInToLibreChat;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
@@ -374,6 +375,9 @@ void main() {
           overrides: [
             apiServiceProvider.overrideWithValue(null),
             conversationsProvider.overrideWith(_TestConversations.new),
+            libreChatSessionProvider.overrideWithBuild(
+              (_, _) => signedInToLibreChat(),
+            ),
             libreChatCapabilitiesProvider.overrideWith(
               (ref) async =>
                   await capabilities ??
@@ -455,7 +459,7 @@ void main() {
       expect(find.text(l10n.shareChatDescription), findsNothing);
     });
 
-    testWidgets('never blames the account when its rights cannot be read', (
+    testWidgets('offers to make a link when its rights cannot be read', (
       tester,
     ) async {
       final capabilities = Completer<LibreChatCapabilities>();
@@ -468,7 +472,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text(l10n.libraryAccessAccountCantShare), findsNothing);
-      expect(find.text(l10n.unableToConnectServer), findsOneWidget);
+      check(copyButton(tester).onPressed).isNotNull();
     });
 
     testWidgets('asks through the app, which outlives the sheet', (
@@ -760,8 +764,12 @@ void main() {
           ProviderScope(
             overrides: [
               ..._signedInOverrides(api, shares: false),
-              if (libreChat != null)
+              if (libreChat != null) ...[
+                libreChatSessionProvider.overrideWithBuild(
+                  (_, _) => signedInToLibreChat(),
+                ),
                 libreChatCapabilitiesProvider.overrideWith((_) => libreChat),
+              ],
             ],
             child: MaterialApp(
               theme: AppTheme.light(TweakcnThemes.t3Chat),
@@ -831,21 +839,21 @@ void main() {
       });
     });
 
-    for (final (late, words) in [
-      (true, l10n.unableToConnectServer),
-      (false, l10n.libraryAccessAccountCantShare),
-    ]) {
+    for (final late in [true, false]) {
       testWidgets(
-        'for LibreChat, rights that ${late ? 'come too late' : 'say '
-                  'no'} are told as that',
+        'for LibreChat, rights that ${late ? 'come too late leave the sheet' : 'say '
+                  'no are told as that'}',
         (tester) async {
           final rights = Completer<LibreChatCapabilities>();
           Timer(Duration(seconds: late ? 7 : 1), () {
             rights.complete(LibreChatCapabilities(sharedLinks: late));
           });
           await openNativeWhereItMayNotShare(tester, null, (requests) {
-            check(requests).isEmpty();
-            expect(find.text(words), findsOneWidget);
+            check(requests).length.equals(late ? 1 : 0);
+            expect(
+              find.text(l10n.libraryAccessAccountCantShare),
+              late ? findsNothing : findsOneWidget,
+            );
           }, libreChat: rights.future);
         },
       );

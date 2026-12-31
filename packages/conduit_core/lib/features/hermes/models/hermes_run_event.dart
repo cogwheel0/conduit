@@ -321,6 +321,14 @@ final class HermesPromptStored extends HermesRunEvent {
   final Set<int> turnRowIds;
 }
 
+/// Whether the server that writes the answer can be reached. It goes on writing
+/// either way.
+final class HermesReach extends HermesRunEvent {
+  const HermesReach({required this.reached});
+
+  final bool reached;
+}
+
 /// Text returned by a Desktop slash command that belongs back in the composer.
 final class HermesComposerPrefill extends HermesRunEvent {
   const HermesComposerPrefill(this.text);

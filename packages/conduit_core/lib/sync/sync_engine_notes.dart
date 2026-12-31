@@ -53,7 +53,7 @@ extension _NoteSync on SyncEngine {
     final db = _boundDb;
     if (db == null || account == null) return;
     if ((await db.notesDao.heldNotes(account).get()).isEmpty) return;
-    await _buildNotePullSync()?.readHeld(serverAnswers: ref._serverAnswers);
+    await _buildNotePullSync(ofSync: true)?.readHeld(serverAnswers: ref._serverAnswers);
     await _drainOutbox();
   });
 
@@ -62,7 +62,10 @@ extension _NoteSync on SyncEngine {
   /// stateless over its injected pull/push/locks; the locks + remapper that
   /// carry cross-cycle state are the shared engine-owned singletons.
   NoteAdapter? _buildNoteAdapterForPull(int sessionEpoch) {
-    final notePull = _buildNotePullSync(sessionEpoch: sessionEpoch);
+    final notePull = _buildNotePullSync(
+      sessionEpoch: sessionEpoch,
+      ofSync: true,
+    );
     final notePush = _buildNotePushSync();
     if (notePull == null || notePush == null) return null;
     return NoteAdapter(pull: notePull, push: notePush);

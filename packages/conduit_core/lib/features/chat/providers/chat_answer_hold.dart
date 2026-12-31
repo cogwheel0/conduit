@@ -110,3 +110,20 @@ final answerHoldProvider = Provider<void>((ref) {
     letGo();
   });
 });
+
+/// The waits of [owner]'s turn while Hermes can't be reached. The answer holds
+/// neither the screen nor the app meanwhile.
+HermesReachWait _hermesReachWait(dynamic ref, _HermesConversationOwner owner) =>
+    HermesReachWait(
+      lifecycle: ref.read(appLifecycleProvider) as AppLifecyclePort,
+      tell: (reached) => _generationOf[owner]?.reached = reached,
+    );
+
+/// Reads a Responses answer whose stream was lost; none for a gateway's.
+HermesResponseRecoverer? _hermesRecoverer(
+  dynamic ref,
+  Object service,
+  _HermesConversationOwner owner,
+) => service is HermesApiService
+    ? hermesResponseRecoverer(service, _hermesReachWait(ref, owner))
+    : null;

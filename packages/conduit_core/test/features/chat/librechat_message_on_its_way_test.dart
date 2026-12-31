@@ -429,20 +429,17 @@ void main() {
       ..not((it) => it.contains('First'));
   });
 
-  test('a refused one stays where the message box had it', () async {
+  test('a refused one stands in its chat, and without a Retry is in the message '
+      'box at the next start', () async {
     device.chat.startAnswers.add(
       (_) => FakeLibreChatResponse.json({'message': 'No.'}, statusCode: 403),
     );
-    final box = device.box;
-    final words = jsonEncode({'v': 1, 'text': 'May I?'});
-    await box.store!.save(box.scope, box.chatId, words);
-
-    await check(durableSend(device.app, 'May I?', null)).throws<Object>();
-    // Written on meanwhile, and sent as something else.
-    await box.store!.save(box.scope, box.chatId, '');
+    await check(device.press('May I?')).throws<Object>();
+    check(device.app.read(chatMessagesProvider).first.content).equals('May I?');
+    check(await device.draft(), because: 'it is in the chat').isEmpty();
 
     await device.startAgain();
-    check(await device.draft()).isEmpty();
+    check(await device.draft()).contains('May I?');
   });
 
   test('a message box that still had it has it once', () async {

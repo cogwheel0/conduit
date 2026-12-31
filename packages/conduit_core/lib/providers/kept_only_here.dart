@@ -16,10 +16,12 @@ final keptOnlyHereProvider = NotifierProvider<KeptOnlyHereReader, KeptOnlyHere>(
   KeptOnlyHereReader.new,
 );
 
-class KeptOnlyHereReader extends Notifier<KeptOnlyHere> {
-  /// How long a question waits for the answer.
-  static const _limit = Duration(seconds: 3);
+/// How long a question waits for the answer.
+final keptOnlyHereLimitProvider = Provider<Duration>(
+  (_) => const Duration(seconds: 3),
+);
 
+class KeptOnlyHereReader extends Notifier<KeptOnlyHere> {
   @override
   KeptOnlyHere build() => (chats: false, notes: false);
 
@@ -62,7 +64,7 @@ class KeptOnlyHereReader extends Notifier<KeptOnlyHere> {
   /// Not known is said as if there were some: the user can still look.
   Future<KeptOnlyHere> _orAll(Future<KeptOnlyHere> Function() look) async {
     try {
-      return await look().timeout(_limit);
+      return await look().timeout(ref.read(keptOnlyHereLimitProvider));
     } catch (error) {
       DebugLogger.warning(
         'kept-only-here-unread',

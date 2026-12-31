@@ -167,3 +167,67 @@ fn a_chat_deleted_by_try_again_is_gone(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(*gone.borrow(), ["c1"]);
 }
+
+/// A press on a folder is kept for the account: at once on screen, and quick presses as
+/// the last one alone. Neither its answer nor a refusal changes what is shown.
+#[gpui_kit::test]
+fn a_press_on_a_folder_is_kept_for_the_account(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let listed = list(vec![], vec![folder("work", true), folder("home", false)]);
+    daemon.returns::<methods::ChatsList>(listed.clone());
+    daemon.on::<methods::ChatsFolder>(|_| Ok(json!({"chats": []})));
+    // Its answer is a list from before the presses.
+    daemon.returns::<methods::FoldersSetExpanded>(listed);
+    let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+    store.update(cx, |s, cx| s.refresh(cx));
+    cx.run_until_parked();
+    let failed = std::rc::Rc::new(std::cell::Cell::new(false));
+    cx.update(|cx| {
+        let failed = failed.clone();
+        cx.subscribe(&store, move |_, event: &ChatListEvent, _| {
+            failed.set(failed.get() | matches!(event, ChatListEvent::Failed { .. }))
+        })
+        .detach();
+    });
+    let press = |id: &str, cx: &mut TestAppContext| {
+        store.update(cx, |s, cx| {
+            let was = s.is_expanded(id);
+            s.toggle_folder(id, cx);
+            assert_eq!(s.is_expanded(id), !was, "at once");
+        });
+        cx.run_until_parked();
+    };
+    let kept = || daemon.calls::<methods::FoldersSetExpanded>();
+
+    let held = daemon.hold::<methods::FoldersSetExpanded>();
+    for _ in 0..4 {
+        press("work", cx);
+    }
+    press("home", cx);
+    assert_eq!(
+        kept(),
+        [
+            json!({"id": "work", "expanded": false}),
+            json!({"id": "home", "expanded": true}),
+        ],
+        "one at a time for each folder"
+    );
+    held.release();
+    cx.run_until_parked();
+    assert_eq!(kept()[2..], [json!({"id": "work", "expanded": true})]);
+    assert!(store.read_with(cx, |s, _| s.is_expanded("work") && s.is_expanded("home")));
+
+    daemon.once::<methods::FoldersSetExpanded>(Err(conduit_daemon::protocol::error(
+        "rpc.internal",
+        "no",
+    )));
+    press("work", cx);
+    assert_eq!(kept().len(), 4);
+    assert!(!store.read_with(cx, |s, _| s.is_expanded("work")));
+    assert!(!failed.get(), "a refusal is said to nobody");
+
+    // Opened on the way to a chat, it is this window's alone.
+    store.update(cx, |s, cx| s.reveal_folders(&["work".into()], cx));
+    cx.run_until_parked();
+    assert_eq!(kept().len(), 4);
+}

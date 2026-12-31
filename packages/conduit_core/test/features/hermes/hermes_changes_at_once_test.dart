@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
@@ -431,9 +434,13 @@ void main() {
     check(lists.openTitle).equals('Named elsewhere');
   });
 
-  test('the open chat closes as its session is deleted, and is not opened '
-      'again where that is refused', () async {
+  test('the open chat closes as its session is deleted, a new one with Hermes '
+      'in its place, and is not opened again where that is refused', () async {
     final lists = await _Lists.read();
+    // What has the message box show an opened chat's model.
+    lists.container.listen(chatMessagesProvider, (_, _) {});
+    final hermes = hermesSyntheticModel(name: 'Hermes');
+    lists.container.read(selectedModelProvider.notifier).set(hermes);
     lists.open('open');
     final made = _made(delete(lists, lists.session('open')));
     await pumpEventQueue();
@@ -442,6 +449,7 @@ void main() {
     check(await made).isFalse();
     check(await lists.drawn()).equals(_asListed);
     check(lists.openTitle).isNull();
+    check(lists.container.read(selectedModelProvider)?.id).equals(hermes.id);
   });
 
   test(

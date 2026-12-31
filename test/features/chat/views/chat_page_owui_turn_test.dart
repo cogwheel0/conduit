@@ -533,7 +533,7 @@ void main() {
   for (final (what, where, old) in [
     for (final where in ['pinned', 'at the end', 'further up'])
       for (final old in [false, true]) ('words', where, old),
-    for (final what in ['a thought', 'a tool', 'a list and code'])
+    for (final what in ['a thought', 'a tool', 'a picture', 'a list and code'])
       (what, 'at the end', false),
   ]) {
     testWidgets('$what, $where, in ${old ? 'an old' : 'a new'} chat: '
@@ -623,6 +623,10 @@ final _answers = <String, (List<Map<String, dynamic>>, String)>{
   'words': ([], '\n\nmarkLastx words.'),
   'a thought': ([_thought], '\n\nmarkLastx words.'),
   'a tool': ([_call, _result], '\n\nmarkLastx words.'),
+  'a picture': (
+    [],
+    '\n\n![the harbour](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAA8CAIAAAB+RarbAAAAVklEQVR42u3PgRAAAAgEsEcLLbTQMkig3U1gqZ5XIiwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLHxZJVchpTk0bd0AAAAASUVORK5CYII=)\n\nmarkLastx words.',
+  ),
   'a list and code': (
     [],
     '\n\n- one\n- two\n\n```dart\nfinal tide = 1;\n```\n\nmarkLastx words.',
@@ -829,6 +833,10 @@ Future<void> _turn(
     final frames = away == null ? 160 : 1500;
     for (var frame = 0; frame < frames; frame++) {
       await tester.pump(const Duration(milliseconds: 16));
+      // A picture is decoded outside the test's clock.
+      if (what == 'a picture') {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      }
       final now = _lines(tester);
       final moved = [
         for (final MapEntry(key: line, value: top) in before.entries)

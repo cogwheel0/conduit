@@ -7,6 +7,7 @@ import 'package:conduit_core/features/notifications/services/active_view_tracker
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart';
+import 'package:conduit_core/features/notifications/services/notification_preview_text.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -926,7 +927,7 @@ void main() {
         check(unreads).deepEquals([first, second, third]);
       });
 
-      test('matches its push through mentions and markup', () async {
+      test('matches its push through mentions, markup and a table', () async {
         // The frame as the socket classifies it, with no message id...
         final unnamed = const NotificationEventClassifier()
             .classifyChannelEvent(
@@ -939,7 +940,8 @@ void main() {
                     'user': {'id': 'user-2', 'name': 'Ada'},
                     'content':
                         '<@U:user-3|Bob> see you at **3**\n\n'
-                        '- bring [the doc](https://x.test/doc)',
+                        '- bring [the doc](https://x.test/doc)\n\n'
+                        '| Day | Tide |\n| --- | --- |\n| Mon | High |',
                   },
                 },
               },
@@ -964,10 +966,58 @@ void main() {
         final other = push('m-2', 'Lunch?');
         await router.route(other, alreadyClaimed: true);
         await router.route(
-          push('m-1', '@Bob see you at 3 bring the doc'),
+          push(
+            'm-1',
+            '@Bob see you at 3 bring the doc '
+                '| Day | Tide | | --- | --- | | Mon | High |',
+          ),
           alreadyClaimed: true,
         );
         check(unreads).deepEquals([unnamed, other]);
+      });
+
+      test('matches its push, and no other, by the text that has', () async {
+        final long = '| Day | Tide |\n| --- | --- |\n${[
+          for (var day = 1; day < 20; day++) '| $day | $day:10 |',
+        ].join('\n')}';
+        for (final (content, own, other) in [
+          ('Deploy alpha-beta', 'Deploy alpha-beta', 'Deploy alpha beta'),
+          ('Tasks:\n- [x] done', 'Tasks: [x] done', 'Tasks: done'),
+          (
+            long,
+            clipNotificationText(long, notificationPreviewLimit),
+            clipNotificationText('$long.', 120),
+          ),
+        ]) {
+          foreground = false;
+          unreads.clear();
+          router = build(
+            isForeground: () => foreground,
+            pushOn: {'owui:acct-1'},
+          );
+          final unnamed = const NotificationEventClassifier()
+              .classifyChannelEvent(
+                {
+                  'channel_id': 'chan-1',
+                  'channel': {'type': 'group', 'name': 'general'},
+                  'data': {
+                    'type': 'message',
+                    'data': {
+                      'user': {'id': 'user-2', 'name': 'Ada'},
+                      'content': content,
+                    },
+                  },
+                },
+                currentUserId: 'user-1',
+                scope: 'owui:acct-1',
+              )!;
+          await router.route(unnamed);
+          foreground = true;
+          final another = pushed('m-2', text: other);
+          await router.route(another, alreadyClaimed: true);
+          await router.route(pushed('m-1', text: own), alreadyClaimed: true);
+          check(because: content, unreads).deepEquals([unnamed, another]);
+        }
       });
 
       test('with no push after still counts once', () async {

@@ -82,6 +82,24 @@ extension _SyncSession on SyncEngine {
     _drainer = null;
     _drainerStaleAfterDrain = false;
   }
+  void _retireActiveDrainerRemapperForCleanup() {
+    final drainer = _drainer;
+    final remapper = _remapper;
+    final forward = _remapForward;
+    if (drainer != null && remapper != null) {
+      (_retiredDrainerRemappers[drainer] ??= <IdRemapper>[]).add(remapper);
+      if (forward != null) {
+        (_retiredDrainerRemapForwards[drainer] ??=
+                <StreamSubscription<RemapEvent>>[])
+            .add(forward);
+      }
+    } else {
+      unawaited(forward?.cancel());
+      unawaited(remapper?.dispose());
+    }
+    _remapForward = null;
+    _remapper = null;
+  }
 }
 
 /// What the engine asks its server, as long as it is there.

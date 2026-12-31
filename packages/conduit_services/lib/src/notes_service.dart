@@ -94,7 +94,7 @@ final class NotesService {
   final Map<String, (String?, int)> _seenUnder = <String, (String?, int)>{};
 
   (String?, int) _under(String? account) =>
-      (account, _container.read(activeAccountHolderProvider));
+      (account, _container.read(activeAccountHolderProvider.notifier).of(account));
 
   /// Asks for the held notes ([_followHeldNotes]), until this ends.
   late final ProviderSubscription<AsyncValue<List<String>>> _held;

@@ -17,6 +17,7 @@ import 'package:conduit_core/sync/listed_titles.dart';
 import 'package:conduit_core/sync/pull_sync.dart'
     show kOpenWebUiChatListPageSize, kPullOverlapSeconds;
 import 'package:conduit_core/sync/read_state_sync.dart';
+import 'package:conduit_core/sync/sends_ahead.dart' show forLocked;
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 /// Why a reconcile was requested (CDT-RFC-001 §7.5 throttle).
@@ -300,11 +301,12 @@ class DeletionReconcile {
         skipped++;
         continue;
       }
+      final client = await forLocked(_client);
       await _locks.runInBackground(id, () async {
         bool gone;
         var onlySeems = false;
         try {
-          gone = !await _client.probeChatExists(id);
+          gone = !await client.probeChatExists(id);
         } on ChatSeemsGone {
           gone = onlySeems = true;
         } catch (error, stackTrace) {
