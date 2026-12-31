@@ -2051,6 +2051,38 @@ mod tests {
         (store, transcript, cx.add_empty_window(), daemon)
     }
 
+    /// [`open_with`], with what the window hears of the chat before that is read, as in the
+    /// app: the page is there first, then the turn that runs in it is told again.
+    fn open_hearing<'a>(
+        chat: ChatResult,
+        events: &[Event],
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<ChatStore>,
+        Entity<Transcript>,
+        &'a mut VisualTestContext,
+        FakeDaemon,
+    ) {
+        // Its settings; the chat itself is opened below.
+        let (_, _, _, daemon) = open_with(vec![], cx);
+        daemon.returns::<methods::ChatsGet>(chat);
+        let rpc = daemon.rpc();
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        let host = RowHost {
+            store: store.downgrade(),
+            pane: RowSink::None,
+            server_id: None,
+            composer: None,
+        };
+        let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
+        for event in events {
+            store.update(cx, |s, cx| s.on_event(event, cx));
+        }
+        cx.run_until_parked();
+        (store, transcript, cx.add_empty_window(), daemon)
+    }
+
     /// The chat `c1` holding `messages`, as the daemon answers it.
     fn chat_result(messages: Vec<ChatMessageDto>) -> ChatResult {
         ChatResult {

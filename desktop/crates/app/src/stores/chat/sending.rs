@@ -231,6 +231,12 @@ impl ChatStore {
             .map(|row| self.row_key(row))
     }
 
+    /// An answer is being written, or the daemon says so of the chat: a turn runs in it, or
+    /// its server lists it as answering.
+    pub fn is_busy(&self) -> bool {
+        self.is_streaming() || (self.detail.as_ref()).is_some_and(|d| d.summary.answering)
+    }
+
     /// The chat's last row is an answer with something in it, which isn't being written.
     pub fn is_answered(&self) -> bool {
         let Some(Row::Stored(at)) = self.rows().last() else {

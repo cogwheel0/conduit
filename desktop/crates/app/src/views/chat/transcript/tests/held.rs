@@ -76,7 +76,18 @@ pub(super) struct Page<'a> {
 
 impl<'a> Page<'a> {
     pub fn open(messages: Vec<ChatMessageDto>, cx: &'a mut TestAppContext) -> Self {
-        let (store, transcript, cx, daemon) = open_with(messages, cx);
+        Self::shows(open_with(messages, cx))
+    }
+
+    /// The parts of an open chat, drawn as a page.
+    pub fn shows(
+        (store, transcript, cx, daemon): (
+            Entity<ChatStore>,
+            Entity<Transcript>,
+            &'a mut VisualTestContext,
+            FakeDaemon,
+        ),
+    ) -> Self {
         transcript.update(cx, |t, cx| {
             t.set_top_inset(HEADER, cx);
             t.composer_room().set(ROOM);
@@ -362,9 +373,16 @@ fn what_one_reads_stays_as_the_page_gets_narrower(cx: &mut TestAppContext) {
 /// the answer below is what is read; whole on the page, it grows down from its place.
 #[gpui_kit::test]
 fn a_picture_alone_that_grows_above_the_words_read_moves_none(cx: &mut TestAppContext) {
-    for (above, cut) in [(40., true), (0., false)] {
+    // The line with the time above it is a text of its row, and off the page before it.
+    for (above, cut, has_time) in [
+        (40., true, false),
+        (40., true, true),
+        (90., true, true),
+        (0., false, false),
+    ] {
         let asked = |height: u32| {
             let mut all = chat(vec![text(&words(0, 40))]);
+            all[2].time_line_ms = has_time.then_some(1_790_000_000_000);
             all[2].content.clear();
             all[2].blocks.clear();
             let file = picture_of(300, height);

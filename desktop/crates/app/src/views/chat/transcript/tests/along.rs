@@ -184,3 +184,154 @@ fn an_answer_asked_here_or_running_already_is_followed(cx: &mut TestAppContext) 
         }
     }
 }
+
+/// The chat's copy, and whether the daemon says that it is being answered.
+fn copy_of(messages: Vec<ChatMessageDto>, answering: bool) -> ChatResult {
+    let mut copy = chat_result(messages);
+    copy.chat.as_mut().expect("a chat").summary.answering = answering;
+    copy
+}
+
+fn reads(page: &mut Page, copy: ChatResult) {
+    page.daemon.returns::<methods::ChatsGet>(copy);
+    page.store.update(page.cx, |s, cx| s.fetch(cx));
+}
+
+/// The chat with a question more, and what is stored of the answer that is being written.
+/// It says so itself (`streaming`) only where the daemon knows it by then.
+fn running(lines: usize, streaming: bool) -> Vec<ChatMessageDto> {
+    let md = words(50, 50 + lines);
+    asked(Some(ChatMessageDto {
+        streaming,
+        blocks: (lines > 0).then(|| text(&md)).into_iter().collect(),
+        ..message("a3", "assistant", &md)
+    }))
+}
+
+/// A chat that is opened while its last answer is written goes along with that, in whatever
+/// order the window hears of it: also asked here, with another chat shown meanwhile.
+#[gpui_kit::test]
+fn a_chat_opened_while_it_is_answered_goes_along(cx: &mut TestAppContext) {
+    let told = || {
+        let words = blocks_event("a3", vec![text(&words(50, 60))]);
+        vec![started("a3"), words]
+    };
+    type Case = (&'static str, ChatResult, Vec<Event>, Vec<Step>);
+    let replay: Step = |p| {
+        begins(p, "a3");
+        writes(p, "a3", (50, 60));
+    };
+    let cases: [Case; 6] = [
+        (
+            "its copy, then the turn",
+            copy_of(running(8, false), true),
+            vec![],
+            vec![replay],
+        ),
+        (
+            "its copy, which says so, then the turn",
+            copy_of(running(8, true), true),
+            vec![],
+            vec![replay],
+        ),
+        (
+            "its copy without a word yet, then the turn",
+            copy_of(running(0, false), true),
+            vec![],
+            vec![replay],
+        ),
+        (
+            "two copies, then the turn",
+            copy_of(running(8, false), true),
+            vec![],
+            vec![|p| reads(p, copy_of(running(9, false), true)), replay],
+        ),
+        (
+            "the turn, then its copy",
+            copy_of(running(8, false), true),
+            told(),
+            vec![],
+        ),
+        (
+            "the turn, then its copy, which says so",
+            copy_of(running(8, true), true),
+            told(),
+            vec![],
+        ),
+    ];
+    let mut faults = vec![];
+    for (what, copy, events, steps) in cases {
+        let mut page = Page::shows(open_hearing(copy, &events, cx));
+        for step in steps {
+            step(&mut page);
+            page.frames(10);
+        }
+        for to in [64, 72, 90] {
+            writes(&mut page, "a3", (50, to));
+            page.frames(120);
+            let button = page.cx.debug_bounds("scroll-to-bottom").is_some();
+            if !follows(&mut page) || button {
+                faults.push(format!("{what}, up to line {to}: button {button}"));
+                break;
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// Opened with an older copy, the turn that runs comes below, and the page stays. So it
+/// does where the chat was busy as it was opened, but no more, and its last answer goes on
+/// elsewhere later.
+#[gpui_kit::test]
+fn what_an_older_copy_lacked_comes_below(cx: &mut TestAppContext) {
+    let cases: [(&str, Vec<Step>); 3] = [
+        (
+            "the newer copy, then the turn",
+            vec![
+                |p| reads(p, copy_of(running(4, false), true)),
+                |p| begins(p, "a3"),
+                |p| writes(p, "a3", (50, 60)),
+            ],
+        ),
+        (
+            "the turn, then the newer copy",
+            vec![
+                |p| begins(p, "a3"),
+                |p| writes(p, "a3", (50, 53)),
+                |p| reads(p, copy_of(running(3, false), true)),
+                |p| writes(p, "a3", (50, 60)),
+            ],
+        ),
+        (
+            "no more busy, and later the last answer goes on",
+            vec![
+                |p| reads(p, copy_of(stored(12), false)),
+                |p| begins(p, "a2"),
+                |p| writes(p, "a2", (0, 14)),
+                |p| writes(p, "a2", (0, 24)),
+            ],
+        ),
+    ];
+    let mut faults = vec![];
+    for (what, steps) in cases {
+        let mut page = Page::shows(open_hearing(copy_of(stored(12), true), &[], cx));
+        let (says, before) = first(&page.frame());
+        'steps: for (n, step) in steps.iter().enumerate() {
+            step(&mut page);
+            for frame in 0..14 {
+                let is = place(&page.frame(), says, before);
+                if is.is_none_or(|is| (is - before).abs() > 0.5) {
+                    faults.push(format!(
+                        "{what}, step {n}, frame {frame}: from {before} to {is:?}"
+                    ));
+                    break 'steps;
+                }
+            }
+        }
+        page.frames(20);
+        if page.cx.debug_bounds("scroll-to-bottom").is_none() {
+            faults.push(format!("{what}: no button to the end"));
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}

@@ -9,6 +9,9 @@ use super::*;
 pub(super) struct Along {
     /// The row of that answer, or of the question it is to.
     row: Option<String>,
+    /// The last answer the chat was opened with, while the daemon says that it is being
+    /// answered: its stored words don't tell that they go on, and the turn is told later.
+    opened_with: Option<String>,
     /// The one being written is another.
     passes: bool,
 }
@@ -38,14 +41,20 @@ impl Along {
         if shown.is_empty() {
             // Opened with an answer to come, it can hear only later that it is written.
             self.row = keys.last().filter(|_| !store.is_answered()).cloned();
+            self.opened_with = keys.last().filter(|_| store.is_busy()).cloned();
             self.passes = false;
             return false;
+        }
+        if !store.is_busy() {
+            self.opened_with = None;
         }
         let Some(answer) = store.answer_written() else {
             return false;
         };
         if *was != NewestAnswer::Writing {
-            let goes = |row: Option<&String>| row.is_some() && row == self.row.as_ref();
+            let goes = |row: Option<&String>| {
+                row.is_some() && (row == self.row.as_ref() || row == self.opened_with.as_ref())
+            };
             let to_question = *was == NewestAnswer::Other && goes(shown.last());
             self.passes = !(queued || store.asked_here() || goes(Some(&answer)) || to_question);
         } else if follows {

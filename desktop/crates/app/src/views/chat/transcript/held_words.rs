@@ -401,7 +401,16 @@ impl Element for HeldRow {
         let mut held = self.held.borrow_mut();
         if looks.0 {
             let from = f32::from(top - bounds.top());
-            let words = first_words(&texts, from, f32::from(bottom - bounds.top()));
+            let mut words = first_words(&texts, from, f32::from(bottom - bounds.top()));
+            // As the time above a question that is only a picture: off the page already.
+            let is_seen = |(says, at): &Words| {
+                *at >= from
+                    || (places.iter().zip(&texts))
+                        .any(|(place, text)| text == &(*says, *at) && place.bounds.bottom() > top)
+            };
+            if !words.iter().any(is_seen) {
+                words.clear();
+            }
             let first = words
                 .first()
                 .and_then(|first| texts.iter().position(|text| text == first));
