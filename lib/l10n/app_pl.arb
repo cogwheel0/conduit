@@ -7847,6 +7847,13 @@
       "title": {"type": "String"}
     }
   },
+  "chatDeleteRefused": "Serwer nie usunął czatu „{title}”. Czat jest znów wśród Twoich czatów.",
+  "@chatDeleteRefused": {
+    "description": "Notice when the server refused to delete a chat that was already taken off the list: it is in the list again. The refusal stays, so it doesn't say to try again. {title} may be cut.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "chatGoneFromServer": "Czatu „{title}” nie ma już na serwerze, więc zmiana nie została tam zapisana.",
   "@chatGoneFromServer": {
     "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",

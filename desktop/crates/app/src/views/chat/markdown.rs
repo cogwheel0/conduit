@@ -119,7 +119,9 @@ fn chat_text_in(
         .plugin(InlineMath {
             fill: Some(fill.clone()),
         })
-        .plugin(BlockMath)
+        .plugin(BlockMath {
+            fill: Some(fill.clone()),
+        })
         .plugin(super::diagrams::ChatCodePlugin {
             key: key.clone(),
             part,
@@ -127,12 +129,15 @@ fn chat_text_in(
             in_bubble,
             text: state.entity_id(),
         })
-        .plugin(super::remote_image::MediaBlockPlugin { server })
+        .plugin(super::remote_image::MediaBlockPlugin {
+            server,
+            text: state.entity_id(),
+        })
         .plugin(super::pdf_card::PdfLinkPlugin {
             server,
             fill: fill.clone(),
         })
-        .plugin(super::remote_image::ImagePlugin)
+        .plugin(super::remote_image::ImagePlugin { fill: fill.clone() })
         .plugin(super::note_title::NoteTitlePlugin {
             locale: l10n.locale(),
             fill: fill.clone(),

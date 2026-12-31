@@ -12,6 +12,8 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
@@ -256,6 +258,55 @@ void main() {
     expect(_notice, findsOneWidget);
     expect(find.byType(ModernChatInput), findsNothing);
   });
+
+  for (final (name, channel, offered) in [
+    ('a direct message', _dm(birchArchived: false), ['leave']),
+    ("another's public channel", {'id': 'dm-1', 'user_id': 'birch'}, <String>[]),
+    (
+      'a public channel of their own',
+      {'id': 'dm-1', 'user_id': 'ash'},
+      ['edit', 'delete'],
+    ),
+    (
+      "another's group",
+      {'id': 'dm-1', 'type': 'group', 'user_id': 'birch'},
+      ['leave'],
+    ),
+    (
+      'a group they manage',
+      {
+        'id': 'dm-1',
+        'type': 'group',
+        'user_id': 'birch',
+        'is_manager': true,
+      },
+      ['edit', 'leave'],
+    ),
+    ('a channel not read yet', null, <String>[]),
+  ]) {
+    testWidgets('the menu of $name offers only what the user may do there', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        channel: channel == null
+            ? Completer<Map<String, dynamic>>().future
+            : Future.value({'name': 'Tide pools', ...channel}),
+      );
+      await tester.pump();
+      final menu = tester.widget<ConduitAdaptiveToolbarOverflowButton<String>>(
+        find.byType(ConduitAdaptiveToolbarOverflowButton<String>),
+      );
+      expect(
+        [
+          for (final item
+              in menu.items.whereType<AdaptivePopupMenuItem<String>>())
+            if (!item.value!.startsWith('notify-')) item.value,
+        ],
+        offered,
+      );
+    });
+  }
 
   testWidgets('with neither the channel nor its list row, the composer '
       'takes no input and offers no attachment', (tester) async {

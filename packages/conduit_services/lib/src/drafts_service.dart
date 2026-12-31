@@ -1,10 +1,15 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart' show ListEquality;
+import 'package:conduit_core/auth/openwebui_account_owner_marker.dart'
+    show openWebUiAccountOwnerMarkerStoreProvider;
+import 'package:conduit_core/auth/openwebui_account_summaries.dart'
+    show openWebUiAccountSummariesProvider;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
     show undecidedRepliesProvider;
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/database/database_provider.dart';
@@ -178,7 +183,7 @@ final class DraftsService {
     }
     if (ref.chatId == null && _demo.isNotEmpty) await _takeOver();
     final context = await contextFor(ref.chatId, ref.folderId);
-    final account = _items?.ofAccount;
+    final storage = await _storageInCharge();
     final store = context.store;
     if (store == null) {
       if (ref.chatId case final chatId?
@@ -187,7 +192,7 @@ final class DraftsService {
       }
       return switch (ref.chatId) {
         final chatId? => _returnedTo(chatId).copyWith(
-          keptIn: await DraftItemsService.idOf(account),
+          keptIn: await DraftItemsService.idOf(storage),
         ),
         null => const Draft(stored: false),
       };
@@ -216,7 +221,7 @@ final class DraftsService {
         final model? when ref.chatId == null => _told(model),
         _ => null,
       },
-      keptIn: await DraftItemsService.idOf(account),
+      keptIn: await DraftItemsService.idOf(storage),
       returned: returned.isEmpty ? null : returned,
     );
   }
@@ -534,6 +539,42 @@ final class DraftsService {
     );
   }
 
+  /// Whether nobody ever signed in to [account]. It has no words then, and a new
+  /// chat's are this device's, where its messages go too. The sign-in's own state
+  /// is the same for an account whose session ran out. [account] can be another one
+  /// by the time this is answered.
+  Future<bool> _nobodysYet(_Account account) async {
+    final id = account.id;
+    if (id == null ||
+        account.kind != PrimaryAccountKind.openWebUi ||
+        _container.read(openWebUiAccountSummariesProvider)[id]?.name != null ||
+        // Older versions left this one only.
+        _container.read(openWebUiAccountOwnerMarkerStoreProvider).read(id) !=
+            null) {
+      return false;
+    }
+    try {
+      // Neither could be written, perhaps, as somebody signed in.
+      final signedIn = await _container
+          .read(optimizedStorageServiceProvider)
+          .accountIdsWithSession();
+      return !signedIn.contains(id);
+    } on Object {
+      // Not known: as an account's.
+      return false;
+    }
+  }
+
+  /// What [Draft.keptIn] stands for: the storage of the account in charge, or this
+  /// device's where that one is [_nobodysYet].
+  Future<AppDatabase?> _storageInCharge() async {
+    if (_items == null) return null;
+    return _items.ofAccount ??
+        (await _nobodysYet(_account())
+            ? _container.read(directLocalDatabaseProvider)
+            : null);
+  }
+
   static final _notOpenYet = TimeoutException(
     "the account's storage is not open yet",
   );
@@ -563,10 +604,13 @@ final class DraftsService {
       } else {
         await _serverKnown();
       }
+      final nobodys = _nobodysYet(_checkAccount(account));
+      await inTime(nobodys);
+      final isNobodys = await nobodys;
       account = _checkAccount(account);
       final draft = newChatDraftOfAnyModel(_container.read, folderId: folderId);
       if (draft.store == null && _storageToCome()) throw _notOpenYet;
-      _checkStorage(account);
+      if (!isNobodys) _checkStorage(account);
       return (draft: draft, account: account);
     });
   }

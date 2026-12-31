@@ -91,6 +91,15 @@ Future<bool> useHermesConnectionReading(
   BuildContext context,
   T Function<T>(ProviderListenable<T> provider) read,
   String connectionId,
+) => read(hermesConnectionPressedProvider.notifier).during(
+  connectionId,
+  () => _useHermesConnection(context, read, connectionId),
+);
+
+Future<bool> _useHermesConnection(
+  BuildContext context,
+  T Function<T>(ProviderListenable<T> provider) read,
+  String connectionId,
 ) async {
   if (read(hermesActiveConnectionIdProvider) != connectionId) {
     final switched = await switchHermesConnectionOf(

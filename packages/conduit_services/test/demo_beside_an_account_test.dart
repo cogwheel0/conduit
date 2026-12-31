@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show chooseModelByHand;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
@@ -35,6 +37,7 @@ import 'package:conduit_core/providers/demo_mode.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 
@@ -80,6 +83,16 @@ void main() {
     drafts = DraftsService(container, temporary: turns.temporary);
   });
 
+  /// Once the account's storage is open, which takes its words only then.
+  Future<void> opens(ProviderListenable<Object?> storage) async {
+    final open = Completer<void>();
+    final watch = container.listen(storage, (_, now) {
+      if (now != null && !open.isCompleted) open.complete();
+    }, fireImmediately: true);
+    await open.future;
+    watch.close();
+  }
+
   Future<_Backend> openWebUi() async {
     final server = await FakeOwuiAuthServer.start(
       users: const {
@@ -98,6 +111,7 @@ void main() {
     await auth.loginWithPassword(
       const PasswordLogin(username: 'ada@example.com', password: 'pw'),
     );
+    await opens(appDatabaseProvider);
     return (
       asked: () => server.requests.length,
       offers: (model) => model.id == 'tide-model',
@@ -127,6 +141,7 @@ void main() {
       ..listen(libreChatModelCatalogProvider, (_, _) {});
     await container.read(libreChatSessionProvider.future);
     await container.read(libreChatModelCatalogProvider.future);
+    await opens(libreChatDatabaseProvider);
     return (
       asked: () => server.fake.requests.length,
       offers: isLibreChatModel,
@@ -232,7 +247,8 @@ void main() {
         await pumpEventQueue(times: 200);
         final models = await container.read(modelsProvider.future);
         final its = models.where(backend.offers).first;
-        await drafts.save(const DraftSave(text: 'And high tide?'));
+        final saved = await drafts.save(const DraftSave(text: 'And high tide?'));
+        check(saved.stored).isTrue();
         if (inChat) container.read(activeConversationProvider.notifier).set(open);
         chooseModelByHand(container, its);
         await pumpEventQueue(times: 200);

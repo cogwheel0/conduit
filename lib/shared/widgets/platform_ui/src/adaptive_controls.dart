@@ -1156,6 +1156,7 @@ class AdaptivePopupMenuButton<T> {
       container: true,
       button: true,
       enabled: false,
+      selected: item.checked ? true : null,
       label: [
         item.label,
         if (item.subtitle?.isNotEmpty == true) item.subtitle!,
@@ -1241,7 +1242,7 @@ class AdaptivePopupMenuButton<T> {
       final String symbol => cupertinoIconForSFSymbol(symbol),
       _ => null,
     };
-    return Row(
+    final content = Row(
       mainAxisSize: material ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: material
           ? MainAxisAlignment.start
@@ -1304,6 +1305,13 @@ class AdaptivePopupMenuButton<T> {
           ),
         ),
       ],
+    );
+    if (!item.checked) return content;
+    // As each platform's own menus say it.
+    return Semantics(
+      checked: material ? true : null,
+      selected: material ? null : true,
+      child: content,
     );
   }
 }

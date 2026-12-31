@@ -46,6 +46,8 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import 'package:conduit_core/utils/user_display_name.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import '../../features/hermes/widgets/hermes_connection_switcher.dart'
+    show hermesConnectionPressedProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart'
@@ -2162,7 +2164,13 @@ class NativeSheetHydrationService {
       read(openWebUiAccountsProvider),
       read(libreChatRegistryProvider),
       read(libreChatSessionProvider),
-      _ref.container.listen(primaryAccountProvider, (_, _) => redraw()),
+      for (final inUse in <ProviderListenable<Object?>>[
+        primaryAccountProvider,
+        hermesConnectionPressedProvider,
+        hermesActiveConnectionIdProvider,
+        hermesEnabledProvider,
+      ])
+        _ref.container.listen(inUse, (_, _) => redraw()),
     ];
   }
 

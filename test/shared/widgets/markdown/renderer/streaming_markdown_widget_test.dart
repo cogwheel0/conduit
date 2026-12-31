@@ -1058,16 +1058,24 @@ void main() {
 
   testWidgets('a formula starts its engine as it opens in the stream, a price '
       'does not', (tester) async {
-    LatexRenderingServer.debugReset();
     addTearDown(LatexRenderingServer.debugReset);
-    LatexRenderingServer.debugStartOverride = () => Completer<void>().future;
     for (final (content, starts) in [
       (r'It costs $5.', 0),
+      (r'It costs $5 to $x', 0),
+      (r'Set $HOME and \$x ', 0),
       ('It costs \$5.\n\n\$\$\\frac{', 1),
+      (r'Where $x^', 1),
+      (r'Where $\fr', 1),
     ]) {
+      LatexRenderingServer.debugReset();
+      LatexRenderingServer.debugStartOverride = () => Completer<void>().future;
+      await tester.pumpWidget(const SizedBox());
       await tester.pumpWidget(buildHarness(content, isStreaming: true));
       await tester.pump(const Duration(milliseconds: 400));
-      check(LatexRenderingServer.debugStartInvocationCount).equals(starts);
+      check(
+        because: content,
+        LatexRenderingServer.debugStartInvocationCount,
+      ).equals(starts);
     }
   });
 

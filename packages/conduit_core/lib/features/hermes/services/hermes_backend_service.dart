@@ -169,6 +169,23 @@ abstract interface class HermesDesktopTurnService
   });
 }
 
+/// Why a turn is cancelled that ends here alone, as the app does: Hermes goes on
+/// with it, and is told nothing.
+const String kHermesTurnLeft = 'Left to Hermes';
+
+/// Whether [turn] was cancelled so, and not stopped.
+bool hermesTurnIsLeft(CancelToken? turn) =>
+    turn?.cancelError?.error == kHermesTurnLeft;
+
+/// The turns of a gateway's sessions, whoever asked for them.
+abstract interface class HermesSessionTurns {
+  /// Whether one runs in session [storedId], as last heard.
+  HermesDesktopTurnState turnStateFor(String storedId);
+
+  /// Stops the one that runs in session [storedId].
+  Future<void> interrupt(String storedId);
+}
+
 /// A Desktop Gateway a new session can be given the chat so far on: one
 /// without a session authority, whose create refuses that.
 abstract interface class HermesSessionHistoryService

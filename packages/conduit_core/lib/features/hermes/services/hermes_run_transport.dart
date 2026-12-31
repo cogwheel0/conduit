@@ -712,13 +712,17 @@ Future<void> dispatchHermesRun({
 
   String runId;
   try {
-    final announcedRunId = await service.createRunWithReasoning(
-      input: input,
-      sessionId: sessionId,
-      previousResponseId: previousResponseId,
-      conversationHistory: conversationHistory,
-      reasoningEffort: reasoningEffort,
-      cancelToken: runCancelToken,
+    final announcedRunId = await registry.requests.run(
+      runCancelToken,
+      (request) => service.createRunWithReasoning(
+        input: input,
+        sessionId: sessionId,
+        previousResponseId: previousResponseId,
+        conversationHistory: conversationHistory,
+        reasoningEffort: reasoningEffort,
+        cancelToken: request,
+      ),
+      wait: remoteStopTimeout,
     );
     runId =
         _validatedHermesOpaqueIdentifier(
@@ -760,12 +764,14 @@ Future<void> dispatchHermesRun({
       finishStreaming();
       completeStreamingUi();
     }
-    await _bestEffortStopRemote(
-      service,
-      runId,
-      timeout: remoteStopTimeout,
-      onFailure: reportStopFailure,
-    );
+    if (!hermesTurnIsLeft(runCancelToken)) {
+      await _bestEffortStopRemote(
+        service,
+        runId,
+        timeout: remoteStopTimeout,
+        onFailure: reportStopFailure,
+      );
+    }
     registry.complete(registryKey(), cancelToken: runCancelToken);
     return;
   }
@@ -830,6 +836,7 @@ Future<void> dispatchHermesRun({
         cancelToken: eventCancelToken,
         maxResumes: maxStreamResumes,
         resumeDelay: streamResumeDelay,
+        reach: reach,
       ).listen(
         (event) {
           // A queued run.cancelled/run.stopped frame may race Conduit's own
@@ -1286,6 +1293,8 @@ Future<({String text, String status})?> recoverHermesCheckpoint({
   required CancelToken cancelToken,
   int maxPolls = 120,
   Duration pollInterval = const Duration(seconds: 1),
+  int maxExtendedPolls = 0,
+  HermesReachWait? reach,
 }) {
   final sensitiveValues = _hermesSensitiveValues(service);
   final safeRunId = _validatedHermesOpaqueIdentifier(
@@ -1312,8 +1321,9 @@ Future<({String text, String status})?> recoverHermesCheckpoint({
       service,
       safeResponseId,
       cancelToken: cancelToken,
-      maxPolls: maxPolls,
+      maxPolls: maxPolls + maxExtendedPolls,
       pollInterval: pollInterval,
+      reach: reach,
     );
   }
   if (safeRunId == null) {
@@ -1325,6 +1335,8 @@ Future<({String text, String status})?> recoverHermesCheckpoint({
     cancelToken: cancelToken,
     maxPolls: maxPolls,
     pollInterval: pollInterval,
+    maxExtendedPolls: maxExtendedPolls,
+    reach: reach,
   );
 }
 
@@ -1500,7 +1512,9 @@ Future<({String text, String status})?> _recoverRunOutput(
 /// error cuts it, this reconnects with `Last-Event-ID` and Hermes replays the
 /// missed events. Servers without `seq`, a run Hermes no longer streams
 /// (404), a run saved during a restart (`run.queued`), and [maxResumes]
-/// attempts without new events all end the stream so the caller polls.
+/// attempts without new events all end the stream so the caller polls. Out of reach
+/// for longer, it goes on once a look at the run gets there, for as long as [reach]
+/// waits.
 Stream<HermesRunEvent> _resumableHermesRunEvents(
   HermesApiService service,
   String runId, {
@@ -1508,6 +1522,7 @@ Stream<HermesRunEvent> _resumableHermesRunEvents(
   required CancelToken cancelToken,
   required int maxResumes,
   required Duration resumeDelay,
+  required HermesReachWait? reach,
 }) {
   // A controller rather than `await for`: cancelling the returned stream must
   // reach the live connection at once (Stop, account revocation), not at the
@@ -1526,6 +1541,28 @@ Stream<HermesRunEvent> _resumableHermesRunEvents(
   }
 
   late void Function() connect;
+
+  Future<void> goOnOnceInReach(HermesReachWait reach) async {
+    bool stopped() => closed || cancelToken.isCancelled;
+    while (await reach.again(until: cancelToken.whenCancel) && !stopped()) {
+      // Its own: the time that a recovery has counts from its first look.
+      final look = CancelToken();
+      unawaited(cancelToken.whenCancel.then((_) => look.cancel()));
+      try {
+        await service.getRun(runId, cancelToken: look);
+      } catch (error) {
+        if (hermesOutOfReach(error)) continue;
+        break;
+      }
+      reach.back();
+      if (stopped()) break;
+      attemptsWithoutProgress = 0;
+      return connect();
+    }
+    // Else the look for the run's end goes on with the wait, and closes it.
+    if (stopped()) reach.close();
+    close();
+  }
 
   void connectionEnded({
     required int? resumeFrom,
@@ -1566,6 +1603,14 @@ Stream<HermesRunEvent> _resumableHermesRunEvents(
         ? attemptsWithoutProgress + 1
         : 0;
     totalResumes++;
+    if (attemptsWithoutProgress >= maxResumes &&
+        totalResumes <= _maxHermesRunStreamResumes &&
+        reach != null &&
+        error != null &&
+        hermesOutOfReach(error)) {
+      unawaited(goOnOnceInReach(reach));
+      return;
+    }
     if (attemptsWithoutProgress >= maxResumes ||
         totalResumes > _maxHermesRunStreamResumes) {
       close();

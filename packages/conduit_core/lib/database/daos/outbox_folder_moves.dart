@@ -26,17 +26,25 @@ extension ChatFolderMoves on ChatsDao {
 
 extension OutboxFolderMoves on OutboxDao {
   /// The chats of which the server may have the archive another way than here,
-  /// until it is told of what waits.
-  Future<Set<String>> chatsInArchiveDoubt() async {
+  /// until it is told of what waits; and those it does have the other way, as
+  /// it refused for good what stays here.
+  Future<({Set<String> waiting, Set<String> refused})>
+  archivesNotThere() async {
+    final waiting = <String>{}, refused = <String>{};
     final ops = await (select(
       outboxOps,
     )..where((t) => t.kind.equals(OutboxKind.updateChat.name))).get();
-    return {
-      for (final op in ops)
-        if (ChatUpdateEdits.decode(op.payload) case final edits
-            when edits.archive || edits.folder)
-          ?op.chatId,
-    };
+    for (final op in ops) {
+      final chatId = op.chatId;
+      if (chatId == null) continue;
+      final edits = ChatUpdateEdits.decode(op.payload);
+      if (op.status == OutboxStatus.failed) {
+        if (edits.archive) refused.add(chatId);
+      } else if (edits.archive || edits.folder) {
+        waiting.add(chatId);
+      }
+    }
+    return (waiting: waiting, refused: refused.difference(waiting));
   }
 
   /// The chats whose move to another folder waits for the server or is under

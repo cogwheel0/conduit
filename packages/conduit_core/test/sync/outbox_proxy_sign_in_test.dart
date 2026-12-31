@@ -1446,8 +1446,11 @@ void main() {
       ('nothing of a proxy is kept', '{}', true, false),
       ('the host has no place to say it', '{}', false, true),
     ]) {
+      // A chat's delete shows nowhere, so there is no Retry: it is asked again
+      // by itself while nothing says that the chat stays.
+      final deletes = kind == OutboxKind.deleteChat;
       _queued(
-        '$what is set aside where $why',
+        '$what ${deletes ? 'goes on waiting' : 'is set aside'} where $why',
         kind: kind,
         payload: payload,
         open: what.contains('open chat'),
@@ -1462,7 +1465,10 @@ void main() {
                 ..asksFrom = path
                 ..asksWith = 403),
         (server, op, drain, _) async {
-          check((await op())!.status).equals('failed');
+          final status = (await op())!.status;
+          deletes
+              ? check(status).not((it) => it.equals('failed'))
+              : check(status).equals('failed');
         },
       );
     }

@@ -1796,7 +1796,7 @@ final class ChatsService {
   Future<ChatList> delete(String id) async {
     if (_moved(id) case final moved?) id = await moved;
     await _deleteNow(id);
-    return _refresh();
+    return _relist();
   }
 
   bool _isOpen(String id) =>
@@ -1850,10 +1850,17 @@ final class ChatsService {
       await mutations.deleteConversation(_container, _libreChatScoped(id));
     } else {
       _refuseSignedOut();
-      await _asSession(
+      final (:gone) = await _asSession(
         'the chat was deleted',
         () => mutations.deleteConversation(_container, id),
       );
+      // Its server may refuse, and the chat is back then with its files.
+      unawaited(
+        gone.then((gone) async {
+          if (gone) await directFiles?.releaseChat(id);
+        }),
+      );
+      return;
     }
     await directFiles?.releaseChat(id);
   }
@@ -1920,9 +1927,7 @@ final class ChatsService {
       }
     }
     account.require('the last chat was changed');
-    final list = request.action == BulkChatAction.delete
-        ? await _refresh(request.chatIds)
-        : await _relist();
+    final list = await _relist();
     account.require('the list was read');
     return BulkChatsResult(list: list, failed: failed);
   }

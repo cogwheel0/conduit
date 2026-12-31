@@ -12,7 +12,10 @@ library;
 
 import '../database/mappers/chat_blob_mapper.dart';
 import '../models/chat_comparison.dart'
-    show kEndUnknownMetadataKey, kStoppedHereMetadataKey;
+    show
+        kEndUnknownMetadataKey,
+        kStoppedHereMetadataKey,
+        kWrittenHereMetadataKey;
 import '../services/answer_copies.dart' show storedAnswerHoldsMoreThan;
 import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
@@ -222,7 +225,8 @@ ChatMergeResult _threeWay({
   // Local side first (preserves local relative ordering).
   for (final localMsg in local.messages) {
     final id = localMsg.id;
-    if (dirtyMessageIds.contains(id)) {
+    if (dirtyMessageIds.contains(id) &&
+        !cutOffGivesWay(localMsg, serverById[id])) {
       // Dirty local always wins (both-sides or local-only-new), keeping a
       // compaction summary the server wrote on it since, and its text where
       // that wasn't changed here.
@@ -416,39 +420,82 @@ MessageRowData? _finishedHereOver(MessageRowData local, MessageRowData server) {
     });
 }
 
-/// Whether [local], an answer this device has finished with text, or refused to
-/// ask for, is kept over [server], the server's copy of it, which is unfinished
-/// and empty.
+/// Whether [local], an answer that is finished here, or that this device refused
+/// to ask for, is kept over [server], the server's copy of it.
 ///
-/// Open WebUI saves an answer that way as its task starts, and saves it again
-/// only once the task ends. A Stop the server never took (conduitd's client cut
-/// at quit, the server out of reach) keeps its answers here alone, and a task
-/// that then died leaves that copy for good: taking it would lose the text.
-/// Of a refused answer the server only ever gets that copy
-/// ([ChatRowsForServer.withRefusedAnswersWaiting]): why is told here alone,
-/// until an answer lands there, if only as output, a file or an error. Over
-/// text finished here those do not count: a task saves some of them before its
+/// A finished copy is the answer, however few words it has: a filter on the
+/// server or an edit made it so. But for one with nothing in it at all
+/// ([_isLeftEmpty]).
+///
+/// One that is not finished only says how far the server was, and counts where it
+/// holds more. Open WebUI saves an answer empty as its task starts, and its text
+/// once the task ends: a Stop the server never took (conduitd's client cut at
+/// quit, the server out of reach), or a task that died, leaves that copy for good.
+/// One with some of the words is left by an old tab that saved the whole chat, or
+/// by a server that saves while it writes. Of a refused answer the server only ever
+/// gets the empty copy ([ChatRowsForServer.withRefusedAnswersWaiting]): why is told
+/// here alone, until an answer lands there, if only as output, a file or an error.
+/// Over text finished here those do not count: a task saves some of them before its
 /// text, and may have died then.
-/// One marked as stopped here, by a Stop the server is not known to have taken,
-/// is kept over an unfinished copy with text as well, unless that holds more:
-/// only this device knows that it ended. So is one that may still be written
-/// ([kEndUnknownMetadataKey]): only this device knows what became of it here.
-/// Any other copy still replaces the answer, a running one with text (another
-/// device continuing it, say) as much as a finished one.
-bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) =>
-    local.role == 'assistant' &&
+///
+/// A copy that does not say whether it is finished, as in an old chat, replaces the
+/// answer once it has text, but for one that ended here alone: only this device
+/// knows that it did.
+/// One this device writes, or was cut off in, stays over a copy that says nothing newer
+/// ([isOwnRun]).
+bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) {
+  if (local.role != 'assistant') return false;
+  if (isOwnRun(local, server)) return true;
+  if (local.payload['done'] != true) return false;
+  final done = server.payload['done'];
+  if (done == true) return _isLeftEmpty(server) && local.content.isNotEmpty;
+  if (server.content.isEmpty) {
+    return local.content.isNotEmpty ||
+        isRefusedHere(local) && !savedAnswerLanded(server.payload) ||
+        _endedHereAlone(local) && !_holdsMore(server, local);
+  }
+  return (done == false || _endedHereAlone(local)) &&
+      !_holdsMore(server, local);
+}
+
+/// Whether [server]'s copy of an answer is finished and has nothing in it, nor
+/// says that it was emptied (`originalContent`): Open WebUI could not save the answer
+/// as it ended, and a later Stop in the chat finished what was stored.
+bool _isLeftEmpty(MessageRowData server) =>
+    server.content.trim().isEmpty &&
+    server.payload['originalContent'] == null &&
+    server.payload['error'] == null &&
+    ![
+      for (final key in const ['output', 'files', 'embeds'])
+        server.payload[key],
+    ].any((part) => part is List && part.isNotEmpty);
+
+bool _holdsMore(MessageRowData server, MessageRowData local) =>
+    storedAnswerHoldsMoreThan(
+      server.content,
+      _outputOf(server),
+      local.content,
+      _outputOf(local),
+    );
+
+/// Whether [server]'s copy goes over [local], an answer this device was cut off in
+/// ([kWrittenHereMetadataKey]): another run wrote it since, or it has its end.
+bool cutOffGivesWay(MessageRowData local, MessageRowData? server) =>
+    server != null &&
     local.payload['done'] == true &&
-    server.payload['done'] != true &&
-    (server.content.isEmpty &&
-            (local.content.isNotEmpty ||
-                isRefusedHere(local) && !savedAnswerLanded(server.payload)) ||
-        _endedHereAlone(local) &&
-            !storedAnswerHoldsMoreThan(
-              server.content,
-              _outputOf(server),
-              local.content,
-              _outputOf(local),
-            ));
+    _isMarked(local, kWrittenHereMetadataKey) &&
+    !isOwnRun(local, server);
+
+/// Whether [local] is an answer of a run of this device's, and [server]'s copy says
+/// nothing newer: it is that run's own as sent before, or an earlier run's. A run
+/// writes the time it began with its answer, and keeps it. The words can't tell: a
+/// new run begins with none, and thoughts sent half way end with a tag of their own.
+bool isOwnRun(MessageRowData local, MessageRowData server) {
+  if (!_isMarked(local, kWrittenHereMetadataKey)) return false;
+  final (ours, theirs) = (local.payload['timestamp'], server.payload['timestamp']);
+  if (ours is! num || theirs is! num) return false;
+  return theirs < ours || theirs == ours && server.payload['done'] != true;
+}
 
 bool _endedHereAlone(MessageRowData row) =>
     _isMarked(row, kStoppedHereMetadataKey) ||

@@ -271,12 +271,50 @@ List<int>? _unheardEnd(List<ChatMessage> messages, HermesKeptTurn turn) {
     return known || !shown || _goesOnFrom(turn.answer, rows);
   }).toList();
   if (answers.length != 1) return null;
-  final last = answers.single.lastOrNull;
+  final ended = _hasEnd([for (final index in answers.single) messages[index]]);
+  return ended ? answers.single : null;
+}
+
+/// Where [messages], a session's transcript, have [question], which was asked
+/// [after] a row of it; -1 where they don't.
+int hermesQuestionAt(
+  List<ChatMessage> messages, {
+  required ChatMessage question,
+  required int after,
+}) => messages.indexWhere(
+  (message) =>
+      message.role == 'user' &&
+      (hermesChatMessageRowId(message) ?? 0) > after &&
+      hermesSameQuestion(message, question),
+);
+
+/// The rows of the answer to [question] that [messages], a session's transcript, has
+/// to its end. The question was asked [after] a row of it; another client may have
+/// asked the same before. Null while the answer isn't there, or not to its end.
+List<ChatMessage>? hermesAnswerHeard(
+  List<ChatMessage> messages, {
+  required ChatMessage question,
+  required int after,
+}) {
+  final asked = hermesQuestionAt(messages, question: question, after: after);
+  if (asked < 0) return null;
+  final rows = [
+    for (final message in messages.skip(asked + 1).takeWhile(
+      (message) => message.role != 'user',
+    ))
+      if (message.role == 'assistant' &&
+          hermesChatMessageRowId(message) != null)
+        message,
+  ];
+  return _hasEnd(rows) ? rows : null;
+}
+
+/// Whether [rows] end in words, and in no tool that more would follow.
+bool _hasEnd(List<ChatMessage> rows) {
+  final last = rows.lastOrNull;
   return last != null &&
-          messages[last].content.trim().isNotEmpty &&
-          !messages[last].statusHistory.any(_isTool)
-      ? answers.single
-      : null;
+      last.content.trim().isNotEmpty &&
+      !last.statusHistory.any(_isTool);
 }
 
 bool _sameRows(List<int> held, List<int>? end) =>

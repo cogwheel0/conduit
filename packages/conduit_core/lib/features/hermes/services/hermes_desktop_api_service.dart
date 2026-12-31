@@ -82,6 +82,7 @@ part 'hermes_desktop_live_runtime.dart';
 part 'hermes_desktop_queue.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
+part 'hermes_desktop_session_runs.dart';
 part 'hermes_desktop_session_titles.dart';
 part 'hermes_desktop_session_tools.dart';
 part 'hermes_desktop_todos.dart';
@@ -641,9 +642,8 @@ bool hermesTranscriptHasNewPrompt(Set<String> baseline, Set<String> current) =>
     current.difference(baseline).isNotEmpty;
 
 /// Hermes Dashboard REST + Desktop Gateway implementation.
-///
 final class HermesDesktopApiService
-    implements HermesBackendService, HermesSessionHistoryService {
+    implements HermesSessionHistoryService, HermesSessionTurns {
   HermesDesktopApiService({
     required this.config,
     Dio? dio,
@@ -818,6 +818,7 @@ final class HermesDesktopApiService
   final _turnStates = StreamController<HermesDesktopTurnState>.broadcast();
   final _sessionTurnStateChanges = StreamController<String>.broadcast();
   final Map<String, HermesDesktopTurnState> _sessionTurnStates = {};
+  final _runs = _SessionRuns();
   final _transcriptChanges = StreamController<String>.broadcast();
   final _unheardEnds = <String>{};
 
@@ -938,6 +939,7 @@ final class HermesDesktopApiService
           ..onCancel = subscription.cancel;
       });
 
+  @override
   HermesDesktopTurnState turnStateFor(String storedId) {
     if (!_authoritativeRunning) {
       return HermesDesktopTurnState.unsupportedGateway;
@@ -1417,6 +1419,7 @@ final class HermesDesktopApiService
     truncateBeforeRowId: truncateBeforeRowId,
     truncateSeenThroughRowId: truncateSeenThroughRowId,
   );
+  @override
   Future<void> interrupt(String storedId) => _runtimeInterrupt(storedId);
   Future<bool> steer(String storedId, String text) =>
       _runtimeSteer(storedId, text);

@@ -1247,6 +1247,8 @@ pub struct Window {
     /// and the focus change last revealed.
     focus_reveal_inset: Option<Pixels>,
     focus_revealed_generation: Option<u64>,
+    /// The autoscroll requested is that of the focused element.
+    focus_asks: bool,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
     /// window, so that only actual changes are forwarded (reconfiguring a live
     /// input session can restart the IME connection).
@@ -2388,6 +2390,7 @@ impl Window {
             requested_autoscroll: None,
             focus_reveal_inset: None,
             focus_revealed_generation: None,
+            focus_asks: false,
             last_text_input_configuration: None,
             focused_text_input: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
@@ -4499,8 +4502,11 @@ impl Window {
         // Conduit patch 8: the accessibility nodes a discarded prepaint
         // pushed go with it, or the retry pushes duplicates.
         let a11y_at = self.a11y.nodes.checkpoint();
+        // Conduit patch 16: so do the texts it placed.
+        let texts_at = crate::elements::watched_texts();
         let result = f(self);
         if result.is_err() {
+            crate::elements::forget_watched_texts(texts_at);
             self.a11y.nodes.rewind(a11y_at);
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
@@ -4528,6 +4534,7 @@ impl Window {
     pub fn request_autoscroll(&mut self, bounds: Bounds<Pixels>) {
         self.invalidator.debug_assert_prepaint();
         self.requested_autoscroll = Some(bounds);
+        self.focus_asks = false;
     }
 
     /// Conduit patch 3: when keyboard focus moves, the element taking it asks
@@ -4558,6 +4565,17 @@ impl Window {
             return;
         }
         self.request_autoscroll(bounds.dilate(inset));
+        self.focus_asks = true;
+    }
+
+    /// Conduit patch 3: called from a container that went to another place in
+    /// this frame, as the autoscroll it took came. A focused element that
+    /// asked for it does so once more in the next.
+    pub(crate) fn reveal_focused_again(&mut self) {
+        if std::mem::take(&mut self.focus_asks) {
+            self.focus_revealed_generation = None;
+            self.request_animation_frame();
+        }
     }
 
     /// This method can be called from a containing element such as [`crate::List`] to support the autoscroll behavior

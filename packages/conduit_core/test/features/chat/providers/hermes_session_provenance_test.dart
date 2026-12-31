@@ -35,6 +35,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:dio/dio.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -42,6 +43,8 @@ import 'package:test/test.dart';
 import 'package:conduit_core/conduit_core.dart';
 
 import '../../../support/openwebui_session_tokens.dart';
+
+part 'hermes_session_provenance_fakes.dart';
 
 part 'support/hermes_session_read_back_tests.dart';
 
@@ -171,10 +174,13 @@ final class _ChainingHermesApi extends HermesApiService {
   }
 }
 
-/// Opens every database as server A's.
-final class _ServerADatabases extends DatabaseManager {
+/// Sends nothing.
+final class _IdleSync extends SyncEngine {
   @override
-  String? serverIdForDatabase(AppDatabase database) => 'server-a';
+  SyncStatus build() => const SyncStatus();
+
+  @override
+  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}
 }
 
 /// Hands each chat deleted on the server to [onDelete].
@@ -228,12 +234,14 @@ Conversation _openWebUiConversation(
 ProviderContainer _container(
   _RecordingHermesApi service, {
   ApiService? api,
+  AppDatabase? stored,
   List<Override> overrides = const [],
 }) => ProviderContainer(
   overrides: [
     ...overrides,
     openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
     appDatabaseProvider.overrideWith((ref) {
+      if (stored != null) return stored;
       final database = AppDatabase(NativeDatabase.memory());
       ref.onDispose(() => unawaited(database.close()));
       return database;
@@ -736,11 +744,24 @@ void main() {
     await remember(bySession, 'shared-chat');
     await remember(otherServer, 'shared-chat');
     await remember(bySession, 'kept-chat');
+    final databases = DatabaseManager(
+      openDatabase: (_) => AppDatabase(NativeDatabase.memory()),
+    );
+    addTearDown(databases.closeAll);
+    final database = databases.openForServerId('server-a');
+    await database.chatsDao.upsertEnvelopeStub(
+      id: 'shared-chat',
+      title: 'Tides',
+      createdAt: 1,
+      updatedAt: 1,
+    );
     final container = _container(
       _RecordingHermesApi(),
       api: _DeletingApi((_) {}),
+      stored: database,
       overrides: [
-        databaseManagerProvider.overrideWithValue(_ServerADatabases()),
+        databaseManagerProvider.overrideWithValue(databases),
+        syncEngineProvider.overrideWith(_IdleSync.new),
         authTokenProvider3.overrideWithValue(token),
         currentUserProvider2.overrideWithValue(
           const User(
@@ -755,6 +776,7 @@ void main() {
     addTearDown(container.dispose);
 
     await deleteConversation(container, 'shared-chat');
+    check((await database.chatsDao.getChat('shared-chat'))!.deleted).isTrue();
     // What is kept on the device, as a build before reads it.
     HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
 
@@ -1472,29 +1494,4 @@ final class _SwitchableHermesConfig extends _FixedHermesConfig {
     state = state.copyWith(connectionId: connectionId);
     onSwitch?.call();
   }
-}
-
-final class _SelectedHermesModel extends SelectedModel {
-  @override
-  Model build() => hermesSyntheticModel();
-}
-
-final class _NoModels extends Models {
-  @override
-  Future<List<Model>> build() async => const [];
-}
-
-final class _NoWebSearch extends WebSearchEnabledNotifier {
-  @override
-  bool build() => false;
-}
-
-final class _NoImageGeneration extends ImageGenerationEnabledNotifier {
-  @override
-  bool build() => false;
-}
-
-final class _NoCodeInterpreter extends CodeInterpreterEnabledNotifier {
-  @override
-  bool build() => false;
 }

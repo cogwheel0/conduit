@@ -98,6 +98,7 @@ import 'package:conduit_core/database/daos/sent_words.dart'
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_folder_moves.dart';
+import 'package:conduit_core/database/daos/outbox_kept_deletes.dart';
 import 'package:conduit_core/database/daos/stored_chat_params.dart';
 import 'package:conduit_core/database/daos/stored_chat_title.dart';
 import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
@@ -296,6 +297,8 @@ import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show isHermesDesktopSessionNotFound;
 import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
@@ -306,6 +309,7 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dar
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_requests.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -426,10 +430,12 @@ part 'chat_context_readers.dart';
 part 'chat_continue_response.dart';
 part 'chat_conversation_mutations.dart';
 part 'chat_data_controls_controller.dart';
+part 'chat_deletes.dart';
 part 'chat_direct_routing.dart';
 part 'chat_direct_send_checks.dart';
 part 'chat_direct_turns.dart';
 part 'chat_direct_completion.dart';
+part 'chat_answers_asked_here.dart';
 part 'chat_earlier_messages.dart';
 part 'chat_error_content.dart';
 part 'chat_feature_defaults.dart';
@@ -439,7 +445,9 @@ part 'chat_headless_completion.dart';
 part 'chat_local_save.dart';
 part 'chat_mark_all_read.dart';
 part 'chat_hermes_approvals.dart';
+part 'chat_hermes_asks.dart';
 part 'chat_hermes_decisions.dart';
+part 'chat_hermes_open_turns.dart';
 part 'chat_hermes_projection_store.dart';
 part 'chat_hermes_prompts.dart';
 part 'chat_hermes_push_watch.dart';

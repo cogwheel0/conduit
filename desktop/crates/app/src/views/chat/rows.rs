@@ -48,8 +48,7 @@ use super::pace::Pace;
 use crate::copy_turn::CopyTurn;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{
-    AnswerGroup, ChatAction, ChatStore, CompareColumn, Role as MessageRole, RowItem, shows,
-    words_of,
+    AnswerGroup, ChatAction, ChatStore, CompareColumn, Role as MessageRole, RowItem, words_of,
 };
 use crate::stores::composer::ComposerStore;
 use crate::views::chat_pane::ChatPane;
@@ -369,6 +368,9 @@ pub fn whole_markdown(item: &RowItem) -> String {
         _ => answer_markdown(item),
     }
 }
+
+mod shown;
+use shown::{follow_ups_of, nothing_to_show, offers_follow_ups};
 
 /// Whether an answer's text is one text, which Edit can rewrite: no tool
 /// calls, code runs or other sections between its words, which the web app
@@ -2100,7 +2102,7 @@ impl AssistantRow {
             && !stale
             && self.leaving.is_none()
             && item.columns.len() < 2
-            && !self.draws_anything(&item)
+            && nothing_to_show(&item.blocks, |n| self.paces.get(&n).map(|p| p.shown()))
         {
             body.push(answer_lines::waiting(&mk, &t, &l10n, window, cx));
         }
@@ -2109,23 +2111,13 @@ impl AssistantRow {
         // (150 ms). A row drawn with them already there shows them at once.
         // For a regenerate they fade where they stand (120 ms), keeping
         // their room until the new answer starts.
-        let offered = self
-            .flags
-            .can_follow_up
-            .then(|| {
-                item.blocks
-                    .iter()
-                    .find(|b| b.kind == MessageBlockKind::FollowUps)
-                    .and_then(|b| b.follow_ups.clone())
-            })
-            .flatten()
-            .filter(|f| !f.is_empty());
+        let offered = follow_ups_of(&item, &self.flags);
         // A just-finished answer's actions wait for its suggestions (briefly)
         // and for its text to be all out, and the two arrive together in one
         // 150 ms fade.
         let settled = motion::settled(self.finished, offered.is_some(), now)
             && (leaving || self.paces.is_empty());
-        let wanted = item.last_answer && !item.streaming && offered.is_some() && settled && !stale;
+        let wanted = offered.is_some() && offers_follow_ups(&item, settled && !stale);
         let actions_in = if leaving {
             0.
         } else {
@@ -2645,23 +2637,6 @@ impl AssistantRow {
             )
             .child(div().flex().flex_wrap().gap(px(6.)).children(buttons))
             .into_any_element()
-    }
-
-    /// Whether `item`'s body draws anything this frame: a text counts once
-    /// words of it are released ([`super::pace::Pace`]).
-    fn draws_anything(&self, item: &RowItem) -> bool {
-        let mut ordinal = 0;
-        item.blocks.iter().any(|b| {
-            if b.kind != MessageBlockKind::Text {
-                return shows(b);
-            }
-            let n = ordinal;
-            ordinal += 1;
-            let md = b.markdown.as_deref().unwrap_or_default();
-            let shown = self.paces.get(&n).map_or(md.len(), |p| p.shown());
-            md.get(..shown.min(md.len()))
-                .is_some_and(|s| !s.trim().is_empty())
-        })
     }
 
     /// The regenerate's old answer as it was last shown: drawn with its own

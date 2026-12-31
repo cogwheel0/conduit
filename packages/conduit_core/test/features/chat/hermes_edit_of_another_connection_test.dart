@@ -12,6 +12,8 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart'
+    show messageModelNameFallback;
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -65,6 +67,7 @@ final class _Connections extends HermesConfigController {
     baseUrl: profile.baseUrl,
     apiKey: 'key',
     connectionId: profile.id,
+    name: profile.name,
   );
 
   HermesConnectionProfile get _inUse =>
@@ -183,6 +186,20 @@ final class _HermesModel extends SelectedModel {
   Model build() => hermesSyntheticModel();
 }
 
+/// The agent of the connection in use at the start. Read again after a switch,
+/// the list takes its time.
+final class _SlowModels extends Models {
+  static var _reads = 0;
+
+  @override
+  Future<List<Model>> build() {
+    final name = ref.watch(hermesConfigProvider.select((c) => c.name));
+    return _reads++ == 0
+        ? Future.value([hermesSyntheticModel(name: name)])
+        : Completer<List<Model>>().future;
+  }
+}
+
 ChatMessage _message(String id, String role, String content) => ChatMessage(
   id: id,
   role: role,
@@ -198,7 +215,11 @@ void main() {
   late Map<String, _Gateway> gateways;
   late ProviderContainer app;
 
-  void start(HermesConnectionProfile inUse, {bool switches = false}) {
+  void start(
+    HermesConnectionProfile inUse, {
+    bool switches = false,
+    bool lists = false,
+  }) {
     app = ProviderContainer(
       overrides: [
         openWebUiDatabaseAccessProvider.overrideWithBuild(
@@ -218,7 +239,10 @@ void main() {
           (ref) => gateways[ref.watch(hermesConfigProvider).connectionId],
         ),
         pushBackendFactoryProvider.overrideWithValue(_Clients(gateways)),
-        selectedModelProvider.overrideWith(_HermesModel.new),
+        if (lists)
+          modelsProvider.overrideWith(_SlowModels.new)
+        else
+          selectedModelProvider.overrideWith(_HermesModel.new),
         hermesConnectionSwitchPromptProvider.overrideWithValue((
           name, {
           required removed,
@@ -253,6 +277,55 @@ void main() {
 
   final identity = HermesConfigController.connectionIdentityFor(_orchard)!;
 
+  /// The Orchard session's chat, saved with [model] once it was answered here.
+  void openTides({String? model}) {
+    final messages = [
+      _message('low', 'user', 'When is low tide?'),
+      _message('low-told', 'assistant', 'At six.'),
+      _message('high', 'user', 'And high tide?'),
+      _message('high-told', 'assistant', 'At twelve.'),
+    ];
+    app
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026, 7, 14),
+              updatedAt: DateTime.utc(2026, 7, 14),
+              model: model,
+              messages: messages,
+              metadata: {
+                'hermesSessionId': 'tides',
+                kHermesConnectionIdentityMetadataKey: identity,
+              },
+            ),
+          ),
+        );
+    app.read(chatMessagesProvider.notifier).setMessages(messages);
+  }
+
+  test('an answer after a switch is named after the connection it was '
+      'switched to', () async {
+    _SlowModels._reads = 0;
+    start(_harbour, switches: true, lists: true);
+    final listed = (await app.read(modelsProvider.future)).single;
+    check(listed.name).equals('Harbour');
+    app.read(selectedModelProvider.notifier).show(listed);
+    openTides(model: listed.id);
+    await Future.any([
+      sendMessageWithContainer(app, 'And on Sunday?', null),
+      gateways['orchard']!.asked.future,
+    ]);
+    check(app.read(hermesActiveConnectionIdProvider)).equals('orchard');
+    final answer = app.read(chatMessagesProvider).last;
+    check(answer.role).equals('assistant');
+    check(answer.id).not((it) => it.equals('high-told'));
+    check(messageModelNameFallback(answer)).equals('Orchard');
+    check(app.read(selectedModelProvider)?.name).equals('Orchard');
+  });
+
   for (final (switches, arrives, away, name) in [
     (false, false, false, 'not taken there, is in its chat\'s draft'),
     (false, true, false, 'taken there, is no draft'),
@@ -263,30 +336,7 @@ void main() {
     test('an edit that ${switches ? 'switches to the chat\'s connection' : 'goes '
                   'on where the app is'}, $name', () async {
       start(_harbour, switches: switches);
-      final messages = [
-        _message('low', 'user', 'When is low tide?'),
-        _message('low-told', 'assistant', 'At six.'),
-        _message('high', 'user', 'And high tide?'),
-        _message('high-told', 'assistant', 'At twelve.'),
-      ];
-      app
-          .read(activeConversationProvider.notifier)
-          .set(
-            markNativeHermesConversation(
-              Conversation(
-                id: 'local:hermes_tides',
-                title: 'Tides',
-                createdAt: DateTime.utc(2026, 7, 14),
-                updatedAt: DateTime.utc(2026, 7, 14),
-                messages: messages,
-                metadata: {
-                  'hermesSessionId': 'tides',
-                  kHermesConnectionIdentityMetadataKey: identity,
-                },
-              ),
-            ),
-          );
-      app.read(chatMessagesProvider.notifier).setMessages(messages);
+      openTides();
       final box = app.read(composerDraftContextProvider).store!;
       resendEditedUserMessage(
         app,

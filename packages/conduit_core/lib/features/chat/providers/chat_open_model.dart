@@ -393,7 +393,14 @@ ChatModel? offeredNow(
   final model = listed
       .where((m) => m.id == id && !isLocallyMintedDirectModel(m))
       .firstOrNull;
-  if (model != null) return UsesModel(model);
+  if (model != null) {
+    // Every connection's agent has this id. After a switch the list has the
+    // last one's until it is read again.
+    final agent = isHermesModel(model) && id == kHermesDefaultModelId
+        ? hermesSyntheticModel(name: read(hermesConfigProvider).name)
+        : model;
+    return UsesModel(agent.name == model.name ? model : agent);
+  }
   final catalog =
       service.isLibreChat ||
           read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat

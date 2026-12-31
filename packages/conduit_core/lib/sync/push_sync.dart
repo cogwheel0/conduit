@@ -21,6 +21,7 @@ import 'package:conduit_core/models/chat_comparison.dart'
         kCompletionHeldMetadataKey,
         kEndUnknownMetadataKey,
         kSettledHereMetadataKey,
+        kWrittenHereMetadataKey,
         kTakenFromServerMetadataKey,
         kStoppedHereMetadataKey;
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
@@ -30,7 +31,12 @@ import 'package:conduit_core/services/answer_copies.dart'
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart'
-    show answerAt, kMessageTextFields, withDerivedChildren;
+    show
+        answerAt,
+        cutOffGivesWay,
+        isOwnRun,
+        kMessageTextFields,
+        withDerivedChildren;
 
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/empty_answers.dart';
@@ -141,7 +147,7 @@ class PushSync {
           // chat left dirty keeps that change through a pull (one asked for
           // by name refreshes a clean chat) until its update sends it.
           final sent = _snapshotMatches(chat, messages, contentHash);
-          final owed = await _db.outboxDao.hasUnconfirmedUpdate(localId);
+          final owed = await _db.outboxDao.owesServer(localId);
           await _clearDirty(
             chatId: localId,
             messageIds: sent ? [for (final m in messages) m.id] : const [],
@@ -164,7 +170,7 @@ class PushSync {
       meanwhile.read(messages);
       final rows = chatRowsFromDb(chat, messages);
       final prints = await _printsOf(messages);
-      final blob = ChatBlobMapper.rowsToBlob(rows)..['id'] = '';
+      final blob = ChatBlobMapper.rowsToBlob(_forServer(rows))..['id'] = '';
       if (folderGone) {
         // Outside any folder, as one the server no longer has.
         await _db.chatsDao.updateEnvelope(localId, folderId: const Value(null));
@@ -264,7 +270,7 @@ class PushSync {
             ],
             chatRow:
                 here.all &&
-                !await _db.outboxDao.hasUnconfirmedUpdate(pushed.serverId),
+                !await _db.outboxDao.owesServer(pushed.serverId),
           );
         });
       });
@@ -698,10 +704,7 @@ class PushSync {
               refused == null &&
               textUnread.isEmpty &&
               (opSeq == null ||
-                  !await _db.outboxDao.hasUnconfirmedUpdate(
-                    chatId,
-                    exceptSeq: opSeq,
-                  )),
+                  !await _db.outboxDao.owesServer(chatId, exceptSeq: opSeq)),
           serverUpdatedAt:
               refused == null &&
                   (leftOut.isEmpty && textless.isEmpty ||
@@ -768,10 +771,15 @@ class PushSync {
                     ..remove('error')
                     ..['done'] = false,
             )
-          : _isSettledHere(message) || _isTakenFromServer(message)
+          : _isSettledHere(message) ||
+                _isTakenFromServer(message) ||
+                _isWrittenHere(message)
           ? _withoutMark(
-              _withoutMark(message, kSettledHereMetadataKey),
-              kTakenFromServerMetadataKey,
+              _withoutMark(
+                _withoutMark(message, kSettledHereMetadataKey),
+                kTakenFromServerMetadataKey,
+              ),
+              kWrittenHereMetadataKey,
             )
           : message,
   ]);
@@ -781,6 +789,9 @@ class PushSync {
 
   static bool _isSettledHere(MessageRowData message) =>
       _metadataOf(message.payload)?[kSettledHereMetadataKey] == true;
+
+  static bool _isWrittenHere(MessageRowData message) =>
+      _metadataOf(message.payload)?[kWrittenHereMetadataKey] == true;
 
   static bool _endUnknown(MessageRowData message) =>
       _metadataOf(message.payload)?[kEndUnknownMetadataKey] == true;
@@ -867,8 +878,10 @@ class PushSync {
   ) async {
     if (copy == null ||
         message.role != 'assistant' ||
-        message.payload['done'] == true && !_endUnknown(message) ||
-        copy.payload['done'] != true) {
+        isOwnRun(message, copy) ||
+        !cutOffGivesWay(message, copy) &&
+            (message.payload['done'] == true && !_endUnknown(message) ||
+                copy.payload['done'] != true)) {
       return message;
     }
     final unknown = _endUnknown(message);
@@ -959,8 +972,10 @@ class PushSync {
   /// Drops the mark of each answer [ids] of [chatId] settled here, sent and
   /// landed now: it holds what the server holds, and a later edit of it goes
   /// as made.
-  Future<void> _clearSettledMarks(String chatId, Iterable<String> ids) =>
-      _clearMarks(chatId, ids, kSettledHereMetadataKey);
+  Future<void> _clearSettledMarks(String chatId, Iterable<String> ids) async {
+    await _clearMarks(chatId, ids, kSettledHereMetadataKey);
+    await _clearMarks(chatId, ids, kWrittenHereMetadataKey);
+  }
 
   /// Drops the metadata mark [key] from the messages [ids] of chat [chatId]
   /// that carry it, in one transaction.
@@ -997,14 +1012,14 @@ class PushSync {
   // ---- deleteChat (§7.5) ----
 
   /// Confirms the server delete (or 404 already-gone), then purges the local
-  /// rows. On a terminal 401/403 the [SyncTerminalException] propagates so the
-  /// drainer parks the op; the rows stay tombstoned (NOT purged).
+  /// rows. On the server's final no the [SyncTerminalException] propagates, and
+  /// the rows stay tombstoned (NOT purged).
   Future<void> pushDeleteChat(String chatId) async {
     final client = _ownedClient(chatId);
     await _chatLocks.runExclusive(chatId, () async {
       // 404 -> false (already gone) -> still proceed to purge. 401/403 throws
       // and aborts the purge.
-      await client.deleteChat(chatId);
+      await _finallyRefused(() => client.deleteChat(chatId));
       await _db.chatsDao.purgeReconciledChat(chatId);
     });
   }
