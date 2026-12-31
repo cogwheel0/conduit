@@ -137,6 +137,7 @@ class ShownTurns {
         _coming = _openedAt = null;
         // By the answer's own end, as its row: the stream can close later.
         if (!running) _rest = true;
+      case AnswerVersionNotification():
     }
     return _rest != before;
   }

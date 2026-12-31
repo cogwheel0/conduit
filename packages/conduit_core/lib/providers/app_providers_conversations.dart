@@ -1078,6 +1078,19 @@ class Conversations extends _$Conversations {
   /// obsolete. Kept as a frozen no-op for callers.
   void trustConversation(String id) {}
 
+  /// The chats that [reads] says are read are stored so by now. The store's own
+  /// word of it comes a moment later.
+  void showStoredReads(bool Function(Conversation chat) reads) {
+    final current = state.asData?.value;
+    if (current == null) return;
+    _publishChanged([
+      for (final chat in current)
+        reads(chat) && (chat.lastReadAt?.isBefore(chat.updatedAt) ?? true)
+            ? chat.copyWith(lastReadAt: chat.updatedAt)
+            : chat,
+    ]);
+  }
+
   void _replaceState(List<Conversation> conversations) =>
       _publishChanged(_sortByUpdatedAt(conversations));
 

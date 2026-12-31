@@ -94,9 +94,17 @@ final class NotingOwuiApi extends ApiService {
   /// Thrown by Mark All as Read when set.
   Object? markAllRefused;
 
+  /// Holds the answer to Mark All as Read, when set.
+  Completer<void>? markAllGate;
+
+  /// Completes as Mark All as Read comes.
+  final markAllArrived = Completer<void>();
+
   @override
   Future<void> markAllConversationsRead() async {
     toggles.add('mark all read');
+    if (!markAllArrived.isCompleted) markAllArrived.complete();
+    await markAllGate?.future;
     if (markAllRefused case final refused?) throw refused;
   }
 
@@ -124,6 +132,9 @@ final class NotingOwuiApi extends ApiService {
   Future<void> markConversationUnread(String id) async =>
       toggles.add('unread $id');
 
+  /// Holds the answer to a tag.
+  Completer<void>? whileTagging;
+
   /// Runs while the server reads tags.
   void Function()? whileReadingTags;
 
@@ -148,6 +159,7 @@ final class NotingOwuiApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     toggles.add('tag $chatId');
+    await whileTagging?.future;
     return [
       {'id': name, 'name': name},
     ];
