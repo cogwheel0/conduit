@@ -145,6 +145,10 @@ abstract class WorkspaceRef with _$WorkspaceRef {
   const factory WorkspaceRef({
     required WorkspaceKind kind,
     required String id,
+
+    /// For `workspace.toggle` alone, which needs it: the side the item is to
+    /// have.
+    bool? active,
   }) = _WorkspaceRef;
 
   factory WorkspaceRef.fromJson(Map<String, dynamic> json) =>

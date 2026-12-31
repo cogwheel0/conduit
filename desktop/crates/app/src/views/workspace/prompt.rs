@@ -257,6 +257,7 @@ impl PromptEditor {
             .call::<methods::WorkspacePromptHistory>(&WorkspaceRef {
                 kind: WorkspaceKind::Prompts,
                 id,
+                active: None,
             });
         self._history = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -830,7 +831,7 @@ impl ItemEditor for PromptEditor {
         };
         self.failure.take_if(|_| self.detail.is_none());
         let kind = WorkspaceKind::Prompts;
-        let item = WorkspaceRef { kind, id };
+        let item = super::switching::item_ref(kind, id);
         let call = self.rpc.call::<methods::WorkspaceGet>(&item);
         let handle = window.window_handle();
         self._load = Some(

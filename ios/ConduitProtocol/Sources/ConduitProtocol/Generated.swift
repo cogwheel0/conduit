@@ -51253,30 +51253,38 @@ public struct WorkspacePage: Codable, Equatable, Sendable {
 public struct WorkspaceRef: Codable, Equatable, Sendable {
   public var kind: WorkspaceKind
   public var id: String
+  /// For `workspace.toggle` alone, which needs it: the side the item is to
+  /// have.
+  public var active: Bool?
 
   public init(
     kind: WorkspaceKind,
-    id: String
+    id: String,
+    active: Bool? = nil
   ) {
     self.kind = kind
     self.id = id
+    self.active = active
   }
 
   private enum CodingKeys: String, CodingKey {
     case kind
     case id
+    case active
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.kind = try container.decode(WorkspaceKind.self, forKey: .kind)
     self.id = try container.decode(String.self, forKey: .id)
+    self.active = try container.decodeIfPresent(Bool.self, forKey: .active)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.active, forKey: .active)
   }
 }
 
@@ -62531,7 +62539,7 @@ let wireEntries: [UInt64] = [
   0x1c0e6a5d6bbd, // dto WorkspacePromptVersion
   0x8221e597c73d, // dto WorkspacePromptVersionRef
   0xcaaf85af8aaf, // dto WorkspaceQuery
-  0x47d339b0f24d, // dto WorkspaceRef
+  0x7663e8adebd3, // dto WorkspaceRef
   0xbcc715d1907a, // dto WorkspaceRelation
   0x1f4803b7483e, // dto WorkspaceSave
   0x2f821da3a591, // dto WorkspaceSectionAccess

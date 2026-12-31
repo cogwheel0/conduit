@@ -17,12 +17,13 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_switches.dart';
 
 part 'workspace_providers.g.dart';
 
 /// Reads a section anew once the server took a delete. A failure here is the
 /// list's own, kept in its state, never the delete's; [idle] ends the wait.
-Future<void> _refreshAfterWrite(
+Future<void> refreshWorkspaceAfterWrite(
   WorkspaceSessionIdentity session,
   Ref ref,
   String section,
@@ -155,7 +156,8 @@ void _syncSkills(Ref ref) {
 }
 
 @Riverpod(keepAlive: true)
-class WorkspaceModels extends _$WorkspaceModels {
+class WorkspaceModels extends _$WorkspaceModels
+    with WorkspaceSwitching<WorkspaceModelSummary> {
   int _requestGeneration = 0;
   @override
   Future<WorkspaceCollectionState<WorkspaceModelSummary>> build() async {
@@ -180,6 +182,7 @@ class WorkspaceModels extends _$WorkspaceModels {
     await refresh();
   }
 
+  @override
   Future<void> refresh() async {
     final current = state.asData?.value ?? const WorkspaceCollectionState();
     final generation = ++_requestGeneration;
@@ -280,8 +283,9 @@ class WorkspaceModels extends _$WorkspaceModels {
     detailId: id,
   );
 
-  Future<WorkspaceModelDetail> toggle(String id) =>
-      _mutate((api) => api.toggleWorkspaceModel(id), detailId: id);
+  @override
+  WorkspaceSwitch<WorkspaceModelSummary> get itsSwitch =>
+      ref.read(workspaceSwitchesProvider).models;
 
   Future<void> delete(String id) async {
     await _mutateBool((api) => api.deleteWorkspaceModel(id));
@@ -561,7 +565,7 @@ class WorkspaceKnowledge extends _$WorkspaceKnowledge {
       await session.api.deleteKnowledgeBase(id);
       session.ensureCurrent(ref);
       ref.invalidate(workspaceKnowledgeDetailProvider(id));
-      await _refreshAfterWrite(session, ref, 'knowledge', refresh, () {
+      await refreshWorkspaceAfterWrite(session, ref, 'knowledge', refresh, () {
         state = AsyncData(
           (state.asData?.value ?? current).copyWith(isBusy: false),
         );
@@ -646,7 +650,8 @@ Future<WorkspaceKnowledgeDetail?> workspaceKnowledgeDetail(
 }
 
 @Riverpod(keepAlive: true)
-class WorkspacePrompts extends _$WorkspacePrompts {
+class WorkspacePrompts extends _$WorkspacePrompts
+    with WorkspaceSwitching<WorkspacePromptSummary> {
   int _requestGeneration = 0;
   @override
   Future<WorkspaceCollectionState<WorkspacePromptSummary>> build() async {
@@ -671,6 +676,7 @@ class WorkspacePrompts extends _$WorkspacePrompts {
     await refresh();
   }
 
+  @override
   Future<void> refresh() => _fetch(append: false);
   Future<void> loadMore() => _fetch(append: true);
 
@@ -768,8 +774,9 @@ class WorkspacePrompts extends _$WorkspacePrompts {
     List<WorkspaceAccessGrantInput> grants,
   ) => _mutate((api) => api.updateWorkspacePromptAccess(id, grants), id: id);
 
-  Future<WorkspacePromptDetail> toggle(String id) =>
-      _mutate((api) => api.toggleWorkspacePrompt(id), id: id);
+  @override
+  WorkspaceSwitch<WorkspacePromptSummary> get itsSwitch =>
+      ref.read(workspaceSwitchesProvider).prompts;
 
   /// Metadata-only update (name/command/tags). Does not create a history entry
   /// on the server, unlike [updateItem].
@@ -802,7 +809,7 @@ class WorkspacePrompts extends _$WorkspacePrompts {
       await session.api.deletePrompt(id);
       session.ensureCurrent(ref);
       ref.invalidate(workspacePromptDetailProvider(id));
-      await _refreshAfterWrite(session, ref, 'prompts', refresh, () {
+      await refreshWorkspaceAfterWrite(session, ref, 'prompts', refresh, () {
         state = AsyncData(
           (state.asData?.value ?? current).copyWith(isBusy: false),
         );
@@ -950,7 +957,8 @@ Future<WorkspacePromptDetail?> workspacePromptDetail(Ref ref, String id) async {
 }
 
 @Riverpod(keepAlive: true)
-class WorkspaceTools extends _$WorkspaceTools {
+class WorkspaceTools extends _$WorkspaceTools
+    with WorkspaceSwitching<WorkspaceToolSummary> {
   int _requestGeneration = 0;
   @override
   Future<WorkspaceCollectionState<WorkspaceToolSummary>> build() async {
@@ -972,6 +980,7 @@ class WorkspaceTools extends _$WorkspaceTools {
     await refresh();
   }
 
+  @override
   Future<void> refresh() async {
     final current = state.asData?.value ?? const WorkspaceCollectionState();
     final generation = ++_requestGeneration;
@@ -1021,10 +1030,9 @@ class WorkspaceTools extends _$WorkspaceTools {
     List<WorkspaceAccessGrantInput> grants,
   ) => _mutate((api) => api.updateWorkspaceToolAccess(id, grants), id: id);
 
-  /// Switches the tool [id] on or off. The refresh that follows also reloads
-  /// the tools chats offer, which leave out a tool switched off.
-  Future<WorkspaceToolDetail> toggle(String id) =>
-      _mutate((api) => api.toggleWorkspaceTool(id), id: id);
+  @override
+  WorkspaceSwitch<WorkspaceToolSummary> get itsSwitch =>
+      ref.read(workspaceSwitchesProvider).tools;
 
   Future<void> delete(String id) async {
     final current = state.asData?.value ?? const WorkspaceCollectionState();
@@ -1044,7 +1052,7 @@ class WorkspaceTools extends _$WorkspaceTools {
       }
       await ref.read(toolsListProvider.notifier).removeDeleted(id);
       session.ensureCurrent(ref);
-      await _refreshAfterWrite(session, ref, 'tools', refresh, () {
+      await refreshWorkspaceAfterWrite(session, ref, 'tools', refresh, () {
         state = AsyncData(
           (state.asData?.value ?? current).copyWith(isBusy: false),
         );
@@ -1232,7 +1240,8 @@ Future<WorkspaceToolDetail?> workspaceToolDetail(Ref ref, String id) async {
 }
 
 @Riverpod(keepAlive: true)
-class WorkspaceSkills extends _$WorkspaceSkills {
+class WorkspaceSkills extends _$WorkspaceSkills
+    with WorkspaceSwitching<WorkspaceSkillSummary> {
   int _requestGeneration = 0;
   @override
   Future<WorkspaceCollectionState<WorkspaceSkillSummary>> build() async {
@@ -1257,6 +1266,7 @@ class WorkspaceSkills extends _$WorkspaceSkills {
     await refresh();
   }
 
+  @override
   Future<void> refresh() => _fetch(append: false);
   Future<void> loadMore() => _fetch(append: true);
 
@@ -1332,8 +1342,9 @@ class WorkspaceSkills extends _$WorkspaceSkills {
     List<WorkspaceAccessGrantInput> grants,
   ) => _mutate((api) => api.updateWorkspaceSkillAccess(id, grants), id: id);
 
-  Future<WorkspaceSkillDetail> toggle(String id) =>
-      _mutate((api) => api.toggleWorkspaceSkill(id), id: id);
+  @override
+  WorkspaceSwitch<WorkspaceSkillSummary> get itsSwitch =>
+      ref.read(workspaceSwitchesProvider).skills;
 
   Future<void> delete(String id) async {
     await _mutateBool((api) => api.deleteWorkspaceSkill(id));

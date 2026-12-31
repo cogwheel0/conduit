@@ -447,6 +447,7 @@ async fn prompts(
             &WorkspaceRef {
                 kind: WorkspaceKind::Prompts,
                 id: id.clone(),
+                active: None,
             },
             cx,
         )
@@ -564,6 +565,7 @@ async fn prompts(
         &WorkspaceRef {
             kind: WorkspaceKind::Prompts,
             id: id.clone(),
+            active: None,
         },
         cx,
     )

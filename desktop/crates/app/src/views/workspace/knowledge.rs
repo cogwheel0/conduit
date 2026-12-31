@@ -18,8 +18,8 @@ use conduit_components::views::kit::{Button, grouped_section};
 use conduit_protocol::{
     NoticeLevel, ServerFile, WorkspaceDetail, WorkspaceDirectory, WorkspaceDirectoryAction,
     WorkspaceDirectoryOp, WorkspaceFile, WorkspaceFileAction, WorkspaceFileOp, WorkspaceFiles,
-    WorkspaceFilesAttach, WorkspaceFilesQuery, WorkspaceKind, WorkspaceKnowledgeDto, WorkspaceRef,
-    WorkspaceSave, WorkspaceSectionAccess, WorkspaceTextFile, methods,
+    WorkspaceFilesAttach, WorkspaceFilesQuery, WorkspaceKind, WorkspaceKnowledgeDto, WorkspaceSave,
+    WorkspaceSectionAccess, WorkspaceTextFile, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -790,10 +790,10 @@ impl KnowledgeEditor {
                 return;
             }
             let result = rpc
-                .call::<methods::WorkspaceKnowledgeReset>(&WorkspaceRef {
-                    kind: WorkspaceKind::Knowledge,
+                .call::<methods::WorkspaceKnowledgeReset>(&super::switching::item_ref(
+                    WorkspaceKind::Knowledge,
                     id,
-                })
+                ))
                 .await;
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |s, cx| {
@@ -825,12 +825,12 @@ impl KnowledgeEditor {
             return;
         };
         let l = cx.l10n().clone();
-        let call = self
-            .rpc
-            .call::<methods::WorkspaceKnowledgeCleanup>(&WorkspaceRef {
-                kind: WorkspaceKind::Knowledge,
-                id,
-            });
+        let call =
+            self.rpc
+                .call::<methods::WorkspaceKnowledgeCleanup>(&super::switching::item_ref(
+                    WorkspaceKind::Knowledge,
+                    id,
+                ));
         self.files_call(
             l.desktop_loading(),
             l.artifact_save_failed(),
@@ -1383,7 +1383,7 @@ impl ItemEditor for KnowledgeEditor {
         };
         self.failure.take_if(|_| self.detail.is_none());
         let kind = WorkspaceKind::Knowledge;
-        let item = WorkspaceRef { kind, id };
+        let item = super::switching::item_ref(kind, id);
         let call = self.rpc.call::<methods::WorkspaceGet>(&item);
         let handle = window.window_handle();
         self._load = Some(

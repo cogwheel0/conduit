@@ -138,6 +138,7 @@ async fn model_fields(server: &str, dir: &Path, cx: &mut AsyncApp) -> bool {
         &WorkspaceRef {
             kind: WorkspaceKind::Models,
             id: id.clone(),
+            active: None,
         },
         cx,
     )

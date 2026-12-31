@@ -31,6 +31,21 @@ class WorkspaceModelSummary {
   final int createdAt;
   final int updatedAt;
 
+  WorkspaceModelSummary turned(bool on) => WorkspaceModelSummary(
+    id: id,
+    name: name,
+    userId: userId,
+    baseModelId: baseModelId,
+    meta: meta,
+    params: params,
+    accessGrants: accessGrants,
+    isActive: on,
+    writeAccess: writeAccess,
+    owner: owner,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  );
+
   factory WorkspaceModelSummary.fromJson(Map<String, dynamic> json) =>
       WorkspaceModelSummary(
         id: json['id']?.toString() ?? '',
@@ -135,6 +150,24 @@ class WorkspacePromptSummary {
   final WorkspaceOwnerPreview? owner;
   final int createdAt;
   final int updatedAt;
+
+  WorkspacePromptSummary turned(bool on) => WorkspacePromptSummary(
+    id: id,
+    command: command,
+    name: name,
+    content: content,
+    userId: userId,
+    data: data,
+    meta: meta,
+    tags: tags,
+    accessGrants: accessGrants,
+    isActive: on,
+    versionId: versionId,
+    writeAccess: writeAccess,
+    owner: owner,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  );
 
   factory WorkspacePromptSummary.fromJson(Map<String, dynamic> json) =>
       WorkspacePromptSummary(
@@ -271,6 +304,21 @@ class WorkspaceToolSummary {
   final int createdAt;
   final int updatedAt;
 
+  WorkspaceToolSummary turned(bool on) => WorkspaceToolSummary(
+    id: id,
+    name: name,
+    userId: userId,
+    content: content,
+    specs: specs,
+    meta: meta,
+    accessGrants: accessGrants,
+    writeAccess: writeAccess,
+    isActive: on,
+    owner: owner,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  );
+
   factory WorkspaceToolSummary.fromJson(Map<String, dynamic> json) =>
       WorkspaceToolSummary(
         id: json['id']?.toString() ?? '',
@@ -372,6 +420,22 @@ class WorkspaceSkillSummary {
   final WorkspaceOwnerPreview? owner;
   final int createdAt;
   final int updatedAt;
+
+  WorkspaceSkillSummary turned(bool on) => WorkspaceSkillSummary(
+    id: id,
+    name: name,
+    userId: userId,
+    description: description,
+    content: content,
+    files: files,
+    meta: meta,
+    isActive: on,
+    accessGrants: accessGrants,
+    writeAccess: writeAccess,
+    owner: owner,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  );
 
   factory WorkspaceSkillSummary.fromJson(Map<String, dynamic> json) =>
       WorkspaceSkillSummary(

@@ -11,8 +11,8 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::kit::{Button, Switch, grouped_section, warning_row};
 use conduit_protocol::{
-    NoticeLevel, WorkspaceDetail, WorkspaceKind, WorkspaceRef, WorkspaceSave,
-    WorkspaceSectionAccess, WorkspaceToolDto, WorkspaceUrl, methods,
+    NoticeLevel, WorkspaceDetail, WorkspaceKind, WorkspaceSave, WorkspaceSectionAccess,
+    WorkspaceToolDto, WorkspaceUrl, methods,
 };
 use gpui_kit::component::input::{Editor, EditorState, InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -452,7 +452,7 @@ impl ItemEditor for ToolEditor {
         };
         self.failure.take_if(|_| self.detail.is_none());
         let kind = WorkspaceKind::Tools;
-        let item = WorkspaceRef { kind, id };
+        let item = super::switching::item_ref(kind, id);
         let call = self.rpc.call::<methods::WorkspaceGet>(&item);
         let handle = window.window_handle();
         self._load = Some(

@@ -1013,6 +1013,7 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
                 .call::<methods::WorkspaceGet>(&WorkspaceRef {
                     kind: WorkspaceKind::Models,
                     id,
+                    active: None,
                 })
                 .await;
             // Read under one account, it is never saved under the next.
@@ -1132,7 +1133,7 @@ impl ItemEditor for ModelEditor {
         };
         self.failure.take_if(|_| self.detail.is_none());
         let kind = WorkspaceKind::Models;
-        let item = WorkspaceRef { kind, id };
+        let item = super::switching::item_ref(kind, id);
         let call = self.rpc.call::<methods::WorkspaceGet>(&item);
         let handle = window.window_handle();
         self._load = Some(

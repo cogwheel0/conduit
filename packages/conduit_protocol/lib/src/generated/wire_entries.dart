@@ -902,7 +902,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto WorkspacePromptVersion': 0x1c0e6a5d6bbd,
   'dto WorkspacePromptVersionRef': 0x8221e597c73d,
   'dto WorkspaceQuery': 0xcaaf85af8aaf,
-  'dto WorkspaceRef': 0x47d339b0f24d,
+  'dto WorkspaceRef': 0x7663e8adebd3,
   'dto WorkspaceRelation': 0xbcc715d1907a,
   'dto WorkspaceSave': 0x1f4803b7483e,
   'dto WorkspaceSectionAccess': 0x2f821da3a591,

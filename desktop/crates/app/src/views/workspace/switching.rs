@@ -1,0 +1,221 @@
+//! The items' switches: each shows the side pressed last, in the list and in its editor,
+//! until the daemon has answered.
+
+use conduit_protocol::{
+    NoticeLevel, WorkspaceDetail, WorkspaceItem, WorkspaceKind, WorkspaceRef, methods,
+};
+use gpui_kit::{App, AsyncApp, Context, WeakEntity};
+
+use super::{EditorView, WorkspacePane, active_account, editor, kind_of};
+use crate::l10n::ActiveL10n as _;
+use crate::stores::navigation::WorkspaceSection;
+
+/// Names an item, for a call that turns nothing.
+pub(super) fn item_ref(kind: WorkspaceKind, id: String) -> WorkspaceRef {
+    let active = None;
+    WorkspaceRef { kind, id, active }
+}
+
+fn key(section: WorkspaceSection, id: &str) -> String {
+    format!("{}:{id}", section.id())
+}
+
+/// The switch of the item `detail` holds.
+fn side(detail: &mut WorkspaceDetail) -> Option<&mut bool> {
+    None.or(detail.model.as_mut().map(|m| &mut m.active))
+        .or(detail.prompt.as_mut().map(|p| &mut p.active))
+        .or(detail.tool.as_mut().and_then(|t| t.active.as_mut()))
+        .or(detail.skill.as_mut().map(|s| &mut s.active))
+}
+
+impl EditorView {
+    /// Shows `on` in the editor, and gives the side it had.
+    fn turn(&self, on: Option<bool>, cx: &mut App) -> Option<bool> {
+        fn turned(detail: &mut Option<WorkspaceDetail>, on: Option<bool>) -> Option<bool> {
+            let side = side(detail.as_mut()?)?;
+            let had = *side;
+            *side = on.unwrap_or(had);
+            Some(had)
+        }
+        match self {
+            Self::Model(e) => e.update(cx, |e, cx| {
+                if let Some(on) = on {
+                    e.model.active = on;
+                }
+                cx.notify();
+                turned(&mut e.detail, on)
+            }),
+            Self::Prompt(e) => e.update(cx, |e, cx| {
+                cx.notify();
+                turned(&mut e.detail, on)
+            }),
+            Self::Tool(e) => e.update(cx, |e, cx| {
+                cx.notify();
+                turned(&mut e.detail, on)
+            }),
+            Self::Skill(e) => e.update(cx, |e, cx| {
+                cx.notify();
+                turned(&mut e.detail, on)
+            }),
+            Self::Knowledge(_) => None,
+        }
+    }
+}
+
+impl WorkspacePane {
+    pub(super) fn with_pressed(
+        &mut self,
+        section: WorkspaceSection,
+        mut items: Vec<WorkspaceItem>,
+    ) -> Vec<WorkspaceItem> {
+        for item in &mut items {
+            if let Some(active) = &mut item.active {
+                *active = self.pressed.shown(&key(section, &item.id), *active);
+            }
+        }
+        items
+    }
+
+    /// Shows item `id` as `on` wherever it is drawn, and gives the side it had.
+    fn show_switch(
+        &mut self,
+        section: WorkspaceSection,
+        id: &str,
+        on: Option<bool>,
+        cx: &mut Context<Self>,
+    ) -> Option<bool> {
+        let row = self.list(section).items.iter_mut().find(|i| i.id == id);
+        let listed = row.and_then(|item| item.active.as_mut()).map(|active| {
+            let had = *active;
+            *active = on.unwrap_or(had);
+            had
+        });
+        let editor = (self.editors.get(&section).cloned())
+            .filter(|editor| editor.item_id(cx).as_deref() == Some(id));
+        let edited = editor.and_then(|editor| editor.turn(on, cx));
+        cx.notify();
+        listed.or(edited)
+    }
+
+    /// Switches item `id` on or off: shown at once, and as the server has it where that
+    /// is refused.
+    pub fn toggle(&mut self, section: WorkspaceSection, id: String, cx: &mut Context<Self>) {
+        let on = !self.show_switch(section, &id, None, cx).unwrap_or(true);
+        self.show_switch(section, &id, Some(on), cx);
+        let number = self.pressed.press(&key(section, &id), on, !on);
+        let call = self.rpc.call::<methods::WorkspaceToggle>(&WorkspaceRef {
+            kind: kind_of(section),
+            id: id.clone(),
+            active: Some(on),
+        });
+        let account = active_account(&self.stores, cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                // Another account's lists now, or pressed once more since.
+                if active_account(&s.stores, cx) != account {
+                    return;
+                }
+                let Some(said) = s.pressed.answered(&key(section, &id), number) else {
+                    return;
+                };
+                match result {
+                    Ok(item) => {
+                        s.show_switch(section, &id, item.active, cx);
+                        let row = s.list(section).items.iter_mut().find(|i| i.id == id);
+                        if let Some(row) = row {
+                            row.active = item.active;
+                        }
+                    }
+                    Err(e) => {
+                        log::warn!("workspace.toggle: {e}");
+                        s.show_switch(section, &id, Some(said), cx);
+                        let text = editor::failure_text(&e, cx.l10n());
+                        s.toast(NoticeLevel::Error, text, cx);
+                        s.load(section, false, cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::WorkspacePage;
+    use gpui_kit::AppContext as _;
+    use serde_json::json;
+
+    use super::*;
+
+    /// The list and the open editor show the side pressed last, each press names the
+    /// side it wants, and a refusal shows the server's again.
+    #[gpui_kit::test]
+    fn an_item_goes_over_with_the_press(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let skill =
+            |on: bool| json!({"kind": "skills", "id": "tides", "name": "Tides", "active": on});
+        let page = |on: bool| -> WorkspacePage {
+            serde_json::from_value(json!({"kind": "skills", "items": [skill(on)], "total": 1}))
+                .unwrap()
+        };
+        let item = |on: bool| -> WorkspaceItem { serde_json::from_value(skill(on)).unwrap() };
+        daemon.returns::<methods::WorkspaceList>(page(true));
+        daemon.returns::<methods::WorkspaceGet>(editor::bench::detail(
+            WorkspaceKind::Skills,
+            json!({"id": "tides", "name": "Tides", "active": true}),
+        ));
+        let pane = vcx.update(|window, cx| {
+            let stores = stores.clone();
+            cx.new(|cx| WorkspacePane::new(stores, WorkspaceSection::Skills, window, cx))
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            pane.update(cx, |p, cx| {
+                p.open_now(WorkspaceSection::Skills, Some("tides".into()), window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            pane.update(vcx, |p, cx| {
+                let editor = p.editors[&WorkspaceSection::Skills].clone();
+                let row = p.list(WorkspaceSection::Skills).items[0].active;
+                (row, editor.turn(None, cx))
+            })
+        };
+        let press = |vcx: &mut gpui_kit::VisualTestContext| {
+            pane.update(vcx, |p, cx| {
+                p.toggle(WorkspaceSection::Skills, "tides".into(), cx)
+            });
+        };
+        assert_eq!(shown(vcx), (Some(true), Some(true)));
+
+        daemon.returns::<methods::WorkspaceToggle>(item(false));
+        let held = daemon.hold::<methods::WorkspaceToggle>();
+        for on in [false, true, false] {
+            press(vcx);
+            assert_eq!(shown(vcx), (Some(on), Some(on)));
+        }
+        let asked: Vec<_> = (daemon.calls::<methods::WorkspaceToggle>().iter())
+            .map(|call| call["active"].clone())
+            .collect();
+        assert_eq!(asked, [json!(false), json!(true), json!(false)]);
+        pane.update(vcx, |p, cx| p.load(WorkspaceSection::Skills, false, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx).0, Some(false), "a list from before it");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), (Some(false), Some(false)));
+
+        daemon.returns::<methods::WorkspaceList>(page(false));
+        daemon.once::<methods::WorkspaceToggle>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "refused",
+        )));
+        press(vcx);
+        assert_eq!(shown(vcx), (Some(true), Some(true)));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), (Some(false), Some(false)), "refused");
+    }
+}

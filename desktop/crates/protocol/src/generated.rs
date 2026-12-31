@@ -21819,6 +21819,10 @@ pub struct WorkspacePage {
 pub struct WorkspaceRef {
     pub kind: WorkspaceKind,
     pub id: String,
+    /// For `workspace.toggle` alone, which needs it: the side the item is to
+    /// have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<bool>,
 }
 
 /// Something a model can be tied to, by id with a name to show.
@@ -36095,7 +36099,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1c0e6a5d6bbd, // dto WorkspacePromptVersion
     0x8221e597c73d, // dto WorkspacePromptVersionRef
     0xcaaf85af8aaf, // dto WorkspaceQuery
-    0x47d339b0f24d, // dto WorkspaceRef
+    0x7663e8adebd3, // dto WorkspaceRef
     0xbcc715d1907a, // dto WorkspaceRelation
     0x1f4803b7483e, // dto WorkspaceSave
     0x2f821da3a591, // dto WorkspaceSectionAccess

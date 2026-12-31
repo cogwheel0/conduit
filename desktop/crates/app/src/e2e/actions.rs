@@ -1178,6 +1178,7 @@ async fn saved_model(model: &str, made: &mut Vec<String>, cx: &mut AsyncApp) -> 
         .call::<methods::WorkspaceDelete>(&WorkspaceRef {
             kind: WorkspaceKind::Models,
             id: HIDDEN_MODEL.into(),
+            active: None,
         })
         .await
         .is_ok();
@@ -1233,6 +1234,7 @@ async fn hidden_model_chat(made: &mut Vec<String>, cx: &mut AsyncApp) -> (bool, 
             .call::<methods::WorkspaceGet>(&WorkspaceRef {
                 kind: WorkspaceKind::Models,
                 id: HIDDEN_MODEL.into(),
+                active: None,
             })
             .await
             .ok()?;
