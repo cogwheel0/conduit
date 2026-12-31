@@ -647,10 +647,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     final conversations = sidebarFolderRows(
       folderId: folder.id,
       filed: node.chats,
-      answered: folderConversationsAsync?.maybeWhen(
-        data: (loaded) => loaded,
-        orElse: () => null,
-      ),
+      answered: folderConversationsAsync?.value,
       listed: listed,
       folderChatIds: fetchFromServerForFolders
           ? folder.conversationIds
@@ -659,7 +656,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     );
     final isFolderLoading =
         fetchFromServerForFolders &&
-        (folderConversationsAsync?.isLoading == true);
+        (folderConversationsAsync?.isLoading == true) &&
+        folderConversationsAsync?.hasValue != true;
     final nextAncestorHasMoreSiblings = [
       ...ancestorHasMoreSiblings,
       hasMoreSiblings,
