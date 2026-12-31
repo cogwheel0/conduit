@@ -2,6 +2,9 @@
 /// regenerate or edit writes anything.
 library;
 
+import 'dart:async';
+
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -26,7 +29,8 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
-import 'package:riverpod/riverpod.dart' show AsyncValue, AsyncValueExtensions;
+import 'package:riverpod/riverpod.dart'
+    show AsyncValue, AsyncValueExtensions, ProviderContainer;
 
 /// Why a chat's backend cannot take a turn now.
 enum ChatBackendNotReady {
@@ -334,7 +338,7 @@ Future<void>? accountStoreForTurn(
 /// a sign-in or a switch just made current is open or has failed to open: until
 /// then no chat is known to be that account's, and reading one is refused as if
 /// it didn't exist. Null when there is nothing to wait for.
-Future<void>? accountStoreForRead(dynamic ref) {
+Future<bool?>? accountStoreForRead(dynamic ref) {
   if (_accountStore(ref) != null ||
       !(ref.exists(openWebUiAccountStorageIsolationProvider) as bool) ||
       !(ref.read(isAuthenticatedProvider2) as bool)) {
@@ -344,6 +348,31 @@ Future<void>? accountStoreForRead(dynamic ref) {
     openWebUiAccountStorageIsolationProvider.notifier,
   ) as OpenWebUiAccountStorageIsolation;
   return isolation.opened(atMost: kAccountStoreOpening);
+}
+
+/// Waits, no longer than [kAccountStoreOpening], until a process that has just
+/// started has its account: the saved sign-in is restored, or there is none, and
+/// the account's store is open or has failed to open. The session is made anew on
+/// the way there, which ends one wait ([accountStoreForRead]) and begins the next.
+Future<void> accountOfThisStart(ProviderContainer ref) async {
+  final over = clock.now().add(kAccountStoreOpening);
+  Future<void> stands() async {
+    final restored = Completer<void>();
+    final loading = ref.listen(isAuthLoadingProvider2, (_, loading) {
+      if (!loading && !restored.isCompleted) restored.complete();
+    }, fireImmediately: true);
+    await restored.future.whenComplete(loading.close);
+    while (clock.now().isBefore(over)) {
+      final opening = accountStoreForRead(ref);
+      if (opening == null || await opening == false) return;
+    }
+  }
+
+  try {
+    await stands().timeout(kAccountStoreOpening);
+  } catch (_) {
+    // A start that fails, or takes longer, is the answers' own to tell.
+  }
 }
 
 /// How long a new chat waits to hear whether its account may keep it.

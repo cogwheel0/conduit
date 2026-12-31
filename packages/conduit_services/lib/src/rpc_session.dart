@@ -273,7 +273,7 @@ class RpcSession {
             debugMessage: '${namespace.name}.* is not offered by this host',
           );
         }
-        return withTailscaleRefusals(() => handler(params));
+        return _answer(spec.name, _services(), () => handler(params));
       },
       // The window is told only the error's text; the trace stays here.
       onUnexpected: (error, stack) => DebugLogger.error(

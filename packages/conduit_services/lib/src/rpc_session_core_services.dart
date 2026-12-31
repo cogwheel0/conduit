@@ -4,6 +4,7 @@ part of 'rpc_session.dart';
 /// core attaches; until then every one is null.
 final class CoreServices {
   const CoreServices({
+    this.accountStands,
     this.accounts,
     this.servers,
     this.auth,
@@ -63,6 +64,10 @@ final class CoreServices {
     this.artifacts,
     this.hermesRooms,
   });
+
+  /// What ends once this process has opened its account, or knows that there is none
+  /// to open; null where nothing is to be waited for.
+  final Future<void>? Function()? accountStands;
 
   final AccountsService? accounts;
   final ServersService? servers;
@@ -164,4 +169,56 @@ final class CoreServices {
   final HermesRoomsService? hermesRooms;
   final DictationService? dictation;
   final RecordingsService? recordings;
+}
+
+/// The methods whose answers are an account's own. The rest tell a window who
+/// is in charge, or have nothing to do with it.
+const _ofTheAccount = <String>{
+  'access',
+  'admin',
+  'artifacts',
+  'automations',
+  'calendar',
+  'channels',
+  'chatSettings',
+  'chats',
+  'composer',
+  'context',
+  'data',
+  'drafts',
+  'files',
+  'folders',
+  'integrations',
+  'knowledge',
+  'memories',
+  'mentions',
+  'messages',
+  'models',
+  'notes',
+  'profile',
+  'prompts',
+  'queue',
+  'skills',
+  'sync',
+  'terminal',
+  'turns',
+  'valves',
+  'webhooks',
+  'workspace',
+};
+
+/// What [handler] answers to [method], once this process has its account if the
+/// method is about one: an account that is still being opened has no chat and no
+/// list yet, and an answer from it would say that they are gone.
+Future<R> _answer<R>(
+  String method,
+  CoreServices services,
+  FutureOr<R> Function() handler,
+) {
+  final stands = _ofTheAccount.contains(method.split('.').first)
+      ? services.accountStands?.call()
+      : null;
+  return withTailscaleRefusals(
+    stands == null ? handler : () => stands.then((_) => handler()),
+  );
 }
