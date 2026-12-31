@@ -468,6 +468,12 @@ void _onThisDevice() {
       ).isTrue();
       await pumpEventQueue();
       check(app.container.read(openChatModelShownProvider).own).isNull();
+      hermes.rename('gate', 'Harbour');
+      app.container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel(name: 'Harbour'));
+      await pumpEventQueue();
+      check(app.container.read(openChatModelShownProvider).own).isNull();
     });
 
     for (final (agreed, early) in [

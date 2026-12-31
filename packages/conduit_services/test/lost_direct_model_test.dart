@@ -593,13 +593,24 @@ void main() {
       null,
     ));
     check(await boxOf(ofHermes)).equals('Skerry');
+    final open = container.read(activeConversationProvider.notifier);
+    open.set(_harbour('unnoted'));
     await models.select(agent.id, chatId: ofHermes);
     check(await shown(ofHermes)).equals((agent.id, null));
     check(await boxOf(ofHermes)).equals('Harbour');
+    open.set(null);
 
-    // It gets another name, is in use, and is removed.
+    // Picked while its own was in use, though, it stays on that one: the agents
+    // of both have the same id.
     final hermes =
         container.read(hermesConfigProvider.notifier) as _TwoAgents;
+    hermes.use('skerry');
+    await models.select(agent.id, chatId: ofHermes);
+    hermes.use('harbour');
+    check(await shown(ofHermes)).equals((agent.id, 'Skerry'));
+    check(await boxOf(ofHermes)).equals('Skerry');
+
+    // It gets another name, is in use, and is removed.
     Future<bool> tells(void Function() change) async {
       await pumpEventQueue();
       final before = told;

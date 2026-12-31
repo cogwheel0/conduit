@@ -224,12 +224,15 @@ String? hermesNameElsewhere(
   if (_notedOnDevice(read, chat)?.note?.profileId != null) {
     own = _notedHermesElsewhere(read, chat);
   } else {
-    // Nothing notes a pick in a chat of Hermes's own: that is the one in use.
+    // Nothing notes a pick in a chat of Hermes's own: that goes first while the
+    // connection it was made on is in use.
     final open = read(activeConversationProvider);
     final pick =
         read(chatPicksElsewhereProvider).now?.call()(chat.id) ??
         (open?.id == chat.id ? _pickIn(read, chat) : null);
-    if (pick != null && isHermesModel(pick) && pick.name == model.name) {
+    final pickedOn = pick == null ? null : pickedOnHermes(pick);
+    if (pickedOn != null &&
+        pickedOn == read(hermesConfigProvider).connectionId) {
       return null;
     }
     // That asks for them past their provider, and a new name is told there.

@@ -147,6 +147,7 @@ extension on ModelsService {
   /// [model] as [chatId]'s pick for [account], at a new revision.
   void _pick(AccountScope account, String? chatId, core.Model model) {
     _picksOf(account)[_now(chatId)] = _Pick(model, ++_revision);
+    notePickedOnHermes(_container.read, model);
     if (chatId == null || chatId == ModelsService._temporaryNewChat) return;
     _notePick(account, chatId, model);
   }
