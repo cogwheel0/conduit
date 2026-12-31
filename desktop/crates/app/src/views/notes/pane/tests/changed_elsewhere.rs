@@ -423,9 +423,12 @@ fn words_the_server_never_gets_are_offered_back(cx: &mut TestAppContext) {
         note.unsent_draft = true;
         note.ops.clone()
     };
-    wait(vcx, NOTE_REST);
+    // Not only once the page has rested: it would say Saved until then.
+    let caret = shown(&pane, vcx).1;
     stored.changed(ops.clone(), &pane, vcx);
     wait(vcx, Duration::from_secs(2));
+    assert_eq!(shown(&pane, vcx).1, caret);
+    assert_eq!(pane.read_with(vcx, |p, _| p.save), SaveState::Failed);
     let offered = |pane: &Entity<NotePane>, vcx: &mut VisualTestContext| {
         pane.read_with(vcx, |p, cx| {
             p.refused == Some(Refusal::ReadOnly) && p.editor.read(cx).is_read_only()
@@ -433,6 +436,7 @@ fn words_the_server_never_gets_are_offered_back(cx: &mut TestAppContext) {
     };
     assert!(offered(&pane, vcx));
     assert!(bench::text(&pane, vcx).contains("Cairn"));
+    wait(vcx, NOTE_REST);
 
     // Left and opened again: stored, so nobody is asked on the way out.
     drop(pane);

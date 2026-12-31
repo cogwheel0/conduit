@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,11 +19,12 @@ void main() {
   late DirectService direct;
   late _FakeOllama ollama;
   late String id;
+  final named = Completer<void>();
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('ollama-actions-test');
     runtime = await startTestRuntime(temporary);
-    direct = DirectService(runtime.container);
+    direct = DirectService(runtime.container, modelsNamed: named.complete);
     ollama = await _FakeOllama.start();
     final list = await direct.save(
       DirectConnectionEdit(
@@ -75,6 +77,8 @@ void main() {
   });
 
   test('models with no context window are offered a limit', () async {
+    // The first answer waits for no server, and is told of its models later.
+    if ((await direct.options()).contextModels.isEmpty) await named.future;
     final options = await direct.options();
     expect(options.imagesPerRequest, 10);
     expect(options.imagesPerRequestChoices, contains(10));
@@ -124,7 +128,7 @@ void main() {
       ),
       isTrue,
     );
-    await direct.options();
+    if ((await direct.options()).contextModels.isEmpty) await named.future;
     final models = await ModelsService(runtime.container).list();
     final tiny = models.models.firstWhere((m) => m.name == 'tiny:1b');
     expect(tiny.toJson()['ollama'], {

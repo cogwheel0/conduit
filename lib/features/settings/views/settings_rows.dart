@@ -106,9 +106,13 @@ class SettingsRow extends StatelessWidget {
     this.onAction,
     this.inactive = false,
     this.selected = false,
+    this.isWhole = false,
   });
 
   final NativeSheetItemConfig item;
+
+  /// Whether a statement is said to its end, however long it is.
+  final bool isWhole;
 
   /// Drawn in place of the row's own glyph, for a picture the definition
   /// cannot carry, such as the account card's photo.
@@ -363,7 +367,7 @@ class SettingsRow extends StatelessWidget {
       leading: SettingsRowGlyph(item: item),
       title: item.title,
       // A statement, said whole, as the native sheet says it.
-      titleMaxLines: 12,
+      titleMaxLines: isWhole ? null : 12,
       subtitle: item.subtitle,
       subtitleMaxLines: 12,
       destructive: item.destructive,

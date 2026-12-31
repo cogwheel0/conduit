@@ -9,13 +9,20 @@ use super::*;
 /// What keeps the text in its place as a banner comes and goes.
 #[derive(Default)]
 pub(super) struct Still {
-    /// Whether one lies over the text's lower edge. Decided as the note is first shown,
+    /// Whether one lies over the text's lower edge. Decided as the page is first shown,
     /// whatever a banner says later: above the text is only one that was there then and
     /// asked nothing.
     low: Option<bool>,
     /// The room at the text's end for the highest of those. It stays once that is gone,
     /// or a note at its end would move.
     pub(super) room: Rc<Cell<Pixels>>,
+}
+
+impl Still {
+    /// Its banner has a place of its own.
+    pub(super) fn another_page(&mut self) {
+        self.low = None;
+    }
 }
 
 impl NotePane {

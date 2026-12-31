@@ -4008,6 +4008,7 @@
   "@scrollToBottom": {
     "description": "Tooltip for the button that scrolls a chat to the newest message."
   },
+  "folderNameTaken": "Názov „{name}“ sa už používa.",
   "editFolder": "Upraviť priečinok",
   "@editFolder": {
     "description": "Title and menu label for editing a folder."

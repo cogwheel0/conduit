@@ -26,7 +26,15 @@ impl ChatStore {
         if let Some(detail) = self.detail.get_mut() {
             detail.messages.clear();
         }
-        self.live.take_if(|live| !live.streaming());
+        let live = self.live.take_if(|live| !live.streaming());
+        let ended = self.finished.take();
+        // With its question, which can still be on its way here.
+        self.pending.take_if(|asked| {
+            asked.answer_id.as_ref().is_some_and(|answer| {
+                ended.is_some_and(|ended| ended.is_of(answer))
+                    || live.is_some_and(|live| &live.message_id == answer)
+            })
+        });
         self.companions.retain(LiveTurn::streaming);
     }
 }

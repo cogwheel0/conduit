@@ -126,6 +126,10 @@ impl DirectPane {
             let changed = match event {
                 ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => true,
                 ConnectionEvent::Daemon(event) => {
+                    // A connection named its models: their context limits.
+                    if matches!(event.as_ref(), Event::ModelsChanged) {
+                        this.refresh_options(cx);
+                    }
                     matches!(event.as_ref(), Event::CapabilitiesChanged)
                 }
                 _ => false,
