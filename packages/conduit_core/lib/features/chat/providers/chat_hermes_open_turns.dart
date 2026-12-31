@@ -746,22 +746,23 @@ Future<void> _stopStoredHermesTurn(
       _interruptHermesTurn(service, turn, question).catchError(failed),
     );
     if (database == null) return;
-    try {
-      await _storeHermesEnd(
-        ref,
-        database: database,
-        chatId: conversation.id,
-        answerId: checkpoint.id,
-        turn: turn,
-        end: (whole: null, tools: const [], text: null, status: 'completed'),
-        stands: () => ref.mounted,
-      );
-    } finally {
-      await database.syncMetaDao.dropOpenHermesTurn(
-        conversation.id,
-        checkpoint.id,
-      );
-    }
+    await _storeHermesEnd(
+      ref,
+      database: database,
+      chatId: conversation.id,
+      answerId: checkpoint.id,
+      turn: turn,
+      end: (whole: null, tools: const [], text: null, status: 'completed'),
+      stands: () => ref.mounted,
+    );
+    // Not stored any more, it is asked after once more. Nor is a newer turn of the
+    // same answer this one's to forget.
+    if (!ref.mounted) return;
+    await database.syncMetaDao.dropOpenHermesTurn(
+      conversation.id,
+      checkpoint.id,
+      only: (kept) => _openHermesTurnFrom(kept) == turn,
+    );
   } catch (error) {
     failed(error);
   }

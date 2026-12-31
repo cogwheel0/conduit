@@ -838,10 +838,11 @@ Future<bool> _stopAnswers(
   if (stoppedClientOwnedRun) {
     if (named == null || ownRunStopped == null) {
       ownRunStopped?.ignore();
+      final hermes = notifier._hermesStopStored;
       // Read again before it is stored, the answer would be going on.
-      return (notifier._hermesStopStored ?? Future<void>.value()).then(
-        (_) => true,
-      );
+      return hermes != null && stoppedIds.contains(hermes.answer)
+          ? hermes.stored.then((_) => true)
+          : Future<bool>.value(true);
     }
     return ownRunStopped.catchError((Object _) => false);
   }

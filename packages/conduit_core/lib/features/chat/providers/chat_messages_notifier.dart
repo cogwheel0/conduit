@@ -147,7 +147,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   int _streamingProfileCharacters = 0;
   int _streamingProfileUtf8Bytes = 0;
   int _coldHermesRecoveryGeneration = 0;
-  Future<void>? _hermesStopStored;
+  ({String answer, Future<void> stored})? _hermesStopStored;
   _HermesAsk? _coldHermesAsk;
   HermesRunKey? _coldHermesRecoveryKey;
   String? _coldHermesRecoveryMessageId;
@@ -1346,13 +1346,14 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       onCancelled: () {
         final messages = state;
         _settleColdHermesCheckpoint(owner, checkpoint, store: !ask.isStored);
-        stopped = _hermesStopStored = _stopStoredHermesTurn(
+        final stored = stopped = _stopStoredHermesTurn(
           ref,
           service,
           conversation,
           messages,
           checkpoint,
         );
+        _hermesStopStored = (answer: checkpoint.id, stored: stored);
       },
     );
     final cleanupSubscription = const Stream<void>.empty().listen((_) {});
@@ -1417,6 +1418,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       }
     } finally {
       await stopped;
+      if (_hermesStopStored?.stored == stopped) _hermesStopStored = null;
       if (!recoverySettled.isCompleted) recoverySettled.complete();
       registry.complete(key, cancelToken: cancelToken);
       if (identical(_coldHermesAsk, ask)) {

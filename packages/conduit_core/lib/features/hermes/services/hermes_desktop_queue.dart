@@ -7,12 +7,7 @@ int? hermesNewestRowBefore(List<Map<String, dynamic>> rows, Object? question) {
   final id = newest?['id'];
   if (newest == null) return 0;
   if (id is! int) return null;
-  final stored = hermesTranscriptUserContent(newest);
-  return stored != null &&
-          stored ==
-              hermesTranscriptUserContent({'role': 'user', 'content': question})
-      ? id - 1
-      : id;
+  return hermesRowAsks(newest, question) ? id - 1 : id;
 }
 
 /// The most sessions whose queue is kept; the least recently listed go.
