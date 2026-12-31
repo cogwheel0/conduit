@@ -503,6 +503,31 @@ void main() {
       });
     });
 
+    test('goes by the setting also where Hermes did not tell it as the '
+        'connection opened: it is asked beside the next message', () async {
+      for (final authority in [false, true]) {
+        final gateway = _Gateway(authority: authority);
+        final service = _service(gateway);
+        var reads = 0;
+        check(service.showsThinkingIn('stored-1')).equals(true);
+        for (var message = 0; message < 2; message++) {
+          gateway.handler = (method, _) => method == 'config.get'
+              ? switch (++reads) {
+                  1 => throw 'busy',
+                  // The first message's own, for its effort.
+                  2 => {'value': 'medium'},
+                  _ => {'display': 'hide'},
+                }
+              : null;
+          await turn(service, gateway);
+          check(because: 'authority: $authority', reads).equals(3);
+          check(service.showsThinkingIn('stored-1')).equals(false);
+        }
+        check([for (final it in asked(gateway)) it['value']])
+            .deepEquals(authority ? ['on', 'off'] : []);
+      }
+    });
+
     test('is asked for again of a gateway that started again', () async {
       final gateway = _Gateway(authority: true, epoch: 'p1');
       final service = _service(gateway);
@@ -545,8 +570,8 @@ void main() {
       for (final (display, shown) in [
         ('show', true),
         ('hide', false),
-        // It says nothing of it.
-        (null, null),
+        // It says nothing of it: as Hermes itself, which shows it.
+        (null, true),
       ]) {
         final gateway = _Gateway(authority: authority)
           ..handler = (method, _) => method == 'config.get'
@@ -588,7 +613,7 @@ void main() {
         check(
           because: case_,
           events.whereType<HermesReasoningDelta>(),
-        ).length.equals(shown == true ? 1 : 0);
+        ).length.equals(shown ? 1 : 0);
       }
     }
   });

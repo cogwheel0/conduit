@@ -696,8 +696,13 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   ///
   /// The message goes out right behind it: Hermes takes the two in their order.
   void _tellThinkingSetting(HermesSessionBinding binding) {
+    final bot = _sessionProfiles[binding.storedId];
+    // It couldn't be read as the connection opened, or never was.
+    if (!_thinking.asked.contains(bot ?? config.desktopProfile)) {
+      unawaited(_readWhetherThinkingShows(bot));
+    }
     if (!_canonical) return;
-    final shown = showsThinkingIn(binding.storedId) ?? true;
+    final shown = showsThinkingIn(binding.storedId);
     // A gateway that started again knows nothing of it.
     final epoch = _canonicalSessions[binding.runtimeId]?.epoch;
     final key = '$epoch ${binding.runtimeId}';
@@ -737,6 +742,7 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   void _connected() {
     _announceQueuesOnConnect();
     _readUnheardEnds();
+    _thinking.asked.clear();
     for (final bot in {null, ..._sessionProfiles.values}) {
       unawaited(_readWhetherThinkingShows(bot));
     }
@@ -745,8 +751,11 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   /// Reads the setting for what shows here ([_HermesThinkingRequests.shown]): as a
   /// connection opens, and once it was changed from here. For the connection's own
   /// profile, or for that of a [bot] as its chat opens. Hermes tells of no other
-  /// change, and nothing waits for the answer.
+  /// change, and nothing waits for the answer. Where none came, it is asked again
+  /// beside the next message.
   Future<void> _readWhetherThinkingShows([String? bot]) async {
+    final profile = bot ?? config.desktopProfile;
+    _thinking.asked.add(profile);
     try {
       final display = _object(
         await _rpc.request<Object?>(
@@ -756,10 +765,11 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         ),
       )['display'];
       if (display == 'show' || display == 'hide') {
-        _thinking.learn(bot ?? config.desktopProfile, shown: display == 'show');
+        _thinking.learn(profile, shown: display == 'show');
       }
     } catch (_) {
       // What was known before counts on.
+      _thinking.asked.remove(profile);
     }
   }
 }
@@ -767,9 +777,10 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
 /// Whether the user's Hermes shows its thinking.
 extension HermesThinkingShown on HermesDesktopApiService {
   /// In session [storedId], by the setting of the profile it belongs to: a Bot
-  /// Mode chat has its bot's. Null until Hermes told it.
-  bool? showsThinkingIn(String storedId) =>
-      _thinking.shown[_sessionProfiles[storedId] ?? config.desktopProfile];
+  /// Mode chat has its bot's. Until Hermes told it, as Hermes itself, which shows it.
+  bool showsThinkingIn(String storedId) =>
+      _thinking.shown[_sessionProfiles[storedId] ?? config.desktopProfile] ??
+      true;
 
   /// Each time that is another than before.
   Stream<void> get thinkingChanges => _thinking.changes.stream;
@@ -779,6 +790,10 @@ extension HermesThinkingShown on HermesDesktopApiService {
 final class _HermesThinkingRequests {
   /// Whether each profile of the user's Hermes shows it, as it said last.
   final Map<String, bool> shown = {};
+
+  /// The profiles whose setting this connection was asked for, and didn't fail to
+  /// tell.
+  final Set<String> asked = {};
   final changes = StreamController<void>.broadcast();
 
   void learn(String profile, {required bool shown}) {

@@ -15,10 +15,9 @@ bool hermesThoughtsShown(HermesBackendService? service, String? chatId) =>
     service is! HermesDesktopApiService ||
     chatId == null ||
     !chatId.startsWith(kHermesSessionConversationIdPrefix) ||
-    (service.showsThinkingIn(
-          chatId.substring(kHermesSessionConversationIdPrefix.length),
-        ) ??
-        true);
+    service.showsThinkingIn(
+      chatId.substring(kHermesSessionConversationIdPrefix.length),
+    );
 
 /// Goes up each time Hermes shows its thinking somewhere where it hid it, or hides
 /// it where it showed it.

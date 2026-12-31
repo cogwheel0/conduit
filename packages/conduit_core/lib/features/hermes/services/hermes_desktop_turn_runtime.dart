@@ -289,7 +289,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // Not sent while it was written, as where the user's Hermes shows none.
           // Then it isn't taken up at all: another server can store this answer.
           final thought = answer.unheardThought(payload['reasoning']);
-          if (thought != null && (showsThinkingIn(binding.storedId) ?? false)) {
+          if (thought != null && showsThinkingIn(binding.storedId)) {
             controller.add(thought);
           }
           final whole = errorCopy ? null : answer.complete(content);
