@@ -795,7 +795,7 @@ class PushSync {
           } else {
             await _db.chatsDao.holdUnreadUntilPulled(chatId, serverUpdatedAt);
           }
-        } else if (!saved) {
+        } else if (endedMeanwhile.isNotEmpty) {
           // Only that it ended is new: a pull brings it, and it is no news.
           await (_db.update(_db.chats)..where((t) => t.id.equals(chatId)))
               .write(ChatsCompanion(heldTextAt: Value(serverUpdatedAt)));

@@ -196,15 +196,24 @@ void main() {
 
   for (final stops in [true, false]) {
     test(stops ? 'is stopped by Stop' : 'goes on as the app quits', () async {
+      final cancelled = Completer<void>();
+      for (final method in ['prompt.cancel', 'session.interrupt']) {
+        gateway.answers[method] = (_) {
+          if (!cancelled.isCompleted) cancelled.complete();
+          return const <String, Object?>{};
+        };
+      }
       begins();
       await event(ConduitEvents.turnDelta);
       if (stops) {
         await turns.stop(_chat);
         await event(ConduitEvents.turnFinished);
+        await cancelled.future;
       } else {
         await quit();
+        // Answered, it was heard after all that was sent before.
+        await service().rpc.request<Object?>('gateway.ping');
       }
-      await pumpEventQueue();
       check([
         for (final (method, params) in gateway.calls)
           if (method == 'prompt.cancel' || method == 'session.interrupt')
