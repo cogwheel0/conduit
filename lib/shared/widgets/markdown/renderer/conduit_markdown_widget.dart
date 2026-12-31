@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit_core/services/performance_profiler.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
+import '../answer_keeper.dart';
 import '../compiled_markdown_document.dart';
 import '../markdown_compile_service.dart';
 import '../markdown_document_controller.dart';
@@ -623,6 +624,10 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
       return;
     }
     if (_latexStartupRetryCount >= _maxLatexStartupRetryCount) {
+      context
+          .getInheritedWidgetOfExactType<AnswerKeeperScope>()
+          ?.keeper
+          .engineGivenUp(context);
       return;
     }
 

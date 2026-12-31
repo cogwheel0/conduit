@@ -50,6 +50,20 @@ class AnswerKeeper extends ChangeNotifier {
     if (awaitsFormulas) preparing(formula);
   }
 
+  /// The engine never started for the formulas under [text], and no try is
+  /// left: they stay as their source, and nothing waits for them.
+  void engineGivenUp(BuildContext text) {
+    for (final formula
+        in _making.whereType<_FormulaInTheMakingState>().toList()) {
+      var isUnder = false;
+      formula.context.visitAncestorElements((above) {
+        isUnder = identical(above, text);
+        return !isUnder;
+      });
+      if (isUnder) _formulaDone(formula);
+    }
+  }
+
   void _formulaDone(Object formula) {
     if (!_making.remove(formula)) return;
     if (drawsAtOnce) {

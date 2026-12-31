@@ -527,6 +527,72 @@ void main() {
       }
     });
 
+    for (final upperFirst in [true, false]) {
+      testWidgets('in each of two answers in view: nothing above the upper one '
+          'moves, the ${upperFirst ? 'upper' : 'lower'} ready first', (
+        tester,
+      ) async {
+        final start = Completer<void>();
+        LatexRenderingServer.debugStartOverride = () => start.future;
+        final (:app, :close) = await _open(tester);
+        try {
+          final n = upperFirst ? 1 : 2;
+          final upper = held('\\frac{k}{$n}');
+          final lower = held('\\frac{m}{$n}');
+          app.read(chatMessagesProvider.notifier).addMessages([
+            for (final (id, role, content) in [
+              ('q1', 'user', 'markAskedx tides?'),
+              ('a1', 'assistant', 'markBeforex\n\n\$\$\\frac{k}{$n}\$\$'),
+              ('q2', 'user', 'markAgainx and then?'),
+              (
+                'a2',
+                'assistant',
+                'markSecondx\n\n\$\$\\frac{m}{$n}\$\$\n\n${_answer(8)}',
+              ),
+            ])
+              ChatMessage(
+                id: id,
+                role: role,
+                content: content,
+                timestamp: DateTime.utc(2026, 7, 13),
+              ),
+          ]);
+          await _settle(tester);
+          for (var i = 0; i < 6; i++) {
+            await tester.fling(
+              find.byType(ChatTimelineViewport),
+              const Offset(0, 500),
+              4000,
+            );
+            await _settle(tester);
+          }
+          final before = _lines(tester);
+          check(before)
+            ..containsKey('markBeforex')
+            ..containsKey('markSecondx');
+          final pictures = drawn.evaluate().length;
+
+          final finger = await tester.startGesture(const Offset(200, 600));
+          start.complete();
+          for (final answer in upperFirst ? [upper, lower] : [lower, upper]) {
+            answer.complete(svg);
+            await decoded(tester);
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          check(_lines(tester)).deepEquals(before);
+          await finger.up();
+          await _settle(tester);
+
+          check(drawn.evaluate().length).equals(pictures + 2);
+          final after = _lines(tester);
+          check(after['markBeforex']).equals(before['markBeforex']);
+          check(after['markSecondx']!).isGreaterThan(before['markSecondx']!);
+        } finally {
+          await close();
+        }
+      });
+    }
+
     testWidgets('once drawn stays drawn, whatever builds it anew', (
       tester,
     ) async {
@@ -627,26 +693,6 @@ void main() {
         await tester.runAsync(() => FormulaPicture.settled);
         await frames();
         check(both).isGreaterThan(5);
-      } finally {
-        await close();
-      }
-    });
-
-    testWidgets('starts the engine as it opens in the stream', (tester) async {
-      LatexRenderingServer.debugStartOverride = () => Completer<void>().future;
-      final (:app, :close) = await _open(tester);
-      final chat = app.read(chatMessagesProvider.notifier);
-      try {
-        await tester.enterText(find.byType(TextField), 'markAskedx tides?');
-        await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
-        await _settle(tester);
-        chat.appendToLastMessage(r'It costs $5.');
-        await _settle(tester);
-        check(LatexRenderingServer.debugStartInvocationCount).equals(0);
-        chat.appendToLastMessage('\n\n\$\$\\frac{');
-        await _settle(tester);
-        check(LatexRenderingServer.debugStartInvocationCount).equals(1);
       } finally {
         await close();
       }

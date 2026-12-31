@@ -4,6 +4,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/markdown/answer_keeper.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
@@ -37,6 +38,8 @@ void main() {
       ),
     );
   }
+
+  final documents = <String, CompiledMarkdownDocument>{};
 
   setUp(LatexRenderingServer.debugReset);
   tearDown(LatexRenderingServer.debugReset);
@@ -276,13 +279,33 @@ void main() {
   testWidgets('a formula keeps the colours it names, and takes the text\'s for '
       'the rest', (tester) async {
     await draw(tester, r'\textcolor{red}{x}y', redThenPlain);
-    final picture = tester.widget<FormulaPicture>(find.byType(FormulaPicture));
     final ink = tester
         .widget<RichText>(find.textContaining('Status:', findRichText: true))
         .text
         .style!
-        .color;
-    expect(picture.color, ink);
+        .color!;
+    // What was decoded, not the colour asked for.
+    final paint = tester.widget<CustomPaint>(
+      find.descendant(
+        of: find.byType(FormulaPicture),
+        matching: find.byType(CustomPaint),
+      ),
+    );
+    final decoded = (paint.painter! as dynamic).picture as PictureInfo;
+    final pixels = await tester.runAsync(() async {
+      final image = await decoded.picture.toImage(
+        decoded.size.width.ceil(),
+        decoded.size.height.ceil(),
+      );
+      return image.toByteData();
+    });
+    final colours = <int>{
+      for (var at = 0; at < pixels!.lengthInBytes; at += 4)
+        if (pixels.getUint8(at + 3) == 255) pixels.getUint32(at),
+    };
+    int rgba(Color colour) =>
+        (colour.toARGB32() << 8 & 0xFFFFFF00) | colour.toARGB32() >>> 24;
+    expect(colours, containsAll([rgba(const Color(0xFFFF0000)), rgba(ink)]));
     expect(
       find.ancestor(
         of: find.byType(FormulaPicture),
@@ -481,4 +504,55 @@ void main() {
       expect(find.text('x^2'), findsOneWidget);
     },
   );
+
+  testWidgets('a formula is drawn though the engine never started for another '
+      'of its answer', (tester) async {
+    final keeper = AnswerKeeper();
+    // Another one would build every text anew.
+    final theme = AppTheme.light(TweakcnThemes.t3Chat);
+    addTearDown(keeper.dispose);
+    Widget answer(List<String> parts) => MaterialApp(
+      theme: theme,
+      home: Scaffold(
+        body: AnswerKeeperScope(
+          keeper: keeper,
+          child: Column(
+            children: [
+              for (final part in parts)
+                ConduitMarkdownWidget(
+                  key: ValueKey(part),
+                  compiledDocument: documents[part] ??=
+                      compilePreparedMarkdownSync(part),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    const early = r'Early $e^1$ here.';
+    const later = r'Later $e^2$ here.';
+    var starts = false;
+    LatexRenderingServer.debugStartOverride = () async {
+      if (!starts) throw StateError('no engine');
+    };
+    await tester.pumpWidget(answer([early]));
+    await tester.pump(const Duration(seconds: 1));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(
+      LatexRenderingServer.debugStartInvocationCount,
+      debugMaxLatexStartupRetryCount + 1,
+    );
+
+    starts = true;
+    // Not decoded by an earlier test: such a one waits for nothing.
+    renders('e^2', redThenPlain.replaceFirst('2.403ex', '2.404ex'));
+    await tester.pumpWidget(answer([early, later]));
+    await tester.pump();
+    await tester.runAsync(() => FormulaPicture.settled);
+    await tester.pumpAndSettle();
+    expect(find.text('e^1'), findsOneWidget);
+    expect(find.text('e^2'), findsNothing);
+  });
 }

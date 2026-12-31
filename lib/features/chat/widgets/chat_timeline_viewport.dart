@@ -2659,11 +2659,22 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     final rowRect = _globalRectForBox(row);
     if (rowRect == null) return true;
     // As a scroll offset counts: from the top content inset.
-    _formulaHold = (
+    final hold = (
       id: row.messageId,
       box: held?.box,
       top: (held?.top ?? rowRect.bottom) - top,
     );
+    // Another answer's formulas can come in the same frame: a formula in view
+    // goes before an end above it, the upper of two formulas before the lower,
+    // and the lower of two ends before the upper.
+    final other = _formulaHold;
+    final keepsOther =
+        other != null &&
+        (other.box == null
+            ? hold.box == null && other.top > hold.top
+            : hold.box == null || other.top <= hold.top);
+    if (keepsOther) return true;
+    _formulaHold = hold;
     WidgetsBinding.instance.addPostFrameCallback((_) => _formulaHold = null);
     return true;
   }
