@@ -425,6 +425,20 @@ void main() {
     ]);
   });
 
+  test('of an automation has no question of ours before it is stored', () async {
+    running = true;
+    pending = [
+      {...startedRow('adm-1', 'Wake up.'), 'automation': true},
+    ];
+    await open();
+    await event(ConduitEvents.turnStarted);
+    check(await shown()).deepEquals([
+      ('user', 'Which boats are in?', false),
+      ('assistant', 'All but one.', false),
+      ('assistant', '', true),
+    ]);
+  });
+
   test('that was undone leaves nothing behind as the next one begins', () async {
     begins();
     await open();

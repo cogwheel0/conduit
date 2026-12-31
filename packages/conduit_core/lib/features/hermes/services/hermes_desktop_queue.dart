@@ -59,7 +59,9 @@ final class _HermesQueueListing {
     sequence: sequence,
     own: own,
     asked: asked,
-    running: turns.where((turn) => turn.id == turnId).firstOrNull ?? running,
+    running: asked.contains(turnId)
+        ? turns.where((turn) => turn.id == turnId).firstOrNull ?? running
+        : HermesQueuedTurn(id: turnId, text: ''),
     turns: List.unmodifiable(turns.where((turn) => turn.id != turnId)),
   );
 
@@ -394,7 +396,10 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
               final id? => HermesQueuedTurn(
                 id: id,
                 text: switch (row['text']) {
-                  final String text when row['display_kind'] == null => text,
+                  final String text
+                      when row['display_kind'] == null &&
+                          row['automation'] != true =>
+                    text,
                   _ => '',
                 },
               ),

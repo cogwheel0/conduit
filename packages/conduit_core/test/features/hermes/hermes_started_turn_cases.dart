@@ -474,9 +474,21 @@ void _startedTurnCases(
       open(chat);
       await service().readQueue('local-1');
       await waits({..._pendingRow('adm-1', 2, text: 'Wake up.'), ...more});
+      // Its words are a question only where a chat shows one.
+      void saysWords() => check(service().runningTurnFor('local-1')?.text ?? '')
+          .equals(more.isEmpty ? 'Wake up.' : '');
       turn('message.start', 'adm-1');
       turn('message.delta', 'adm-1', {'text': 'Done.'});
       await _settle();
+      saysWords();
+      info([
+        {
+          ..._pendingRow('adm-1', 2, status: 'started', text: 'Wake up.'),
+          ...more,
+        },
+      ], running: true, admission: 'adm-1');
+      await _settle();
+      saysWords();
       check(shown()).isEmpty();
       ends('adm-1', 'sub-adm-1');
       await _settle();
