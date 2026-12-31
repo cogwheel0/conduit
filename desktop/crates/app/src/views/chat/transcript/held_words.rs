@@ -107,19 +107,30 @@ fn first_words(texts: &[Words], from: f32, to: f32) -> Vec<Words> {
 /// How far `words` went down in their row, which holds `texts` now. None where none of
 /// them are left. The same words can be there twice: those around them tell which.
 fn went(words: &[Words], texts: &[Words]) -> Option<f32> {
-    words.iter().find_map(|(says, top)| {
-        let moves = texts.iter().filter(|(is, _)| is == says);
-        let moves = moves.map(|(_, now)| now - top);
-        let agreeing = |by: f32| {
-            let there = |(says, top): &&Words| {
-                (texts.iter()).any(|(is, now)| is == says && (now - top - by).abs() < 1.)
-            };
-            words.iter().filter(there).count()
-        };
-        moves.min_by(|a, b| {
-            let more = agreeing(*b).cmp(&agreeing(*a));
-            more.then(a.abs().total_cmp(&b.abs()))
+    // Where each of them is now, from the top: a row can have hundreds that say the same.
+    let places: Vec<(f32, Vec<f32>)> = (words.iter())
+        .map(|(says, top)| {
+            let now = texts.iter().filter(|(is, _)| is == says);
+            let mut now: Vec<f32> = now.map(|(_, now)| *now).collect();
+            now.sort_by(f32::total_cmp);
+            (*top, now)
         })
+        .collect();
+    let agreeing = |by: f32| {
+        let there = |(top, now): &&(f32, Vec<f32>)| {
+            let at = now.partition_point(|now| now - top - by <= -1.);
+            now.get(at).is_some_and(|now| now - top - by < 1.)
+        };
+        places.iter().filter(there).count()
+    };
+    places.iter().find_map(|(top, now)| {
+        let moves = now.iter().map(|now| now - top);
+        let moves = moves.map(|by| (agreeing(by), by));
+        let best = moves.min_by(|a, b| {
+            let more = b.0.cmp(&a.0);
+            more.then(a.1.abs().total_cmp(&b.1.abs()))
+        });
+        best.map(|(_, by)| by)
     })
 }
 
