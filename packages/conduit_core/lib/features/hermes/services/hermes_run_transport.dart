@@ -830,6 +830,7 @@ Future<void> dispatchHermesRun({
         cancelToken: eventCancelToken,
         maxResumes: maxStreamResumes,
         resumeDelay: streamResumeDelay,
+        reach: reach,
       ).listen(
         (event) {
           // A queued run.cancelled/run.stopped frame may race Conduit's own
@@ -1500,7 +1501,9 @@ Future<({String text, String status})?> _recoverRunOutput(
 /// error cuts it, this reconnects with `Last-Event-ID` and Hermes replays the
 /// missed events. Servers without `seq`, a run Hermes no longer streams
 /// (404), a run saved during a restart (`run.queued`), and [maxResumes]
-/// attempts without new events all end the stream so the caller polls.
+/// attempts without new events all end the stream so the caller polls. Out of reach
+/// for longer, it goes on once a look at the run gets there, for as long as [reach]
+/// waits.
 Stream<HermesRunEvent> _resumableHermesRunEvents(
   HermesApiService service,
   String runId, {
@@ -1508,6 +1511,7 @@ Stream<HermesRunEvent> _resumableHermesRunEvents(
   required CancelToken cancelToken,
   required int maxResumes,
   required Duration resumeDelay,
+  required HermesReachWait? reach,
 }) {
   // A controller rather than `await for`: cancelling the returned stream must
   // reach the live connection at once (Stop, account revocation), not at the
@@ -1526,6 +1530,26 @@ Stream<HermesRunEvent> _resumableHermesRunEvents(
   }
 
   late void Function() connect;
+
+  Future<void> goOnOnceInReach(HermesReachWait reach) async {
+    while (await reach.again(until: cancelToken.whenCancel)) {
+      if (closed || cancelToken.isCancelled) return close();
+      // Its own: the time that a recovery has counts from its first look.
+      final look = CancelToken();
+      unawaited(cancelToken.whenCancel.then((_) => look.cancel()));
+      try {
+        await service.getRun(runId, cancelToken: look);
+      } catch (error) {
+        if (hermesOutOfReach(error)) continue;
+        return close();
+      }
+      reach.back();
+      if (closed || cancelToken.isCancelled) return close();
+      attemptsWithoutProgress = 0;
+      return connect();
+    }
+    close();
+  }
 
   void connectionEnded({
     required int? resumeFrom,
@@ -1566,6 +1590,14 @@ Stream<HermesRunEvent> _resumableHermesRunEvents(
         ? attemptsWithoutProgress + 1
         : 0;
     totalResumes++;
+    if (attemptsWithoutProgress >= maxResumes &&
+        totalResumes <= _maxHermesRunStreamResumes &&
+        reach != null &&
+        error != null &&
+        hermesOutOfReach(error)) {
+      unawaited(goOnOnceInReach(reach));
+      return;
+    }
     if (attemptsWithoutProgress >= maxResumes ||
         totalResumes > _maxHermesRunStreamResumes) {
       close();

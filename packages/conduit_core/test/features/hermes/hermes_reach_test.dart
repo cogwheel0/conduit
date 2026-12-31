@@ -86,6 +86,59 @@ final class _Api extends HermesApiService {
   }
 }
 
+/// Out of reach from its first word until [back], for the stream and for looks at
+/// the run. Its events are numbered.
+final class _Away extends _Api {
+  _Away(this.back) : super(const []);
+
+  final Duration back;
+  final _from = clock.now();
+  final looks = <Duration>[];
+  final resumedFrom = <int?>[];
+
+  bool get _reached => clock.now().difference(_from) >= back;
+
+  @override
+  Future<Map<String, dynamic>> getRun(
+    String runId, {
+    CancelToken? cancelToken,
+  }) async {
+    looks.add(clock.now().difference(_from));
+    if (!_reached) throw _noNetwork;
+    // Its last words come a minute after it is back.
+    return looks.last - back < const Duration(minutes: 1)
+        ? {'id': 'run-1', 'status': 'running'}
+        : {
+            'id': 'run-1',
+            'status': 'completed',
+            'output': 'Low tide is at noon.',
+          };
+  }
+
+  @override
+  Stream<HermesRunEvent> runEvents(
+    String runId, {
+    String? sessionId,
+    CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
+  }) async* {
+    if (lastEventId == null) {
+      onSequence?.call(1);
+      yield const HermesTokenDelta('Low tide ');
+      throw _noNetwork;
+    }
+    if (!_reached) throw _noNetwork;
+    resumedFrom.add(lastEventId);
+    onSequence?.call(2);
+    yield const HermesTokenDelta('is at ');
+    await Future<void>.delayed(const Duration(minutes: 1));
+    onSequence?.call(3);
+    yield const HermesTokenDelta('noon.');
+    yield const HermesRunDone();
+  }
+}
+
 final class _Answers implements HttpClientAdapter {
   _Answers(this.answers);
 
@@ -116,10 +169,13 @@ final class _Answers implements HttpClientAdapter {
 }
 
 /// The answer once its turn has ended, and whether Hermes was in reach, as told.
+/// [said] hears each time that the answer has more.
 Future<({ChatMessage answer, List<bool> reach})> _answer(
   _Api api, {
   required bool responses,
   AppLifecyclePort? lifecycle,
+  void Function(String text)? said,
+  CancelToken? stop,
 }) async {
   final reach = <bool>[];
   final wait = HermesReachWait(tell: reach.add, lifecycle: lifecycle);
@@ -129,8 +185,11 @@ Future<({ChatMessage answer, List<bool> reach})> _answer(
     content: '',
     timestamp: DateTime.utc(2026),
   );
-  void add(String text) =>
-      answer = answer.copyWith(content: answer.content + text);
+  void add(String text) {
+    answer = answer.copyWith(content: answer.content + text);
+    said?.call(answer.content);
+  }
+
   void replace(String text) => answer = answer.copyWith(content: text);
   void update(ChatMessage Function(ChatMessage) change) =>
       answer = change(answer);
@@ -162,6 +221,7 @@ Future<({ChatMessage answer, List<bool> reach})> _answer(
       registry: HermesRunRegistry(),
       assistantMessageId: 'a',
       input: 'When is low tide?',
+      cancelToken: stop,
       reach: wait,
       appendContent: add,
       replaceContent: replace,
@@ -265,6 +325,55 @@ void main() {
     check(answer.error).isNull();
     check(answer.content).equals('Low tide is at noon.');
     check(reach).deepEquals([false, true]);
+  });
+
+  for (final (long, back) in const [
+    ('a moment', Duration(seconds: 2)),
+    ('longer', Duration(seconds: 8)),
+  ]) {
+    fakeTimeTest('the words of a run go on where they were once Hermes is in '
+        'reach again after $long, not at its end only', () async {
+      final api = _Away(back);
+      final from = clock.now();
+      final words = <String, Duration>{};
+      final (:answer, reach: _) = await _answer(
+        api,
+        responses: false,
+        said: (text) => words[text] = clock.now().difference(from),
+      );
+      check(answer.error).isNull();
+      check(answer.content).equals('Low tide is at noon.');
+      check(api.resumedFrom).deepEquals([1]);
+      check(words.keys)
+          .deepEquals(['Low tide ', 'Low tide is at ', 'Low tide is at noon.']);
+      check(words['Low tide is at ']!).isLessThan(const Duration(seconds: 30));
+    });
+  }
+
+  fakeTimeTest('a run stopped while Hermes is out of reach is looked at no more',
+      () async {
+    final api = _Away(const Duration(days: 1));
+    final stop = CancelToken();
+    final reading = _answer(api, responses: false, stop: stop);
+    await Future<void>.delayed(const Duration(seconds: 12));
+    check(api.looks).isNotEmpty();
+    final looks = api.looks.length;
+    stop.cancel();
+    final (:answer, reach: _) = await reading;
+    await Future<void>.delayed(const Duration(minutes: 10));
+    check(answer.error).isNull();
+    check(answer.content).equals('Low tide ');
+    check(api.looks).length.equals(looks);
+  });
+
+  fakeTimeTest('a run says that its end is not known where Hermes stays out of '
+      'reach after its first words', () async {
+    final (:answer, reach: _) = await _answer(
+      _Away(const Duration(days: 1)),
+      responses: false,
+    );
+    check(answer.error?.failure?.known).equals(AnswerErrorCode.hermesUnsure);
+    check(answer.content).equals('Low tide ');
   });
 
   for (final responses in [false, true]) {
