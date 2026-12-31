@@ -502,7 +502,7 @@ int _hermesEventCharacters(
   HermesLifecycle(:final status) => status.length,
   HermesFinalOutput(:final text) => text.length,
   HermesComposerPrefill(:final text) => text.length,
-  HermesPromptStored() || HermesTurnUsage() => 0,
+  HermesPromptStored() || HermesTurnUsage() || HermesReach() => 0,
   HermesRunError(:final message) => message.length,
   HermesRunNotice(:final message) => message.length,
   HermesRunDone() => 0,
@@ -781,7 +781,7 @@ final class _HermesRecoveryDeadline {
 
   final Duration maxDuration;
   final Duration Function() _clock;
-  final Duration _startedAt;
+  Duration _startedAt;
 
   Duration get remainingDuration {
     final now = _clock();
@@ -1038,6 +1038,18 @@ class HermesApiService implements HermesBackendService, HermesTurnService {
   final Duration Function() _recoveryClock;
   final Expando<_HermesRecoveryDeadline> _recoveryDeadlines =
       Expando<_HermesRecoveryDeadline>('hermesRecoveryDeadline');
+
+  /// Runs [wait], in which nothing is asked of Hermes: it doesn't count in the time
+  /// that the recovery of [cancelToken] has.
+  Future<T> outsideRecovery<T>(
+    CancelToken cancelToken,
+    Future<T> Function() wait,
+  ) async {
+    final from = _recoveryClock();
+    final result = await wait();
+    _recoveryDeadlines[cancelToken]?._startedAt += _recoveryClock() - from;
+    return result;
+  }
 
   _HermesRecoveryBudget _recoveryBudget(CancelToken cancelToken) {
     var deadline = _recoveryDeadlines[cancelToken];
