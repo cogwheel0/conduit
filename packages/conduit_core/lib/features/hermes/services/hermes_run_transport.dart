@@ -215,6 +215,9 @@ Future<bool> dispatchHermesTurn({
   /// Hermes has what the turn says, or may have it ([hermesMayHaveTurn]).
   void Function()? onMayHaveTurn,
 
+  /// The session was cut for the turn ([HermesResponseStream.transcriptCut]).
+  void Function()? onTranscriptCut,
+
   /// Told whether Hermes can be reached.
   HermesReachWait? reach,
 
@@ -294,6 +297,7 @@ Future<bool> dispatchHermesTurn({
     completeStreamingUi();
     return false;
   }
+  if (responseStream.transcriptCut?.call() ?? false) onTranscriptCut?.call();
   // A turn that ends before its prompt reaches Hermes leaves it unsent.
   final taken = responseStream.promptAccepted?.call() ?? true;
   if (taken || (responseStream.promptUnsure?.call() ?? false)) {
@@ -1378,6 +1382,17 @@ Map<String, dynamic> hermesPromptCards(
   return cards;
 }
 
+/// Whether [status], a run's or a response's, is one it stays in.
+bool hermesTurnIsOver(Object? status) => const {
+  'completed',
+  'failed',
+  'cancelled',
+  'canceled',
+  'stopped',
+  'incomplete',
+  'interrupted',
+}.contains(_hermesRecoveryStatus(status));
+
 /// Polls `GET /v1/runs/{id}` until the server reports a terminal state.
 ///
 /// A running run may expose partial output; that is never treated as final. The
@@ -1447,15 +1462,7 @@ Future<({String text, String status})?> _recoverRunOutput(
       run['output'] ?? run['response'] ?? run['message'],
       maxCharacters: service.streamLimits.maxCharacters,
     );
-    final terminal =
-        status == 'completed' ||
-        status == 'failed' ||
-        status == 'cancelled' ||
-        status == 'canceled' ||
-        status == 'stopped' ||
-        status == 'incomplete' ||
-        status == 'interrupted';
-    if (terminal) {
+    if (hermesTurnIsOver(status)) {
       // A finished run asks nothing more: the cards still open close.
       onPendingControls?.call(const <HermesRunEvent>[]);
       // A turn that ran out of steps is `failed` with its wrap-up answer and

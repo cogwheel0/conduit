@@ -21,8 +21,9 @@ use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, BorderStyle, Bounds, ClipboardItem, Div, Edges, ElementId, Entity, FontWeight,
-    HighlightStyle, Hsla, Image, ImageFormat, Pixels, RenderImage, Rgba, Role, SharedString,
-    StyledText, SvgRenderer, Window, canvas, div, img, px, quad, relative, transparent_black,
+    HighlightStyle, Hsla, Image, ImageFormat, ObjectFit, Pixels, RenderImage, Rgba, Role,
+    SharedString, StyledText, SvgRenderer, Window, canvas, div, img, px, quad, relative,
+    transparent_black,
 };
 
 use ratex_parser::macro_expander::{FnMacroHandler, MacroDefinition};
@@ -424,7 +425,7 @@ impl MarkdownPlugin for BlockMath {
     }
 
     fn render(&self, node: &MarkdownNode, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let DisplayMath { latex, at } =
+        let DisplayMath { latex, at: start } =
             node.data::<DisplayMath>().cloned().unwrap_or(DisplayMath {
                 latex: String::new(),
                 at: 0,
@@ -434,12 +435,23 @@ impl MarkdownPlugin for BlockMath {
         let images = cx.svg_renderer();
         let fill = self.fill.as_ref().and_then(|fill| fill(node, cx));
         let ground = fill.as_ref().map(|fill| fill.color);
-        let body = match render_math(&latex, size, window.scale_factor(), color, images) {
-            Some((image, w, h, _)) => img(image)
-                .w(px(w))
-                .h(px(h))
-                .when_some(ground, |d, color| d.rounded(px(3.)).bg(color))
-                .into_any_element(),
+        let math = render_math(&latex, size, window.scale_factor(), color, images);
+        // Behind the formula as it is drawn: smaller if it is wider than the page. Takes no room.
+        let at = Place::default();
+        let drawn = math.as_ref().map(|(image, w, ..)| (image.size(0), px(*w)));
+        let behind = drawn.zip(ground).map(|((image, width), color)| {
+            let at = at.clone();
+            let paint = move |_, _, window: &mut Window, _: &mut App| {
+                if let Some(bounds) = at.get() {
+                    let drawn = ObjectFit::Contain.get_bounds(bounds, image);
+                    let formula = drawn.inset(px(MATH_PAD) * (drawn.size.width / width));
+                    window.paint_quad(gpui_kit::fill(formula, color).corner_radii(px(3.)));
+                }
+            };
+            canvas(|_, _, _| {}, paint).absolute().size_full()
+        });
+        let body = match math {
+            Some((image, w, h, _)) => img(image).w(px(w)).h(px(h)).into_any_element(),
             None => div()
                 .font_family(mono_font())
                 .when_some(ground, |d, color| d.rounded(px(3.)).bg(color))
@@ -450,18 +462,21 @@ impl MarkdownPlugin for BlockMath {
             .when_some(fill, |d, Fill { color, place }| {
                 d.debug_selector(move || format!("fill-{:.2}", color.a))
                     .on_children_prepainted(move |bounds, _, _| {
+                        at.set(bounds.last().copied());
                         if let Some(place) = &place {
-                            place.set(bounds.first().copied());
+                            place.set(at.get());
                         }
                     })
             })
-            .id(ElementId::NamedInteger("math".into(), at as u64))
+            .id(ElementId::NamedInteger("math".into(), start as u64))
             .role(Role::Math)
             .aria_label(format!("math: {latex}"))
             .w_full()
+            .relative()
             .flex()
             .justify_center()
             .py(px(2.))
+            .children(behind)
             .child(body)
     }
 }

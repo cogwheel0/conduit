@@ -171,6 +171,14 @@ hermesDesktopRewindTarget({
   );
 }
 
+/// An answer that is on the page before its run is made ready, and what is told
+/// as it goes on to that.
+typedef HermesShownAnswer = ({
+  String answer,
+  DateTime since,
+  void Function() goesOut,
+});
+
 Future<void> _regenerateHermesMessage(
   dynamic ref, {
   required Model selectedModel,
@@ -186,14 +194,16 @@ Future<void> _regenerateHermesMessage(
 
   /// The edit this sends, as it is kept. What is asked again may be one, too.
   SentMessage? kept,
+  HermesShownAnswer? shown,
+  void Function()? onTaken,
 }) async {
   final reasoningEffort = _reasoningEffortOf(ref, selectedModel);
   final activeAtStart = ref.read(activeConversationProvider) as Conversation?;
   final mutationOwner = captureChatMutationOwner(ref, activeAtStart);
-  final existingMessages = List<ChatMessage>.from(
-    ref.read(chatMessagesProvider) as List<ChatMessage>,
-    growable: false,
-  );
+  final existingMessages = [
+    for (final message in ref.read(chatMessagesProvider) as List<ChatMessage>)
+      if (message.id != shown?.answer) message,
+  ];
   final previousAssistant = existingMessages.lastOrNull?.role == 'assistant'
       ? existingMessages.last
       : null;
@@ -226,7 +236,8 @@ Future<void> _regenerateHermesMessage(
       null;
   final replayedFiles = replayedUser?.files ?? const <Map<String, dynamic>>[];
   final replayedAttachments = replayedUser?.attachmentIds ?? const <String>[];
-  final assistantMessageId = previousAssistant?.id ?? const Uuid().v4();
+  final assistantMessageId =
+      shown?.answer ?? previousAssistant?.id ?? const Uuid().v4();
   // A prompt kept off a model switch stays unsent until Hermes takes it: a
   // replay that ends before then leaves it as it was.
   final keptUnsent =
@@ -241,7 +252,7 @@ Future<void> _regenerateHermesMessage(
     id: assistantMessageId,
     role: 'assistant',
     content: '',
-    timestamp: DateTime.now(),
+    timestamp: shown?.since ?? DateTime.now(),
     model: selectedModel.id,
     isStreaming: isStreaming,
     error: error,
@@ -255,7 +266,9 @@ Future<void> _regenerateHermesMessage(
     },
   );
   void installAssistant(ChatMessage message) {
-    if (previousAssistant == null) {
+    if (shown != null) {
+      notifier.updateMessageById(shown.answer, (_) => message);
+    } else if (previousAssistant == null) {
       notifier.addMessage(message);
     } else {
       notifier.updateLastMessageWithFunction((_) => message);
@@ -286,7 +299,12 @@ Future<void> _regenerateHermesMessage(
   bool overtaken() =>
       !chatMutationTokenStillActive(ref, mutationOwner) ||
       !configController.sessionActionAdmissionIsCurrent(configAdmission) ||
-      !identical(ref.read(hermesApiServiceProvider), serviceGeneration);
+      !identical(ref.read(hermesApiServiceProvider), serviceGeneration) ||
+      // Stopped, or no longer here.
+      shown != null &&
+          !(ref.read(chatMessagesProvider) as List<ChatMessage>).any(
+            (message) => message.id == shown.answer && message.isStreaming,
+          );
   if (overtaken()) return;
   // A Desktop Gateway session keeps its own transcript: the replayed turn is
   // cut from it and sent again into that session, so every Hermes surface
@@ -324,6 +342,7 @@ Future<void> _regenerateHermesMessage(
   // placeholder; its previous content remains available through [versions].
   final assistant = assistantMessage(isStreaming: true);
   installAssistant(assistant);
+  shown?.goesOut();
   final sent = _editGoesOut(ref, kept, replayedUser, rewind);
   await _dispatchHermesRunFromChat(
     ref,
@@ -334,6 +353,7 @@ Future<void> _regenerateHermesMessage(
     existingMessages: continuityMessages,
     question: question,
     kept: sent,
+    onSessionTaken: onTaken,
     forceNewSession: rewind == null,
     truncateBeforeRowId: rewind?.rowId,
     truncateSeenThroughRowId: rewind?.lastRowId,
@@ -968,6 +988,8 @@ Future<void> regenerateMessage(
   String? hermesPreviousUserContent,
   bool hermesPromptNeverSent = false,
   SentMessage? hermesKept,
+  HermesShownAnswer? hermesShown,
+  void Function()? onHermesTaken,
 
   /// What was asked about its Hermes chat before; null when nothing was.
   HermesHistoryQuestion? hermesQuestion,
@@ -1129,6 +1151,8 @@ Future<void> regenerateMessage(
       question: hermesQuestion ?? HermesHistoryQuestion(),
       requireWanted: requireWanted,
       kept: hermesKept,
+      shown: hermesShown,
+      onTaken: onHermesTaken,
     );
     return;
   }

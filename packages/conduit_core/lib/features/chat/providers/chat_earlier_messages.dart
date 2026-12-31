@@ -417,6 +417,14 @@ void _markToldToHermes(
       .set(asToldToHermes(chat.copyWith(messages: messages), told));
 }
 
+/// [_markToldToHermes] of the turn of [owner].
+void _tellsHermes(
+  dynamic ref,
+  _HermesConversationOwner owner,
+  String answerId,
+  String told,
+) => _markToldToHermes(ref, owner._conversationSnapshot, answerId, told);
+
 typedef _NamedPlace = ({String name, String url});
 
 _NamedPlace _placeOf(ServerConfig server) =>

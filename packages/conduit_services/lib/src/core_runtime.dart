@@ -631,8 +631,14 @@ void holdCoreSession(ProviderContainer container) {
   // (they also pull on a timer and on app lifecycle), so it takes this one
   // alone. Nothing else drains the outbox then: an op that failed as the
   // connection went would wait for the next send.
+  // A LibreChat account's list is pulled then, too ([_pullAfterReconnect]).
   container.listen<bool>(isOnlineProvider, (previous, next) {
-    if (previous == false && next) unawaited(_drainAfterReconnect(container));
+    if (previous != false || !next) return;
+    unawaited(_drainAfterReconnect(container));
+    if (container.read(primaryAccountKindProvider) ==
+        PrimaryAccountKind.libreChat) {
+      unawaited(_pullAfterReconnect(container));
+    }
   });
   // A Tailscale refusal lifting (the node ready, or the saved servers read)
   // sends what it put off, and pulls the chat list it kept from refreshing
@@ -695,6 +701,19 @@ Future<void> _afterTailscaleReady(ProviderContainer container) async {
   } on Object catch (error) {
     DebugLogger.error(
       'tailscale-ready-sync-failed',
+      scope: 'daemon/runtime',
+      error: error,
+    );
+  }
+}
+
+/// LibreChat pushes nothing: what other devices did meanwhile is asked for.
+Future<void> _pullAfterReconnect(ProviderContainer container) async {
+  try {
+    await container.read(primarySyncProvider).requestPull(reason: 'online');
+  } on Object catch (error) {
+    DebugLogger.error(
+      'reconnect-pull-failed',
       scope: 'daemon/runtime',
       error: error,
     );

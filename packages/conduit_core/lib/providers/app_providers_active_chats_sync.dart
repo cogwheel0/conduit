@@ -360,6 +360,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       return;
     }
     final generation = ++_bindingGeneration;
+    _untilIdle.clear();
     _asked = null;
     final authSessionEpoch = _boundAuthSessionEpoch;
     _boundSocket = socket;
@@ -395,6 +396,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
         _handleChatTitleEvent(map);
         _handleChatTasksEvent(map);
         _handleAccessEvent(map);
+        _handleReplyFinished(socket!, map);
       },
     );
 
@@ -590,6 +592,8 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       notifier.started(chatId);
     } else {
       notifier.setInactive(chatId);
+      final idle = _untilIdle[chatId];
+      if (idle != null && !idle.isCompleted) idle.complete();
     }
     // Every event names the approval state on 0.13; older servers name none,
     // and nothing waits for one there.
@@ -599,6 +603,56 @@ class ActiveChatsSync extends _$ActiveChatsSync {
           chatId,
           pending: payload is Map && payload['pending_approval'] == true,
         );
+  }
+
+  /// Fetches a chat whose reply has finished where nothing follows the chat, as
+  /// its page would: it was left meanwhile, or asked from another device. Only
+  /// then does its row say Unread, as a notification of the reply says now.
+  ///
+  /// A reply that isn't streamed is told of before the server saves it. The copy
+  /// is then without it, and is fetched once more as nothing runs in the chat any
+  /// more. A server too old to say that leaves it to the next sync.
+  void _handleReplyFinished(SocketService socket, Map<String, dynamic> map) {
+    final id = const NotificationEventClassifier().chatOfFinishedReply(map);
+    if (id == null || isTemporaryChat(id) || socket.followsChat(id)) return;
+    final generation = _bindingGeneration;
+    final idle = _untilIdle[id] = Completer<void>();
+    unawaited(() async {
+      final saved = await _fetchFinishedReply(id, map['message_id']);
+      if (!saved) await idle.future;
+      if (identical(_untilIdle[id], idle)) _untilIdle.remove(id);
+      if (saved ||
+          !ref.mounted ||
+          generation != _bindingGeneration ||
+          socket.followsChat(id)) {
+        return;
+      }
+      await _fetchFinishedReply(id, map['message_id']);
+    }());
+  }
+
+  /// The chats a finished reply is being fetched in, each until the server says
+  /// that nothing runs there.
+  final _untilIdle = <String, Completer<void>>{};
+
+  /// Whether the chat is stored with reply [messageId] finished.
+  Future<bool> _fetchFinishedReply(String chatId, Object? messageId) async {
+    final database = ref.read(appDatabaseProvider);
+    try {
+      await ref.read(syncEngineProvider.notifier).pullChatNow(chatId);
+      return messageId is! String ||
+          await database?.messagesDao.answerFinished(chatId, messageId) !=
+              false;
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'finished-reply-not-fetched',
+        scope: 'chat/global-sync',
+        error: error,
+        stackTrace: stackTrace,
+        data: {'chatId': chatId},
+      );
+      return false;
+    }
   }
 
   /// Open WebUI's web client reads what the account may do again on this one.

@@ -4965,6 +4965,7 @@
     }
   },
   "hermesMcpActionFailed": "Hermes MCP 작업에 실패했습니다.",
+  "hermesMcpNotReloaded": "저장했습니다. 열려 있는 Hermes 채팅에는 변경 사항이 아직 적용되지 않았을 수 있습니다.",
   "hermesMcpKeepsValues": "Hermes는 각 값을 {name}용으로 보관합니다.",
   "@hermesMcpKeepsValues": {
     "placeholders": {

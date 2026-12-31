@@ -1987,7 +1987,7 @@ void main() {
         pinned: true,
       );
 
-      await push.pushUpdateChat('srv-pin-only', edits: pinEdit);
+      await push.pushUpdateChat('srv-pin-only', edits: pinEdit, opSeq: 1);
 
       final stored = server.getChatById('srv-pin-only')!;
       check(stored['pinned']).equals(true);
@@ -2676,6 +2676,11 @@ void main() {
         remapper: remapper,
       );
 
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        chatId,
+        title: const Value('Gale notes'),
+        enqueue: true,
+      );
       await check(dropping.pushUpdateChat(chatId)).throws<StateError>();
       // The fuller answer is stored here now, as if it were this device's.
       check((await answerHere()).content).equals(kept);
@@ -3324,6 +3329,11 @@ void main() {
           ],
           updatedAt: 7000,
           enqueueCompletion: false,
+        );
+        await db.chatsDao.updateEnvelopeWithOutbox(
+          chatId,
+          title: const Value('Gale notes'),
+          enqueue: true,
         );
         client.failWriteIds.add(chatId);
         await check(push.pushUpdateChat(chatId)).throws<StateError>();

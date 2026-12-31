@@ -7348,6 +7348,7 @@
     }
   },
   "hermesMcpActionFailed": "Akce MCP v Hermes selhala.",
+  "hermesMcpNotReloaded": "Uloženo. Otevřené chaty Hermes změnu možná ještě nemají.",
   "hermesMcpKeepsValues": "Hermes si každou hodnotu uloží pro {name}.",
   "@hermesMcpKeepsValues": {
     "placeholders": {

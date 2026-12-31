@@ -249,24 +249,14 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
       return;
     }
     try {
-      final json = await editChannel(
-        api,
-        channel.id,
-        shown: channel,
-        name: result.name,
-        description: result.description,
-        isPrivate: result.isPrivate,
-      );
-      final updated = Channel.fromJson(json);
-      if (!mounted ||
-          !isChannelRequestOwnerCurrent(
-            ref: ref,
-            api: api,
-            authSessionEpoch: authSessionEpoch,
-          )) {
-        return;
-      }
-      ref.read(channelsListProvider.notifier).applyEditResponse(updated);
+      await ref
+          .read(channelsListProvider.notifier)
+          .edit(
+            channel,
+            name: result.name,
+            description: result.description,
+            isPrivate: result.isPrivate,
+          );
     } catch (error, stackTrace) {
       DebugLogger.error(
         'edit-channel-failed',
@@ -293,7 +283,11 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
         !DrawerChromeCompositionScope.isOpenAround(context)) {
       return;
     }
-    AdaptiveSnackBar.show(context, message: message);
+    AdaptiveSnackBar.show(
+      context,
+      message: message,
+      type: AdaptiveSnackBarType.error,
+    );
   }
 
   Future<void> _retry() async {

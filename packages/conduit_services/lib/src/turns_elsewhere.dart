@@ -36,7 +36,10 @@ extension _AnswersElsewhere on TurnsService {
     if (_followsAppChat || _disposed) return;
     if (_container.read(libreChatStreamClientProvider) == null) return;
     for (final chatId in chatIds) {
-      if (_events.watches(chatId) && !isRunning(chatId)) {
+      if (!_events.watches(chatId) || isRunning(chatId)) continue;
+      if (_lookingElsewhere.contains(chatId)) {
+        _lookAgain.add(chatId);
+      } else {
         unawaited(_followIn(chatId, look: _lookInLibreChat));
       }
     }
@@ -53,15 +56,27 @@ extension _AnswersElsewhere on TurnsService {
       null;
 
   Future<void> _lookInLibreChat(String chatId) async {
+    do {
+      _lookAgain.remove(chatId);
+      await _lookOnceInLibreChat(chatId);
+    } while (_lookAgain.contains(chatId) &&
+        !_disposed &&
+        _events.watches(chatId) &&
+        !isRunning(chatId));
+  }
+
+  Future<void> _lookOnceInLibreChat(String chatId) async {
     // Another account can be in charge after each wait: the chat is not its.
     final account = AccountScope.capture(_container);
     bool over() => _disposed || !account.isCurrent || isRunning(chatId);
     // A window listens to more than chats, and to other backends'.
     if (!await _isLibreChats(chatId) || over()) return;
-    final chat = await loadConversationOnce(_container, chatId);
-    if (!isLibreChatConversation(chat) || over()) return;
-    final found = await lookAtLibreChatReply(_container, chat);
+    // Read before the wait for the server, while the account is in charge.
+    final reading = loadConversationOnce(_container, chatId)..ignore();
+    final found = await lookAtLibreChatReply(_container, chatId, reading);
     if (over()) return;
+    final chat = await reading;
+    if (!isLibreChatConversation(chat) || over()) return;
     switch (found) {
       case LibreChatReplyLook.nothing:
         return;
@@ -77,13 +92,60 @@ extension _AnswersElsewhere on TurnsService {
       final before = session.turn;
       session.followsElsewhere = true;
       await followLibreChatReplyIn(session.scope.container, chat);
+      final followed = !identical(session.turn, before);
+      if (followed) _lookAgain.remove(chatId);
       if (session.scope.isDisposed || !account.isCurrent) return;
       if (!TurnsService._busy(session)) session.followsElsewhere = false;
       // It ended before it could be followed.
-      if (identical(session.turn, before)) {
+      if (!followed) {
         _container.invalidate(loadConversationProvider(chatId));
         _announce(chatId);
       }
+    } finally {
+      _release(session);
+    }
+  }
+
+  /// The chats among [chatIds], which a window shows, with an answer that Hermes may
+  /// still be writing for this device: the app was ended in the middle of it.
+  void _followHermes(Iterable<String> chatIds) {
+    if (_followsAppChat || _disposed) return;
+    if (_container.read(hermesApiServiceProvider) == null) return;
+    for (final chatId in chatIds) {
+      if (!_events.watches(chatId) || isRunning(chatId)) continue;
+      // What is looked at now may have been asked too early.
+      if (_lookingElsewhere.contains(chatId)) _startedMeanwhile.add(chatId);
+      unawaited(_followIn(chatId, look: _lookInHermes));
+    }
+  }
+
+  /// Looks again once there is a client, or an account's storage: a window can be
+  /// open before.
+  List<ProviderSubscription<Object?>> _followHermesOnceThere() => [
+    _container.listen<HermesBackendService?>(hermesApiServiceProvider, (_, now) {
+      if (now != null) _followHermes(_events.watchedScopes);
+    }),
+    _container.listen<AppDatabase?>(appDatabaseProvider, (_, now) {
+      if (now != null) _followHermes(_events.watchedScopes);
+    }),
+  ];
+
+  Future<void> _lookInHermes(String chatId) async {
+    final account = AccountScope.capture(_container);
+    if (!await hermesTurnIsKeptIn(_container, chatId) ||
+        _disposed ||
+        !account.isCurrent ||
+        isRunning(chatId)) {
+      return;
+    }
+    final session = await _sessionFor(chatId, account: account, follow: false);
+    try {
+      if (TurnsService._busy(session) || !_events.watches(chatId)) return;
+      session.followsElsewhere = true;
+      await hermesAnswersShownIn(session.scope.container);
+      if (session.scope.isDisposed || !account.isCurrent) return;
+      _project(session);
+      if (!TurnsService._busy(session)) session.followsElsewhere = false;
     } finally {
       _release(session);
     }

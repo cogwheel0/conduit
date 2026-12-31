@@ -52,27 +52,9 @@ class NotificationEventClassifier {
     required String currentUserId,
     required String scope,
   }) {
-    // A sub-agent's own reply: its chat is no one's to read. Servers without
-    // the mark send it as any other.
-    if (event['internal'] == true) return null;
-    final envelope = _asMap(event['data']);
-    if (envelope == null) return null;
-
-    final type = envelope['type'];
-    if (type != 'chat:completion') return null;
-
-    final data = _asMap(envelope['data']);
-    if (data == null) return null;
-
-    // Only the terminal frame is user-facing; the middleware emits many
-    // intermediate frames for the same response.
-    if (data['done'] != true) return null;
-    // Another reply follows once a sub-agent or a background command the
-    // chat started is done.
-    if (data['has_upcoming_reply'] == true) return null;
-
-    final chatId = _asNonEmptyString(event['chat_id']);
-    if (chatId == null) return null;
+    final chatId = chatOfFinishedReply(event);
+    final data = _asMap(_asMap(event['data'])?['data']);
+    if (chatId == null || data == null) return null;
 
     // Current servers send the reply as output items only, older ones as
     // text. Mirrors the web client: `getOutputText(output) || content`.
@@ -100,6 +82,24 @@ class NotificationEventClassifier {
       // A push keys on the message id, which a digest never equals.
       sharesPushDedupKey: namedId != null,
     );
+  }
+
+  /// The chat whose reply [event] says is finished, for the user to read; null
+  /// for any other event.
+  String? chatOfFinishedReply(Map<String, dynamic> event) {
+    // A sub-agent's own reply: its chat is no one's to read. Servers without
+    // the mark send it as any other.
+    if (event['internal'] == true) return null;
+    final envelope = _asMap(event['data']);
+    if (envelope?['type'] != 'chat:completion') return null;
+    final data = _asMap(envelope?['data']);
+    // Only the terminal frame is user-facing; the middleware emits many
+    // intermediate frames for the same response.
+    if (data?['done'] != true) return null;
+    // Another reply follows once a sub-agent or a background command the
+    // chat started is done.
+    if (data?['has_upcoming_reply'] == true) return null;
+    return _asNonEmptyString(event['chat_id']);
   }
 
   /// Classifies an event from the `events:channel` socket stream.

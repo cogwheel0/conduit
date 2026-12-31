@@ -5199,6 +5199,7 @@
     }
   },
   "hermesMcpActionFailed": "Hermes MCP 操作失败。",
+  "hermesMcpNotReloaded": "已保存。已打开的 Hermes 聊天可能尚未应用此更改。",
   "hermesMcpKeepsValues": "Hermes 会为 {name} 保存每个值。",
   "@hermesMcpKeepsValues": {
     "placeholders": {

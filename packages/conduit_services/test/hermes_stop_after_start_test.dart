@@ -1,0 +1,357 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show hermesOpenTurnsProvider;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show kHermesCanonicalGatewayProtocol;
+import 'package:conduit_core/features/push/providers/push_providers.dart'
+    show hermesSessionWatchWithoutPush;
+import 'package:conduit_core/ports/ports.dart';
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_hermes_gateway.dart';
+import 'support/fake_hermes_server.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/window.dart';
+
+/// The Mac's helper process and one window, over what an earlier one stored.
+final class _Mac {
+  _Mac._(this.runtime, this.events, this.hermes, this.turns, this.chats);
+
+  final CoreRuntime runtime;
+  final EventBus events;
+  final HermesService hermes;
+  final TurnsService turns;
+  final ChatsService chats;
+  final asked = <UiRequest>[];
+  final told = StreamController<EventEnvelope>.broadcast();
+
+  static Future<_Mac> start(
+    Directory folder,
+    KeyValueStore preferences,
+    SecureKeyValueStore secrets,
+  ) async {
+    final runtime = await startTestCore(
+      folder,
+      preferences: preferences,
+      secureStore: secrets,
+      overrides: hermesSessionWatchWithoutPush(),
+    );
+    final container = runtime.container;
+    final events = EventBus();
+    final broker = UiRequestsService(events);
+    runtime.window.uiRequests.attach(broker);
+    final hermes = HermesService(container, events: events);
+    final turns = TurnsService(
+      container,
+      events,
+      uiRequests: broker,
+      hermes: hermes,
+    );
+    turns.hermesCards = HermesCardsService(
+      container,
+      events,
+      hold: turns.holdScope,
+      release: turns.releaseScope,
+      uiRequests: broker,
+      connection: hermes.connection,
+    );
+    final chats = ChatsService(
+      container,
+      events: events,
+      hermes: hermes,
+      temporary: turns.temporary,
+    )..turns = turns;
+    final mac = _Mac._(runtime, events, hermes, turns, chats);
+    events.attach('window', (envelope) {
+      mac.told.add(envelope);
+      if (envelope.event == ConduitEvents.uiRequest) {
+        mac.asked.add(UiRequest.fromJson(envelope.payload));
+      }
+    });
+    container.listen(hermesOpenTurnsProvider, (_, _) {});
+    return mac;
+  }
+
+  Future<void> accountOpen() async {
+    final open = Completer<void>();
+    final watch = runtime.container.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, next) {
+        if (next != null && !open.isCompleted) open.complete();
+      },
+      fireImmediately: true,
+    );
+    await open.future.timeout(const Duration(seconds: 10));
+    watch.close();
+  }
+
+  Future<void> quit() async {
+    turns.hermesCards?.dispose();
+    await turns.dispose();
+    chats.dispose();
+    hermes.dispose();
+    await runtime.dispose();
+  }
+}
+
+void main() {
+  for (final atGateway in [true, false]) {
+    for (final inAccount in [true, false]) {
+      for (final stops in [true, false]) {
+        test('an answer that goes on is followed after a start, '
+            '${stops ? 'and Stop reaches Hermes' : 'to its end'}, '
+            '${atGateway ? 'at a gateway' : 'at an API server'}, in '
+            '${inAccount ? 'an Open WebUI chat' : 'a Hermes chat'}', () async {
+          final folder = Directory.systemTemp.createTempSync('hermes-start');
+          addTearDown(() => folder.deleteSync(recursive: true));
+          final preferences = InMemoryKeyValueStore();
+          final secrets = InMemorySecureKeyValueStore();
+          final owui = await FakeOwuiAuthServer.start(
+            users: const {
+              'ada@example.com': (
+                id: 'user-ada',
+                name: 'Ada',
+                password: 'pw-ada',
+              ),
+            },
+          );
+          addTearDown(owui.close);
+          owui.models = const <String>['harbor-model'];
+          final gateway = await FakeHermesGateway.start();
+          addTearDown(gateway.close);
+          final rows = <Map<String, Object?>>[];
+          final prompts = <Map<String, Object?>>[];
+          var running = false;
+          _answers(gateway, rows, prompts, () => running, () => running = true);
+          final server = await FakeHermesServer.start();
+          addTearDown(server.close);
+
+          final first = await _Mac.start(folder, preferences, secrets);
+          final accounts = AccountsService(
+            first.runtime.container,
+            events: first.events,
+            turns: first.turns,
+          );
+          final auth = AuthService(first.runtime.container);
+          await accounts.add(
+            AddAccount(
+              server: ServerDraft(name: 'Lab', url: owui.url),
+              force: true,
+            ),
+          );
+          await auth.loginWithPassword(
+            const PasswordLogin(
+              username: 'ada@example.com',
+              password: 'pw-ada',
+            ),
+          );
+          await first.accountOpen();
+          await first.hermes.saveSettings(
+            atGateway
+                ? HermesSettingsEdit(
+                    baseUrl: gateway.baseUrl,
+                    mode: 'desktop',
+                    legacyToken: 'token',
+                  )
+                : HermesSettingsEdit(
+                    baseUrl: server.baseUrl,
+                    apiKey: server.key,
+                  ),
+          );
+          final agent = (await readSettled(
+            first.runtime.container,
+            modelsProvider.future,
+          )).firstWhere((model) => model.id.startsWith('hermes:agent:')).id;
+          String? chat;
+          if (inAccount) {
+            final ended = first.told.stream.firstWhere(
+              (it) => it.event == ConduitEvents.turnFinished,
+            );
+            chat = (await first.turns.send(
+              const SendTurn(text: 'Which boat?', model: 'harbor-model'),
+            )).chatId;
+            await ended;
+          }
+          final words = first.told.stream.firstWhere(
+            (it) =>
+                it.event == ConduitEvents.turnDelta &&
+                '${it.payload['text']}'.contains('Low'),
+          );
+          chat = (await first.turns.send(
+            SendTurn(
+              text: 'hold:tide Low tide is at noon.',
+              model: agent,
+              chatId: chat,
+            ),
+          )).chatId;
+          subscribeWindow(first.events, first.turns, 'window', [chat]);
+          await words;
+          if (!atGateway) {
+            // Hermes stores a question as it takes it.
+            server.messages[server.runRequests.single['session_id']]!.add({
+              'id': 1,
+              'role': 'user',
+              'content': 'hold:tide Low tide is at noon.',
+            });
+          }
+          accounts.dispose();
+          auth.dispose();
+          await first.quit();
+
+          List<String> stopped() => [
+            for (final (method, _) in gateway.calls)
+              if (method == 'prompt.cancel' || method == 'session.interrupt')
+                method,
+            ...server.stopped,
+          ];
+          check(stopped()).isEmpty();
+
+          prompts.add({
+            'kind': 'clarify',
+            'prompt_id': 'prompt-q',
+            'execution_generation': 2,
+            'question': 'Which pier?',
+          });
+          final next = await _Mac.start(folder, preferences, secrets);
+          addTearDown(next.quit);
+          await next.accountOpen();
+          // Nothing follows the turn of a Hermes chat at a gateway.
+          final follows = inAccount || !atGateway;
+          final started = next.told.stream.firstWhere(
+            (it) => it.event == ConduitEvents.turnStarted,
+          );
+          final ended = next.told.stream.firstWhere(
+            (it) => it.event == ConduitEvents.turnFinished,
+          );
+          subscribeWindow(next.events, next.turns, 'window', [chat]);
+          if (follows) await started;
+          for (var i = 0; i < 30 && follows && atGateway; i++) {
+            if (next.asked.isNotEmpty) break;
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+          check(next.asked).length.equals(follows && atGateway ? 1 : 0);
+          if (follows) {
+            check((await next.chats.get(chat))!.messages.last.streaming)
+                .isTrue();
+          }
+
+          if (stops) {
+            await next.turns.stop(chat);
+            for (var i = 0; i < 50 && stopped().isEmpty; i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+            }
+          } else {
+            if (next.asked.singleOrNull case final card?) {
+              await next.turns.hermesCards!.answer(
+                HermesDecisionAnswer(
+                  requestId: card.requestId,
+                  answers: [
+                    HermesClarifyAnswer(
+                      questionId:
+                          '${((card.detail['questions'] as List).single as Map)['id']}',
+                      answer: 'North',
+                    ),
+                  ],
+                ),
+              );
+              check(gateway.paramsOf('clarify.respond').single['answer'])
+                  .equals('North');
+            }
+            running = false;
+            rows.add({
+              'id': rows.length + 1,
+              'role': 'assistant',
+              'content': 'Low tide is at noon.',
+            });
+            prompts.clear();
+            server.release('tide');
+          }
+          if (follows) await ended;
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          check(stopped()).length.equals(stops ? 1 : 0);
+          final last = (await next.chats.get(chat))!.messages.last;
+          if (follows) check(last.streaming).isFalse();
+          if (!stops) check(last.content).contains('Low tide is at noon.');
+        });
+      }
+    }
+  }
+}
+
+void _answers(
+  FakeHermesGateway gateway,
+  List<Map<String, Object?>> rows,
+  List<Map<String, Object?>> prompts,
+  bool Function() running,
+  void Function() started,
+) {
+  gateway.ready = {'session_authority': true};
+  Map<String, Object?> snapshot(Object? _) => {
+    'session_id': 'stored-1',
+    'stored_session_id': 'stored-1',
+    'messages': const <Object?>[],
+    'message_count': rows.length,
+    'running': running(),
+    'authority_epoch': 1,
+    'replay_epoch': 'epoch-1',
+    'last_sequence': 0,
+    'subscription_id': 'sub-1',
+    'revision': 3,
+    'execution_generation': 2,
+    'pending': const <Object?>[],
+    'prompts': prompts,
+    'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
+  };
+  gateway.answers['session.create'] = snapshot;
+  gateway.answers['session.resume'] = snapshot;
+  gateway.rest['GET /api/sessions/stored-1/messages'] = (uri, _) => (
+    200,
+    {
+      'messages': [
+        if ((uri.queryParameters['offset'] ?? '0') == '0')
+          ...uri.queryParameters['order'] == 'latest' ? rows.reversed : rows,
+      ],
+      if (uri.queryParameters['order'] == 'latest')
+        'pagination': {'order': 'latest'},
+    },
+  );
+  gateway.answers['prompt.submit'] = (params) {
+    started();
+    rows.add({
+      'id': rows.length + 1,
+      'role': 'user',
+      'content': params['text'],
+    });
+    scheduleMicrotask(() {
+      for (final (type, payload) in [
+        ('message.start', <String, Object?>{}),
+        ('message.delta', {'text': 'Low '}),
+      ]) {
+        gateway.frame({
+          'type': type,
+          'session_id': 'stored-1',
+          'payload': payload,
+          'replay_epoch': 'epoch-1',
+          'admission_id': 'adm-1',
+        });
+      }
+    });
+    return {
+      'admission_id': 'adm-1',
+      'ref': {'session_id': 'stored-1'},
+      'status': 'queued',
+    };
+  };
+}

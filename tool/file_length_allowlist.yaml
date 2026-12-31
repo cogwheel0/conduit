@@ -17,7 +17,7 @@ files:
   desktop/crates/app/src/stores/chat_list.rs: 3434
   desktop/crates/app/src/stores/composer.rs: 11159
   desktop/crates/app/src/stores/connection.rs: 1902
-  desktop/crates/app/src/stores/hermes_admin.rs: 2975
+  desktop/crates/app/src/stores/hermes_admin.rs: 2927
   desktop/crates/app/src/stores/session.rs: 1745
   desktop/crates/app/src/views/admin/groups.rs: 3298
   desktop/crates/app/src/views/admin/groups_view.rs: 1948

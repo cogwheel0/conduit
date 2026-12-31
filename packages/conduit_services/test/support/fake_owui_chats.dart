@@ -131,6 +131,9 @@ final class FakeOwuiChats {
   /// it, once [chatReadsToPass] more reads have gone through; [chatReadAsked]
   /// completes as one reaches it.
   Completer<void>? holdChatReads;
+
+  /// How often each chat it keeps was read.
+  final Map<String, int> chatReads = <String, int>{};
   int chatReadsToPass = 0;
   Completer<void> chatReadAsked = Completer<void>();
 
@@ -1056,6 +1059,7 @@ final class FakeOwuiChats {
     }
     if (chatId != null && stored.containsKey(chatId)) {
       final row = stored[chatId]!;
+      if (!post) chatReads.update(chatId, (n) => n + 1, ifAbsent: () => 1);
       var held = post ? holdChatSaves : holdChatReads;
       if (held != null && !post && chatReadsToPass > 0) {
         chatReadsToPass--;
