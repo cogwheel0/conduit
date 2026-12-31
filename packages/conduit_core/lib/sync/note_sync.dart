@@ -93,6 +93,7 @@ class NotePullSync {
       final write = await _db.notesDao.mergeServerNote(
         serverRaw: resp,
         readerId: _readerAccountId?.call(),
+        readAt: _readAt[resp],
       );
       return write.mustPush;
     });
@@ -238,7 +239,15 @@ class NotePullSync {
 
   /// Full server-shaped note fetch (`GET /notes/{id}`); null on 404/not-ours.
   /// Exposed for the [NoteAdapter] seam.
-  Future<Map<String, dynamic>?> fetchRaw(String id) => _client.getNoteRaw(id);
+  Future<Map<String, dynamic>?> fetchRaw(String id) async {
+    final readAt = _db.notesDao.beginServerRead();
+    final raw = await _client.getNoteRaw(id);
+    if (raw != null) _readAt[raw] = readAt;
+    return raw;
+  }
+
+  /// When each copy was asked for.
+  final _readAt = Expando<int>();
 
   /// One explicit server page of raw note maps.
   /// Exposed for the [NoteAdapter] seam.
@@ -824,6 +833,7 @@ class NotePushSync {
         _onDeleteRefused?.call(here ? note?.title.trim() : null);
         return;
       }
+      _db.notesDao.noteDeletedHere(noteId);
       await _db.notesDao.purgeReconciledNote(noteId);
     });
   }
