@@ -78,6 +78,12 @@ impl<'a> Page<'a> {
     }
 
     fn ends(&mut self) {
+        self.over();
+        self.frames(90);
+    }
+
+    /// The answer has ended.
+    fn over(&mut self) {
         let ended = Event::TurnCompleted(conduit_protocol::TurnCompleted {
             chat_id: "c1".into(),
             message_id: "a1".into(),
@@ -86,7 +92,6 @@ impl<'a> Page<'a> {
             usage: None,
         });
         self.store.update(self.cx, |s, cx| s.on_event(&ended, cx));
-        self.frames(90);
     }
 
     fn wheel(&mut self, down: f32) {
@@ -195,4 +200,45 @@ fn the_message_box_moves_the_page(cx: &mut TestAppContext) {
             "with {notice} over it"
         );
     }
+}
+
+/// With a notice over it the page is scrolled to the very end, which the list follows from
+/// there, or follows it by itself, as under Reduce Motion: the next words, and the
+/// answer's end, take it no way back.
+#[gpui_kit::test]
+fn a_page_at_the_real_end_never_goes_back(cx: &mut TestAppContext) {
+    let mut faults = vec![];
+    for reduce in [false, true] {
+        for scrolls in [false, true] {
+            let page = &mut Page::open(cx);
+            page.cx.update(|_, cx| cx.set_reduce_motion(reduce));
+            page.store
+                .update(page.cx, |s, cx| s.on_event(&started("a1"), cx));
+            page.writes(10);
+            page.docks(0., 52.);
+            page.frames(5);
+            if scrolls {
+                page.wheel(5000.);
+            }
+            let mut before = page.at();
+            let mut no_way_back = |page: &mut Page, what: &str| {
+                for n in 0..20 {
+                    page.frames(1);
+                    let at = page.at();
+                    if at < before - 1. {
+                        let by = before - at;
+                        faults.push(format!("{reduce} {scrolls}, {what}: {by} back, {n}"));
+                    }
+                    before = at;
+                }
+            };
+            for lines in 11..=20 {
+                stream(&page.store, lines, page.cx);
+                no_way_back(page, "words");
+            }
+            page.over();
+            no_way_back(page, "the end");
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
 }

@@ -643,7 +643,6 @@ impl Transcript {
     /// Follows the end again.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.let_go();
-        self.room.over = 0.;
         self.drop_turn_pin();
         self.list.set_follow_mode(FollowMode::Tail);
         self.list.scroll_to_end();

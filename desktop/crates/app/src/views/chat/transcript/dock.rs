@@ -46,6 +46,7 @@ impl Transcript {
             return;
         }
         self.room.height += by_box;
+        self.at_real_end();
         let by_itself = all - was - by_box;
         if by_itself.abs() > 0.5 {
             // An answer that just ended still goes to its end, below.
@@ -63,8 +64,16 @@ impl Transcript {
         }
     }
 
+    /// Where the list itself follows, it stands at the very end: nothing is over that.
+    fn at_real_end(&mut self) {
+        if self.list.is_following_tail() {
+            self.room.over = 0.;
+        }
+    }
+
     /// The answer goes on: above all that docks, but for a notice.
     pub(super) fn end_above_dock(&mut self) {
+        self.at_real_end();
         self.room.over = self.room.over.min(self.dock.notices.get());
     }
 
