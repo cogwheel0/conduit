@@ -105,7 +105,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     with ShownChannelReport {
   static const _reactionEmojis = ['👍', '❤️', '😂', '🎉', '🤔', '👀'];
 
-  final ScrollController _scrollController = StillListScrollController();
+  final _scrollController = StillListScrollController();
   double _composerHeight = 0;
   bool _isSending = false;
   bool _isLoadingMore = false;
@@ -1514,6 +1514,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     final indexById = {
       for (final (index, message) in messages.indexed) message.id: index,
     };
+    _scrollController.indexOf = (id) => indexById[id];
     final barBottom =
         MediaQuery.viewPaddingOf(context).top +
         conduitAdaptiveToolbarHeightOf(context);
@@ -1661,21 +1662,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Over the page's last strip, which is there without it, too.
-              const SizedBox(
-                height: Spacing.xl,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: ChannelTypingLine(),
-                    ),
-                  ],
-                ),
-              ),
+              const ChannelTypingLine(),
               ChannelComposer(
                 channelId: widget.channelId,
                 onSendMessage: _sendMessage,

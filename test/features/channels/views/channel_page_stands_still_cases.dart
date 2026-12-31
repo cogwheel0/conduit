@@ -129,6 +129,55 @@ void _standsStill() {
     });
   }
 
+  for (final (what, content) in [
+    ('is deleted', null),
+    ('gets shorter', 'Short now'),
+  ]) {
+    for (final (where, from, lines) in [
+      ('at the very top', double.infinity, 4),
+      ('further up', 500.0, 4),
+      ('just above it', 100.0, 30),
+      ('just above it', 100.0, 90),
+    ]) {
+      testWidgets('a message of $lines lines that $what moves nothing for '
+          'somebody $where', (tester) async {
+        await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
+          final (container, position, places) = await opened(
+            tester,
+            0,
+            isLong: lines > 4,
+          );
+          final messages = container.read(
+            channelMessagesProvider('channel-1').notifier,
+          );
+          ChannelMessage long(String content) => ChannelMessage.fromJson(
+            said('long', content, DateTime(2026, 11, 8, 17, 1)),
+          );
+          messages.prependMessage(long(List.filled(lines, 'Long').join('\n')));
+          await tester.pumpAndSettle();
+          final row = tester.getSize(find.byKey(const ValueKey('long')));
+          position.jumpTo(from.isFinite ? row.height + from : 0);
+          await tester.pumpAndSettle();
+          if (!from.isFinite) {
+            for (var n = 0; n < 5; n++) {
+              position.jumpTo(position.maxScrollExtent);
+              await tester.pumpAndSettle();
+            }
+          }
+          check(places()).length.isGreaterThan(3);
+          await atRest(
+            tester,
+            what,
+            () => places()..remove('long'),
+            () => content == null
+                ? messages.removeMessage('long')
+                : messages.updateMessage(long(content)),
+          );
+        });
+      });
+    }
+  }
+
   testWidgets('at the end the page goes along with a message that comes', (
     tester,
   ) async {

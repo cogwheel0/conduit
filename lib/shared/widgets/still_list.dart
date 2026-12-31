@@ -9,12 +9,17 @@ import 'package:flutter/widgets.dart';
 /// The offset is corrected within the layout, as the chat's timeline does it, so no
 /// frame shows the rows moved. The list's rows are [StillListRow]s.
 class StillListScrollController extends ScrollController {
+  /// Where a row is in the list as it was built last, the newest 0: which way to look
+  /// for one that is no longer laid out.
+  int? Function(Object id)? indexOf;
+
   @override
   ScrollPosition createScrollPosition(
     ScrollPhysics physics,
     ScrollContext context,
     ScrollPosition? oldPosition,
   ) => _StillListPosition(
+    indexOf: (id) => indexOf?.call(id),
     physics: physics,
     context: context,
     initialPixels: initialScrollOffset,
@@ -46,6 +51,7 @@ class _RenderRow extends RenderProxyBox {
 
 class _StillListPosition extends ScrollPositionWithSingleContext {
   _StillListPosition({
+    required this.indexOf,
     required super.physics,
     required super.context,
     super.initialPixels,
@@ -53,6 +59,8 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
     super.oldPosition,
     super.debugLabel,
   });
+
+  final int? Function(Object id) indexOf;
 
   static const _epsilon = 0.5;
 
@@ -68,28 +76,31 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
   double _at = 0;
   double _top = 0;
 
-  /// Where the layout under way began, and what Flutter itself corrected in it.
+  /// Where the page was before the layout under way, and where Flutter's own
+  /// corrections had taken it by the time the list knew its size.
+  double? _from;
   double? _began;
-  double _corrected = 0;
   bool _moved = false;
   int _looks = 0;
 
   @override
   void correctBy(double correction) {
-    _corrected += correction;
+    _from ??= pixels;
     super.correctBy(correction);
   }
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    if (hasPixels) _from ??= pixels;
     final settles = super.applyContentDimensions(
       minScrollExtent,
       maxScrollExtent,
     );
     if (!settles) return false;
     final began = _began ??= pixels;
-    // Flutter's own corrections can have taken a page off the end that was sent there.
-    final from = began - _corrected;
+    // Those corrections can have taken a page off the end that was sent there, or back
+    // from a top that is lower now.
+    final from = _from ?? began;
     final atEnd = from <= _epsilon;
     // Pulled past its end, it is left to that.
     if (from >= -_epsilon &&
@@ -128,12 +139,18 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
     // Sent somewhere else, as by the scroll bar, the page has others to read.
     if ((from - _at).abs() > viewportDimension) return null;
     if (_looks++ >= _mostLooks) return null;
-    return (pixels + viewportDimension).clamp(minScrollExtent, maxScrollExtent);
+    final wanted = [for (final (id, _) in _read) ?indexOf(id)].firstOrNull;
+    if (wanted == null) return null;
+    final lowest = [for (final id in now.keys) ?indexOf(id)].firstOrNull;
+    final page = lowest != null && wanted < lowest
+        ? -viewportDimension
+        : viewportDimension;
+    return (pixels + page).clamp(minScrollExtent, maxScrollExtent);
   }
 
   void _note() {
+    _from = null;
     _began = null;
-    _corrected = 0;
     _looks = 0;
     _at = pixels;
     _top = maxScrollExtent;
