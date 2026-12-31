@@ -254,6 +254,21 @@ void main() {
       check(row.updatedAt).equals(100);
     });
 
+    test('a chat the server has given no title keeps its own', () async {
+      await seedServerChat(db, id: 'unnamed', updatedAt: 100);
+      server.seedChat(
+        id: 'unnamed',
+        blob: <String, dynamic>{...blobFor('unnamed'), 'title': 'New Chat'},
+        createdAt: 50,
+        updatedAt: 100,
+      );
+
+      await reconcile.run(ReconcileReason.manualRefresh);
+
+      check((await db.chatsDao.getChat('unnamed'))!.title)
+          .equals('Title unnamed');
+    });
+
     test('manual title reconcile preserves a pending local rename', () async {
       await seedServerChat(db, id: 'locally-retitled', updatedAt: 100);
       await db.chatsDao.updateEnvelopeWithOutbox(

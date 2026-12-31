@@ -24,6 +24,7 @@ import '../tables/chats.dart';
 import '../tables/messages.dart';
 import 'chat_envelope_changes.dart';
 import 'chat_list_entry.dart';
+import 'chat_title_clock.dart';
 import 'chats_dao_bulk_scope.dart';
 import 'folders_dao.dart';
 import 'outbox_dao.dart';
@@ -148,7 +149,7 @@ extension ChatServerCopy on ChatRow {
 
 @DriftAccessor(tables: [Chats, Messages])
 class ChatsDao extends DatabaseAccessor<AppDatabase>
-    with _$ChatsDaoMixin, ChatEnvelopeChanges {
+    with _$ChatsDaoMixin, ChatEnvelopeChanges, ChatTitleClock {
   ChatsDao(super.db);
 
   final _taskEventVersions = <String, int>{};
@@ -288,43 +289,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
           ? stored.folderId
           : _foldersDao.folderToStore(set == null ? folderId : set.folderId),
     );
-  }
-
-  int _titleClock = 0;
-  final _titleWrittenAt = <String, int>{};
-  final _titlesWrittenHere = <String, String>{};
-
-  /// Advances whenever this device writes a chat's title on the server
-  /// ([noteTitleWritten]). A reader of the server's chats, one chat or a
-  /// whole list, takes it before its request, and keeps the stored title of
-  /// a chat whose title was written since ([titleWrittenSince]): what it
-  /// read may be the title the server held before.
-  int get localTitleClock => _titleClock;
-
-  bool titleWrittenSince(String chatId, int since) =>
-      (_titleWrittenAt[chatId] ?? 0) > since;
-
-  /// This device wrote [title] as chat [chatId]'s title on the server: a
-  /// rename, or a title it had generated. Called in the chat's lock, once
-  /// the server took the title.
-  void noteTitleWritten(String chatId, String title) {
-    _titleWrittenAt[chatId] = ++_titleClock;
-    _titlesWrittenHere[chatId] = title;
-  }
-
-  /// Whether [title], from a copy of chat [chatId] read at a time not known
-  /// here, would change [storedTitle] where this device's last title is one
-  /// of the two: a copy older than that title, or one of that title older
-  /// than what a pull stored since. A pull, which knows when it read,
-  /// decides instead.
-  bool _replacesTitleWrittenHere(
-    String chatId,
-    String storedTitle,
-    String title,
-  ) {
-    final writtenHere = _titlesWrittenHere[chatId];
-    return title != storedTitle &&
-        (writtenHere == storedTitle || writtenHere == title);
   }
 
   /// The model list stored with chat [chatId], or null when it has none.
@@ -1876,7 +1840,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     if (keepTitleWrittenHere && title.present) {
       final stored = await getChat(chatId);
       if (stored != null &&
-          _replacesTitleWrittenHere(chatId, stored.title, title.value)) {
+          replacesTitleWrittenHere(chatId, stored.title, title.value)) {
         keptTitle = const Value.absent();
       }
     }
