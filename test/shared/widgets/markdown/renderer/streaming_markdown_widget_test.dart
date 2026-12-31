@@ -1714,22 +1714,6 @@ graph TD
     expect(baseRenders, greaterThan(before));
   });
 
-  testWidgets('streaming text fade opt-out applies to every display part', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      buildHarness('Intro paragraph.\n\nTail', isStreaming: true),
-    );
-    await tester.pump();
-
-    final markdownWidgets = tester
-        .widgetList<ConduitMarkdownWidget>(find.byType(ConduitMarkdownWidget))
-        .toList();
-    expect(markdownWidgets.length, greaterThanOrEqualTo(2));
-    expect(markdownWidgets.first.enableStreamingTextFade, isFalse);
-    expect(markdownWidgets.last.enableStreamingTextFade, isFalse);
-  });
-
   test('standalone streaming markdown preserves its fade default', () {
     const widget = StreamingMarkdownWidget(content: 'Hello', isStreaming: true);
 

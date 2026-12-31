@@ -12,65 +12,10 @@ import '../compiled_markdown_document.dart';
 import '../citation_badge.dart';
 import 'latex_preprocessor.dart';
 import 'markdown_style.dart';
-import 'markdown_text.dart';
 import 'pdf_inline_view.dart';
 
 /// Callback invoked when a user taps a markdown link.
 typedef LinkTapCallback = void Function(String url, String title);
-
-@immutable
-class InlineTextFadeSpec {
-  const InlineTextFadeSpec({required this.startOffset, required this.opacity});
-
-  final int startOffset;
-  final double opacity;
-}
-
-/// Records the document-coordinate range covered by a single emitted leaf span.
-///
-/// Captured during the [InlineRenderer.renderWithRanges] walk so the streaming
-/// suffix fade can be reapplied later (via [InlineRenderer.applyFadeOpacity])
-/// without re-walking the document or recreating gesture recognizers.
-@immutable
-class FadableSpanRange {
-  const FadableSpanRange({
-    required this.start,
-    required this.end,
-    required this.isWidgetSpan,
-  });
-
-  /// Inclusive start offset in document-wide `textContent` coordinates.
-  final int start;
-
-  /// Exclusive end offset in document-wide `textContent` coordinates.
-  final int end;
-
-  /// Whether the emitted leaf is a [WidgetSpan] (faded via [Opacity]) rather
-  /// than a [TextSpan] (faded via color alpha).
-  final bool isWidgetSpan;
-}
-
-/// The result of a fade-agnostic inline render: the opacity-1 base span tree
-/// plus the per-leaf document-coordinate ranges recorded during the walk.
-///
-/// The base tree is built once per content change. [InlineRenderer.applyFadeOpacity]
-/// reapplies the streaming suffix alpha to only the in-range leaves of this
-/// cached tree, so fade frames never rebuild the span tree or its recognizers.
-///
-/// [ranges] is keyed by emitted leaf-span identity rather than position so that
-/// non-fadable leaves interleaved in the tree (e.g. hard line breaks, table or
-/// heading spans built outside the fadable path) are simply absent from the map
-/// and reused by reference during a fade.
-@immutable
-class RenderedInlineSpans {
-  const RenderedInlineSpans({required this.span, required this.ranges});
-
-  /// The opacity-1 base span tree (with link recognizers attached).
-  final InlineSpan span;
-
-  /// Recorded ranges keyed by the identity of the emitted leaf span.
-  final Map<InlineSpan, FadableSpanRange> ranges;
-}
 
 /// Converts markdown AST inline nodes into a Flutter
 /// [InlineSpan] tree suitable for use with [Text.rich].
@@ -123,14 +68,6 @@ class InlineRenderer {
   /// Whether PDF links should hydrate preview cards instead of plain links.
   final bool renderPdfPreviews;
 
-  /// Per-leaf document-coordinate ranges recorded during the current walk,
-  /// keyed by emitted leaf-span identity.
-  ///
-  /// Populated only while [renderWithRanges] is running so the streaming suffix
-  /// fade can be reapplied to the cached base tree without re-walking. Reset at
-  /// the start of every render entry point.
-  Map<InlineSpan, FadableSpanRange>? _recordedRanges;
-
   /// Gesture recognizers created during rendering.
   ///
   /// Callers should dispose these when the widget is
@@ -139,23 +76,6 @@ class InlineRenderer {
 
   /// All gesture recognizers created by this renderer.
   List<GestureRecognizer> get recognizers => List.unmodifiable(_recognizers);
-
-  int _visibleTextOffset = 0;
-
-  /// Advances the streaming-fade text offset by [length] without emitting any
-  /// fadable span.
-  ///
-  /// The streaming-fade [startOffset] is computed against the document-wide
-  /// `textContent` coordinate space. Block paths that emit text without routing
-  /// it through [_renderFadableText] (e.g. code-block bodies in the `blocks`
-  /// render tier) would otherwise leave [_visibleTextOffset] short of that
-  /// coordinate space, mis-sizing the faded tail for any streaming text that
-  /// follows. Callers advance the offset by the bypassed text length to keep
-  /// it aligned with `document.nodes` textContent.
-  void advanceVisibleTextOffset(int length) {
-    if (length <= 0) return;
-    _visibleTextOffset += length;
-  }
 
   /// Disposes all gesture recognizers created during
   /// rendering and clears the internal list.
@@ -175,10 +95,6 @@ class InlineRenderer {
     List<CompiledMarkdownNode> nodes, {
     TextStyle? parentStyle,
   }) {
-    // Non-fadable call sites (tables, headings, cells) only need the base tree.
-    // Skip range recording entirely; the [_visibleTextOffset] cursor still
-    // advances as before so cross-block coordinates stay aligned.
-    _recordedRanges = null;
     final base = parentStyle ?? style.body;
     final spans = <InlineSpan>[];
     for (final node in nodes) {
@@ -186,32 +102,6 @@ class InlineRenderer {
     }
     if (spans.length == 1) return spans.first;
     return TextSpan(children: spans);
-  }
-
-  /// Renders [nodes] into the opacity-1 base span tree while recording, during
-  /// the same [_visibleTextOffset] walk, the document-coordinate range of every
-  /// emitted leaf span.
-  ///
-  /// The returned [RenderedInlineSpans] can be cached per content change and
-  /// re-faded via [applyFadeOpacity] without re-walking the document or
-  /// recreating gesture recognizers.
-  RenderedInlineSpans renderWithRanges(
-    List<CompiledMarkdownNode> nodes, {
-    TextStyle? parentStyle,
-  }) {
-    final ranges = <InlineSpan, FadableSpanRange>{};
-    _recordedRanges = ranges;
-    try {
-      final base = parentStyle ?? style.body;
-      final spans = <InlineSpan>[];
-      for (final node in nodes) {
-        spans.addAll(_renderNode(node, base));
-      }
-      final span = spans.length == 1 ? spans.first : TextSpan(children: spans);
-      return RenderedInlineSpans(span: span, ranges: ranges);
-    } finally {
-      _recordedRanges = null;
-    }
   }
 
   List<InlineSpan> _renderNode(
@@ -224,7 +114,7 @@ class InlineRenderer {
     if (node is CompiledMarkdownElement) {
       return _renderElement(node, currentStyle);
     }
-    return _renderFadableText(node.textContent, currentStyle);
+    return _plainText(node.textContent, currentStyle);
   }
 
   List<InlineSpan> _renderText(
@@ -258,11 +148,6 @@ class InlineRenderer {
         }
         continue;
       }
-      // Keep the streaming-fade offset aligned with the document-wide
-      // textContent coordinate space, which still contains the placeholder
-      // token. The LaTeX WidgetSpan itself does not fade, so advance the
-      // offset by the consumed placeholder token length.
-      _visibleTextOffset += segment.placeholderLength;
       spans.add(
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
@@ -286,7 +171,7 @@ class InlineRenderer {
     for (final segment in segments) {
       if (segment is CompiledMarkdownTextSegment) {
         if (segment.text.isNotEmpty) {
-          spans.addAll(_renderFadableText(segment.text, currentStyle));
+          spans.addAll(_plainText(segment.text, currentStyle));
         }
         continue;
       }
@@ -296,21 +181,18 @@ class InlineRenderer {
           _sourceNumbers,
         );
         if (indices == null) {
-          spans.addAll(_renderFadableText(segment.rawText, currentStyle));
+          spans.addAll(_plainText(segment.rawText, currentStyle));
           continue;
         }
         spans.add(
-          _buildFadableWidgetSpan(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
             child: _buildCitationBadge(indices),
-            textLength: segment.rawText.length,
           ),
         );
         continue;
       }
       if (segment is CompiledMarkdownLatexSegment) {
-        // Advance the streaming-fade offset by the placeholder token length so
-        // it stays aligned with the document-wide textContent coordinate space.
-        _visibleTextOffset += segment.placeholderLength;
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
@@ -333,10 +215,10 @@ class InlineRenderer {
     required bool containsCitations,
   }) {
     if (sources == null || sources!.isEmpty || !containsCitations) {
-      return _renderFadableText(text, currentStyle);
+      return _plainText(text, currentStyle);
     }
     return _renderCitations(text, currentStyle) ??
-        _renderFadableText(text, currentStyle);
+        _plainText(text, currentStyle);
   }
 
   List<InlineSpan>? _renderCitations(String text, TextStyle currentStyle) {
@@ -348,7 +230,7 @@ class InlineRenderer {
     final spans = <InlineSpan>[];
     for (final segment in segments) {
       if (segment.isText && segment.text != null) {
-        spans.addAll(_renderFadableText(segment.text!, currentStyle));
+        spans.addAll(_plainText(segment.text!, currentStyle));
       } else if (segment.isCitation && segment.citation != null) {
         final citation = segment.citation!;
         final indices = CitationParser.sourceIndices(
@@ -356,13 +238,13 @@ class InlineRenderer {
           _sourceNumbers,
         );
         if (indices == null) {
-          spans.addAll(_renderFadableText(citation.raw, currentStyle));
+          spans.addAll(_plainText(citation.raw, currentStyle));
           continue;
         }
         spans.add(
-          _buildFadableWidgetSpan(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
             child: _buildCitationBadge(indices),
-            textLength: citation.raw.length,
           ),
         );
       }
@@ -410,8 +292,9 @@ class InlineRenderer {
       'sup' when element.attributes['class'] == 'footnote-ref' =>
         _renderFootnoteNumber(element, currentStyle),
       // The way back to a footnote's number: a page here has no places to go to.
-      'a' when element.attributes['class'] == 'footnote-backref' =>
-        _leaveOut(element),
+      'a' when element.attributes['class'] == 'footnote-backref' => _leaveOut(
+        element,
+      ),
       'a' => _renderLink(element, currentStyle),
       'img' => _renderImage(element, currentStyle),
       'mention' => _renderMention(element, currentStyle),
@@ -425,7 +308,7 @@ class InlineRenderer {
   List<InlineSpan> _renderFootnoteNumber(
     CompiledMarkdownElement element,
     TextStyle currentStyle,
-  ) => _renderFadableText(
+  ) => _plainText(
     element.textContent.replaceAllMapped(
       RegExp('[0-9]'),
       (digit) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[int.parse(digit[0]!)],
@@ -433,16 +316,13 @@ class InlineRenderer {
     currentStyle.copyWith(color: linkColor),
   );
 
-  List<InlineSpan> _leaveOut(CompiledMarkdownElement element) {
-    advanceVisibleTextOffset(element.textContent.length);
-    return const [];
-  }
+  List<InlineSpan> _leaveOut(CompiledMarkdownElement element) => const [];
 
   List<InlineSpan> _renderMention(
     CompiledMarkdownElement element,
     TextStyle currentStyle,
   ) {
-    return _renderFadableText(
+    return _plainText(
       element.textContent,
       currentStyle.copyWith(
         color: linkColor,
@@ -457,7 +337,7 @@ class InlineRenderer {
   ) {
     final children = element.children;
     if (children.isEmpty) {
-      return _renderFadableText(element.textContent, styledText);
+      return _plainText(element.textContent, styledText);
     }
     final spans = <InlineSpan>[];
     for (final child in children) {
@@ -469,8 +349,7 @@ class InlineRenderer {
   WidgetSpan _buildInlineCode(String code) {
     // Sit the code on the sentence's baseline, like a run of text, rather
     // than centring the chip in the line box.
-    return _buildFadableWidgetSpan(
-      textLength: code.length,
+    return WidgetSpan(
       alignment: PlaceholderAlignment.baseline,
       baseline: TextBaseline.alphabetic,
       child: InlineCodeChip(code: code, style: style),
@@ -486,8 +365,8 @@ class InlineRenderer {
 
     if (renderPdfPreviews && PdfInlineView.isPdfLink(href)) {
       return [
-        _buildFadableWidgetSpan(
-          textLength: element.textContent.length,
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
           child: PdfInlineView(
             url: href,
             label: latexPreprocessor.inWords(element.textContent),
@@ -512,7 +391,7 @@ class InlineRenderer {
     final children = element.children;
     if (children.isEmpty) {
       return _withRecognizer(
-        _renderFadableText(element.textContent, linkStyle),
+        _plainText(element.textContent, linkStyle),
         recognizer,
       );
     }
@@ -551,15 +430,6 @@ class InlineRenderer {
         locale: span.locale,
         spellOut: span.spellOut,
       );
-      // The fadable range was recorded against the pre-copy span identity; move
-      // it to the recognizer-bearing copy so the streaming fade still finds it.
-      final ranges = _recordedRanges;
-      if (ranges != null) {
-        final range = ranges.remove(span);
-        if (range != null) {
-          ranges[copy] = range;
-        }
-      }
       return copy;
     }
     return span;
@@ -571,7 +441,7 @@ class InlineRenderer {
   ) {
     final alt = element.attributes['alt'] ?? '';
     if (alt.isEmpty) return [];
-    return _renderFadableText(alt, currentStyle);
+    return _plainText(alt, currentStyle);
   }
 
   List<InlineSpan> _renderChildren(
@@ -602,275 +472,13 @@ class InlineRenderer {
     return spans;
   }
 
-  List<InlineSpan> _renderFadableText(String text, TextStyle currentStyle) {
+  List<InlineSpan> _plainText(String text, TextStyle currentStyle) {
     if (text.isEmpty) {
       return const <InlineSpan>[];
     }
 
-    // Always emit a single opacity-1 base span. The streaming fade is reapplied
-    // later by [applyFadeOpacity] using the recorded range, so the offset walk
-    // here stays decoupled from any opacity decision while remaining
-    // byte-identical in how it advances [_visibleTextOffset].
-    final startOffset = _visibleTextOffset;
-    final endOffset = startOffset + text.length;
-    _visibleTextOffset = endOffset;
-    // Offsets stay in source coordinates; only the painted text gains the
-    // joiners that keep a range like "4–6" on one line.
-    final span = TextSpan(text: joinNumberRanges(text), style: currentStyle);
-    _recordedRanges?[span] = FadableSpanRange(
-      start: startOffset,
-      end: endOffset,
-      isWidgetSpan: false,
-    );
-    return [span];
-  }
-
-  WidgetSpan _buildFadableWidgetSpan({
-    required Widget child,
-    required int textLength,
-    PlaceholderAlignment alignment = PlaceholderAlignment.middle,
-    TextBaseline? baseline,
-  }) {
-    final span = WidgetSpan(
-      alignment: alignment,
-      baseline: baseline,
-      child: child,
-    );
-    _recordFadableWidgetRange(span, textLength);
-    return span;
-  }
-
-  void _recordFadableWidgetRange(WidgetSpan span, int textLength) {
-    if (textLength <= 0) {
-      // Mirror the prior accounting: zero-length widget spans never advanced
-      // [_visibleTextOffset] and recorded no fadable range.
-      return;
-    }
-    final startOffset = _visibleTextOffset;
-    final endOffset = startOffset + textLength;
-    _visibleTextOffset = endOffset;
-    _recordedRanges?[span] = FadableSpanRange(
-      start: startOffset,
-      end: endOffset,
-      isWidgetSpan: true,
-    );
-  }
-
-  /// Reapplies the streaming suffix [fade] to only the in-range leaves of a
-  /// cached [base] render, returning a new span tree.
-  ///
-  /// This is a cheap, pure copy: leaves with no recorded range, or whose range
-  /// is entirely before [InlineTextFadeSpec.startOffset], are reused by
-  /// reference (recognizers included); leaves at/after the fade boundary have
-  /// their color alpha (text) or [Opacity] (widget) reapplied; the single leaf
-  /// straddling the boundary is split with the same `substring` logic as the
-  /// original walk. No document node walk, recognizer creation, or LaTeX
-  /// re-resolution occurs.
-  static InlineSpan applyFadeOpacity(
-    RenderedInlineSpans base,
-    InlineTextFadeSpec? fade, {
-    required ConduitMarkdownStyle style,
-  }) {
-    if (fade == null || fade.opacity >= 1) {
-      return base.span;
-    }
-    return _applyFadeToSpan(base.span, base.ranges, fade, style);
-  }
-
-  static InlineSpan _applyFadeToSpan(
-    InlineSpan span,
-    Map<InlineSpan, FadableSpanRange> ranges,
-    InlineTextFadeSpec fade,
-    ConduitMarkdownStyle style,
-  ) {
-    if (span is TextSpan) {
-      final children = span.children;
-      if (children != null && children.isNotEmpty) {
-        // Interior node: copy and recurse into children in order.
-        final newChildren = children
-            .map((child) => _applyFadeToSpan(child, ranges, fade, style))
-            .toList(growable: false);
-        return TextSpan(
-          text: span.text,
-          children: newChildren,
-          style: span.style,
-          recognizer: span.recognizer,
-          mouseCursor: span.mouseCursor,
-          onEnter: span.onEnter,
-          onExit: span.onExit,
-          semanticsLabel: span.semanticsLabel,
-          locale: span.locale,
-          spellOut: span.spellOut,
-        );
-      }
-      return _fadeTextLeaf(span, ranges[span], fade, style);
-    }
-    if (span is WidgetSpan) {
-      return _fadeWidgetLeaf(span, ranges[span], fade);
-    }
-    return span;
-  }
-
-  static InlineSpan _fadeTextLeaf(
-    TextSpan span,
-    FadableSpanRange? range,
-    InlineTextFadeSpec fade,
-    ConduitMarkdownStyle style,
-  ) {
-    final text = span.text;
-    if (range == null || text == null || range.end <= fade.startOffset) {
-      return span;
-    }
-
-    final fadeStyle = _styleWithFadeOpacityStatic(
-      span.style,
-      fade.opacity,
-      style,
-    );
-    if (range.start >= fade.startOffset) {
-      return TextSpan(
-        text: text,
-        style: fadeStyle,
-        recognizer: span.recognizer,
-        mouseCursor: span.mouseCursor,
-        onEnter: span.onEnter,
-        onExit: span.onExit,
-        semanticsLabel: span.semanticsLabel,
-        locale: span.locale,
-        spellOut: span.spellOut,
-      );
-    }
-
-    // Straddling leaf: split at the fade boundary using the same offset math as
-    // the original walk. [fade.startOffset] is already surrogate-snapped; the
-    // index moves past any word joiners added before it.
-    //
-    // Mirror the original walk, which emitted two sibling spans and attached the
-    // link recognizer to EACH of them: a TextSpan's recognizer only applies to
-    // its own `text`, so the recognizer is carried onto both child halves (and
-    // their per-span metadata) rather than a text-less parent wrapper.
-    final sourceIndex = fade.startOffset - range.start;
-    final splitIndex = text.length == range.end - range.start
-        ? sourceIndex
-        : joinedTextIndex(text, sourceIndex);
-    return TextSpan(
-      children: [
-        TextSpan(
-          text: text.substring(0, splitIndex),
-          style: span.style,
-          recognizer: span.recognizer,
-          mouseCursor: span.mouseCursor,
-          onEnter: span.onEnter,
-          onExit: span.onExit,
-          semanticsLabel: span.semanticsLabel,
-          locale: span.locale,
-          spellOut: span.spellOut,
-        ),
-        TextSpan(
-          text: text.substring(splitIndex),
-          style: fadeStyle,
-          recognizer: span.recognizer,
-          mouseCursor: span.mouseCursor,
-          onEnter: span.onEnter,
-          onExit: span.onExit,
-          semanticsLabel: span.semanticsLabel,
-          locale: span.locale,
-          spellOut: span.spellOut,
-        ),
-      ],
-    );
-  }
-
-  static InlineSpan _fadeWidgetLeaf(
-    WidgetSpan span,
-    FadableSpanRange? range,
-    InlineTextFadeSpec fade,
-  ) {
-    // A widget span can't be split, so only fade it when it lies ENTIRELY in
-    // the new suffix. A widget that straddles the boundary (already partly
-    // visible) must stay opaque, or extending an adjacent span would flicker
-    // already-shown content (e.g. inline code `abc` -> `abcd`, citations/PDFs).
-    if (range == null || range.start < fade.startOffset) {
-      return span;
-    }
-    final opacity = fade.opacity.clamp(0.0, 1.0).toDouble();
-    return WidgetSpan(
-      alignment: span.alignment,
-      baseline: span.baseline,
-      style: span.style,
-      child: Opacity(opacity: opacity, child: span.child),
-    );
-  }
-
-  static TextStyle _styleWithFadeOpacityStatic(
-    TextStyle? currentStyle,
-    double opacity,
-    ConduitMarkdownStyle style,
-  ) {
-    final base = currentStyle ?? style.body;
-    final baseColor = base.color ?? style.body.color;
-    if (baseColor == null) {
-      return base;
-    }
-    final clampedOpacity = opacity.clamp(0.0, 1.0).toDouble();
-    return base.copyWith(
-      color: baseColor.withValues(alpha: baseColor.a * clampedOpacity),
-    );
-  }
-}
-
-/// Read-only source of the current streaming suffix fade.
-///
-/// Exposes a [Listenable] (the fade animation) and the current
-/// [InlineTextFadeSpec] so [FadableRichText] widgets can repaint their own
-/// suffix opacity without forcing the whole markdown subtree to rebuild.
-abstract class MarkdownStreamingFade {
-  /// Drives per-frame repaints while the suffix fades.
-  Listenable get listenable;
-
-  /// The current fade spec, or `null` when nothing is fading.
-  InlineTextFadeSpec? get spec;
-}
-
-/// Renders a cached [RenderedInlineSpans] base tree, reapplying the streaming
-/// suffix fade per frame via [InlineRenderer.applyFadeOpacity] without
-/// rebuilding the span tree or its recognizers.
-///
-/// When [fade] is `null` the base tree is rendered directly with no listener.
-class FadableRichText extends StatelessWidget {
-  const FadableRichText({
-    required this.rendered,
-    required this.style,
-    this.fade,
-    super.key,
-  });
-
-  /// The cached opacity-1 base span tree plus recorded leaf ranges.
-  final RenderedInlineSpans rendered;
-
-  /// Style used to resolve fade base colors.
-  final ConduitMarkdownStyle style;
-
-  /// Optional streaming fade source. When `null`, no fade is applied.
-  final MarkdownStreamingFade? fade;
-
-  @override
-  Widget build(BuildContext context) {
-    final fadeSource = fade;
-    if (fadeSource == null) {
-      return MarkdownText(rendered.span);
-    }
-    return AnimatedBuilder(
-      animation: fadeSource.listenable,
-      builder: (context, _) {
-        final span = InlineRenderer.applyFadeOpacity(
-          rendered,
-          fadeSource.spec,
-          style: style,
-        );
-        return MarkdownText(span);
-      },
-    );
+    // The joiners keep a range like "4–6" on one line.
+    return [TextSpan(text: joinNumberRanges(text), style: currentStyle)];
   }
 }
 

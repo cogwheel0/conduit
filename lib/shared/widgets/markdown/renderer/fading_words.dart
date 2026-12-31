@@ -192,6 +192,8 @@ class RenderFadingWords extends RenderProxyBox {
     RenderBox spot,
     RenderBox child,
   ) {
+    // Nothing to do, and maybe no frame to tell the time by.
+    if (_fading.isEmpty) return context.paintChild(child, offset);
     _time = _now;
     final over = _time - _fade;
     _fading.removeWhere((_, it) {

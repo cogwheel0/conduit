@@ -423,9 +423,11 @@ class _MarkdownTableFrameState extends State<MarkdownTableFrame> {
                           constraints: BoxConstraints(
                             minWidth: constraints.maxWidth,
                           ),
-                          child: _RowGeometryReporter(
-                            geometry: _geometry,
-                            child: FadingWordsSpot(child: table),
+                          child: FadingWordsSpot(
+                            child: _RowGeometryReporter(
+                              geometry: _geometry,
+                              child: table,
+                            ),
                           ),
                         ),
                       ),
