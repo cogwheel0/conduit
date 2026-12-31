@@ -260,6 +260,15 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
     }());
   }
 
+  /// Follows another person's newer reply, still running, that the copy just
+  /// taken ends on.
+  void _followOthersNewerReply() {
+    if (_tailIsAnotherPersons &&
+        _remoteTaskMonitorMessageId != _messages.last.id) {
+      _engageReopenedTailMonitor(_messages.last.id);
+    }
+  }
+
   /// Whether the followed answer has ended is read from the chat itself, as
   /// its task list keeps failing.
   Future<void> _endByServerCopyAlone(
@@ -279,8 +288,11 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
     if (!read ||
         _disposed ||
         generation != _taskStatusGeneration ||
-        activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
-        _hasStreamingAssistant) {
+        activeOpenWebUiChatIdForMutation(_ref, owner) == null) {
+      return;
+    }
+    if (_hasStreamingAssistant) {
+      _followOthersNewerReply();
       return;
     }
     _cancelMessageStream();
@@ -459,12 +471,8 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
           schedulePullChatNow(_ref, owner.chatId);
           _recheckEarlierAnswers();
           unawaited(_takeStoredCopyThatGoesOn(owner));
-        } else if (followed &&
-            _tailIsAnotherPersons &&
-            _remoteTaskMonitorMessageId != _messages.last.id) {
-          // The copy ends on a newer reply of theirs, still running: it is
-          // followed in its turn.
-          _engageReopenedTailMonitor(_messages.last.id);
+        } else if (followed) {
+          _followOthersNewerReply();
         }
       }
 
@@ -533,7 +541,6 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
       if (lookupFailed &&
           _remoteTaskConsecutiveFailures >= 2 &&
           _isReopenedStreamingTail &&
-          !_tailIsAnotherPersons &&
           generation == _taskStatusGeneration &&
           activeOpenWebUiChatIdForMutation(_ref, owner) != null) {
         await _endByServerCopyAlone(api, owner);
