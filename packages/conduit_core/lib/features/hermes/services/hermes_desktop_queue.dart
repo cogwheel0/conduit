@@ -56,6 +56,9 @@ final class _HermesSentTurn {
 final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   _HermesQueueListings() : super({});
 
+  /// How far each session's events have come: their epoch and the newest number.
+  final Map<String, (String epoch, int sequence)> places = {};
+
   /// The submissions whose turns this client is telling in their chats. The
   /// gateway lists each as queued for the moment before it runs it.
   final Set<String> own = {};
@@ -173,6 +176,67 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         ?.where((sent) => sent.turn.id == turnId)
         .firstOrNull;
     return sent == null ? turnId : await sent.admitted.future;
+  }
+
+  /// How far session [runtimeId]'s events have come on this socket: their domain (the
+  /// session and its epoch) and the newest number. What comes after belongs to a turn
+  /// sent now.
+  ((String, String?)?, int?) _knownPlace(String runtimeId) =>
+      switch (_queues.places[runtimeId]) {
+        (final epoch, final sequence) => ((runtimeId, epoch), sequence),
+        null => (null, null),
+      };
+
+  void _notePlace(String? runtimeId, String? epoch, int? sequence) {
+    if (runtimeId == null || epoch == null || sequence == null) return;
+    final places = _queues.places;
+    final known = places.remove(runtimeId);
+    if (places.length >= _kMaxHermesQueueListings) {
+      places.remove(places.keys.first);
+    }
+    places[runtimeId] = known != null && known.$1 == epoch && known.$2 > sequence
+        ? known
+        : (epoch, sequence);
+  }
+
+  /// Notes what a session authority's [event] tells of its session: how far that has
+  /// come, and with every change its whole queue.
+  void _noteSessionEvent(HermesDesktopEvent event) {
+    if (!_rpc.sessionAuthority) return;
+    _notePlace(event.sessionId, event.replayEpoch, event.seq);
+    if (event.type != 'session.info') return;
+    _adoptQueue(
+      event.sessionId,
+      event.payload['pending'],
+      epoch: event.replayEpoch,
+      sequence: event.seq,
+    );
+  }
+
+  /// Takes the queue of a snapshot that [socket] answered. Before any wait: a
+  /// list another socket answered is never stamped as the current one's.
+  void _adoptSnapshotQueue(
+    String runtimeId,
+    Map<String, dynamic> snapshot, {
+    required String storedId,
+    required int socket,
+    String from = 'resume',
+  }) {
+    if (!_canonical || socket != _rpc.socketGeneration) return;
+    final epoch = snapshot['replay_epoch']?.toString();
+    final sequence = switch (snapshot['last_sequence']) {
+      final int sequence => sequence,
+      _ => null,
+    };
+    _notePlace(runtimeId, epoch, sequence);
+    _adoptQueue(
+      runtimeId,
+      snapshot['pending'],
+      storedId: storedId,
+      from: from,
+      epoch: epoch,
+      sequence: sequence,
+    );
   }
 
   /// Takes a session's `pending` list (a resume's snapshot, a
@@ -298,7 +362,9 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
   /// queue is read again before it is shown. Every chat this client attached hears it, a read still out on that
   /// socket included.
   void _forgetQueuesOnDisconnect() {
-    _queues.clear();
+    _queues
+      ..clear()
+      ..places.clear();
     // A socket that never opened (the gateway is down) changes nothing: a
     // read again would only fail again. The next socket that opens says so.
     if (_queueReadySocket != _rpc.socketGeneration) return;
