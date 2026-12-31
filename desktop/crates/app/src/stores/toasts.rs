@@ -20,7 +20,7 @@ use conduit_protocol::NoticeLevel;
 use gpui_kit::{App, AsyncApp, Context, WeakEntity};
 
 use crate::shell::notify;
-use crate::stores::navigation::{AreaItem, Selection};
+use crate::stores::navigation::{AreaItem, OpenRequested, Selection};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
@@ -115,33 +115,47 @@ pub fn wire(stores: &super::Stores, cx: &mut App) {
         }
     })
     .detach();
-    let (toasts, router) = (stores.toasts.clone(), stores.router.clone());
+    let s = stores.clone();
     let mut last = None;
     cx.observe(&stores.navigation, move |navigation, cx| {
-        let selection = navigation.read(cx).selection();
-        let now = match selection {
-            Selection::Area(AreaItem::Channel(id)) => Some(notify::channel_identifier(id)),
-            _ => selection.chat_id().map(|id| notify::identifier(&id)),
-        };
-        if now == last {
-            return;
+        let now = navigation.read(cx).selection().clone();
+        if last.as_ref() != Some(&now) {
+            opened(&s, &now, cx);
+            last = Some(now);
         }
-        last.clone_from(&now);
-        // Told under the id the chat had then, it may have another by now.
-        let router = router.read(cx);
-        let of_today = |about: &str| match notify::chat_for(about) {
-            Some(id) if about == notify::identifier(&id) => {
-                notify::identifier(&router.resolve(&id))
-            }
-            _ => about.to_string(),
-        };
-        let abouts = (toasts.read(cx).toasts.iter()).filter_map(|t| t.about.clone());
-        let seen: Vec<String> = abouts.filter(|a| Some(of_today(a)) == now).collect();
-        toasts.update(cx, |t, cx| {
-            seen.iter().for_each(|about| t.dismiss_about(about, cx))
-        });
     })
     .detach();
+    // What shows already, opened again: its banner came while another window was in
+    // front.
+    let s = stores.clone();
+    cx.subscribe(&stores.navigation, move |_, e: &OpenRequested, cx| {
+        if e.already_open {
+            opened(&s, &e.selection, cx);
+        }
+    })
+    .detach();
+}
+
+/// Takes away the banner about the chat or channel `selection` shows.
+fn opened(stores: &super::Stores, selection: &Selection, cx: &mut App) {
+    let now = match selection {
+        Selection::Area(AreaItem::Channel(id)) => notify::channel_identifier(id),
+        _ => match selection.chat_id() {
+            Some(id) => notify::identifier(&id),
+            None => return,
+        },
+    };
+    // Told under the id the chat had then, it may have another by now.
+    let router = stores.router.read(cx);
+    let of_today = |about: &str| match notify::chat_for(about) {
+        Some(id) if about == notify::identifier(&id) => notify::identifier(&router.resolve(&id)),
+        _ => about.to_string(),
+    };
+    let abouts = (stores.toasts.read(cx).toasts.iter()).filter_map(|t| t.about.clone());
+    let seen: Vec<String> = abouts.filter(|a| of_today(a) == now).collect();
+    (stores.toasts).update(cx, |t, cx| {
+        seen.iter().for_each(|about| t.dismiss_about(about, cx))
+    });
 }
 
 impl ToastStore {
@@ -419,6 +433,12 @@ mod tests {
         cx.update(|cx| stores.on_route_remap("local:c2".into(), "c2".into(), cx));
         open_chat("c2", cx);
         assert_eq!(about(cx), ["chat:c1", "file:c2"]);
+
+        // One that came while it shows stays until it is opened again.
+        banners(["chat:c2", "channel:c1", "chat:c1"], cx);
+        assert_eq!(about(cx), ["chat:c2", "channel:c1", "chat:c1"]);
+        open_chat("c2", cx);
+        assert_eq!(about(cx), ["channel:c1", "chat:c1"]);
     }
 
     /// One notice per file: the newest about it replaces the last, and a
