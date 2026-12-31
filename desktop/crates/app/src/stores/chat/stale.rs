@@ -66,7 +66,29 @@ pub(super) fn only_begins(stored: &ChatMessageDto, text: &str, blocks: &[Message
         let (stored, live) = (stored.trim_end(), live.trim_end());
         stored.len() < live.len() && live.starts_with(stored)
     };
-    begins(&stored.content, text) || begins(&words(&stored.blocks), &words(blocks))
+    // Without a word yet, it is the beginning where its thoughts and tools are: an answer
+    // of its own can have no words, either.
+    let same_so_far = |stored: &[MessageBlockDto]| {
+        let mut shown = blocks.iter();
+        stored.iter().all(|s| {
+            shown.next().is_some_and(|b| {
+                let (said, all) = (s.body.as_deref(), b.body.as_deref());
+                let calls = |b: &MessageBlockDto| {
+                    let calls = b.calls.iter().flatten();
+                    calls.map(|c| c.id.clone()).collect::<Vec<_>>()
+                };
+                b.kind == s.kind
+                    && all
+                        .unwrap_or_default()
+                        .trim_end()
+                        .starts_with(said.unwrap_or_default().trim_end())
+                    && calls(b).starts_with(&calls(s))
+            })
+        })
+    };
+    let said = words(&stored.blocks);
+    begins(&stored.content, text)
+        || begins(&said, &words(blocks)) && (!said.is_empty() || same_so_far(&stored.blocks))
 }
 
 impl ChatStore {

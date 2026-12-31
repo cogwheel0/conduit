@@ -15,13 +15,41 @@ use conduit_components::views::onboarding::first_run_frame;
 use conduit_components::views::overlays::card_marker;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, FontWeight, Role, SharedString, Stateful, div, px, relative,
+    AnyElement, App, Context, Div, Entity, FontWeight, Role, SharedString, Stateful, Subscription,
+    div, px, relative,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::stores::Stores;
 use crate::stores::connection::{ConnectionStore, Diagnostics, KeychainFailure, Status};
 use crate::stores::session::SessionStore;
+
+/// What Send waits for, if for anything of the connection: that there is one, and that
+/// the core that came back says whose page the window shows.
+pub fn send_waits_for(stores: &Stores, cx: &App) -> Option<Status> {
+    let connection = stores.connection.read(cx);
+    if !connection.is_connected() || connection.online() == Some(false) {
+        return Some(connection.status(true, None));
+    }
+    let coming_back = stores.session.read(cx).is_coming_back(cx);
+    coming_back.then_some(Status::CoreStarting)
+}
+
+/// Runs `sync` as the core starts to come back, and as it is there ([`send_waits_for`]).
+pub fn on_coming_back<V: 'static>(
+    stores: &Stores,
+    cx: &mut Context<V>,
+    sync: fn(&mut V, &mut Context<V>),
+) -> Subscription {
+    let mut before = false;
+    cx.observe(&stores.session, move |this, session, cx| {
+        let now = session.read(cx).is_coming_back(cx);
+        if std::mem::replace(&mut before, now) != now {
+            sync(this, cx);
+        }
+    })
+}
 
 /// The word beside the composer's Send while it can't send: the state the
 /// window's banner shows for the same connection ("Reconnecting…",

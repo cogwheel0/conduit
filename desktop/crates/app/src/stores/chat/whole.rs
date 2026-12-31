@@ -115,6 +115,33 @@ mod tests {
         assert_eq!(shown(cx), "High");
     }
 
+    /// The stored one has no words: another answer, of thoughts or tools alone, is taken
+    /// at once; the beginning of this one, which had its thoughts first, is not.
+    #[gpui_kit::test]
+    fn an_answer_without_words_is_taken_unless_it_is_the_beginning(cx: &mut TestAppContext) {
+        let answer = |body: &str, words: Option<&str>| {
+            let thought = MessageBlockDto {
+                body: Some(body.into()),
+                ..empty_block(MessageBlockKind::Reasoning)
+            };
+            let content = format!("<think>{body}</think>{}", words.unwrap_or_default());
+            let mut answer = message("a1", "assistant", &content);
+            answer.blocks = [thought].into_iter().chain(words.map(text_block)).collect();
+            chat("c1", vec![message("u1", "user", "hi"), answer])
+        };
+        for (body, stays) in [("The moon", true), ("No tide table here.", false)] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ChatsGet>(answer("The moon pulls.", Some("High at six.")));
+            let (store, _) = open(&daemon, "c1", cx);
+            cx.run_until_parked();
+            daemon.returns::<methods::ChatsGet>(answer(body, None));
+            store.update(cx, |s, cx| s.on_reconnected(cx));
+            cx.run_until_parked();
+            let blocks = store.read_with(cx, |s, _| s.messages()[1].blocks.len());
+            assert_eq!(blocks, if stays { 2 } else { 1 }, "{body}");
+        }
+    }
+
     /// An answer written meanwhile has its own tries for its own stored copy.
     #[gpui_kit::test]
     fn an_answer_kept_whole_takes_no_try_from_the_next(cx: &mut TestAppContext) {

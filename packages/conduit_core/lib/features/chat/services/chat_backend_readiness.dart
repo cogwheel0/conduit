@@ -28,7 +28,10 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/user.dart' show User;
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/providers/chat_picks_session.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart'
     show AsyncValue, AsyncValueExtensions, ProviderContainer;
 
@@ -351,28 +354,58 @@ Future<bool?>? accountStoreForRead(dynamic ref) {
 }
 
 /// Waits, no longer than [kAccountStoreOpening], until a process that has just
-/// started has its account: the saved sign-in is restored, or there is none, and
-/// the account's store is open or has failed to open. The session is made anew on
-/// the way there, which ends one wait ([accountStoreForRead]) and begins the next.
+/// started has the account that is in charge: its saved sign-in is restored, or
+/// there is none, and its store is open or has failed to open.
 Future<void> accountOfThisStart(ProviderContainer ref) async {
   final over = clock.now().add(kAccountStoreOpening);
-  Future<void> stands() async {
-    final restored = Completer<void>();
-    final loading = ref.listen(isAuthLoadingProvider2, (_, loading) {
-      if (!loading && !restored.isCompleted) restored.complete();
-    }, fireImmediately: true);
-    await restored.future.whenComplete(loading.close);
-    while (clock.now().isBefore(over)) {
-      final opening = accountStoreForRead(ref);
-      if (opening == null || await opening == false) return;
-    }
-  }
-
+  final opens = switch (ref.read(primaryAccountKindProvider)) {
+    PrimaryAccountKind.libreChat => _libreChatOpens(ref),
+    PrimaryAccountKind.openWebUi => _openWebUiOpens(ref, over),
+  };
   try {
-    await stands().timeout(kAccountStoreOpening);
+    await opens.timeout(kAccountStoreOpening);
   } catch (_) {
     // A start that fails, or takes longer, is the answers' own to tell.
   }
+}
+
+Future<void> _libreChatOpens(ProviderContainer ref) async {
+  await _until(ref, libreChatSessionProvider, (session) => !session.isLoading);
+  if (ref.read(libreChatSessionProvider).value is LibreChatSignedInState) {
+    await _until(ref, libreChatDatabaseProvider, (store) => store != null);
+  }
+}
+
+/// The session is made anew on the way there, which ends one wait
+/// ([accountStoreForRead]) and begins the next.
+Future<void> _openWebUiOpens(ProviderContainer ref, DateTime over) async {
+  await _until(ref, isAuthLoadingProvider2, (loading) => !loading);
+  while (clock.now().isBefore(over)) {
+    final opening = accountStoreForRead(ref);
+    if (opening == null || await opening == false) return;
+  }
+}
+
+/// Waits until [provider] says something that [suffices], or fails.
+Future<void> _until<T>(
+  ProviderContainer ref,
+  ProviderListenable<T> provider,
+  bool Function(T said) suffices,
+) async {
+  final done = Completer<void>();
+  void end() {
+    if (!done.isCompleted) done.complete();
+  }
+
+  final said = ref.listen<T>(
+    provider,
+    (_, now) {
+      if (suffices(now)) end();
+    },
+    onError: (_, _) => end(),
+    fireImmediately: true,
+  );
+  await done.future.whenComplete(said.close);
 }
 
 /// How long a new chat waits to hear whether its account may keep it.

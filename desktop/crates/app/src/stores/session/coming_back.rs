@@ -25,9 +25,17 @@ impl SessionStore {
         }
     }
 
-    /// The account list is there: an account that was signed out of meanwhile shows its
-    /// page no more.
-    pub(super) fn stays_if_signed_in(&mut self, cx: &gpui_kit::App) {
+    /// The window shows an account's page, and nobody knows yet whether that one is still
+    /// in charge: what is sent now could go out as another's.
+    pub fn is_coming_back(&self, cx: &gpui_kit::App) -> bool {
+        self.route(cx) == Route::Unknown && self.shown_route(cx) == Route::Main
+    }
+
+    /// The account list is there. Another account than before shows its page no more, nor
+    /// does one that was signed out of meanwhile.
+    pub(super) fn account_in_charge_is_known(&mut self, cx: &gpui_kit::App) {
+        let in_charge = self.accounts.read(cx).scope_key();
+        self.forget_other_account(in_charge);
         let accounts = self.accounts.read(cx);
         let signed_in = accounts
             .list
@@ -39,6 +47,12 @@ impl SessionStore {
                 _ => accounts.active().is_none_or(|a| a.has_session),
             });
         self.coming_back &= signed_in;
+    }
+
+    #[cfg(test)]
+    pub fn comes_back_for_test(&mut self, coming_back: bool, cx: &mut Context<Self>) {
+        self.coming_back = coming_back;
+        cx.notify();
     }
 
     pub(super) fn route_is_known(&mut self) {
@@ -71,11 +85,11 @@ impl Following {
     /// `None` while the daemon comes back: nobody knows then who is in charge.
     pub fn now(&mut self, stores: &Stores, cx: &gpui_kit::App) -> Option<Now> {
         let session = stores.session.read(cx);
-        let main = session.route(cx) == Route::Main;
-        if !main && session.shown_route(cx) == Route::Main {
+        if session.is_coming_back(cx) {
             self.came_back = true;
             return None;
         }
+        let main = session.route(cx) == Route::Main;
         // Over, wherever it led.
         let came_back = std::mem::take(&mut self.came_back);
         let list = stores.accounts.read(cx).list.as_ref();
@@ -233,6 +247,19 @@ mod tests {
             held.release();
             assert_eq!(routes(cx), (Route::Main, Route::Main), "{why}: answered");
         }
+
+        // The list of accounts beside the session's own can say it first.
+        let accounts = daemon.hold::<methods::AccountsList>();
+        connects(cx);
+        assert_eq!(routes(cx), (Route::Unknown, Route::Main));
+        store
+            .read_with(cx, |s, _| s.accounts().clone())
+            .update(cx, |a, cx| {
+                a.adopt(list(vec![account("c", "Cory", true, false)]), cx);
+            });
+        assert_eq!(routes(cx), (Route::Unknown, Route::Unknown), "told beside");
+        accounts.release();
+        cx.run_until_parked();
 
         // It was signed out of as it comes back.
         signed_in(false);

@@ -278,8 +278,7 @@ impl SessionStore {
             let list = accounts.read(cx).list.as_ref();
             let sig = list.map(signature);
             if list.is_some() {
-                let in_charge = accounts.read(cx).scope_key();
-                this.forget_other_account(in_charge);
+                this.account_in_charge_is_known(cx);
             }
             if sig.is_some() && sig != this.seen_accounts {
                 this.seen_accounts = sig;
@@ -584,9 +583,7 @@ impl SessionStore {
             self.keep_resolving(None, cx);
             return;
         }
-        let in_charge = self.accounts.read(cx).scope_key();
-        self.forget_other_account(in_charge);
-        self.stays_if_signed_in(cx);
+        self.account_in_charge_is_known(cx);
         let auth = self.rpc.call::<methods::AuthStatus>(&NoParams);
         // Only probe onboarding again when no Open WebUI or LibreChat account
         // is active (`derive_route` never reads `needs_onboarding` when one is).
