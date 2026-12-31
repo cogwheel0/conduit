@@ -31,6 +31,8 @@ import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/providers/kept_only_here.dart'
+    show keptOnlyHereLimitProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
@@ -155,6 +157,8 @@ final class TwoKindsDevice {
         hermesConfigProvider.overrideWith(() => _Hermes(hermes)),
         accountChangeReplyGuardProvider.overrideWithValue(() => false),
         accountChangeStopRepliesProvider.overrideWithValue(() {}),
+        // The databases are real, and a busy machine may take its time.
+        keptOnlyHereLimitProvider.overrideWithValue(const Duration(days: 1)),
         ...overrides,
       ],
     );
