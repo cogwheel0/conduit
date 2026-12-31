@@ -323,49 +323,57 @@ extension _TurnColumns on TurnsService {
       );
     }
   }
-}
 
-/// [answer]'s words as the windows of chat [chatId] get them. Once its turn is
-/// [over] no more come, also where it was not stored as finished.
-String _wordsOf(ChatMessage answer, String chatId, {bool over = false}) =>
-    answerWithThoughts(
-      answer.content,
-      chatId: chatId,
-      model: answer.model,
-      metadata: answer.metadata,
-      streaming: answer.isStreaming && !over,
-    );
-
-/// The same of what [turn]'s answer has [written] so far, made anew only once
-/// more is.
-String? _liveWords(String? written, _Turn turn) {
-  // Those that came stay the turn's last ([_lastWords]).
-  if (written == null) return null;
-  final thoughts = turn.metadata?[kHermesThoughtsKey];
-  if (written == turn.written && identical(thoughts, turn.liveThoughts)) {
-    return turn.live;
-  }
-  turn
-    ..written = written
-    ..liveThoughts = thoughts;
-  return turn.live = answerWithThoughts(
-    written,
-    chatId: turn.chatId,
-    model: turn.model,
-    metadata: turn.metadata,
-    streaming: true,
+  bool _thoughtsShown(String chatId) => hermesThoughtsShown(
+    _container.read(hermesApiServiceProvider),
+    chatId,
   );
-}
 
-/// What came of [turn]'s answer, now that no more does.
-String _lastWords(_Turn turn) => turn.written == null
-    ? turn.text
-    : answerWithThoughts(
-        turn.written!,
-        chatId: turn.chatId,
-        model: turn.model,
-        metadata: turn.metadata,
+  /// [answer]'s words as the windows of chat [chatId] get them. Once its turn is
+  /// [over] no more come, also where it was not stored as finished.
+  String _wordsOf(ChatMessage answer, String chatId, {bool over = false}) =>
+      answerWithThoughts(
+        answer.content,
+        shown: _thoughtsShown(chatId),
+        chatId: chatId,
+        model: answer.model,
+        metadata: answer.metadata,
+        streaming: answer.isStreaming && !over,
       );
+
+  /// The same of what [turn]'s answer has [written] so far, made anew only once
+  /// more is.
+  String? _liveWords(String? written, _Turn turn) {
+    // Those that came stay the turn's last ([_lastWords]).
+    if (written == null) return null;
+    final thoughts = turn.metadata?[kHermesThoughtsKey];
+    if (written == turn.written && identical(thoughts, turn.liveThoughts)) {
+      return turn.live;
+    }
+    turn
+      ..written = written
+      ..liveThoughts = thoughts;
+    return turn.live = answerWithThoughts(
+      written,
+      shown: _thoughtsShown(turn.chatId),
+      chatId: turn.chatId,
+      model: turn.model,
+      metadata: turn.metadata,
+      streaming: true,
+    );
+  }
+
+  /// What came of [turn]'s answer, now that no more does.
+  String _lastWords(_Turn turn) => turn.written == null
+      ? turn.text
+      : answerWithThoughts(
+          turn.written!,
+          shown: _thoughtsShown(turn.chatId),
+          chatId: turn.chatId,
+          model: turn.model,
+          metadata: turn.metadata,
+        );
+}
 
 /// The metadata of a message with the name an answer's version was kept under.
 Map<String, dynamic>? _keptName(String? modelName) =>

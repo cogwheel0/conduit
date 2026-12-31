@@ -1,7 +1,8 @@
 /// Plain-text notification previews, cleaned the way Conduit's push senders
 /// clean them (docs/push/PROTOCOL.md §2, and `clean_text` / `clip` in
 /// server-plugins/common/conduit_webpush/payload.py), so a reply previews the
-/// same whether a push or the app itself posts it.
+/// same whether a push or the app itself posts it. Tables, rules, task boxes and
+/// what is quoted within a quote are cleaned here only: a push still has them.
 library;
 
 import 'package:meta/meta.dart';
@@ -59,22 +60,39 @@ final RegExp notificationLinkPattern = RegExp(
   r'\[([^\[\]]+)\]\([^()]*(?:\([^()]*\)[^()]*)*\)',
 );
 final RegExp _tag = RegExp(r'</?[A-Za-z][A-Za-z0-9-]*(\s[^<>]*)?/?>');
-final RegExp _lineMarker = RegExp(
+// The one of the push senders, which the app's own goes beyond.
+final RegExp _pushedLineMarker = RegExp(
   r'^[ \t]*(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)',
   multiLine: true,
 );
+final RegExp _lineBreak = RegExp(r'<br[ \t]*/?>', caseSensitive: false);
+// A line across the text, or the one under a heading.
+final RegExp _rule = RegExp(
+  r'^[ \t]*(?:([-*_])(?:[ \t]*\1){2,}|={3,})[ \t\r]*$',
+  multiLine: true,
+);
+final RegExp _lineMarker = RegExp(
+  r'^[ \t]*(?:>[ \t]*)*'
+  r'(?:#{1,6}[ \t]+|(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?',
+  multiLine: true,
+);
+final RegExp _cellEnd = RegExp(r'(?<!\\)\|');
+final RegExp _tableRule = RegExp(r'^:?-+:?$');
 final RegExp _emphasis = RegExp(r'(\*\*|__|~~|`)');
 final RegExp _space = RegExp(r'\s+');
+final RegExp _notQuote = RegExp('[^>]');
 
 /// Turns a Markdown reply into one line of plain text: reasoning blocks
 /// (`<details>`, `<think>`), fenced code, image and link markup, HTML tags and
-/// Markdown markers go, and whitespace collapses.
+/// Markdown markers go, a table's rows read as lists, and whitespace collapses.
 ///
 /// Of a longer text only [notificationCleanInputLimit] code points are read,
 /// beside its reasoning blocks: an answer can follow a thought of any length.
 /// One left open there is dropped to the end, like an open code fence. The
 /// result ends in `…` where something of the text was left out.
-String cleanNotificationText(String? text) {
+///
+/// [asPushed]: as the push senders clean it, with a table's pipes and rules.
+String cleanNotificationText(String? text, {bool asPushed = false}) {
   if (text == null || text.isEmpty) return '';
   final (:kept, :cut) = _startWithoutSections(text);
   var result = kept;
@@ -83,12 +101,67 @@ String cleanNotificationText(String? text) {
   }
   result = result.replaceAllMapped(notificationImagePattern, (m) => m.group(1) ?? '');
   result = result.replaceAllMapped(notificationLinkPattern, (m) => m.group(1) ?? '');
+  if (!asPushed) result = result.replaceAll(_lineBreak, ' ');
   result = result.replaceAll(_tag, '');
-  result = result.replaceAll(_lineMarker, '');
+  if (asPushed) {
+    result = result.replaceAll(_pushedLineMarker, '');
+  } else {
+    result = result.replaceAll(_rule, '');
+    result = _withoutMarkersAndTables(result);
+  }
   result = result.replaceAll(_emphasis, '');
   result = result.replaceAll(_space, ' ').trim();
   return cut && result.isNotEmpty ? '$result$_ellipsis' : result;
 }
+
+/// The cells of a table's row, or null where [line] is none.
+List<String>? _cells(String line) {
+  if (!line.contains('|')) return null;
+  final cells = line.trim().split(_cellEnd);
+  if (cells.length > 1 && cells.first.isEmpty) cells.removeAt(0);
+  if (cells.length > 1 && cells.last.isEmpty) cells.removeLast();
+  return [for (final cell in cells) cell.replaceAll(r'\|', '|').trim()];
+}
+
+/// [text] without the markers of its lines, and with each table's cells between
+/// commas and its rows between semicolons. Pipes that are no table's stay.
+String _withoutMarkersAndTables(String text) {
+  String bare(String line) => line.replaceAll(_lineMarker, '');
+  if (!text.contains('|')) return bare(text);
+  final lines = text.split('\n');
+  final read = <String>[];
+  for (var at = 0; at < lines.length; at++) {
+    final line = bare(lines[at]);
+    final head = _cells(line);
+    final rule = at + 1 < lines.length ? _cells(bare(lines[at + 1])) : null;
+    if (head == null ||
+        rule == null ||
+        rule.length != head.length ||
+        !rule.every(_tableRule.hasMatch)) {
+      read.add(line);
+      continue;
+    }
+    final quotes = _markers(lines[at]).replaceAll(_notQuote, '');
+    final rows = [head];
+    for (at++; at + 1 < lines.length; at++) {
+      // A heading, a list or another quote ends the table.
+      if (_markers(lines[at + 1]) != quotes) break;
+      final row = _cells(bare(lines[at + 1]));
+      if (row == null) break;
+      rows.add(row);
+    }
+    read.add(
+      [for (final row in rows) row.where((cell) => cell.isNotEmpty).join(', ')]
+          .where((row) => row.isNotEmpty)
+          .join('; '),
+    );
+  }
+  return read.join('\n');
+}
+
+/// What marks [line] as a quote, a heading or a list's item, without its spaces.
+String _markers(String line) =>
+    (_lineMarker.stringMatch(line) ?? '').replaceAll(_space, '');
 
 /// [text], or of a longer one its first [notificationCleanInputLimit] code
 /// points outside its sections, and whether more was left out than those.
@@ -153,3 +226,16 @@ String clipNotificationText(String? text, int limit) {
 /// [notificationPreviewLimit] code points.
 String notificationPreviewText(String? text) =>
     clipNotificationText(cleanNotificationText(text), notificationPreviewLimit);
+
+/// Open WebUI stores a channel mention as `<@U:id|Label>`.
+final RegExp _mention = RegExp(r'<([@#])[A-Z]:([^|<>]+)(?:\|([^<>]+))?>');
+
+/// Channel message [content] as the Conduit Push function previews it: a mention reads
+/// `@Label` (`_MENTION` there), and the rest is cleaned as the push senders do.
+String pushedChannelPreview(String content) => clipNotificationText(
+  cleanNotificationText(
+    content.replaceAllMapped(_mention, (m) => '${m[1]}${m[3] ?? m[2]}'),
+    asPushed: true,
+  ),
+  notificationPreviewLimit,
+);

@@ -7,7 +7,9 @@ import 'package:conduit/core/utils/native_sheet_utils.dart'
     show
         nativeAccountSwitchActionId,
         nativeAccountsDetailId,
-        nativeDetailRetryPrefix;
+        nativeDemoLeaveActionId,
+        nativeDetailRetryPrefix,
+        nativeSignOutActionId;
 import 'package:conduit/features/navigation/providers/sidebar_search_providers.dart';
 import 'package:conduit/features/navigation/widgets/drawer_shell_page.dart'
     show AppKeyboardShortcuts;
@@ -388,6 +390,32 @@ void main() {
     expect(focusedWhenPresented, isFalse);
     expect(inputFocus.hasFocus, isFalse);
   });
+
+  // An account that was there before the demo is not shown in it.
+  for (final beside in [true, false]) {
+    testWidgets('the demo has an account button, and Settings that are its own '
+        '(an account beside it: $beside)', (tester) async {
+      final harness = await _pump(
+        tester,
+        cached: null,
+        overrides: [reviewerModeProvider.overrideWithValue(true)],
+      );
+      if (!beside) {
+        harness.container.read(_signedInUser.notifier).signIn(null);
+        await tester.pump();
+      }
+      await _tapAvatar(tester);
+      await tester.pumpAndSettle();
+
+      final config = harness.presented.single;
+      check(config.profile.displayName).equals('Demo');
+      final rows = _rootItemIds(config);
+      check(rows).contains(nativeAccountsDetailId);
+      check(rows.last).equals(nativeDemoLeaveActionId);
+      check(rows).not((it) => it.contains(nativeSignOutActionId));
+      check(rows).not((it) => it.contains(NativeSheetRoutes.profile));
+    });
+  }
 
   testWidgets('a cached profile opens the sheet before the refresh returns, '
       'and a changed profile is handed to it afterwards', (tester) async {

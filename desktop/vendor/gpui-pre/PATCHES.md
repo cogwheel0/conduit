@@ -4,7 +4,8 @@ A copy of `gpui-pre` 0.3.11 from crates.io (Apache-2.0, see LICENSE-APACHE),
 used through `[patch.crates-io]` in `desktop/Cargo.toml`. Only `src/`,
 `build.rs`, `resources/`, the README and the licence are kept; the manifest
 drops the `[[example]]` targets and dev-dependencies, whose files are not
-copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
+copied, and says `publish = false`, so the licence notices list the crate once
+(`packaging/notices`). It is excluded from the workspace, so fmt, clippy and tests skip it.
 
 ## Changes
 

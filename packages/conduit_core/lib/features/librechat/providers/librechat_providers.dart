@@ -5,6 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 
+import 'package:conduit_core/providers/app_providers.dart'
+    show lastServerAnswerWhileRefreshed;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
@@ -20,6 +22,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/providers/account_change_chats.dart'
     show AccountChange;
 import 'package:conduit_core/providers/account_change_superseded.dart';
+import 'package:conduit_core/providers/app_providers.dart' show demoIsOn;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
@@ -396,8 +399,10 @@ final libreChatSessionHandleProvider = Provider<LibreChatSessionHandle?>((
   return state is LibreChatSignedInState ? state.handle : null;
 });
 
-/// The HTTP client of the signed-in LibreChat account.
+/// The HTTP client of the signed-in LibreChat account. None in the demo, which
+/// reaches no backend.
 final libreChatHttpClientProvider = Provider<LibreChatHttpClient?>((ref) {
+  if (demoIsOn(ref.watch)) return null;
   final state = ref.watch(libreChatSessionProvider).asData?.value;
   if (state is! LibreChatSignedInState) return null;
   final client = LibreChatHttpClient(
@@ -450,6 +455,35 @@ final libreChatCapabilitiesProvider = FutureProvider<LibreChatCapabilities>((
     serverSearch: results[3]! as bool,
   );
 });
+
+/// Whether the LibreChat account may make links to its chats, as far as its
+/// server said: until it has, nothing is off, and what it said last holds while
+/// it can't be asked again. The press asks for what isn't known.
+final libreChatSharingOfferedProvider =
+    NotifierProvider<LibreChatSharingOffered, bool>(
+      LibreChatSharingOffered.new,
+    );
+
+class LibreChatSharingOffered extends Notifier<bool> {
+  ({String? accountId, bool offered})? _said;
+
+  @override
+  bool build() {
+    final accountId = ref.watch(
+      activeLibreChatAccountProvider.select((account) => account?.id),
+    );
+    // Without a session the rights read as none, which no server said.
+    final session = ref.watch(libreChatSessionProvider).asData?.value;
+    final now = session is LibreChatSignedInState
+        ? lastServerAnswerWhileRefreshed(
+            ref.watch(libreChatCapabilitiesProvider),
+          )?.sharedLinks
+        : null;
+    if (now != null) _said = (accountId: accountId, offered: now);
+    final said = _said;
+    return said == null || said.accountId != accountId || said.offered;
+  }
+}
 
 /// The file a LibreChat account's local database lives in:
 /// `librechat_<base64url of the account id>`, apart from the `server_*`

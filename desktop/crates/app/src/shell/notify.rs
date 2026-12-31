@@ -127,6 +127,9 @@ pub struct Notification {
     pub id: String,
     pub title: String,
     pub body: String,
+    /// What the chat it opens is called, where that is known: neither the title nor
+    /// the body says whether it is a name or a line of the app's.
+    pub chat_name: Option<String>,
     /// A system notification makes the system's sound.
     pub sound: bool,
 }
@@ -149,11 +152,8 @@ pub fn notification(
     chat_title: Option<&str>,
     words: &Words<'_>,
 ) -> Notification {
-    let title = chat_title
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .unwrap_or(words.untitled);
-    let title = truncate(title, MAX_TITLE);
+    let chat_name = chat_name(chat_title);
+    let title = (chat_name.clone()).unwrap_or_else(|| words.untitled.to_string());
     let (title, body) = match kind {
         NotificationKind::Ready => (title, words.ready.to_string()),
         NotificationKind::Failed => (words.failed.to_string(), title),
@@ -162,8 +162,15 @@ pub fn notification(
         id: identifier(chat_id),
         title,
         body,
+        chat_name,
         sound: false,
     }
+}
+
+/// A chat's title as a notification says it.
+fn chat_name(title: Option<&str>) -> Option<String> {
+    let title = title.map(str::trim).filter(|t| !t.is_empty());
+    title.map(|t| truncate(t, MAX_TITLE))
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -218,6 +225,7 @@ pub fn channel_notification(
             words.message
         }
         .to_string(),
+        chat_name: None,
         sound: false,
     }
 }
@@ -319,14 +327,12 @@ pub fn waiting_notification(
     chat_title: Option<&str>,
     words: &WaitingWords<'_>,
 ) -> Notification {
-    let title = chat_title
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .unwrap_or(words.untitled);
+    let chat_name = chat_name(chat_title);
     Notification {
         id: waiting_identifier(chat_id),
-        title: truncate(title, MAX_TITLE),
+        title: (chat_name.clone()).unwrap_or_else(|| words.untitled.to_string()),
         body: words.waiting.to_string(),
+        chat_name,
         sound: false,
     }
 }

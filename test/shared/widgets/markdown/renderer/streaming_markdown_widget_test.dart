@@ -27,6 +27,7 @@ import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_display_part.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_loading_skeleton.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/markdown_text.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/reading_direction.dart';
 import 'package:conduit_core/utils/openwebui_source_parser.dart';
@@ -1054,6 +1055,21 @@ void main() {
       ),
     );
   }
+
+  testWidgets('a formula starts its engine as it opens in the stream, a price '
+      'does not', (tester) async {
+    LatexRenderingServer.debugReset();
+    addTearDown(LatexRenderingServer.debugReset);
+    LatexRenderingServer.debugStartOverride = () => Completer<void>().future;
+    for (final (content, starts) in [
+      (r'It costs $5.', 0),
+      ('It costs \$5.\n\n\$\$\\frac{', 1),
+    ]) {
+      await tester.pumpWidget(buildHarness(content, isStreaming: true));
+      await tester.pump(const Duration(milliseconds: 400));
+      check(LatexRenderingServer.debugStartInvocationCount).equals(starts);
+    }
+  });
 
   Widget buildAssistantHarness({
     required ProviderContainer container,

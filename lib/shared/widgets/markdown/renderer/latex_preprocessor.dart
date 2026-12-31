@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_tex/flutter_tex.dart';
 
 import '../../horizontal_gesture_ownership.dart';
+import '../answer_keeper.dart';
+import 'formula_picture.dart';
 import 'latex_rendering_server.dart';
 
 export 'package:conduit_core/features/chat/views/latex_preprocessor.dart';
@@ -34,41 +36,54 @@ abstract final class LatexRenderer {
         // the plain-text fallback and shifting row extents mid-scroll.
         wantKeepAlive: true,
         loadingWidgetBuilder: (_) => _buildLatexFallback(tex, textStyle),
-        errorWidgetBuilder: (_, _) => _buildLatexFallback(tex, textStyle),
+        errorWidgetBuilder: (context, _) {
+          FormulaInTheMaking.done(context);
+          return _buildLatexFallback(tex, textStyle);
+        },
         formulaWidgetBuilder: (context, svg) {
           // MathJax draws its complaint, on a box in the text's colour.
           if (svg.contains('data-mml-node="merror"')) {
+            FormulaInTheMaking.done(context);
             return _buildLatexFallback(tex, textStyle);
           }
-          final scaledFontSize = MediaQuery.textScalerOf(context)
-              .scale(baseFontSize);
-          final height = _svgExToPixels(svg, scaledFontSize);
-          return SvgPicture.string(
-            svg,
-            height: height,
-            fit: BoxFit.contain,
-            alignment: Alignment.center,
-            // For what names no colour of its own.
-            theme: SvgTheme(currentColor: color),
+          return FormulaPicture(
+            svg: svg,
+            color: color,
+            fontSize: MediaQuery.textScalerOf(context).scale(baseFontSize),
+            source: _buildLatexFallback(tex, textStyle),
           );
         },
       );
     }
 
-    final math = LatexRenderingServer.isStarted
-        ? buildMath()
-        : FutureBuilder<void>(
-            future: startupFuture ?? LatexRenderingServer.ensureStarted(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done ||
-                  snapshot.hasError) {
-                return _buildLatexFallback(tex, textStyle);
-              }
-              return buildMath();
-            },
-          );
+    // The same tree before and after the engine has started: another one would
+    // throw away what is drawn.
+    final started = LatexRenderingServer.isStarted;
+    final math = FutureBuilder<void>(
+      future: started
+          ? null
+          : startupFuture ?? LatexRenderingServer.ensureStarted(),
+      builder: (context, snapshot) {
+        final ready =
+            snapshot.connectionState == ConnectionState.done &&
+            !snapshot.hasError;
+        return started || ready || LatexRenderingServer.isStarted
+            ? buildMath()
+            : _buildLatexFallback(tex, textStyle);
+      },
+    );
 
-    return _wrapLatexWidget(math, isBlock: isBlock);
+    final placed = _wrapLatexWidget(math, isBlock: isBlock);
+    return FormulaInTheMaking(
+      isDrawn: switch (TeXRenderingServer.getCachedSVG(
+        tex,
+        MathInputType.teX,
+      )) {
+        final svg? => FormulaPicture.isLoaded(svg, color),
+        null => false,
+      },
+      child: placed,
+    );
   }
 
   static Widget _wrapLatexWidget(Widget child, {required bool isBlock}) {
@@ -88,19 +103,4 @@ abstract final class LatexRenderer {
 
   static Widget _buildLatexFallback(String tex, TextStyle textStyle) =>
       Text(tex, style: textStyle, textDirection: TextDirection.ltr);
-
-  /// Converts MathJax's SVG `ex`-unit height to logical pixels.
-  ///
-  /// MathJax outputs `<svg height="N.NNex" ...>` where `ex` is
-  /// the font's x-height — roughly 0.5 × [fontSize]. Flutter's
-  /// SVG renderer ignores unknown units and falls back to the raw
-  /// viewBox, which is in thousands of internal units and renders
-  /// huge. Parsing and scaling here keeps math proportional to
-  /// the surrounding text.
-  static double _svgExToPixels(String svg, double fontSize) {
-    final match = RegExp(r'height="([\d.]+)ex"').firstMatch(svg);
-    if (match == null) return fontSize * 1.5;
-    final exValue = double.tryParse(match.group(1)!) ?? 1.5;
-    return exValue * fontSize * 0.5;
-  }
 }

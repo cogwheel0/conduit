@@ -11,6 +11,8 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -493,7 +495,9 @@ void main() {
       final reader = _open(
         [restored('pending')],
         service: desktop,
-        conversation: _chat(metadata: {'hermesSessionId': 'session-1'}),
+        conversation: markNativeHermesConversation(
+          _chat(metadata: {'hermesSessionId': 'session-1'}),
+        ),
       );
       final approval = pendingHermesApprovalOf(
         reader,
@@ -502,7 +506,9 @@ void main() {
       final container = _open(
         [restored('resolving')],
         service: desktop,
-        conversation: _chat(metadata: {'hermesSessionId': 'session-1'}),
+        conversation: markNativeHermesConversation(
+          _chat(metadata: {'hermesSessionId': 'session-1'}),
+        ),
       );
 
       final taken = await resolveHermesApproval(

@@ -663,8 +663,9 @@ void main() {
       await service.steer('stored-bot', 'hello');
       await service.queue('stored-bot', 'later');
       await service.renameSession('stored-bot', 'Renamed');
-      await service.resolveApprovalChoiceForSession(
-        'stored-bot',
+      await service.resolveApprovalChoice(
+        '',
+        storedSessionId: 'stored-bot',
         approvalId: 'req-1',
         choice: 'once',
       );
@@ -799,9 +800,13 @@ void main() {
     await response.events.toList();
 
     check(
-      harness.sent
-          .map((frame) => frame['method'])
-          .where((method) => method == 'config.get' || method == 'config.set'),
+      harness.sent.where(
+        (frame) =>
+            frame['method'] == 'config.set' ||
+            // Whether Hermes shows its thinking is asked without a session.
+            frame['method'] == 'config.get' &&
+                (frame['params'] as Map).containsKey('session_id'),
+      ),
     ).isEmpty();
     final submit = harness.sent.singleWhere(
       (frame) => frame['method'] == 'prompt.submit',

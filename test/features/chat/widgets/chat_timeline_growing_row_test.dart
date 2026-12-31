@@ -4,6 +4,8 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/chunked_block_column.dart';
+import 'package:conduit_core/database/models/chat_transcript_window.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,12 +38,16 @@ Future<ScrollPosition> _openAtEnd(WidgetTester tester, int before) => _openRows(
       : _below(),
 );
 
-/// A chat of [count] messages drawn by [row], at its end.
+/// A chat of [count] messages drawn by [row], at its end, or as it opens at
+/// [place].
 Future<ScrollPosition> _openRows(
   WidgetTester tester,
   int count,
-  Widget Function(int index) row,
-) async {
+  Widget Function(int index) row, {
+  ChatScrollAnchor? place,
+  ChatTimelineViewportController? controller,
+  String? pinned,
+}) async {
   tester.view
     ..physicalSize = const Size(411, 914)
     ..devicePixelRatio = 1;
@@ -51,17 +57,19 @@ Future<ScrollPosition> _openRows(
     MaterialApp(
       home: Scaffold(
         body: ChatTimelineViewport(
-          controller: ChatTimelineViewportController(),
+          controller: controller ?? ChatTimelineViewportController(),
           ownerGeneration: 1,
           messageIds: ids,
+          initialAnchor: place,
           topContentInset: 60,
           bottomPadding: 80,
           horizontalPadding: 16,
           cacheExtent: 1200,
           physics: const AlwaysScrollableScrollPhysics(),
-          maintainVisibleAnchor: true,
+          pinnedUserMessageId: pinned,
+          maintainVisibleAnchor: pinned == null,
           followLatest: false,
-          pinAutomatic: false,
+          pinAutomatic: pinned != null,
           hideUntilSettled: false,
           onPointerDown: () {},
           onUserDragStart: () {},
@@ -79,6 +87,7 @@ Future<ScrollPosition> _openRows(
   final position = tester
       .state<ScrollableState>(find.byType(Scrollable))
       .position;
+  if (place != null) return position;
   position.jumpTo(position.maxScrollExtent);
   await tester.pumpAndSettle();
   return position;
@@ -210,6 +219,348 @@ void main() {
         },
       );
     }
+  }
+
+  // A very long answer stands as a few grey lines until it is prepared.
+  testWidgets('a finger keeps what it moves while an answer it has pulled in '
+      'gets its text', (tester) async {
+    final prepared = ValueNotifier(false);
+    addTearDown(prepared.dispose);
+    final answer = ValueListenableBuilder(
+      valueListenable: prepared,
+      builder: (_, prepared, _) =>
+          prepared ? _shortLines() : const SizedBox(height: 260),
+    );
+    final position = await _openRows(
+      tester,
+      4,
+      (index) => index < 2
+          ? _short(index)
+          : index == 2
+          ? answer
+          : _below(),
+    );
+    await _dragUntil(
+      tester,
+      position,
+      (shown) => shown.containsKey('line ${_lines - 5}'),
+      between: (shown) {
+        // Its lower half is on screen.
+        if ((shown['below 0'] ?? 0) > 180) prepared.value = true;
+      },
+    );
+  });
+
+  // Its text comes over many frames: the finger can be gone long before.
+  for (final count in [6, 80]) {
+    testWidgets('what a finger left on screen stays while a very long answer '
+        'above it gets its text, $count messages', (tester) async {
+      final height = ValueNotifier(260.0);
+      addTearDown(height.dispose);
+      final at = count - 5;
+      final answer = ValueListenableBuilder(
+        valueListenable: height,
+        builder: (_, height, _) => SizedBox(height: height),
+      );
+      await _openRows(
+        tester,
+        count,
+        (index) => index == at
+            ? answer
+            : SizedBox(height: 500, child: Text('short $index')),
+      );
+      final finger = await tester.startGesture(const Offset(200, 300));
+      for (var step = 0; step < 10; step++) {
+        await finger.moveBy(const Offset(0, 40));
+        await tester.pump();
+      }
+      final before = _onScreen(tester);
+      for (var piece = 0; piece < 6; piece++) {
+        if (piece == 3) await finger.up();
+        height.value += 11000;
+        await tester.pump();
+        check(because: 'piece $piece', _onScreen(tester)).deepEquals(before);
+      }
+    });
+  }
+
+  testWidgets('a place in an answer that isn\'t prepared yet is found once it '
+      'is', (tester) async {
+    final prepared = ValueNotifier(false);
+    addTearDown(prepared.dispose);
+    await _openRows(
+      tester,
+      3,
+      (index) => index != 1
+          ? _short(index)
+          : ValueListenableBuilder(
+              valueListenable: prepared,
+              builder: (_, prepared, _) =>
+                  prepared ? _shortLines() : const SizedBox(height: 260),
+            ),
+      place: const ChatScrollAnchor(
+        messageId: 'message-1',
+        offsetWithinMessage: -62.0 * 40,
+      ),
+    );
+    check(_onScreen(tester)).not((it) => it.containsKey('line 41'));
+
+    prepared.value = true;
+    await tester.pumpAndSettle();
+
+    check(_onScreen(tester)['line 41']).equals(60);
+  });
+
+  for (final (what, copy) in <(String, List<String>)>[
+    ('a line above them', ['new', for (var i = 0; i < 40; i++) 'word $i']),
+    ('fewer lines above them', [for (var i = 8; i < 40; i++) 'word $i']),
+    (
+      'a line above them and another first one',
+      [
+        'new',
+        for (var i = 0; i < 40; i++)
+          if (i == 15) 'word 15, put otherwise' else 'word $i',
+      ],
+    ),
+  ]) {
+    testWidgets('the words on screen stay where a newer copy of their message '
+        'has $what', (tester) async {
+      final lines = ValueNotifier([for (var i = 0; i < 40; i++) 'word $i']);
+      addTearDown(lines.dispose);
+      await _openRows(
+        tester,
+        3,
+        (index) => index != 1
+            ? _short(index)
+            : ValueListenableBuilder(
+                valueListenable: lines,
+                // Without keys: the new words are drawn in the old boxes.
+                builder: (_, lines, _) => Column(
+                  children: [
+                    for (final line in lines)
+                      SizedBox(height: 62, child: Text(line)),
+                  ],
+                ),
+              ),
+        place: const ChatScrollAnchor(
+          messageId: 'message-1',
+          offsetWithinMessage: -62.0 * 15,
+        ),
+      );
+      final before = _onScreen(tester);
+      check(before['word 16']).equals(122);
+
+      lines.value = copy;
+      for (var frame = 0; frame < 3; frame++) {
+        await tester.pump();
+        final now = _onScreen(tester);
+        for (final word in ['word 16', 'word 20', 'word 25']) {
+          check(because: '$word, frame $frame', now[word]).equals(before[word]);
+        }
+      }
+    });
+  }
+
+  testWidgets('the last step of a finger counts though it lifts before a frame', (
+    tester,
+  ) async {
+    final position = await _openRows(tester, 80, _short);
+    final before = position.pixels;
+    await tester.drag(find.byType(ChatTimelineViewport), const Offset(0, 200));
+    await tester.pumpAndSettle();
+    check(before - position.pixels).isGreaterThan(150);
+  });
+
+  testWidgets('a line that the screen\'s top cuts stays where what stands '
+      'under it is drawn taller', (tester) async {
+    final drawn = ValueNotifier(false);
+    addTearDown(drawn.dispose);
+    await _openRows(
+      tester,
+      3,
+      (index) => index != 1
+          ? _short(index)
+          : ValueListenableBuilder(
+              valueListenable: drawn,
+              builder: (_, drawn, _) => Column(
+                children: [
+                  for (var i = 0; i < 40; i++)
+                    if (i == 16)
+                      drawn
+                          ? const SizedBox(height: 180)
+                          : const SizedBox(height: 62, child: Text('source'))
+                    else
+                      SizedBox(
+                        height: 62,
+                        child: Text('word $i', style: const TextStyle(height: 2)),
+                      ),
+                ],
+              ),
+            ),
+      place: const ChatScrollAnchor(
+        messageId: 'message-1',
+        offsetWithinMessage: -62.0 * 15 - 10,
+      ),
+    );
+    final before = _onScreen(tester);
+    check(before['word 15']).equals(50);
+
+    drawn.value = true;
+    await tester.pump();
+
+    final now = _onScreen(tester);
+    check(now['word 15']).equals(50);
+    check(now['word 17']).equals(before['word 17']! + 118);
+  });
+
+  testWidgets('words that are there twice are held at their own place', (
+    tester,
+  ) async {
+    final above = ValueNotifier(0);
+    addTearDown(above.dispose);
+    await _openRows(
+      tester,
+      3,
+      (index) => index != 1
+          ? _short(index)
+          : ValueListenableBuilder(
+              valueListenable: above,
+              builder: (_, above, _) => Column(
+                children: [
+                  for (var i = -above; i < 40; i++)
+                    SizedBox(
+                      height: 62,
+                      // The 10th and the 15th line say the same.
+                      child: Text('word ${i == 15 ? 10 : i}'),
+                    ),
+                ],
+              ),
+            ),
+      place: const ChatScrollAnchor(
+        messageId: 'message-1',
+        offsetWithinMessage: -62.0 * 15,
+      ),
+    );
+    final before = _onScreen(tester);
+    check(before['word 10']).equals(60);
+
+    above.value = 5;
+    await tester.pump();
+
+    check(_onScreen(tester)['word 16']).equals(before['word 16']);
+  });
+
+  // As a formula within a line, whose source is lower than its drawing.
+  testWidgets('the lines on screen stay where one above them in the same '
+      'paragraph gets taller', (tester) async {
+    final height = ValueNotifier(14.0);
+    addTearDown(height.dispose);
+    await _openRows(
+      tester,
+      3,
+      (index) => index != 1
+          ? _short(index)
+          : ValueListenableBuilder(
+              valueListenable: height,
+              builder: (_, height, _) => Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(text: 'So '),
+                    WidgetSpan(child: SizedBox(width: 20, height: height)),
+                    for (var i = 0; i < 1200; i++) TextSpan(text: ' word$i'),
+                  ],
+                ),
+              ),
+            ),
+      place: const ChatScrollAnchor(
+        messageId: 'message-1',
+        offsetWithinMessage: -900,
+      ),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.byWidgetPredicate(
+        (widget) => widget is RichText && widget.text.toPlainText().length > 900,
+      ),
+    );
+    double topOf(TextPosition word) => paragraph
+        .localToGlobal(paragraph.getOffsetForCaret(word, Rect.zero))
+        .dy;
+    final first = paragraph.localToGlobal(Offset.zero).dy;
+    check(first).isLessThan(0);
+    check(first + paragraph.size.height).isGreaterThan(914);
+    final word = paragraph.getPositionForOffset(
+      paragraph.globalToLocal(const Offset(120, 400)),
+    );
+    final before = topOf(word);
+
+    height.value = 90;
+    await tester.pump();
+
+    check(topOf(word)).isCloseTo(before, .5);
+    check(paragraph.localToGlobal(Offset.zero).dy).isLessThan(first - 50);
+  });
+
+  // With Reduce Motion a new question goes to the top at once.
+  for (final (where, last, pinned, go)
+      in <
+        (String, Widget, String?, void Function(ChatTimelineViewportController))
+      >[
+        (
+          'to a message',
+          _below(),
+          null,
+          (list) => list.jumpMessageToTop('message-2'),
+        ),
+        (
+          'to a question that is pinned',
+          const SizedBox(height: 200, child: Text('below')),
+          'message-2',
+          (list) => list.jumpMessageToTop('message-2'),
+        ),
+        (
+          'to the latest',
+          const SizedBox(height: 900, child: Text('below')),
+          null,
+          (list) => list.jumpToLatest(),
+        ),
+      ]) {
+    testWidgets('a place still waited for is left for a jump $where', (
+      tester,
+    ) async {
+      final prepared = ValueNotifier(false);
+      addTearDown(prepared.dispose);
+      final list = ChatTimelineViewportController();
+      await _openRows(
+        tester,
+        3,
+        (index) => switch (index) {
+          0 => _short(0),
+          1 => ValueListenableBuilder(
+            valueListenable: prepared,
+            builder: (_, prepared, _) =>
+                prepared ? _shortLines() : const SizedBox(height: 260),
+          ),
+          _ => last,
+        },
+        place: const ChatScrollAnchor(
+          messageId: 'message-1',
+          offsetWithinMessage: -62.0 * 40,
+        ),
+        controller: list,
+        pinned: pinned,
+      );
+      go(list);
+      await tester.pumpAndSettle();
+      final before = _onScreen(tester)
+        ..removeWhere((text, _) => !text.startsWith('below'));
+      check(before).isNotEmpty();
+
+      prepared.value = true;
+      await tester.pumpAndSettle();
+      final now = _onScreen(tester);
+      check({for (final text in before.keys) text: now[text]})
+          .deepEquals(before);
+    });
   }
 
   testWidgets('a fling passes from below into the last line and goes on', (

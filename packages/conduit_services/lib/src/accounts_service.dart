@@ -34,7 +34,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
-import 'demo_mode.dart';
+import 'package:conduit_core/providers/demo_mode.dart';
 import 'event_bus.dart';
 import 'servers_service.dart';
 import 'settled.dart';

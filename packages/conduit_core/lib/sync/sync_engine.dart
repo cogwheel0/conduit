@@ -49,6 +49,7 @@ import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/search_index_build.dart';
+import 'package:conduit_core/sync/sends_ahead.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/sync/server_print.dart' show messagePrintsOn;
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -646,9 +647,14 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     return _tracked(() => pull.pullChat(chatId, storeIf: storeIf));
   }
 
-  PullSync? _buildPullSync({SyncItemProgressCallback? onProgress}) {
+  /// With [ofSync] its reads let messages pass ([forSync]).
+  PullSync? _buildPullSync({
+    SyncItemProgressCallback? onProgress,
+    bool ofSync = false,
+  }) {
     final db = _boundDb;
-    final client = db == null ? null : _boundClient?.ownedBy(db);
+    final owned = db == null ? null : _boundClient?.ownedBy(db);
+    final client = ofSync ? forSync(owned) : owned;
     final chatLocks = _boundChatLocks;
     if (db == null || client == null || chatLocks == null) return null;
     final remapper = _ensureRemapper();
@@ -730,9 +736,10 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// Engine-internal: the note pull driver (Phase 5, D-11). Shares the engine's
   /// IdRemapper (the §7.3 remap stream is single) + the SEPARATE noteLocks
   /// domain. Null until db/client/remapper are ready.
-  NotePullSync? _buildNotePullSync({int? sessionEpoch}) {
+  NotePullSync? _buildNotePullSync({int? sessionEpoch, bool ofSync = false}) {
     final db = _boundDb;
-    final client = db == null ? null : _boundClient?.ownedBy(db);
+    final owned = db == null ? null : _boundClient?.ownedBy(db);
+    final client = ofSync ? forSync(owned) : owned;
     final noteLocks = _boundNoteLocks;
     if (db == null || client == null || noteLocks == null) return null;
     final remapper = _ensureRemapper();
@@ -846,9 +853,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final clock = _boundClock;
     final backoff = _boundBackoff;
     final completion = _boundCompletionRunner;
-    // The drainer pushes through the PushSync instances embedded in adapters;
-    // _buildAdapters() already builds (and null-guards on) PushSync internally,
-    // so a separate _buildPushSync() here would be a discarded duplicate.
+    // This builds, and null-guards on, the PushSync that the drainer pushes through.
     final adapters = _buildAdapters();
     if (db == null ||
         client == null ||
@@ -905,27 +910,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         if (!identical(_drainer, drainer) || _closed || !ref.mounted) return;
         wake.set(timed: timed, retry: retry);
       },
+      onTried: (op) => sendTried(db, client, op),
       testGate: ref.read(outboxDrainGateProvider),
     );
-  }
-
-  void _retireActiveDrainerRemapperForCleanup() {
-    final drainer = _drainer;
-    final remapper = _remapper;
-    final forward = _remapForward;
-    if (drainer != null && remapper != null) {
-      (_retiredDrainerRemappers[drainer] ??= <IdRemapper>[]).add(remapper);
-      if (forward != null) {
-        (_retiredDrainerRemapForwards[drainer] ??=
-                <StreamSubscription<RemapEvent>>[])
-            .add(forward);
-      }
-    } else {
-      unawaited(forward?.cancel());
-      unawaited(remapper?.dispose());
-    }
-    _remapForward = null;
-    _remapper = null;
   }
 
   void _disposeRetiredDrainerRemappers() {
@@ -1224,6 +1211,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final db = _boundDb;
     final clock = _boundClock;
     final pull = _buildPullSync(
+      ofSync: true,
       onProgress: (completed, total) => _publishProgress(
         cycleEpoch,
         stage: SyncStage.chats,
@@ -1483,18 +1471,5 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         if (cycleEpoch == _sessionEpoch) _ftsBuildInFlight = false;
       }),
     );
-  }
-
-  Future<int?> _readWatermark(int cycleEpoch) async {
-    final db = _boundDb;
-    if (db == null) return null;
-    if (!_cycleStillBound(cycleEpoch, 'before-watermark-state-read')) {
-      return null;
-    }
-    final watermark = await db.syncMetaDao.getPullWatermark();
-    if (!_cycleStillBound(cycleEpoch, 'after-watermark-state-read')) {
-      return null;
-    }
-    return watermark;
   }
 }

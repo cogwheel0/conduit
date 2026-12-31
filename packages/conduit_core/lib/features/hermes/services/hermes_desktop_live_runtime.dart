@@ -68,7 +68,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     _queueDisconnects ??= _rpc.disconnects.listen(
       (_) => _forgetQueuesOnDisconnect(),
     );
-    _announceQueuesOnConnect();
+    _connected();
     _stateSubscription ??= _rpc.events.listen((event) {
       if (_rpc.sessionAuthority) _observeCanonicalEvent(event);
       _turnUsage.observe(event, socket: _rpc.socketGeneration);
@@ -278,6 +278,60 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     String storedId, {
     bool refresh = false,
   }) async => (await _resumeSnapshot(storedId, refresh: refresh)).binding;
+
+  /// The waits of a turn that lost its gateway; [add] takes what it says of it.
+  HermesReachWait _reachWait(void Function(HermesReach event) add) =>
+      HermesReachWait(
+        lifecycle: _lifecycle,
+        tell: (reached) => add(HermesReach(reached: reached)),
+      );
+
+  /// The id of the newest row that [storedId] keeps, 0 for none; null, not known.
+  Future<int?> _newestRowId(String storedId) async {
+    try {
+      final page = _object(
+        await _requestJson(
+          'GET',
+          '/api/sessions/${Uri.encodeComponent(storedId)}/messages',
+          query: {
+            'limit': 1,
+            'offset': 0,
+            'order': 'latest',
+            'include_compacted': true,
+            ..._sessionScope(storedId),
+          },
+        ),
+      );
+      if (!hermesDesktopPageHonorsLatestOrder(page)) return null;
+      final rows = _objects(page, 'messages');
+      return rows.isEmpty ? 0 : rows.last['id'] as int?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether the last prompt that [storedId] keeps is [text], and has its whole
+  /// reply. Only a row [after] the newest one as it was sent: the same words can
+  /// have been asked earlier. Null, that one is not known, and nothing can be said.
+  Future<bool> _hasReplyTo(
+    String storedId,
+    String text, {
+    required int? after,
+  }) async {
+    if (after == null) return false;
+    try {
+      final rows = await getSessionMessages(storedId);
+      final prompt = rows.lastIndexWhere((row) => row['role'] == 'user');
+      final id = prompt < 0 ? null : rows[prompt]['id'];
+      return id is int &&
+          id > after &&
+          rows[prompt]['content']?.toString().trim() == text.trim() &&
+          hermesRowsEndInAnswer(rows.sublist(prompt + 1));
+    } catch (error) {
+      if (hermesOutOfReach(error)) rethrow;
+      return false;
+    }
+  }
 
   /// The profile that owns [storedId] — a Bot Mode chat's own profile, or the
   /// connection's configured one.

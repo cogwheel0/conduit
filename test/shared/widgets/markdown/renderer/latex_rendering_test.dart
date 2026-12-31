@@ -4,10 +4,12 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/markdown/answer_keeper.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/details_group_widget.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/formula_picture.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
 import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:conduit_core/services/semantic_message_builder.dart';
@@ -20,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tex/flutter_tex.dart';
 import 'package:flutter_tex/src/tex_server/tex_rendering_cache.dart';
+import 'package:flutter_tex/src/tex_server/tex_rendering_queue.dart';
 
 void main() {
   Widget buildHarness(String content) {
@@ -36,6 +39,8 @@ void main() {
       ),
     );
   }
+
+  final documents = <String, CompiledMarkdownDocument>{};
 
   setUp(LatexRenderingServer.debugReset);
   tearDown(LatexRenderingServer.debugReset);
@@ -67,6 +72,7 @@ void main() {
     await LatexRenderingServer.ensureStarted();
     renders(tex, svg);
     await tester.pumpWidget(buildHarness('Status: \$$tex\$ today.'));
+    await tester.runAsync(() => FormulaPicture.settled);
     await tester.pumpAndSettle();
   }
 
@@ -268,23 +274,42 @@ void main() {
     const tex = r'\textcolor{red}{x}';
     await draw(tester, tex, undefinedCommand);
     expect(find.text(tex), findsOneWidget);
-    expect(find.byType(SvgPicture), findsNothing);
+    expect(find.byType(FormulaPicture), findsNothing);
   });
 
   testWidgets('a formula keeps the colours it names, and takes the text\'s for '
       'the rest', (tester) async {
     await draw(tester, r'\textcolor{red}{x}y', redThenPlain);
-    final picture = tester.widget<SvgPicture>(find.byType(SvgPicture));
-    final loader = picture.bytesLoader as SvgStringLoader;
     final ink = tester
         .widget<RichText>(find.textContaining('Status:', findRichText: true))
         .text
         .style!
-        .color;
-    expect(loader.theme?.currentColor, ink);
+        .color!;
+    // What was decoded, not the colour asked for.
+    final paint = tester.widget<CustomPaint>(
+      find.descendant(
+        of: find.byType(FormulaPicture),
+        matching: find.byType(CustomPaint),
+      ),
+    );
+    final decoded = (paint.painter! as dynamic).picture as PictureInfo;
+    final pixels = await tester.runAsync(() async {
+      final image = await decoded.picture.toImage(
+        decoded.size.width.ceil(),
+        decoded.size.height.ceil(),
+      );
+      return image.toByteData();
+    });
+    final colours = <int>{
+      for (var at = 0; at < pixels!.lengthInBytes; at += 4)
+        if (pixels.getUint8(at + 3) == 255) pixels.getUint32(at),
+    };
+    int rgba(Color colour) =>
+        (colour.toARGB32() << 8 & 0xFFFFFF00) | colour.toARGB32() >>> 24;
+    expect(colours, containsAll([rgba(const Color(0xFFFF0000)), rgba(ink)]));
     expect(
       find.ancestor(
-        of: find.byType(SvgPicture),
+        of: find.byType(FormulaPicture),
         matching: find.byType(ColorFiltered),
       ),
       findsNothing,
@@ -303,6 +328,7 @@ void main() {
       await tester.pumpWidget(
         buildHarness(completeStreamingMarkdown(answer.substring(0, end))),
       );
+      await tester.runAsync(() => FormulaPicture.settled);
       await tester.pump();
       final shown = answer.substring(0, end);
       expect(
@@ -311,7 +337,7 @@ void main() {
         reason: shown,
       );
       if (end < whole) continue;
-      expect(find.byType(SvgPicture), findsOneWidget, reason: shown);
+      expect(find.byType(FormulaPicture), findsOneWidget, reason: shown);
       expect(find.text(tex), findsNothing, reason: shown);
     }
   });
@@ -340,8 +366,10 @@ void main() {
             ),
           ),
         );
+        await tester.runAsync(() => FormulaPicture.settled);
         await tester.pumpAndSettle();
-        expect(find.byType(SvgPicture), findsOneWidget, reason: tex);
+        expect(find.byType(FormulaPicture), findsOneWidget, reason: tex);
+        expect(find.text(tex), findsNothing, reason: tex);
       }
     }
   });
@@ -477,4 +505,109 @@ void main() {
       expect(find.text('x^2'), findsOneWidget);
     },
   );
+
+  testWidgets('a formula whose picture comes from the cache as its text is '
+      'built anew waits for the others of its answer', (tester) async {
+    final keeper = AnswerKeeper();
+    addTearDown(keeper.dispose);
+    Future<void> show({required bool cached}) => tester.pumpWidget(
+      MaterialApp(
+        home: AnswerKeeperScope(
+          keeper: keeper,
+          child: Column(
+            children: [
+              FormulaInTheMaking(
+                isDrawn: cached,
+                child: cached
+                    ? const DrawnFormula(
+                        source: Text('source'),
+                        drawn: Text('drawn'),
+                      )
+                    : const SizedBox(),
+              ),
+              const FormulaInTheMaking(isDrawn: false, child: SizedBox()),
+            ],
+          ),
+        ),
+      ),
+    );
+    await show(cached: false);
+    await show(cached: true);
+    await tester.pump();
+    expect(find.text('source'), findsOneWidget);
+  });
+
+  for (final (moment, tries) in [
+    ('before its next try', 1),
+    ('after its last try', debugMaxLatexStartupRetryCount + 1),
+  ]) {
+    testWidgets('an engine that did not start for one text and starts for '
+        'another of its answer, $moment, draws both', (tester) async {
+      final keeper = AnswerKeeper();
+      addTearDown(keeper.dispose);
+      // Another one would build every text anew.
+      final theme = AppTheme.light(TweakcnThemes.t3Chat);
+      Widget answer(List<String> parts) => MaterialApp(
+        theme: theme,
+        home: Scaffold(
+          body: AnswerKeeperScope(
+            keeper: keeper,
+            child: Column(
+              children: [
+                for (final part in parts)
+                  ConduitMarkdownWidget(
+                    key: ValueKey(part),
+                    compiledDocument: documents[part] ??=
+                        compilePreparedMarkdownSync(part),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final early = 'Early \$e^$tries\$ and \$g^$tries\$ here.';
+      final later = 'Later \$f^$tries\$ here.';
+      var starts = false;
+      LatexRenderingServer.debugStartOverride = () async {
+        if (!starts) throw StateError('no engine');
+      };
+      await tester.pumpWidget(answer([early]));
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 1; i < tries; i++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(LatexRenderingServer.debugStartInvocationCount, tries);
+
+      starts = true;
+      // Not decoded by an earlier test: such a one waits for nothing.
+      for (final (n, tex) in ['e^$tries', 'f^$tries'].indexed) {
+        renders(tex, redThenPlain.replaceFirst('2.403ex', '2.4$tries${n}ex'));
+      }
+      final last = Completer<String>();
+      TexRenderingCache.render(
+        math: 'g^$tries',
+        mathInputType: MathInputType.teX,
+        onMissing: () =>
+            TexRenderingRequest(future: last.future, cancel: () {}),
+      ).future.ignore();
+      Future<void> drawn() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+          await tester.runAsync(() => FormulaPicture.settled);
+        }
+      }
+
+      await tester.pumpWidget(answer([early, later]));
+      await drawn();
+      // All of an answer's formulas come in one frame.
+      expect(find.text('e^$tries'), findsOneWidget);
+
+      last.complete(redThenPlain.replaceFirst('2.403ex', '2.5${tries}ex'));
+      await drawn();
+      await tester.pumpAndSettle();
+      expect(find.text('e^$tries'), findsNothing);
+      expect(find.text('g^$tries'), findsNothing);
+      expect(find.text('f^$tries'), findsNothing);
+    });
+  }
 }

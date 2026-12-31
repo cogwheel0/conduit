@@ -363,3 +363,32 @@ fn a_queued_message_is_pinned_where_nobody_reads_further_up(cx: &mut TestAppCont
         }
     }
 }
+
+/// Messages that waited come back to the queue, not sent: the next question is none of
+/// theirs.
+#[gpui_kit::test]
+fn a_message_back_in_the_queue_pins_no_other(cx: &mut TestAppContext) {
+    let (page, cx) = Page::open(long_chat(), cx);
+    let mut waits: conduit_protocol::QueuedDraftDto =
+        serde_json::from_value(serde_json::json!({"id": "w1", "text": "Is it far?"})).unwrap();
+    for frozen in [true, false] {
+        waits.frozen = frozen;
+        let drafts = vec![waits.clone()];
+        page.store.update(cx, |s, cx| {
+            s.queue.drafts = drafts;
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+    let mut messages = long_chat();
+    messages.extend([
+        message("q", "user", "From the phone"),
+        message("a1", "assistant", ""),
+    ]);
+    page.daemon
+        .returns::<methods::ChatsGet>(chat_result(messages));
+    page.store.update(cx, |s, cx| s.fetch(cx));
+    cx.run_until_parked();
+    page.frames(60, cx);
+    assert!(!page.transcript.read_with(cx, |t, _| t.holds_turn()));
+}

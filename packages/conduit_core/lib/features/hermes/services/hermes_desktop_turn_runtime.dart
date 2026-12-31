@@ -63,6 +63,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         await createDesktopSession(options: options, cancelToken: cancelToken);
     var binding = await _resume(storedId);
     final freshSession = _freshSessionIds.contains(storedId);
+    // Not waited for: read too late, it only leaves the turn's end unsaid.
+    final newestRow = !_canonical || freshSession
+        ? Future.value(freshSession ? 0 : null)
+        : _newestRowId(storedId);
     final sessionState =
         _sessionTurnStates[binding.storedId] ??
         _sessionTurnStates[binding.runtimeId];
@@ -102,6 +106,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       sessionId: storedId,
       promptAccepted: () => promptAcknowledged,
       promptUnsure: () => promptUnsure && !promptAcknowledged,
+      newestRowBefore: newestRow,
     );
     // Set once the gateway shows this turn running. Until then an idle
     // `session.info` is left over from before the prompt (session setup, a
@@ -169,9 +174,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           state != HermesDesktopTurnState.unsupportedGateway;
     }
 
+    final reach = _reachWait((event) => terminal ? null : controller.add(event));
     void finish({HermesRunError? error, bool authoritativeIdle = false}) {
       if (terminal) return;
       terminal = true;
+      reach.close();
       _ownTurnEnded(submissionId, error);
       _eventBuffer.deactivate(activeRuntimeId);
       if (unrecoveredGap) _emitTranscriptChange(storedId);
@@ -279,7 +286,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // A classified failure's text is its error copy, not an answer,
           // unless Hermes marks it as the partial reply so far.
           final errorCopy = surface != null && !surface.partial;
-          if (answer.unheardThought(payload['reasoning']) case final thought?) {
+          // Not sent while it was written, as where the user's Hermes shows none.
+          // Then it isn't taken up at all: another server can store this answer.
+          final thought = answer.unheardThought(payload['reasoning']);
+          if (thought != null && (showsThinkingIn(binding.storedId) ?? false)) {
             controller.add(thought);
           }
           final whole = errorCopy ? null : answer.complete(content);
@@ -471,6 +481,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     subscription = _rpc.events.listen(handleEvent);
     void reconcileAfterDisconnect() {
       disconnectReconciliationRunning = true;
+      droppedAgain = false;
       final replayFrom = lastSeq;
       // A session authority numbers each session's events in an epoch of its own.
       final epochBefore = canonical ? seqDomain?.$2 : replayEpoch;
@@ -496,6 +507,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
 
       unawaited(() async {
+        Object? unreached;
         try {
           final reconciled = await _resumeSnapshot(storedId, refresh: true);
           if (terminal) return;
@@ -558,7 +570,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             // A drop while it was asked: the next pass asks again.
             if (status == null && droppedAgain) return;
             if (status == null) {
-              finish(error: kHermesAdmissionUnanswered);
+              final whole =
+                  !sessionRunning &&
+                  await _hasReplyTo(storedId, text, after: await newestRow);
+              finish(error: whole ? null : kHermesAdmissionUnanswered);
               if (!unrecoveredGap) _emitTranscriptChange(storedId);
               return;
             }
@@ -571,18 +586,17 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             }
             ended = status == 'terminal';
           }
+          reach.back();
           if (!ended) return;
           finish(authoritativeIdle: !sessionRunning);
           if (!unrecoveredGap) _emitTranscriptChange(storedId);
         } catch (error) {
           releaseHeld();
-          // The socket dropped under this pass (its resume or replay cut
-          // off): another pass follows, as for a drop anywhere else in it.
-          // Only a refusal or a gateway out of reach ends the turn.
-          if (error is HermesDesktopRpcException && error.disconnected) {
+          if (hermesOutOfReach(error)) {
+            unreached = error;
             droppedAgain = true;
           } else if (!terminal) {
-            // The turn goes on without this window, or is over already.
+            // Refused: the turn goes on without us.
             finish(
               error: HermesRunError(
                 error.toString(),
@@ -591,11 +605,31 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             );
           }
         } finally {
+          // The gateway was not reached, or the socket dropped while this pass
+          // ran (its replay or resume cut off): the turn is reconciled again
+          // after a wait, rather than left open.
+          final again = droppedAgain && !terminal;
+          if (again && !await reach.again(until: cancelToken?.whenCancel)) {
+            // Too long out of reach: the turn goes on without us. Its chat is
+            // read again once Hermes is back, and shows no turn until then.
+            _unheardEnds.add(storedId);
+            if (hasAuthoritativeState()) {
+              _applyAuthoritativeRunning(
+                false,
+                storedId: binding.storedId,
+                runtimeId: binding.runtimeId,
+              );
+            }
+            finish(
+              error: HermesRunError(
+                '${unreached ?? 'Hermes could not be reached.'}',
+                code: AnswerErrorCode.hermesUnsure,
+              ),
+            );
+          }
           disconnectReconciliationRunning = false;
-          // A drop while this pass ran (its replay or resume cut off): the
-          // turn is reconciled again rather than left open.
-          if (droppedAgain && !terminal) {
-            droppedAgain = false;
+          // A stop ends the turn itself.
+          if (again && !terminal && cancelToken?.isCancelled != true) {
             reconcileAfterDisconnect();
           }
         }
@@ -1873,40 +1907,39 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
 
   Future<void> _runtimeResolveApprovalChoice(
     String runId, {
+    String? storedSessionId,
     required String approvalId,
     required String choice,
+    bool Function()? stillValid,
   }) async {
     if (!const {'once', 'session', 'always', 'deny'}.contains(choice)) {
       throw ArgumentError.value(choice, 'choice');
+    }
+    if (storedSessionId != null) {
+      runId = (await _resume(storedSessionId)).runtimeId;
     }
     await _ensureConnected();
     if (_canonical) {
       // A session authority asks approvals as events, by prompt id. One it
       // no longer lists was settled elsewhere, which closes the card too.
-      await _answerCanonicalPrompt(runId, approvalId, value: choice);
+      await _answerCanonicalPrompt(
+        runId,
+        approvalId,
+        value: choice,
+        stillValid: stillValid,
+      );
     } else {
       // [approvalId] is the server request's id; `expired` means another
       // surface or the deadline settled it first, which closes it too.
-      await _answerServerRequest(runId, approvalId, {'choice': choice});
+      await _answerServerRequest(runId, approvalId, {
+        'choice': choice,
+      }, stillValid: stillValid);
     }
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
       connectionId: config.connectionId,
       runtimeId: runId,
       requestId: approvalId,
-    );
-  }
-
-  Future<void> _runtimeResolveApprovalChoiceForSession(
-    String storedSessionId, {
-    required String approvalId,
-    required String choice,
-  }) async {
-    final binding = await _resume(storedSessionId);
-    await _runtimeResolveApprovalChoice(
-      binding.runtimeId,
-      approvalId: approvalId,
-      choice: choice,
     );
   }
 

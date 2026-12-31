@@ -102,8 +102,10 @@ class OutboxDrainer {
     Future<bool> Function()? needsHttps,
     bool Function()? isCurrent,
     void Function({int? timed, int? retry})? onWait,
+    Future<void> Function(OutboxOp op)? onTried,
     Future<void> Function()? testGate,
   }) : _db = db,
+       _onTried = onTried,
        _testGate = testGate,
        _onWait = onWait,
        _clock = clock,
@@ -161,6 +163,9 @@ class OutboxDrainer {
   /// Whether only the server's https address helps, asked about what would wait
   /// for the server.
   final Future<bool> Function()? _needsHttps;
+
+  /// Told of an op once its attempt is over, whether or not it is done.
+  final Future<void> Function(OutboxOp op)? _onTried;
 
   /// Its answer in this drain, for all that would wait in it.
   Future<bool>? _httpsThisDrain;
@@ -610,6 +615,7 @@ class OutboxDrainer {
       if (answers) _answersUnderWay++;
       try {
         await _process(op);
+        await _onTried?.call(op);
       } finally {
         if (answers) _answersUnderWay--;
         _underWay.remove(op.seq);

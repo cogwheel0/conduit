@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
@@ -42,7 +43,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatShareLinkState,
         ShareLinkUnavailable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatCapabilitiesProvider;
+    show libreChatSharingOfferedProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show
         LibreChatChatUnavailableException,
@@ -550,8 +551,7 @@ final class ChatsService {
 
     follow(openWebUiChatActionAllowedProvider('export'));
     follow(openWebUiChatPermissionsProvider);
-    // As last loaded: a read that fails and is retried says nothing new.
-    follow(libreChatCapabilitiesProvider.select((state) => state.value));
+    follow(libreChatSharingOfferedProvider);
     follow(chatMarkUnreadSupportedProvider);
     follow(foldersAvailableProvider);
     follow(isOnlineProvider);
@@ -3364,12 +3364,16 @@ final class ChatsService {
     List<core.ChatMessage>? within,
     bool olderUnloaded = false,
   }) async {
+    // What another connection shows isn't known.
+    final shown =
+        answeredBy != null ||
+        hermesThoughtsShown(_container.read(hermesApiServiceProvider), chatId);
     messages = [
       for (final message in shownAnswers(
         messages,
         _container.read(apiServiceProvider),
       ))
-        withThoughts(message, chatId),
+        withThoughts(message, chatId, shown: shown),
     ];
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,

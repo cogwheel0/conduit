@@ -73,13 +73,14 @@ Future<_RecordingController> _pumpRoot(
   bool personalConnections = false,
   bool chatDataControls = false,
   PersonalConnectionsAccess? personalAccess,
+  bool demo = false,
 }) async {
   final controller = _RecordingController();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         settingsControllerProvider.overrideWithValue(controller),
-        reviewerModeProvider.overrideWithValue(false),
+        reviewerModeProvider.overrideWithValue(demo),
         isAuthLoadingProvider2.overrideWithValue(false),
         currentUserProvider2.overrideWithValue(_user),
         currentUserProvider.overrideWith((ref) async => _user),
@@ -156,6 +157,27 @@ void main() {
     check(find.text('page ${NativeSheetRoutes.workspace}').evaluate()).length
         .equals(1);
     check(controller.changes).isEmpty();
+  });
+
+  testWidgets('in the demo the root is for the demo, not for the account beside '
+      'it: its card leads to Accounts, and Sign out leaves it', (tester) async {
+    final controller = await _pumpRoot(tester, demo: true);
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    check(find.text(l10n.demoBadge).evaluate()).isNotEmpty();
+    check(find.text(_user.email).evaluate()).isEmpty();
+    check(_row(NativeSheetRoutes.profile).evaluate()).isEmpty();
+
+    await tester.scrollUntilVisible(_row(nativeDemoLeaveActionId), 300);
+    await tester.tap(_row(nativeDemoLeaveActionId));
+    await tester.pumpAndSettle();
+    check(controller.changes.map((change) => change.$1))
+        .deepEquals([nativeDemoLeaveActionId]);
+
+    await tester.scrollUntilVisible(_row(nativeAccountsDetailId), -300);
+    await tester.tap(_row(nativeAccountsDetailId));
+    await tester.pumpAndSettle();
+    check(find.text('page $nativeAccountsDetailId').evaluate()).length
+        .equals(1);
   });
 
   testWidgets("the root puts its closed pages in the device's new language, "

@@ -154,7 +154,7 @@ HermesPendingApproval? pendingHermesApprovalOf(
   bool includeResolving = false,
 }) {
   final open = _openApproval(message);
-  if (open == null) return null;
+  if (open == null || !hermesCardAskedHere(ref, message)) return null;
   final (:runId, :approvalId, :restored, :storedSessionId, data: approval) =
       open;
   final resolving = approval['state'] == 'resolving';
@@ -302,7 +302,10 @@ Future<bool> resolveHermesApproval(
     return false;
   }
   final conversation = ref.read(activeConversationProvider) as Conversation?;
-  if (conversation == null) return false;
+  if (conversation == null ||
+      !hermesCardAskedHere(ref, _openChatRow(ref, approval.messageId))) {
+    return false;
+  }
   if (approval.restoredDesktopDecision) {
     return _resolveRestoredHermesDesktopApproval(
       ref,
@@ -398,19 +401,18 @@ Future<bool> resolveHermesApproval(
   }
 
   if (!setState('resolving', expected: 'pending')) return false;
+  // Still this run's, on the connection it runs on, once the session is there.
+  bool stillValid() =>
+      identical(ref.read(hermesApiServiceProvider), service) &&
+      registry.promptOf(generationToken) == run.prompt;
   try {
-    final storedSessionId = approval.storedSessionId;
-    if (service is HermesDesktopApiService && storedSessionId != null) {
-      await service.resolveApprovalChoiceForSession(
-        storedSessionId,
-        approvalId: approval.approvalId,
-        choice: choice,
-      );
-    } else if (service is HermesDesktopApiService) {
+    if (service is HermesDesktopApiService) {
       await service.resolveApprovalChoice(
         approval.runId,
+        storedSessionId: approval.storedSessionId,
         approvalId: approval.approvalId,
         choice: choice,
+        stillValid: stillValid,
       );
     } else if (service is HermesApiService) {
       await service.resolveApproval(
@@ -462,15 +464,16 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
   final configController =
       ref.read(hermesConfigProvider.notifier) as HermesConfigController;
   final admission = configController.captureSessionActionAdmission();
-  bool ownsDecision() {
-    if (isCurrent?.call() == false) return false;
-    if (!identical(ref.read(hermesApiServiceProvider), service)) return false;
-    final active = ref.read(activeConversationProvider) as Conversation?;
-    final activeStoredId = active?.metadata['hermesSessionId']?.toString();
-    return active?.id == conversation.id &&
-        activeStoredId != null &&
-        service.sessionIdsReferToSameBinding(activeStoredId, storedSessionId);
-  }
+  bool ownsDecision() =>
+      isCurrent?.call() != false &&
+      identical(ref.read(hermesApiServiceProvider), service) &&
+      hermesCardIsOpenChats(
+        ref,
+        service,
+        ownerConversationId: conversation.id,
+        messageId: approval.messageId,
+        storedSessionId: storedSessionId,
+      );
 
   if (admission == null || !ownsDecision()) return false;
   final messagesNotifier =
@@ -499,11 +502,19 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
   // under way owns it.
   if (!update('pending', 'resolving')) return false;
   try {
-    await service.resolveApprovalChoiceForSession(
-      storedSessionId,
+    await service.resolveApprovalChoice(
+      approval.runId,
+      storedSessionId: storedSessionId,
       approvalId: approval.approvalId,
       choice: choice,
+      stillValid: () =>
+          configController.sessionActionAdmissionIsCurrent(admission) &&
+          ownsDecision(),
     );
+  } on HermesDecisionAnswerWithdrawn {
+    // Nothing went out: it can be answered again.
+    update('resolving', 'pending');
+    return false;
   } catch (_) {
     if (ownsDecision()) update('resolving', 'pending');
     return false;

@@ -211,7 +211,7 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     final accountNow = ref.read(settledActiveAccountIdProvider);
     final personNow = (
       account: accountNow,
-      holder: ref.read(activeAccountHolderProvider),
+      holder: ref.read(activeAccountHolderProvider.notifier).of(accountNow),
     );
     final approvals = ref.read(pendingApprovalChatIdsProvider.notifier);
     final approvalsNow = ref.read(pendingApprovalChatIdsProvider);

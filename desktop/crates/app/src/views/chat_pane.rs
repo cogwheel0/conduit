@@ -164,6 +164,8 @@ pub struct ChatPane {
     /// A new chat's first send handing over to its transcript: when it
     /// began, and the greeting that fades out (see [`Handoff`]).
     handoff: Option<Handoff>,
+    /// The height of the empty chat's page, which its greeting stands in.
+    greeting_page: Rc<std::cell::Cell<f32>>,
     /// The handoff question showing now (its request) and what takes it
     /// away once another window answers it or it runs out of time.
     handoff_ask: Option<(String, crate::shell::sheet::SheetCloser)>,
@@ -265,7 +267,7 @@ pub mod earlier;
 mod first_message;
 pub mod more_items;
 pub mod new_chat_folder;
-mod not_loaded;
+pub(crate) mod not_loaded;
 mod queue;
 mod send_here;
 pub mod send_refusal;
@@ -312,6 +314,9 @@ struct OfferKey {
 pub struct Handoff {
     pub start: std::time::Instant,
     pub greeting: String,
+    /// The height it stood in, above the message box: the chat's page goes on under
+    /// that, and the box gets lower as it is emptied.
+    pub page: f32,
     pub temporary: bool,
     /// Its model's server keeps every chat ([`ChatPane::kept_elsewhere`]).
     pub kept_elsewhere: bool,
@@ -343,6 +348,13 @@ impl Handoff {
         use conduit_components::motion::specs;
         elapsed >= specs::HANDOFF_IN.duration.max(specs::HANDOFF_OUT.duration)
     }
+}
+
+/// The daemon's word for the sign-in that is in charge. None for a LibreChat account: that
+/// is one person's.
+fn sign_in_word(accounts: &crate::stores::accounts::AccountsStore) -> String {
+    let list = (accounts.list.as_ref()).filter(|_| !accounts.libre_chat_in_charge());
+    list.map_or_else(String::new, |l| l.in_charge.clone())
 }
 
 impl ChatPane {
@@ -389,8 +401,10 @@ impl ChatPane {
         // Settings › Chat's choices, before the composer first draws.
         let prefs = ComposerPrefs::from_settings(stores.app_settings.read(cx).settings());
         let accounts = UploadAccounts::now(stores.accounts.read(cx));
+        let word = sign_in_word(stores.accounts.read(cx));
         composer_store.update(cx, |c, cx| {
             c.accounts = accounts;
+            c.starts_in(&word);
             c.keep_items(draft_copies::daemon_copies(), cx);
             c.set_prefs(prefs, cx)
         });
@@ -494,12 +508,13 @@ impl ChatPane {
                 if active != this.account {
                     this.start_over_for(active, cx);
                 }
-                let all = this.stores.accounts.read(cx).accounts();
-                let ended = all.iter().filter(|a| !a.has_session);
+                let accounts = this.stores.accounts.read(cx);
+                let ended = accounts.accounts().iter().filter(|a| !a.has_session);
                 let ended: Vec<_> = ended.map(|a| a.id.clone()).collect();
+                let word = sign_in_word(accounts);
                 this.composer_store.update(cx, |c, cx| {
                     ended.iter().for_each(|id| c.session_ended(id, cx));
-                    c.sessions_are(&ended, cx);
+                    c.sessions_are(&ended, &word, cx);
                 });
             }),
             cx.subscribe(&stores.accounts, |this, _, event, cx| {
@@ -782,6 +797,7 @@ impl ChatPane {
             cloning_shared: false,
             thread_chat: None,
             handoff: None,
+            greeting_page: Rc::default(),
             handoff_ask: None,
             handoff_settled: Default::default(),
             find_input,
@@ -1493,9 +1509,11 @@ impl ChatPane {
         crate::stores::chat::forget_held_edits(cx);
         self.account = active;
         let accounts = UploadAccounts::now(self.stores.accounts.read(cx));
+        let word = sign_in_word(self.stores.accounts.read(cx));
         self.composer_store.update(cx, |c, cx| {
             c.reset(cx);
             c.accounts = accounts;
+            c.starts_in(&word);
         });
         self.composer.update(cx, |c, cx| c.forget_account(cx));
         // A first send of the last account's no longer holds
@@ -2441,6 +2459,7 @@ impl ChatPane {
         self.handoff = Some(Handoff {
             start: cx.background_executor().now(),
             greeting: self.greeting(cx),
+            page: self.greeting_page.get(),
             temporary,
             kept_elsewhere,
         });
@@ -4613,7 +4632,10 @@ impl ChatPane {
         let leaving = (greeting > 0.001).then(|| {
             div()
                 .absolute()
-                .inset_0()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(h.page))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -5343,6 +5365,7 @@ impl Render for ChatPane {
             .then(|| crate::views::chat::call::strip(&self.stores.call, cx));
         let transcript = self.shown_transcript(cx);
         let room_probe = transcript.as_ref().map(|t| composer_room_probe(t, cx));
+        let dock = transcript.as_ref().map(|t| t.read(cx).dock().clone());
         let body: AnyElement = match transcript {
             // The phone's new chat: the greeting in the middle of the page,
             // the composer at the bottom where every chat has it.
@@ -5363,6 +5386,18 @@ impl Render for ChatPane {
                         .px(px(32.))
                         // At the optical centre: a little above the middle.
                         .pb(px(EMPTY_LIFT))
+                        .relative()
+                        .child({
+                            let page = self.greeting_page.clone();
+                            gpui_kit::canvas(
+                                move |bounds, _, _| page.set(f32::from(bounds.size.height)),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                        })
                         .child(empty_chat_words(self.greeting(cx), &t))
                         .when(temporary && !self.kept_elsewhere(cx), |d| {
                             d.child(
@@ -5384,6 +5419,7 @@ impl Render for ChatPane {
                             .take()
                             .unwrap_or_else(|| self.composer.clone().into_any_element()),
                         column,
+                        None,
                     )),
                 )
                 .into_any_element(),
@@ -5459,6 +5495,7 @@ impl Render for ChatPane {
                                     .unwrap_or_else(|| self.composer.clone().into_any_element())
                             },
                             column,
+                            dock.as_ref(),
                         )),
                 )
                 .into_any_element(),
@@ -5962,8 +5999,6 @@ struct Waiting {
     text: String,
 }
 
-/// The composer's place at the bottom of the chat column, with toasts and
-/// a card (an approval) docked above it.
 /// Measures the floating composer (and what docks on it) as laid out and
 /// gives its height to the transcript, which keeps its end that far up;
 /// a change asks for the next frame, which redraws the transcript.
@@ -6003,13 +6038,52 @@ fn empty_chat_words(text: String, t: &conduit_components::theme::ConduitTheme) -
 /// How much wider than the transcript's column the composer capsule is
 /// (SPEC: 728 against 720).
 const COMPOSER_OVERHANG: f32 = 8.;
+/// Under the capsule.
+const DOCK_BOTTOM: f32 = 16.;
 
+/// Tells `height` how high what it is laid over is.
+fn height_probe(height: impl Fn(f32) + 'static) -> AnyElement {
+    gpui_kit::canvas(
+        move |bounds, _, _| height(f32::from(bounds.size.height)),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// The composer's place at the bottom of the chat column, with toasts and
+/// a card (an approval) docked above it. `over` the chat's page, which learns how high
+/// each is; else at the end of an empty one, where the toasts lie over the words above.
 fn composer_dock(
     toasts: Option<AnyElement>,
     docked: Option<AnyElement>,
     composer: AnyElement,
     column: f32,
+    over: Option<&crate::views::chat::transcript::Dock>,
 ) -> impl IntoElement {
+    let toasts = match over {
+        Some(dock) => {
+            let notices = dock.notices.clone();
+            let probe = height_probe(move |height| notices.set(height));
+            div().relative().child(probe).children(toasts)
+        }
+        None => {
+            let toasts = div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .children(toasts);
+            div().relative().child(toasts)
+        }
+    };
+    let probe = over.map(|dock| {
+        let message_box = dock.message_box.clone();
+        height_probe(move |height| message_box.set(Some(height + DOCK_BOTTOM)))
+    });
     div()
         .relative()
         .flex_none()
@@ -6017,7 +6091,7 @@ fn composer_dock(
         .flex_col()
         .items_center()
         .px(px(32.))
-        .pb(px(16.))
+        .pb(px(DOCK_BOTTOM))
         .child(
             div()
                 .w_full()
@@ -6028,9 +6102,9 @@ fn composer_dock(
                 .flex_col()
                 // The card brings its own gap (it opens and closes with it),
                 // as each toast does.
-                .children(toasts)
+                .child(toasts)
                 .children(docked)
-                .child(composer),
+                .child(div().relative().children(probe).child(composer)),
         )
 }
 
@@ -6262,6 +6336,7 @@ mod tests {
         mod auto_playback;
         mod behind_the_box;
         mod chat_menu;
+        mod docked_over;
         mod draft_read;
         mod greeting;
         mod hermes_sign_in;
