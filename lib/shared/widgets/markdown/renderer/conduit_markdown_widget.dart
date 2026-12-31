@@ -609,10 +609,19 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
         onError: (Object error, StackTrace stackTrace) {
           if (!mounted ||
               !identical(_latexStartupFuture, startupFuture) ||
-              !widget.document.hasLatex ||
-              LatexRenderingServer.isStarted) {
+              !widget.document.hasLatex) {
             return;
           }
+          // Another text can start it: this one draws its formulas then, too.
+          unawaited(
+            LatexRenderingServer.runs.then((_) {
+              if (!mounted || !identical(_latexStartupFuture, startupFuture)) {
+                return;
+              }
+              _cancelLatexStartupRetry();
+              _startLatexStartup(notify: true);
+            }),
+          );
           _scheduleLatexStartupRetry();
         },
       ),

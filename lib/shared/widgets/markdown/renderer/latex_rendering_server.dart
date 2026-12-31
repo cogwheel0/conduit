@@ -15,6 +15,7 @@ class LatexRenderingServer {
 
   static Future<void>? _startFuture;
   static bool _started = false;
+  static Completer<void> _runs = Completer<void>();
   @visibleForTesting
   static Future<void> Function()? debugStartOverride;
   @visibleForTesting
@@ -22,6 +23,9 @@ class LatexRenderingServer {
 
   /// Whether the renderer has completed startup.
   static bool get isStarted => _started;
+
+  /// Completes once the renderer runs, whoever started it.
+  static Future<void> get runs => _runs.future;
 
   /// Starts the renderer once and returns the in-flight startup future.
   static Future<void> ensureStarted() {
@@ -60,6 +64,7 @@ class LatexRenderingServer {
         await TeXRenderingServer.start();
       }
       _started = true;
+      if (!_runs.isCompleted) _runs.complete();
       DebugLogger.log(
         'latex-started',
         scope: 'chat/markdown',
@@ -81,6 +86,7 @@ class LatexRenderingServer {
   static void debugReset() {
     _startFuture = null;
     _started = false;
+    _runs = Completer<void>();
     debugStartOverride = null;
     debugStartInvocationCount = 0;
   }

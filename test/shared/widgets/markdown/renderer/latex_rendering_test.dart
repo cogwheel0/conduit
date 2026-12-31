@@ -505,54 +505,60 @@ void main() {
     },
   );
 
-  testWidgets('a formula is drawn though the engine never started for another '
-      'of its answer', (tester) async {
-    final keeper = AnswerKeeper();
-    // Another one would build every text anew.
-    final theme = AppTheme.light(TweakcnThemes.t3Chat);
-    addTearDown(keeper.dispose);
-    Widget answer(List<String> parts) => MaterialApp(
-      theme: theme,
-      home: Scaffold(
-        body: AnswerKeeperScope(
-          keeper: keeper,
-          child: Column(
-            children: [
-              for (final part in parts)
-                ConduitMarkdownWidget(
-                  key: ValueKey(part),
-                  compiledDocument: documents[part] ??=
-                      compilePreparedMarkdownSync(part),
-                ),
-            ],
+  for (final (moment, tries) in [
+    ('before its next try', 1),
+    ('after its last try', debugMaxLatexStartupRetryCount + 1),
+  ]) {
+    testWidgets('an engine that did not start for one text and starts for '
+        'another of its answer, $moment, draws both', (tester) async {
+      final keeper = AnswerKeeper();
+      addTearDown(keeper.dispose);
+      // Another one would build every text anew.
+      final theme = AppTheme.light(TweakcnThemes.t3Chat);
+      Widget answer(List<String> parts) => MaterialApp(
+        theme: theme,
+        home: Scaffold(
+          body: AnswerKeeperScope(
+            keeper: keeper,
+            child: Column(
+              children: [
+                for (final part in parts)
+                  ConduitMarkdownWidget(
+                    key: ValueKey(part),
+                    compiledDocument: documents[part] ??=
+                        compilePreparedMarkdownSync(part),
+                  ),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    const early = r'Early $e^1$ here.';
-    const later = r'Later $e^2$ here.';
-    var starts = false;
-    LatexRenderingServer.debugStartOverride = () async {
-      if (!starts) throw StateError('no engine');
-    };
-    await tester.pumpWidget(answer([early]));
-    await tester.pump(const Duration(seconds: 1));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(seconds: 1));
-    }
-    expect(
-      LatexRenderingServer.debugStartInvocationCount,
-      debugMaxLatexStartupRetryCount + 1,
-    );
+      );
+      final early = 'Early \$e^$tries\$ here.';
+      final later = 'Later \$f^$tries\$ here.';
+      var starts = false;
+      LatexRenderingServer.debugStartOverride = () async {
+        if (!starts) throw StateError('no engine');
+      };
+      await tester.pumpWidget(answer([early]));
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 1; i < tries; i++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(LatexRenderingServer.debugStartInvocationCount, tries);
 
-    starts = true;
-    // Not decoded by an earlier test: such a one waits for nothing.
-    renders('e^2', redThenPlain.replaceFirst('2.403ex', '2.404ex'));
-    await tester.pumpWidget(answer([early, later]));
-    await tester.pump();
-    await tester.runAsync(() => FormulaPicture.settled);
-    await tester.pumpAndSettle();
-    expect(find.text('e^1'), findsOneWidget);
-    expect(find.text('e^2'), findsNothing);
-  });
+      starts = true;
+      // Not decoded by an earlier test: such a one waits for nothing.
+      for (final (n, tex) in ['e^$tries', 'f^$tries'].indexed) {
+        renders(tex, redThenPlain.replaceFirst('2.403ex', '2.4$tries${n}ex'));
+      }
+      await tester.pumpWidget(answer([early, later]));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.runAsync(() => FormulaPicture.settled);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('e^$tries'), findsNothing);
+      expect(find.text('f^$tries'), findsNothing);
+    });
+  }
 }
