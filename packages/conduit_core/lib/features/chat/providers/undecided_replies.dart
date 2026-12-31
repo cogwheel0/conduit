@@ -112,7 +112,12 @@ class UndecidedReplies {
   bool get isOver => _over;
   bool _over = false;
 
-  void _end() => _over = true;
+  /// Who waits for one of them ([settled]) waits no more.
+  void _end() {
+    _over = true;
+    _waiting.values.expand((replies) => replies).forEach(_settle);
+    _waiting.clear();
+  }
 
   /// Told the chat of a reply that was looked for, once a copy settled it, for a
   /// host whose pages don't follow the core's.

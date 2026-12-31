@@ -221,12 +221,13 @@ Future<void> _lookForReply(
   Conversation? copy;
   for (final wait in [...undecidedReplyLooks, null]) {
     await (wait == null ? settled : Future.any([pause(wait), settled]));
+    // An answer being written has the page. The look waits for its end.
+    while (undecided.has(chatId, reply) &&
+        (whileOpen(() => container.read(isChatStreamingProvider)) ?? false)) {
+      await Future.any([pause(undecidedReplyLooks.first), settled]);
+    }
     if (undecided.isOver) return;
     if (!undecided.has(chatId, reply)) break;
-    // An answer being written has the page.
-    if (whileOpen(() => container.read(isChatStreamingProvider)) ?? false) {
-      continue;
-    }
     try {
       copy = await _readSharedChat(owner, chatId, undecided, sent: handle);
     } catch (_) {

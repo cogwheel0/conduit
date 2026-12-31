@@ -15,6 +15,8 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -846,6 +848,69 @@ void main() {
       await nothingKept();
     });
   }
+
+  test('while an answer is written elsewhere no look for one is used up', () async {
+    final box = await openBox();
+    web.send = _Send.lost;
+    var now = DateTime.now();
+    await withClock(Clock(() => now), () => send('And storks?'));
+    void elsewhere({required bool streams}) => app.container
+        .read(chatMessagesProvider.notifier)
+        .setMessages([
+          ChatMessage(
+            id: 'long',
+            role: 'assistant',
+            content: 'Once upon',
+            timestamp: DateTime.utc(2026),
+            isStreaming: streams,
+            metadata: const {'transport': kDirectTransport},
+          ),
+        ]);
+    final herons = app.container.read(activeConversationProvider)!;
+    app.container
+        .read(activeConversationProvider.notifier)
+        .set(herons.copyWith(id: 'mine', userId: null, messages: const []));
+    elsewhere(streams: true);
+    check(app.container.read(isChatStreamingProvider)).isTrue();
+    now = now.add(requestMayBeUnderWay);
+    web.onRead = (_) => null;
+    for (final _ in [...undecidedReplyLooks, ...undecidedReplyLooks]) {
+      nextLook.complete();
+      await pumpEventQueue();
+    }
+    check(web.reads).equals(0);
+
+    elsewhere(streams: false);
+    nextLook.complete();
+    await pumpEventQueue();
+    check(web.reads).equals(1);
+    check(app.container.read(undecidedRepliesProvider).hasAny(_chat)).isFalse();
+    await openAgain();
+    check(await box()).equals('And storks?');
+  });
+
+  test('one that waits ends with its sign-in, also after the last look', () async {
+    web.send = _Send.lost;
+    var now = DateTime.now();
+    await withClock(Clock(() => now), () => send('And storks?'));
+    web.readable = false;
+    now = now.add(requestMayBeUnderWay);
+    final undecided = app.container.read(undecidedRepliesProvider);
+    final reply = withClock(Clock(() => now), () => undecided.of(_chat)).single;
+    for (final _ in undecidedReplyLooks) {
+      nextLook.complete();
+      await pumpEventQueue();
+    }
+    var over = false;
+    unawaited(undecided.settled(reply).then((_) => over = true));
+    await pumpEventQueue();
+    check(over).isFalse();
+    app.container.invalidate(openWebUiAuthSessionEpochProvider);
+    app.container.read(undecidedRepliesProvider);
+    await pumpEventQueue();
+    check(over).isTrue();
+    check(undecided.arrived(reply)).isNull();
+  });
 
   test('one that waits can be put away', () async {
     final box = await openBox();
