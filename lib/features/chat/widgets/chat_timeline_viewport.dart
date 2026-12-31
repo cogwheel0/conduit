@@ -705,8 +705,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   int _refreshGeneration = 0;
   double? _lastUsableBottom;
 
-  /// A pinned question that comes in another row's place in this frame. It goes
-  /// up from where that row's words were: it can have a time line above it.
+  /// A question that is pinned in this frame and was there, or takes another
+  /// row's place. It goes up from where the words were: a time line can come in
+  /// above it.
   _VisibleAnchor? _cameInPlace;
 
   double get _pinReserve =>
@@ -1092,13 +1093,20 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _scheduleLayoutMaintenance();
   }
 
-  /// Where the row is that [id] replaces in this update, before it goes.
+  /// Where the row is that [id] replaces in this update, before it goes, or
+  /// where its own is.
   _VisibleAnchor? _placeTakenBy(String? id) {
-    if (id == null || _messageIdSet.contains(id)) return null;
+    if (id == null) return null;
     final index = widget.messageIds.indexOf(id);
-    final gone = index < 0 ? null : _messageIds.elementAtOrNull(index);
-    if (gone == null || widget.messageIds.contains(gone)) return null;
-    final place = _captureVisibleMaintenanceAnchorForMessage(gone);
+    final row = _messageIdSet.contains(id)
+        ? id
+        : index < 0
+        ? null
+        : _messageIds.elementAtOrNull(index);
+    if (row == null || row != id && widget.messageIds.contains(row)) {
+      return null;
+    }
+    final place = _captureVisibleMaintenanceAnchorForMessage(row);
     return place == null ? null : _VisibleAnchor(id, place.offsetFromTopInset);
   }
 

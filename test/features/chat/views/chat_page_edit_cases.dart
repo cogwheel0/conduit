@@ -8,6 +8,8 @@ void _edits() {
     ('Open WebUI, after a pause', false, false, const Duration(minutes: 90)),
     ('Open WebUI, on another day', false, false, const Duration(days: 3)),
     ('Hermes', true, false, Duration.zero),
+    ('Hermes, after a pause', true, false, const Duration(minutes: 90)),
+    ('Hermes, on another day', true, false, const Duration(days: 3)),
     ('Hermes, which refuses it', true, true, const Duration(days: 3)),
   ]) {
     testWidgets('a question that is edited near the end only goes up: $what', (
@@ -110,11 +112,11 @@ void _edits() {
         check(top()).isLessThan(pressed - 100);
         check(chat.state.last.isStreaming).isTrue();
         check(find.text('markEditedx and in winter?').evaluate()).isNotEmpty();
-        // The one above the question; the first message's isn't built.
-        if (!hermes) {
-          check(
-            find.byType(TranscriptTimeLine).evaluate().length,
-          ).equals(ago == Duration.zero ? 0 : 1);
+        // The first message's isn't built.
+        final line = find.byType(TranscriptTimeLine);
+        check(line.evaluate().length).equals(ago == Duration.zero ? 0 : 1);
+        if (ago != Duration.zero) {
+          check(tester.getTopLeft(line).dy).isLessThan(top());
         }
 
         if (refused) {
@@ -124,6 +126,7 @@ void _edits() {
             chat.state.map((it) => it.content),
           ).deepEquals(before.map((it) => it.content));
           check(_lines(tester)).containsKey('markOldx');
+          check(line.evaluate()).isEmpty();
           check(
             tester
                 .widget<EditableText>(
