@@ -1340,6 +1340,7 @@ mod tests {
             serde_json::from_value::<HermesRoomDto>(json!({"id": "r1", "name": "Seed swap"}))
                 .unwrap(),
         );
+        daemon.returns::<methods::HermesRoomsSaveContext>(Default::default());
         stores.hermes_rooms.update(vcx, |h, cx| {
             h.show(Some("r1"), cx);
             h.on_event(&Event::HermesRoomsChanged(room()), cx);
@@ -1368,6 +1369,10 @@ mod tests {
             "the sheet closed over words typed during its save"
         );
         sheet.read_with(vcx, |s, cx| {
+            assert!(
+                s.failure.is_none(),
+                "it closes only after a save that went through"
+            );
             assert_eq!(s.edit.name, "Seed swap crew");
             assert!(s.unsaved(cx), "the words typed meanwhile are still to save");
         });

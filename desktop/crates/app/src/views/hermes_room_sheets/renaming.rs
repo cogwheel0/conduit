@@ -5,6 +5,8 @@
 use conduit_protocol::NoticeLevel;
 
 use super::*;
+use crate::stores::hermes_rooms::RoomKey;
+use crate::stores::rpc::Rpc;
 use crate::stores::toasts::Retry;
 
 impl RoomInfoSheet {
@@ -16,12 +18,17 @@ impl RoomInfoSheet {
         if self.edit.context() != initial.context() {
             return false;
         }
+        let Some(rpc) = self.stores.hermes_rooms.read(cx).rpc() else {
+            return false;
+        };
         let rename = HermesRoomRename {
             room_id: self.room_id.clone(),
             name: self.edit.name.trim().to_string(),
             connection: self.connection.clone(),
         };
-        send(self.stores.clone(), initial.name.clone(), rename, cx);
+        send(self.stores.clone(), rpc, initial.name.clone(), rename, cx);
+        // The press can come twice before the sheet is gone.
+        self.saving = true;
         sheet::dismiss(cx);
         true
     }
@@ -62,20 +69,19 @@ impl RoomInfoSheet {
     }
 }
 
-fn send(stores: Stores, before: String, rename: HermesRoomRename, cx: &mut App) {
+fn send(stores: Stores, rpc: Rpc, before: String, rename: HermesRoomRename, cx: &mut App) {
     let rooms = stores.hermes_rooms.clone();
-    let Some(rpc) = rooms.read(cx).rpc() else {
-        return;
-    };
     let asked_in = rooms.read(cx).generation();
+    // The same after a reconnect, which the generation isn't.
+    let of = rooms.read(cx).room_key(&rename.room_id);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = rpc.call::<methods::HermesRoomsRename>(&rename).await;
         cx.update(|cx| match result {
             Ok(room) => rooms.update(cx, |h, cx| h.patch_listed(room, asked_in, cx)),
             Err(e) => {
                 log::warn!("hermes.rooms.rename: {e}");
-                if rooms.read(cx).generation() == asked_in {
-                    offer_again(stores, &before, rename, asked_in, cx);
+                if rooms.read(cx).room_key(&rename.room_id) == of {
+                    offer_again(stores, before, rename.name, of, cx);
                 }
             }
         });
@@ -83,43 +89,52 @@ fn send(stores: Stores, before: String, rename: HermesRoomRename, cx: &mut App) 
     .detach();
 }
 
-fn offer_again(
-    stores: Stores,
-    before: &str,
-    rename: HermesRoomRename,
-    asked_in: u64,
-    cx: &mut App,
-) {
-    let text = cx.l10n().desktop_hermes_room_rename_refused(before);
+/// The notice of a refused `name`, for the room `of`. Its button opens Room Info with
+/// that. Where it can't, as with another sheet down, the notice is there again.
+fn offer_again(stores: Stores, before: String, name: String, of: RoomKey, cx: &mut App) {
+    let text = cx.l10n().desktop_hermes_room_rename_refused(&before);
     let label = cx.l10n().desktop_hermes_room_info_menu();
-    let about = format!("hermes-room-rename:{}", rename.room_id);
+    let about = format!("hermes-room-rename:{}", of.room);
     let toasts = stores.toasts.clone();
     // Pressed, its window is the active one, and busy until the press is over.
     let run = Retry::new(move |cx| {
-        let (stores, rename) = (stores.clone(), rename.clone());
+        let (stores, before) = (stores.clone(), before.clone());
+        let (name, of) = (name.clone(), of.clone());
         cx.defer(move |cx| {
-            let same = stores.hermes_rooms.read(cx).generation() == asked_in;
-            let Some(window) = cx.active_window().filter(|_| same) else {
-                return;
-            };
-            // Only the room on screen has its settings.
-            let room = AreaItem::HermesRoom(rename.room_id.clone());
-            stores.navigation.update(cx, |n, cx| n.open_item(room, cx));
-            let _ = window.update(cx, |_, window, cx| {
-                sheet::open(window, WIDTH, cx, move |w, cx| {
-                    let mut info = RoomInfoSheet::new(stores, rename.room_id, true, w, cx);
-                    info.typed = Some(rename.name);
-                    if info.initial.is_some() {
-                        info.fill_in_typed(w, cx);
-                    }
-                    info
-                })
-            });
+            if !open_with(&stores, &name, &of, cx) {
+                offer_again(stores, before, name, of, cx);
+            }
         })
     });
     toasts.update(cx, |t, cx| {
         t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
     });
+}
+
+/// Opens Room Info of the room `of` with `name` typed. Whether it is open.
+fn open_with(stores: &Stores, name: &str, of: &RoomKey, cx: &mut App) -> bool {
+    let same = stores.hermes_rooms.read(cx).room_key(&of.room) == *of;
+    let Some(window) = cx.active_window().filter(|_| same) else {
+        return false;
+    };
+    if sheet::refuse_another(cx) {
+        return false;
+    }
+    // Only the room on screen has its settings.
+    let room = AreaItem::HermesRoom(of.room.clone());
+    stores.navigation.update(cx, |n, cx| n.open_item(room, cx));
+    let (stores, id, name) = (stores.clone(), of.room.clone(), name.to_string());
+    let opened = window.update(cx, |_, window, cx| {
+        sheet::open(window, WIDTH, cx, move |w, cx| {
+            let mut info = RoomInfoSheet::new(stores, id, true, w, cx);
+            info.typed = Some(name);
+            if info.initial.is_some() {
+                info.fill_in_typed(w, cx);
+            }
+            info
+        })
+    });
+    matches!(opened, Ok(Some(_)))
 }
 
 #[cfg(test)]
@@ -130,47 +145,99 @@ mod tests {
     use super::super::tests::room;
     use super::*;
 
-    /// The sheet goes with the press. Refused, a notice names the room, and its button
-    /// brings the sheet back with the name typed.
+    fn open(vcx: &mut VisualTestContext) -> Option<gpui_kit::Entity<RoomInfoSheet>> {
+        vcx.update(|_, cx| sheet::current::<RoomInfoSheet>(cx))
+    }
+
+    /// The sheet goes with the press, and a second one sends nothing. Refused, a notice
+    /// names the room, and its button brings the sheet back with the name typed: also
+    /// after a reconnect to the same gateway, and once a sheet that was in the way is gone.
     #[gpui_kit::test]
     fn a_new_name_alone_closes_the_sheet_and_a_refusal_offers_it_again(cx: &mut TestAppContext) {
-        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
-        daemon.returns::<methods::HermesRoomsWatch>(room());
-        stores.hermes_rooms.update(vcx, |h, cx| {
-            h.show(Some("r1"), cx);
-            h.on_event(&Event::HermesRoomsChanged(room()), cx);
-        });
-        vcx.update(|window, cx| open_info(stores.clone(), "r1", true, window, cx));
-        vcx.run_until_parked();
-        let open =
-            |vcx: &mut VisualTestContext| vcx.update(|_, cx| sheet::current::<RoomInfoSheet>(cx));
-        let held = daemon.hold::<methods::HermesRoomsRename>();
-        let info = open(vcx).expect("Room Info");
-        let before = info.read_with(vcx, |s, _| s.edit.name.clone());
-        info.update_in(vcx, |s, window, cx| {
-            s.type_into("name", "Seed swap", window, cx);
-            s.save(window, cx);
-        });
-        vcx.run_until_parked();
-        assert!(open(vcx).is_none(), "it waited");
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Meanwhile {
+            Nothing,
+            ReconnectsBeforeTheAnswer,
+            ReconnectsBeforeThePress,
+            HasASheetDown,
+        }
+        use Meanwhile::*;
+        for meanwhile in [
+            Nothing,
+            ReconnectsBeforeTheAnswer,
+            ReconnectsBeforeThePress,
+            HasASheetDown,
+        ] {
+            let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+            daemon.returns::<methods::HermesRoomsWatch>(room());
+            let shows = |vcx: &mut VisualTestContext| {
+                stores.hermes_rooms.update(vcx, |h, cx| {
+                    h.show(Some("r1"), cx);
+                    h.on_event(&Event::HermesRoomsChanged(room()), cx);
+                })
+            };
+            let reconnects = |vcx: &mut VisualTestContext| {
+                stores
+                    .hermes_rooms
+                    .update(vcx, |h, cx| h.connection_lost(cx));
+                vcx.run_until_parked();
+                shows(vcx);
+                vcx.run_until_parked();
+            };
+            shows(vcx);
+            vcx.update(|window, cx| open_info(stores.clone(), "r1", true, window, cx));
+            vcx.run_until_parked();
+            let held = daemon.hold::<methods::HermesRoomsRename>();
+            let info = open(vcx).expect("Room Info");
+            let before = info.read_with(vcx, |s, _| s.edit.name.clone());
+            info.update_in(vcx, |s, window, cx| {
+                s.type_into("name", "Seed swap", window, cx);
+                s.save(window, cx);
+                s.save(window, cx);
+            });
+            vcx.run_until_parked();
+            assert!(open(vcx).is_none(), "it waited");
+            assert_eq!(daemon.calls::<methods::HermesRoomsRename>().len(), 1);
 
-        // No answer was given: refused.
-        held.release();
-        vcx.run_until_parked();
-        let toast = stores
-            .toasts
-            .read_with(vcx, |t, _| t.toasts.last().cloned())
-            .expect("a notice");
-        assert!(toast.message.contains(&before), "{}", toast.message);
-        vcx.update(|window, cx| {
-            window.activate_window();
-            (toast.retry.expect("a button").0)(cx)
-        });
-        vcx.run_until_parked();
-        let info = open(vcx).expect("Room Info again");
-        info.read_with(vcx, |s, cx| {
-            assert_eq!(s.edit.name, "Seed swap");
-            assert!(s.unsaved(cx));
-        });
+            if meanwhile == ReconnectsBeforeTheAnswer {
+                reconnects(vcx);
+            }
+            // No answer was given: refused.
+            held.release();
+            vcx.run_until_parked();
+            if meanwhile == ReconnectsBeforeThePress {
+                reconnects(vcx);
+            }
+            let presses = |vcx: &mut VisualTestContext| {
+                let toast = (stores.toasts)
+                    .read_with(vcx, |t, _| t.toasts.last().cloned())
+                    .unwrap_or_else(|| panic!("{meanwhile:?}: a notice"));
+                assert!(toast.message.contains(&before), "{}", toast.message);
+                // As its button does.
+                stores.toasts.update(vcx, |t, cx| t.dismiss(toast.id, cx));
+                vcx.update(|window, cx| {
+                    window.activate_window();
+                    (toast.retry.expect("a button").0)(cx)
+                });
+                vcx.run_until_parked();
+            };
+            if meanwhile == HasASheetDown {
+                vcx.update(|window, cx| open_info(stores.clone(), "r2", false, window, cx));
+                vcx.run_until_parked();
+                presses(vcx);
+                let down = open(vcx).expect("the other sheet");
+                down.read_with(vcx, |s, _| assert_eq!(s.room_id, "r2"));
+                vcx.update(|_, cx| sheet::dismiss(cx));
+                vcx.run_until_parked();
+            }
+            presses(vcx);
+            let info = open(vcx).unwrap_or_else(|| panic!("{meanwhile:?}: Room Info again"));
+            info.read_with(vcx, |s, cx| {
+                assert_eq!((&*s.room_id, &*s.edit.name), ("r1", "Seed swap"));
+                assert!(s.unsaved(cx));
+            });
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
+        }
     }
 }
