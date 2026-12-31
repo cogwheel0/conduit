@@ -42,7 +42,7 @@ pub struct ChannelWords {
     thread_parent: Option<String>,
     thread_drafts: HashMap<String, (String, OneShot)>,
     /// The message being edited as the pane went, with the words in its field.
-    pub edit: Option<(String, Option<String>)>,
+    pub edit: Option<(String, bool, Option<String>)>,
     /// The message the next post answers, likewise.
     pub replying_to: Option<String>,
     /// How often a reply was chosen or taken back

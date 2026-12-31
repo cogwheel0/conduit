@@ -82,7 +82,7 @@ pub struct ChannelTimeline {
     drawn: HashSet<String>,
     hovered: Option<String>,
     /// The field an own message is edited in, by message id.
-    edit: Option<(String, Entity<TextareaState>, Subscription)>,
+    pub(super) edit: Option<(String, Entity<TextareaState>, Subscription)>,
     /// Scrolled away from the end: Jump to Latest shows.
     pub away: bool,
     _subscriptions: Vec<Subscription>,
@@ -273,7 +273,7 @@ impl ChannelTimeline {
         };
         let keys: Vec<String> = rows.iter().map(TimelineRow::key).collect();
         let versions: Vec<u64> = rows.iter().map(version).collect();
-        let editing = store.editing.clone();
+        let editing = store.editing_in(self.in_thread()).cloned();
         let _ = store;
         let (prefix, suffix) = splice_range(&self.keys, &keys);
         let old_mid = prefix..self.keys.len() - suffix;
@@ -321,6 +321,10 @@ impl ChannelTimeline {
             }
         }
         cx.notify();
+    }
+
+    fn in_thread(&self) -> bool {
+        matches!(self.source, Source::Thread(_))
     }
 
     fn remeasure_message(&self, id: &str) {
@@ -388,7 +392,8 @@ impl ChannelTimeline {
         if let Some((id, ..)) = self.edit.take() {
             self.remeasure_message(&id);
         }
-        self.store.update(cx, |s, cx| s.start_editing(None, cx));
+        self.store
+            .update(cx, |s, cx| s.start_editing(None, false, cx));
     }
 
     /// The TextView state for `key`'s markdown, kept while it is drawn.
@@ -544,10 +549,10 @@ impl ChannelTimeline {
             return div().into_any_element();
         };
         let details = store.details.clone();
-        let editing = store.editing.as_deref() == Some(id);
+        let editing = store.editing_in(self.in_thread()).is_some_and(|e| e == id);
         let edit_draft = store.edit_draft.clone().filter(|_| editing);
         let pending_app = store.pending_actions.iter().any(|m| m == id);
-        let in_thread = matches!(self.source, Source::Thread(_));
+        let in_thread = self.in_thread();
         // The server doesn't have it: whether it wasn't sent.
         let sending = store.sending(id).map(|s| s.failed);
         let _ = store;
@@ -1084,7 +1089,7 @@ impl ChannelTimeline {
                 button("edit", IconName::Pencil, l.channel_message_edit()).on_click(Rc::new(
                     move |_, _, cx| {
                         let i = i.clone();
-                        let _ = s.update(cx, |s, cx| s.start_editing(Some(i), cx));
+                        let _ = s.update(cx, |s, cx| s.start_editing(Some(i), in_thread, cx));
                     },
                 )),
             );
