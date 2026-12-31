@@ -113,6 +113,7 @@ import '../../../support/attached_router.dart';
 
 part 'folder_page_edit_icon.dart';
 part 'folder_page_hermes_files.dart';
+part 'folder_page_known_list_cases.dart';
 part 'folder_page_left_in_box.dart';
 part 'folder_page_model_for_send.dart';
 part 'folder_page_pasted_files.dart';
@@ -469,6 +470,8 @@ void main() {
       TargetPlatform.iOS,
     }),
   );
+
+  knownListCases();
 
   testWidgets('new chat button clears folder context for a global chat', (
     tester,

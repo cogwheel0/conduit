@@ -1628,14 +1628,15 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final folderConversationsAsync = ref.watch(
       folderConversationSummariesProvider(folder.id),
     );
-    final folderConversations = folderConversationsAsync.maybeWhen(
-      data: (conversations) => conversations,
-      orElse: () => cachedConversations,
-    );
+    // One that is known stays while it is read again.
+    final folderConversations =
+        folderConversationsAsync.value ?? cachedConversations;
     final sortedConversations = [...folderConversations]
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final isLoadingConversations =
-        folderConversationsAsync.isLoading && sortedConversations.isEmpty;
+        folderConversationsAsync.isLoading &&
+        !folderConversationsAsync.hasValue &&
+        sortedConversations.isEmpty;
 
     final topPadding =
         MediaQuery.of(context).padding.top +

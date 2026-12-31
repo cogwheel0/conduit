@@ -109,7 +109,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
 import 'package:conduit_core/utils/list_repeats.dart';
 
-import 'package:conduit_core/utils/read_settled.dart' show readFirstAnswer;
+import 'package:conduit_core/utils/read_settled.dart'
+    show readFirstAnswer, readSettled;
 import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
@@ -226,6 +227,7 @@ part 'app_providers_current_user.dart';
 part 'app_providers_default_model.dart';
 part 'app_providers_feature_availability.dart';
 part 'app_providers_folder_changes.dart';
+part 'app_providers_folder_conversations.dart';
 part 'app_providers_mark_read.dart';
 part 'app_providers_model_selection.dart';
 part 'app_providers_models.dart';
