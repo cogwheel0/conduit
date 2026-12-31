@@ -333,7 +333,9 @@ pub fn toggle_terminal(id: String, chat: Option<String>, cx: &mut App) {
         let answer = asked.await;
         cx.update(|cx| match answer {
             // Neither the list nor the name is the next account's.
-            _ if !began.lasts(cx) => {}
+            _ if !began.lasts(cx) => {
+                (stores.areas).update(cx, |a, cx| a.terminal_picked(press, None, cx))
+            }
             Some(servers) => stores
                 .areas
                 .update(cx, |a, cx| a.terminal_picked(press, Some(servers), cx)),
