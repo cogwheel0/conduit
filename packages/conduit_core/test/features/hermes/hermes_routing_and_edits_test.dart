@@ -56,7 +56,6 @@ void main() {
     final actions = hermesRoomComposerActions(
       draft: c['text'] as String,
       enabled: c['enabled'] != false,
-      sending: c['sending'] == true,
       canStop: c['canStop'] == true,
     );
     return {'send': actions.send, 'stop': actions.stop};

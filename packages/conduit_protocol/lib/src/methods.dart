@@ -1857,8 +1857,16 @@ abstract final class ConduitMethods {
   /// when that goes.
   static const String hermesRoomsUnlist = 'hermes.rooms.unlist';
 
-  /// Posts a message in a room.
+  /// Posts a message in a room: answered once it stands there
+  /// ([HermesRoomItemDto.send]), before Hermes has it.
   static const String hermesRoomsSend = 'hermes.rooms.send';
+
+  /// Sends a message that wasn't sent once more, at the room's end. Hermes
+  /// posts it once, though it had it already.
+  static const String hermesRoomsSendAgain = 'hermes.rooms.sendAgain';
+
+  /// Lets go of a message that wasn't sent.
+  static const String hermesRoomsDropUnsent = 'hermes.rooms.dropUnsent';
 
   /// Stops the room's work.
   static const String hermesRoomsStop = 'hermes.rooms.stop';

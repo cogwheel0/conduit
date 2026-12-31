@@ -29,7 +29,7 @@ use conduit_protocol::{
     HermesGatewayModelChoiceDto, HermesGatewayModelSet, HermesGatewayTaskSet,
     HermesGatewayTasksReset, HermesJobNotice, HermesJobRef, HermesJobs, HermesMcpCatalogEntryDto,
     HermesMcpServers, HermesRef, HermesSessionDto, HermesSettingSet, HermesSettingValueDto,
-    HermesStatus, HermesToggle, HermesToolsetToggle, NoParams, NoticeLevel, events, methods,
+    HermesStatus, HermesToggle, NoParams, NoticeLevel, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -43,9 +43,12 @@ use crate::stores::hermes_tasks::{BackgroundTasks, TaskEdit, TasksEnded};
 use crate::stores::navigation::{
     Area, AreaItem, NavigationEvent, NavigationStore, Selection, hermes_session_of,
 };
+use crate::stores::pressed::Pressed;
 use crate::stores::rpc::Rpc;
 
+mod jobs;
 pub mod mcp_catalog;
+mod switches;
 
 /// How often the jobs are read while a run is going or being stopped: a
 /// Stop lands at the run's next check, about a second after it is asked.
@@ -141,9 +144,10 @@ pub struct HermesAdminStore {
     pub runs: HashMap<String, Loaded<Vec<HermesSessionDto>>>,
     /// The jobs whose run history is open.
     pub runs_open: HashSet<String>,
-    /// Jobs with an action of the window's in flight (a toggle, Run Now,
-    /// Delete): their buttons wait.
+    /// Jobs with an action of the window's in flight (Run Now, Delete): their
+    /// buttons wait.
     pub busy: HashSet<String>,
+    jobs_pressed: Pressed,
     /// MCP servers with an action in flight.
     pub mcp_busy: HashSet<String>,
     /// The MCP catalog as Add from Catalog last showed it, and the
@@ -155,8 +159,8 @@ pub struct HermesAdminStore {
     /// Catalog servers Hermes is still installing, and whether each signs
     /// in with OAuth once listed: Settings says so until they are listed.
     pub mcp_installing: Vec<(String, bool)>,
-    /// Toolsets being turned on or off: their switches wait.
-    pub toolsets_busy: HashSet<String>,
+    toolsets_pressed: Pressed,
+    mcp_pressed: Pressed,
     /// Reload Skills is in flight.
     pub skills_reloading: bool,
     /// The gateway's own settings (Chat, Safety, Archiving), as
@@ -364,6 +368,7 @@ impl HermesAdminStore {
         self.runs.clear();
         self.runs_open.clear();
         self.busy.clear();
+        self.jobs_pressed.clear();
         self.mcp_busy.clear();
         self.pending_notices.clear();
         self.generation += 1;
@@ -372,7 +377,8 @@ impl HermesAdminStore {
         self.forget_catalog();
         self.mcp_installing.clear();
         self.install_poll = None;
-        self.toolsets_busy.clear();
+        self.toolsets_pressed.clear();
+        self.mcp_pressed.clear();
         self.skills_reloading = false;
         self.forget_agent();
         self.changed(cx);
@@ -710,8 +716,10 @@ impl HermesAdminStore {
             self.runs_open.clear();
             self.pending_notices.clear();
             self.busy.clear();
+            self.jobs_pressed.clear();
             self.mcp_busy.clear();
-            self.toolsets_busy.clear();
+            self.toolsets_pressed.clear();
+            self.mcp_pressed.clear();
             self.skills_reloading = false;
             let agent_shown = self.agent.section.is_some();
             self.forget_agent();
@@ -1272,60 +1280,9 @@ impl HermesAdminStore {
                     return;
                 }
                 s.catalog = Some(match result {
-                    Ok(catalog) => Loaded::Ready(catalog),
+                    Ok(catalog) => Loaded::Ready(s.with_toolsets_pressed(catalog)),
                     Err(e) => Loaded::Failed(e.to_string()),
                 });
-                s.changed(cx);
-            });
-        })
-        .detach();
-    }
-
-    /// Turns toolset `name` on or off for new sessions (a Desktop
-    /// Gateway's), as the phone's switch: the switch waits meanwhile, and a
-    /// refusal is the phone's toast.
-    pub fn set_toolset(
-        &mut self,
-        stores: &Stores,
-        name: &str,
-        enabled: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(rpc) = self.rpc() else { return };
-        if !self.toolsets_busy.insert(name.to_string()) {
-            return;
-        }
-        self.changed(cx);
-        // Made on the connection in use now, or not at all; the catalog it
-        // answers with follows the order catalogs were asked in.
-        let call = rpc.call::<methods::HermesToolsetsSet>(&HermesToolsetToggle {
-            name: name.to_string(),
-            enabled,
-            connection: self.connection(),
-        });
-        let seq = self.catalog_order.ask();
-        let ticket = self.ticket(seq);
-        let name = name.to_string();
-        let toasts = stores.toasts.downgrade();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                // After a switch the marks are the next connection's.
-                if s.is_current(ticket.generation) {
-                    s.toolsets_busy.remove(&name);
-                }
-                match result {
-                    Ok(catalog) => {
-                        if s.answers(ticket, |s| &mut s.catalog_order) {
-                            s.catalog = Some(Loaded::Ready(catalog));
-                        }
-                    }
-                    Err(e) => {
-                        log::info!("hermes.toolsets.set: {e}");
-                        let text = cx.l10n().hermes_toolset_update_failed();
-                        let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
-                    }
-                }
                 s.changed(cx);
             });
         })
@@ -1363,7 +1320,7 @@ impl HermesAdminStore {
                 match result {
                     Ok(catalog) => {
                         if s.answers(ticket, |s| &mut s.catalog_order) {
-                            s.catalog = Some(Loaded::Ready(catalog));
+                            s.catalog = Some(Loaded::Ready(s.with_toolsets_pressed(catalog)));
                         }
                         cx.emit(HermesAdminEvent::SkillsReloaded);
                     }
@@ -1403,7 +1360,7 @@ impl HermesAdminStore {
                 s.mcp = Some(match result {
                     Ok(servers) => {
                         s.forget_installed(&servers);
-                        Loaded::Ready(servers)
+                        Loaded::Ready(s.with_servers_pressed(servers))
                     }
                     Err(e) => Loaded::Failed(e.to_string()),
                 });
@@ -1445,7 +1402,7 @@ impl HermesAdminStore {
             return true;
         }
         self.forget_installed(&servers);
-        self.mcp = Some(Loaded::Ready(servers));
+        self.mcp = Some(Loaded::Ready(self.with_servers_pressed(servers)));
         self.changed(cx);
         true
     }
@@ -1636,56 +1593,6 @@ impl HermesAdminStore {
         }
         self.sync_poll(cx);
         true
-    }
-
-    /// Jobs that answered just now (newer than any read still out).
-    pub fn adopt_jobs(&mut self, jobs: HermesJobs, cx: &mut Context<Self>) {
-        let ticket = self.ask_jobs();
-        self.answer_jobs(ticket, jobs, cx);
-    }
-
-    /// The jobs, as they were `read` or kept from before a read that failed.
-    fn take_jobs(&mut self, jobs: HermesJobs, read: bool, cx: &mut Context<Self>) {
-        // A run that ended has its final title in the history.
-        let was_running: HashSet<String> = self
-            .jobs
-            .as_ref()
-            .and_then(Loaded::ready)
-            .into_iter()
-            .flat_map(|j| j.jobs.iter().filter(|j| j.running))
-            .map(|j| j.id.clone())
-            .collect();
-        let again: Vec<String> = jobs
-            .jobs
-            .iter()
-            .filter(|j| {
-                !j.running && was_running.contains(&j.id) || read && self.runs_unread(&j.id)
-            })
-            .map(|j| j.id.clone())
-            .collect();
-        self.jobs = Some(Loaded::Ready(jobs));
-        for id in again {
-            if self.runs_open.contains(&id) {
-                self.load_runs(&id, cx);
-            } else {
-                self.runs.remove(&id);
-            }
-        }
-        self.changed(cx);
-        self.sync_poll(cx);
-    }
-
-    /// Whether job `id`'s open history could not be read, and is not being
-    /// read: read again with the list, which says the gateway is there.
-    fn runs_unread(&self, id: &str) -> bool {
-        self.runs_open.contains(id)
-            && matches!(self.runs.get(id), Some(Loaded::Failed(_)))
-            && !self.runs_order.get(id).is_some_and(Order::waiting)
-    }
-
-    /// The notices the window has not said yet.
-    pub fn take_notices(&mut self) -> Vec<HermesJobNotice> {
-        std::mem::take(&mut self.pending_notices)
     }
 
     /// Polls quickly while a run is going or being stopped, slowly

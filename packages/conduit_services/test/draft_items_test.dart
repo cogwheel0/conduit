@@ -348,8 +348,9 @@ void main() {
     check(typed.items).isNotNull().deepEquals([note]);
   });
 
-  test('a save of words that waits as their storage is closed is stored '
-      'first', () async {
+  for (final model in [null, '', 'tide-model']) {
+    test('a save of words that waits as their storage is closed is stored '
+        'first, ${model == null ? 'alone' : 'with the model "$model"'}', () async {
     const skill = ComposerMentionDto(
       start: 4,
       end: 10,
@@ -362,7 +363,7 @@ void main() {
     final busy = Completer<void>();
     final other = database.transaction(() => busy.future);
     final saving = services.drafts.save(
-      const DraftSave(text: r'Ask $Tides now', mentions: [skill]),
+      DraftSave(text: r'Ask $Tides now', mentions: [skill], model: model),
     );
     await pumpEventQueue();
     final closing = database.close();
@@ -371,6 +372,7 @@ void main() {
     check((await saving).stored).isTrue();
     await closing;
   });
+  }
 
   test('a save leaves a message of the last run, which never went out, for '
       'the next read', () async {
@@ -404,6 +406,37 @@ void main() {
       check(draft.text).equals('Ask \$Tides now\n\nUnsent $at');
       check(draft.mentions ?? []).deepEquals(mentions);
       await services.drafts.save(DraftSave(returned: draft.returned));
+    }
+  });
+
+  // The drafts' storage is still busy as the first is asked for.
+  test('the model of a new chat is the one saved last, by itself or with its '
+      'words', () async {
+    final (services, _) = run();
+    final drafts = services.drafts;
+    for (final (first, last, text) in [
+      (
+        const DraftSave(model: 'kite'),
+        const DraftSave(text: 'Any herons there?', model: 'owl'),
+        'Any herons there?',
+      ),
+      (
+        const DraftSave(text: 'Any terns?', model: 'kite'),
+        const DraftSave(model: 'owl'),
+        'Any terns?',
+      ),
+    ]) {
+      await drafts.save(const DraftSave(text: 'Any herons?', model: ''));
+      final free = Completer<void>();
+      final busy = (await drafts.contextFor(null, null)).store!.inTurn(
+        () => free.future,
+      );
+      final saves = [for (final save in [first, last]) drafts.save(save)];
+      await pumpEventQueue();
+      free.complete();
+      await Future.wait([busy, ...saves]);
+      final draft = await drafts.get(const DraftRef());
+      check((draft.text, draft.model?.id)).equals((text, 'owl'));
     }
   });
 

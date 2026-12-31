@@ -3414,7 +3414,6 @@
   "hermesRoomRefreshFailed": "룸을 새로 고칠 수 없습니다.",
   "hermesRoomGone": "이 룸은 더 이상 사용할 수 없습니다.",
   "hermesRoomNotRunning": "Hermes가 지금 이 룸을 실행하지 않아 메시지를 받을 수 없습니다.",
-  "hermesRoomSendUnclear": "Hermes가 메시지를 확인하지 않았습니다. 다시 보내세요. 두 번 게시되지 않습니다.",
   "hermesRoomStoppedCount": "{count, plural, =0{실행 중인 작업이 없었습니다} other{작업 {count}개를 중지했습니다}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes가 거부함: {reason}",
@@ -4966,6 +4965,7 @@
     }
   },
   "hermesMcpActionFailed": "Hermes MCP 작업에 실패했습니다.",
+  "hermesMcpNotReloaded": "저장했습니다. 열려 있는 Hermes 채팅에는 변경 사항이 아직 적용되지 않았을 수 있습니다.",
   "hermesMcpKeepsValues": "Hermes는 각 값을 {name}용으로 보관합니다.",
   "@hermesMcpKeepsValues": {
     "placeholders": {

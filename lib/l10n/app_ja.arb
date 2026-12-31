@@ -5485,7 +5485,6 @@
   "hermesRoomRefreshFailed": "ルームを更新できませんでした。",
   "hermesRoomGone": "このルームは利用できなくなりました。",
   "hermesRoomNotRunning": "Hermes は現在このルームを実行していないため、メッセージを受け付けられません。",
-  "hermesRoomSendUnclear": "Hermes がメッセージを確認しませんでした。もう一度送信してください。二重に投稿されることはありません。",
   "hermesRoomStoppedCount": "{count, plural, =0{実行中のものはありませんでした} other{{count}件のタスクを停止しました}}",
   "@hermesRoomStoppedCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomRefused": "Hermes が拒否しました: {reason}",
@@ -7043,6 +7042,7 @@
     }
   },
   "hermesMcpActionFailed": "Hermes の MCP 操作に失敗しました。",
+  "hermesMcpNotReloaded": "保存しました。開いている Hermes チャットには、変更がまだ反映されていない可能性があります。",
   "hermesMcpKeepsValues": "Hermes は各値を {name} 用に保存します。",
   "@hermesMcpKeepsValues": {
     "placeholders": {

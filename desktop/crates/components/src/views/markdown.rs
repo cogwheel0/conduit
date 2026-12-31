@@ -20,7 +20,7 @@ use gpui_kit::component::highlighter::{LanguageRegistry, SyntaxHighlighter};
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, BorderStyle, ClipboardItem, Div, Edges, ElementId, Entity, FontWeight,
+    AnyElement, App, BorderStyle, Bounds, ClipboardItem, Div, Edges, ElementId, Entity, FontWeight,
     HighlightStyle, Hsla, Image, ImageFormat, ObjectFit, Pixels, RenderImage, Rgba, Role,
     SharedString, StyledText, SvgRenderer, Window, canvas, div, img, px, quad, relative,
     transparent_black,
@@ -104,6 +104,15 @@ pub fn placed(element: impl IntoElement, fill: Option<Fill>) -> AnyElement {
         .into_any_element()
 }
 
+/// How wide [`framed`]'s frame is.
+const FRAME: Pixels = px(3.);
+
+/// Where a `line` inside the frame around `bounds` goes; none in one too small for it.
+fn inside_frame(bounds: Bounds<Pixels>, line: Pixels) -> Option<Bounds<Pixels>> {
+    let room = bounds.size.width.min(bounds.size.height);
+    (room >= (FRAME + line) * 2.).then(|| bounds.inset(FRAME))
+}
+
 /// `element` in `holder`, framed in its `fill`'s colour: a picture, or a card, covers
 /// what is behind it. It takes the same room with a frame as without.
 pub fn framed(
@@ -120,17 +129,26 @@ pub fn framed(
         let at = at.clone();
         // Behind words a colour is easier to see than as a line.
         let color = color.alpha((color.a * 2.).min(1.));
-        move |_, _, window, _| {
-            if let Some(bounds) = at.get() {
-                let line = quad(
+        move |_, _, window, cx| {
+            let Some(bounds) = at.get() else {
+                return;
+            };
+            // Inside it a line of the page's colour, for a picture as dark, or as light,
+            // as the frame. There it alone tells the current match, the stronger colour.
+            let ground = cx.theme().background;
+            let line = if color.a > 0.5 { px(2.) } else { px(1.) };
+            let outer = (bounds, radius, FRAME, color);
+            let inner = inside_frame(bounds, line)
+                .map(|inner| (inner, (radius - FRAME).max(px(0.)), line, ground));
+            for (bounds, radius, width, color) in [Some(outer), inner].into_iter().flatten() {
+                window.paint_quad(quad(
                     bounds,
                     radius,
                     transparent_black(),
-                    Edges::all(px(3.)),
+                    Edges::all(width),
                     color,
                     BorderStyle::Solid,
-                );
-                window.paint_quad(line);
+                ));
             }
         }
     });
@@ -1461,5 +1479,24 @@ mod tests {
             assert!(cache.len() <= MATH_CACHE_MAX);
         }
         assert!(cache.contains_key(&(MATH_CACHE_MAX * 3 - 1)));
+    }
+
+    #[test]
+    fn the_line_inside_a_frame_is_left_out_where_it_has_no_room() {
+        use gpui_kit::{point, size};
+        for (width, height, line, inner) in [
+            (40., 20., 2., Some((34., 14.))),
+            (10., 10., 2., Some((4., 4.))),
+            (9., 40., 2., None),
+            (40., 9., 2., None),
+            (9., 9., 1., Some((3., 3.))),
+            (4., 4., 1., None),
+        ] {
+            let bounds = Bounds::new(point(px(5.), px(7.)), size(px(width), px(height)));
+            let inner = inner.map(|(width, height)| {
+                Bounds::new(point(px(8.), px(10.)), size(px(width), px(height)))
+            });
+            assert_eq!(inside_frame(bounds, px(line)), inner, "{width} x {height}");
+        }
     }
 }

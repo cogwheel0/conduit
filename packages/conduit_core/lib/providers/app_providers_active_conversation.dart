@@ -443,6 +443,13 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
       chatStorageKindOf(summary);
 
   final openWebUiOwnership = captureOpenWebUiConversationRead(ref);
+  // Who last answered it, for which model it opens on: read beside it, so that
+  // its page does not wait for that.
+  final notesRead = openWebUiOwnership == null || hermesSessionChat
+      ? null
+      : ref
+            .read(chatConnectionNotesProvider.future)
+            .then<void>((_) {}, onError: (Object _) {});
   final repository = ref.read(chatDatabaseRepositoryProvider);
   // The LibreChat account's database as the load starts. An account switch
   // replaces it; a chat read from the old one must never be handed to the
@@ -544,6 +551,7 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
         !libreChatReadIsCurrent(located.location.database)) {
       throw const LibreChatAccountChangedException();
     }
+    if (located.location.storage == ChatStorageKind.openWebUi) await notesRead;
     final local = withChatStorageProvenance(
       located.conversation,
       located.location.storage,

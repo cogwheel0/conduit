@@ -81,6 +81,9 @@ final class _PendingTurn {
   /// the batch's answer appears, instead of offering Send.
   bool committed = false;
 
+  /// A batch of queued messages: no window has its question yet.
+  bool batch = false;
+
   /// An edit, whose words are its window's until the chat has taken it
   /// ([taken]): its turn starts then, not once its answer shows.
   bool startsOnceTaken = false;

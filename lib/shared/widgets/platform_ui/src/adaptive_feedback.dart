@@ -102,13 +102,16 @@ class AdaptiveSnackBar {
       // another, or sliding in, closes as soon as it is there.
       var visible = false;
       var unwanted = false;
-      var gone = false;
       late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason> bar;
       late final _QueuedNotice notice;
       void close() {
         notice.takeAway();
         unwanted = true;
-        if (visible && !gone && messenger!.mounted) bar.close();
+        // Only while it is the page's: closed later, it takes the one there
+        // along.
+        if (visible && _onPage.contains(notice) && messenger!.mounted) {
+          bar.close();
+        }
       }
 
       final status = _statusColors(context, type);
@@ -208,10 +211,7 @@ class AdaptiveSnackBar {
           },
         ),
       );
-      bar.closed.then((_) {
-        gone = true;
-        _onPage.remove(notice);
-      }).ignore();
+      bar.closed.then((_) => _onPage.remove(notice)).ignore();
       return ShownNotice._(close, notice);
     }
 

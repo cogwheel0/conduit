@@ -96,17 +96,22 @@ final class LibreChatApiService {
     String id, {
     CancelToken? cancelToken,
   }) async {
+    final Object? data;
     try {
-      return LibreChatConversation.fromJson(
-        await _get(
-          '/api/convos/${Uri.encodeComponent(id)}',
-          cancelToken: cancelToken,
-        ),
+      data = await _get(
+        '/api/convos/${Uri.encodeComponent(id)}',
+        cancelToken: cancelToken,
       );
     } on LibreChatApiException catch (error) {
-      if (error.statusCode == 404) return null;
+      // LibreChat's own has no body.
+      if (error.statusCode == 404 && !error.inOtherWords) return null;
       rethrow;
     }
+    // Null is for one that is gone: a page a proxy put here says nothing of it.
+    return LibreChatConversation.fromJson(data) ??
+        (throw const LibreChatApiException(
+          message: 'The LibreChat server did not answer with a conversation.',
+        ));
   }
 
   /// Every message of conversation [id], every branch, in no set order.
@@ -157,8 +162,10 @@ final class LibreChatApiService {
         },
       );
     } on DioException catch (error) {
-      if (error.response?.statusCode == 404) return;
-      throw libreChatErrorOf(error);
+      final refused = libreChatErrorOf(error);
+      // LibreChat says it in its JSON; anything else can be a proxy's.
+      if (refused.statusCode == 404 && refused.inItsJson) return;
+      throw refused;
     }
   }
 

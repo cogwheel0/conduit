@@ -730,7 +730,7 @@ extension TurnsQueue on TurnsService {
     ChatSendOwner? askedBy,
     SentMessage? kept,
   }) async {
-    final pending = session.pending;
+    final pending = session.pending?..batch = true;
     final sending = durableSend(
       scope,
       // By the window's model, set only once the batch was admitted.
