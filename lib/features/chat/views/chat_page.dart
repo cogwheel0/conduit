@@ -609,7 +609,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _isDeactivated = false;
   double _inputHeight = 0;
   double _dockedHeight = 0;
-  final _docked = DockedHeights();
+  late final _docked = DockedHeights(
+    onChanged: () {
+      if (mounted) _handleComposerHeightChange(_inputHeight);
+    },
+  );
   final _voiceOverlayKey = GlobalKey();
   final _sendFlight = ChatPageSendFlight();
   bool _didStartupFocus = false; // one-time auto-focus on startup

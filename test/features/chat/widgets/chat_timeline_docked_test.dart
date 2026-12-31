@@ -1,6 +1,7 @@
 // A card that docks at the message field lies over the page.
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/chat/widgets/docked_by_itself.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +17,8 @@ void main() {
     required bool follows,
     double card = 0,
     double box = _box,
+    int rows = 12,
+    String center = 'message-70',
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -23,7 +26,9 @@ void main() {
           body: ChatTimelineViewport(
             controller: list,
             ownerGeneration: 1,
-            messageIds: [for (var i = 0; i < 12; i++) 'message-$i'],
+            messageIds: [
+              for (var i = 0; i < rows; i++) i == 70 ? center : 'message-$i',
+            ],
             restsAtEnd: !follows,
             topContentInset: 60,
             bottomPadding: box + card,
@@ -43,7 +48,7 @@ void main() {
             onPinEndSpaceChanged: (_) {},
             onTrailingRefresh: () async {},
             onNativeScrollToTop: () async {},
-            rowBuilder: (_, index) => index < 11
+            rowBuilder: (_, index) => index < rows - 1
                 ? SizedBox(height: 200, child: Text('message $index'))
                 : ValueListenableBuilder(
                     valueListenable: answer,
@@ -146,6 +151,12 @@ void main() {
         });
       }
 
+      testWidgets('moves with the message field as a card goes', (tester) async {
+        final before = await open(tester, card: _card);
+        await show(tester, follows: follows, box: _box + 60);
+        check(top(tester)).equals(before - 60);
+      });
+
       testWidgets('moves with the message field', (tester) async {
         final before = await open(tester);
         await show(tester, follows: follows, box: _box + 60);
@@ -154,6 +165,104 @@ void main() {
         check(top(tester)).equals(before);
       });
     });
+  }
+
+  for (final follows in [true, false]) {
+    for (final goes in [true, false]) {
+      testWidgets('a page ${follows ? 'that goes along' : 'at rest'} stays as the '
+          'row it is counted from gets its id, ${goes ? 'after a card went' : 'under '
+                    'a card'}', (tester) async {
+        tester.view
+          ..physicalSize = const Size(411, 914)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        for (final card in goes ? [_card, 0.0] : [0.0, _card]) {
+          await show(tester, follows: follows, card: card, rows: 120);
+        }
+        final before = top(tester);
+        await show(
+          tester,
+          follows: follows,
+          card: goes ? 0 : _card,
+          rows: 120,
+          center: 'server-70',
+        );
+        check(top(tester)).isCloseTo(before, .5);
+
+        if (!goes) return;
+        // The room it left is still what the answer fills.
+        answer.value += 100;
+        await tester.pumpAndSettle();
+        check(top(tester)).isCloseTo(before, .5);
+      });
+    }
+  }
+
+  testWidgets('a card that gets smaller as the field grows by as much is told', (
+    tester,
+  ) async {
+    var told = 0;
+    final heights = DockedHeights(onChanged: () => told++);
+    Future<void> show(double card, double field) => tester.pumpWidget(
+      DockedHeightsScope(
+        heights: heights,
+        child: Column(
+          children: [
+            DockedByItself(child: SizedBox(height: card)),
+            SizedBox(height: field),
+          ],
+        ),
+      ),
+    );
+    await show(100, 80);
+    check(told).equals(1);
+    await show(60, 120);
+    check(heights.total).equals(60);
+    check(told).equals(2);
+    await show(60, 120);
+    check(told).equals(2);
+  });
+
+  // The way up is longer than what is built: the way back has another row to count
+  // from.
+  for (final up in [120.0, 3000.0]) {
+    for (final animated in [true, false]) {
+      testWidgets('${animated ? 'the way' : 'the jump'} to the end from $up points '
+          'up ends at the last words after a card went', (tester) async {
+        tester.view
+          ..physicalSize = const Size(411, 914)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await show(tester, follows: false, card: _card, rows: 120);
+        await show(tester, follows: false, rows: 120);
+        for (var left = up; left > 0; left -= 600) {
+          await tester.timedDrag(
+            find.byType(ChatTimelineViewport),
+            Offset(0, left.clamp(0, 600)),
+            const Duration(milliseconds: 300),
+          );
+          await tester.pumpAndSettle();
+        }
+        if (animated) {
+          final way = list.animateToLatest(
+            duration: const Duration(milliseconds: 300),
+          );
+          await tester.pumpAndSettle();
+          await way;
+        } else {
+          list.jumpToLatest();
+          await tester.pumpAndSettle();
+        }
+        check(top(tester)).isCloseTo(914 - _box - 200, .5);
+        check(list.liveDistanceFromLatest).isCloseTo(0, .5);
+        await tester.drag(
+          find.byType(ChatTimelineViewport),
+          const Offset(0, -200),
+        );
+        await tester.pumpAndSettle();
+        check(top(tester)).isCloseTo(914 - _box - 200, .5);
+      });
+    }
   }
 
   testWidgets('an answer that goes on under a card comes out above it', (

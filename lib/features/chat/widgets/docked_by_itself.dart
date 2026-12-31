@@ -3,7 +3,25 @@ import 'package:flutter/widgets.dart';
 
 /// How tall what docks at the message field by itself is, by the last layout.
 class DockedHeights {
+  DockedHeights({this.onChanged});
+
+  /// Told after a layout that changed one: what they stand in can be as tall as
+  /// before.
+  final VoidCallback? onChanged;
+
   final Map<Object, double> _of = {};
+  bool _tells = false;
+
+  void _set(Object of, double? height) {
+    if (_of[of] == height) return;
+    height == null ? _of.remove(of) : _of[of] = height;
+    if (_tells) return;
+    _tells = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _tells = false;
+      onChanged?.call();
+    });
+  }
 
   double get total => _of.values.fold(0, (sum, height) => sum + height);
 }
@@ -23,8 +41,8 @@ class DockedHeightsScope extends InheritedWidget {
       !identical(heights, oldWidget.heights);
 }
 
-/// Around what comes and goes over the message field without the reader's
-/// doing: a card with a question, the queue, a list of tasks. It lies over the
+/// Around what comes and goes over the message field beside what is typed there: a
+/// card with a question, the queue, a list of tasks, Read Aloud. It lies over the
 /// page, which the field alone moves.
 class DockedByItself extends SingleChildRenderObjectWidget {
   const DockedByItself({required super.child, super.key});
@@ -48,7 +66,7 @@ class _RenderDockedByItself extends RenderProxyBox {
   DockedHeights? _heights;
   set heights(DockedHeights? value) {
     if (identical(value, _heights)) return;
-    _heights?._of.remove(this);
+    _heights?._set(this, null);
     _heights = value;
     markNeedsLayout();
   }
@@ -56,12 +74,12 @@ class _RenderDockedByItself extends RenderProxyBox {
   @override
   void performLayout() {
     super.performLayout();
-    _heights?._of[this] = size.height;
+    _heights?._set(this, size.height);
   }
 
   @override
   void detach() {
-    _heights?._of.remove(this);
+    _heights?._set(this, null);
     super.detach();
   }
 

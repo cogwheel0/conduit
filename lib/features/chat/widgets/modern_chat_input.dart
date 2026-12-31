@@ -4640,7 +4640,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: [const SpeechPlaybackBar(), composer],
+              children: [
+                const DockedByItself(child: SpeechPlaybackBar()),
+                composer,
+              ],
             ),
           ),
           localAttachmentsOnly: isHermesComposer,
