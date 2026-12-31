@@ -386,7 +386,7 @@ SidebarProfileImage? watchSidebarProfileImage(
   final api = ref.watch(apiServiceProvider);
   final l10n = AppLocalizations.of(context)!;
   final directTitle = l10n.directConnectionsTitle;
-  final hermesName = ref.watch(hermesActiveConnectionNameProvider);
+  final hermesName = ref.watch(hermesMarkedConnectionNameProvider);
   final displayName = demo
       ? l10n.demoBadge
       : libreChatUser != null

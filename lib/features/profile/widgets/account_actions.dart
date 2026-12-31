@@ -101,7 +101,9 @@ Future<bool> _useHermesConnection(
   T Function<T>(ProviderListenable<T> provider) read,
   String connectionId,
 ) async {
-  if (read(hermesActiveConnectionIdProvider) != connectionId) {
+  final pressed = read(hermesConnectionPressedProvider.notifier);
+  if (read(hermesActiveConnectionIdProvider) != connectionId ||
+      pressed.switchesAwayFrom(connectionId)) {
     final switched = await switchHermesConnectionOf(
       context,
       read(hermesConfigProvider.notifier),

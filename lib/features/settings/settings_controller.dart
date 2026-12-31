@@ -39,6 +39,7 @@ import '../../shared/widgets/sign_out_options_dialog.dart';
 import '../auth/widgets/browser_sign_in_settings_sheet.dart'
     show showServerBrowserSignInSettings;
 import '../chat/providers/text_to_speech_provider.dart';
+import '../hermes/widgets/hermes_connection_switcher.dart';
 import '../notifications/services/calendar_reminder_scheduler.dart';
 import '../notifications/services/local_notification_service.dart';
 import '../profile/widgets/account_actions.dart';
@@ -243,6 +244,16 @@ class SettingsController {
             _controlsSettled++;
           }
         });
+        // Marked as it is pressed, not once its turn comes.
+        if (event case NativeSheetControlChanged(
+          id: nativeHermesUseActionId,
+          value: final String connectionId,
+        )) {
+          final pressed = ref.read(hermesConnectionPressedProvider.notifier);
+          pressed
+              .during(connectionId, () => _nativeSheetControlQueue)
+              .ignore();
+        }
       case NativeSheetDetailAppeared(:final detailId):
         // A password typed on an earlier visit is not combined with this one.
         if (detailId == 'password') _startPasswordVisit();

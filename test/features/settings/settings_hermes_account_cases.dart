@@ -81,6 +81,20 @@ void _hermesAccountCases() {
       check(because: 'done', rig.ticked()).deepEquals(['Orchard']);
     });
 
+    testWidgets('goes by the last of two pressed before the first is through', (
+      tester,
+    ) async {
+      await open(tester);
+      await press(tester, 'Orchard');
+      await press(tester, 'Harbour');
+      check(because: 'on its way', rig.ticked()).deepEquals(['Harbour']);
+      hermes.mayEnd.complete();
+      await tester.pumpAndSettle();
+      check(because: 'done', rig.ticked()).deepEquals(['Harbour']);
+      check(rig.container.read(hermesActiveConnectionIdProvider))
+          .equals('Harbour');
+    });
+
     testWidgets('ticks the one still in use again once a switch fails', (
       tester,
     ) async {
