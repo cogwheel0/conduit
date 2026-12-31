@@ -112,7 +112,13 @@ final class _Api extends HermesApiService {
     String? previousResponseId,
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
-  }) async => 'run-1';
+  }) async => creates;
+
+  /// The run that a message sent now becomes.
+  String creates = 'run-1';
+
+  /// What a look at a run waits for.
+  Future<void>? held;
 
   @override
   Stream<HermesRunEvent> runEvents(
@@ -136,6 +142,7 @@ final class _Api extends HermesApiService {
     CancelToken? cancelToken,
   }) async {
     looks++;
+    await held;
     check(runId).equals('run-1');
     final answer = later.length > 1 ? later.removeAt(0) : later.single;
     if (answer is! Map<String, dynamic>) throw answer;
@@ -167,7 +174,10 @@ void main() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     device = AppDatabase(NativeDatabase.memory());
   });
-  tearDown(PreferencesStore.debugReset);
+  tearDown(() async {
+    PreferencesStore.debugReset();
+    await device.close();
+  });
 
   ProviderContainer start(
     _Api hermes, {
@@ -358,6 +368,73 @@ void main() {
     check(await kept()).isEmpty();
   });
 
+  fakeTimeTest('an answer that still runs is before a message sent while Hermes was '
+      'asked for it', () async {
+    await endsMidAnswer();
+    final held = Completer<void>();
+    final hermes = _Api([_running])
+      ..held = held.future
+      ..creates = 'run-2';
+    final app = start(hermes);
+    opens(app);
+    await pumpEventQueue();
+    check(hermes.looks).isGreaterThan(0);
+
+    final sent = [
+      ChatMessage(
+        id: 'next',
+        role: 'user',
+        content: 'And high tide?',
+        timestamp: DateTime.utc(2026, 12, 31),
+      ),
+      ChatMessage(
+        id: 'later',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime.utc(2026, 12, 31),
+        isStreaming: true,
+        metadata: const {'transport': kHermesTransport},
+      ),
+    ];
+    app.read(chatMessagesProvider.notifier).addMessages(sent);
+    unawaited(
+      dispatchHermesRunFromChatForTest(
+        app,
+        assistantMessageId: 'later',
+        assistantSeed: sent.last,
+        input: sent.first.content,
+        existingMessages: const [],
+      ),
+    );
+    await pumpEventQueue();
+    hermes.events.add(const HermesTokenDelta('High tide '));
+    await pumpEventQueue();
+    held.complete();
+    hermes.held = null;
+    await Future<void>.delayed(const Duration(minutes: 1));
+    List<(String, String, bool, bool)> trimmed() {
+      // The words of an answer that streams wait beside the list.
+      app.read(chatMessagesProvider.notifier).syncStreamingBuffer();
+      return [
+        for (final (role, content, streaming, failed) in shown(app))
+          (role, content.trim(), streaming, failed),
+      ];
+    }
+
+    const next = ('user', 'And high tide?', false, false);
+    const later = ('assistant', 'High tide', true, false);
+    check(trimmed())
+        .deepEquals([question, ('assistant', '', true, false), next, later]);
+
+    hermes.later
+      ..clear()
+      ..add(_done);
+    await Future<void>.delayed(const Duration(minutes: 1));
+    check(trimmed())
+        .deepEquals([question, ('assistant', _whole, false, false), next, later]);
+    check((await kept()).map((turn) => turn['run'])).deepEquals(['run-2']);
+  });
+
   fakeTimeTest('Stop ends the run', () async {
     await endsMidAnswer();
     final hermes = _Api([_running]);
@@ -504,6 +581,7 @@ void main() {
 
   fakeTimeTest('a temporary chat leaves nothing', () async {
     final account = AppDatabase(NativeDatabase.memory());
+    addTearDown(account.close);
     final app = await asks(_Api([_running]), account: account);
     check(app.read(chatMessagesProvider).last)
       ..has((it) => it.isStreaming, 'runs').isTrue()
