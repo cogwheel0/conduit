@@ -711,6 +711,17 @@ class ComposerDraftBinding {
     final revision = _revision;
     try {
       if (!known && !draft.read) {
+        final left = [
+          for (final draft in _drafts)
+            if (draft.unsaved &&
+                draft.instead.isNotEmpty &&
+                _wasThatOf(next, draft))
+              draft,
+        ];
+        if (left.isNotEmpty) {
+          await Future.wait(left.map(_leaveForGood));
+          if (!_current(next, version)) return;
+        }
         final saved = await next.store?.read(next.scope, next.chatId);
         if (!_current(next, version)) return;
         if (next.store != null) {
@@ -1012,12 +1023,49 @@ class ComposerDraftBinding {
         having.where((at) => at.draft == at.binding._draft).firstOrNull ??
         having.firstOrNull;
     if (at != null) return at.binding._takeBack(at.draft, snapshot, instead);
-    await origin.store?.saveOver(
-      origin.scope,
-      origin.chatId,
-      (row) => draftWithAbove(row, snapshot),
-      instead: instead,
-    );
+    try {
+      await origin.store?.saveOver(
+        origin.scope,
+        origin.chatId,
+        (row) => draftWithAbove(row, snapshot),
+        instead: instead,
+      );
+    } catch (_) {
+      // No box has the words: what is kept of them is in the draft when that is
+      // read next.
+      instead.forEach(origin.store!.notSent);
+      rethrow;
+    }
+  }
+
+  /// No box will show [draft] again, nor try to store it. Words that came back to
+  /// it and could not be stored are in the draft when that is read next.
+  static void _abandon(_Draft draft) {
+    final store = draft.context.store;
+    if (store != null) draft.instead.forEach(store.notSent);
+    draft.instead.clear();
+  }
+
+  /// Whether [draft] was [next]'s before its account was opened anew, and is found
+  /// no more.
+  static bool _wasThatOf(ComposerDraftContext next, _Draft draft) {
+    final context = draft.context;
+    return (context.owner != next.owner ||
+            !identical(context.store, next.store)) &&
+        context.owner.backend == next.owner.backend &&
+        context.owner.account == next.owner.account &&
+        context.owner.principal == next.owner.principal &&
+        context.scope == next.scope &&
+        context.chatId == next.chatId;
+  }
+
+  /// Words that came back to [draft], which is left for good, are stored now, or
+  /// in the draft when that is read next.
+  Future<void> _leaveForGood(_Draft draft) async {
+    await _write(draft);
+    if (!draft.unsaved) return;
+    _drafts.remove(draft);
+    _abandon(draft);
   }
 
   Future<void> _takeBack(_Draft draft, String snapshot, Set<String> instead) {
@@ -1301,6 +1349,10 @@ class ComposerDraftBinding {
     _failureSaid?.cancel();
     _version++;
     _controller.removeListener(_changed);
-    await write;
+    try {
+      await write;
+    } finally {
+      _drafts.forEach(_abandon);
+    }
   }
 }

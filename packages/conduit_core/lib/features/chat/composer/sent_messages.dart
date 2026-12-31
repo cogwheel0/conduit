@@ -219,6 +219,11 @@ final class SentMessage {
   /// Its message box has the words, and puts them back ([backToDraft]).
   bool get fromPress => _pressed;
   bool _pressed = false;
+
+  /// True once it is safe, false once its words go back to the draft. Not done
+  /// while neither is known: it is on its way, or stands in its chat, failed.
+  Future<bool> get whenSafe => _safe.future;
+  final _safe = Completer<bool>();
   Future<void> Function()? _readAgain;
   bool _over = false;
 
@@ -319,7 +324,7 @@ final class SentMessage {
   /// It is stored in its chat, its server has it, or its words are in a message
   /// box.
   Future<void> safe() {
-    if (!_end()) return Future<void>.value();
+    if (!_end(safe: true)) return Future<void>.value();
     return _drop();
   }
 
@@ -374,10 +379,11 @@ final class SentMessage {
     if (!_messages._closing) await _readAgain?.call();
   }
 
-  bool _end() {
+  bool _end({bool safe = false}) {
     _standsIn = null;
     _messages._kept.remove(this);
     if (_over) return false;
+    _safe.complete(safe);
     return _over = true;
   }
 }

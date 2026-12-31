@@ -277,7 +277,16 @@ class ChatSendFlightScopeState extends State<ChatSendFlightScope>
     return flight != null && !flight.started && flight.source == source;
   }
 
-  void _attachSource(_ChatSendFlightSourceState source) => _source = source;
+  /// The field is built anew as its box changes shape, which it does when the words
+  /// of several lines go: the text that stands there stays that field's.
+  void _attachSource(_ChatSendFlightSourceState source) {
+    final before = _source;
+    _source = source;
+    final flight = _flight;
+    if (flight == null || before == null || flight.source != before) return;
+    flight.source = source;
+    source._setHidden(flight.sentText);
+  }
 
   void _detachSource(_ChatSendFlightSourceState source) {
     if (!identical(_source, source)) return;
@@ -365,7 +374,7 @@ class _Flight {
 
   /// Null until the message has one.
   String? messageId;
-  final _ChatSendFlightSourceState source;
+  _ChatSendFlightSourceState source;
   final String sentText;
   final _TextSnapshot from;
   final Matrix4 fromTransform;
@@ -545,11 +554,12 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   }
 
   // Emptied, the field would draw its hint through the words that stand there.
-  void _syncHidden() {
+  void _syncHidden() => _box?.hidden = _hides;
+
+  bool get _hides {
     final hidden = _hiddenWhile;
     final text = widget.controller.text;
-    _box?.hidden =
-        hidden != null &&
+    return hidden != null &&
         (text == hidden ||
             text.isEmpty && (_scope?._standsAt(this) ?? false));
   }
@@ -571,7 +581,7 @@ class _ChatSendFlightSourceState extends State<ChatSendFlightSource> {
   @override
   Widget build(BuildContext context) => _Hideable(
     onRenderObject: (box) => _box = box,
-    hidden: _box?.hidden ?? false,
+    hidden: _box?.hidden ?? _hides,
     // A touch on the field gives its text back even when it moves no caret.
     child: Listener(onPointerDown: (_) => _release(), child: widget.child),
   );

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -876,6 +877,145 @@ void main() {
     notes.show([theirs]);
     expect(container.read(boxContextProvider), [same(theirs)]);
   });
+
+  test('a server file on its way from one chat still shows in another\'s box',
+      () {
+    final container = ProviderContainer(
+      overrides: [
+        attachedFilesProvider.overrideWith(
+          () => AttachedFilesNotifier(followsChats: false),
+        ),
+        contextAttachmentsProvider.overrideWith(_Notes.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    FileUploadState file() => FileUploadState(
+      file: File('remote://chart'),
+      fileName: 'chart.txt',
+      fileSize: 1,
+      progress: 1,
+      status: FileUploadStatus.completed,
+      fileId: 'chart',
+    );
+    final files = container.read(attachedFilesProvider.notifier);
+    final (sent, theirs) = (file(), file());
+    files.addUploaded([sent]);
+    container.read(leavingBoxProvider.notifier).leaves([sent]);
+    expect(container.read(boxFilesProvider), isEmpty);
+
+    files
+      ..clearAll()
+      ..addUploaded([theirs]);
+    expect(container.read(boxFilesProvider), [same(theirs)]);
+  });
+
+  composerTest('a refusal in the frame of the press leaves the keyboard '
+      'down', (tester) async {
+    final container = await pump(tester, draftHost: (_, _, _) async => null);
+    container.read(composerAutofocusEnabledProvider.notifier).set(true);
+    await tester.enterText(find.byType(TextField), draft);
+    await tester.pump();
+    final focus = tester.widget<TextField>(find.byType(TextField)).focusNode!;
+    expect(focus.hasFocus, isTrue);
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await tester.idle();
+    expect(composerText(tester), draft);
+    await tester.pump();
+    await tester.pump();
+    expect(focus.hasFocus, isFalse);
+  });
+
+  for (final left in [true, false]) {
+    composerTest('a message that can\'t be stored ${left ? 'after its chat '
+              'was left goes back to the draft' : 'stands in its chat'}, and '
+        'its recording is kept', (tester) async {
+      late ProviderContainer container;
+      container = await pump(
+        tester,
+        draftHost: (text, _, onPrepared) async {
+          try {
+            await durableSend(
+              container,
+              text,
+              null,
+              onAssistantPlaceholderCreated: onPrepared,
+            );
+          } catch (_) {
+            // It stands in the chat, failed.
+          }
+          return null;
+        },
+      );
+      await recording(tester, container, 'sent-recording');
+      await tester.runAsync(
+        () => db.customStatement(
+          'CREATE TRIGGER full BEFORE INSERT ON messages '
+          "BEGIN SELECT RAISE(ABORT, 'The disk is full.'); END",
+        ),
+      );
+      final storing = Completer<void>();
+      unawaited(
+        container
+            .read(chatLocksProvider)
+            .runExclusive('chat-a', () => storing.future),
+      );
+      await tester.enterText(find.byType(TextField), 'Four tiles');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await settle(tester);
+      if (left) {
+        container
+            .read(activeConversationProvider.notifier)
+            .set(_stored('chat-b'));
+        container.read(chatMessagesProvider.notifier).clearMessages();
+        await settle(tester);
+      }
+      storing.complete();
+      await settle(tester);
+
+      expect(
+        container.read(chatMessagesProvider).map((message) => message.content),
+        left ? isNot(contains('Four tiles')) : contains('Four tiles'),
+      );
+      expect(
+        await pumpDatabaseOperation(
+          tester,
+          () => db.composerRecordingsDao.readPcm('sent-recording'),
+        ),
+        [1, 0, 2, 0],
+      );
+      final stored = await pumpDatabaseOperation(
+        tester,
+        () => ComposerDraftStore(db).read('chat', 'chat-a'),
+      );
+      expect('Four tiles'.allMatches(stored ?? ''), hasLength(1));
+      if (left) return;
+
+      // Another message leaves it to the one that failed.
+      await tester.runAsync(() => db.customStatement('DROP TRIGGER full'));
+      await tester.enterText(find.byType(TextField), 'Five tiles');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await settle(tester);
+      expect(
+        await pumpDatabaseOperation(
+          tester,
+          () async => [
+            for (final row in await db.messagesDao.getForChat('chat-a'))
+              if (row.role == 'user') row.content,
+          ],
+        ),
+        contains('Five tiles'),
+      );
+      expect(
+        await pumpDatabaseOperation(
+          tester,
+          () => db.composerRecordingsDao.readPcm('sent-recording'),
+        ),
+        [1, 0, 2, 0],
+      );
+    });
+  }
 
   // The box is empty at the press; what is not taken comes back.
   for (final (what, meanwhile, shown, kept) in [

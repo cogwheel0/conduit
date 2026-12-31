@@ -26,7 +26,11 @@ class _Harness extends StatefulWidget {
     this.keyedById = true,
     this.painted,
     this.rows = 0,
+    this.field = 0,
   });
+
+  /// Another number builds the composer's field anew.
+  final int field;
 
   final TextEditingController controller;
   final List<String> messages;
@@ -96,6 +100,7 @@ class _HarnessState extends State<_Harness> {
                       ),
                     ),
                     ChatSendFlightSource(
+                      key: ValueKey('field-${widget.field}'),
                       controller: widget.controller,
                       sent: _sent,
                       child: EditableText(
@@ -270,6 +275,28 @@ void main() {
     }
     expect(landed, isTrue);
     semantics.dispose();
+  });
+
+  testWidgets('the hint stays out of the words that stand, though the field is '
+      'built anew as it is emptied', (tester) async {
+    final field = find.byType(EditableText);
+    await tester.pumpWidget(_Harness(controller: controller, messages: []));
+    _sent.lift(controller.text);
+    controller.clear();
+    await tester.pumpWidget(
+      _Harness(controller: controller, messages: [], field: 1),
+    );
+    for (var frame = 0; frame < 3; frame++) {
+      expect(_scopeKey.currentState!.showsCopy, isTrue);
+      expect(isPainted(tester.renderObject<RenderBox>(field)), isFalse);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    _sent.settle();
+    await tester.pump();
+    await tester.pump();
+    expect(_scopeKey.currentState!.isActive, isFalse);
+    expect(isPainted(tester.renderObject<RenderBox>(field)), isTrue);
   });
 
   testWidgets('words typed anew where the old ones still stand take their '

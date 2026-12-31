@@ -3,28 +3,37 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// What the message being sent took out of the message box: files by path, and the
-/// very context attachments, since another chat can have the same note.
+typedef LeavingItems = ({
+  Set<String> files,
+  Set<FileUploadState> remote,
+  Set<ChatContextAttachment> context,
+});
+
+/// What the message being sent took out of the message box: files by path, which
+/// each has of its own while it uploads; and the very server files and context
+/// attachments, since another chat can have the same one.
 /// It stays in the trays until the message is stored, and shows in the box again
 /// if it is not.
-final leavingBoxProvider =
-    NotifierProvider<
-      LeavingBox,
-      ({Set<String> files, Set<ChatContextAttachment> context})
-    >(
-      LeavingBox.new,
-    );
+final leavingBoxProvider = NotifierProvider<LeavingBox, LeavingItems>(
+  LeavingBox.new,
+);
 
-final class LeavingBox
-    extends
-        Notifier<({Set<String> files, Set<ChatContextAttachment> context})> {
-  static const _none = (files: <String>{}, context: <ChatContextAttachment>{});
+final class LeavingBox extends Notifier<LeavingItems> {
+  static const _none = (
+    files: <String>{},
+    remote: <FileUploadState>{},
+    context: <ChatContextAttachment>{},
+  );
 
   @override
-  ({Set<String> files, Set<ChatContextAttachment> context}) build() => _none;
+  LeavingItems build() => _none;
 
   void leaves(Iterable<FileUploadState> files) => state = (
-    files: {for (final file in files) file.file.path},
+    files: {
+      for (final file in files)
+        if (!file.isRemote) file.file.path,
+    },
+    remote: Set.identity()..addAll(files.where((file) => file.isRemote)),
     context: Set.identity()..addAll(ref.read(contextAttachmentsProvider)),
   );
 
@@ -34,12 +43,14 @@ final class LeavingBox
 /// The files the message box shows.
 final boxFilesProvider = Provider<List<FileUploadState>>((ref) {
   final files = ref.watch(attachedFilesProvider);
-  final leaving = ref.watch(leavingBoxProvider).files;
-  return leaving.isEmpty
+  final leaving = ref.watch(leavingBoxProvider);
+  return leaving.files.isEmpty && leaving.remote.isEmpty
       ? files
       : [
           for (final file in files)
-            if (!leaving.contains(file.file.path)) file,
+            if (!leaving.files.contains(file.file.path) &&
+                !leaving.remote.contains(file))
+              file,
         ];
 });
 

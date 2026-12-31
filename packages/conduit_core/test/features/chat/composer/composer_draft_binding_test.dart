@@ -372,6 +372,54 @@ void main() {
       ..contains('Theirs');
   });
 
+  for (final (what, covered) in [
+    ('over what a text put in covers', 'Underneath'),
+    ('over plain words', null),
+  ]) {
+    test('words that come back once their box is gone are $what', () async {
+      await box.bind(chat('a'));
+      await type(draft('Which shelf?'));
+      box.emptyFor(1);
+      await box.dispose();
+      store.rows['a'] = covered == null
+          ? draft('Newer')
+          : coverDraft(draft('Newer'), (
+              draft: draft(covered),
+              since: DateTime.utc(2026),
+            ));
+
+      await box.giveBack(chat('a'), draft('Which shelf?'));
+
+      final stored = uncoverDraft(store.rows['a']!);
+      check(stored.shown).equals(draft('Which shelf?\n\nNewer'));
+      check(
+        stored.covered?.draft,
+      ).equals(covered == null ? null : draft(covered));
+    });
+  }
+
+  test('words that come back reach the box that shows their draft now, and its '
+      'next letter keeps them', () async {
+    await box.bind(chat('a'));
+    await type(draft('Which shelf?'));
+    box.emptyFor(1);
+    await box.dispose();
+    final later = DraftInput();
+    final second = ComposerDraftBinding(
+      later,
+      boxes: boxes,
+      onFailure: (_, _) {},
+    );
+    addTearDown(second.dispose);
+    await second.bind(chat('a'));
+
+    await box.giveBack(chat('a'), draft('Which shelf?'));
+    check(later.text).equals(draft('Which shelf?'));
+    later.replacePlainText(draft('Which shelf? And'));
+    await second.flush();
+    check(store.rows['a']).equals(draft('Which shelf? And'));
+  });
+
   test('a saved temporary chat keeps its words, and stores them under its new '
       'id', () async {
     await box.bind(chat('local:tide', temporary: true));

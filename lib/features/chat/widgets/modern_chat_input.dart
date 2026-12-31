@@ -391,6 +391,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// focus loss during active typing (e.g. from widget tree restructures).
   DateTime _lastEditTime = DateTime(0);
 
+  /// Send put the keyboard away: words that come back don't bring it back.
+  bool _keyboardPutAway = false;
+
   String _observedText = '';
   ComposerDraftBinding? _draftBinding;
   final _draftNotice = RetryNotice();
@@ -612,7 +615,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _focusNode.addListener(() {
       if (!mounted || _isDeactivated) return;
       final hasFocus = _focusNode.hasFocus;
-      if (hasFocus) _keyboardShortcuts.used();
+      if (hasFocus) {
+        _keyboardShortcuts.used();
+        _keyboardPutAway = false;
+      }
       if (hasFocus != _hasComposerFocus) {
         setState(() {
           _hasComposerFocus = hasFocus;
@@ -649,6 +655,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             !_expandModalOpen &&
             !_isFallbackAttachmentPanelVisible &&
             _controller.text.isNotEmpty &&
+            !_keyboardPutAway &&
             DateTime.now().difference(_lastEditTime).inMilliseconds < 500) {
           final autofocusEnabled = ref.read(composerAutofocusEnabledProvider);
           if (autofocusEnabled) {
@@ -962,6 +969,24 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final after = _draftBinding?.takesRecordingsAfter(draft);
     return store.recordings.savedIds(draft.scope, draft.chatId, after: after)
       ..ignore();
+  }
+
+  /// Those of messages that stand in their chat, failed: another message that is
+  /// sent takes none of them along.
+  final _recordingsOfFailed = <String>{};
+
+  /// The recordings go with their words: while these can still come back to the
+  /// draft, so can they.
+  Future<void> _discardOnceSafe(
+    ComposerDraftContext draft,
+    Future<List<String>> ids,
+    Future<bool> safe,
+  ) async {
+    final own = await ids.catchError((Object _) => const <String>[]);
+    _recordingsOfFailed.addAll(own);
+    final discards = await safe;
+    _recordingsOfFailed.removeAll(own);
+    if (discards) await _discardSentRecordings(draft, ids);
   }
 
   Future<void> _discardSentRecordings(
@@ -1673,7 +1698,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // A folder's page, and this box with it, gives way to the chat meanwhile.
     final binding = _draftBinding;
     final container = ProviderScope.containerOf(context, listen: false);
-    final recordings = _savedRecordingIds(originDraft);
+    final recordings = _savedRecordingIds(originDraft).then(
+      (ids) => [
+        for (final id in ids)
+          if (!_recordingsOfFailed.contains(id)) id,
+      ],
+    )..ignore();
     final pressed = pressMessage(container, wireText);
     _flightDraft.lift(_controller.text);
     final number = _emptyBox();
@@ -1702,7 +1732,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         // A send that has the record says itself when it is safe.
         if (!pressed.taken) unawaited(pressed.record?.safe());
         binding?.sendTaken(number);
-        unawaited(_discardSentRecordings(originDraft, recordings));
+        final safe =
+            pressed.record?.whenSafe ??
+            Future.value(prepared?.accepted ?? true);
+        unawaited(_discardOnceSafe(originDraft, recordings, safe));
       } else {
         await _giveBack(
           prepared,
@@ -1720,6 +1753,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// send's number.
   int _emptyBox() {
     final send = --_emptiedForSend;
+    _keyboardPutAway = true;
     _draftBinding?.emptyFor(send);
     _controller
       ..clearMentions()
