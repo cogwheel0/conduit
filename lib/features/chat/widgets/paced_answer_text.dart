@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../platform/touch_exploration.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/answer_keeper.dart';
 
@@ -75,16 +76,23 @@ class _PacedAnswerTextState extends ConsumerState<PacedAnswerText>
     super.initState();
     // Built anew while its answer runs, it was on screen before.
     if (!widget.keeper.isOnScreen) _drawn = widget.text.length;
+    touchExploration.addListener(_readingChanged);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _look();
+  }
+
+  void _readingChanged() => setState(_look);
+
+  void _look() {
     _isPaced =
         !context.reduceMotion &&
         // A screen reader reads what is drawn: it gets it in the pieces that
         // arrive.
-        !MediaQuery.accessibleNavigationOf(context) &&
+        !readsByTouch(context) &&
         TickerMode.valuesOf(context).enabled;
     _follow();
   }
@@ -170,6 +178,7 @@ class _PacedAnswerTextState extends ConsumerState<PacedAnswerText>
 
   @override
   void dispose() {
+    touchExploration.removeListener(_readingChanged);
     _ticker.dispose();
     final keeper = widget.keeper;
     SchedulerBinding.instance.addPostFrameCallback(

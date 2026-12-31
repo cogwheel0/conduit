@@ -3,6 +3,7 @@ import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/platform/touch_exploration.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/chat_action_button.dart';
@@ -161,6 +162,27 @@ void main() {
       check(row.hasButtons).isTrue();
     });
   }
+
+  testWidgets('another app that looks at the window takes nothing away, and '
+      'touch exploration does, from when it is on', (tester) async {
+    addTearDown(() => touchExploration.value = null);
+    touchExploration.value = false;
+    final row = _Row(
+      tester,
+      media: const MediaQueryData(accessibleNavigation: true),
+    );
+    await row.begin();
+    await row.frames(3);
+    check(row.drawn).isLessThan(_words.length ~/ 2);
+    touchExploration.value = true;
+    await tester.pump();
+    check(row.drawn).equals(_words.length);
+    await row.show('$_words and more');
+    await tester.pump();
+    check(row.drawn).equals('$_words and more'.length);
+    await row.show('$_words and more', ended: true);
+    check(row.hasButtons).isTrue();
+  });
 
   testWidgets('a row made again while its answer runs shows what was there', (
     tester,
