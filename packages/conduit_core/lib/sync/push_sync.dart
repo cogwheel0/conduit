@@ -1270,6 +1270,15 @@ class PushSync {
           return;
         }
       }
+      _db.foldersDao.noteEditedHere(
+        folderId,
+        keys: {
+          'name': ?name,
+          if (payload.containsKey('parentId')) 'parent_id': parentId,
+          if (isExpanded is bool) 'is_expanded': isExpanded,
+        },
+        meta: meta ?? const {},
+      );
       await _clearFolderDirty(folderId);
     });
   }
