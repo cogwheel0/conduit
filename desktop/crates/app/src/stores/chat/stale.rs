@@ -72,6 +72,8 @@ pub(super) struct Finished {
     answer: LiveTurn,
     /// Its question, where that isn't stored yet either.
     question: Option<ChatMessageDto>,
+    /// It stands in the place of the answer it was written anew for.
+    anew: bool,
 }
 
 /// A message that no stored copy has yet, without its words. The wire leaves out what is
@@ -100,7 +102,11 @@ impl ChatStore {
             stored.files = asked.files.clone();
             Some(stored)
         });
-        self.finished = Some(Finished { answer, question });
+        self.finished = Some(Finished {
+            answer,
+            question,
+            anew: false,
+        });
         self.lay_finished();
     }
 
@@ -109,8 +115,13 @@ impl ChatStore {
         let Some(Finished { answer, .. }) = &self.finished else {
             return;
         };
-        let at = (self.messages().iter()).position(|m| m.id == answer.message_id);
-        let at = at.or_else(|| self.replaced_at(answer));
+        let own = (self.messages().iter()).position(|m| m.id == answer.message_id);
+        let at = own.or_else(|| self.replaced_at(answer));
+        let anew = own.is_none() && at.is_some();
+        // Without a row for it a copy is only late, however often: what was sent stays. One
+        // that has the next turn says that it is gone.
+        let next = self.live.as_ref().map(|live| &live.message_id);
+        let is_gone = own.is_none() && self.messages().iter().any(|m| Some(&m.id) == next);
         let mut at = at.unwrap_or(self.messages().len());
         let (Some(ended), Some(detail)) = (&mut self.finished, self.detail.get_mut()) else {
             return;
@@ -119,11 +130,12 @@ impl ChatStore {
         let stale = answer.stale.as_ref().filter(|_| answer.continued.is_none());
         let is_stored = stored_has_answer(messages, &answer.message_id, stale)
             && !stored_behind(messages, answer);
-        if is_stored || answer.behind >= BEHIND_TRIES {
+        if is_stored || is_gone || answer.behind >= BEHIND_TRIES {
             self.finished = None;
             return;
         }
-        answer.behind += 1;
+        answer.behind += u8::from(own.is_some());
+        ended.anew = anew;
         if let Some(question) = &ended.question
             && !messages.iter().any(|m| m.id == question.id)
         {
@@ -160,15 +172,20 @@ impl ChatStore {
         }
     }
 
-    /// Message `at`, if it stands in for a question that isn't stored yet: whether it has a
-    /// time above it is not known then.
-    pub fn stood_in(&self, at: usize) -> Option<Unstored<'_>> {
-        let question = self.finished.as_ref()?.question.as_ref()?;
+    /// Message `at`, if it stands in for one that isn't stored yet, and whether that is an
+    /// answer written anew: whether it has a time above it is not known then.
+    pub fn stood_in(&self, at: usize) -> Option<(Unstored<'_>, bool)> {
+        let ended = self.finished.as_ref()?;
         let messages = self.messages();
-        (messages.get(at) == Some(question)).then(|| {
-            let sent = question.timestamp_ms;
-            (sent, &messages[..at], self.remote_has_older)
-        })
+        let message = messages.get(at)?;
+        let (ms, anew) = if Some(message) == ended.question.as_ref() {
+            (message.timestamp_ms, false)
+        } else if ended.anew && message.id == ended.answer.message_id {
+            (ended.answer.began_ms, true)
+        } else {
+            return None;
+        };
+        Some(((ms, &messages[..at], self.remote_has_older), anew))
     }
 
     /// Where the stored copy has the answer whose place `live` takes. One that isn't stored

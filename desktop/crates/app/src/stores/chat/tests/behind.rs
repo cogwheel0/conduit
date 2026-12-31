@@ -239,3 +239,56 @@ fn a_finished_answer_stays_in_the_place_of_the_one_before(cx: &mut TestAppContex
     });
     assert_eq!(shown, ["High water?", "At noon.", ""]);
 }
+
+/// Reads that are late, however many, take no message that was sent off the page. A copy
+/// that has the next turn without it says that it is gone.
+#[gpui_kit::test]
+fn a_turn_that_no_copy_has_stays_however_often_it_is_read(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let before = || {
+        vec![
+            message("u0", "user", "High water?"),
+            message("a0", "assistant", "At six."),
+        ]
+    };
+    daemon.returns::<methods::ChatsGet>(chat("c1", before()));
+    daemon.returns::<methods::TurnsSend>(SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "u1".into(),
+        assistant_message_id: "a1".into(),
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let turn = TurnOptions::default().into_turn("And after?".into(), None, false);
+    store.update(cx, |s, cx| {
+        s.send(turn, PendingMessage::new("And after?"), cx).detach();
+    });
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a1", &[]), cx);
+        s.on_event(
+            &Event::TurnCompleted(conduit_protocol::TurnCompleted {
+                chat_id: "c1".into(),
+                message_id: "a1".into(),
+                text: "At noon.".into(),
+                reasoning: None,
+                usage: None,
+            }),
+            cx,
+        );
+        s.on_event(&turn_started("a2", &[]), cx);
+    });
+    let reads = |cx: &mut TestAppContext| {
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        keys(&store, cx)
+    };
+    for n in 0..BEHIND_TRIES + 3 {
+        assert_eq!(reads(cx), ["u0", "a0", "u1", "a1", "a2"], "read {n}");
+    }
+    let next = [
+        message("u2", "user", "And then?"),
+        message("a2", "assistant", ""),
+    ];
+    daemon.returns::<methods::ChatsGet>(chat("c1", [before(), next.into()].concat()));
+    assert_eq!(reads(cx), ["u0", "a0", "u2", "a2"]);
+}
