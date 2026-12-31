@@ -20,8 +20,11 @@ import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/sync/read_state_sync.dart' show ListedReads;
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import '../models/app_notification.dart';
+import 'in_app_banners.dart';
 import 'notification_threads.dart';
 
 /// The host's [DeliveredNotificationsPort]. Tests override it with a fake.
@@ -41,9 +44,20 @@ DeliveredNotificationsPort _port(dynamic ref) =>
 /// it: the read itself never does. Empty when it can't be listed, or not
 /// within [_listWait]: then nothing is known to have been there, and nothing
 /// is removed. [ref] is a `Ref` or a `ProviderContainer`.
-Future<List<DeliveredNotification>> notificationsDeliveredNow(
-  dynamic ref,
-) async {
+Future<List<DeliveredNotification>> notificationsDeliveredNow(dynamic ref) {
+  final delivered = _delivered(ref);
+  _bannersThen[delivered] = _banners(ref).newest;
+  return delivered;
+}
+
+InAppBanners _banners(dynamic ref) =>
+    ref.read(inAppBannersProvider) as InAppBanners;
+
+/// The newest banner as [notificationsDeliveredNow] was asked for its answer: one
+/// that comes during the read's wait stays, too.
+final _bannersThen = Expando<int>();
+
+Future<List<DeliveredNotification>> _delivered(dynamic ref) async {
   try {
     return await _port(ref).delivered().timeout(_listWait);
   } catch (error) {
@@ -56,7 +70,8 @@ Future<List<DeliveredNotification>> notificationsDeliveredNow(
   }
 }
 
-/// Removes what is listed under [threads]: of [among] only, when given.
+/// Removes what is listed under [threads], and the app's own banners of them: of
+/// [among] only, when given.
 /// [ref] is a `Ref` or a `ProviderContainer`.
 void _clear(
   dynamic ref,
@@ -64,6 +79,10 @@ void _clear(
   Future<List<DeliveredNotification>>? among,
 }) {
   if (threads.isEmpty) return;
+  _banners(ref).takeAway(
+    (notification) => threads.contains(notificationThreadOf(notification)),
+    upTo: among == null ? null : _bannersThen[among],
+  );
   final port = _port(ref);
   Future<void> clear() async {
     if (among == null) return port.cancelThreads(threads.toList());
@@ -134,18 +153,32 @@ void clearReadChatThreads(
 /// from the same second may be the newer one, and stays, as does one without a
 /// time. So does a notification of the app's own, which has this device's
 /// time, and one that says a chat waits, which reading does not answer.
-void Function(Map<String, int> lastReadAts)? repliesReadElsewhereClearer(
-  Ref ref,
-) {
+///
+/// The app's own banners go for the chats read since their last change, by that
+/// server's times in the same list, which holds the reply of a banner that was
+/// there before it was asked for: the server stores a reply before it tells of it.
+ListedReads? repliesReadElsewhereClearer(Ref ref) {
   final accountId = ref.read(settledActiveAccountIdProvider);
   if (accountId == null) return null;
   final session = ref.read(openWebUiAuthSessionEpochProvider);
+  final banners = ref.read(inAppBannersProvider);
+  final newest = banners.newest;
   bool stillInUse() =>
       ref.mounted &&
       ref.read(settledActiveAccountIdProvider) == accountId &&
       identical(ref.read(openWebUiAuthSessionEpochProvider), session);
-  return (lastReadAts) {
+  return (lastReadAts, {readSinceChange = const {}}) {
     if (lastReadAts.isEmpty || !stillInUse()) return;
+    final read = {
+      for (final id in readSinceChange)
+        notificationThreadOfOpenWebUiChat(accountId, id),
+    };
+    banners.takeAway(
+      (notification) =>
+          notification.kind != NotificationKind.chatWaiting &&
+          read.contains(notificationThreadOf(notification)),
+      upTo: newest,
+    );
     _logged(
       _clearReadBefore(ref, {
         for (final MapEntry(key: chatId, :value) in lastReadAts.entries)

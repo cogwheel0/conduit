@@ -1,6 +1,8 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/services/in_app_banners.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
@@ -58,6 +60,17 @@ void main() {
             updatedAt: 99,
           )
           ..markChatRead('c1');
+        // Changed in the second it was read, and after it.
+        for (final (id, updatedAt) in [('same-second', 200), ('newer', 300)]) {
+          server
+            ..seedChat(
+              id: id,
+              blob: {'title': 'Herons'},
+              createdAt: 1,
+              updatedAt: updatedAt,
+            )
+            ..markChatRead(id);
+        }
         final port = _Port();
         final container = ProviderContainer(
           overrides: [
@@ -94,11 +107,33 @@ void main() {
             // Its request is still on the way.
             await db.chatsDao.markUnread('c1');
           }
+          // The app's own banners, one for each chat.
+          final banners = {'c1', 'same-second', 'newer'};
+          for (final id in banners.toList()) {
+            container
+                .read(inAppBannersProvider)
+                .shown(
+                  AppNotification(
+                    kind: NotificationKind.chatCompletion,
+                    scope: 'owui:acct-a',
+                    title: 'Herons',
+                    body: 'At dawn.',
+                    sourceId: id,
+                    dedupKey: 'owui:acct-a|chat:$id:m1',
+                    group: 'chat:$id',
+                  ),
+                  takeAway: () => banners.remove(id),
+                  isThere: () => banners.contains(id),
+                );
+          }
           await sync.requestPull(reason: 'test');
           await Future<void>.delayed(Duration.zero);
 
           check(port.builtAt.keys)
               .deepEquals([if (markedUnread) 'before', 'after']);
+          check(
+            banners,
+          ).unorderedEquals([if (markedUnread) 'c1', 'same-second', 'newer']);
         } finally {
           container.dispose();
           await Future<void>.delayed(Duration.zero);
