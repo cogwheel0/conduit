@@ -164,7 +164,8 @@ void main() {
     check(writing()).isEmpty();
   });
 
-  test('typing is said as the page says it', () {
+  test('typing is said as the page says it, and as older versions of Conduit '
+      'read it', () {
     final handler = container.read(channelSocketHandlerProvider.notifier);
     for (final typing in [true, false]) {
       handler.emitTyping('c1', typing: typing);
@@ -174,6 +175,7 @@ void main() {
         'data': {
           'type': 'typing',
           'data': {'typing': typing},
+          'typing': typing,
         },
       });
     }

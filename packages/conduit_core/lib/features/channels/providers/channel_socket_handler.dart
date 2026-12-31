@@ -217,6 +217,8 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
       'data': {
         'type': 'typing',
         'data': {'typing': typing},
+        // Where versions of Conduit before this form look for it.
+        'typing': typing,
       },
     });
   }
