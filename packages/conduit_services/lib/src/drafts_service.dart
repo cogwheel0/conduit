@@ -15,7 +15,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart'
-    show draftWithMessages;
+    show draftIsBlank, draftWithMessages;
 import 'package:conduit_core/features/chat/composer/draft_model.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
@@ -232,6 +232,7 @@ final class DraftsService {
     String text,
     List<ComposerMentionDto> mentions,
     List<String> returned,
+    ({StoredComposerModel? model})? wordsFor,
   ) async {
     if (_items case final items?) {
       await items.saveWords(
@@ -239,6 +240,7 @@ final class DraftsService {
         text,
         DraftMentions.encode(text, mentions),
         returned: returned,
+        wordsFor: wordsFor,
       );
     } else {
       await draft.store!.save(draft.scope, draft.chatId, text);
@@ -377,20 +379,24 @@ final class DraftsService {
       return Draft(text: text ?? '', stored: false);
     }
     try {
-      // In line before what the draft held is looked at. The words don't stand in
-      // that line: their write names the messages itself.
+      // In line before what the draft held is looked at, and before the words.
       final has = returned == null
           ? null
           : store.hasReturned(context.scope, context.chatId, returned);
       has?.ignore();
       Future<bool> save([SeenInDraft? seen]) async {
         sameAccount();
-        // First: the words never stand there without the model they are for.
-        if (model != null && request.chatId == null) {
+        final wordsFor = model != null && request.chatId == null
+            ? (model: model.isEmpty ? null : _picked(model))
+            : null;
+        // Before what it is for, if not in one write with that.
+        if (wordsFor != null && (text == null || _items == null)) {
           await store.saveModel(
             context.scope,
             context.chatId,
-            model.isEmpty ? null : _picked(model),
+            wordsFor.model,
+            // Alone it is a pick; else it goes along with what is written.
+            picked: text == null && items == null,
           );
         }
         if (text != null) {
@@ -399,16 +405,29 @@ final class DraftsService {
             text,
             mentions ?? const [],
             returned ?? const [],
+            wordsFor,
           );
         }
-        if (items == null || _items == null) return true;
-        final stored = await _items.save(
-          context,
-          items,
-          atWrite: sameAccount,
-          seen: seen,
-        );
-        return stored != null;
+        if (items != null && _items != null) {
+          final stored = await _items.save(
+            context,
+            items,
+            atWrite: sameAccount,
+            seen: seen,
+          );
+          if (stored == null) return false;
+        }
+        // Now, not as somebody reads it: another window may just have picked one.
+        if (request.chatId == null &&
+            (text != null || items != null) &&
+            draftIsBlank(text)) {
+          try {
+            await store.forgetModelOfNothing(context.scope, context.chatId);
+          } on StateError {
+            // Its storage is closed. What was to be stored is.
+          }
+        }
+        return true;
       }
 
       final stored =

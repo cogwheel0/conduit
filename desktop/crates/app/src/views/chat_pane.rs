@@ -3322,6 +3322,11 @@ impl ChatPane {
     /// While the new chat's folder is asked for its model, the call waits for it
     /// as a message does, and starts if that chat is shown still.
     fn begin_call(&mut self, cx: &mut Context<Self>) {
+        if self.composer_store.read(cx).must_choose_model() {
+            return self
+                .composer_store
+                .update(cx, |c, cx| c.ask_list_again(true, cx));
+        }
         let goes_to = self.composer_store.read(cx).call_goes_to();
         let new_chat = self.stores.navigation.read(cx).new_chat_place().id;
         self.call_waits = goes_to.is_none().then_some(new_chat);
