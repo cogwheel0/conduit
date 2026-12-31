@@ -163,10 +163,17 @@ Future<void> _markAccountRead(
     await account.send((api) => api.markAllConversationsRead());
     if (!account.mayStore) return;
     final read = await db.chatsDao.markAllRead(boundary);
-    _readProvider(
-      ref,
-      conversationsProvider.notifier,
-    ).showStoredReads((chat) => read.contains(chat.id) && asked.reads(chat));
+    // The list can be another account's by now, with a chat of the same id.
+    final owner = account.accountId ?? accountId;
+    final list = _readProvider(ref, conversationsProvider.notifier);
+    final rows = _readProvider(ref, conversationsProvider).asData?.value;
+    if (owner == null
+        ? account.isCurrent
+        : rows != null && list.openWebUiAccountOf(rows) == owner) {
+      list.showStoredReads(
+        (chat) => read.contains(chat.id) && asked.reads(chat),
+      );
+    }
     _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);
   } finally {
     answered();

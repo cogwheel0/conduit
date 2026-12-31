@@ -1,11 +1,27 @@
 part of 'chat_conversation_mutations_test.dart';
 
+/// The account in charge, switched by a test.
+final class _InCharge extends Notifier<String> {
+  @override
+  String build() => 'home';
+
+  void use(String id) => state = id;
+}
+
+final _inCharge = NotifierProvider<_InCharge, String>(_InCharge.new);
+
+final class _NeverSettled extends SettledActiveAccountId {
+  @override
+  String? build() => null;
+}
+
 void _markAllReadCases({
   required AppDatabase Function() server,
   required AppDatabase Function() direct,
   required ProviderContainer Function({
     required List<String> pulls,
     Override? apiOverride,
+    List<Override>? storageOverrides,
     List<Override> extraOverrides,
   })
   containerWith,
@@ -274,6 +290,83 @@ void _markAllReadCases({
       check(reads.first).not((read) => read.equals(120));
       check(reads.last).equals(120);
     });
+
+    // Both accounts list a chat of one id and date, as of a shared folder.
+    for (final (name, settled, switches, shows) in [
+      ('its own list shows at once', true, false, true),
+      (
+        'its own list shows at once, pressed before the account is settled',
+        false,
+        false,
+        true,
+      ),
+      (
+        "another account's list, in charge by then, does not",
+        true,
+        true,
+        false,
+      ),
+      (
+        "another account's list does not, pressed before the account is settled",
+        false,
+        true,
+        false,
+      ),
+    ]) {
+      test('what the server said yes to, $name', () async {
+        final api = _MutationApi()..markAllGate = Completer<void>();
+        final other = AppDatabase(NativeDatabase.memory());
+        addTearDown(other.close);
+        await other.chatsDao.upsertServerChat(
+          rows: _rows('dated', title: 'Dated, theirs', updatedAt: 100),
+        );
+        final container = containerWith(
+          pulls: <String>[],
+          apiOverride: apiServiceProvider.overrideWithValue(api),
+          storageOverrides: [
+            openWebUiStorageOpenOverrides().first,
+            appDatabaseProvider.overrideWith(
+              (ref) => ref.watch(_inCharge) == 'home' ? server() : other,
+            ),
+          ],
+          extraOverrides: [
+            signedIn,
+            activeServerProvider.overrideWith((ref) async {
+              final id = ref.watch(_inCharge);
+              return ServerConfig(id: id, name: id, url: 'https://$id.example');
+            }),
+            openWebUiAuthSessionEpochProvider.overrideWith(
+              (ref) => (ref.watch(_inCharge),),
+            ),
+            if (!settled)
+              settledActiveAccountIdProvider.overrideWith(_NeverSettled.new),
+          ],
+        );
+        await seedServer('dated', title: 'Dated', updatedAt: 100);
+        await listShows(container, (l) => l.any((c) => c.title == 'Dated'));
+        final list = container.listen(conversationsProvider, (_, _) {});
+
+        final all = markAllConversationsRead(container);
+        await api.markAllArrived.future;
+        if (switches) {
+          container.read(_inCharge.notifier).use('shed');
+          await listShows(
+            container,
+            (l) => l.any((c) => c.title == 'Dated, theirs'),
+          );
+        }
+        bool? read;
+        container.listen(unansweredAllReadsProvider, (_, _) {
+          read = !isConversationUnread(list.read().requireValue.single);
+        });
+        api.markAllGate!.complete();
+        await all;
+
+        check(read).equals(shows);
+        check(await storedReadAt(server(), 'dated')).equals(100);
+        check(await storedReadAt(other, 'dated')).isNull();
+      });
+    }
 
     test('on-device chats, with no server, are read here', () async {
       final container = containerWith(
