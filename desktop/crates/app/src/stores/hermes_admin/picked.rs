@@ -152,12 +152,13 @@ mod tests {
         let told = |cx: &mut TestAppContext| stores.toasts.read_with(cx, |t, _| t.toasts.len());
         assert_eq!(told(cx), 1);
         // One that fails once another was picked says nothing over that one.
+        stores.toasts.update(cx, |t, _| t.toasts.clear());
         let switches = daemon.hold::<methods::HermesConnectionsActivate>();
         press("c", cx);
         press("a", cx);
         switches.release();
         assert_eq!(now(cx), is("a", "a"));
-        assert_eq!(told(cx), 1);
+        assert_eq!(told(cx), 0);
 
         // What is drawn from the store is drawn again with the mark.
         let revision =
