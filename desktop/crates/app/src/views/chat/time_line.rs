@@ -30,12 +30,12 @@ pub(super) fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
                 // Where the server gives no times, the new one gets none.
                 let anew = store.written_anew();
                 let anew = anew.filter(|(old, _)| old.timestamp_ms >= YEAR_2000_MS);
-                return anew.and_then(|(_, next)| line_of_next(next));
+                return anew.and_then(|(_, next)| line_of_next(next, true));
             }
             stored => stored,
         },
         Row::Pending => {
-            return store.on_its_way().and_then(line_of_next);
+            return (store.on_its_way()).and_then(|next| line_of_next(next, false));
         }
         Row::Waiting => None,
     };
@@ -43,9 +43,9 @@ pub(super) fn time_above(store: &ChatStore, row: Row) -> Option<i64> {
 }
 
 /// The time above a message of that time, after those `before` it.
-fn line_of_next((ms, before, older): Unstored) -> Option<i64> {
+fn line_of_next((ms, before, older): Unstored, answer: bool) -> Option<i64> {
     let at = Local.timestamp_millis_opt(ms).earliest()?;
-    next_has_line(before, older, &at).then_some(ms)
+    next_has_line(before, older, answer, &at).then_some(ms)
 }
 
 /// The pause after which the next message has a line.
@@ -55,7 +55,18 @@ const PAUSE_MS: i64 = 3_600_000;
 /// messages `before` it: the core's `transcriptTimeLines` for a chat's last one,
 /// whose cases (`time_lines.json`) hold both to it. `older` says there are
 /// earlier messages not read yet.
-fn next_has_line<Tz: TimeZone>(before: &[ChatMessageDto], older: bool, now: &DateTime<Tz>) -> bool {
+fn next_has_line<Tz: TimeZone>(
+    before: &[ChatMessageDto],
+    older: bool,
+    answer: bool,
+    now: &DateTime<Tz>,
+) -> bool {
+    // No line stands inside an answer: it goes on where the one above is an answer, too,
+    // whatever the server wrote between them, and whenever that was.
+    let mut above = (before.iter().rev()).filter(|m| m.server_written.is_none() && !m.hidden);
+    if answer && above.next().is_some_and(|m| m.role == "assistant") {
+        return false;
+    }
     // A message without a known time is stamped with that of the read. The
     // first with a known one has a line, so what is above that has none.
     let known = before
@@ -218,10 +229,10 @@ mod tests {
     use super::*;
     use crate::shared_cases::{Case, cases, file, str_at, verdict};
 
-    /// Every question of the core's cases, as one sent then after the
+    /// Every message of the core's cases, as one sent or written then after the
     /// messages above it.
     #[test]
-    fn the_cores_shared_cases_for_the_next_question() {
+    fn the_cores_shared_cases_for_the_next_message() {
         const FILE: &str = "transcript/time_lines.json";
         let at = |text: &str| {
             let naive = chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S").unwrap();
@@ -238,8 +249,9 @@ mod tests {
                 let time = str_at(m, "at").map(at);
                 let line = expected.iter().any(|e| e == id);
                 let written = str_at(m, "serverWritten");
-                if let Some(time) = time.filter(|_| m["role"] == "user" && written.is_none())
-                    && next_has_line(&before, false, &time) != line
+                let answer = m["role"] == "assistant";
+                if let Some(time) = time.filter(|_| written.is_none())
+                    && next_has_line(&before, false, answer, &time) != line
                 {
                     return Err(format!("{id}: the core says {line}"));
                 }
