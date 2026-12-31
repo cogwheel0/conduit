@@ -54,6 +54,52 @@ void main() {
     check(scaffold.backgroundColor).equals(grouped);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  for (final (what, whole) in [('its sides', false), ('all of them', true)]) {
+    testWidgets('a route body keeps clear of the safe areas at $what, once', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(900, 400)
+        ..padding = const FakeViewPadding(
+          left: 62,
+          top: 10,
+          right: 44,
+          bottom: 21,
+        )
+        ..viewPadding = const FakeViewPadding(
+          left: 62,
+          top: 10,
+          right: 44,
+          bottom: 21,
+        );
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdaptiveRouteShell(
+            bodySafeArea: whole,
+            // What a page's own bar at its foot does.
+            body: const SizedBox.expand(
+              key: Key('body'),
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: SizedBox.expand(key: Key('bar')),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (final part in ['body', 'bar']) {
+        check(because: part, tester.getRect(find.byKey(Key(part)))).equals(
+          whole
+              ? const Rect.fromLTRB(62, 10, 856, 379)
+              : const Rect.fromLTRB(62, 0, 856, 400),
+        );
+      }
+    });
+  }
+
   testWidgets('a text field in an iOS route body has a Material ancestor', (
     tester,
   ) async {
