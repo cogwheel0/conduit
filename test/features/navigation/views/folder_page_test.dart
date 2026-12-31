@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show OpenWebUiNotConnectedException;

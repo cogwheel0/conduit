@@ -42,7 +42,7 @@ extension _ComposerKeyActions on _ModernChatInputState {
         composerBusyActions(
           _busyFacts(ref.read),
           typed: _hasText,
-          files: ref.read(attachedFilesProvider).isNotEmpty,
+          files: ref.read(boxFilesProvider).isNotEmpty,
           sendingDraft: _sendingDraft,
           voiceCall: ref.read(voiceCallAllowedProvider),
         ).voiceCall;

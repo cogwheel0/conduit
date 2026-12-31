@@ -1,3 +1,4 @@
+import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -6,7 +7,6 @@ import '../../../shared/theme/theme_extensions.dart';
 import 'file_attachment_widget.dart';
 
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
-import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/services/share_import.dart'
     show sharedAttachmentImportStatusProvider;
@@ -29,11 +29,11 @@ class ContextAttachmentWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final attachments = ref.watch(contextAttachmentsProvider);
+    final attachments = ref.watch(boxContextProvider);
     if (attachments.isEmpty) return const SizedBox.shrink();
 
     final underFiles =
-        ref.watch(attachedFilesProvider.select((files) => files.isNotEmpty)) ||
+        ref.watch(boxFilesProvider.select((files) => files.isNotEmpty)) ||
         ref.watch(
           sharedAttachmentImportStatusProvider.select(
             (status) => status.hasPlaceholders,

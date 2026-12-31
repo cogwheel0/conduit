@@ -179,3 +179,51 @@ class _QuietApi extends ApiService {
 }
 
 /// A server drain that sends nothing: the turn stays exactly as admitted.
+
+class _WaitingDirectAdapter implements DirectProviderAdapter {
+  StreamController<DirectStreamEvent> events =
+      StreamController<DirectStreamEvent>();
+  Completer<void> done = Completer<void>();
+  Completer<void> asked = Completer<void>();
+  var runs = 0;
+
+  void prepareNextRun() {
+    events = StreamController<DirectStreamEvent>();
+    done = Completer<void>();
+    asked = Completer<void>();
+  }
+
+  @override
+  String get key => kOllamaAdapterKey;
+
+  @override
+  Future<List<DirectRemoteModel>> listModels(
+    DirectConnectionProfile profile,
+  ) async => const [];
+
+  @override
+  Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async =>
+      const DirectConnectionProbe(reachable: true);
+
+  @override
+  DirectCompletionRun startCompletion(
+    DirectConnectionProfile profile,
+    DirectCompletionRequest request,
+  ) {
+    runs++;
+    if (!asked.isCompleted) asked.complete();
+    return DirectCompletionRun(
+      id: 'run-$runs',
+      profileId: profile.id,
+      remoteModelId: request.remoteModelId,
+      events: events.stream,
+      cancelToken: CancelToken(),
+      done: done.future,
+    );
+  }
+
+  Future<void> finish() async {
+    await events.close();
+    if (!done.isCompleted) done.complete();
+  }
+}
