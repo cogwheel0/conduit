@@ -96,7 +96,7 @@ pub const WIDESCREEN_COLUMN: f32 = 100_000.;
 /// it is drawn, without the marks and the indent of what it stands in.
 pub fn last_code_block(markdown: &str) -> Option<String> {
     let blocks = diagrams::code_blocks(markdown).into_iter();
-    let mut whole = blocks.filter(|(code, source)| diagrams::fence_closed(source, code));
+    let mut whole = blocks.filter(|(code, source)| fence::fence_closed(source, code));
     Some(whole.next_back()?.0)
 }
 
