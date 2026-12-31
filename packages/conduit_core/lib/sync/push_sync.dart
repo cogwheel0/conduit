@@ -27,7 +27,11 @@ import 'package:conduit_core/models/chat_comparison.dart'
 import 'package:conduit_core/models/openwebui_chat_prompt.dart'
     show openWebUiChatStopRejectsPrompt;
 import 'package:conduit_core/services/answer_copies.dart'
-    show showsMoreTextThan, storedAnswerHoldsMoreThan, storedAnswerShows;
+    show
+        answerParts,
+        showsMoreTextThan,
+        storedAnswerHoldsMoreThan,
+        storedAnswerShows;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart'

@@ -246,12 +246,13 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
   ///
   /// [unlessEnded]: the request went out, and the server may still write the
   /// answer. It says so with this error, which stays on this device, unless
-  /// the answer is stored whole by now.
+  /// the answer is stored whole by now. With [saysWhy] off the answer has no error.
   Future<bool> markAssistantStopped({
     required String chatId,
     required String messageId,
     bool keepDirty = false,
     ChatMessageError? unlessEnded,
+    bool saysWhy = true,
   }) {
     return _updateAssistantPayload(
       chatId: chatId,
@@ -269,12 +270,11 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
           ..['isStreaming'] = false
           ..['done'] = true;
         if (unlessEnded == null) return;
-        payload
-          ..['error'] = unlessEnded.toJson()
-          ..['metadata'] = <String, dynamic>{
-            ...metadata,
-            kEndUnknownMetadataKey: true,
-          };
+        if (saysWhy) payload['error'] = unlessEnded.toJson();
+        payload['metadata'] = <String, dynamic>{
+          ...metadata,
+          kEndUnknownMetadataKey: true,
+        };
       },
     );
   }
