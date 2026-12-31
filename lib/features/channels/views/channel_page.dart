@@ -1202,56 +1202,68 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     );
   }
 
+  /// What the user may do is known once the channel is, by its row or its
+  /// details: until then the menu offers the notifications alone.
   List<AdaptivePopupMenuEntry> _buildChannelToolbarMenuItems(
-    AppLocalizations? l10n, {
+    AppLocalizations? l10n,
+    Channel? channel, {
     required bool muted,
-  }) => [
-    // Open WebUI's ChannelMenu: notify for every message or mentions only.
-    AdaptivePopupMenuItem<String>(
-      value: 'notify-all',
-      label: l10n?.channelNotifyAllMessages ?? 'All messages',
-      checked: !muted,
-      icon: conduitAdaptivePopupMenuIcon(
-        iosSymbol: 'bell',
-        materialIcon: Icons.notifications_none_rounded,
+  }) {
+    final me = ref.watch(currentUserProvider2);
+    final may = channel == null
+        ? null
+        : channelActions(channel, userId: me?.id, admin: me?.role == 'admin');
+    return [
+      // Open WebUI's ChannelMenu: notify for every message or mentions only.
+      AdaptivePopupMenuItem<String>(
+        value: 'notify-all',
+        label: l10n?.channelNotifyAllMessages ?? 'All messages',
+        checked: !muted,
+        icon: conduitAdaptivePopupMenuIcon(
+          iosSymbol: 'bell',
+          materialIcon: Icons.notifications_none_rounded,
+        ),
       ),
-    ),
-    AdaptivePopupMenuItem<String>(
-      value: 'notify-mentions',
-      label: l10n?.channelNotifyMentionsOnly ?? 'Mentions only',
-      checked: muted,
-      icon: conduitAdaptivePopupMenuIcon(
-        iosSymbol: 'bell.slash',
-        materialIcon: Icons.notifications_off_outlined,
+      AdaptivePopupMenuItem<String>(
+        value: 'notify-mentions',
+        label: l10n?.channelNotifyMentionsOnly ?? 'Mentions only',
+        checked: muted,
+        icon: conduitAdaptivePopupMenuIcon(
+          iosSymbol: 'bell.slash',
+          materialIcon: Icons.notifications_off_outlined,
+        ),
       ),
-    ),
-    AdaptivePopupMenuItem<String>(
-      value: 'edit',
-      label: l10n?.channelEdit ?? 'Edit Channel',
-      icon: conduitAdaptivePopupMenuIcon(
-        iosSymbol: 'pencil',
-        materialIcon: Icons.edit_outlined,
-      ),
-    ),
-    AdaptivePopupMenuItem<String>(
-      value: 'leave',
-      label: l10n?.channelLeave ?? 'Leave Channel',
-      isDestructive: true,
-      icon: conduitAdaptivePopupMenuIcon(
-        iosSymbol: 'rectangle.portrait.and.arrow.right',
-        materialIcon: Icons.logout_outlined,
-      ),
-    ),
-    AdaptivePopupMenuItem<String>(
-      value: 'delete',
-      label: l10n?.channelDelete ?? 'Delete Channel',
-      isDestructive: true,
-      icon: conduitAdaptivePopupMenuIcon(
-        iosSymbol: 'trash',
-        materialIcon: Icons.delete_outline,
-      ),
-    ),
-  ];
+      if (may?.edit ?? false)
+        AdaptivePopupMenuItem<String>(
+          value: 'edit',
+          label: l10n?.channelEdit ?? 'Edit Channel',
+          icon: conduitAdaptivePopupMenuIcon(
+            iosSymbol: 'pencil',
+            materialIcon: Icons.edit_outlined,
+          ),
+        ),
+      if (may?.leave ?? false)
+        AdaptivePopupMenuItem<String>(
+          value: 'leave',
+          label: l10n?.channelLeave ?? 'Leave Channel',
+          isDestructive: true,
+          icon: conduitAdaptivePopupMenuIcon(
+            iosSymbol: 'rectangle.portrait.and.arrow.right',
+            materialIcon: Icons.logout_outlined,
+          ),
+        ),
+      if (may?.delete ?? false)
+        AdaptivePopupMenuItem<String>(
+          value: 'delete',
+          label: l10n?.channelDelete ?? 'Delete Channel',
+          isDestructive: true,
+          icon: conduitAdaptivePopupMenuIcon(
+            iosSymbol: 'trash',
+            materialIcon: Icons.delete_outline,
+          ),
+        ),
+    ];
+  }
 
   List<Widget> _buildChannelToolbarActionWidgets(
     ConduitThemeExtension theme,
@@ -1298,7 +1310,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     );
     final tintColor = theme.textPrimary;
     final muted = _watchChannelMuted(channel);
-    final menuItems = _buildChannelToolbarMenuItems(l10n, muted: muted);
+    final menuItems = _buildChannelToolbarMenuItems(
+      l10n,
+      channel,
+      muted: muted,
+    );
     void onMenuSelected(String action) =>
         _handleChannelToolbarSelection(action, channel, muted: muted);
     final actions = _buildChannelToolbarActionWidgets(
