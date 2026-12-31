@@ -16,7 +16,16 @@ struct Page<'a> {
 impl<'a> Page<'a> {
     /// A long chat whose last answer is being written, followed.
     fn open(reduce: bool, cx: &'a mut TestAppContext) -> Self {
+        Self::open_with(reduce, |_| {}, cx)
+    }
+
+    fn open_with(
+        reduce: bool,
+        before: impl FnOnce(&FakeDaemon),
+        cx: &'a mut TestAppContext,
+    ) -> Self {
         let (daemon, stores, pane, vcx) = bench(cx);
+        before(&daemon);
         vcx.update(|_, cx| cx.set_reduce_motion(reduce));
         vcx.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(600.)));
         daemon.returns::<methods::ChatsGet>(Self::chat("", true));
@@ -227,6 +236,83 @@ fn a_card_that_comes_back_moves_nothing(cx: &mut TestAppContext) {
         let by = page.at() - above;
         if !(20. ..120.).contains(&by) {
             faults.push(format!("{reduce}, two lines: by {by}"));
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// "This chat used <agent>" comes once the chat's models are read, and goes with Switch.
+/// It lies over the page like a card, wherever that stands.
+#[gpui_kit::test]
+fn the_offer_of_the_chats_agent_moves_nothing(cx: &mut TestAppContext) {
+    let agent = "agent:north:codex:gpt-test";
+    let models = move |selected: &str| {
+        serde_json::json!({
+            "models": [{"id": "k", "name": "Kestrel"}],
+            "agents": [{"id": agent, "name": "Codex"}],
+            "agentNames": {agent: "Codex"},
+            "selectedId": selected,
+            // Named while another model is chosen.
+            "chatAgent": (selected != agent).then_some(agent)
+        })
+    };
+    let mut faults = vec![];
+    for reduce in [true, false] {
+        for state in ["written on", "at the end", "read further up"] {
+            let mut listing = None;
+            let before = |daemon: &FakeDaemon| {
+                daemon.on::<methods::ModelsList>(move |_| Ok(models("k")));
+                daemon.on::<methods::ModelsSelect>(move |_| Ok(models(agent)));
+                listing = Some(daemon.hold::<methods::ModelsList>());
+            };
+            let page = &mut Page::open_with(reduce, before, cx);
+            let name = format!("reduce {reduce}, {state}");
+            page.writes(19, 1);
+            page.frames(45);
+            if state != "written on" {
+                page.ends();
+                page.frames(45);
+            }
+            if state == "read further up" {
+                page.vcx.simulate_event(gpui_kit::ScrollEvent {
+                    position: gpui_kit::point(gpui_kit::px(400.), gpui_kit::px(200.)),
+                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                        gpui_kit::px(0.),
+                        gpui_kit::px(300.),
+                    )),
+                    ..Default::default()
+                });
+                page.frames(10);
+            }
+            let (still, bare) = (page.at(), page.docked());
+            assert!(
+                page.vcx.debug_bounds("chat-agent-offer").is_none(),
+                "{name}"
+            );
+            let mut stays = |page: &mut Page, what: &str| {
+                let mut moved = false;
+                for n in 0..20 {
+                    if state == "written on" {
+                        page.writes(19, 2 + n / 4);
+                    }
+                    page.frames(1);
+                    let by = page.at() - still;
+                    if by.abs() > 1. && !moved {
+                        moved = true;
+                        faults.push(format!("{name}, {what}: by {by}, {n}"));
+                    }
+                }
+            };
+            listing.take().expect("held").release();
+            stays(page, "comes");
+            let high = page.docked() - bare;
+            assert!(high > 20., "{name}: nothing docked, {high}");
+            let switch = page.vcx.debug_bounds("chat-agent-switch").expect("Switch");
+            page.vcx
+                .simulate_click(switch.center(), gpui_kit::Modifiers::none());
+            stays(page, "goes");
+            let left = page.docked() - bare;
+            assert!(left.abs() < 1., "{name}: {left} still docked");
         }
     }
     assert!(faults.is_empty(), "{}", faults.join("\n"));

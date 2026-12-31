@@ -11,6 +11,7 @@ class AnswerKeeper extends ChangeNotifier {
   }
 
   final Set<Object> _preparing = {};
+  final Set<Object> _textless = {};
   final Set<Object> _making = {};
   final Set<Object> _made = {};
   final Set<_FormulaInTheMakingState> _givenUp = {};
@@ -28,10 +29,28 @@ class AnswerKeeper extends ChangeNotifier {
 
   bool get isWhole => _preparing.isEmpty;
 
-  void preparing(Object part) => _preparing.add(part);
+  /// Whether none of its texts is still to be read: a place in it can be found.
+  bool get hasText => _textless.isEmpty;
+
+  /// Told once [hasText] is true again.
+  VoidCallback? onText;
+
+  void preparing(Object part, {bool hasText = true}) {
+    _preparing.add(part);
+    if (hasText) {
+      _textThere(part);
+    } else {
+      _textless.add(part);
+    }
+  }
+
+  void _textThere(Object part) {
+    if (_textless.remove(part) && _textless.isEmpty) _afterBuild(_tellText);
+  }
 
   /// Tells the listeners once nothing is left: the frame to come shows it all.
   void prepared(Object part) {
+    _textThere(part);
     if (_preparing.remove(part) && _preparing.isEmpty) _tellNextFrame();
   }
 
@@ -138,13 +157,19 @@ class AnswerKeeper extends ChangeNotifier {
     if (isWhole) _tellNextFrame();
   }
 
-  void _tellNextFrame() {
+  void _tellNextFrame() => _afterBuild(_tellWhole);
+
+  static void _afterBuild(VoidCallback tell) {
     final scheduler = SchedulerBinding.instance;
     if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      scheduler.addPostFrameCallback((_) => _tellWhole());
+      scheduler.addPostFrameCallback((_) => tell());
     } else {
-      _tellWhole();
+      tell();
     }
+  }
+
+  void _tellText() {
+    if (!_disposed && hasText) onText?.call();
   }
 
   void _tellWhole() {

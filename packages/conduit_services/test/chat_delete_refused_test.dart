@@ -178,7 +178,7 @@ void main() {
     answer.complete();
     check(await refused.future).equals(
       const ChatChangeRefused(
-        refusal: ChatRefusalKind.changed,
+        refusal: ChatRefusalKind.deleted,
         title: 'Glaze test',
       ),
     );

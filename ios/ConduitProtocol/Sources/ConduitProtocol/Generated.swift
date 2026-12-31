@@ -13749,6 +13749,8 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
   case changed
   /// Its move: it is in the folder it was in.
   case moved
+  /// Its delete: it is back.
+  case deleted
   /// Any change: the server no longer has it.
   case gone
   /// A value this build does not know, from a newer core, kept as it came.
@@ -13758,6 +13760,7 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
     switch rawValue {
     case "changed": self = .changed
     case "moved": self = .moved
+    case "deleted": self = .deleted
     case "gone": self = .gone
     default: self = .unknown(rawValue)
     }
@@ -13768,6 +13771,7 @@ public enum ChatRefusalKind: Codable, Hashable, Sendable {
     switch self {
     case .changed: return "changed"
     case .moved: return "moved"
+    case .deleted: return "deleted"
     case .gone: return "gone"
     case .unknown(let raw): return raw
     }
@@ -18113,11 +18117,13 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   public var notes: Bool
   /// `@` lists the server's users and channels besides the models.
   public var mentions: Bool
-  /// The selected model is Hermes on a Desktop Gateway: a message typed
-  /// while it answers goes to the running turn (`turns.steer`).
+  /// The selected model is Hermes on a Desktop Gateway, in a new chat or a
+  /// Hermes session's own: a message typed while it answers goes to the
+  /// running turn (`turns.steer`). In an Open WebUI chat it is queued.
   public var steer: Bool
   /// The gateway can also redirect a running turn (`turns.steer` with
-  /// `redirect`): a Desktop Gateway of contract 4 or later.
+  /// `redirect`): where [steer] is, on a Desktop Gateway of contract 4 or
+  /// later.
   public var redirect: Bool
   /// `@` completes the gateway's paths and references
   /// (`hermes.completePath`) instead of naming a model.
@@ -39978,8 +39984,8 @@ public struct QueueState: Codable, Equatable, Sendable {
   /// batch with nothing to stop: `queue.retry` is the way then.
   public var sendNowOffered: Bool
   /// A message typed now would be queued rather than sent: an answer is
-  /// running in a chat that takes queued turns, on every backend but a
-  /// Hermes Desktop Gateway ([hermes]).
+  /// running in a chat that takes queued turns. That is every chat but a
+  /// Hermes session's own on a Desktop Gateway ([hermes]).
   public var offer: Bool
   /// A reply is being written in the chat: one streaming, or a Hermes
   /// Desktop turn the gateway runs (a recovered one too). With [stop],
@@ -62529,7 +62535,7 @@ let wireEntries: [UInt64] = [
   0x9e46906c0e97, // enum ChatElicitationFormat
   0xe3f26cfcf37c, // enum ChatExportFormat
   0x09dc6a41be91, // enum ChatPromptKind
-  0xfba2106c512d, // enum ChatRefusalKind
+  0x5352c41e535c, // enum ChatRefusalKind
   0x8141bb0fc8d0, // enum ChatSettingError
   0x06251c8a3824, // enum ChatSettingKind
   0xa9817153a761, // enum ChatSettingMode

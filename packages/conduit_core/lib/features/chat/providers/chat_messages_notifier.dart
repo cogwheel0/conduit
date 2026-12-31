@@ -3011,17 +3011,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
   }
 
-  void addMessage(ChatMessage message) {
-    if (message.role == 'user') _dropAnswersOfEarlierStops();
-    state = [...state, message];
-    if (message.role == 'assistant' && message.isStreaming) {
-      _beginStreamingProfile(message);
-      _touchStreamingActivity();
-    }
-  }
+  final answersAskedHere = AnswersAskedHere();
+
+  void addMessage(ChatMessage message) => addMessages([message]);
 
   void addMessages(List<ChatMessage> messages) {
     if (messages.isEmpty) return;
+    messages.forEach(answersAskedHere.add);
     if (messages.any((message) => message.role == 'user')) {
       _dropAnswersOfEarlierStops();
     }
@@ -3172,6 +3168,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (identical(updated, lastMessage)) {
       return;
     }
+    answersAskedHere.changed(lastMessage, updated);
     state = [...state.sublist(0, state.length - 1), updated];
     if (updated.isStreaming) {
       _syncStreamingProfileWithState();
@@ -3196,6 +3193,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (identical(updated, original)) {
       return;
     }
+    answersAskedHere.changed(original, updated);
     final next = [...state];
     next[index] = updated;
     state = next;

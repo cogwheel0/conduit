@@ -266,7 +266,9 @@ impl Element for LazyChunk {
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
         let typography = Typography::of(window);
-        let area = window.content_mask().bounds.size.width;
+        // A page wider than the column lays nothing out anew.
+        let widest = px(super::column_width(cx) + 2. * super::transcript::ROW_MARGIN);
+        let area = window.content_mask().bounds.size.width.min(widest);
         // With assistive technology connected every chunk is laid out, so
         // its links and buttons stay in the accessibility tree as before.
         if self.may_hold

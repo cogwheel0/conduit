@@ -26,6 +26,9 @@ enum ChatRefusal {
   /// Its move: it is in the folder it was in.
   moved,
 
+  /// Its delete: it is back.
+  deleted,
+
   /// Any change: the server no longer has it.
   gone,
 }
@@ -111,7 +114,7 @@ class RefusedChatChanges {
         // Undone: the delete waits for the session in use now.
         requireSession();
       });
-      _tell?.call(ChatRefusal.changed, chat.title);
+      _tell?.call(ChatRefusal.deleted, chat.title);
     });
   }
 

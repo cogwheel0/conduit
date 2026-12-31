@@ -17,6 +17,7 @@ class ChatTimelineSliverList extends SliverList {
     required super.delegate,
     required this.holdsPlace,
     required this.isScrolled,
+    required this.blocksCome,
     required this.heldRow,
     this.topInset = 0,
     super.key,
@@ -28,6 +29,10 @@ class ChatTimelineSliverList extends SliverList {
   /// Whether a finger or a fling moves it. At rest the timeline itself holds a
   /// row that is on screen, once those above it are.
   final ValueGetter<bool> isScrolled;
+
+  /// Whether an answer's blocks still come over the next frames. A finger can
+  /// begin to move the list in the very layout that takes in some of them.
+  final ValueGetter<bool> blocksCome;
 
   /// That row: none before it moves it, on screen or not.
   final ValueGetter<String?> heldRow;
@@ -41,6 +46,7 @@ class ChatTimelineSliverList extends SliverList {
         childManager: context as SliverMultiBoxAdaptorElement,
         holdsPlace: holdsPlace,
         isScrolled: isScrolled,
+        blocksCome: blocksCome,
         heldRow: heldRow,
         topInset: topInset,
       );
@@ -52,6 +58,7 @@ class ChatTimelineSliverList extends SliverList {
   ) => (renderObject as _RenderChatTimelineSliverList)
     ..holdsPlace = holdsPlace
     ..isScrolled = isScrolled
+    ..blocksCome = blocksCome
     ..heldRow = heldRow
     ..topInset = topInset;
 }
@@ -61,6 +68,7 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
     required super.childManager,
     required this.holdsPlace,
     required this.isScrolled,
+    required this.blocksCome,
     required this.heldRow,
     required this.topInset,
   });
@@ -68,6 +76,8 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
   ValueGetter<bool> holdsPlace;
 
   ValueGetter<bool> isScrolled;
+
+  ValueGetter<bool> blocksCome;
 
   ValueGetter<String?> heldRow;
 
@@ -82,7 +92,7 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
       return;
     }
     super.performLayout();
-    if (holds && isScrolled()) {
+    if (holds && isScrolled() || blocksCome()) {
       _lookWhatIsRead();
     } else {
       _read = null;
@@ -159,8 +169,17 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
     for (var row = firstChild; row != null; row = childAfter(row)) {
       final offset = childScrollOffset(row);
       if (offset == null || !row.hasSize) break;
-      if (identical(row, held)) break;
       final extent = paintExtentOf(row);
+      if (identical(row, held)) {
+        if (offset < constraints.scrollOffset) {
+          row.layout(rowConstraints, parentUsesSize: true);
+          final now = paintExtentOf(row);
+          // So much shorter that it would be dropped as one before the screen,
+          // and nothing could be held.
+          if (offset + now <= constraints.scrollOffset) growth += now - extent;
+        }
+        break;
+      }
       final end = offset + extent;
       if (held != null || end <= constraints.scrollOffset) {
         row.layout(rowConstraints, parentUsesSize: true);
