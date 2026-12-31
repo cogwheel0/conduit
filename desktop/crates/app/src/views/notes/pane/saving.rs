@@ -385,9 +385,7 @@ impl NotePane {
                 Err(e) => {
                     log::warn!("notes.save (own note): {e}");
                     let text = cx.l10n().error_message();
-                    stores
-                        .toasts
-                        .update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                    this.toast(NoticeLevel::Error, text, cx);
                 }
             });
         })

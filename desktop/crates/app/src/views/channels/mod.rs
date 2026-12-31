@@ -50,7 +50,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::channel::sending::Written;
 use crate::stores::channel::{
@@ -676,13 +676,10 @@ impl ChannelPane {
             l.cancel(),
         )
         .destructive();
-        let answer = present_sheet(window, spec, cx);
+        let answer = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         let store = self.store.downgrade();
-        let stores = self.stores.clone();
-        let asked = active_account(&stores, cx);
         cx.spawn(async move |_, cx| {
-            // Not once another account is in use: the message is this one's.
-            if answer.await && cx.update(|cx| active_account(&stores, cx)) == asked {
+            if answer.await {
                 let _ = store.update(cx, |s, cx| s.delete(&message_id, cx));
             }
         })
@@ -1292,13 +1289,11 @@ pub fn run_channel_command(
                 )
                 .destructive()
             };
-            let answer = present_sheet(window, spec, cx);
+            let answer = crate::views::sheet::ask_for_account(stores, window, spec, cx);
             let stores = stores.clone();
-            let asked = active_account(&stores, cx);
+            let asked = stores.accounts.read(cx).scope_key();
             cx.spawn(async move |cx| {
-                // Answered once another account is in use (Settings has its
-                // own window): the question was about this one's channel.
-                if !answer.await || cx.update(|cx| active_account(&stores, cx)) != asked {
+                if !answer.await {
                     return;
                 }
                 // The daemon takes it off the list at once, and puts it back when the
@@ -1321,6 +1316,10 @@ pub fn run_channel_command(
                     (stores.areas).update(cx, |a, cx| a.refresh(Area::Channels, cx));
                     if let Err(e) = result {
                         log::warn!("channel leave/delete: {e}");
+                        // The next account isn't told this one's channel.
+                        if stores.accounts.read(cx).is_another(&asked) {
+                            return;
+                        }
                         let l = cx.l10n();
                         let text = match leave {
                             true => l.channel_leave_refused(&name),
@@ -1333,11 +1332,6 @@ pub fn run_channel_command(
             .detach();
         }
     }
-}
-
-/// The account in use now, by id: what a question asked about.
-fn active_account(stores: &Stores, cx: &App) -> Option<String> {
-    stores.accounts.read(cx).active().map(|a| a.id.clone())
 }
 
 /// The channel pane the main window shows, if any.
@@ -1542,7 +1536,8 @@ mod tests {
         back_to_avery(vcx);
         let open = AreaItem::Channel("c1".into());
         (stores.navigation).update(vcx, |n, cx| n.open_item(open.clone(), cx));
-        let _answer = daemon.hold::<methods::ChannelsLeave>();
+        daemon.on::<methods::ChannelsLeave>(|_| Err(conduit_daemon::protocol::error("x", "no")));
+        let answer = daemon.hold::<methods::ChannelsLeave>();
         vcx.update(|window, cx| run_channel_command(&stores, &menu(), None, window, cx));
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::ChannelsLeave>().len(), 1);
@@ -1550,5 +1545,20 @@ mod tests {
             n.selected_item() == Some(&open)
         };
         assert!(!stores.navigation.read_with(vcx, shown));
+
+        // The refusal names the channel: told under Avery, not under Blake.
+        let told = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.run_until_parked();
+            stores.toasts.read_with(vcx, |t, _| t.toasts.len())
+        };
+        drop(answer);
+        assert_eq!(told(vcx), 1);
+        let answer = daemon.hold::<methods::ChannelsLeave>();
+        vcx.update(|window, cx| run_channel_command(&stores, &menu(), None, window, cx));
+        vcx.run_until_parked();
+        switch_account(&stores, vcx);
+        drop(answer);
+        assert_eq!(daemon.calls::<methods::ChannelsLeave>().len(), 2);
+        assert_eq!(told(vcx), 0, "Blake was told of Avery's channel");
     }
 }

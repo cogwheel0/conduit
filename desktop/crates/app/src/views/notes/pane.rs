@@ -981,7 +981,12 @@ impl NotePane {
         .detach();
     }
 
+    /// Tells the account the note was opened under, not the next one.
     fn toast(&self, level: NoticeLevel, text: String, cx: &mut App) {
+        let mine = &self.opened_under;
+        if mine.is_some() && self.stores.accounts.read(cx).is_another(mine) {
+            return;
+        }
         self.stores
             .toasts
             .update(cx, |t, cx| t.show(level, text, cx));

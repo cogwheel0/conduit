@@ -34,7 +34,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, AsyncApp, ClipboardItem, Hsla, Window};
 
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::navigation::{AreaItem, Selection};
 
@@ -154,7 +154,8 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
         id: id.to_string(),
         page_id: None,
     });
-    let toasts = stores.toasts.clone();
+    let stores = stores.clone();
+    let asked_under = stores.accounts.read(cx).scope_key();
     let turn = crate::copy_turn::CopyTurn::begin(cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
@@ -165,20 +166,26 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
                 Ok(found) => {
                     let markdown = found.note.map(|n| n.markdown).unwrap_or_default();
                     cx.write_to_clipboard(ClipboardItem::new_string(markdown));
-                    toasts.update(cx, |t, cx| {
+                    stores.toasts.update(cx, |t, cx| {
                         t.show(NoticeLevel::Info, l.note_copied_to_clipboard(), cx)
                     });
                 }
                 Err(e) => {
                     log::warn!("notes.get for Copy: {e}");
-                    toasts.update(cx, |t, cx| {
-                        t.show(NoticeLevel::Error, l.error_message(), cx)
-                    });
+                    failed(&stores, &asked_under, l.error_message(), cx);
                 }
             }
         });
     })
     .detach();
+}
+
+/// Says `text`, why a note's command asked under `asked_under` failed. Not to
+/// another account.
+fn failed(stores: &Stores, asked_under: &Option<String>, text: String, cx: &mut App) {
+    if !stores.accounts.read(cx).is_another(asked_under) {
+        (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+    }
 }
 
 /// Pins or unpins the note.
@@ -188,17 +195,18 @@ pub fn set_pinned(stores: &Stores, id: &str, pinned: bool, cx: &mut App) {
         id: id.to_string(),
         pinned,
     });
-    let (toasts, areas) = (stores.toasts.clone(), stores.areas.clone());
+    let stores = stores.clone();
+    let asked_under = stores.accounts.read(cx).scope_key();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| match result {
-            Ok(_) => areas.update(cx, |a, cx| {
+            Ok(_) => stores.areas.update(cx, |a, cx| {
                 a.refresh(crate::stores::navigation::Area::Notes, cx)
             }),
             Err(e) => {
                 log::warn!("notes.setPinned: {e}");
                 let text = cx.l10n().error_message();
-                toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                failed(&stores, &asked_under, text, cx);
             }
         });
     })
@@ -219,8 +227,9 @@ fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) 
         l.cancel(),
     )
     .destructive();
-    let ask = present_sheet(window, spec, cx);
+    let ask = crate::views::sheet::ask_for_account(stores, window, spec, cx);
     let stores = stores.clone();
+    let asked_under = stores.accounts.read(cx).scope_key();
     let id = id.to_string();
     cx.spawn(async move |cx: &mut AsyncApp| {
         if !ask.await {
@@ -266,9 +275,7 @@ fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) 
             Err(e) => {
                 log::warn!("notes.delete: {e}");
                 let text = cx.l10n().desktop_note_delete_failed();
-                stores
-                    .toasts
-                    .update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                failed(&stores, &asked_under, text, cx);
             }
         });
     })
@@ -311,11 +318,56 @@ pub fn new_note(stores: &Stores, cx: &mut App) {
             Err(e) => {
                 log::warn!("notes.save (new): {e}");
                 let text = cx.l10n().desktop_note_create_failed();
-                stores
-                    .toasts
-                    .update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                failed(&stores, &asked_under, text, cx);
             }
         });
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_daemon::RpcMethod;
+    use gpui_kit::{TestAppContext, VisualTestContext};
+
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+    use crate::views::sheet::bench::{bench, switch_account};
+
+    /// A note's command that the server refuses is told to the account it was asked
+    /// under, not to the next one, and a Delete is not sent under that one.
+    #[gpui_kit::test]
+    fn a_refusal_is_told_to_its_own_account(cx: &mut TestAppContext) {
+        fn check<M: RpcMethod + 'static>(
+            ask: impl Fn(&Stores, &mut Window, &mut App),
+            cx: &mut TestAppContext,
+        ) {
+            for late in [false, true] {
+                let (daemon, stores, vcx): (FakeDaemon, Stores, &mut VisualTestContext) = bench(cx);
+                vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+                daemon.on::<M>(|_| Err(conduit_daemon::protocol::error("server", "no")));
+                let held = daemon.hold::<M>();
+                vcx.update(|window, cx| ask(&stores, window, cx));
+                vcx.run_until_parked();
+                assert_eq!(daemon.calls::<M>().len(), 1, "{}", M::NAME);
+                if late {
+                    switch_account(&stores, vcx);
+                }
+                drop(held);
+                vcx.run_until_parked();
+                let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+                assert_eq!(told, usize::from(!late), "{}, late {late}", M::NAME);
+            }
+        }
+        check::<methods::NotesGet>(|s, w, cx| run(s, "n1", NoteCommand::Copy, w, cx), cx);
+        check::<methods::NotesSetPinned>(|s, w, cx| run(s, "n1", NoteCommand::Pin, w, cx), cx);
+        check::<methods::NotesDelete>(|s, w, cx| run(s, "n1", NoteCommand::Delete, w, cx), cx);
+        check::<methods::NotesSave>(|s, _, cx| new_note(s, cx), cx);
+
+        let (daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+        vcx.update(|window, cx| run(&stores, "n1", NoteCommand::Delete, window, cx));
+        switch_account(&stores, vcx);
+        assert!(daemon.calls::<methods::NotesDelete>().is_empty());
+    }
 }

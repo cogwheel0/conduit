@@ -19,6 +19,9 @@ use conduit_components::announce::{Priority, announce};
 use conduit_protocol::NoticeLevel;
 use gpui_kit::{App, AsyncApp, Context, WeakEntity};
 
+use crate::shell::notify;
+use crate::stores::navigation::{AreaItem, Selection};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
     pub id: u64,
@@ -98,7 +101,8 @@ pub struct ToastStore {
 }
 
 /// Takes the last account's toasts away once another one is in charge, or none.
-/// While that isn't known, as a daemon starts again, they stay.
+/// While that isn't known, as a daemon starts again, they stay. The banner about a
+/// chat or channel goes as that is opened.
 pub fn wire(stores: &super::Stores, cx: &mut App) {
     let toasts = stores.toasts.clone();
     let mut last = None;
@@ -109,6 +113,33 @@ pub fn wire(stores: &super::Stores, cx: &mut App) {
         if last.replace(now.clone()).is_some_and(|last| last != now) {
             toasts.update(cx, |t, cx| t.leave_account(cx));
         }
+    })
+    .detach();
+    let (toasts, router) = (stores.toasts.clone(), stores.router.clone());
+    let mut last = None;
+    cx.observe(&stores.navigation, move |navigation, cx| {
+        let selection = navigation.read(cx).selection();
+        let now = match selection {
+            Selection::Area(AreaItem::Channel(id)) => Some(notify::channel_identifier(id)),
+            _ => selection.chat_id().map(|id| notify::identifier(&id)),
+        };
+        if now == last {
+            return;
+        }
+        last.clone_from(&now);
+        // Told under the id the chat had then, it may have another by now.
+        let router = router.read(cx);
+        let of_today = |about: &str| match notify::chat_for(about) {
+            Some(id) if about == notify::identifier(&id) => {
+                notify::identifier(&router.resolve(&id))
+            }
+            _ => about.to_string(),
+        };
+        let abouts = (toasts.read(cx).toasts.iter()).filter_map(|t| t.about.clone());
+        let seen: Vec<String> = abouts.filter(|a| Some(of_today(a)) == now).collect();
+        toasts.update(cx, |t, cx| {
+            seen.iter().for_each(|about| t.dismiss_about(about, cx))
+        });
     })
     .detach();
 }
@@ -348,6 +379,46 @@ mod tests {
             .update(cx, |a, cx| a.adopt(list(vec![]), cx));
         cx.run_until_parked();
         assert_eq!(shown(cx), ["Stays", "Switched"], "none in charge");
+    }
+
+    /// A chat's or channel's banner goes as that is opened, also under the id the
+    /// chat has got since, and no other notice with it.
+    #[gpui_kit::test]
+    fn a_banner_goes_once_its_chat_or_channel_is_opened(cx: &mut TestAppContext) {
+        let scratch = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| Stores::for_test(FakeDaemon::new().rpc(), scratch.path(), cx));
+        let about = |cx: &mut TestAppContext| -> Vec<String> {
+            cx.run_until_parked();
+            let toasts = stores.toasts.read_with(cx, |t, _| t.toasts.clone());
+            toasts.into_iter().filter_map(|t| t.about).collect()
+        };
+        let banners = |all: [&str; 3], cx: &mut TestAppContext| {
+            stores.toasts.update(cx, |t, cx| {
+                t.toasts.clear();
+                for about in all {
+                    let open = Retry::new(|_| {});
+                    t.show_with_action(NoticeLevel::Info, "New", "Open", open, about, cx);
+                }
+            })
+        };
+        let open = |item: AreaItem, cx: &mut TestAppContext| {
+            (stores.navigation).update(cx, |n, cx| n.open_item(item, cx))
+        };
+        let open_chat = |id: &str, cx: &mut TestAppContext| {
+            stores.navigation.update(cx, |n, cx| n.open(id, cx))
+        };
+        banners(["chat:c1", "channel:c1", "waiting:c1"], cx);
+        open(AreaItem::AllNotes, cx);
+        assert_eq!(about(cx), ["chat:c1", "channel:c1", "waiting:c1"]);
+        open_chat("c1", cx);
+        assert_eq!(about(cx), ["channel:c1", "waiting:c1"]);
+        open(AreaItem::Channel("c1".into()), cx);
+        assert_eq!(about(cx), ["waiting:c1"]);
+
+        banners(["chat:local:c2", "chat:c1", "file:c2"], cx);
+        cx.update(|cx| stores.on_route_remap("local:c2".into(), "c2".into(), cx));
+        open_chat("c2", cx);
+        assert_eq!(about(cx), ["chat:c1", "file:c2"]);
     }
 
     /// One notice per file: the newest about it replaces the last, and a
