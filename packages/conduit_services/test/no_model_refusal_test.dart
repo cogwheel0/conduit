@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -5,9 +6,18 @@ import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
     show ChatBackendNotReady;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show isAuthenticatedProvider2;
+import 'package:conduit_core/database/database_provider.dart'
+    show
+        openWebUiCertifiedDatabaseServerProvider,
+        openWebUiDatabasePurgeProvider;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show Models, activeServerProvider, modelsProvider;
+    show
+        activeServerProvider,
+        kDefaultModelWait,
+        Models,
+        modelsProvider,
+        readOpenWebUiModelsAnew;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -50,12 +60,25 @@ void main() {
     }
   });
 
-  for (final what in ['call', 'message that names no model']) {
+  for (final (what, late) in [
+    for (final what in ['call', 'message that names no model'])
+      for (final late in [false, true]) (what, late),
+  ]) {
     test('a $what goes by a new read of a list that could not be read, not by '
-        'what was known before it', () async {
+        'what was known before it${late ? ', also as the account\'s database '
+                  'settles meanwhile' : ''}', () async {
+      final settles = Completer<void>();
+      if (!late) settles.complete();
       final folder = Directory.systemTemp.createTempSync('models-unread');
       addTearDown(() => folder.deleteSync(recursive: true));
-      final runtime = await startTestCore(folder);
+      final runtime = await startTestCore(
+        folder,
+        overrides: [
+          openWebUiDatabasePurgeProvider.overrideWithValue(
+            (_) => settles.future,
+          ),
+        ],
+      );
       addTearDown(runtime.dispose);
       final container = runtime.container;
       final owui =
@@ -101,7 +124,42 @@ void main() {
               .equals(ChatBackendNotReady.modelsUnread),
         );
       }
-      owui.modelsBroken = false;
+      if (late) {
+        final held = owui.holdModels = Completer<void>();
+        owui.modelsAsked = Completer<void>();
+        final last = ask();
+        await owui.modelsAsked.future;
+        owui
+          ..modelsBroken = false
+          ..holdModels = null;
+        final settled = Completer<void>();
+        container.listen(openWebUiCertifiedDatabaseServerProvider, (_, next) {
+          if (next != null && !settled.isCompleted) settled.complete();
+        });
+        settles.complete();
+        await settled.future;
+        held.complete();
+        await check(last).completes();
+        return;
+      }
+      // A read from before still waits to be refused as the server is back: its
+      // answer is not that of the new try.
+      final held = owui.holdModels = Completer<void>();
+      owui.modelsAsked = Completer<void>();
+      final before = container
+          .read(modelsProvider.notifier)
+          .readAgain(asked: true);
+      await owui.modelsAsked.future;
+      owui
+        ..modelsBroken = false
+        ..holdModels = null;
+      final again = readOpenWebUiModelsAnew(
+        container.read,
+        limit: kDefaultModelWait,
+      );
+      held.complete();
+      check(await again).isTrue();
+      await before;
       await check(ask()).completes();
     });
   }

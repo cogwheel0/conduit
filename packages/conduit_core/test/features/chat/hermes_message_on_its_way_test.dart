@@ -415,14 +415,20 @@ void main() {
           hermes
             ..asked = Completer<void>()
             ..answer = Completer<void>();
+          final failed = app.read(chatMessagesProvider).last;
+          check(failed.error).isNotNull();
           final stopped = again().catchError((Object _) {});
           await hermes.asked.future;
+          check(app.read(chatMessagesProvider).last.error).isNull();
           await app.read(stopGenerationSettledProvider)();
           hermes.answer.completeError(StateError('Stopped.'));
           await stopped;
-          check(app.read(chatMessagesProvider).last)
-            ..has((message) => message.isStreaming, 'streaming').isFalse()
-            ..has((message) => message.error, 'error').isNull();
+          final left = app.read(chatMessagesProvider).last;
+          check(left.isStreaming).isFalse();
+          // Only a gateway says that it never got it: what was there is back then.
+          kind == 'the Desktop Gateway'
+              ? check(left).equals(failed)
+              : check(left.error).isNull();
           check(takes, because: 'stopped before its first word').equals(0);
           if (edited) {
             await from.store!.save(from.scope, from.chatId, 'And high?');

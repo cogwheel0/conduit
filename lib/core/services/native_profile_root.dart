@@ -1,3 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/hermes/widgets/hermes_connection_switcher.dart'
+    show hermesMarkedConnectionIdProvider;
 import '../../l10n/app_localizations.dart';
 import '../utils/native_sheet_utils.dart' show NativeProfileRootAccount;
 import 'native_sheet_bridge.dart';
@@ -11,6 +15,13 @@ typedef NativeProfileSheetPages =
       NativeEditProfileSheetConfig editors,
     })
     Function(AppLocalizations l10n);
+
+/// Calls [again] whenever another Hermes connection is marked, which the first page
+/// may name: one picked, or the one in use again once a switch failed.
+ProviderSubscription<String?> followHermesMark(
+  ProviderContainer container,
+  void Function() again,
+) => container.listen(hermesMarkedConnectionIdProvider, (_, _) => again());
 
 /// The native Settings root on screen and the account it was built for.
 final class NativeProfileRoot {

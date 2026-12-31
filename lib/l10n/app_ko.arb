@@ -1502,6 +1502,7 @@
   "@scrollToBottom": {
     "description": "Tooltip for the button that scrolls a chat to the newest message."
   },
+  "folderNameTaken": "‘{name}’ 이름은 이미 사용 중입니다.",
   "editFolder": "폴더 편집",
   "@editFolder": {
     "description": "Title and menu label for editing a folder."
