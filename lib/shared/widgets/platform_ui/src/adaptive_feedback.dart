@@ -102,13 +102,16 @@ class AdaptiveSnackBar {
       // another, or sliding in, closes as soon as it is there.
       var visible = false;
       var unwanted = false;
-      var gone = false;
       late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason> bar;
       late final _QueuedNotice notice;
       void close() {
         notice.takeAway();
         unwanted = true;
-        if (visible && !gone && messenger!.mounted) bar.close();
+        // Only while it is the page's: closed later, it takes the one there
+        // along.
+        if (visible && _onPage.contains(notice) && messenger!.mounted) {
+          bar.close();
+        }
       }
 
       final status = _statusColors(context, type);
@@ -151,6 +154,9 @@ class AdaptiveSnackBar {
         ),
         duration: duration,
         persist: persist,
+        // It covers what is at the bottom until then.
+        showCloseIcon: persist,
+        closeIconColor: status?.onBase,
         backgroundColor: background,
         action: action == null
             ? null
@@ -208,10 +214,7 @@ class AdaptiveSnackBar {
           },
         ),
       );
-      bar.closed.then((_) {
-        gone = true;
-        _onPage.remove(notice);
-      }).ignore();
+      bar.closed.then((_) => _onPage.remove(notice)).ignore();
       return ShownNotice._(close, notice);
     }
 
@@ -603,6 +606,12 @@ class _NoticeMessengerState extends ScaffoldMessengerState {
   @override
   void removeCurrentSnackBar({
     SnackBarClosedReason reason = SnackBarClosedReason.remove,
+  }) => (widget as _NoticeMessenger).onDismiss();
+
+  /// Its close button asks for this one.
+  @override
+  void hideCurrentSnackBar({
+    SnackBarClosedReason reason = SnackBarClosedReason.hide,
   }) => (widget as _NoticeMessenger).onDismiss();
 }
 

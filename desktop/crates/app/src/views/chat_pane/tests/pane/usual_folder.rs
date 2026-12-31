@@ -797,3 +797,42 @@ fn new_chat_pressed_twice_is_put_elsewhere_on_its_model(cx: &mut TestAppContext)
     put_in(Some("boats"), &pane, vcx);
     assert_eq!(next(&pane, vcx), goes("o", "boats"));
 }
+
+/// Words for a picked model that is gone go to no other as they are sent: Send empties
+/// the box first, and a refusal puts them back there.
+#[gpui_kit::test]
+fn words_for_a_model_that_is_gone_are_sent_to_no_other(cx: &mut TestAppContext) {
+    let (daemon, _stores, pane, vcx) = folders_bench(cx);
+    let store = store_of(&pane, vcx);
+    store.update(vcx, |c, cx| c.select_model("k", cx));
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            c.offline = false;
+            c.set_text("When is it low?", window, cx);
+        });
+    });
+    wait_past_saves(vcx);
+    daemon.on::<methods::ModelsList>(|_| {
+        Ok(json!({"models": [{"id": "o", "name": "Owl"}], "selectedId": "o"}))
+    });
+    store.update(vcx, |c, cx| c.refresh_models(cx));
+    vcx.run_until_parked();
+    daemon.on::<methods::TurnsSend>(|p| {
+        let mut gone = conduit_daemon::protocol::error("resource.notFound", "gone");
+        let model = p["model"].as_str().unwrap_or_default().to_string();
+        gone.args.insert("model".into(), model);
+        Err(gone)
+    });
+    for sent in 1..=2 {
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| c.submit(window, cx))
+        });
+        wait_past_saves(vcx);
+        let sends = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sends.len(), sent);
+        assert_eq!(sends[sent - 1]["model"], "k", "the {sent}. time");
+        assert_eq!(composer_text(&pane, vcx), "When is it low?");
+        assert!(store.read_with(vcx, |c, _| c.selected_model().is_none()));
+    }
+}

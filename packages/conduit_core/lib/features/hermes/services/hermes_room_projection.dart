@@ -725,14 +725,16 @@ bool hermesRoomSendAdmittedNothing(Object error) {
   return data is Map && data['admitted'] == false;
 }
 
+/// [words] of Hermes's as a room shows them, null where they are none.
+String? hermesRoomRefusalWords(Object? words) =>
+    validateHermesBoundedString(words, maxCharacters: 512);
+
 /// Hermes' own words for why it refused a room request, when it gave any
 /// beyond a bare reason code.
 String? hermesRoomRefusalDetail(Object error) {
   if (error is! HermesDesktopRpcException) return null;
   final data = error.data;
-  final detail = data is Map
-      ? validateHermesBoundedString(data['detail'], maxCharacters: 512)
-      : null;
+  final detail = data is Map ? hermesRoomRefusalWords(data['detail']) : null;
   if (detail != null) return detail;
   final message = error.message.trim();
   // A reason code alone (`invalid_params`) says nothing to the reader.

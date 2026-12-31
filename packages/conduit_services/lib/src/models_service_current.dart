@@ -76,6 +76,32 @@ bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
     identical(a.terminals, b.terminals);
 
 extension on ModelsService {
+  /// The picks of the account in charge, for the core
+  /// ([ChatPicksElsewhere.now]).
+  core.Model? Function(String chatId) _picksNow() {
+    final picks = _picksOf(AccountScope.capture(_container));
+    return (chatId) => picks[_now(chatId)]?.model;
+  }
+
+  /// [model] as [chatId]'s pick for [account], at a new revision.
+  void _pick(AccountScope account, String? chatId, core.Model model) {
+    _picksOf(account)[_now(chatId)] = _Pick(model, ++_revision);
+    if (chatId == null || chatId == ModelsService._temporaryNewChat) return;
+    _notePick(account, chatId, model);
+  }
+
+  /// Has the core note [model], the pick of [chatId], over a restart
+  /// ([noteModelPicked]).
+  void _notePick(AccountScope account, String chatId, core.Model model) {
+    unawaited(
+      _conversation(chatId, account).then((chat) {
+        if (identical(_picksOf(account)[_now(chatId)]?.model, model)) {
+          noteModelPicked(_container, chat, model);
+        }
+      }).catchError((Object _) {}),
+    );
+  }
+
   /// Whether the app has a chat open, and not [chatId] (null: a new one): its
   /// selection is that chat's.
   bool _appChatIsAnother(String? chatId) {

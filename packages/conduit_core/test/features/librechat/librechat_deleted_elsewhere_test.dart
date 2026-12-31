@@ -73,15 +73,19 @@ void main() {
     check(await db.chatsDao.getChat('gone')).isNotNull();
   });
 
-  // A proxy in front of the server says "not found" for a moment.
-  for (final (name, passedOver, times) in [
-    ('listed', false, 1),
-    ('passed over earlier', true, 1),
-    ('passed over earlier', true, 2),
+  // A proxy in front of the server says "not found" for a moment: with a page, or
+  // with nothing, as LibreChat itself.
+  for (final (name, passedOver, times, page) in [
+    ('listed', false, 1, true),
+    ('passed over earlier', true, 1, false),
+    ('passed over earlier', true, 2, false),
+    ('passed over earlier', true, 2, true),
   ]) {
+    final stays = times == 1 || page;
     test(
       'a conversation $name that is not found '
-      '${times == 1 ? 'once is asked for again' : 'twice is given up'}',
+      '${times == 1 ? 'once' : 'twice'}${page ? ', by a page,' : ''} '
+      '${stays ? 'is asked for again' : 'is given up'}',
       () async {
         final generating = <String>{if (passedOver) 'c1'};
         final (fake, db, engine) = await start(
@@ -107,7 +111,7 @@ void main() {
               response: Response(
                 requestOptions: RequestOptions(path: read),
                 statusCode: 404,
-                data: 'Not Found',
+                data: page ? 'Not Found' : null,
               ),
             );
           }
@@ -116,8 +120,8 @@ void main() {
           await engine.pull();
         }
         check(await db.chatsDao.getChat('c1'))
-            .which((it) => times == 1 ? it.isNotNull() : it.isNull());
-        if (passedOver) check(asked()).equals(2);
+            .which((it) => stays ? it.isNotNull() : it.isNull());
+        if (passedOver) check(asked()).equals(page ? 3 : 2);
       },
     );
   }

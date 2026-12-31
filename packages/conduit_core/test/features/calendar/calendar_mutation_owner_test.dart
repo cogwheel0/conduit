@@ -20,6 +20,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
+part 'calendar_shown_at_once.dart';
+
 const _server = ServerConfig(
   id: 'test-server',
   name: 'Test Server',
@@ -667,6 +669,252 @@ void main() {
       check(session.server.writes).isEmpty();
     });
 
+    group('an answer shows with the press', () {
+      late _Session session;
+      late CalendarAgenda calendar;
+      late CalendarOwner owner;
+      late CalendarEventModel invitation;
+
+      /// The server's word on each answer, in the order they are asked for.
+      late List<Completer<int>> words;
+
+      setUp(() async {
+        session = await _Session.start();
+        addTearDown(session.dispose);
+        final data = await session.container.read(
+          calendarAgendaProvider.future,
+        );
+        calendar = session.container.read(calendarAgendaProvider.notifier);
+        owner = calendar.captureOwner()!;
+        invitation = data.items.whereType<CalendarEventModel>().singleWhere(
+          (e) => e.id == 'ev-invite',
+        );
+        session.server.requests.clear();
+        words = [for (var i = 0; i < 4; i++) Completer<int>()];
+        var asked = 0;
+        session.server.answersRsvp = () => words[asked++].future;
+      });
+
+      CalendarRsvp? shown() {
+        final data = session.container.read(calendarAgendaProvider).value!;
+        return data.access!.ownAnswer(
+          data.items.whereType<CalendarEventModel>().singleWhere(
+            (e) => e.id == 'ev-invite',
+          ),
+        );
+      }
+
+      Future<Object?> press(CalendarRsvp status) => calendar
+          .respond(invitation, status, owner: owner)
+          .then<Object?>((stored) => stored, onError: (Object error) => error);
+
+      List<Object?> sent() => [
+        for (final write in session.server.writes)
+          (write.data as Map)['status'],
+      ];
+
+      test('before the server has said anything, and stays', () async {
+        final pressed = press(CalendarRsvp.accepted);
+        check(shown()).equals(CalendarRsvp.accepted);
+        await pumpEventQueue();
+        // An agenda read meanwhile has the answer from before.
+        await calendar.refresh(owner: owner);
+        check(shown()).equals(CalendarRsvp.accepted);
+        final seen = <CalendarRsvp?>[];
+        session.container.listen(
+          calendarAgendaProvider,
+          (_, _) => seen.add(shown()),
+        );
+        words[0].complete(200);
+        check(await pressed).equals(CalendarRsvp.accepted);
+        check(seen).every((it) => it.equals(CalendarRsvp.accepted));
+      });
+
+      test('and is as it was once it is refused', () async {
+        final pressed = press(CalendarRsvp.accepted);
+        words[0].complete(404);
+        check(await pressed).isA<DioException>();
+        check(shown()).equals(CalendarRsvp.pending);
+      });
+
+      test('the newest of several counts, one request at a time', () async {
+        final first = press(CalendarRsvp.accepted);
+        await pumpEventQueue();
+        final pressed = [
+          first,
+          press(CalendarRsvp.tentative),
+          press(CalendarRsvp.declined),
+        ];
+        await pumpEventQueue();
+        check(shown()).equals(CalendarRsvp.declined);
+        check(sent()).deepEquals(['accepted']);
+        words[0].complete(200);
+        await pumpEventQueue();
+        // The one in between was never the last word.
+        check(sent()).deepEquals(['accepted', 'declined']);
+        check(shown()).equals(CalendarRsvp.declined);
+        words[1].complete(200);
+        check(await Future.wait(pressed)).deepEquals([
+          CalendarRsvp.accepted,
+          CalendarRsvp.declined,
+          CalendarRsvp.declined,
+        ]);
+        check(shown()).equals(CalendarRsvp.declined);
+      });
+
+      test('one replaced while the rights are still read is not sent', () async {
+        final hold = session.holdPermissions = Completer<void>();
+        session.container.invalidate(userPermissionsProvider);
+        final first = press(CalendarRsvp.accepted);
+        await pumpEventQueue();
+        final second = press(CalendarRsvp.tentative);
+        hold.complete();
+        words[0].complete(200);
+        check(await first).equals(CalendarRsvp.tentative);
+        check(await second).equals(CalendarRsvp.tentative);
+        check(sent()).deepEquals(['tentative']);
+      });
+
+      test('an earlier one refused says nothing beside a newer one', () async {
+        final first = press(CalendarRsvp.accepted);
+        await pumpEventQueue();
+        final second = press(CalendarRsvp.tentative);
+        words[0].complete(500);
+        words[1].complete(200);
+        check(await first).equals(CalendarRsvp.tentative);
+        check(await second).equals(CalendarRsvp.tentative);
+        check(shown()).equals(CalendarRsvp.tentative);
+      });
+
+      test('a newer one refused leaves the one before that was taken',
+          () async {
+        final first = press(CalendarRsvp.accepted);
+        await pumpEventQueue();
+        final second = press(CalendarRsvp.declined);
+        words[0].complete(200);
+        words[1].complete(500);
+        check(await first).equals(CalendarRsvp.accepted);
+        check(await second).isA<DioException>();
+        check(shown()).equals(CalendarRsvp.accepted);
+      });
+
+      for (final anew in [false, true]) {
+      test('it stays where the agenda cannot be read again, until it is '
+          '${anew ? 'built anew' : 'refreshed'}', () async {
+        final pressed = press(CalendarRsvp.accepted);
+        await pumpEventQueue();
+        session.server.agendaFails = true;
+        words[0].complete(200);
+        check(await pressed).equals(CalendarRsvp.accepted);
+        final data = session.container.read(calendarAgendaProvider).value!;
+        check(data.stale).isTrue();
+        check(shown()).equals(CalendarRsvp.accepted);
+        // The next one read has it itself, or another device's since.
+        session.server
+          ..agendaFails = false
+          ..events = [
+            _event('ev-invite', 'cal-hidden', attendees: ['user-1']),
+          ];
+        if (anew) {
+          session.container.invalidate(calendarAgendaProvider);
+          await session.container.read(calendarAgendaProvider.future);
+        } else {
+          await calendar.refresh(owner: owner);
+        }
+        check(shown()).equals(CalendarRsvp.pending);
+      });
+      }
+
+      test('also while the agenda is built anew, whose older read does not '
+          'take it back', () async {
+        final slow = session.server.slowAgenda = Completer<void>();
+        session.container
+          ..listen(calendarAgendaProvider, (_, _) {})
+          // As when the server's settings are read again.
+          ..invalidate(backendConfigProvider);
+        await pumpEventQueue();
+        check(session.server.requests).isNotEmpty();
+        check(session.container.read(calendarAgendaProvider).asData).isNull();
+        final pressed = press(CalendarRsvp.accepted);
+        check(shown()).equals(CalendarRsvp.accepted);
+        session.server.slowAgenda = null;
+        words[0].complete(200);
+        check(await pressed).equals(CalendarRsvp.accepted);
+        check(shown()).equals(CalendarRsvp.accepted);
+        slow.complete();
+        await pumpEventQueue();
+        check(shown()).equals(CalendarRsvp.accepted);
+        check(sent()).deepEquals(['accepted']);
+      });
+
+      for (final before in [true, false]) {
+        test('and one refused while the agenda is built anew, since '
+            '${before ? 'before' : 'after'} the press, is told at once and has '
+            'it read again', () async {
+          Future<void> agendaAsked() async {
+            while (!session.server.requests.any(
+              (request) => request.uri.path == '/api/v1/calendars/events',
+            )) {
+              await pumpEventQueue(times: 1);
+            }
+          }
+
+          Future<void> buildAnew() async {
+            await pumpEventQueue();
+            session.server.slowAgenda = Completer<void>();
+            session.container
+              ..listen(calendarAgendaProvider, (_, _) {})
+              ..invalidate(backendConfigProvider);
+            // Until its read is out, which has the agenda from before.
+            await agendaAsked();
+            await pumpEventQueue();
+            check(session.container.read(calendarAgendaProvider).isLoading)
+                .isTrue();
+            session.server.requests.clear();
+          }
+
+          if (before) await buildAnew();
+          final pressed = press(CalendarRsvp.accepted);
+          if (!before) await buildAnew();
+          final slow = session.server.slowAgenda = Completer<void>();
+          session.server.events = [
+            _event('ev-invite', 'cal-hidden', title: 'Moved',
+                attendees: ['user-1']),
+          ];
+          words[0].complete(500);
+          // Before the agenda has been read again.
+          check(await pressed).isA<DioException>();
+          check(shown()).equals(CalendarRsvp.pending);
+          await agendaAsked();
+          slow.complete();
+          await pumpEventQueue();
+          final items = session.container
+              .read(calendarAgendaProvider)
+              .value!
+              .items;
+          check(items.whereType<CalendarEventModel>().single.title)
+              .equals('Moved');
+        });
+      }
+
+      test('only for an answer there is to give', () async {
+        check(await press(CalendarRsvp.pending)).isA<ArgumentError>();
+        check(sent()).isEmpty();
+      });
+
+      test('it is nothing of the next account\'s', () async {
+        final pressed = press(CalendarRsvp.accepted);
+        await pumpEventQueue();
+        session.switchAccount();
+        await session.container.read(calendarAgendaProvider.future);
+        check(shown()).equals(CalendarRsvp.pending);
+        words[0].complete(200);
+        await pressed;
+        await pumpEventQueue();
+        check(shown()).equals(CalendarRsvp.pending);
+      });
+    });
+
     test('a person who is not invited has no answer to give', () async {
       final session = await _Session.start();
       addTearDown(session.dispose);
@@ -702,6 +950,8 @@ void main() {
           .endsWith('/events/ev-ro/rsvp');
     });
   });
+
+  _shownAtOnce();
 
   group('calendars', () {
     test('the account\'s default is its own, never another owner\'s', () async {
@@ -934,6 +1184,7 @@ final class _Session {
         userPermissionsProvider.overrideWith((ref) async {
           final error = permissionsError;
           if (error != null) throw error;
+          await holdPermissions?.future;
           return permissions;
         }),
         calendarZoneProvider.overrideWithValue(const _FixedZone()),
@@ -976,6 +1227,7 @@ final class _Session {
     'features': {'calendar': true, 'automations': true},
   };
   Object? permissionsError;
+  Completer<void>? holdPermissions;
 
   void switchAccount() {
     _epoch = Object();
@@ -1024,9 +1276,23 @@ final class _Server implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   bool virtualCalendar = false;
   Completer<void>? holdAgenda;
+
+  /// Has what was read of the agenda arrive late.
+  Completer<void>? slowAgenda;
   Completer<void>? holdReads;
   Completer<void>? holdWrites;
   ({int status, String detail})? writeRejection;
+  bool agendaFails = false;
+
+  /// The account's default, and whether it has more than one to choose.
+  String defaultCalendar = 'cal-mine';
+  bool ownsMore = false;
+
+  /// The status a delete or a new default gets, once it is known.
+  Future<int> Function()? answersWrite;
+
+  /// The status each answer to an invitation gets, once it is known.
+  Future<int> Function()? answersRsvp;
   final created = <Map<String, dynamic>>[];
 
   late List<Map<String, dynamic>> events = [
@@ -1057,7 +1323,10 @@ final class _Server implements HttpClientAdapter {
     }
     if (path == '/api/v1/calendars/') {
       return _json([
-        _calendar('cal-mine', 'user-1', isDefault: true),
+        _calendar('cal-mine', 'user-1', isDefault: defaultCalendar == 'cal-mine'),
+        if (ownsMore)
+          for (final id in ['cal-home', 'cal-club'])
+            _calendar(id, 'user-1', isDefault: defaultCalendar == id),
         _calendar(
           'cal-rw',
           'user-9',
@@ -1104,23 +1373,39 @@ final class _Server implements HttpClientAdapter {
       await holdWrites?.future;
       return _json(calendar);
     }
-    if (path.endsWith('/default')) {
-      return _json(_calendar('cal-mine', 'user-1'));
+    if (options.method == 'DELETE' || path.endsWith('/default')) {
+      await holdWrites?.future;
+      final status = await answersWrite?.call() ?? 200;
+      if (status != 200) return _json({'detail': 'no'}, status);
+      final id = path.split('/').lastWhere((part) => part.contains('-'));
+      if (options.method == 'DELETE') {
+        events = [
+          for (final event in events)
+            if (event['id'] != id) event,
+        ];
+        return _json({'status': true});
+      }
+      defaultCalendar = id;
+      return _json(_calendar(id, 'user-1', isDefault: true));
     }
     if (path == '/api/v1/calendars/events') {
       await holdAgenda?.future;
+      if (agendaFails) return _json({'detail': 'no'}, 500);
+      final slow = slowAgenda;
       final query = options.uri.queryParameters;
       int ns(String iso) => DateTime.parse(iso).microsecondsSinceEpoch * 1000;
       final start = ns(query['start']!);
       final end = ns(query['end']!);
       // In the range as Open WebUI's get_events_by_range reads it.
-      return _json([
+      final read = _json([
         for (final event in events)
           if (event['start_at'] as int < end &&
               ((event['end_at'] as int? ?? start) > start ||
                   event['start_at'] as int >= start))
             event,
       ]);
+      await slow?.future;
+      return read;
     }
     if (path == '/api/v1/calendars/events/search') {
       await holdReads?.future;
@@ -1128,11 +1413,23 @@ final class _Server implements HttpClientAdapter {
     }
     if (path.endsWith('/rsvp')) {
       final status = (options.data as Map<String, dynamic>)['status'];
+      if (answersRsvp case final answers?) {
+        final code = await answers();
+        if (code != 200) return _json({'detail': 'no'}, code);
+        events = [
+          for (final event in events)
+            path.contains('/events/${event['id']}/')
+                ? {
+                    ...event,
+                    'attendees': [
+                      for (final attendee in event['attendees'] as List)
+                        {...attendee as Map<String, dynamic>, 'status': status},
+                    ],
+                  }
+                : event,
+        ];
+      }
       return _json({'status': true, 'rsvp': status});
-    }
-    if (path.endsWith('/delete')) {
-      await holdWrites?.future;
-      return _json({'status': true});
     }
     final event = events.firstWhere(
       (e) => path.contains('/events/${e['id']}'),

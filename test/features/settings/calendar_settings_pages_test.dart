@@ -102,11 +102,46 @@ final class _Queue extends SettingsController {
   int? get controlHandled => handling;
 }
 
+/// Settings as an iPhone draws it: a page's redraw ends once it is acknowledged.
+final class _HeldSurface extends SettingsSurface {
+  _HeldSurface(super.ref);
+
+  /// Holds the acknowledgements of a page's redraws, while set.
+  (String page, Completer<void> until)? holds;
+
+  @override
+  Future<bool> applyDetailPatch({
+    required String detailId,
+    required List<NativeSheetItemConfig> items,
+    List<NativeSheetSectionConfig> sections = const [],
+    String? title,
+    String? subtitle,
+    bool clearSubtitle = false,
+    List<NativeSheetDetailConfig> detailSheets = const [],
+    NativeSheetDetailConfig? whole,
+  }) async {
+    final held = holds?.$1 == detailId ? holds?.$2 : null;
+    final shown = await super.applyDetailPatch(
+      detailId: detailId,
+      items: items,
+      sections: sections,
+      title: title,
+      subtitle: subtitle,
+      clearSubtitle: clearSubtitle,
+      detailSheets: detailSheets,
+      whole: whole,
+    );
+    await held?.future;
+    return shown;
+  }
+}
+
 Future<_Rig> _open(
   WidgetTester tester, {
   void Function(CalendarWire wire)? configureWire,
   bool serverEnabled = true,
   SettingsController? controller,
+  _HeldSurface Function(Ref ref)? surface,
 }) async {
   final session = await pumpCalendar(
     tester,
@@ -116,6 +151,7 @@ Future<_Rig> _open(
     overrides: [
       if (controller != null)
         settingsControllerProvider.overrideWithValue(controller),
+      if (surface != null) settingsSurfaceProvider.overrideWith(surface),
     ],
   );
   final rig = _Rig(tester, session);
@@ -611,7 +647,8 @@ void main() {
       hold.complete();
       await rig._settle(deleting);
 
-      expect(rig.closed, isNot(contains(page)));
+      // It closed with the press.
+      expect(rig.closed, [page]);
       // The next visit reads the month afresh: the deleted event is not on
       // it, and its page, asked for again, keeps nothing of the last visit.
       await rig.open(calendarMonthPageId);
@@ -646,16 +683,76 @@ void main() {
           .rows(page)
           .singleWhere((row) => row.id.startsWith('calendar.event.rsvp:'));
       expect(rsvp.kind, NativeSheetItemKind.segment);
+      NativeSheetItemConfig answer() =>
+          rig.rows(page).singleWhere((row) => row.id == rsvp.id);
 
+      // Shown with the press, and open to another.
+      final hold = rig.wire.holdWrites = Completer<void>();
       await rig.change(rsvp.id, 'accepted');
+      expect(answer().value, 'accepted');
+      expect(answer().disabled, isNot(true));
+      expect(answer().pending, isNot(true));
+      await rig.change(rsvp.id, 'declined');
+      await rig.change(rsvp.id, 'tentative');
+      expect(answer().value, 'tentative');
+      expect(rig.wire.writes, hasLength(1));
+      hold.complete();
+      rig.wire.holdWrites = null;
+      await rig._settle(Future<void>.value());
 
-      expect(
-        (rig.wire.stored('ev-team')!['attendees'] as List).single['status'],
-        'accepted',
-      );
+      expect(rig.wire.writes.map((write) => write.data), [
+        {'status': 'accepted'},
+        {'status': 'tentative'},
+      ]);
       expect(
         rig.rows(page).singleWhere((row) => row.id == rsvp.id).value,
-        'accepted',
+        'tentative',
+      );
+    });
+
+    testWidgets('a refusal is not told once a newer answer was taken', (
+      tester,
+    ) async {
+      late _HeldSurface surface;
+      final rig = await _open(
+        tester,
+        surface: (ref) => surface = _HeldSurface(ref),
+        configureWire: (wire) => wire.events = [
+          eventJson(
+            'ev-team',
+            'cal-ro',
+            title: 'Town Hall',
+            owner: 'user-9',
+            startAt: _laterToday,
+            endAt: _laterToday + 3600000000000,
+            attendees: [attendeeJson('ev-team', 'user-1')],
+          ),
+        ],
+      );
+      final page = eventPage(rig);
+      await rig.open(page);
+      final rsvp = rig
+          .rows(page)
+          .singleWhere((row) => row.id.startsWith('calendar.event.rsvp:'));
+
+      // Refused while the redraws still wait for the iPhone.
+      final drawn = Completer<void>();
+      surface.holds = (page, drawn);
+      rig.wire.rejectWrites = (status: 500, detail: 'no');
+      await rig.change(rsvp.id, 'accepted');
+      rig.wire.rejectWrites = null;
+      await rig.change(rsvp.id, 'tentative');
+      surface.holds = null;
+      drawn.complete();
+      await rig._settle(Future<void>.value());
+
+      expect(
+        rig.rows(page).singleWhere((row) => row.id == rsvp.id).value,
+        'tentative',
+      );
+      expect(
+        rig.titles(page).where((t) => t.contains(_l10n.calendarRsvpFailed)),
+        isEmpty,
       );
     });
 

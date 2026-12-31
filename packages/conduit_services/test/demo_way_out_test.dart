@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -23,11 +25,41 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 
+/// The message box of a phone.
+final class _Box implements ComposerDraftInput {
+  void Function()? _changed;
+  String text = '';
+
+  void type(String words) {
+    text = words;
+    _changed?.call();
+  }
+
+  @override
+  String snapshotDraft() => text;
+
+  @override
+  bool restoreDraft(String snapshot) {
+    text = snapshot;
+    return true;
+  }
+
+  @override
+  void replacePlainText(String words) => text = words;
+
+  @override
+  void addListener(void Function() listener) => _changed = listener;
+
+  @override
+  void removeListener(void Function() listener) => _changed = null;
+}
+
 /// The ways out of the demo that the phones take: over the core's switcher, with no
 /// service between.
 void main() {
   late ProviderContainer container;
   late AuthService auth;
+  late _Box shown;
   late FakeOwuiAuthServer owui;
 
   setUp(() async {
@@ -104,6 +136,76 @@ void main() {
     check(await accounts()).isEmpty();
     check(await giveUpForDemo(container)).isFalse();
   });
+
+  for (final beside in [false, true]) {
+    for (final pageGoes in [false, true]) {
+      test('words typed in it and its chats are there again after a sign-in was '
+          'given up, ${beside ? 'at the server of the account beside it' : 'with '
+          'no account beside it'}, ${pageGoes ? 'the chat page gone meanwhile' : 'the '
+          'chat page still there'}', () async {
+        if (beside) await withStudio();
+        await enterDemo();
+        container.listen(conversationsProvider, (_, _) {});
+        // The chat page's box, while the page is there.
+        void Function() page() {
+          final box = shown = _Box();
+          final binding = ComposerDraftBinding(
+            box,
+            boxes: container.read(messageBoxesProvider),
+            onFailure: (_, _) {},
+          );
+          final draft = container.listen(
+            composerDraftContextProvider,
+            (_, next) => unawaited(binding.bind(next)),
+            fireImmediately: true,
+          );
+          return () {
+            draft.close();
+            unawaited(binding.dispose());
+          };
+        }
+
+        Future<List<(String, DateTime)>> chats() async => [
+          for (final chat in await container.read(conversationsProvider.future))
+            (chat.id, chat.createdAt),
+        ];
+        var leaves = page();
+        await pumpEventQueue(times: 200);
+        shown.type('Keep these words');
+        await pumpEventQueue(times: 200);
+        final before = await chats();
+        check(before).isNotEmpty();
+
+        // "Continue" with a server that is saved, as the page to add an account does.
+        container
+            .read(accountAdditionOriginProvider.notifier)
+            .begin(container.read(primaryAccountProvider));
+        if (pageGoes) leaves();
+        await begin('harbour');
+        await pumpEventQueue(times: 200);
+        check(inDemo()).isFalse();
+
+        // Back.
+        check(await giveUpForDemo(container)).isTrue();
+        if (pageGoes) leaves = page();
+        await pumpEventQueue(times: 200);
+        check(inDemo()).isTrue();
+        check(shown.text).equals('Keep these words');
+        check(await chats()).deepEquals(before);
+
+        // Those of a demo that is signed out of go with it.
+        if (pageGoes) leaves();
+        await switchDemo(container, on: false);
+        await pumpEventQueue(times: 200);
+        await enterDemo();
+        if (pageGoes) leaves = page();
+        await pumpEventQueue(times: 200);
+        check(shown.text).equals('');
+        check((await chats()).single.$2).isGreaterThan(before.last.$2);
+        leaves();
+      });
+    }
+  }
 
   test('a cancel that a sign-in overtakes keeps the account and its session',
       () async {

@@ -85,13 +85,16 @@ DraftsModel _draftOf(ChatModelRead read, Conversation? chat) =>
 /// it is listed now where that is shown.
 Model? _knownIn(ChatModelRead read, Conversation? chat) {
   final pick = _pickIn(read, chat);
+  final noted = pick == null ? _notedIn(read, chat) : null;
+  // Its own is noted, and not offered or not found yet: no other is meant.
+  if (noted != null && noted is! UsesModel) return null;
+  final own = pick ?? (noted as UsesModel?)?.model;
   final shown = read(selectedModelProvider);
-  if (shown == null) return pick;
-  if (pick != null) {
-    return shown.id == pick.id &&
-            ModelService.of(shown) == ModelService.of(pick)
+  if (shown == null) return own;
+  if (own != null) {
+    return shown.id == own.id && ModelService.of(shown) == ModelService.of(own)
         ? shown
-        : pick;
+        : own;
   }
   // A connection kept in Open WebUI is stored by its provider's id, which
   // another may share: the one already shown is the one meant, unless the
@@ -173,6 +176,9 @@ ChatModel chatModelOf(
   ({Model? model})? standIn,
   DraftsModel? draft,
 }) {
+  if (known == null) {
+    if (_notedIn(read, chat) case final noted?) return noted;
+  }
   final savedId = _savedModelId(chat);
   if (known == null && savedId.isEmpty) {
     // Gone, nothing takes its place.
@@ -908,7 +914,7 @@ FutureOr<Model?> Function() chatModelOnceLeft(dynamic ref, Conversation chat) {
         offeredNow(read, savedId, service, chat: chat, shown: shown) == null
         ? (agent: null as Model?)
         : null;
-    answer = () => switch (asked) {
+    answer = () => _notedIn(read, chat) ?? switch (asked) {
       null => FindingModel(() async {
         asked = (
           agent: await resolveTerminalAgentModel(
@@ -979,7 +985,12 @@ ChatBackendNotReady _whyNoModel(
   final gone =
       pick ??
       Model(
-        id: waitsFor?.id ?? _savedModelId(chat),
+        id:
+            waitsFor?.id ??
+            switch (_notedIn(ref.read, chat)) {
+              null => _savedModelId(chat),
+              _ => _notedOnDevice(ref.read, chat)?.note?.profileId ?? '',
+            },
         name: '',
       );
   if (own ||
@@ -1077,6 +1088,24 @@ Future<void>? prepareChatTurnBackend(
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final owner = captureChatMutationOwner(ref, chat);
   final turn = model ?? TurnModel.chosenNow(ref, chat);
+  if (_hermesNoteToCome(ref.read, chat) case final read?) {
+    return read().catchError((Object _) {}).then((_) {
+      _requireChatStillOpen(ref, owner);
+      if (_hermesNoteToCome(ref.read, chat) != null) {
+        throw const ChatBackendNotReadyException(
+          ChatBackendNotReady.modelsUnread,
+        );
+      }
+      return prepareChatTurnBackend(
+        ref,
+        temporary: temporary,
+        wanted: wanted,
+        agreed: agreed,
+        question: question,
+        model: turn,
+      );
+    });
+  }
   FutureOr<Model?> ask() => agreed != null
       ? turnModelNow(ref, agreed)
       : turn.find(ref, askedAs: owner, wanted: wanted);
@@ -1144,7 +1173,9 @@ bool _hermesConnectionSwitchOffered(dynamic ref, Conversation? chat) {
           ? ModelService.saved(savedId, chat).isHermes
           : isHermesModel(model));
   return onHermes &&
-      (_hermesSessionIsElsewhere(ref) || _hermesConnectionRemoved(ref, chat));
+      (_notedHermesElsewhere(read, chat) != null ||
+          _hermesSessionIsElsewhere(ref) ||
+          _hermesConnectionRemoved(ref, chat));
 }
 
 /// Whether the session of [chat] (the open chat when not given) is on another
@@ -1189,7 +1220,7 @@ bool openChatIsOnAnotherHermesConnection(dynamic ref) {
       return _nativeHermesOwner(ref, identity)?.id !=
           ref.read(hermesConfigProvider).connectionId;
     }
-    return _hermesConnectionOwningMixedChatSession(ref) != null;
+    return _hermesConnectionToOffer(ref, orThrow: true) != null;
   } catch (_) {
     return true;
   }
@@ -1300,16 +1331,6 @@ _NamedHermesConnection _namedHermesConnection(dynamic ref, String? id) {
     saved?.name,
     saved == null ? null : HermesConfigController.connectionIdentityFor(saved),
   );
-}
-
-HermesConnectionProfile? _hermesConnectionToOffer(dynamic ref) {
-  try {
-    return _hermesConnectionOwningMixedChatSession(ref);
-  } catch (_) {
-    // Provenance lookup needs the OpenWebUI account owner; without it the
-    // session could not be reused anyway.
-    return null;
-  }
 }
 
 @visibleForTesting

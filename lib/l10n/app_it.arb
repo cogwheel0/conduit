@@ -5200,6 +5200,7 @@
     }
   },
   "hermesMcpActionFailed": "L'azione MCP di Hermes non è riuscita.",
+  "hermesMcpNotReloaded": "Salvato. Le chat di Hermes aperte potrebbero non avere ancora la modifica.",
   "hermesMcpKeepsValues": "Hermes conserva ogni valore per {name}.",
   "@hermesMcpKeepsValues": {
     "placeholders": {

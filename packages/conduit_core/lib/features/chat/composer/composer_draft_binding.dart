@@ -205,6 +205,21 @@ class MessageBoxes {
   final _bindings = <ComposerDraftBinding>{};
   final _whenEmpty = <void Function()>{};
 
+  /// What boxes that are gone held in the demo: its pages can be left for a sign-in,
+  /// and are there again after one that was given up. The key names which demo.
+  final _ofDemo = <(ComposerDraftKey, bool temporary), String>{};
+
+  void _leftInDemo(Iterable<_Draft> drafts) {
+    for (final draft in drafts) {
+      if (!isDemoDraftOwner(draft.context.owner)) continue;
+      _ofDemo.removeWhere((left, _) => left.$1.owner != draft.context.owner);
+      final key = (composerDraftKey(draft.context), draft.context.temporary);
+      draft.content.isEmpty
+          ? _ofDemo.remove(key)
+          : _ofDemo[key] = draft.content;
+    }
+  }
+
   /// Whose words can go back into a box.
   UndecidedReplies? _replies;
   void Function()? _endReturns;
@@ -581,7 +596,13 @@ class ComposerDraftBinding {
       _drafts.remove(_find(next));
       from!.context = next;
     }
-    final draft = _draft = moves ? from! : _find(next) ?? _Draft(next);
+    final draft = _draft = moves
+        ? from!
+        : _find(next) ??
+              (_Draft(next)
+                ..shown =
+                    boxes?._ofDemo[(composerDraftKey(next), next.temporary)] ??
+                    '');
     _drafts
       ..remove(draft)
       ..add(draft);
@@ -1345,6 +1366,7 @@ class ComposerDraftBinding {
     if (_disposed) return;
     boxes?._bindings.remove(this);
     final write = flush();
+    boxes?._leftInDemo(_drafts);
     _disposed = true;
     _failureSaid?.cancel();
     _version++;

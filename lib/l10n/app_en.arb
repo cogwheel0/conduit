@@ -12366,6 +12366,10 @@
   "@hermesMcpActionFailed": {
     "description": "Shown when an action on Hermes' MCP servers fails."
   },
+  "hermesMcpNotReloaded": "Saved. Open Hermes chats may not have the change yet.",
+  "@hermesMcpNotReloaded": {
+    "description": "Shown after an MCP server of Hermes was turned on or off. The change WAS made; only telling the chats that are open to read their servers again failed, so some of them may go on with the tools they had."
+  },
   "hermesMcpKeepsValues": "Hermes keeps each value for {name}.",
   "@hermesMcpKeepsValues": {
     "description": "Footer of the values a catalog MCP server {name} asks for.",

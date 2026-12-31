@@ -12,8 +12,12 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider, isLibreChatConversation;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind;
+import 'package:conduit_core/providers/host_ports.dart'
+    show hostChatChangeRefusedProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show primaryAccountProvider;
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -139,6 +143,13 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
     completion: ref.watch(libreChatCompletionRunnerProvider),
     testGate: ref.read(outboxDrainGateProvider),
     onPurged: ref.read(chatPurgesProvider).report,
+    onRefused: (refusal, chatId, title) {
+      if (!ref.mounted || !identical(ref.read(libreChatDatabaseProvider), db)) {
+        return;
+      }
+      _showOpenChatAsStored(ref, db, chatId).ignore();
+      ref.read(hostChatChangeRefusedProvider)(refusal, title);
+    },
     // Read now: a pull can end after another account is in use.
     serverTitle: ref.read(activeLibreChatAccountProvider)?.serverTitle,
   );
@@ -148,6 +159,37 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
   ref.onDispose(() => unawaited(engine.close()));
   return engine;
 });
+
+/// The list follows the database, the open chat doesn't: what the server refused of
+/// [chatId] and was put back shows there too.
+Future<void> _showOpenChatAsStored(
+  Ref ref,
+  AppDatabase db,
+  String chatId,
+) async {
+  bool isShown() {
+    final open = ref.read(activeConversationProvider);
+    return open?.id == chatId && isLibreChatConversation(open);
+  }
+
+  if (!isShown()) return;
+  final chat = await db.chatsDao.getChat(chatId);
+  if (chat == null ||
+      !ref.mounted ||
+      !identical(ref.read(libreChatDatabaseProvider), db) ||
+      !isShown()) {
+    return;
+  }
+  ref
+      .read(activeConversationProvider.notifier)
+      .set(
+        ref.read(activeConversationProvider)!.copyWith(
+          title: chat.title,
+          pinned: chat.pinned,
+          archived: chat.archived,
+        ),
+      );
+}
 
 /// The LibreChat account in use has no chat of that id: it was deleted, or
 /// is another person's.
@@ -170,6 +212,13 @@ final class LibreChatAccountChangedException implements Exception {
 /// How many pulls of the LibreChat chat list have run, whoever asked for
 /// them (the sync triggers, a refresh, a list read over the protocol).
 final libreChatListPullsProvider =
+    NotifierProvider<LibreChatListPulls, int>(LibreChatListPulls.new);
+
+/// How many times that list began to be pulled: told before it is read, which can
+/// take a slow server seconds, for what is to be known sooner. Pulls asked for
+/// together are one; one asked for later is told although it joins another, which
+/// can hang since before the app was away.
+final libreChatListPullsBegunProvider =
     NotifierProvider<LibreChatListPulls, int>(LibreChatListPulls.new);
 
 class LibreChatListPulls extends Notifier<int> {
@@ -203,7 +252,15 @@ class LibreChatPulling extends Notifier<bool> {
 
 /// The [PrimarySync] of a LibreChat account that owns the Chats tab.
 final libreChatPrimarySyncProvider = Provider<PrimarySync>(
-  (ref) => LibreChatPrimarySync(ref),
+  (ref) {
+    final sync = LibreChatPrimarySync(ref);
+    // What was asked as the connection went may have had no answer.
+    final online = ref.container.listen<bool>(isOnlineProvider, (_, online) {
+      if (!online) sync._begunAt = null;
+    });
+    ref.onDispose(online.close);
+    return sync;
+  },
 );
 
 /// Drives the signed-in LibreChat account's [LibreChatSyncEngine] from the
@@ -212,6 +269,9 @@ final class LibreChatPrimarySync implements PrimarySync {
   LibreChatPrimarySync(this._ref);
 
   final Ref _ref;
+
+  /// When [libreChatListPullsBegunProvider] last told of a pull.
+  int? _begunAt;
 
   LibreChatSyncEngine? get _engine => _ref.read(libreChatSyncEngineProvider);
 
@@ -253,10 +313,26 @@ final class LibreChatPrimarySync implements PrimarySync {
       if (_ref.mounted) _ref.read(libreChatPullingProvider.notifier)._look();
     }
 
+    final joins = engine.pulling;
+    void begun() {
+      look();
+      if (!_ref.mounted ||
+          !identical(engine, _engine) ||
+          !_ref.read(isOnlineProvider)) {
+        return;
+      }
+      final now = _ref.read(syncClockProvider).nowEpochSeconds();
+      final since = now - (_begunAt ?? 0);
+      // The clock counts whole seconds: together can be across one's end.
+      if (joins && since >= 0 && since < 2) return;
+      _begunAt = now;
+      _ref.read(libreChatListPullsBegunProvider.notifier)._ran();
+    }
+
     try {
       final pulled = engine.pull(forceReconcile: forceReconcile);
       // A provider that asks for the pull as it builds may change no other.
-      scheduleMicrotask(look);
+      scheduleMicrotask(begun);
       final result = await pulled;
       _notePulled(engine, result);
       return result;

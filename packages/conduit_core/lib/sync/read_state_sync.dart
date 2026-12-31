@@ -4,6 +4,13 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
 
+/// What a list of chats says of their reads: when each was last read, and which
+/// were read later than they last changed.
+typedef ListedReads = void Function(
+  Map<String, int> lastReadAts, {
+  Set<String> readSinceChange,
+});
+
 /// Applies the `last_read_at` values Open WebUI reported on chat-list rows.
 ///
 /// Reading a chat or marking it unread on another device changes

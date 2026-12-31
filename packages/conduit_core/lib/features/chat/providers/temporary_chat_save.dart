@@ -193,7 +193,11 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
 
     final Model? selectedModel = model ?? ref.read(selectedModelProvider);
     final direct = directBindingOf(selectedModel);
-    final noteAnswerer = answererToNote(ref, [selectedModel]);
+    final noteAnswerer = answererToNote(
+      ref,
+      [selectedModel],
+      onlyAnswerer: true,
+    );
     Future<Conversation> create() => api.createConversation(
       title: temporaryChatTitle(messages),
       messages: messages,

@@ -425,8 +425,7 @@ buildCalendarEventPage(
               sfSymbol: 'envelope.open',
               kind: NativeSheetItemKind.segment,
               value: answered ? answer.name : '',
-              pending: state.responding ? true : null,
-              disabled: busy,
+              disabled: !state.canReply,
               options: [
                 for (final status in calendarRsvpChoices)
                   NativeSheetOptionConfig(
@@ -461,7 +460,6 @@ buildCalendarEventPage(
               sfSymbol: 'trash',
               destructive: true,
               showsDisclosure: false,
-              pending: state.deleting ? true : null,
               disabled: busy,
               confirmMessage: shown.isRecurring
                   ? l10n.calendarEventDeleteSeriesConfirm(title)

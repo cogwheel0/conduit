@@ -176,3 +176,59 @@ fn words_come_back(then: &str, cx: &mut TestAppContext) {
     }
     assert_eq!(text(vcx), "And storks?", "{then}");
 }
+
+/// So are those of one that was looked for by itself, as the window is told that
+/// the chat changed.
+#[gpui_kit::test]
+fn words_come_back_without_another_send(cx: &mut TestAppContext) {
+    for sending in [false, true] {
+        words_come_back_by_themselves(sending, cx);
+    }
+}
+
+fn words_come_back_by_themselves(sending: bool, cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsGet>(shared(true));
+    daemon
+        .on::<methods::DraftsSave>(|p| Ok(serde_json::json!({"text": p["text"], "stored": false})));
+    daemon.on::<methods::DraftsGet>(|_| Ok(serde_json::json!({"text": "", "stored": false})));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    daemon.on::<methods::DraftsGet>(|_| {
+        Ok(serde_json::json!({"text": "And storks?", "stored": false}))
+    });
+    let changed = |vcx: &mut VisualTestContext| {
+        stores.connection.update(vcx, |_, cx| {
+            cx.emit(crate::stores::connection::ConnectionEvent::Daemon(
+                Box::new(conduit_protocol::Event::ChatsChanged(
+                    conduit_protocol::ChatsChanged {
+                        chat_id: Some("chat-a".into()),
+                    },
+                )),
+            ))
+        });
+        vcx.run_until_parked();
+        pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx))
+    };
+    if !sending {
+        assert_eq!(changed(vcx), "And storks?");
+        return;
+    }
+    // Not into the box of a message on its way: once that is over.
+    let held = daemon.hold::<methods::TurnsSend>();
+    daemon.returns::<methods::TurnsSend>(
+        serde_json::from_value(serde_json::json!({
+            "chatId": "chat-a", "userMessageId": "u2", "assistantMessageId": "a2"
+        }))
+        .unwrap(),
+    );
+    pane.update_in(vcx, |p, window, cx| {
+        p.send_text("Or egrets?".into(), vec![], window, cx);
+    });
+    vcx.run_until_parked();
+    assert_eq!(changed(vcx), "");
+    held.release();
+    vcx.run_until_parked();
+    let text = pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
+    assert_eq!(text, "And storks?");
+}

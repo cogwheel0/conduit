@@ -4667,6 +4667,15 @@
   "@desktopChannelSaveFailed": {
     "description": "Error in the channel sheet when the server did not make or change the channel."
   },
+  "desktopChannelEditRefused": "Conduit couldn't change “{channel}”. Try again.",
+  "@desktopChannelEditRefused": {
+    "description": "Notice when the server did not take a change of a channel's name or description that already showed; the channel is as it was again. Its button opens the form with what was typed.",
+    "placeholders": {
+      "channel": {
+        "type": "String"
+      }
+    }
+  },
   "desktopChannelMarkRead": "Mark as Read",
   "@desktopChannelMarkRead": {
     "description": "Context menu item on a channel in the sidebar that clears its unread count."
@@ -5811,6 +5820,15 @@
   "desktopHermesRoomInfoMenu": "Room Info…",
   "@desktopHermesRoomInfoMenu": {
     "description": "Menu item and toolbar button that opens a Hermes Group Chat's Room Info sheet (purpose, notes, who answers, its bots)."
+  },
+  "desktopHermesRoomRenameRefused": "Conduit couldn't rename “{room}”. Try again.",
+  "@desktopHermesRoomRenameRefused": {
+    "description": "Notice when Hermes did not take a Group Chat's new name that already showed; the room has its old name again. Its button opens Room Info with the name that was typed.",
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
   },
   "desktopHermesDisbandRoomMenu": "Disband Room…",
   "@desktopHermesDisbandRoomMenu": {

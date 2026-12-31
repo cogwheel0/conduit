@@ -1,0 +1,167 @@
+//! The connection picked, marked and named at once: the switch to it can take
+//! seconds.
+
+use conduit_protocol::{HermesConnectionDto, HermesRef, NoticeLevel, methods};
+use gpui_kit::{App, AsyncApp, Context};
+
+use super::{HermesAdminStore, close_other_connections_page};
+use crate::l10n::ActiveL10n as _;
+use crate::stores::Stores;
+
+/// The connection picked last, while the switch to it is on its way.
+#[derive(Default)]
+pub(super) struct Picked {
+    id: Option<String>,
+    presses: u64,
+}
+
+impl HermesAdminStore {
+    /// The connection to mark and name as the one in use: the one picked last until
+    /// the switch to it has ended, then the one that is.
+    pub fn marked(&self) -> Option<&HermesConnectionDto> {
+        let saved = &self.connections.as_ref()?.connections;
+        let picked = self.picked.id.as_ref();
+        picked
+            .and_then(|id| saved.iter().find(|c| c.id == *id))
+            .or_else(|| self.active())
+    }
+
+    pub fn is_marked(&self, id: &str) -> bool {
+        self.marked().is_some_and(|c| c.id == id)
+    }
+
+    fn pick(&mut self, id: &str, cx: &mut Context<Self>) -> u64 {
+        self.picked.id = Some(id.to_string());
+        self.picked.presses += 1;
+        self.changed(cx);
+        self.picked.presses
+    }
+
+    /// The daemon starts anew: the pick with it. An older one that ends later takes
+    /// no newer one's mark.
+    pub(super) fn forget_pick(&mut self) {
+        self.picked.id = None;
+    }
+
+    /// Another picked since stays marked.
+    fn pick_ended(&mut self, press: u64, cx: &mut Context<Self>) {
+        if self.picked.presses == press {
+            self.picked.id = None;
+            self.changed(cx);
+        }
+    }
+}
+
+/// Puts connection `id` in use: Hermes's sessions, bots and rooms follow.
+/// A Hermes chat, room or bot of the connection left behind cannot stay
+/// open: a new chat takes its place.
+pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
+    let rpc = stores.connection.read(cx).rpc();
+    let call = rpc.call::<methods::HermesConnectionsActivate>(&HermesRef { id: id.to_string() });
+    let failure = cx.l10n().hermes_switch_connection_failed();
+    let (ticket, press) = (stores.hermes_admin).update(cx, |a, cx| (a.ask_list(), a.pick(id, cx)));
+    let navigation = stores.navigation.downgrade();
+    let admin = stores.hermes_admin.downgrade();
+    let toasts = stores.toasts.downgrade();
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let result = call.await;
+        let refused = result.is_err();
+        if let Err(e) = &result {
+            log::info!("hermes admin: {e}");
+        }
+        let _ = admin.update(cx, |a, cx| {
+            if let Ok(list) = result {
+                // The list follows the order lists were asked in. The clean-up
+                // goes by whose page is shown: a Hermes chat, room or bot that
+                // opened under another connection than the one in use now
+                // closes; one of the connection in use stays, however late this
+                // answer comes.
+                a.answer_list(ticket, list, cx);
+                close_other_connections_page(a, &navigation, cx);
+            }
+            a.pick_ended(press, cx);
+        });
+        if refused {
+            let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
+        }
+    })
+    .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::HermesConnections;
+    use gpui_kit::TestAppContext;
+    use serde_json::json;
+
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    fn list(active: &str) -> HermesConnections {
+        let one = |id: &str, name: &str| {
+            json!({"id": id, "name": name, "baseUrl": "http://127.0.0.1:20401",
+                   "mode": "desktop", "active": active == id})
+        };
+        serde_json::from_value(json!({
+            "enabled": true, "activeId": active, "connection": format!("0a1b2c3d:{active}"),
+            "connections": [one("a", "Potting shed"), one("b", "Greenhouse"), one("c", "Orchard")],
+        }))
+        .unwrap()
+    }
+
+    /// The one pressed last is marked at once, also the one still in use, until its own
+    /// switch has ended; one that fails leaves the mark with the one in use.
+    #[gpui_kit::test]
+    fn the_connection_picked_last_is_marked_until_its_switch_ends(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let scratch = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), scratch.path(), cx)
+        });
+        (stores.hermes_admin).update(cx, |a, cx| a.adopt_connections(list("a"), cx));
+        daemon.on::<methods::HermesConnectionsActivate>(|p| match p["id"].as_str() {
+            Some("c") => Err(conduit_daemon::protocol::error("x", "no")),
+            id => Ok(serde_json::to_value(list(id.unwrap_or_default())).unwrap()),
+        });
+        // Whom the pickers mark, and who is in use.
+        let now = |cx: &mut TestAppContext| {
+            cx.run_until_parked();
+            stores.hermes_admin.read_with(cx, |a, _| {
+                let id =
+                    |c: Option<&HermesConnectionDto>| c.map(|c| c.id.clone()).unwrap_or_default();
+                (id(a.marked()), id(a.active()))
+            })
+        };
+        let is = |marked: &str, active: &str| (marked.to_string(), active.to_string());
+        let press = |id: &str, cx: &mut TestAppContext| cx.update(|cx| activate(&stores, id, cx));
+        assert_eq!(now(cx), is("a", "a"));
+
+        let switches = daemon.hold::<methods::HermesConnectionsActivate>();
+        press("b", cx);
+        assert_eq!(now(cx), is("b", "a"), "on its way");
+        press("a", cx);
+        assert_eq!(now(cx), is("a", "a"), "back to the one in use");
+        press("c", cx);
+        switches.release_one();
+        assert_eq!(now(cx), is("c", "b"), "the first is through, the last not");
+        switches.release();
+        assert_eq!(now(cx), is("a", "a"), "the last failed");
+        assert_eq!(stores.toasts.read_with(cx, |t, _| t.toasts.len()), 1);
+
+        // What is drawn from the store is drawn again with the mark.
+        let revision =
+            |cx: &mut TestAppContext| stores.hermes_admin.read_with(cx, |a, _| a.revision);
+        let _never = daemon.hold::<methods::HermesConnectionsActivate>();
+        let before = revision(cx);
+        press("b", cx);
+        assert!(revision(cx) > before);
+        assert_eq!(now(cx), is("b", "a"));
+        // The daemon starts anew meanwhile: nothing is picked any more.
+        stores.hermes_admin.update(cx, |a, cx| {
+            a.reset(cx);
+            a.adopt_connections(list("a"), cx);
+        });
+        assert_eq!(now(cx), is("a", "a"));
+    }
+}

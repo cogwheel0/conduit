@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/chat_merger.dart';
@@ -289,6 +291,57 @@ void main() {
         },
       ],
     };
+
+    // The words of one can be in its blocks alone, or it is a picture.
+    const picture = {
+      'files': [
+        {'type': 'image', 'url': '/api/v1/files/shelf/content'},
+      ],
+    };
+    for (final (what, holds, copy, kept)
+        in <(String, Map<String, dynamic>, Map<String, dynamic>, bool)>[
+          ('blocks', blocks('The top one'), {'done': true}, true),
+          ('blocks', blocks('The top one'), {'done': false}, true),
+          ('a picture', picture, {'done': true}, true),
+          ('a picture', picture, {'done': false}, true),
+          ('blocks with nothing in them', blocks(''), {'done': true}, false),
+          (
+            'less in its blocks',
+            blocks('The top'),
+            {'done': false, 'more': blocks('The top one, or')},
+            false,
+          ),
+        ]) {
+      test('that is only $what ${kept ? 'is kept over' : 'gives way to'} a copy '
+          '${copy['done'] == true ? '' : 'not '}finished, without a text', () {
+        ChatRows rows(Map<String, dynamic> answer, int at) => rowsFor(
+          chatId: 'c',
+          messages: {
+            'q': {'role': 'user', 'content': 'Which shelf?'},
+            'a': {
+              'parentId': 'q',
+              'role': 'assistant',
+              'content': '',
+              ...answer,
+            },
+          },
+          currentId: 'a',
+          updatedAt: at,
+        );
+        final result = mergeChat(
+          server: rows(copy, 300),
+          local: rows({'done': true, 'more': holds}, 200),
+          base: 200,
+          chatEnvelopeDirty: false,
+          dirtyMessageIds: const {},
+        );
+        final MessageRowData(:payload) = answer(result);
+        final from = kept ? holds : copy['more'] as Map<String, dynamic>?;
+        check(payload['done']).equals(kept || copy['done'] == true);
+        check(jsonEncode(payload['output'])).equals(jsonEncode(from?['output']));
+        check(jsonEncode(payload['files'])).equals(jsonEncode(from?['files']));
+      });
+    }
 
     // An unfinished copy only says how far the server was: it counts where it
     // holds more. A finished one is the answer, as a filter or somebody left

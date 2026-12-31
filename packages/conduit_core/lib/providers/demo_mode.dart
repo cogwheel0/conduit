@@ -5,7 +5,11 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show demoIsOn, reviewerModeProvider;
+    show
+        demoIsOn,
+        demoRunProvider,
+        reviewerModeProvider,
+        selectedModelProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PreferredBackend, preferredBackendProvider;
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart'
@@ -31,10 +35,31 @@ final _wentTo = Expando<DemoWentTo>();
 /// Whom the words left in the demo's New Chat are for.
 DemoWentTo? demoWentTo(ProviderContainer container) => _wentTo[container];
 
+/// Switches the demo. No model is both its and an account's, and the list of the other
+/// side can take a while: until then none is selected.
+Future<void> _switch(ProviderContainer container, {required bool on}) {
+  final changes = container.read(reviewerModeProvider) != on;
+  final switched = container.read(reviewerModeProvider.notifier).setEnabled(on);
+  if (changes) container.read(selectedModelProvider.notifier).clear();
+  return switched;
+}
+
 /// The demo is switched on, or off for good.
 Future<void> switchDemo(ProviderContainer container, {required bool on}) {
+  // One that ended for whatever has the chats now is over as well. While an account
+  // added from there has not signed in, it is still the same one.
+  final another =
+      !container.read(reviewerModeProvider) &&
+      _wentTo[container] != null &&
+      _added[container] == null;
+  if (!on || another) container.read(demoRunProvider.notifier).over();
+  return _back(container, on: on);
+}
+
+/// As [switchDemo], but switched on it is the demo that was left.
+Future<void> _back(ProviderContainer container, {bool on = true}) {
   _wentTo[container] = null;
-  return container.read(reviewerModeProvider.notifier).setEnabled(on);
+  return _switch(container, on: on);
 }
 
 /// Ends the demo, which has no server and is what shows for as long as it is on:
@@ -53,7 +78,7 @@ Future<void> endDemo(
   }
   _added[container] = added;
   _wentTo[container] = (account: added);
-  await container.read(reviewerModeProvider.notifier).setEnabled(false);
+  await _switch(container, on: false);
 }
 
 /// Account [id] is removed: the demo is back if it was added from there and never
@@ -61,7 +86,7 @@ Future<void> endDemo(
 Future<void> backToDemoWithout(ProviderContainer container, String id) async {
   if (_added[container] != id) return;
   _added[container] = null;
-  await switchDemo(container, on: true);
+  await _back(container);
 }
 
 /// Runs [change], by which an account comes to have the chats, outside the demo,
@@ -83,7 +108,7 @@ Future<T> endingDemo<T>(
   } finally {
     if (!over) {
       _added[container] = null;
-      await switchDemo(container, on: true);
+      await _back(container);
     }
   }
 }

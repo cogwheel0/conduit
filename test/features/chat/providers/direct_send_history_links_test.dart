@@ -25,6 +25,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
@@ -1135,6 +1136,8 @@ _createRemappableDirectHarness(
         DirectProviderAdapterRegistry([adapter]),
       ),
       syncEngineProvider.overrideWith(() => syncEngine),
+      // Its stream takes one listener, which is the send's.
+      chatConnectionNotesProvider.overrideWithBuild((_, _) => const {}),
     ],
   );
   addTearDown(container.dispose);
@@ -3145,6 +3148,8 @@ void main() {
           DirectProviderAdapterRegistry([adapter]),
         ),
         syncEngineProvider.overrideWith(() => syncEngine),
+        // Its stream takes one listener, which is the send's.
+        chatConnectionNotesProvider.overrideWithBuild((_, _) => const {}),
       ],
     );
     addTearDown(container.dispose);

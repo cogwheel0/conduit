@@ -7,8 +7,11 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/chat_database_repository.dart' show ChatStorageKind;
+import 'package:conduit_core/database/daos/sent_words.dart' show SentWords;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
+    show StoredComposerModel;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -938,8 +941,43 @@ void main() {
       check((await model(next))?.id).equals(agent.id);
       await next.save(const DraftSave(text: ''));
       check(await model(next)).isNull();
-      await next.save(const DraftSave(text: 'And terns?', model: ''));
+      // Emptied, it is forgotten: the next words are not for it.
+      await next.save(const DraftSave(text: 'And terns?'));
       check(await model(next)).isNull();
+      await next.save(DraftSave(model: agent.id));
+      check((await model(next))?.id).equals(agent.id);
+      await next.save(const DraftSave(model: ''));
+      check(await model(next)).isNull();
+      // Picked before the first word, it is there whoever reads the draft; and
+      // with the words it goes.
+      await next.save(const DraftSave(text: ''));
+      await next.save(DraftSave(model: agent.id));
+      check(await model(next)).isNull();
+      await next.save(const DraftSave(text: 'Any egrets?'));
+      check((await model(next))?.id).equals(agent.id);
+      await next.save(const DraftSave(text: ''));
+      await next.save(const DraftSave(text: 'Or storks?'));
+      check(await model(next)).isNull();
+    });
+
+    test('stays the connection\'s it was picked from as its words are typed on, '
+        'though another one has that id', () async {
+      hermesOwner = 'fen';
+      final drafts = await run([account, agent]);
+      await drafts.save(DraftSave(text: 'Any herons?', model: agent.id));
+      check((await model(drafts))?.state).equals('offered');
+      hermesOwner = 'marsh';
+      final elsewhere = await run([account, agent]);
+      check((await model(elsewhere))?.state).equals('gone');
+      await elsewhere.save(
+        DraftSave(text: 'Any herons there?', model: agent.id),
+      );
+      check((await model(elsewhere))?.state).equals('gone');
+      // Picked there, it is that one's.
+      await elsewhere.save(DraftSave(model: agent.id));
+      check((await model(elsewhere))?.state).equals('offered');
+      check((await elsewhere.get(const DraftRef())).text)
+          .equals('Any herons there?');
     });
 
     // Quick Ask's words for a model of this computer, while New Chat's draft is
@@ -956,6 +994,48 @@ void main() {
         final draft = await next.get(const DraftRef());
         check(draft.text).endsWith('Only here');
         check(draft.model?.id).equals(expected);
+      }
+    });
+
+    // It waited in a chat that was never stored as the app ended. What is written
+    // before New Chat is read again meets it there.
+    test('comes with a message that waited, and stays as its words are typed on',
+        () async {
+      for (final (written, expected) in [
+        (null, agent.id),
+        (agent, agent.id),
+        (account, ''),
+      ]) {
+        db = database();
+        final first = await run([account, agent]);
+        if (written != null) {
+          await first.save(DraftSave(text: 'Any herons?', model: written.id));
+        }
+        final box = await first.contextFor(null, null);
+        await box.store!.waiting(
+          '00000000-0000-4000-8000-000000000001',
+          'chat',
+          'never-stored',
+          const SentWords('And storks?', plain: true),
+          const [],
+          model: const StoredComposerModel(
+            id: kHermesDefaultModelId,
+            name: 'Hermes',
+            service: 'hermes',
+            hermesOwner: 'shed',
+          ),
+        );
+        final next = await run([account, agent]);
+        final draft = await next.get(const DraftRef());
+        check(draft.text).endsWith('And storks?');
+        check(draft.model?.id).equals(expected);
+        if (expected.isEmpty) continue;
+        final more = '${draft.text} And terns?';
+        await next.save(
+          DraftSave(text: more, model: expected, returned: draft.returned),
+        );
+        final again = await (await run([account, agent])).get(const DraftRef());
+        check((again.text, again.model?.id)).equals((more, expected));
       }
     });
 

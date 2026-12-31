@@ -5237,6 +5237,7 @@
     }
   },
   "hermesMcpActionFailed": "Не удалось выполнить действие MCP в Hermes.",
+  "hermesMcpNotReloaded": "Сохранено. В открытых чатах Hermes изменение может ещё не действовать.",
   "hermesMcpKeepsValues": "Hermes сохраняет каждое значение для {name}.",
   "@hermesMcpKeepsValues": {
     "placeholders": {

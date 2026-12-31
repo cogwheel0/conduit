@@ -490,6 +490,43 @@ fn a_file_refused_for_the_last_accounts_note_is_not_told_to_the_next(
     }
 }
 
+/// A recording kept only after a switch is not told to the next account; that one
+/// is lost is, as nothing says so later.
+#[gpui_kit::test]
+fn after_a_switch_only_a_lost_recording_is_told(cx: &mut gpui_kit::TestAppContext) {
+    use crate::views::sheet::bench::switch_account;
+    for (late, kept) in [(false, true), (true, true), (false, false), (true, false)] {
+        let (daemon, stores, area, vcx) = bench::open(cx);
+        let pane = bench::pane(&area, vcx);
+        daemon.once::<methods::NotesAddRecording>(if kept {
+            Ok(conduit_protocol::NoteRecordings {
+                note_id: "n1".into(),
+                recordings: vec![],
+            })
+        } else {
+            Err(conduit_daemon::protocol::error("x", "no"))
+        });
+        let keeping = daemon.hold::<methods::NotesAddRecording>();
+        pane.update(vcx, |p, cx| {
+            p.keep_recording("/tmp/take.wav".into(), "main".into(), cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::NotesAddRecording>().len(), 1);
+        if late {
+            switch_account(&stores, vcx);
+        }
+        drop(keeping);
+        let told = said(&stores, vcx).len();
+        assert_eq!(
+            told,
+            usize::from(!late || !kept),
+            "late {late}, kept {kept}"
+        );
+        // Quit no longer waits for it, told or not.
+        assert_eq!(pane.read_with(vcx, |p, _| p.recordings_out), 0);
+    }
+}
+
 /// What the note says about its microphone: the message and its button.
 fn said(stores: &Stores, vcx: &mut gpui_kit::VisualTestContext) -> Vec<(String, Option<String>)> {
     vcx.run_until_parked();

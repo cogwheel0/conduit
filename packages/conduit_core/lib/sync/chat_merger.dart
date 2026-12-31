@@ -16,7 +16,8 @@ import '../models/chat_comparison.dart'
         kEndUnknownMetadataKey,
         kStoppedHereMetadataKey,
         kWrittenHereMetadataKey;
-import '../services/answer_copies.dart' show storedAnswerHoldsMoreThan;
+import '../services/answer_copies.dart'
+    show storedAnswerHoldsMoreThan, storedAnswerShows;
 import '../services/answer_landing.dart';
 import 'chat_update_edits.dart';
 import 'refused_answers.dart';
@@ -141,7 +142,14 @@ ChatMergeResult mergeChat({
   if (serverUpdatedAt == base) {
     return ChatMergeResult(
       merged: local,
-      mustPush: dirty,
+      // An answer the server may still write waits for a change of the server's.
+      mustPush:
+          chatEnvelopeDirty ||
+          local.messages.any(
+            (message) =>
+                dirtyMessageIds.contains(message.id) &&
+                !_isMarked(message, kEndUnknownMetadataKey),
+          ),
       outcome: MergeOutcome.noRemoteChange,
       newServerUpdatedAt: base,
       dirtyMessageIds: dirtyMessageIds,
@@ -448,9 +456,10 @@ bool _keepsAnswerFinishedHere(MessageRowData local, MessageRowData server) {
   if (isOwnRun(local, server)) return true;
   if (local.payload['done'] != true) return false;
   final done = server.payload['done'];
-  if (done == true) return _isLeftEmpty(server) && local.content.isNotEmpty;
+  if (done == true) return _isLeftEmpty(server) && _showsSomething(local);
   if (server.content.isEmpty) {
     return local.content.isNotEmpty ||
+        _showsSomething(local) && !_holdsMore(server, local) ||
         isRefusedHere(local) && !savedAnswerLanded(server.payload) ||
         _endedHereAlone(local) && !_holdsMore(server, local);
   }
@@ -469,6 +478,14 @@ bool _isLeftEmpty(MessageRowData server) =>
       for (final key in const ['output', 'files', 'embeds'])
         server.payload[key],
     ].any((part) => part is List && part.isNotEmpty);
+
+/// Whether [row]'s answer has anything to show: its text, which can be in its output
+/// alone, or a file.
+bool _showsSomething(MessageRowData row) =>
+    storedAnswerShows(row.content, _outputOf(row)).trim().isNotEmpty ||
+    [row.payload['files'], row.payload['embeds']].any(
+      (part) => part is List && part.isNotEmpty,
+    );
 
 bool _holdsMore(MessageRowData server, MessageRowData local) =>
     storedAnswerHoldsMoreThan(

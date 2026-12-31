@@ -25,6 +25,7 @@ import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
     as delivery
     show HermesDeliveryOptions;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_switches.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_access.dart';
@@ -700,7 +701,9 @@ final class HermesAdminService {
         final service = _gatewayService();
         _check(scope);
         final known = hermesCatalogKnown(service);
-        await service.configureTools([toggle.name], enabled: toggle.enabled);
+        await _container
+            .read(hermesSwitchesProvider)
+            .setToolset(service, toggle.name, toggle.enabled, shows: () {});
         _check(scope);
         return readHermesCatalog(
           _container,
@@ -1112,16 +1115,28 @@ final class HermesAdminService {
         );
       });
 
-  Future<HermesMcpServers> setMcpEnabled(HermesMcpToggle toggle) => _change(
-    toggle.connection,
-    (scope) async {
-      await _gatewayService().setMcpServerEnabled(toggle.name, toggle.enabled);
-      // Every window reads the list again, so one read before the
-      // change cannot leave it out.
-      _announce();
-      return _mcpAfter();
-    },
-  );
+  Future<HermesMcpServers> setMcpEnabled(HermesMcpToggle toggle) =>
+      _change(toggle.connection, (scope) async {
+        final (last: _, :reloaded) = await _container
+            .read(hermesSwitchesProvider)
+            .setMcpServer(
+              _gatewayService(),
+              toggle.name,
+              toggle.enabled,
+              shows: () {},
+            );
+        // Every window reads the list again, so one read before the
+        // change cannot leave it out.
+        _announce();
+        if (!reloaded) {
+          throw const RpcError(
+            code: ConduitErrorCodes.serverError,
+            args: <String, String>{'reason': 'mcpNotReloaded'},
+            debugMessage: 'the server was changed, and open chats not reloaded',
+          );
+        }
+        return _mcpAfter();
+      });
 
   /// OAuth in the browser (the window opens the page): answers once it is
   /// done, or refuses when it failed or timed out.

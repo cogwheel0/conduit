@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -75,8 +76,7 @@ void main() {
       check(state.shouldFetch).equals(row['fetch'] != false);
       check(detail.refreshAgenda).equals(row['refresh'] == true);
       check(state.canEdit).equals(row['edit']);
-      check(state.beginReply(CalendarRsvp.accepted) != null)
-          .equals(row['reply']);
+      check(state.canReply).equals(row['reply']);
       check(state.when.startAtNs).equals(row['when'] ?? event['start_at']);
       if (row.containsKey('answer')) {
         check(state.answer?.wire).equals(row['answer']);
@@ -84,25 +84,52 @@ void main() {
     }
   });
 
-  test('one optimistic RSVP at a time, with confirmation and rollback', () {
-    var reply = const CalendarReply();
-    CalendarEventState state({bool deleting = false}) => CalendarEventState(
-      data: data,
+  test('an answer shows over the event, and never holds the next one', () {
+    CalendarEventState state({
+      CalendarRsvp? answered,
+      Map<String, CalendarRsvp> answers = const {},
+    }) => CalendarEventState(
+      data: data.copyWith(
+        access: data.access!.withAnswers(answers, answers.keys.toSet()),
+      ),
       event: CalendarEventModel.tryFromJson(event)!,
-      reply: reply,
-      deleting: deleting,
+      answered: answered,
     );
-    for (final row in rows('replies')) {
-      if (row.containsKey('finish')) {
-        reply = reply.finish(CalendarRsvp.fromWire(row['finish'] as String?));
-      } else {
-        reply =
-            state(deleting: row['deleting'] == true)
-                .beginReply(CalendarRsvp.fromWire(row['choose'] as String)!) ??
-            reply;
-      }
-      check(state().answer?.wire).equals(row['answer']);
-      check(state().responding).equals(row['sending']);
-    }
+    final id = event['id'] as String;
+    check(state().answer).equals(CalendarRsvp.pending);
+    check(state(answered: CalendarRsvp.accepted).answer)
+        .equals(CalendarRsvp.accepted);
+    final sending = state(
+      answered: CalendarRsvp.accepted,
+      answers: {id: CalendarRsvp.declined},
+    );
+    check(sending.answer).equals(CalendarRsvp.declined);
+    check(sending.responding).isTrue();
+    // Edit and Delete wait for it; another answer doesn't.
+    check(sending.busy).isTrue();
+    check(sending.canReply).isTrue();
+  });
+
+  test('of a page\'s answers the newest taken stands, and only the newest is '
+      'told as refused', () async {
+    final replies = CalendarReplies();
+    final ends = [for (var i = 0; i < 3; i++) Completer<CalendarRsvp>()];
+    final told = [for (final end in ends) replies.follow(end.future)];
+    ends[1].complete(CalendarRsvp.tentative);
+    check(await told[1]).isNull();
+    ends[0].complete(CalendarRsvp.accepted);
+    check(await told[0]).isNull();
+    check(replies.answered).equals(CalendarRsvp.tentative);
+    ends[2].completeError(StateError('refused'));
+    check(await told[2]).isA<StateError>();
+    check(replies.answered).equals(CalendarRsvp.tentative);
+
+    final older = Completer<CalendarRsvp>();
+    final last = Completer<CalendarRsvp>();
+    final both = [replies.follow(older.future), replies.follow(last.future)];
+    last.complete(CalendarRsvp.declined);
+    older.completeError(StateError('refused'));
+    check(await Future.wait(both)).deepEquals([null, null]);
+    check(replies.answered).equals(CalendarRsvp.declined);
   });
 }

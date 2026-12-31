@@ -5,11 +5,12 @@ import 'package:conduit/features/profile/widgets/adaptive_segmented_selector.dar
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/navigation/routes.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter/services.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,20 @@ Finder rsvp(String label) => find.descendant(
 Future<void> openCalendars(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('calendar-manage-calendars')));
   await tester.pumpAndSettle();
+}
+
+final class _Notices extends NullUiRequestPort {
+  _Notices(this.said);
+
+  final List<String> said;
+
+  @override
+  void notify(
+    UiNoticeLevel level,
+    String message, {
+    bool Function()? whileMeant,
+    bool foreignWords = false,
+  }) => said.add(message);
 }
 
 void main() {
@@ -733,26 +748,10 @@ void main() {
       expect(find.text('Maybe'), findsWidgets);
     });
 
-    testWidgets('the answer stays shown and takes no tap while it sends', (
+    testWidgets('an answer shows with the tap, and the newest of two counts', (
       tester,
     ) async {
       final session = await pumpCalendar(tester, configureWire: withInvitation);
-      final haptics = <Object?>[];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
-          if (call.method == 'HapticFeedback.vibrate') {
-            haptics.add(call.arguments);
-          }
-          return null;
-        },
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
       CalendarRsvp shown() => tester
           .widget<AdaptiveSegmentedSelector<CalendarRsvp>>(
             find.byKey(const Key('calendar-rsvp')),
@@ -765,18 +764,54 @@ void main() {
       session.wire.holdWrites = gate;
       await tester.tap(rsvp('Going'));
       await tester.pump();
-      expect(find.byKey(const Key('calendar-rsvp-sending')), findsOneWidget);
       expect(shown(), CalendarRsvp.accepted);
-      haptics.clear();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(session.wire.writes, hasLength(1));
 
       await tester.tap(rsvp('Maybe'));
       await tester.pump();
-      expect(haptics, isEmpty);
-      expect(shown(), CalendarRsvp.accepted);
+      expect(shown(), CalendarRsvp.tentative);
 
       gate.complete();
       await tester.pumpAndSettle();
-      expect(session.wire.writes.single.data, {'status': 'accepted'});
+      expect(session.wire.writes.map((write) => write.data), [
+        {'status': 'accepted'},
+        {'status': 'tentative'},
+      ]);
+      expect(shown(), CalendarRsvp.tentative);
+      expect(find.byKey(const Key('calendar-event-error')), findsNothing);
+    });
+
+    testWidgets('an earlier answer that ends last does not take its place', (
+      tester,
+    ) async {
+      final session = await pumpCalendar(tester, configureWire: withInvitation);
+      await tester.tap(item('ev-invite|'));
+      await tester.pumpAndSettle();
+
+      // Going is taken; the agenda is slow to be read after it.
+      final slow = session.wire.holdAgenda = Completer<void>();
+      await tester.tap(rsvp('Going'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      session.wire.holdAgenda = null;
+      await tester.tap(rsvp('Maybe'));
+      await tester.pumpAndSettle();
+      slow.complete();
+      await tester.pumpAndSettle();
+
+      expect(session.wire.writes, hasLength(2));
+      expect(
+        tester
+            .widget<AdaptiveSegmentedSelector<CalendarRsvp>>(
+              find.byKey(const Key('calendar-rsvp')),
+            )
+            .value,
+        CalendarRsvp.tentative,
+      );
     });
 
     testWidgets('a refused RSVP says so and changes nothing', (tester) async {
@@ -894,7 +929,6 @@ void main() {
       session.wire.holdWrites = gate;
       await tester.tap(rsvp('Going'));
       await tester.pump();
-      expect(find.byKey(const Key('calendar-rsvp-sending')), findsOneWidget);
       expect(edit().onPressed, isNull);
       expect(edit().isLoading, isFalse);
 
@@ -1054,6 +1088,30 @@ void main() {
       expect(item('ev-mine|'), findsNothing);
     });
 
+    testWidgets('a deleted event goes with its sheet at once, and one the '
+        'server keeps is back and told of', (tester) async {
+      final said = <String>[];
+      final session = await pumpCalendar(
+        tester,
+        overrides: [uiRequestPortProvider.overrideWithValue(_Notices(said))],
+      );
+      final gate = session.wire.holdWrites = Completer<void>();
+      await tester.tap(item('ev-mine|'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('calendar-event-delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ConduitTextButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(item('ev-mine|'), findsNothing);
+      expect(find.byKey(const Key('calendar-event-delete')), findsNothing);
+      expect(said, isEmpty);
+
+      gate.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(item('ev-mine|'), findsOneWidget);
+      expect(said, ['Could not delete this event.']);
+    });
+
     testWidgets('a series is edited and deleted as a whole', (tester) async {
       final session = await pumpCalendar(
         tester,
@@ -1125,7 +1183,23 @@ void main() {
         findsNothing,
       );
 
+      final gate = session.wire.holdWrites = Completer<void>();
       await tester.tap(find.byKey(const Key('calendar-make-default-cal-work')));
+      await tester.pumpAndSettle();
+      // Shown before the server has it, and the one before can be chosen again.
+      expect(
+        find.byKey(const Key('calendar-make-default-cal-work')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<ConduitButton>(
+              find.byKey(const Key('calendar-make-default-cal-mine')),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      gate.complete();
       await tester.pumpAndSettle();
 
       final write = session.wire.writes.single;

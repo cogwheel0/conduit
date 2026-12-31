@@ -19,6 +19,7 @@ import 'package:conduit_core/features/navigation/providers/conversation_selectio
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/demo_mode.dart' show switchDemo;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -445,6 +446,43 @@ void main() {
     check(container.read(notesFeatureEnabledProvider)).isFalse();
     check(container.read(webSearchAvailableProvider)).isFalse();
     check(container.read(imageGenerationAvailableProvider)).isFalse();
+  });
+
+  test('once it was signed out of, the next one begins with an empty box', () {
+    fakeAsync((clock) {
+      final device = AppDatabase(NativeDatabase.memory());
+      final container = ProviderContainer(
+        overrides: [
+          optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+          activeServerProvider.overrideWith((ref) async => null),
+          directLocalDatabaseProvider.overrideWithValue(device),
+          appDatabaseProvider.overrideWithValue(null),
+          apiServiceProvider.overrideWithValue(null),
+        ],
+      );
+      final box = _Box();
+      final binding = ComposerDraftBinding(box, onFailure: (_, _) {});
+      container.listen(
+        composerDraftContextProvider,
+        (_, next) => binding.bind(next).ignore(),
+        fireImmediately: true,
+      );
+      void settle() => clock.elapse(const Duration(seconds: 1));
+      settle();
+      check(container.read(reviewerModeProvider)).isTrue();
+      box.text = 'High tide?';
+      settle();
+      switchDemo(container, on: false).ignore();
+      settle();
+      check(box.text).equals('');
+      switchDemo(container, on: true).ignore();
+      settle();
+      check(box.text).equals('');
+      binding.dispose();
+      container.dispose();
+      device.close().ignore();
+      settle();
+    });
   });
 
   // What lets the demo's chats stay is the demo, not that nobody is signed in.

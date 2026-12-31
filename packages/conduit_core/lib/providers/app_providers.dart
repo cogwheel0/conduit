@@ -85,6 +85,8 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
         OpenWebUiAccountHold,
         openWebUiAccountGone;
 import 'package:conduit_core/features/chat/providers/answer_requested_at.dart';
+import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart'
+    show chatConnectionNotesProvider;
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
@@ -115,6 +117,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/account_change_chats.dart'
     show AccountChange, accountChangeEndsChat, chatOwnerOf, keepAccountAnswered;
 import 'package:conduit_core/providers/chat_picks_session.dart';
+import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 import 'package:conduit_core/features/tether/tether_devices.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';

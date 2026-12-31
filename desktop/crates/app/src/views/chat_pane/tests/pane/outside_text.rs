@@ -20,9 +20,11 @@ pub(super) fn keep_drafts(daemon: &FakeDaemon) -> Kept {
     let chat = |p: &serde_json::Value| p["chatId"].as_str().unwrap_or_default().to_string();
     let to = kept.clone();
     daemon.on::<methods::DraftsSave>(move |p| {
-        let text = p["text"].as_str().unwrap_or_default().to_string();
-        to.lock().unwrap().insert(chat(p), text.clone());
-        Ok(serde_json::json!({"text": text}))
+        // Without words it saves the model alone.
+        if let Some(text) = p["text"].as_str() {
+            to.lock().unwrap().insert(chat(p), text.to_string());
+        }
+        Ok(serde_json::json!({"text": p["text"].as_str().unwrap_or_default()}))
     });
     let from = kept.clone();
     daemon.on::<methods::DraftsGet>(move |p| {

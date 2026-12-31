@@ -31,6 +31,14 @@ fn folder_chat_on(
         selected_id: Some("kestrel".into()),
         ..Default::default()
     });
+    daemon.on::<methods::ModelsSelect>(|p| {
+        Ok(serde_json::to_value(ModelList {
+            models: ["kestrel", "owl", "heron"].map(|id| model(id, id)).into(),
+            selected_id: p["id"].as_str().map(str::to_string),
+            ..Default::default()
+        })
+        .unwrap())
+    });
     // As the core says of a pair saved before, with Advanced off.
     daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions {
         compare_models: false,

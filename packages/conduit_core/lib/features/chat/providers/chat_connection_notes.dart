@@ -29,6 +29,19 @@ final class ChatConnectionNote {
     : profileId = null,
       address = null;
 
+  /// The chat is on [model] of a connection saved on this device: the one last
+  /// picked in it or last asked there. Its server is not told, and the chat
+  /// stores the server's. A Hermes agent's id is the same on every
+  /// [connection], which is named then.
+  const ChatConnectionNote.onDevice(String model, {String connection = ''})
+    : modelId = ownModel,
+      profileId = model,
+      address = connection;
+
+  /// The key of the note [ChatConnectionNote.onDevice]: no model's id. The
+  /// account's own there ends it.
+  static const String ownModel = '';
+
   /// The model as the chat stores it.
   final String modelId;
   final String? profileId;
@@ -59,6 +72,14 @@ String encodeChatNotes(ChatNotes notes) => jsonEncode({
   for (final note in notes.values)
     note.modelId: [?note.profileId, ?note.address],
 });
+
+/// [notes] without the end of a note [ChatConnectionNote.onDevice], which is
+/// as none.
+ChatNotes _withoutEnded(ChatNotes notes) => {
+  for (final MapEntry(:key, :value) in notes.entries)
+    if (key != ChatConnectionNote.ownModel || value.profileId != null)
+      key: value,
+};
 
 /// None for a value this app did not write.
 ChatNotes decodeChatNotes(String? value) {
@@ -146,7 +167,7 @@ final class _Noted {
           final had = decodeChatNotes(await database.appCacheDao.getValue(key));
           await database.appCacheDao.setValue(
             key,
-            encodeChatNotes({...had, ...own}),
+            encodeChatNotes(_withoutEnded({...had, ...own})),
             updatedAt: DateTime.now().millisecondsSinceEpoch,
           );
           return now;
@@ -206,7 +227,7 @@ class ChatConnectionNotes extends AsyncNotifier<Map<String, ChatNotes>> {
   /// All that is noted of chat [chatId], once the notes are read.
   ChatNotes allOf(String chatId) {
     final id = _noted.now[chatId] ?? chatId;
-    return {..._stored(id), ...?_noted.notes[id]};
+    return _withoutEnded({..._stored(id), ...?_noted.notes[id]});
   }
 
   ChatNotes _stored(String id) =>
@@ -224,9 +245,13 @@ class ChatConnectionNotes extends AsyncNotifier<Map<String, ChatNotes>> {
         // Another account is in use by now: only its own store is told.
         : _Noted(database);
     final id = noted.now[chatId] ?? chatId;
+    const none = ChatConnectionNote.account(ChatConnectionNote.ownModel);
     final added = {
       for (final note in notes)
-        if (!identical(noted, _noted) || of(id, note.modelId)?.note != note)
+        if (!identical(noted, _noted) || switch (of(id, note.modelId)) {
+          (note: null) => note != none,
+          final told => told?.note != note,
+        })
           note.modelId: note,
     };
     if (added.isNotEmpty) {

@@ -18,6 +18,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         maxModelQuestions,
         modelControlChoicesProvider,
         modelControlStates,
+        chatPicksElsewhereProvider,
+        noteModelPicked,
         persistOpenWebUiReasoningPick,
         reasoningEffortSentTo,
         resolveTerminalAgentModel,
@@ -149,6 +151,7 @@ final class ModelsService {
     this._scopeOf,
     this._timer = Timer.new,
   }) : _events = events {
+    _container.read(chatPicksElsewhereProvider).now = _picksNow;
     if (events != null) {
       _announceChanges(events);
       _followRemaps(events);
@@ -162,8 +165,8 @@ final class ModelsService {
   final TemporaryChatAccess? _temporary;
   final ProviderContainer? Function(String chatId)? _scopeOf;
 
-  /// Per account ([AccountScope.identity]: the server and user, the
-  /// LibreChat account, whichever backend is in charge), per chat (null:
+  /// Per account ([AccountScope.chooser]: the server and user, the
+  /// LibreChat account, whichever backend is in charge; or a demo), per chat (null:
   /// the New Chat slot), the model picked there: the one record of each
   /// chat's selection. A chat with no pick of its own has the account's
   /// default (never an agent picked for another chat); another account
@@ -180,16 +183,11 @@ final class ModelsService {
 
   /// The picks of [account].
   Map<String?, _Pick> _picksOf(AccountScope account) =>
-      _picks.putIfAbsent(account.identity, () => <String?, _Pick>{});
+      _picks.putIfAbsent(account.chooser, () => <String?, _Pick>{});
 
   /// The model picked by hand in the chat [chatId], if one is.
   core.Model? pickedIn(String chatId) =>
       _picksOf(AccountScope.capture(_container))[_now(chatId)]?.model;
-
-  /// [model] as [chatId]'s pick for [account], at a new revision.
-  void _pick(AccountScope account, String? chatId, core.Model model) {
-    _picksOf(account)[_now(chatId)] = _Pick(model, ++_revision);
-  }
 
   /// The slot of a temporary new chat's pick: its own, never New Chat's
   /// (both have no chat yet). No chat id is ever this.
@@ -374,7 +372,9 @@ final class ModelsService {
         : model != send._gone && isTerminalAgentModel(_named(model))
         ? _Pick(_named(model)!, send._revision, idOnly: true)
         : null;
-    if (made != null) _land(picks, toChat, made);
+    if (made == null) return;
+    _land(picks, toChat, made);
+    if (!send._isTemporary) _notePick(send._account, toChat, made.model!);
   }
 
   final ProviderContainer _container;

@@ -367,8 +367,6 @@ void _withNotes() {
         await prepareChatTurnBackend(app.container);
         final model = selected(app)!;
         check(directBindingOf(model)?.profileId ?? model.name).equals(answered);
-        check(app.container.read(chatConnectionNotesProvider.exists))
-            .equals(version == '0.13.3');
       });
     }
 
@@ -385,8 +383,8 @@ void _withNotes() {
           .deepEquals({'shared': on('second')});
     });
 
-    test('on a server that keeps no connections the notes are neither read nor '
-        'written, and their store can be out of order', () async {
+    test('on a server that keeps no connections who answers is not written, '
+        'and the store of the notes can be out of order', () async {
       final app = await noted(on('first'), version: '0.13.4');
       _Api.more = const [Model(id: 'shared', name: 'Server\'s')];
       app.discovery.list(const []);
@@ -403,7 +401,6 @@ void _withNotes() {
         store(app),
       );
       await pumpEventQueue();
-      check(app.container.read(chatConnectionNotesProvider.exists)).isFalse();
       await failing(app, false);
       check(await stored(app)).deepEquals(before);
     });

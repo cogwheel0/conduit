@@ -65,6 +65,12 @@ ComposerDraftContext ephemeralComposerDraftContext({
   temporary: true,
 );
 
+/// Whether drafts of [owner] are the demo's: they are stored nowhere.
+bool isDemoDraftOwner(ComposerDraftOwner owner) =>
+    owner.backend == 'account' && owner.account.startsWith(_demoAccount);
+
+const _demoAccount = 'demo ';
+
 ComposerDraftKey composerDraftKey(ComposerDraftContext context) =>
     (owner: context.owner, scope: context.scope, chatId: context.chatId);
 
@@ -313,19 +319,25 @@ bool _isDirect(ComposerDraftRead read, Model? model) => model == null
     : read(directModelRegistryProvider).resolve(model) != null;
 
 /// The account that has the chats, as the owner of what is no Hermes draft.
-ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => (
-  backend: 'account',
-  // The demo is nobody's, whichever account it is shown over. Two LibreChat
-  // accounts share the rest of the owner: without its own id, one's unsent text
-  // would stay in the other's composer.
-  account: demoIsOn(read)
-      ? 'demo'
-      : read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
-      ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
-      : read(activeServerProvider).value?.id ?? 'local',
-  principal: _userId(read),
-  session: read(openWebUiAuthSessionEpochProvider),
-);
+ComposerDraftOwner _accountDraftOwner(ComposerDraftRead read) => demoIsOn(read)
+    // The demo is nobody's, whichever account it is shown over: that one's session
+    // is another after a sign-in that was given up.
+    ? (
+        backend: 'account',
+        account: '$_demoAccount${read(demoRunProvider)}',
+        principal: '',
+        session: null,
+      )
+    : (
+        backend: 'account',
+        // Two LibreChat accounts share the rest of the owner: without its own id,
+        // one's unsent text would stay in the other's composer.
+        account: read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+            ? read(activeLibreChatAccountProvider)?.id ?? 'librechat:'
+            : read(activeServerProvider).value?.id ?? 'local',
+        principal: _userId(read),
+        session: read(openWebUiAuthSessionEpochProvider),
+      );
 
 /// Where a new chat's draft is kept: with the account that has the chats,
 /// or [onDevice], where no Open WebUI account can keep it.

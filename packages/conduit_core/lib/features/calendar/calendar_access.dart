@@ -13,6 +13,8 @@ final class CalendarAccess {
     required this.userId,
     required this.isAdmin,
     this.groupIds = const <String>{},
+    this.answers = const <String, CalendarRsvp>{},
+    this.answering = const <String>{},
   });
 
   /// The signed-in account.
@@ -23,6 +25,24 @@ final class CalendarAccess {
   /// listed for a non-admin; an admin needs none, since an admin may write
   /// everywhere.
   final Set<String> groupIds;
+
+  /// The account's answers that the events read don't have yet, by event id:
+  /// those on their way to the server, and those it took since.
+  final Map<String, CalendarRsvp> answers;
+
+  /// The events of [answers] whose answer the server has not taken yet.
+  final Set<String> answering;
+
+  CalendarAccess withAnswers(
+    Map<String, CalendarRsvp> answers,
+    Set<String> answering,
+  ) => CalendarAccess(
+    userId: userId,
+    isAdmin: isAdmin,
+    groupIds: groupIds,
+    answers: answers,
+    answering: answering,
+  );
 
   /// Whether the account may write to [calendar]: it owns it, is an admin, or
   /// holds a `write` grant as itself, as the public (`user` `*`), or through a
@@ -86,6 +106,8 @@ final class CalendarAccess {
   bool canRsvp(CalendarEventModel event) => event.attendeeFor(userId) != null;
 
   /// The account's own answer to [event], or null when it is not invited.
-  CalendarRsvp? ownAnswer(CalendarEventModel event) =>
-      event.attendeeFor(userId)?.rsvp;
+  CalendarRsvp? ownAnswer(CalendarEventModel event) {
+    final attendee = event.attendeeFor(userId);
+    return attendee == null ? null : answers[event.id] ?? attendee.rsvp;
+  }
 }

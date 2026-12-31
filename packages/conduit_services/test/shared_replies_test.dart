@@ -10,7 +10,10 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
-    show requestMayBeUnderWay;
+    show
+        requestMayBeUnderWay,
+        undecidedRepliesProvider,
+        undecidedReplyPauseProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -30,6 +33,8 @@ void main() {
   late ChatsService chats;
   late TurnsService turns;
   late StepClock clock;
+  late EventBus events;
+  late Completer<void> nextLook;
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('shared-replies');
@@ -40,6 +45,9 @@ void main() {
       overrides: [
         settingsOnClock(clock),
         socketServiceProvider.overrideWithValue(null),
+        undecidedReplyPauseProvider.overrideWithValue(
+          (_) => (nextLook = Completer<void>()).future,
+        ),
       ],
     );
     addTearDown(runtime.dispose);
@@ -50,7 +58,7 @@ void main() {
     )
       ..models = const ['kettle-model'];
     addTearDown(owui.close);
-    final events = EventBus();
+    events = EventBus();
     final accounts = AccountsService(runtime.container, events: events);
     addTearDown(accounts.dispose);
     final auth = AuthService(runtime.container);
@@ -415,4 +423,74 @@ void main() {
     );
     check(await there()).isFalse();
   });
+
+  for (final (how, found) in <(String, Future<void> Function())>[
+    ('looked for by itself', () async => nextLook.complete()),
+    (
+      'looked for after its chat was closed',
+      () async {
+        turns.forgetIdle(_chat);
+        await pumpEventQueue();
+        nextLook.complete();
+      },
+    ),
+    ('found as the chat is read', () async => opened()),
+  ]) {
+    test('one $how tells the window what became of it', () async {
+    owui.chats
+      ..turnRefusal = {'detail': 'Bad gateway'}
+      ..dropHeldChats = true
+      ..chatReadsToPass = 2
+      ..holdChatReads = (Completer<void>()..complete());
+    var now = DateTime.now();
+    await withClock(
+      Clock(() => now),
+      () => clock.during(
+        turns
+            .send(
+              const SendTurn(
+                chatId: _chat,
+                model: 'kettle-model',
+                text: 'And storks?',
+              ),
+            )
+            .then((_) {}),
+      ),
+    );
+    owui.chats.holdChatReads = null;
+    final told = Completer<void>();
+    final failed = <Object?>[];
+    events.attach('window', (envelope) {
+      if (envelope.event == ConduitEventSpecs.chatsChanged.name &&
+          !told.isCompleted &&
+          !runtime.container.read(undecidedRepliesProvider).hasAny(_chat)) {
+        told.complete();
+      }
+      if (envelope.event == ConduitEvents.turnFailed) failed.add(envelope);
+    });
+    // As a window opens the chat.
+    void opens() => turns.catchUp(
+      'window',
+      const EventSubscription(scopes: [_chat], events: []),
+    );
+    opens();
+    check(failed).length.equals(1);
+    now = now.add(requestMayBeUnderWay);
+    await pumpEventQueue();
+    await withClock(Clock(() => now), found);
+    await clock.during(told.future);
+    opens();
+    check(because: 'it is told of no more', failed).length.equals(1);
+    final messages = (await opened())!.messages;
+    check([for (final m in messages) m.content]).deepEquals(['Any herons?']);
+    final drafts = DraftsService(
+      runtime.container,
+      temporary: turns.temporary,
+      windowsPickModels: true,
+    );
+    check(
+      (await drafts.get(const DraftRef(chatId: _chat))).text,
+    ).equals('And storks?');
+  });
+  }
 }

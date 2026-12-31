@@ -17,15 +17,23 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesTransport;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/conduit_core.dart' show InMemoryKeyValueStore;
+import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -149,6 +157,76 @@ class _Hermes extends HermesConfigController {
   Future<void> waitForSecretsHydration() => hydration;
 
   void connectTo(String id) => state = HermesConfig(connectionId: id);
+
+  @override
+  Future<String> ensureSessionKey() async => 'memory';
+
+  @override
+  String documentTrustPrincipalId() => 'principal';
+}
+
+/// Hermes over its Desktop Gateway, which cuts an edited turn from the session
+/// it is in. Takes it once [answer] completes, or refuses it as that fails, and
+/// writes the new answer until [events] close.
+class _Gateway extends HermesApiService implements HermesDesktopTurnService {
+  _Gateway({this.session}) : super(config: _hermesConfig);
+
+  /// The one the chat is in; without it one is asked for, and there once
+  /// [made] completes.
+  final String? session;
+
+  var made = Completer<String>();
+  var answer = Completer<void>();
+
+  /// The newest turn's: each has its own.
+  var events = StreamController<HermesRunEvent>();
+  var _turns = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> getSessionMessages(
+    String id, {
+    CancelToken? cancelToken,
+  }) async => const [
+    {'id': 1, 'role': 'user', 'content': 'Original'},
+    {'id': 2, 'role': 'assistant', 'content': 'Answer 0'},
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>> getCurrentSessionMessages(String id) =>
+      getSessionMessages(id);
+
+  @override
+  Future<String> createDesktopSession({
+    String? title,
+    required HermesDesktopSessionOptions options,
+    CancelToken? cancelToken,
+  }) => session == null
+      ? made.future
+      : throw StateError('The edit stays in its session.');
+
+  @override
+  Future<HermesResponseStream> streamDesktopResponse(
+    HermesChatInput input, {
+    String? sessionId,
+    required HermesDesktopSessionOptions options,
+    CancelToken? cancelToken,
+    String? voiceContext,
+    int? truncateBeforeRowId,
+    int? truncateSeenThroughRowId,
+  }) async {
+    await answer.future;
+    if (_turns++ > 0) events = StreamController<HermesRunEvent>();
+    return HermesResponseStream(
+      sessionId: sessionId!,
+      promptAccepted: () => true,
+      events: events.stream,
+    );
+  }
+}
+
+class _HermesModel extends SelectedModel {
+  @override
+  Model? build() => hermesSyntheticModel();
 }
 
 class _Epoch extends Notifier<Object> {
@@ -193,6 +271,7 @@ class _Edited {
     this.libreChat = false,
     this.kind = ChatStorageKind.directLocal,
     this.answeredBy = const [],
+    this.server,
   });
 
   /// Where the chat is kept; null for a temporary one.
@@ -208,16 +287,19 @@ class _Edited {
   /// Whether Hermes is set up once [hydration] completes, instead of refusing.
   final bool answers;
 
+  /// What a chat of Hermes's own is answered by.
+  final _Gateway? server;
+
   final WidgetTester tester;
   final hydration = Completer<void>();
   final epoch = NotifierProvider<_Epoch, Object>(_Epoch.new);
   late final container = ProviderContainer(
     overrides: [
       activeConversationProvider.overrideWith(_ActiveConversation.new),
-      selectedModelProvider.overrideWithValue(hermesSyntheticModel()),
+      selectedModelProvider.overrideWith(_HermesModel.new),
       hermesConfigProvider.overrideWith(() => _Hermes(hydration.future, answers)),
       hermesApiServiceProvider.overrideWithValue(
-        answers ? HermesApiService(config: _hermesConfig) : null,
+        answers ? server ?? HermesApiService(config: _hermesConfig) : null,
       ),
       openWebUiAuthSessionEpochProvider.overrideWith(
         (ref) => ref.watch(epoch),
@@ -259,6 +341,7 @@ class _Edited {
     ChatStorageKind? kind = ChatStorageKind.directLocal,
     List<String?> answeredBy = const [],
     String words = 'Edited',
+    _Gateway? server,
   }) async {
     final edited = _Edited(
       tester,
@@ -266,6 +349,7 @@ class _Edited {
       libreChat: libreChat,
       kind: kind,
       answeredBy: answeredBy,
+      server: server,
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -278,7 +362,13 @@ class _Edited {
         ),
       ),
     );
-    await edited.open(kind == null ? 'local:chat' : 'chat');
+    await edited.open(
+      server != null
+          ? 'local:hermes_session'
+          : kind == null
+          ? 'local:chat'
+          : 'chat',
+    );
     await edited.edit();
     await tester.enterText(find.byType(AdaptiveTextField), words);
     // With no answer to replace it only sends.
@@ -312,6 +402,7 @@ class _Edited {
 
   Future<void> open(String? id) async {
     Conversation stored(Conversation chat) => switch (kind) {
+      _ when server != null => markNativeHermesConversation(chat),
       final kind? => withChatStorageProvenance(chat, kind),
       null => chat,
     };
@@ -326,7 +417,12 @@ class _Edited {
                     title: 'Tides',
                     createdAt: DateTime.utc(2026, 9, 30),
                     updatedAt: DateTime.utc(2026, 9, 30),
-                    metadata: {'backend': ?answeredBy.lastOrNull},
+                    metadata: server == null
+                        ? {'backend': ?answeredBy.lastOrNull}
+                        : {
+                            'backend': 'hermes',
+                            'hermesSessionId': ?server?.session,
+                          },
                     messages: [
                       ChatMessage(
                         id: 'user-1',
@@ -874,6 +970,112 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
     await tester.pump(const Duration(seconds: 10));
+    });
+  }
+
+  for (final (what, session, takes) in [
+    ('and can be edited again', 'session', true),
+    ('and comes back where Hermes refuses it then', 'session', false),
+    ('and what is typed in it before Hermes has it stays', null, true),
+    ('and what is typed in it stays where it comes back', null, false),
+  ]) {
+    testWidgets('an edit in a Hermes chat is an ordinary question once its answer '
+        'is shown, $what', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final server = _Gateway(session: session);
+      final e = await _Edited.waiting(
+        tester,
+        // The question keeps its id, and so its row.
+        reusesRows: true,
+        answers: true,
+        answeredBy: const [kHermesTransport],
+        server: server,
+      );
+      Future<void> frames() async {
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+
+      check(e.editor()).equals('Edited');
+      e.hydration.complete();
+      await frames();
+      final messages = e.container.read(chatMessagesProvider);
+      check(messages.map((it) => it.content)).deepEquals(['Edited', '']);
+      check(e.editor()).isNull();
+      check(find.text('Edited').evaluate()).isNotEmpty();
+
+      if (session == null) {
+        final edits = e.container.read(unsentEditsProvider);
+        final first = edits.single;
+        // Given up, an editor opened now leaves the edit before it alone.
+        await e.edit();
+        await tester.tap(find.text('Cancel'));
+        await frames();
+        check(first.cancelled).isFalse();
+        check(e.container.read(unsentEditsProvider)).deepEquals([first]);
+
+        await e.edit();
+        await tester.enterText(find.byType(AdaptiveTextField), 'Edited twice');
+        // It can't be sent yet: Save waits, and the words with it.
+        await tester.tap(find.text('Save'));
+        await frames();
+        check(e.editor()).equals('Edited twice');
+        if (takes) {
+          server.made.complete('session');
+        } else {
+          server.made.completeError(StateError('No.'));
+        }
+        await frames();
+        check(e.editor()).equals('Edited twice');
+        check(e.container.read(chatMessagesProvider).first.content)
+            .equals(takes ? 'Edited' : 'Original');
+
+        server.answer.complete();
+        if (!takes) server.made = Completer()..complete('session');
+        await frames();
+        check(e.editor()).equals('Edited twice');
+        await tester.tap(find.text('Save'));
+        await frames();
+        await frames();
+        check(e.container.read(chatMessagesProvider).first.content)
+            .equals('Edited twice');
+        check(e.editor()).isNull();
+        server.events
+          ..add(const HermesTokenDelta('At seven.'))
+          ..add(const HermesRunDone());
+        await frames();
+        final answer = e.container.read(chatMessagesProvider).last;
+        check(answer.content).equals('At seven.');
+        check(answer.isStreaming).isFalse();
+        await e.close();
+        return;
+      }
+      if (!takes) {
+        server.answer.completeError(StateError('No.'));
+        await frames();
+        check(
+          e.container.read(chatMessagesProvider).map((it) => it.content),
+        ).deepEquals(['Original', 'Answer 0']);
+        check(e.editor()).equals('Edited');
+        check(find.textContaining('Hermes has a problem').evaluate()).isNotEmpty();
+        await e.close();
+        return;
+      }
+      server.answer.complete();
+      server.events.add(const HermesTokenDelta('At six.'));
+      await frames();
+      check(e.container.read(chatMessagesProvider).last.isStreaming).isTrue();
+      // Hermes has it: it can be edited once more while the answer is written.
+      check(e.container.read(unsentEditsProvider)).isEmpty();
+      final before = tester.getRect(find.byType(UserMessageBubble));
+      server.events.add(const HermesRunDone());
+      server.events.close().ignore();
+      await frames();
+      check(tester.getRect(find.byType(UserMessageBubble))).equals(before);
+      check(e.editor()).isNull();
+      await e.close();
     });
   }
 }

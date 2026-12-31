@@ -389,6 +389,7 @@ pub fn setup(stores: &Stores, cx: &App) -> MenuSetup {
 /// The menu's facts as the stores hold them now.
 pub fn facts(stores: &Stores, cx: &App) -> MenuFacts {
     let accounts = stores.accounts.read(cx);
+    let admin = stores.hermes_admin.read(cx);
     let sign_out = if accounts.libre_chat_in_charge() {
         accounts.libre_chat_active().map(|a| a.id.clone())
     } else {
@@ -405,9 +406,7 @@ pub fn facts(stores: &Stores, cx: &App) -> MenuFacts {
         busy: accounts.busy.is_some(),
         admin_panel: crate::menus::admin_panel_offered(stores, cx),
         sign_out,
-        hermes_connections: stores
-            .hermes_admin
-            .read(cx)
+        hermes_connections: admin
             .connections
             .as_ref()
             .map(|list| {
@@ -416,7 +415,7 @@ pub fn facts(stores: &Stores, cx: &App) -> MenuFacts {
                     .map(|c| HermesChoice {
                         id: c.id.clone(),
                         name: c.name.clone(),
-                        active: c.active,
+                        active: admin.is_marked(&c.id),
                     })
                     .collect()
             })

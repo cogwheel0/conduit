@@ -19,6 +19,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
     show activeLibreChatAccountProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
+import 'package:conduit_core/features/notifications/services/in_app_banners.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/features/notifications/services/notification_threads.dart';
@@ -506,6 +507,64 @@ void main() {
       listing.complete();
       await pumpEventQueue();
       check(port.shown.keys).unorderedEquals(['elsewhere', 'late']);
+    });
+
+    test('the app\'s own banner of a chat goes once that is read, and one that '
+        'came since the read was asked for stays', () async {
+      final waiting = _push('owui:acct-a', {
+        'src': 'owui',
+        'k': 'waiting',
+        'dk': 'waiting:c1:m1',
+        'g': 'chat:c1',
+        'ids': {'chat': 'c1', 'msg': 'm1'},
+      });
+      final banners = container.read(inAppBannersProvider);
+      final there = <String>{};
+      void show(String name, AppNotification notification) {
+        there.add(name);
+        banners.shown(
+          notification,
+          takeAway: () => there.remove(name),
+          isThere: () => there.contains(name),
+        );
+      }
+
+      void showAll() {
+        show('reply', _owuiReply);
+        show('waiting', waiting);
+        show('channel', _owuiChannel);
+        show('hermes', _hermesReply);
+      }
+
+      showAll();
+      clearReadChatThreads(container, ['c1'], 'acct-b');
+      await pumpEventQueue();
+      check(there).length.equals(4);
+      clearReadChatThreads(container, ['c1'], 'acct-a');
+      await pumpEventQueue();
+      check(there).unorderedEquals(['channel', 'hermes']);
+
+      // Mark All as Read, which waits on the server.
+      show('reply', _owuiReply);
+      final among = notificationsDeliveredNow(container);
+      show('late', _owuiReply);
+      clearReadChatThreads(container, ['c1'], 'acct-a', among: among);
+      await pumpEventQueue();
+      check(there).unorderedEquals(['late', 'channel', 'hermes']);
+
+      // Read on another device: told by a list asked for after the banner came.
+      there.clear();
+      showAll();
+      final clear = container.read(
+        Provider((ref) => repliesReadElsewhereClearer(ref)!),
+      );
+      show('late', _owuiReply);
+      clear({'c1': 200});
+      await pumpEventQueue();
+      check(there).length.equals(5);
+      clear({'c1': 200}, readSinceChange: {'c1'});
+      await pumpEventQueue();
+      check(there).unorderedEquals(['waiting', 'late', 'channel', 'hermes']);
     });
 
     test('a chat read elsewhere loses the replies it had by then, and keeps '

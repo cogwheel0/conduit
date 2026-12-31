@@ -172,6 +172,20 @@ class CalendarModel {
     return source is Map && source.isNotEmpty && source['type'] != 'caldav';
   }
 
+  CalendarModel withDefault(bool isDefault) => CalendarModel(
+    id: id,
+    userId: userId,
+    name: name,
+    color: color,
+    isDefault: isDefault,
+    isSystem: isSystem,
+    data: data,
+    meta: meta,
+    accessGrants: accessGrants,
+    createdAtNs: createdAtNs,
+    updatedAtNs: updatedAtNs,
+  );
+
   static CalendarModel? tryFromJson(Map<String, dynamic> json) {
     final id = json['id'];
     if (id is! String || id.isEmpty) return null;

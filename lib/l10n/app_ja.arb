@@ -7043,6 +7043,7 @@
     }
   },
   "hermesMcpActionFailed": "Hermes の MCP 操作に失敗しました。",
+  "hermesMcpNotReloaded": "保存しました。開いている Hermes チャットには、変更がまだ反映されていない可能性があります。",
   "hermesMcpKeepsValues": "Hermes は各値を {name} 用に保存します。",
   "@hermesMcpKeepsValues": {
     "placeholders": {

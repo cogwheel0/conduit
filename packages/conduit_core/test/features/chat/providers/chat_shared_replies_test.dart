@@ -15,6 +15,8 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -252,6 +254,9 @@ void main() {
   late ChatSyncClient client;
   late _Web web;
 
+  /// Ends the wait for the next look for a reply that may have arrived.
+  late Completer<void> nextLook;
+
   setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
     device = AppDatabase(NativeDatabase.memory());
@@ -283,6 +288,11 @@ void main() {
       client = ChatSyncClient(server),
       online: true,
       answering: server,
+      also: [
+        undecidedReplyPauseProvider.overrideWithValue(
+          (_) => (nextLook = Completer<void>()).future,
+        ),
+      ],
     );
     web = _Web(server);
     (app.container.read(apiServiceProvider)!).dio.httpClientAdapter = web;
@@ -430,7 +440,6 @@ void main() {
   });
 
   for (final (what, how, stillAllowed, refusal) in [
-    ('that never arrived', _Send.lost, true, SharedReplyRefusal.unreachable),
     ('turned down', _Send.refused, true, SharedReplyRefusal.refused),
     (
       'turned down because the owner allows none any more',
@@ -805,6 +814,104 @@ void main() {
     check(await box()).equals('And storks?');
   });
 
+  for (final arrives in [true, false]) {
+    test('a reply whose connection broke may still be under way: it is looked '
+        'for until ${arrives ? 'it is there' : 'it can\'t be any more'}', () async {
+      final box = await openBox();
+      web.send = _Send.lost;
+      var now = DateTime.now();
+      check(
+        await withClock(Clock(() => now), () => send('And storks?')),
+      ).equals((taken: true, error: null));
+      final waiting = ['Any herons?', 'One.', 'And storks?', ''];
+      check(shown()).deepEquals(waiting);
+      check(
+        app.container.read(chatMessagesProvider).last.error?.failure?.known,
+      ).equals(AnswerErrorCode.maybeSent);
+
+      nextLook.complete();
+      await pumpEventQueue();
+      check(shown()).deepEquals(waiting);
+      check(await box()).isEmpty();
+
+      if (arrives) web._write(web.sent.single);
+      now = now.add(requestMayBeUnderWay);
+      nextLook.complete();
+      await pumpEventQueue();
+      check(shown()).deepEquals([
+        'Any herons?', 'One.', //
+        if (arrives) ...['And storks?', 'Two.'],
+      ]);
+      check(app.container.read(chatMessagesProvider).last.error).isNull();
+      check(await box()).equals(arrives ? '' : 'And storks?');
+      check(nextLook.isCompleted).isTrue();
+      await nothingKept();
+    });
+  }
+
+  test('while an answer is written elsewhere no look for one is used up', () async {
+    final box = await openBox();
+    web.send = _Send.lost;
+    var now = DateTime.now();
+    await withClock(Clock(() => now), () => send('And storks?'));
+    void elsewhere({required bool streams}) => app.container
+        .read(chatMessagesProvider.notifier)
+        .setMessages([
+          ChatMessage(
+            id: 'long',
+            role: 'assistant',
+            content: 'Once upon',
+            timestamp: DateTime.utc(2026),
+            isStreaming: streams,
+            metadata: const {'transport': kDirectTransport},
+          ),
+        ]);
+    final herons = app.container.read(activeConversationProvider)!;
+    app.container
+        .read(activeConversationProvider.notifier)
+        .set(herons.copyWith(id: 'mine', userId: null, messages: const []));
+    elsewhere(streams: true);
+    check(app.container.read(isChatStreamingProvider)).isTrue();
+    now = now.add(requestMayBeUnderWay);
+    web.onRead = (_) => null;
+    for (final _ in [...undecidedReplyLooks, ...undecidedReplyLooks]) {
+      nextLook.complete();
+      await pumpEventQueue();
+    }
+    check(web.reads).equals(0);
+
+    elsewhere(streams: false);
+    nextLook.complete();
+    await pumpEventQueue();
+    check(web.reads).equals(1);
+    check(app.container.read(undecidedRepliesProvider).hasAny(_chat)).isFalse();
+    await openAgain();
+    check(await box()).equals('And storks?');
+  });
+
+  test('one that waits ends with its sign-in, also after the last look', () async {
+    web.send = _Send.lost;
+    var now = DateTime.now();
+    await withClock(Clock(() => now), () => send('And storks?'));
+    web.readable = false;
+    now = now.add(requestMayBeUnderWay);
+    final undecided = app.container.read(undecidedRepliesProvider);
+    final reply = withClock(Clock(() => now), () => undecided.of(_chat)).single;
+    for (final _ in undecidedReplyLooks) {
+      nextLook.complete();
+      await pumpEventQueue();
+    }
+    var over = false;
+    unawaited(undecided.settled(reply).then((_) => over = true));
+    await pumpEventQueue();
+    check(over).isFalse();
+    app.container.invalidate(openWebUiAuthSessionEpochProvider);
+    app.container.read(undecidedRepliesProvider);
+    await pumpEventQueue();
+    check(over).isTrue();
+    check(undecided.arrived(reply)).isNull();
+  });
+
   test('one that waits can be put away', () async {
     final box = await openBox();
     web
@@ -816,6 +923,8 @@ void main() {
     bool canGo(ChatMessage message) =>
         app.container.read(replyMayHaveArrivedProvider(message.id));
     check(messages.map(canGo)).deepEquals([false, false, true, false]);
+    check(messagesSeenToGo(messages, [messages[2].id])).equals(1);
+    check(messagesSeenToGo(messages, [messages[0].id])).equals(2);
     check(
       await deleteChatMessageGroup(app.container, [messages[2].id]),
     ).equals(ChatMessageDeleteOutcome.deleted);
@@ -955,14 +1064,14 @@ void main() {
     });
   }
 
-  test('what went with a reply that did not arrive stays in it', () async {
+  test('what went with a reply turned down stays in it', () async {
     final tray = app.container.read(contextAttachmentsProvider.notifier);
     tray.addWeb(
       displayName: 'Tides',
       content: 'High at six.',
       url: 'https://tides.example',
     );
-    web.send = _Send.lost;
+    web.send = _Send.refused;
     check((await send('And storks?')).taken).isFalse();
     check(app.container.read(contextAttachmentsProvider)).length.equals(1);
   });

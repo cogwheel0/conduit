@@ -138,6 +138,7 @@ import '../../navigation/utils/open_listed_chat.dart';
 import '../../navigation/widgets/drawer_shell_page.dart' show openAppSettings;
 import 'native_chat_page_link.dart';
 import '../widgets/chat_backend_not_ready_notice.dart';
+import '../widgets/chat_header_words.dart';
 import '../widgets/chat_reading_direction.dart';
 import '../widgets/chat_send_refusal_notice.dart';
 import '../widgets/earlier_messages_question.dart';
@@ -1790,6 +1791,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     });
     _syncLayoutBottomAnchor();
     _scrollToUserMessage(generation: generation);
+  }
+
+  /// As one that is sent, where its chat is still open.
+  void _bringToTop(String question, String answer) {
+    if (!mounted || ref.read(chatMessageByIdProvider(question)) == null) return;
+    _activatePinToTopAnchor(question, answer, settleImmediately: false);
   }
 
   void _cancelPinnedTurnAutomaticFollow() {
@@ -4286,6 +4293,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ? () => _deleteMessageGroup(<String>[messageId])
                 : null,
             onRegenerate: () => _regenerateMessage(messageId),
+            onAskedAgain: _bringToTop,
             allowsEdit:
                 !coming &&
                 !undecided &&
@@ -4542,10 +4550,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _deleteMessageGroup(List<String> messageIds) async {
     if (messageIds.isEmpty) return;
     final l10n = AppLocalizations.of(context)!;
-    final removedCount = chatMessageIdsRemovedByDelete(
+    final removedCount = messagesSeenToGo(
       ref.read(chatMessagesProvider),
       messageIds,
-    ).length;
+    );
     if (removedCount == 0) return;
     final confirmed = await ThemedDialogs.confirm(
       context,
@@ -4566,6 +4574,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     AdaptiveSnackBar.show(
       context,
       message: AppLocalizations.of(context)!.errorMessage,
+      type: AdaptiveSnackBarType.error,
     );
   }
 
@@ -4643,12 +4652,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget _buildEmptyState(ThemeData theme) {
     final l10n = AppLocalizations.of(context)!;
     // Whoever owns the Chats tab: an Open WebUI or a LibreChat user.
-    final account = ref.watch(personInChargeProvider);
+    final (:account, :user) = ref.watch(greetedPersonProvider);
     if (account != _greetingAccount) {
       _greetingAccount = account;
       _cachedGreetingName = null;
     }
-    final user = ref.watch(primaryUserProvider);
     String? greetingName;
     if (user != null) {
       // "Hello, Robin", not a form letter's full name; the whole name when
@@ -5027,12 +5035,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ),
                     );
                   }
-                  final selectedModelName = composerRef.watch(
-                    selectedModelProvider.select(
-                      (model) =>
-                          model == null ? null : displayNameForModel(model),
-                    ),
-                  );
                   final hermesBot = chatHermesBotPresentation(
                     activeConversation,
                   );
@@ -5045,7 +5047,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     placeholder: showModelName
                         ? chatComposerPlaceholder(
                             AppLocalizations.of(context)!,
-                            modelName: hermesBot?.title ?? selectedModelName,
+                            modelName: watchOpenChatModelName(
+                              composerRef,
+                              bot: hermesBot?.title,
+                            ),
                           )
                         : null,
                     onSendMessage: _handleMessageSend,
@@ -5708,14 +5713,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required HermesBotChatPresentation? hermesBot,
   }) {
     final activeConversation = ref.watch(activeConversationProvider);
-    // A shared chat is asked nothing: its title stands in the picker's place.
     final sharedLink = isSharedLinkChatId(activeConversation?.id);
-    if (sharedLink) {
-      modelLabel = chatTitleText(
-        AppLocalizations.of(context)!,
-        activeConversation!.title,
-      );
-    }
+    final words = watchChatHeaderWords(ref, AppLocalizations.of(context)!);
+    modelLabel = words.alone ?? words.ownModel ?? modelLabel;
+    // The chat being opened is not the bot's below it.
+    if (isLoadingConversation) hermesBot = null;
     final isTemporary = openChatIsTemporary(ref.watch);
     final hasMessages = ref.watch(hasChatMessagesProvider);
     final hasSettledConversation = chatConversationSettled(
@@ -5933,8 +5935,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// The chat's title over the model; none where it is the bar's one line.
   String? _barTitleAboveModel() {
-    final chat = ref.watch(activeConversationProvider);
-    return isSharedLinkChatId(chat?.id) ? null : chatHeaderTitle(chat?.title);
+    final words = watchChatHeaderWords(ref, AppLocalizations.of(context)!);
+    if (words.alone != null) return null;
+    return chatHeaderTitle(ref.watch(activeConversationProvider)?.title);
   }
 
   Widget _buildChatToolbarTitle({
@@ -5971,11 +5974,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         active: hermesBotActive,
       );
     }
+    final l10n = AppLocalizations.of(context)!;
+    final isUnknown = watchChatHeaderWords(ref, l10n).isUnknown;
     return Builder(
       builder: (pillContext) => ConduitAdaptiveAppBarModelSelector(
         label: modelLabel,
         maxWidth: maxModelWidth,
-        isLoading: isLoadingConversation || _isOpeningModelSelector,
+        isLoading: isUnknown || _isOpeningModelSelector,
         showChevron: showModelDropdown,
         title: _barTitleAboveModel(),
         showsTitle: _headerShowsTitle,

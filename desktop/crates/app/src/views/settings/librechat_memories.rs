@@ -22,18 +22,22 @@ use conduit_protocol::{
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncWindowContext, Context, ElementId, Entity, Role, SharedString,
+    AnyElement, App, AsyncApp, AsyncWindowContext, Context, ElementId, Entity, Role, SharedString,
     WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::stores::pressed::Pressed;
 use crate::stores::rpc::{Rpc, was_written};
 use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
 use crate::views::not_loaded::{Unread, unread_section};
 
 use super::controls;
+
+/// The one switch there is, in [`Pressed`].
+const OWN: &str = "memories";
 
 /// A memory being written: a new one (`original` None) or an edit of the
 /// memory `original` names.
@@ -59,6 +63,9 @@ pub struct LibreChatMemoriesView {
     pub busy: bool,
     pub failed: bool,
     unread: Option<Unread>,
+    pressed: Pressed,
+    /// Why the switch went back.
+    refused: Option<String>,
 }
 
 impl LibreChatMemoriesView {
@@ -81,6 +88,8 @@ impl LibreChatMemoriesView {
             busy: false,
             failed: false,
             unread: None,
+            pressed: Pressed::default(),
+            refused: None,
         };
         this.refresh(window, cx);
         this
@@ -123,8 +132,7 @@ impl LibreChatMemoriesView {
                     };
                     match result {
                         Ok(list) => {
-                            s.unread = list.is_none().then_some(Unread::Failed);
-                            s.memories = list;
+                            s.take(list);
                             if let Some((id, sent)) = &saved {
                                 if s.holds(*id, sent, cx) {
                                     s.editor = None;
@@ -161,11 +169,56 @@ impl LibreChatMemoriesView {
         .detach();
     }
 
-    pub fn set_enabled(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// The list a call answered, or none where a change was made and it could not be
+    /// read after it.
+    fn take(&mut self, mut list: Option<LibreChatMemories>) {
+        if let Some(list) = &mut list {
+            list.enabled = self.pressed.shown(OWN, list.enabled);
+        }
+        self.unread = list.is_none().then_some(Unread::Failed);
+        self.memories = list;
+    }
+
+    /// Turns the assistant's use of them on or off: shown at once, and as it was again
+    /// where that is refused, with the reason.
+    pub fn set_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
+        let number = self.pressed.press(OWN, on, !on);
+        self.refused = None;
+        self.show_enabled(on, cx);
         let call = self
             .rpc
             .call::<methods::LibrechatMemoriesSetEnabled>(&LibreChatMemoryToggle { enabled: on });
-        self.run(call, None, window, cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                // An older press's answer, too, says where the server is.
+                if let Ok(list) = &result {
+                    s.pressed.shown(OWN, list.enabled);
+                }
+                let Some(said) = s.pressed.answered(OWN, number) else {
+                    return;
+                };
+                match result {
+                    Ok(list) => s.take(Some(list)),
+                    Err(e) if was_written(&e) => s.take(None),
+                    Err(e) => {
+                        log::warn!("librechat.memories.setEnabled: {e}");
+                        let l10n = cx.l10n().clone();
+                        s.refused = Some(refusal_text(l10n.artifact_save_failed(), &e, &l10n));
+                        s.show_enabled(said, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn show_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
+        if let Some(list) = &mut self.memories {
+            list.enabled = on;
+        }
+        cx.notify();
     }
 
     /// Editor `id` is open and still holds `sent`: the key and value sent.
@@ -344,18 +397,18 @@ impl Render for LibreChatMemoriesView {
             let toggle = Switch::new("librechat-memory-enabled", l10n.memory_title(), enabled)
                 .on_click(Rc::new({
                     let view = view.clone();
-                    move |_, window, cx| {
-                        let _ = view.update(cx, |v, cx| v.set_enabled(!enabled, window, cx));
+                    move |_, _, cx| {
+                        let _ = view.update(cx, |v, cx| v.set_enabled(!enabled, cx));
                     }
                 }));
             out.push(
                 settings_section(
                     SharedString::default(),
                     Some(
-                        if enabled {
-                            l10n.memory_enabled_description()
-                        } else {
-                            l10n.memory_disabled_description()
+                        match &self.refused {
+                            Some(refused) => refused.clone(),
+                            None if enabled => l10n.memory_enabled_description(),
+                            None => l10n.memory_disabled_description(),
                         }
                         .into(),
                     ),
@@ -553,6 +606,69 @@ mod tests {
         assert!(vcx.debug_bounds("librechat-memories-retry").is_some());
     }
 
+    /// The switch goes over with the press, over a list from before it too, and back with
+    /// the server's reason.
+    #[gpui_kit::test]
+    fn the_switch_goes_over_with_the_press(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let list = |enabled: bool| LibreChatMemories {
+            enabled,
+            can_opt_out: true,
+            ..Default::default()
+        };
+        daemon.returns::<methods::LibrechatMemoriesList>(list(true));
+        daemon.returns::<methods::LibrechatMemoriesSetEnabled>(list(false));
+        cx.update(crate::views::test_globals);
+        let rpc = daemon.rpc();
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(vcx, |v, _| v.memories.as_ref().map(|m| m.enabled))
+        };
+        let press = |on: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            view.update(vcx, |v, cx| v.set_enabled(on, cx));
+        };
+        assert_eq!(shown(vcx), Some(true));
+        let held = daemon.hold::<methods::LibrechatMemoriesSetEnabled>();
+        press(false, vcx);
+        press(true, vcx);
+        press(false, vcx);
+        assert_eq!(shown(vcx), Some(false));
+        view.update_in(vcx, |v, window, cx| v.refresh(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), Some(false), "a list from before it");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), Some(false));
+
+        let mut refused = RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
+        refused.args.insert("name".into(), "LibreChat".into());
+        refused
+            .args
+            .insert("detail".into(), "Not for this role.".into());
+        daemon.once::<methods::LibrechatMemoriesSetEnabled>(Err(refused));
+        press(true, vcx);
+        assert_eq!(shown(vcx), Some(true));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), Some(false));
+        view.read_with(vcx, |v, _| {
+            let refused = v.refused.as_deref().unwrap_or_default();
+            assert!(refused.contains("Not for this role."), "{refused}");
+        });
+
+        // On is taken and the off after it refused: it is on.
+        daemon.once::<methods::LibrechatMemoriesSetEnabled>(Ok(list(true)));
+        daemon.once::<methods::LibrechatMemoriesSetEnabled>(Err(RpcError::new(
+            conduit_daemon::protocol::ErrorCode::ServerError,
+        )));
+        press(true, vcx);
+        press(false, vcx);
+        assert_eq!(shown(vcx), Some(false));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), Some(true));
+    }
+
     /// Words typed while a Save is out stay: the answer closes the editor
     /// only when it still holds what was sent.
     #[gpui_kit::test]
@@ -639,12 +755,9 @@ mod tests {
             v.value
                 .update(cx, |s, cx| s.set_value("Tent by the lake", window, cx));
             v.save(window, cx);
-            v.set_enabled(false, window, cx);
+            v.set_enabled(false, cx);
         });
         vcx.run_until_parked();
-        view.read_with(vcx, |v, _| {
-            assert!(!v.busy, "the switch's answer left it busy")
-        });
         view.update_in(vcx, |v, window, cx| {
             // Cancel, then Add Memory… again.
             v.editor = None;

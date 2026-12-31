@@ -74,6 +74,13 @@ class _Settings extends AppSettingsNotifier {
   AppSettings build() => const AppSettings();
 }
 
+class _Demo extends ReviewerMode {
+  @override
+  bool build() => false;
+
+  void show(bool on) => state = on;
+}
+
 /// Who owns the Chats tab, and who is signed in to it, as a test sets them.
 typedef _Primary = ({PrimaryAccountRef account, PrimaryUserSummary? user});
 
@@ -119,7 +126,7 @@ void main() {
         apiServiceProvider.overrideWithValue(_api()),
         appDatabaseProvider.overrideWith((ref) => null),
         isAuthenticatedProvider2.overrideWithValue(false),
-        reviewerModeProvider.overrideWithValue(false),
+        reviewerModeProvider.overrideWith(_Demo.new),
         selectedModelProvider.overrideWith(_SelectedModel.new),
         activeConversationProvider.overrideWith(_Active.new),
         chatMessagesProvider.overrideWith(_Messages.new),
@@ -188,5 +195,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(_en.greetingTitle('Root')), findsNothing);
+  });
+
+  testWidgets('the demo greets without the name of the account beside it', (
+    tester,
+  ) async {
+    final container = await mountPage(tester);
+    final demo = container.read(reviewerModeProvider.notifier) as _Demo;
+    final named = find.text(_en.greetingTitle('Root'));
+    expect(named, findsOneWidget);
+
+    demo.show(true);
+    await tester.pumpAndSettle();
+    expect(named, findsNothing);
+
+    demo.show(false);
+    await tester.pumpAndSettle();
+    expect(named, findsOneWidget);
   });
 }

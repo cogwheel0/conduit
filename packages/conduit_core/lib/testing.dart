@@ -18,6 +18,7 @@ export 'testing/fake_open_webui_server.dart';
 export 'testing/fake_sync_api_client.dart';
 export 'testing/fake_user_settings_server.dart';
 export 'testing/gated_close_database.dart';
+export 'testing/hiding_hermes_gateway.dart';
 export 'testing/openwebui_storage_overrides.dart';
 export 'testing/scripted_librechat_chat.dart';
 export 'testing/signed_in_librechat.dart';

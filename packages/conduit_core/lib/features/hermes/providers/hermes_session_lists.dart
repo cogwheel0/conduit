@@ -73,7 +73,13 @@ final hermesHiddenSessionsProvider =
     FutureProvider.autoDispose<List<HermesSessionSummary>>((ref) async {
       final service = ref.watch(hermesApiServiceProvider);
       if (service == null) return const [];
-      return _hermesSetAsideSessions(service, HermesSetAsideKind.hidden);
+      final readAt = _hidingsConfirmed;
+      final rows = await _hermesSetAsideSessions(
+        service,
+        HermesSetAsideKind.hidden,
+      );
+      _hiddenReadAt[rows] = readAt;
+      return rows;
     });
 
 /// The changes the gateway confirmed since a list was read, by session: as it
@@ -116,9 +122,7 @@ List<HermesSessionSummary> _hermesConfirmedRowsOf(
 /// client: only for [hermesOpenSession], never for a list. With each, which
 /// lists (archived or not) were read since: once both were, they alone say
 /// what became of it.
-final Expando<
-  Map<String, ({HermesSessionSummary? row, Set<bool> readSince})>
->
+final Expando<Map<String, ({HermesSessionSummary? row, Set<bool> readSince})>>
 _hermesLastConfirmed = Expando('hermes-last-confirmed-sessions');
 
 /// Begins a read of one of the two lists; the answer is to be called once it

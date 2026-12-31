@@ -286,7 +286,11 @@ impl ComposerStore {
     /// it back after a restart.
     pub fn keep_items(&mut self, copies: Copies, cx: &mut Context<Self>) {
         self.lasting.copies = Some(copies);
-        cx.observe_self(Self::store_items).detach();
+        cx.observe_self(|s, cx| {
+            s.keep_new_chats_model(cx);
+            s.store_items(cx);
+        })
+        .detach();
     }
 
     /// Every message that is not sent, with the draft it is stored in, those
@@ -515,13 +519,14 @@ impl ComposerStore {
         self.lasting.saving = true;
         // Taken out of these, what came back would be there again.
         let returned = self.owed.came_back_into(&key);
+        let model = self.draft_model(&key, !items.is_empty());
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
             text: None,
             mentions: None,
             items: Some(items.clone()),
-            model: None,
+            model,
             account: self.accounts.in_charge.clone(),
             returned: returned.clone(),
         });

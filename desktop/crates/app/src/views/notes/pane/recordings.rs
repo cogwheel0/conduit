@@ -159,6 +159,18 @@ impl NotePane {
         action: Option<(String, Retry)>,
         cx: &mut Context<Self>,
     ) {
+        if !self.is_anothers_turn(cx) {
+            self.tell_microphone(text, action, cx);
+        }
+    }
+
+    /// [`Self::say_microphone`], whoever is in charge.
+    fn tell_microphone(
+        &mut self,
+        text: String,
+        action: Option<(String, Retry)>,
+        cx: &mut Context<Self>,
+    ) {
         self.unsay_microphone(cx);
         let about = self.microphone.clone();
         self.stores.toasts.update(cx, |t, cx| match action {
@@ -201,7 +213,9 @@ impl NotePane {
                     }
                     Err(e) => {
                         log::warn!("notes.addRecording: {e}");
-                        this.say_microphone(l.desktop_recording_save_failed(), None, cx);
+                        // Lost work, which its account isn't told of later. The words
+                        // name neither the note nor the account.
+                        this.tell_microphone(l.desktop_recording_save_failed(), None, cx);
                     }
                 }
                 this.recordings_out = this.recordings_out.saturating_sub(1);

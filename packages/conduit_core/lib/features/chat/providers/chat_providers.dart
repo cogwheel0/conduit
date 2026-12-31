@@ -28,7 +28,12 @@ import 'package:drift/drift.dart' show Value;
 import 'package:meta/meta.dart';
 import 'package:conduit_core/models/shared_chat.dart';
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
-    show UndecidedReplies, undecidedRepliesProvider, uploadedFilesOf;
+    show
+        UndecidedReplies,
+        undecidedRepliesProvider,
+        undecidedReplyLooks,
+        undecidedReplyPauseProvider,
+        uploadedFilesOf;
 import 'package:conduit_core/models/unlisted_chat.dart' show isUnlistedChat;
 import 'package:conduit_core/network/unanswered.dart'
     show UnansweredRequest, unansweredRequestOf;
@@ -37,6 +42,9 @@ import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/models/chat_title.dart';
+import 'package:conduit_core/utils/model_display_name.dart'
+    show displayNameForModel;
+
 import 'package:conduit_core/utils/openwebui_request_variables.dart';
 import 'package:conduit_core/features/notifications/services/notification_policy.dart'
     show kWaitingAlertGrace;

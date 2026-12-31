@@ -7,6 +7,8 @@ import 'package:conduit_core/features/calendar/calendar_draft.dart';
 import 'package:conduit_core/features/calendar/calendar_event_actions.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
+import 'package:conduit_core/ports/ui_request_port.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
@@ -53,9 +55,8 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     with HoldsOpen {
   CalendarEventDetail _detail = CalendarEventDetail.skipped;
   CalendarEventModel? _fresh;
-  CalendarReply _reply = const CalendarReply();
+  final _replies = CalendarReplies();
   bool _fetchingForEdit = false;
-  bool _deleting = false;
   String? _error;
 
   CalendarAgenda get _notifier => ref.read(calendarAgendaProvider.notifier);
@@ -69,9 +70,8 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     fresh: _fresh,
     detail: _detail,
     data: _notifier.agendaOf(widget.owner),
-    reply: _reply,
+    answered: _replies.answered,
     fetchingForEdit: _fetchingForEdit,
-    deleting: _deleting,
   );
 
   @override
@@ -111,32 +111,22 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
 
   Future<void> _respond(CalendarRsvp status) async {
     final state = _state;
-    final reply = state.beginReply(status);
-    if (reply == null) return;
+    if (!state.canReply) return;
     final l10n = AppLocalizations.of(context)!;
+    setState(() => _error = null);
+    final refused = await _replies.follow(
+      _notifier.respond(state.shown, status, owner: widget.owner),
+    );
+    if (!mounted) return;
     setState(() {
-      _reply = reply;
-      _error = null;
-    });
-    try {
-      final stored = await _notifier.respond(
-        state.shown,
-        status,
-        owner: widget.owner,
-      );
-      if (mounted) setState(() => _reply = reply.finish(stored));
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _reply = reply.finish(null);
-          _error = calendarErrorText(
-            l10n,
-            error,
-            fallback: l10n.calendarRsvpFailed,
-          );
-        });
+      if (refused != null) {
+        _error = calendarErrorText(
+          l10n,
+          refused,
+          fallback: l10n.calendarRsvpFailed,
+        );
       }
-    }
+    });
   }
 
   Future<void> _edit() async {
@@ -196,31 +186,24 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
       isDestructive: true,
     );
     if (!confirmed || !mounted || _state.busy || !_state.canEdit) return;
-    setState(() {
-      _deleting = true;
-      _error = null;
-    });
+    final (calendar, owner) = (_notifier, widget.owner);
+    final notices = ref.read(uiRequestPortProvider);
+    // Gone from the agenda at once, and this sheet with it.
+    final deleted = calendar.deleteEvent(_event, owner: owner);
+    Navigator.of(context).pop();
     try {
-      await _notifier.deleteEvent(_event, owner: widget.owner);
-      if (mounted && _notifier.isCurrentOwner(widget.owner)) {
-        Navigator.of(context).pop();
-      }
+      await deleted;
     } catch (error) {
-      if (mounted) {
-        setState(
-          () => _error = calendarErrorText(
-            l10n,
-            error,
-            fallback: l10n.calendarEventDeleteFailed,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _deleting = false;
-        });
-      }
+      if (!calendar.isCurrentOwner(owner)) return;
+      notices.notify(
+        UiNoticeLevel.error,
+        calendarErrorText(
+          l10n,
+          error,
+          fallback: l10n.calendarEventDeleteFailed,
+        ),
+        whileMeant: () => calendar.isCurrentOwner(owner),
+      );
     }
   }
 
@@ -337,7 +320,6 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
           isDestructive: true,
           isSecondary: true,
           isFullWidth: true,
-          isLoading: _deleting,
           onPressed: state.busy ? null : _delete,
         ),
       ],
@@ -406,30 +388,18 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
           ],
           if (invited) ...[
             const SizedBox(height: Spacing.lg),
-            Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      l10n.calendarRsvpPrompt,
-                      style: theme.label?.copyWith(color: theme.textSecondary),
-                    ),
-                  ),
-                ),
-                if (state.responding)
-                  const ConduitLoadingIndicator(
-                    key: Key('calendar-rsvp-sending'),
-                    size: IconSize.sm,
-                    isCompact: true,
-                  ),
-              ],
+            Semantics(
+              header: true,
+              child: Text(
+                l10n.calendarRsvpPrompt,
+                style: theme.label?.copyWith(color: theme.textSecondary),
+              ),
             ),
             const SizedBox(height: Spacing.sm),
-            // Held still while an answer is sending, with the choice still
-            // shown, so a tap neither clicks nor queues another.
+            // Held still, with the choice still shown, while the event is being
+            // deleted or read for its editor.
             IgnorePointer(
-              ignoring: state.busy,
+              ignoring: !state.canReply,
               child: SizedBox(
                 width: double.infinity,
                 child: AdaptiveSegmentedSelector<CalendarRsvp>(

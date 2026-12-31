@@ -17,6 +17,7 @@ class LibreChatApiException implements Exception, KeepsCause {
     this.cause,
     this.said = false,
     this.inItsJson = false,
+    this.inOtherWords = false,
     this.reason,
     this.sent = const [],
     this.needsHttps = false,
@@ -44,6 +45,10 @@ class LibreChatApiException implements Exception, KeepsCause {
   /// Whether [message] came in JSON as LibreChat writes a refusal, and not as
   /// text or a page, which a proxy in front of it may have written.
   final bool inItsJson;
+
+  /// Whether the refusal came with a page, a text or other JSON, which a proxy in
+  /// front of LibreChat may have written. Some of LibreChat's own have no body.
+  final bool inOtherWords;
 
   /// What failed before the server answered (a Tailscale refusal, say).
   @override
@@ -80,6 +85,7 @@ class LibreChatApiException implements Exception, KeepsCause {
       message = body.trim();
     }
     final said = message != null;
+    final inItsJson = said && body is Map;
     message ??= fallback;
     if (status == 403 && message == bannedMessage) {
       return LibreChatBannedException(message: message);
@@ -89,7 +95,11 @@ class LibreChatApiException implements Exception, KeepsCause {
       statusCode: status,
       code: code,
       said: said,
-      inItsJson: said && body is Map,
+      inItsJson: inItsJson,
+      inOtherWords:
+          !inItsJson &&
+          body != null &&
+          !(body is String && body.trim().isEmpty),
       sent: sent,
       needsHttps: redirectsToHttps(response),
     );

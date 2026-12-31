@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/hermes/widgets/hermes_connection_switcher.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/adaptive_selection_sheet.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -14,6 +17,20 @@ import 'package:material_ui/material_ui.dart';
 
 const _home = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const _work = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+/// Each switch waits until it is let go.
+final class _HeldSwitches extends HermesConfigController {
+  Completer<void> held = Completer<void>();
+
+  @override
+  Future<void> setActiveConnection(
+    String connectionId, {
+    bool Function()? wanted,
+  }) async {
+    await held.future;
+    await super.setActiveConnection(connectionId, wanted: wanted);
+  }
+}
 
 void main() {
   late InMemorySecureKeyValueStore secrets;
@@ -79,6 +96,78 @@ void main() {
 
     check(container.read(hermesConfigProvider).connectionId).equals(_work);
     expect(find.text('Work agent'), findsOneWidget);
+  });
+
+  testWidgets('header and picker go by the one picked last at once', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          secureStorageProvider.overrideWithValue(secrets),
+          hermesConfigProvider.overrideWith(_HeldSwitches.new),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: HermesConnectionHeaderSwitcher()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(HermesConnectionHeaderSwitcher)),
+    );
+    final config =
+        container.read(hermesConfigProvider.notifier) as _HeldSwitches;
+    String? active() => container.read(hermesConfigProvider).connectionId;
+    Finder option(String id) =>
+        find.byKey(ValueKey<String>('hermes-connection-option-$id'));
+    Future<void> pick(String id) async {
+      await tester.tap(
+        find.byKey(const ValueKey<String>('hermes-connection-switcher')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(option(id));
+      await tester.pumpAndSettle();
+    }
+
+    await pick(_work);
+    check(active()).equals(_home);
+    expect(find.text('Work agent'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('hermes-connection-switcher')),
+    );
+    await tester.pumpAndSettle();
+    bool ticked(String id) =>
+        tester.widget<AdaptiveSelectionTile>(option(id)).selected;
+    check((ticked(_home), ticked(_work))).equals((false, true));
+    await tester.tap(option(_home));
+    await tester.pumpAndSettle();
+    expect(find.text('Home agent'), findsOneWidget);
+
+    config.held.complete();
+    await tester.pumpAndSettle();
+    check(active()).equals(_home);
+    expect(find.text('Home agent'), findsOneWidget);
+
+    config.held = Completer<void>();
+    await pick(_work);
+    expect(find.text('Work agent'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('hermes-connection-switcher')),
+    );
+    await tester.pumpAndSettle();
+    check((ticked(_home), ticked(_work))).equals((false, true));
+    config.held.completeError(StateError('no'));
+    await tester.pumpAndSettle();
+    // Still open, it has the one in use again.
+    check((ticked(_home), ticked(_work))).equals((true, false));
+    await tester.tap(option(_home));
+    await tester.pumpAndSettle();
+    check(active()).equals(_home);
+    expect(find.text('Home agent'), findsOneWidget);
   });
 
   testWidgets('header shows no switcher with one connection saved', (

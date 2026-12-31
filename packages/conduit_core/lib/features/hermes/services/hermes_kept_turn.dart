@@ -370,6 +370,11 @@ List<ChatMessage>? hermesAnswerHeard(
   return _hasEnd(rows) ? rows : null;
 }
 
+/// Whether [messages], a session's transcript, end in an answer's words, and in no
+/// question or tool that more would follow.
+bool hermesRowsEndInWords(List<ChatMessage> messages) =>
+    messages.lastOrNull?.role == 'assistant' && _hasEnd(messages);
+
 /// Whether [rows] end in words, and in no tool that more would follow.
 bool _hasEnd(List<ChatMessage> rows) {
   final last = rows.lastOrNull;

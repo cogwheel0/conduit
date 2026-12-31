@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
+import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 
 import 'package:conduit_core/models/chat_message.dart';
@@ -73,6 +74,7 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
 import 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
     show HermesReadMarks, hermesReadMarksProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
@@ -3200,10 +3202,9 @@ class HermesSessionsController
             source: session.source,
           );
     if (record != null) await HermesSetAsideSessionStore.remember(record);
-    // A failed change keeps the record: Hermes may have applied it before
-    // its answer was lost. Its lookup reads the chat's flags and keeps,
-    // moves or drops the record to match, once no change is under way.
-    await HermesSetAsideSessionStore.whileChanging(
+    await _changeSetAside(
+      previous: previous,
+      record: record,
       scope: scope,
       sessionId: session.id,
       change: () => service.setSessionFlags(
@@ -3860,10 +3861,7 @@ class HermesSessionsController
     _forgetAsked(service, id);
     if (connectionIdentity != null) {
       try {
-        await draftDatabase!.composerDraftsDao.forgetHermesChat(
-          draftOwner!,
-          'local:hermes_$id',
-        );
+        await draftDatabase!.forgetSession(draftOwner!, id, connectionIdentity);
       } catch (error) {
         DebugLogger.warning(
           'hermes-draft-cleanup-failed',
@@ -4135,7 +4133,7 @@ final hermesJobDeliveryOptionsProvider =
       final (targets, bots, rooms) = await (
         orElse(service.listJobDeliveryTargets(), <Map<String, dynamic>>[]),
         orElse(service.listBots(), <HermesBot>[]),
-        orElse(service.listRooms(), <HermesRoom>[]),
+        orElse(readHermesRooms(ref, service), <HermesRoom>[]),
       ).wait;
       // A provider closed during the lookup has nothing left to retry.
       if (partial && ref.mounted) {

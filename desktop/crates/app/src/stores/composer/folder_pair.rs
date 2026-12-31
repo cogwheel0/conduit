@@ -7,13 +7,15 @@
 use conduit_protocol::{FolderDraftModel, ModelSummary};
 use gpui_kit::Context;
 
+use super::kept_model::WordsFor;
 use super::{ComposerEvent, ComposerStore, find_model};
 
 /// Where the folder's second model is: put beside the first once, so one the
 /// person took away stays away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Second {
-    /// Not in the list yet, or the chat is a temporary one, or is made elsewhere.
+    /// Not in the list yet, or the chat is a temporary one, is made elsewhere, or
+    /// is for a model that somebody chose.
     Waits,
     Beside,
     /// Gone along with a message; back with it if it is refused.
@@ -27,10 +29,9 @@ pub(super) struct FolderPair {
 }
 
 impl ComposerStore {
-    /// The folder's answer for its new chat. Quick Ask compares none, and a model
-    /// that somebody chose answers alone.
+    /// The folder's answer for its new chat. Quick Ask compares none.
     pub(super) fn take_folder_pair(&mut self, found: &FolderDraftModel, cx: &mut Context<Self>) {
-        if self.saves_without_draft || self.new_chat_model.own.is_some() {
+        if self.saves_without_draft {
             return;
         }
         self.folder_pair = match found.model_ids.as_slice() {
@@ -40,21 +41,29 @@ impl ComposerStore {
             }),
             _ => None,
         };
-        // Chosen when the folder started with another one.
-        if let Some(first) = found.model_ids.first() {
-            self.compare_with.retain(|m| m.id != *first);
-        }
-        // A temporary chat compares none, whatever the folder saved.
-        if found.comparison_fallback && !self.temporary {
-            cx.emit(ComposerEvent::FolderModelsLeftOut);
+        if self.is_for_the_folders() {
+            // Chosen when the folder started with another one.
+            if let Some(first) = found.model_ids.first() {
+                self.compare_with.retain(|m| m.id != *first);
+            }
+            // A temporary chat compares none, whatever the folder saved.
+            if found.comparison_fallback && !self.temporary {
+                cx.emit(ComposerEvent::FolderModelsLeftOut);
+            }
         }
         self.show_folder_pair();
+    }
+
+    /// Nobody chose a model for the words of the new chat shown. The folder's two
+    /// are no such choice, and never kept as one.
+    fn is_for_the_folders(&self) -> bool {
+        *self.words_for() == WordsFor::Nobody
     }
 
     /// Puts the second model beside the first once the list names it, in a new
     /// chat that is stored and has no other model chosen for its message.
     pub(super) fn show_folder_pair(&mut self) {
-        let alone = self.temporary || !self.goes_by_its_folder();
+        let alone = self.temporary || !self.goes_by_its_folder() || !self.is_for_the_folders();
         if alone || self.folder_changed || !self.compare_with.is_empty() {
             return;
         }
@@ -71,8 +80,7 @@ impl ComposerStore {
         }
     }
 
-    /// Another model was picked, or another chat is shown: the folder's two
-    /// are not compared.
+    /// Another chat is shown: the folder's two are not compared.
     pub(super) fn drop_folder_pair(&mut self) {
         self.folder_changed = false;
         if let Some(pair) = self.folder_pair.take()
@@ -91,10 +99,11 @@ impl ComposerStore {
         self.folder_changed = changed;
     }
 
-    /// The new chat may be made elsewhere now: outside of the folder there is no
-    /// comparison, and put back into it there is again.
+    /// The new chat may be made elsewhere now, or its words be for another model:
+    /// outside of the folder, and beside a model somebody chose, there is no
+    /// comparison. Put back, or with that choice gone, there is again.
     pub(super) fn folder_pair_follows(&mut self) {
-        if self.goes_by_its_folder() {
+        if self.goes_by_its_folder() && self.is_for_the_folders() {
             return self.show_folder_pair();
         }
         self.folder_changed = self.folder_changed();

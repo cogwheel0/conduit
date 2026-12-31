@@ -69,14 +69,18 @@ final class _CurrentApi extends Notifier<ApiService?> {
 }
 
 final class _SpyAuth extends AuthStateManager {
-  int invalidations = 0;
+  /// The sessions said to be refused.
+  final refused = <String>[];
 
   @override
   Future<AuthState> build() async =>
       const AuthState(status: AuthStatus.authenticated, token: 'token-a');
 
   @override
-  Future<void> onTokenInvalidated() async => invalidations++;
+  Future<bool> answerRefusedSession(String token) async {
+    refused.add(token);
+    return false;
+  }
 
   /// A sign-out or a sign-in finishing.
   void publish(AuthState next) => state = AsyncData(next);
@@ -109,7 +113,7 @@ void main() {
     asked.answer.complete();
 
     check(await checking).isFalse();
-    check(auth.invalidations).equals(1);
+    check(auth.refused).deepEquals(['token-a']);
   });
 
   test('a proxy that turns the app away says nothing of the session', () async {
@@ -119,7 +123,7 @@ void main() {
       ..answer.complete();
 
     check(await checking).isTrue();
-    check(auth.invalidations).equals(0);
+    check(auth.refused).isEmpty();
   });
 
   test('a token past its time is the server\'s to refuse, not the clock\'s: '
@@ -133,7 +137,7 @@ void main() {
     expired.answer.complete();
 
     check(await checking).isTrue();
-    check(auth.invalidations).equals(0);
+    check(auth.refused).isEmpty();
   });
 
   test('a refusal after switching accounts leaves the new one be', () async {
@@ -144,7 +148,7 @@ void main() {
     asked.answer.complete();
 
     check(await checking).isTrue();
-    check(auth.invalidations).equals(0);
+    check(auth.refused).isEmpty();
   });
 
   test('a refusal after signing in again leaves the new session be', () async {
@@ -155,7 +159,7 @@ void main() {
     asked.answer.complete();
 
     check(await checking).isTrue();
-    check(auth.invalidations).equals(0);
+    check(auth.refused).isEmpty();
   });
 
   test('a refusal after signing out and in with the same key leaves it be', () async {
@@ -172,6 +176,6 @@ void main() {
     asked.answer.complete();
 
     check(await checking).isTrue();
-    check(auth.invalidations).equals(0);
+    check(auth.refused).isEmpty();
   });
 }

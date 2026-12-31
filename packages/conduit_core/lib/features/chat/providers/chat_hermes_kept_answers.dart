@@ -1,10 +1,11 @@
 part of 'chat_providers.dart';
 
-/// The answers of the open Open WebUI chat whose turns this device keeps
-/// ([_OpenHermesTurn]), as the app was ended while Hermes wrote them.
+/// The answers of the open chat whose turns this device keeps ([_OpenHermesTurn]), as
+/// the app was ended while Hermes wrote them.
 ///
-/// That chat's server has only the half of such an answer and no task for it, which
-/// says nothing of its end: it runs in Hermes. So each shows as being written until
+/// An Open WebUI chat's server has only the half of such an answer and no task for it,
+/// which says nothing of its end: it runs in Hermes. And of a run at an API server
+/// Hermes's own chat has nothing before its end. So each shows as being written until
 /// Hermes tells how it ended, whatever copy of the chat comes in meanwhile, and the
 /// last one with what Hermes asks the person.
 final class _HermesKeptAnswers {
@@ -14,6 +15,10 @@ final class _HermesKeptAnswers {
   Conversation? _chat;
   AppDatabase? _database;
   final _turns = <String, _OpenHermesTurn>{};
+
+  /// The last message of a chat of Hermes's own as it was opened. The kept answer goes
+  /// after it: what is sent before Hermes has said that it runs comes later.
+  String? _openedAt;
 
   /// What the last answer waits on, as its metadata has it. Null until that is known.
   Map<String, dynamic>? _cards;
@@ -41,20 +46,74 @@ final class _HermesKeptAnswers {
   /// [messages] of the open chat, those answers shown as being written.
   List<ChatMessage> shownIn(List<ChatMessage> messages) {
     final chat = _ref.read(activeConversationProvider);
-    final database = conversationUsesOpenWebUiStorage(chat)
-        ? _readAppDatabaseOrNull(_ref)
-        : null;
-    if (chat?.id != _chat?.id || !identical(database, _database)) {
+    if (chat?.id != _chat?.id || !identical(_databaseOf(chat), _database)) {
       _forgetAll();
       _chat = chat;
-      _database = database;
+      _openedAt = messages.lastOrNull?.id;
       read();
       return messages;
     }
+    _openedAt ??= messages.lastOrNull?.id;
     return _shownIn(messages);
   }
 
+  AppDatabase? _databaseOf(Conversation? chat) =>
+      conversationUsesOpenWebUiStorage(chat)
+      ? _readAppDatabaseOrNull(_ref)
+      : _isOwn(chat)
+      ? _deviceDatabaseOrNull(_ref)
+      : null;
+
+  /// Another chat is open, or none.
+  void closed(Conversation? next) {
+    if (_chat == null || next?.id == _chat!.id) return;
+    _forgetAll();
+    _chat = null;
+  }
+
+  /// Whether [chat] is one of Hermes's own at an API server.
+  bool _isOwn(Conversation? chat) =>
+      isNativeHermesConversation(chat) &&
+      _ref.read(hermesApiServiceProvider) is HermesApiService;
+
   List<ChatMessage> _shownIn(List<ChatMessage> messages) {
+    if (_turns.isEmpty) return messages;
+    if (isNativeHermesConversation(_chat)) {
+      final kept = _turns.entries.single;
+      if (messages.isEmpty) return messages;
+      if (messages.any((m) => m.id == kept.key)) {
+        // One that nobody could be asked after for a while goes on.
+        return List<ChatMessage>.unmodifiable([
+          for (final (index, message) in messages.indexed)
+            message.id == kept.key &&
+                    !message.isStreaming &&
+                    _hermesEndOpen(message)
+                ? _running(
+                    message.copyWith(error: null),
+                    kept.value,
+                    last: index == messages.length - 1,
+                  )
+                : message,
+        ]);
+      }
+      final before = _before(messages, kept.key);
+      return List<ChatMessage>.unmodifiable([
+        ...before,
+        ChatMessage(
+          id: kept.key,
+          role: 'assistant',
+          content: '',
+          timestamp: clock.now(),
+          model: _chat!.model ?? kHermesDefaultModelId,
+          isStreaming: true,
+          metadata: {
+            ..._openHermesTurnMetadata(kept.value),
+            if (before.length == messages.length) ...?_cards,
+          },
+        ),
+        ...messages.skip(before.length),
+      ]);
+    }
     if (!messages.any((message) => keeps(message.id))) return messages;
     final inUse = _hermesConnectionInUse(_ref);
     return List<ChatMessage>.unmodifiable([
@@ -66,6 +125,15 @@ final class _HermesKeptAnswers {
           _ => message,
         },
     ]);
+  }
+
+  /// What of [messages], a chat of Hermes's own, comes before its kept answer
+  /// [answerId].
+  List<ChatMessage> _before(List<ChatMessage> messages, String answerId) {
+    final at = messages.indexWhere((message) => message.id == answerId);
+    if (at >= 0) return messages.sublist(0, at);
+    final opened = messages.indexWhere((message) => message.id == _openedAt);
+    return opened < 0 ? messages : messages.sublist(0, opened + 1);
   }
 
   static bool _isOpen(ChatMessage message) =>
@@ -90,7 +158,7 @@ final class _HermesKeptAnswers {
   /// Reads what is kept for the open chat, and goes on with it.
   void read() {
     final chat = _chat;
-    final database = _database;
+    final database = _database = _databaseOf(chat);
     if (chat == null || database == null) return;
     final generation = ++_generation;
     final reading = _reading = _read(chat, database, () =>
@@ -127,13 +195,20 @@ final class _HermesKeptAnswers {
       await _ref.read(hermesConfigProvider.notifier).waitForSecretsHydration();
       if (!stands()) return;
       final written = _ref.read(_hermesRunProjectionStoreProvider);
-      _turns.clear();
-      for (final (:answerId, :turn) in kept) {
-        final known = _openHermesTurnFrom(turn);
-        if (known != null && !written.writes(answerId)) {
-          _turns[answerId] = known;
-        }
+      final turns = {
+        for (final (:answerId, :turn) in kept)
+          if (_openHermesTurnFrom(turn) case final known?
+              when !written.writes(answerId))
+            answerId: known,
+      };
+      if (isNativeHermesConversation(chat)) {
+        final running = await _runningOf(turns, database, chat.id);
+        if (!stands()) return;
+        turns.removeWhere((answerId, _) => answerId != running);
       }
+      _turns
+        ..clear()
+        ..addAll(turns);
       _show();
       _follow(chat, database);
     } catch (error) {
@@ -143,6 +218,54 @@ final class _HermesKeptAnswers {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
+  }
+
+  /// Which of [turns], a chat of Hermes's own, still runs, as Hermes says. What it
+  /// says has ended or doesn't know is in the chat by now, and forgotten here.
+  Future<String?> _runningOf(
+    Map<String, _OpenHermesTurn> turns,
+    AppDatabase database,
+    String chatId,
+  ) async {
+    final service = _ref.read(hermesApiServiceProvider);
+    final inUse = _hermesConnectionInUse(_ref);
+    if (service is! HermesApiService) return null;
+    String? running;
+    for (final MapEntry(key: answerId, value: turn) in turns.entries) {
+      final messages = _notifier?._messages;
+      if (messages == null ||
+          turn.connection != inUse ||
+          !keeps(answerId) &&
+              messages.any((m) => m.id == answerId && !_hermesEndOpen(m))) {
+        continue;
+      }
+      final byResponse = turn.mode == kHermesResponsesMode;
+      final id = validateHermesOpaqueIdentifier(
+        byResponse ? turn.response : turn.run,
+        sensitiveValues: hermesSentSecrets(service),
+      );
+      var over = id == null;
+      if (id != null) {
+        try {
+          final said = await (byResponse
+              ? service.getResponse(id)
+              : service.getRun(id));
+          // Read before it ended, the chat hasn't got it: then it is asked for.
+          over =
+              hermesTurnIsOver(said['status']) &&
+              hermesRowsEndInWords(_before(messages, answerId));
+        } catch (error) {
+          if (!_hermesForgot(error)) continue;
+          over = true;
+        }
+      }
+      if (over) {
+        await database.syncMetaDao.dropOpenHermesTurn(chatId, answerId);
+      } else {
+        running = answerId;
+      }
+    }
+    return running;
   }
 
   ChatMessagesNotifier? get _notifier => _ref.read(chatMessagesProvider.exists)
@@ -164,6 +287,7 @@ final class _HermesKeptAnswers {
     if (notifier == null || service == null) return;
     final asks = _ref.read(_hermesAsksProvider);
     final messages = notifier._messages;
+    final own = isNativeHermesConversation(chat);
     for (final message in messages) {
       final turn = _turns[message.id];
       if (turn == null || turn.connection != inUse || !message.isStreaming) {
@@ -185,19 +309,31 @@ final class _HermesKeptAnswers {
           ? asks.out(chat.id, message.id)
           : asks.ask(
               service,
-              database: database,
+              // A chat of Hermes's own is stored nowhere: its answer is only shown.
+              database: own ? null : database,
               chatId: chat.id,
               answerId: message.id,
               turn: turn,
+              shown: own ? message : null,
             );
       if (ask == null) continue;
       if (_followed.add(ask)) {
-        void over(_StoredHermesAnswer? stored) {
+        void over(_StoredHermesAnswer? stored, [Object? error]) {
           _followed.remove(ask);
-          _over(ask, chat.id, message.id, stored);
+          if (_over(ask, chat.id, message.id, stored) &&
+              isNativeHermesConversation(chat) &&
+              (error == null || _hermesForgot(error))) {
+            unawaited(
+              database.syncMetaDao
+                  .dropOpenHermesTurn(chat.id, message.id)
+                  .catchError((Object _) {}),
+            );
+          }
         }
 
-        ask.whole.then(over, onError: (Object _) => over(null)).ignore();
+        ask.whole
+            .then(over, onError: (Object error) => over(null, error))
+            .ignore();
       }
       if (last) _followPrompts(service, turn, chat.id, message.id, ask);
     }
@@ -302,25 +438,31 @@ final class _HermesKeptAnswers {
   }
 
   /// [ask] after answer [answerId] of chat [chatId] is over, with the answer as it is
-  /// [stored] then. An answer before the last has nobody else who shows that.
-  void _over(
+  /// [stored] then. An answer before the last has nobody else who shows that. False
+  /// where the ask only ended here: another chat is open, or another client in use.
+  bool _over(
     _HermesAsk ask,
     String chatId,
     String answerId,
     _StoredHermesAnswer? stored,
   ) {
-    if (!_ref.mounted || chatId != _chat?.id || !keeps(answerId)) return;
-    if (ask.isReplaced) return;
+    if (!_ref.mounted ||
+        chatId != _chat?.id ||
+        !keeps(answerId) ||
+        ask.isReplaced ||
+        !identical(_ref.read(hermesApiServiceProvider), ask._service)) {
+      return false;
+    }
     final half = _end(answerId);
     final notifier = _notifier;
-    if (notifier == null ||
-        half == null ||
-        half.id == notifier._messages.last.id ||
-        !half.isStreaming ||
-        ask.cancelToken.isCancelled) {
-      return;
+    if (notifier != null &&
+        half != null &&
+        half.id != notifier._messages.last.id &&
+        half.isStreaming &&
+        !ask.cancelToken.isCancelled) {
+      _settle(notifier, half, stored);
     }
-    _settle(notifier, half, stored);
+    return true;
   }
 
   /// Nothing is kept of answer [answerId] any more, and no ask says how it ends: the
@@ -367,6 +509,7 @@ final class _HermesKeptAnswers {
   void _forgetAll() {
     _generation++;
     _reading = null;
+    _openedAt = null;
     _turns.clear();
     _forgetPrompts();
   }
@@ -393,15 +536,60 @@ _HermesKeptAnswers _hermesKeptAnswers(Ref ref) {
     },
     weak: true,
   );
+  final chats = ref.container.listen<Conversation?>(
+    activeConversationProvider,
+    (_, chat) => kept.closed(chat),
+  );
   final dropped = ref.read(_hermesAsksProvider).dropped.listen((it) {
     if (it.chat == kept._chat?.id) kept._dropped(it.answer);
   });
   ref.onDispose(() {
     clients.close();
+    chats.close();
     unawaited(dropped.cancel());
     kept._forgetAll();
   });
   return kept;
+}
+
+/// The device's own database. Null where it can't be opened: a turn is sent and shown
+/// without it.
+AppDatabase? _deviceDatabaseOrNull(dynamic ref) {
+  try {
+    return ref.read(directLocalDatabaseProvider) as AppDatabase;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Whether this device keeps a turn of chat [chatId] that the Hermes connection in use
+/// may still be at work on, and nothing here writes.
+Future<bool> hermesTurnIsKeptIn(
+  ProviderContainer container,
+  String chatId,
+) async {
+  final database = chatId.startsWith(kHermesSessionConversationIdPrefix)
+      ? _deviceDatabaseOrNull(container)
+      : _readAppDatabaseOrNull(container);
+  if (database == null) return false;
+  final kept = await database.syncMetaDao.openHermesTurnsOf(chatId);
+  if (kept.isEmpty) return false;
+  await container.read(hermesConfigProvider.notifier).waitForSecretsHydration();
+  final inUse = _hermesConnectionInUse(container);
+  final store = container.read(_hermesRunProjectionStoreProvider);
+  return inUse != null &&
+      kept.any(
+        (it) =>
+            _openHermesTurnFrom(it.turn)?.connection == inUse &&
+            !store.writes(it.answerId),
+      );
+}
+
+/// Completes once the chat open in [scope] shows its kept answers as being written,
+/// where they are ([_HermesKeptAnswers]).
+Future<void> hermesAnswersShownIn(ProviderContainer scope) async {
+  scope.read(chatMessagesProvider);
+  await scope.read(_hermesKeptAnswersProvider).whenRead();
 }
 
 const _hermesCardKeys = [kHermesApprovalMeta, kHermesDecisionMeta];

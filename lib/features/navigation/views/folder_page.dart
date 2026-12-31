@@ -937,6 +937,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
             error,
             models: ref.read(modelsProvider).asData?.value,
           ),
+          isError: true,
         );
       }
       return;
@@ -1314,7 +1315,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           return;
         }
         if (api == null) {
-          UiUtils.showMessage(context, l10n.unableToConnectServer);
+          UiUtils.showMessage(
+            context,
+            l10n.unableToConnectServer,
+            isError: true,
+          );
           return;
         }
         final trimmedName = (result?.values['folder-name'] as String? ?? '')
@@ -1424,7 +1429,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           return;
         }
         if (api == null) {
-          UiUtils.showMessage(context, l10n.unableToConnectServer);
+          UiUtils.showMessage(
+            context,
+            l10n.unableToConnectServer,
+            isError: true,
+          );
           return;
         }
         final nextData = Map<String, dynamic>.from(
@@ -1449,6 +1458,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           UiUtils.showMessage(
             context,
             failedOrNotReached(l10n, error, l10n.errorMessage),
+            isError: true,
           );
         }
         return;
@@ -2096,7 +2106,10 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
     }
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      _showSnackBar(l10n.validationMissingRequired);
+      _showSnackBar(
+        l10n.validationMissingRequired,
+        type: AdaptiveSnackBarType.info,
+      );
       return;
     }
     if (ref
@@ -2109,8 +2122,11 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
     Navigator.of(context).pop(edit);
   }
 
-  void _showSnackBar(String message) {
-    AdaptiveSnackBar.show(context, message: message);
+  void _showSnackBar(
+    String message, {
+    AdaptiveSnackBarType type = AdaptiveSnackBarType.error,
+  }) {
+    AdaptiveSnackBar.show(context, message: message, type: type);
   }
 
   void _selectIcon(String? alias) {
@@ -2323,6 +2339,7 @@ class _FolderSystemPromptSheetState
       AdaptiveSnackBar.show(
         context,
         message: AppLocalizations.of(context)!.unableToLoadFolder,
+        type: AdaptiveSnackBarType.error,
       );
     } finally {
       if (mounted) {
@@ -2339,7 +2356,11 @@ class _FolderSystemPromptSheetState
     final l10n = AppLocalizations.of(context)!;
     final api = ref.read(apiServiceProvider);
     if (api == null) {
-      AdaptiveSnackBar.show(context, message: l10n.unableToConnectServer);
+      AdaptiveSnackBar.show(
+        context,
+        message: l10n.unableToConnectServer,
+        type: AdaptiveSnackBarType.error,
+      );
       return;
     }
 
@@ -2374,6 +2395,7 @@ class _FolderSystemPromptSheetState
       AdaptiveSnackBar.show(
         context,
         message: failedOrNotReached(l10n, error, l10n.errorMessage),
+        type: AdaptiveSnackBarType.error,
       );
     }
   }

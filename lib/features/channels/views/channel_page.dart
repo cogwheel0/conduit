@@ -317,7 +317,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       final channel = Channel.fromJson(json);
       _details = const AsyncData(null);
       ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
-      ref.read(activeChannelProvider.notifier).set(channel);
+      ref.read(channelsListProvider.notifier).opened(channel);
       ref.read(channelSocketHandlerProvider.notifier).emitLastReadAt(channelId);
       // Reset-on-visit: clear the local unread badge to match the server-side
       // read we just emitted.
@@ -942,30 +942,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         )) {
       return;
     }
-    if (result.name == channel.name &&
-        result.description == channel.description) {
-      return;
-    }
 
     try {
-      final json = await editChannel(
-        api,
-        channel.id,
-        shown: channel,
-        name: result.name,
-        description: result.description,
-      );
-      if (!_ownsChannelOperation(
-        api,
-        authSessionEpoch,
-        channelId,
-        operationGeneration,
-      )) {
-        return;
-      }
-      ref
+      await ref
           .read(channelsListProvider.notifier)
-          .applyEditResponse(Channel.fromJson(json));
+          .edit(channel, name: result.name, description: result.description);
     } catch (e, s) {
       _sayRefused('edit-channel-failed', e, s, (
         api,
@@ -1008,7 +989,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           !_isChannelShown(channelId)) {
         return;
       }
-      AdaptiveSnackBar.show(context, message: l10n.errorMessage);
+      AdaptiveSnackBar.show(
+        context,
+        message: l10n.errorMessage,
+        type: AdaptiveSnackBarType.error,
+      );
     }
   }
 
@@ -1758,7 +1743,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         authSnapshot: owner.authSnapshot,
       );
       if (!stillOwned()) return;
-      ref.read(activeChannelProvider.notifier).set(Channel.fromJson(json));
+      ref.read(channelsListProvider.notifier).opened(Channel.fromJson(json));
     } catch (e, s) {
       developer.log(
         'Failed to refresh channel after a member change',

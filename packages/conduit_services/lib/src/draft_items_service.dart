@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show File;
 import 'dart:typed_data';
 
+import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -172,19 +173,21 @@ final class DraftItemsService {
   /// ([DraftMentions.encode]). All else beside it stays, as it is at the moment of
   /// the write: not all that changes it waits for its turn. A message that never
   /// went out is left for the next read, too: [ComposerDraftStore.readItems] would
-  /// put it into the words that go here.
+  /// put it into the words that go here. [wordsFor], the model they are for goes
+  /// along ([ComposerDraftStore.saveModel]): neither stands there without the other.
   Future<void> saveWords(
     ComposerDraftContext draft,
     String text,
     String? picked, {
     List<String> returned = const [],
+    ({StoredComposerModel? model})? wordsFor,
   }) {
     final ComposerDraftContext(:scope, :chatId) = draft;
     final database = _open.firstWhere(
       (database) =>
           identical(_container.read(_storeProvider(database)), draft.store),
     );
-    return database.trackComposerDraftWrite(
+    return draft.store!.inTurn(
       () => database.transaction(() async {
         if (returned.isNotEmpty) {
           await draft.store!.hasReturned(
@@ -196,8 +199,18 @@ final class DraftItemsService {
         }
         final items = database.composerItemsDao;
         final there = await items.read(scope, chatId);
-        final beside = DraftMentions.without(there);
-        if (picked != null || beside.length != there.length) {
+        var beside = DraftMentions.without(there);
+        final own = beside;
+        if (wordsFor != null) {
+          beside = ComposerDraftStore.withModel(
+            beside,
+            wordsFor.model,
+            picked: false,
+          );
+        }
+        if (picked != null ||
+            own.length != there.length ||
+            !const ListEquality<String>().equals(own, beside)) {
           await items.replace(scope, chatId, [...beside, ?picked]);
         }
         await database.composerDraftsDao.saveDraft(

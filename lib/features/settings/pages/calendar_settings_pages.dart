@@ -37,17 +37,15 @@ final class _EventView {
   final CalendarEventModel event;
   CalendarEventModel? fresh;
   CalendarEventDetail detail = CalendarEventDetail.skipped;
-  CalendarReply reply = const CalendarReply();
+  final replies = CalendarReplies();
 
   CalendarEventState snapshot(CalendarAgendaData? data) => CalendarEventState(
     event: event,
     fresh: fresh,
     detail: detail,
     data: data,
-    reply: reply,
-    deleting: deleting,
+    answered: replies.answered,
   );
-  bool deleting = false;
   String? error;
 }
 
@@ -619,8 +617,8 @@ class CalendarSettingsPages extends SettingsPageModule {
     await _drawEvent(l10n, view);
   }
 
-  /// Sends [status] as the account's answer. The choice shows at once and
-  /// goes back to the earlier answer when the server refuses it.
+  /// Sends [status] as the account's answer. The core shows it at once, and goes
+  /// back to the earlier one when the server refuses it.
   Future<void> _respond(
     AppLocalizations l10n,
     _EventView view,
@@ -629,31 +627,23 @@ class CalendarSettingsPages extends SettingsPageModule {
     final owner = _owner;
     if (owner == null) return;
     final state = view.snapshot(_data);
-    final reply = state.beginReply(status);
-    if (reply == null) return;
-    view
-      ..reply = reply
-      ..error = null;
+    if (!state.canReply) return;
+    view.error = null;
+    // Noted as it is known, not once the page is drawn: a newer press takes it
+    // away again.
+    final reply = view.replies
+        .follow(_notifier.respond(state.shown, status, owner: owner))
+        .then((refused) {
+          if (refused == null) return;
+          view.error = calendarErrorText(
+            l10n,
+            refused,
+            fallback: l10n.calendarRsvpFailed,
+          );
+        });
     await _drawEvent(l10n, view);
-    try {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) return;
-      final stored = await _notifier.respond(state.shown, status, owner: owner);
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
-      view.reply = reply.finish(stored);
-    } catch (error) {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
-      view
-        ..reply = reply.finish(null)
-        ..error = calendarErrorText(
-          l10n,
-          error,
-          fallback: l10n.calendarRsvpFailed,
-        );
-    }
+    await reply;
+    if (!_current(owner) || !identical(_events[view.event.key], view)) return;
     await _drawEvent(l10n, view);
   }
 
@@ -661,32 +651,31 @@ class CalendarSettingsPages extends SettingsPageModule {
     final owner = _owner;
     final state = view.snapshot(_data);
     if (owner == null || state.busy || !state.canEdit) return;
-    view
-      ..deleting = true
-      ..error = null;
-    await _drawEvent(l10n, view);
+    // Gone from the month at once, and its page with it.
+    final deleted = _notifier.deleteEvent(state.shown, owner: owner);
+    unawaited(_tellNotDeleted(l10n, owner, deleted));
+    _events.remove(view.event.key);
+    await _surface.closeDetail(calendarEventPageId(view.event.key));
+  }
+
+  Future<void> _tellNotDeleted(
+    AppLocalizations l10n,
+    CalendarOwner owner,
+    Future<void> deleted,
+  ) async {
     try {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) return;
-      await _notifier.deleteEvent(state.shown, owner: owner);
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
-      _events.remove(view.event.key);
-      await _surface.closeDetail(calendarEventPageId(view.event.key));
-      return;
+      await deleted;
     } catch (error) {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
-      view.error = calendarErrorText(
-        l10n,
-        error,
-        fallback: l10n.calendarEventDeleteFailed,
+      if (!_current(owner)) return;
+      await _surface.ask(
+        title: calendarErrorText(
+          l10n,
+          error,
+          fallback: l10n.calendarEventDeleteFailed,
+        ),
+        actions: [NativeSheetAlertAction('ok', l10n.ok)],
       );
-    } finally {
-      view.deleting = false;
     }
-    await _drawEvent(l10n, view);
   }
 
   // -- The event editor ----------------------------------------------------
@@ -1081,25 +1070,32 @@ class CalendarSettingsPages extends SettingsPageModule {
     }
   }
 
+  /// Shows at once. Its answer isn't waited for: Settings hands over the next
+  /// press once this one is done.
   Future<void> _makeDefault(AppLocalizations l10n, String id) async {
     final owner = _owner;
     final calendar = _data?.calendars.where((c) => c.id == id).firstOrNull;
-    if (owner == null || calendar == null || _calendarsBusy) return;
-    _calendarsBusy = true;
+    if (owner == null || calendar == null) return;
     _calendarsError = null;
+    final made = _notifier.makeDefault(calendar, owner: owner);
+    unawaited(_tellNotDefault(l10n, owner, made));
     await _drawCalendars(l10n);
+  }
+
+  Future<void> _tellNotDefault(
+    AppLocalizations l10n,
+    CalendarOwner owner,
+    Future<Object?> made,
+  ) async {
     try {
-      await _notifier.makeDefault(calendar, owner: owner);
+      await made;
     } catch (error) {
-      if (_current(owner)) {
-        _calendarsError = calendarErrorText(
-          l10n,
-          error,
-          fallback: l10n.calendarMakeDefaultFailed,
-        );
-      }
-    } finally {
-      _calendarsBusy = false;
+      if (!_current(owner)) return;
+      _calendarsError = calendarErrorText(
+        l10n,
+        error,
+        fallback: l10n.calendarMakeDefaultFailed,
+      );
     }
     if (_current(owner) && _calendarsShown) await _drawCalendars(l10n);
   }
@@ -1223,11 +1219,12 @@ class CalendarSettingsPages extends SettingsPageModule {
       if (view == null || !_current(_owner)) return true;
       switch (action.substring(0, split)) {
         case 'rsvp':
-          final status = CalendarRsvp.values
+          final status = calendarRsvpChoices
               .where((s) => s.name == value)
               .firstOrNull;
           if (status != null) {
-            await _respond(l10n, view, status);
+            // Not awaited: Settings hands over the next press once this is done.
+            unawaited(_respond(l10n, view, status));
           }
         case 'delete':
           await _delete(l10n, view);
