@@ -1,5 +1,7 @@
 part of 'chat_page_answer_end_test.dart';
 
+const _stopped = 'Hermes, and stopped before that has it';
+
 /// Where a question stands from the press on Save.
 void _edits() {
   // A question asked now has the time above it after a pause of an hour.
@@ -11,6 +13,7 @@ void _edits() {
     ('Hermes, after a pause', true, false, const Duration(minutes: 90)),
     ('Hermes, on another day', true, false, const Duration(days: 3)),
     ('Hermes, which refuses it', true, true, const Duration(days: 3)),
+    (_stopped, true, true, const Duration(days: 3)),
   ]) {
     testWidgets('a question that is edited near the end only goes up: $what', (
       tester,
@@ -120,8 +123,15 @@ void _edits() {
         }
 
         if (refused) {
-          gateway!.read.completeError(StateError('No.'));
+          final stops = what == _stopped;
+          stops
+              ? app.read(stopGenerationSettledProvider)().ignore()
+              : gateway!.read.completeError(StateError('No.'));
           await frames();
+          // A Stop is no news.
+          check(
+            find.byType(SnackBar).evaluate().length,
+          ).equals(stops ? 0 : 1);
           check(
             chat.state.map((it) => it.content),
           ).deepEquals(before.map((it) => it.content));

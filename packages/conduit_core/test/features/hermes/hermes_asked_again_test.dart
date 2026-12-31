@@ -547,9 +547,11 @@ void main() {
             }
             time.elapse(const Duration(seconds: 12));
             check(over).isTrue();
-            check(refused).isNull();
-            if (!leaves) {
-              check(chat.page()).deepEquals([...edited.take(3), '']);
+            if (leaves) {
+              check(refused).isNull();
+            } else {
+              check(refused).isA<HermesTurnStopped>();
+              check(chat.page()).deepEquals(before);
             }
           });
         });
@@ -558,6 +560,9 @@ void main() {
             'before that', () async {
           final chat = await _Chat.answering(authority: authority);
           final sent = chat.edit('Ice?');
+          final ended = leaves
+              ? sent
+              : check(sent).throws<HermesTurnStopped>();
           await pumpEventQueue();
           if (leaves) {
             chat.app.read(activeConversationProvider.notifier).set(null);
@@ -565,13 +570,11 @@ void main() {
             await chat.app.read(stopGenerationSettledProvider)();
           }
           chat.hermes.unwinds();
-          await sent;
+          await ended;
           await pumpEventQueue();
           check(chat.hermes.gateway.calls('prompt.submit')).length.equals(1);
           check(chat.hermes.rows).deepEquals([...before.take(3), 'Half a cake']);
-          if (!leaves) {
-            check(chat.page()).deepEquals([...edited.take(3), '']);
-          }
+          if (!leaves) check(chat.page()).deepEquals(before);
         });
       }
     });
@@ -937,34 +940,53 @@ void main() {
         }
       });
 
-      test('comes back at a Stop before Hermes has said its history, and can '
-          'be asked for again at once', () async {
-        final chat = await _Chat.opened(authority: authority);
-        final before = chat.messages;
-        final held = chat.hermes.stored.hold = Completer<void>();
-        final asked = regenerateHistoricalMessageById(chat.app, 'a2');
-        await pumpEventQueue();
-        final stopped = chat.app.read(stopGenerationSettledProvider)();
-        await pumpEventQueue();
-        check(chat.messages).deepEquals(before);
-        check(
-          chat.app.read(activeConversationProvider)!.messages,
-        ).deepEquals(before);
-        await stopped;
-        await asked;
+      for (final edits in [false, true]) {
+        test('${edits ? 'and an edited question come' : 'comes'} back at a Stop '
+            'before Hermes has said its history, and can be asked for again at '
+            'once', () async {
+          final chat = await _Chat.opened(authority: authority);
+          final before = chat.messages;
+          Future<void> ask() => edits
+              ? chat.edit('Cake?')
+              : regenerateHistoricalMessageById(chat.app, 'a2');
+          SentMessage? kept() => chat.app.read(sentMessagesProvider).of('u2');
+          final held = chat.hermes.stored.hold = Completer<void>();
+          final asked = ask();
+          final over = edits
+              ? check(asked).throws<HermesTurnStopped>()
+              : asked;
+          await pumpEventQueue();
+          final stopped = chat.app.read(stopGenerationSettledProvider)();
+          await pumpEventQueue();
+          check(chat.messages).deepEquals(before);
+          check(
+            chat.app.read(activeConversationProvider)!.messages,
+          ).deepEquals(before);
+          await stopped;
+          await over;
+          // An edit's words are kept until it is saved again, or given up.
+          edits ? check(kept()).isNotNull() : check(kept()).isNull();
 
-        final again = regenerateHistoricalMessageById(chat.app, 'a2');
-        await pumpEventQueue();
-        // The first is told only now, and sends nothing.
-        held.complete();
-        await pumpEventQueue();
-        check(chat.hermes.gateway.calls('prompt.submit')).length.equals(1);
-        chat.hermes
-          ..says('Water.')
-          ..ends();
-        await again;
-        check(chat.page()).deepEquals([...before.take(3).map((it) => it.content), 'Water.']);
-      });
+          final again = ask();
+          await pumpEventQueue();
+          // The first is told only now, and sends nothing.
+          held.complete();
+          await pumpEventQueue();
+          check(chat.hermes.gateway.calls('prompt.submit')).length.equals(1);
+          chat.hermes
+            ..says('Water.')
+            ..ends();
+          await again;
+          check(chat.page()).deepEquals([
+            'Snacks?',
+            'Rolls.',
+            edits ? 'Cake?' : 'Drinks?',
+            'Water.',
+          ]);
+          check(chat.hermes.rows).deepEquals(chat.page());
+          check(kept()).isNull();
+        });
+      }
     });
   }
 
