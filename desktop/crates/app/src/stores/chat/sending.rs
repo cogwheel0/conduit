@@ -84,6 +84,7 @@ impl ChatStore {
         if sent == self.sent.newest {
             self.pending = Some(PendingMessage {
                 message_id: Some(accepted.user_message_id.clone()),
+                answer_id: Some(accepted.assistant_message_id.clone()),
                 ..pending
             });
             self.pictures_stored();
@@ -138,8 +139,9 @@ impl ChatStore {
     }
 
     /// Whether the stored copy has the question `asked`. Hermes keeps the id of one that is
-    /// edited: a copy from before has that too, with the old words, or without the answer
-    /// where it was sent again as it was.
+    /// edited: a copy from before has that too, with the old words. Where it was sent again as
+    /// it was, its answer tells the two apart, or the turn after that. An answer that ended
+    /// with nothing is in no copy: then nothing follows the question.
     pub(super) fn is_stored(&self, asked: &PendingMessage) -> bool {
         let messages = self.messages();
         let mut from = messages.iter();
@@ -152,8 +154,12 @@ impl ChatStore {
         let Some(live) = &self.live else {
             return true;
         };
-        let ended = self.ended_at.get(&live.message_id);
-        from.any(|m| m.id == live.message_id) || ended.is_some_and(|at| self.shown_read >= *at)
+        let is_own = asked.answer_id.as_ref() == Some(&live.message_id);
+        let after = from.as_slice();
+        after
+            .iter()
+            .any(|m| m.id == live.message_id || Some(&m.id) == asked.answer_id.as_ref())
+            || after.is_empty() && stored.content == asked.text && !(is_own && live.streaming())
     }
 
     /// The stored messages that stay while a question is on its way: an edit

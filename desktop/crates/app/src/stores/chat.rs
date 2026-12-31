@@ -383,6 +383,8 @@ pub fn known_blocks(blocks: &[MessageBlockDto]) -> Vec<MessageBlockDto> {
 pub struct PendingMessage {
     /// Known once `turns.send` (or `turns.edit`) answers.
     pub message_id: Option<String>,
+    /// The answer to it, known with that.
+    pub answer_id: Option<String>,
     pub text: String,
     pub files: Vec<ChatFileDto>,
     /// The pictures of `files` that only this window has
@@ -400,6 +402,7 @@ impl PendingMessage {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             message_id: None,
+            answer_id: None,
             text: text.into(),
             files: vec![],
             held: vec![],
@@ -1106,6 +1109,8 @@ pub struct ChatStore {
     /// Until when a stored copy may be only the beginning of the answer shown, since the
     /// daemon came back ([`Self::keep_whole`]).
     whole_until: Option<std::time::Instant>,
+    /// A read that failed since then was told.
+    failure_told: bool,
     _names: Option<Task<()>>,
     _refetch: Option<Task<()>>,
     _queue: Option<Task<()>>,
@@ -1229,6 +1234,7 @@ impl ChatStore {
             _older_fetch: None,
             names_told: 0,
             whole_until: None,
+            failure_told: false,
             _names: None,
             _refetch: None,
             _queue: None,
@@ -1534,6 +1540,7 @@ impl ChatStore {
         self.temporary = temporary;
         self.pending = Some(PendingMessage {
             message_id: Some(accepted.user_message_id.clone()),
+            answer_id: Some(accepted.assistant_message_id.clone()),
             ..pending
         });
         self.expect_answer(&accepted.assistant_message_id, None);
@@ -1601,7 +1608,7 @@ impl ChatStore {
         }
         self.read_answered();
         self.loading = false;
-        let failed_before = self.load_failed.take().is_some();
+        self.load_failed = None;
         match result {
             Ok(result) => match result.chat {
                 Some(mut detail) => {
@@ -1647,8 +1654,8 @@ impl ChatStore {
                 if again {
                     self.fetch_again(false, cx);
                 }
-                // The first failure told it.
-                if !(again && failed_before) {
+                // The first failure since the daemon came back told it.
+                if !(again && std::mem::replace(&mut self.failure_told, again)) {
                     cx.emit(ChatStoreEvent::Failed {
                         action: ChatAction::Load,
                         error: e.to_string(),

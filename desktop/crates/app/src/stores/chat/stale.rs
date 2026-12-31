@@ -107,6 +107,9 @@ pub(super) struct Finished {
     answer: LiveTurn,
     /// Its question, where that isn't stored yet either.
     question: Option<ChatMessageDto>,
+    /// The question that one was edited from, and its words: a copy from before the edit has
+    /// it, with what came after.
+    edited: Option<(String, String)>,
     /// It stands in the place of the answer it was written anew for.
     anew: bool,
 }
@@ -116,9 +119,18 @@ impl Finished {
         self.answer.message_id == message_id
     }
 
-    pub(super) fn answers(&self, asked: &PendingMessage) -> bool {
-        let question = self.question.as_ref().map(|question| &question.id);
-        question.is_some() && question == asked.message_id.as_ref()
+    /// Where `messages` are from before its question was edited: the place of the old one.
+    /// `next` is the answer after this one.
+    fn old_turn_at(&self, messages: &[ChatMessageDto], next: Option<&String>) -> Option<usize> {
+        let ((old, words), question) = (self.edited.as_ref()?, self.question.as_ref()?);
+        let at = messages.iter().position(|m| &m.id == old)?;
+        let is_new = match *old == question.id {
+            true => messages[at].content != *words,
+            false => messages.iter().any(|m| m.id == question.id),
+        };
+        let mut after = messages[at + 1..].iter();
+        let goes_on = after.any(|m| self.is_of(&m.id) || Some(&m.id) == next);
+        (!is_new && !goes_on).then_some(at)
     }
 }
 
@@ -189,14 +201,18 @@ impl ChatStore {
     /// Another answer takes the overlay. The one that has just ended stays as it is until
     /// the stored copy has it, which may be empty yet, or without the whole turn.
     pub(super) fn keep_finished(&mut self) {
+        // Told by the answer that goes now.
+        let asked = self.pending_shown().cloned();
         let ended = (self.live.take()).filter(|l| !l.streaming() && !l.ended_with_nothing());
         let Some(answer) = ended else {
             return;
         };
-        let question = self
-            .pending_shown()
-            .filter(|asked| asked.replaces.is_none());
-        let question = question.and_then(|asked| {
+        let asked = asked
+            .as_ref()
+            .filter(|asked| asked.answer_id.as_ref() == Some(&answer.message_id));
+        let edited =
+            asked.and_then(|asked| Some((asked.replaces.clone()?, asked.replaces_text.clone())));
+        let question = asked.and_then(|asked| {
             let mut stored = stand_in(asked.message_id.as_ref()?, "user", asked.sent_ms)?;
             stored.content = asked.text.clone();
             stored.files = asked.files.clone();
@@ -205,6 +221,7 @@ impl ChatStore {
         self.finished = Some(Finished {
             answer,
             question,
+            edited,
             anew: false,
         });
         self.lay_finished();
@@ -212,6 +229,12 @@ impl ChatStore {
 
     /// Puts that answer over its stored copy, if that is behind it, or where it will be.
     pub(super) fn lay_finished(&mut self) {
+        let next = self.live.as_ref().map(|live| &live.message_id);
+        if let (Some(ended), Some(detail)) = (&self.finished, self.detail.get_mut())
+            && let Some(old) = ended.old_turn_at(&detail.messages, next)
+        {
+            detail.messages.truncate(old);
+        }
         let Some(Finished { answer, .. }) = &self.finished else {
             return;
         };
