@@ -98,6 +98,8 @@ pub struct SettingsWindow {
     window_title: Option<SharedString>,
     /// The window's own controls off the Mac, and the headers' drag.
     chrome: Option<WindowChrome>,
+    /// The page's scroll, for who moves it; else one of the window's own.
+    scroll: Option<gpui_kit::ScrollHandle>,
 }
 
 /// A Settings-style window's own controls off the Mac (SPEC "Settings
@@ -132,6 +134,7 @@ impl SettingsWindow {
             back: None,
             window_title: None,
             chrome: None,
+            scroll: None,
         }
     }
     /// The account item over the categories (System Settings' account).
@@ -180,6 +183,11 @@ impl SettingsWindow {
     /// The window's own controls off the Mac ([`WindowChrome`]).
     pub fn window_chrome(mut self, chrome: Option<WindowChrome>) -> Self {
         self.chrome = chrome;
+        self
+    }
+    /// The page's scroll: it is the same for every page shown.
+    pub fn scroll(mut self, scroll: gpui_kit::ScrollHandle) -> Self {
+        self.scroll = Some(scroll);
         self
     }
     /// Called with the index of the category the user picked.
@@ -290,12 +298,14 @@ impl RenderOnce for SettingsWindow {
         let pressed = crate::views::focus::pressed_fill(r.hover, &t);
         let key_select = self.on_key_select.clone().or(self.on_select.clone());
         let page = crate::views::kit::grouped_tones(&t).0;
-        let scroll = window
-            .use_keyed_state("settings-scroll-handle", cx, |_, _| {
-                gpui_kit::ScrollHandle::new()
-            })
-            .read(cx)
-            .clone();
+        let scroll = self.scroll.clone().unwrap_or_else(|| {
+            window
+                .use_keyed_state("settings-scroll-handle", cx, |_, _| {
+                    gpui_kit::ScrollHandle::new()
+                })
+                .read(cx)
+                .clone()
+        });
         // A scroll asked for from outside a render ([`PaneScrollRequest`]).
         if let Some(fraction) = cx.try_global::<PaneScrollRequest>().and_then(|r| r.0) {
             let max = scroll.max_offset();
@@ -571,7 +581,12 @@ impl RenderOnce for SettingsWindow {
                                     .children(self.sections)
                                     // The list ends clear of the window's
                                     // edge, not flush with it.
-                                    .child(div().flex_none().h(px(PANE_BOTTOM_INSET))),
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "settings-page-end".into())
+                                            .flex_none()
+                                            .h(px(PANE_BOTTOM_INSET)),
+                                    ),
                             )
                             // More below: the last rows fade into the page,
                             // as far as is left to scroll (up to 36 pt).
