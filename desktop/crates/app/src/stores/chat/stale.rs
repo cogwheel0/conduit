@@ -66,6 +66,16 @@ pub(super) fn only_begins(stored: &ChatMessageDto, text: &str, blocks: &[Message
         let (stored, live) = (stored.trim_end(), live.trim_end());
         stored.len() < live.len() && live.starts_with(stored)
     };
+    fn calls(block: &MessageBlockDto) -> Vec<String> {
+        let calls = block.calls.iter().flatten();
+        calls.map(|call| call.id.clone()).collect()
+    }
+    let extent = |blocks: &[MessageBlockDto]| {
+        let bodies = blocks.iter().filter_map(|b| b.body.as_deref());
+        let called: usize = blocks.iter().map(|b| calls(b).len()).sum();
+        let thought: usize = bodies.map(|body| body.trim_end().len()).sum();
+        (blocks.len(), thought, called)
+    };
     // Without a word yet, it is the beginning where its thoughts and tools are: an answer
     // of its own can have no words, either.
     let same_so_far = |stored: &[MessageBlockDto]| {
@@ -73,10 +83,6 @@ pub(super) fn only_begins(stored: &ChatMessageDto, text: &str, blocks: &[Message
         stored.iter().all(|s| {
             shown.next().is_some_and(|b| {
                 let (said, all) = (s.body.as_deref(), b.body.as_deref());
-                let calls = |b: &MessageBlockDto| {
-                    let calls = b.calls.iter().flatten();
-                    calls.map(|c| c.id.clone()).collect::<Vec<_>>()
-                };
                 b.kind == s.kind
                     && all
                         .unwrap_or_default()
@@ -86,9 +92,13 @@ pub(super) fn only_begins(stored: &ChatMessageDto, text: &str, blocks: &[Message
             })
         })
     };
-    let said = words(&stored.blocks);
+    let (said, all) = (words(&stored.blocks), words(blocks));
     begins(&stored.content, text)
-        || begins(&said, &words(blocks)) && (!said.is_empty() || same_so_far(&stored.blocks))
+        || match said.trim_end().is_empty() {
+            false => begins(&said, &all),
+            // The same thoughts and tools are the whole of it, not its beginning.
+            true => same_so_far(&stored.blocks) && extent(&stored.blocks) != extent(blocks),
+        }
 }
 
 impl ChatStore {

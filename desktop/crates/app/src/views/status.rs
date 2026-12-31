@@ -42,7 +42,8 @@ pub fn on_coming_back<V: 'static>(
     cx: &mut Context<V>,
     sync: fn(&mut V, &mut Context<V>),
 ) -> Subscription {
-    let mut before = false;
+    // One made meanwhile has seen the start.
+    let mut before = stores.session.read(cx).is_coming_back(cx);
     cx.observe(&stores.session, move |this, session, cx| {
         let now = session.read(cx).is_coming_back(cx);
         if std::mem::replace(&mut before, now) != now {
@@ -622,5 +623,36 @@ mod tests {
             send_waits(&Status::Connected, &l10n),
             "You can send once you're back online."
         );
+    }
+}
+
+#[cfg(test)]
+mod coming_back_tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+
+    /// What is opened while the core comes back hears that it is there, too: Send would wait
+    /// for ever otherwise.
+    #[gpui_kit::test]
+    fn one_made_while_the_core_comes_back_hears_its_end(cx: &mut TestAppContext) {
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let scratch = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| Stores::for_test(daemon.rpc(), scratch.path(), cx));
+        let comes_back = |is: bool, cx: &mut TestAppContext| {
+            stores
+                .session
+                .update(cx, |s, cx| s.comes_back_for_test(is, cx));
+            cx.run_until_parked();
+        };
+        comes_back(true, cx);
+        let heard = cx.new(|_| Vec::new());
+        let _followed = heard.update(cx, |_, cx| {
+            on_coming_back(&stores, cx, |heard: &mut Vec<()>, _| heard.push(()))
+        });
+        for (is, times) in [(true, 0), (false, 1), (false, 1), (true, 2)] {
+            comes_back(is, cx);
+            assert_eq!(heard.read_with(cx, |h, _| h.len()), times);
+        }
     }
 }

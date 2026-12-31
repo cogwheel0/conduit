@@ -140,6 +140,19 @@ mod tests {
             let blocks = store.read_with(cx, |s, _| s.messages()[1].blocks.len());
             assert_eq!(blocks, if stays { 2 } else { 1 }, "{body}");
         }
+
+        // Nor has the one on the page any words yet. The same again is no beginning.
+        let thinks = |body: &str| answer(body, None).chat.unwrap().messages.remove(1);
+        let shown = thinks("The moon pulls.");
+        for (body, begins) in [
+            ("The moon", true),
+            ("The moon pulls.", false),
+            ("The moon pulls. The sea follows.", false),
+            ("No tide", false),
+        ] {
+            let is = only_begins(&thinks(body), &shown.content, &shown.blocks);
+            assert_eq!(is, begins, "{body}");
+        }
     }
 
     /// An answer written meanwhile has its own tries for its own stored copy.
