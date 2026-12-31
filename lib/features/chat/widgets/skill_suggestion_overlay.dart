@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/chat/composer/composer_skills.dart'
+    show isTerminalSkill;
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
@@ -66,11 +68,14 @@ class SkillSuggestionOverlay extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(height: Spacing.xxs),
               itemBuilder: (context, index) {
                 final skill = items[index];
+                final from = isTerminalSkill(skill)
+                    ? AppLocalizations.of(context)!.terminal
+                    : skill.id;
                 final selected = index == activeIndex;
                 return Semantics(
                   button: true,
                   selected: selected,
-                  label: '${skill.name}, ${skill.id}',
+                  label: '${skill.name}, $from',
                   child: GestureDetector(
                     key: ValueKey('skill-suggestion-${skill.id}'),
                     behavior: HitTestBehavior.opaque,
@@ -106,7 +111,7 @@ class SkillSuggestionOverlay extends StatelessWidget {
                           const SizedBox(width: Spacing.sm),
                           Flexible(
                             child: Text(
-                              skill.id,
+                              from,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.bodySmall
