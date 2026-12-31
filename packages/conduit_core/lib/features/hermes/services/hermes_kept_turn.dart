@@ -260,7 +260,8 @@ bool _canBeAsked(ChatMessage message, HermesKeptTurn turn, int after) {
 }
 
 /// Whether [turn], which broke off here, is what the session of [messages] runs at:
-/// its question is the last one there.
+/// its question is the last one there, and has no answer to its end. A session can
+/// still count as running for a while after that one is stored.
 bool _runsStill(List<ChatMessage> messages, HermesKeptTurn turn) {
   if (!_isUnheard(turn) ||
       !isRestoredHermesDesktopRunningMessage(messages.lastOrNull)) {
@@ -269,7 +270,8 @@ bool _runsStill(List<ChatMessage> messages, HermesKeptTurn turn) {
   final asked = _askedIn(messages, turn);
   return asked.length == 1 &&
       asked.single ==
-          messages.lastIndexWhere((message) => message.role == 'user');
+          messages.lastIndexWhere((message) => message.role == 'user') &&
+      _unheardEnd(messages, turn) == null;
 }
 
 /// [turn] as one that is being written, though not here.

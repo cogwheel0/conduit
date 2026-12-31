@@ -289,6 +289,7 @@ Future<void> _lookAtUnheardRun(Ref ref) async {
   final byResponse = named['hermesTransportMode'] == kHermesResponsesMode;
   final id = validateHermesOpaqueIdentifier(
     named[byResponse ? 'hermesResponseId' : 'hermesRunId'],
+    sensitiveValues: hermesSentSecrets(service),
   );
   if (answer.role != 'assistant' ||
       answer.isStreaming ||

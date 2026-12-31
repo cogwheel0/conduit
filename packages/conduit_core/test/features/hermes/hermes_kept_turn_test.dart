@@ -480,6 +480,15 @@ void main() {
       true,
     ),
     (
+      'this turn, stored to its end',
+      5,
+      [
+        _message('assistant', 'I look it up.', row: 6, tools: [_tool('look_up')]),
+        _message('assistant', 'Yes, until ten.', row: 7),
+      ],
+      false,
+    ),
+    (
       "another client's",
       5,
       [
@@ -526,6 +535,13 @@ void main() {
       } else {
         check(joined.messages.where((it) => it.content == 'Yes, un')
             .every((it) => !it.isStreaming)).isTrue();
+        if (more.last.role == 'assistant') {
+          check(joined.found[kept]?.whole).equals(true);
+          check([
+            for (final message in joined.messages.skip(1)) message.content,
+          ]).deepEquals(['I look it up.', 'Yes, until ten.']);
+          check(joined.messages.last.error).isNull();
+        }
       }
     });
   }

@@ -4,10 +4,15 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesTransport;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/models/chat_comparison.dart'
     show kMessageServerUnfinishedMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
@@ -60,23 +65,29 @@ final class _Api extends HermesApiService {
 
   final asks = <String>{};
 
+  /// The runs it was asked after.
+  final looked = <String>{};
+
   @override
   Future<Map<String, dynamic>> getRun(
     String runId, {
     CancelToken? cancelToken,
-  }) async => {
-    'id': runId,
-    'status': 'running',
-    if (asks.contains(runId))
-      'pending_controls': [
-        {
-          'kind': 'approval',
-          'prompt_id': 'ask-$runId',
-          'execution_generation': 1,
-          'command': 'read the tide table',
-        },
-      ],
-  };
+  }) async {
+    looked.add(runId);
+    return {
+      'id': runId,
+      'status': 'running',
+      if (asks.contains(runId))
+        'pending_controls': [
+          {
+            'kind': 'approval',
+            'prompt_id': 'ask-$runId',
+            'execution_generation': 1,
+            'command': 'read the tide table',
+          },
+        ],
+    };
+  }
 }
 
 final class _Client extends Notifier<_Api> {
@@ -237,5 +248,51 @@ void main() {
     await aWhile();
     check(shown().isStreaming).isTrue();
     check(asked()).equals('ask-run-1');
+  });
+
+  fakeTimeTest('a run whose end is not known is asked after with a new client, but '
+      'by no id with a secret of the connection in it', () async {
+    for (final (run, looks) in [
+      ('run-1', true),
+      ('run-${_config.apiKey}', false),
+    ]) {
+      start();
+      app.listen(hermesOpenTurnsProvider, (_, _) {});
+      final [question, answer] = copy();
+      app.read(activeConversationProvider.notifier).set(
+        markNativeHermesConversation(
+          Conversation(
+            id: 'local:hermes_session-1',
+            title: 'Tides',
+            createdAt: DateTime.utc(2026, 12, 31),
+            updatedAt: DateTime.utc(2026, 12, 31),
+            messages: [
+              question,
+              answer.copyWith(
+                error: answerErrorFor(
+                  AnswerErrorCode.hermesUnsure,
+                  const AnswerSource('Hermes'),
+                ),
+                metadata: {
+                  'transport': kHermesTransport,
+                  'hermesSessionId': 'session-1',
+                  'hermesRunId': run,
+                },
+              ),
+            ],
+            metadata: const {
+              'backend': 'hermes',
+              'hermesSessionId': 'session-1',
+            },
+          ),
+        ),
+      );
+      await aWhile();
+      final next = _Api();
+      app.read(_client.notifier).use(next);
+      await aWhile();
+      check(next.looked.contains(run)).equals(looks);
+      check(shown().error == null).equals(looks);
+    }
   });
 }
