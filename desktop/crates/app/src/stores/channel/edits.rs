@@ -82,11 +82,15 @@ impl ChannelStore {
         if let Some(text) = text
             && !self.shows(&id, in_thread)
         {
-            self.edits.waiting.push(WaitingEdit {
+            // Before what was refused of the same message, which is older.
+            let waiting = &mut self.edits.waiting;
+            let at = waiting.iter().position(|e| e.id == id);
+            let edit = WaitingEdit {
                 id,
                 in_thread,
                 text,
-            });
+            };
+            waiting.insert(at.unwrap_or(waiting.len()), edit);
         }
     }
 

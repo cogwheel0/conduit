@@ -185,6 +185,39 @@ fn a_refused_edit_opens_where_it_was_made(cx: &mut TestAppContext) {
     assert_eq!(fields(&pane, vcx), [None, None]);
     pane.update_in(vcx, |p, window, cx| p.open_thread("m1".into(), window, cx));
     assert_eq!(fields(&pane, vcx), [None, at("m2", "And broad beans")]);
+    store.update(vcx, |s, cx| s.start_editing(None, false, cx));
+
+    // The reply is edited again while its save is out, and the thread closed: the
+    // newer words come first, whether they or the refusal were there first.
+    for refused_first in [true, false] {
+        let mut slow = Some(daemon.hold::<methods::ChannelsEditMessage>());
+        store.update(vcx, |s, cx| {
+            s.start_editing(Some("m2".into()), true, cx);
+            s.save_edit("m2", "One row".into(), cx);
+            s.start_editing(Some("m2".into()), true, cx);
+            s.edits("m2", "Two rows".into());
+        });
+        vcx.run_until_parked();
+        if refused_first {
+            slow.take();
+        }
+        vcx.run_until_parked();
+        pane.update_in(vcx, |p, window, cx| p.close_thread(window, cx));
+        store.update(vcx, |s, cx| s.start_editing(Some("m1".into()), false, cx));
+        drop(slow);
+        assert_eq!(fields(&pane, vcx), [at("m1", "beans"), None]);
+        store.update(vcx, |s, cx| s.start_editing(None, false, cx));
+        pane.update_in(vcx, |p, window, cx| p.open_thread("m1".into(), window, cx));
+        for words in ["Two rows", "One row"] {
+            assert_eq!(
+                fields(&pane, vcx),
+                [None, at("m2", words)],
+                "{refused_first}"
+            );
+            vcx.simulate_keystrokes("escape");
+        }
+        assert_eq!(fields(&pane, vcx), [None, None]);
+    }
 }
 
 /// Refused while another message is being edited, the words wait for that to end, and
