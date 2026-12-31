@@ -94,7 +94,7 @@ impl DraftsRead {
         }
         let nobodys = (list.accounts.iter())
             .find(|one| one.id == account)
-            .is_some_and(|one| one.user.is_none());
+            .is_some_and(|one| one.user.is_none() && !one.has_session);
         Some(cx.update(|cx| {
             let of = &mut cx.default_global::<Self>().of;
             let known = of.entry(account.into()).or_default();
