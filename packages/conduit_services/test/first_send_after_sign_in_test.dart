@@ -293,8 +293,9 @@ void main() {
       ]);
       await pumpEventQueue();
       final say = hold.scope.container.read(chatVoiceSendProvider);
+      final stored = owui.chats.nextNewChat;
       await say(null, 'Herons?');
-      expect(owui.chats.stored.values.single['folder_id'], isNull);
+      expect((await stored)['folder_id'], isNull);
     });
   }
 
