@@ -117,16 +117,8 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
       if (event.type == 'session.info') {
         _adoptWorkingDirectory(event.sessionId, event.payload['cwd']);
         _adoptSessionTitle(event.sessionId, event.payload['title']);
-        // A session authority sends its whole queue with every change.
-        if (_rpc.sessionAuthority) {
-          _adoptQueue(
-            event.sessionId,
-            event.payload['pending'],
-            epoch: event.replayEpoch,
-            sequence: event.seq,
-          );
-        }
       }
+      _noteSessionEvent(event);
       // Auto-titling names the session by its stored key in the payload.
       if (event.type == 'session.title') {
         _adoptSessionTitle(

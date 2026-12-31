@@ -1125,6 +1125,88 @@ void main() {
       });
     }
 
+    /// Ordering: a first turn runs to its end on this socket, with a question that
+    /// was answered elsewhere; the socket drops between the second prompt's admission
+    /// and the first event of its turn. Hermes can tell the queue again after the
+    /// first turn, or not.
+    for (final listed in [true, false]) {
+      test('a second turn whose first words were missed gets nothing of the first, '
+          '${listed ? 'the queue told in between' : 'no word of the queue'}',
+          () async {
+        final gateway = _Gateway(authority: true, epoch: 'ep-1')
+          ..running = true;
+        final log = <Map<String, Object?>>[];
+        Map<String, Object?> frame(int turn, String type, [Map? payload]) {
+          final frame = {
+            ...gateway.numbered(type, {...?payload}),
+            'admission_id': 'adm-$turn',
+          };
+          log.add(frame);
+          return frame;
+        }
+
+        var turns = 0;
+        Object? answers(String method, Map params) => switch (method) {
+          'prompt.submit' => {'admission_id': 'adm-${++turns}'},
+          'prompt.receipt' => {'status': 'running'},
+          'session.events.since' => {
+            'events': [
+              for (final frame in log)
+                if ((frame['seq']! as int) > (params['last_sequence'] as int))
+                  frame,
+            ],
+            'latest_seq': log.length,
+            'truncated': false,
+            'epoch': 'ep-1',
+            'replay_epoch': 'ep-1',
+          },
+          _ => null,
+        };
+        final service = _service(gateway);
+        gateway.handler = answers;
+        final first = await _send(service, gateway);
+        await first.acknowledged;
+        for (final (type, payload) in [
+          ('message.start', null),
+          ('message.delta', {'text': 'Which pier?'}),
+          (
+            'clarify.request',
+            {
+              'prompt_id': 'old-question',
+              'execution_generation': 2,
+              'question': 'Which pier?',
+            },
+          ),
+          ('message.delta', {'text': ' North.'}),
+          ('message.complete', {'text': 'Which pier? North.'}),
+          (
+            'session.info',
+            {'running': false, if (listed) 'pending': <Object?>[]},
+          ),
+        ]) {
+          gateway.send(frame(1, type, payload));
+        }
+        check(_text(await first.events)).equals('Which pier? North.');
+        await pumpEventQueue();
+
+        gateway.handler = answers;
+        final second = await _send(service, gateway);
+        await second.acknowledged;
+        final before = log.length;
+        await gateway.drop();
+        frame(2, 'message.start');
+        frame(2, 'message.delta', {'text': 'Tide tables are posted.'});
+        frame(2, 'message.complete', {'text': 'Tide tables are posted.'});
+        frame(2, 'session.info', {'running': false});
+
+        final events = await second.events;
+        check(_text(events)).equals('Tide tables are posted.');
+        check(events.whereType<HermesDecisionRequested>()).isEmpty();
+        check(gateway.calls('session.events.since').single['last_sequence'])
+            .equals(before);
+      });
+    }
+
     /// Ordering: the socket drops after "Tide "; the replay of "tables
     /// are " is out when the new socket's live "posted.", completion and
     /// idle arrive. The live words are held and follow the replayed ones.
