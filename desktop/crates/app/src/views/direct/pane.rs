@@ -1318,7 +1318,8 @@ impl Render for DirectPane {
             ),
         );
         sections.push(self.mcp_section(&l10n, cx));
-        if let Some(options) = self.options.clone() {
+        let options = self.options.clone();
+        if let Some(options) = &options {
             let images: Vec<Choice> = options
                 .images_per_request_choices
                 .iter()
@@ -1357,8 +1358,8 @@ impl Render for DirectPane {
         }
         sections.extend(self.search_not_loaded(&l10n, cx));
         // Of models that a connection may still have to name.
-        if let Some(options) = self.options.clone() {
-            sections.extend(self.context_section(&options, &l10n, window, cx));
+        if let Some(options) = &options {
+            sections.extend(self.context_section(options, &l10n, window, cx));
         }
         // It comes, fails and grows with the server: last, as on the phone,
         // where it moves nothing.

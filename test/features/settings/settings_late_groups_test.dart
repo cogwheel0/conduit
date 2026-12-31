@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../../support/fake_time.dart';
 import '../automations/automation_harness.dart';
 
 final _l10n = AppLocalizationsEn();
@@ -145,10 +146,10 @@ void main() {
     ('a connection that was never reached', false),
     ('one whose models are known from the run before', true),
   ]) {
-    testWidgets(
+    fakeTimeTest(
       'the models without a context limit of $whose leave the rest in '
       'place',
-      (tester) async {
+      () async {
         final kept = <String>[];
         Future<ProviderContainer> run() async {
           final container = ProviderContainer(
@@ -179,10 +180,10 @@ void main() {
           );
           addTearDown(container.dispose);
           container
-          ..listen(directConnectionProfilesProvider, (_, _) {})
-          ..listen(directMcpServersProvider, (_, _) {})
-          ..listen(directModelDiscoveryProvider, (_, _) {});
-          await tester.pump(const Duration(milliseconds: 100));
+            ..listen(directConnectionProfilesProvider, (_, _) {})
+            ..listen(directMcpServersProvider, (_, _) {})
+            ..listen(directModelDiscoveryProvider, (_, _) {});
+          await Future<void>.delayed(const Duration(milliseconds: 100));
           return container;
         }
 
@@ -197,13 +198,13 @@ void main() {
 
         if (known) {
           await run();
-          await tester.pump(const Duration(seconds: 5));
+          await Future<void>.delayed(const Duration(seconds: 5));
           check(kept).isNotEmpty();
         }
         final container = await run();
         final waiting = page(container);
         check(lists(waiting)).equals(known);
-        await tester.pump(const Duration(seconds: 5));
+        await Future<void>.delayed(const Duration(seconds: 5));
         final come = page(container);
         check(lists(come)).isTrue();
         if (known) {
