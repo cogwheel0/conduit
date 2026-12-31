@@ -51,11 +51,13 @@ impl Transcript {
         }
         self.room.height += by_box;
         self.at_real_end();
+        let mut by_itself = all - was - by_box;
+        // What went first: the answer's next words don't take that room once more.
+        self.room.over = (self.room.over + by_itself.min(0.)).max(0.);
         if let Some(grown) = grown.filter(|by| *by > 0. && self.chase.is_some()) {
             let least = self.room.over.min(self.dock.notices.get());
             self.room.over = (self.room.over - grown).max(least);
         }
-        let mut by_itself = all - was - by_box;
         if by_itself > 0. {
             // Not the room still held for what went.
             let held = (self.room.height - by_box - was).max(0.);
@@ -66,7 +68,8 @@ impl Transcript {
             if self.list.is_following_tail() && self.rest.is_none() && self.chase.is_none() {
                 self.keep_place();
             }
-            self.room.over = (self.room.over + by_itself).clamp(0., (all - message_box).max(0.));
+            let over = self.room.over + by_itself.max(0.);
+            self.room.over = over.clamp(0., (all - message_box).max(0.));
         }
         if self.room.height <= all || self.has_room {
             self.room.height = all;
