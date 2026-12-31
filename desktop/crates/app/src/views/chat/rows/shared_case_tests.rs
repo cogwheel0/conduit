@@ -231,7 +231,7 @@ fn retry_in_another_columns_error_moves_the_chat_there_first(cx: &mut TestAppCon
 
 /// The suggestions a row offers, as the core's `assistantFollowUpsView` has
 /// it. The daemon trims them and sends three at most, as here. The desktop
-/// makes no room where it offers none, so `shown` is not its own to hold.
+/// makes room for them (`shown`) only where it offers some.
 #[test]
 fn the_core_shared_follow_up_cases() {
     let results = cases("transcript/follow_ups.json")
@@ -260,12 +260,27 @@ fn the_core_shared_follow_up_cases() {
             };
             let offered = follow_ups_of(&item, &flags)
                 .filter(|_| offers_follow_ups(&item, bool_at(input, "footerShown", false)));
-            let want = strings_at(f["expected"].as_object().unwrap(), "offered");
-            (case.name.clone(), same(offered.unwrap_or_default(), want))
+            let expected = f["expected"].as_object().unwrap();
+            let room = same(offered.is_some(), bool_at(expected, "shown", false));
+            let want = strings_at(expected, "offered");
+            assert_eq!(offered.unwrap_or_default(), want, "{:?}", case.name);
+            (case.name.clone(), room)
         })
         .collect();
-    verdict("transcript/follow_ups.json", results, &[]);
+    verdict("transcript/follow_ups.json", results, FOLLOW_UP_DIFFERENCES);
 }
+
+/// Cases on which the desktop differs from the core, on purpose.
+const FOLLOW_UP_DIFFERENCES: &[(&str, &str)] = &[
+    (
+        "kept odd case: a read-only chat makes room for suggestions but offers none",
+        "the desktop leaves no empty room",
+    ),
+    (
+        "kept odd case: only blank suggestions make room but offer none",
+        "the desktop leaves no empty room",
+    ),
+];
 
 /// When a running answer says that it waits, as the core's
 /// `assistantShowsThinkingLabel` has it. The answer comes as the daemon sends
