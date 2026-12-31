@@ -338,6 +338,39 @@ void main() {
     });
   }
 
+  test('one that the socket brings while Retry looks for it is not sent a '
+      'second time', () {
+    inChannel((async) {
+      send('ok');
+      async.flushMicrotasks();
+      final post = server.posts.single;
+      final row = server.store('ok');
+      server.readable = false;
+      post.answer.completeError(_lost);
+      async.elapse(const Duration(minutes: 1));
+      expect(shown(), ['Hello', 'ok', 'ok!']);
+
+      server.readable = true;
+      final looks = server.gate = Completer<void>();
+      final found = <ChannelMessage>[];
+      unawaited(sends().again(post.tempId).then(found.add));
+      async.flushMicrotasks();
+      event(post, row);
+      async.flushMicrotasks();
+      looks.complete();
+      async.elapse(const Duration(seconds: 1));
+
+      expect(server.posts, hasLength(1));
+      expect(found.single.id, row['id']);
+      expect(shown(), ['Hello', 'ok', 'ok']);
+
+      // The same words written again are another message.
+      send('ok');
+      async.flushMicrotasks();
+      expect(server.posts, hasLength(2));
+    });
+  });
+
   test('messages go in the order written, one that fails stays where it was '
       'sent, and Retry puts it at the end', () {
     inChannel((async) {

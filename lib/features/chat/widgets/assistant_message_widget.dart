@@ -1023,7 +1023,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         output,
         streaming: _uiTreatsAsStreaming,
       ),
-      answerId: widget.message.id,
+      answerId: firstShownId(ref, widget.message.id),
       text: (text, piece) => _buildEnhancedMarkdownContent(
         text,
         piece: piece,

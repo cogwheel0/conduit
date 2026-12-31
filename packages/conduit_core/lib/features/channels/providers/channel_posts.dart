@@ -77,8 +77,15 @@ class ChannelPosts {
 
   bool isTaken(String messageId) => _taken.contains(messageId);
 
+  /// Those of [_running] that the server has after all, by their [_Post.tempId]:
+  /// the socket can bring one while it is looked for.
+  final _found = <String, ChannelMessage>{};
+
   /// The server has the post [tempId]: it is [message].
   void taken(String tempId, ChannelMessage message) {
+    if (_running.keys.any((post) => post.tempId == tempId)) {
+      _found[tempId] = message;
+    }
     _unsettled.removeWhere((post, _) => post.tempId == tempId);
     _taken.add(message.id);
     _answered = max(_answered, message.createdAt ?? 0);
@@ -119,7 +126,10 @@ class ChannelPosts {
       await before;
       return await _post(post, files, onSend);
     } finally {
-      if (identical(_running[post], done.future)) _running.remove(post);
+      if (identical(_running[post], done.future)) {
+        _running.remove(post);
+        _found.remove(tempId);
+      }
       done.complete();
     }
   }
@@ -131,7 +141,7 @@ class ChannelPosts {
   ) async {
     final earlier = _unsettled[post];
     if (earlier != null) {
-      final taken = await _find(post, earlier);
+      final taken = await _find(post, earlier) ?? _found[post.tempId];
       if (taken != null) return _settled(post, taken);
     }
     final since =
