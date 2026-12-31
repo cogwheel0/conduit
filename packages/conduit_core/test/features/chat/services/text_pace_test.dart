@@ -30,8 +30,6 @@ void main() {
               ).substring(0, closedMarkupEnd(_first(text, count))),
             ),
         ]).deepEquals(it['drawn'] as List);
-        check(_count(text.substring(0, lastChunkStart(text))))
-            .equals(it['chunk'] as int);
       });
     }
   });

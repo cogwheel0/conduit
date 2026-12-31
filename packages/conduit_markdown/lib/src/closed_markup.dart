@@ -1,6 +1,6 @@
 /// How much of an answer still being written can be drawn without showing
 /// markup that has not closed yet. The Mac app has the same rule
-/// (`streaming_cut` and `stable_chunks` in `views/chat/markdown.rs`), and
+/// (`streaming_cut` in `views/chat/markdown.rs`), and
 /// `text_pace.json` holds both to the same cases: change them together.
 library;
 
@@ -32,7 +32,13 @@ int utf8LengthOf(String text, [int start = 0, int? end]) {
 
 /// Fenced code and display math, read line by line.
 class _Blocks {
-  final _fences = FenceScanner(sections: false);
+  _Blocks() : _fences = FenceScanner(sections: false);
+
+  _Blocks.of(_Blocks other)
+    : _fences = other._fences.copy(),
+      _math = other._math;
+
+  final FenceScanner _fences;
   int? _math;
 
   static final _marks = RegExp(r'(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*');
@@ -70,140 +76,207 @@ class _Blocks {
     }
     return role;
   }
-
-  /// Whether the code whose opening line was read last begins in [rest].
-  bool codeBegins(String rest) {
-    final fences = _fences.copy();
-    for (final line in rest.split('\n')) {
-      switch (fences.read(line)) {
-        case FenceRole.closing:
-          return true;
-        case FenceRole.code:
-          if (fences.place(line).content.trim().isNotEmpty) return true;
-        case FenceRole.none || FenceRole.opening:
-          if (line.trim().isNotEmpty) return true;
-      }
-    }
-    return false;
-  }
 }
 
 final _bareMarker = RegExp(r' *(?:[-*+>]|#{1,6}|\d{1,9}[.)])\s*$');
 final _listOrTable = RegExp(r'\s*(?:\||[-*+] |\d+[.)] )');
 final _letterOrDigit = RegExp(r'[\p{Alphabetic}\p{N}]', unicode: true);
 
-/// Where the last part of [text] begins that is not settled: every place
-/// before it stays drawn as it is, whatever is written after it, and no markup
-/// reaches over it.
-int lastChunkStart(String text) {
-  if (text.length * 3 < _chunkMin * 2 || utf8LengthOf(text) < _chunkMin * 2) {
-    return 0;
-  }
-  final blocks = _Blocks();
-  var start = 0;
-  var bytes = 0;
-  var previous = '';
-  // The end of a chunk that can end here, if the next line with text lets it.
-  int? ends;
-  for (var from = 0; from < text.length;) {
-    final newline = text.indexOf('\n', from);
-    final to = newline < 0 ? text.length : newline + 1;
-    final line = text.substring(from, newline < 0 ? to : newline);
-    final blank = line.trim().isEmpty;
-    if (!blank && ends != null) {
-      if (!line.startsWith(' ') &&
-          !line.startsWith('\t') &&
-          _listOrTable.matchAsPrefix(line) == null) {
-        bytes -= utf8LengthOf(text, start, ends);
-        start = ends;
-      }
-      ends = null;
-    }
-    blocks.read(line);
-    bytes += utf8LengthOf(text, from, to);
-    from = to;
-    if (!blank) {
-      previous = line;
-    } else if (ends == null &&
-        !blocks.inBlock &&
-        bytes >= _chunkMin &&
-        _listOrTable.matchAsPrefix(previous) == null) {
-      ends = to;
-    }
-  }
-  return start;
-}
-
-/// Where [text] ends without the markup that has not closed in it: a formula,
+/// Where a text ends without the markup that has not closed in it: a formula,
 /// bold or a link being written, half a fence, a list's mark alone. Each is
 /// held for so many bytes at most, so that a stray mark costs a moment.
 ///
-/// Where it stands [asWritten] by the model a `$` can be a price, and `<` begins
-/// a tag. Without it a `$` that is no formula is `\$`.
-int closedMarkupEnd(String text, {bool asWritten = false}) {
-  final length = text.length;
-  var cut = length;
-  void hold(int at, int cap) {
-    if (at < cut && length - at <= cap && utf8LengthOf(text, at) <= cap) {
-      cut = at;
+/// It remembers how the text stood at the end of a line, and reads on from there
+/// as more is written: a list or a table of any length costs its last line.
+///
+/// Where the text stands [asWritten] by the model a `$` can be a price, and `<`
+/// begins a tag. Without it a `$` that is no formula is `\$`.
+class OpenMarkup {
+  OpenMarkup({this.asWritten = false});
+
+  final bool asWritten;
+  _Standing _settled = _Standing();
+
+  /// How much of [text] up to [end] can be drawn. Nothing before [settled] will
+  /// be asked about again.
+  int closedEnd(String text, int end, {int settled = 0}) {
+    if (_settled.at > end) _settled = _Standing();
+    final now = _Standing.of(_settled);
+    while (now.at < end) {
+      final newline = text.indexOf('\n', now.at);
+      if (newline < 0 || newline >= end) break;
+      now.readLine(text, now.at, newline, end, true, asWritten);
+      now.at = newline + 1;
+      if (now.at <= settled) _settled = _Standing.of(now);
+    }
+    if (now.at < end) now.readLine(text, now.at, end, end, false, asWritten);
+    return now.closed(text, end);
+  }
+}
+
+/// [OpenMarkup.closedEnd] of the whole of a [text] that is looked at once.
+int closedMarkupEnd(String text, {bool asWritten = false}) =>
+    OpenMarkup(asWritten: asWritten).closedEnd(text, text.length);
+
+/// What is open at a place in a text.
+class _Standing {
+  _Standing() : blocks = _Blocks();
+
+  _Standing.of(_Standing other)
+    : at = other.at,
+      blocks = _Blocks.of(other.blocks),
+      opening = other.opening,
+      display = other.display,
+      writtenDisplay = other.writtenDisplay,
+      bytes = other.bytes,
+      afterList = other.afterList,
+      canEnd = other.canEnd {
+    emphasis.addAll(other.emphasis);
+  }
+
+  /// Where the line begins that is read next.
+  int at = 0;
+  final _Blocks blocks;
+
+  /// Where a code block was opened that has no code yet.
+  int? opening;
+  int? display, writtenDisplay;
+  final emphasis = <({int mark, int count, int at})>[];
+
+  // Within the line read last.
+  int? inlineMath, writtenInline, codeAt, linkAt;
+  int codeTicks = 0;
+  int linkDepth = 0;
+  final brackets = <int>[];
+
+  /// What that line itself keeps back, and for how many bytes.
+  final holds = <(int, int)>[];
+
+  /// How long the text is since the last place nothing reaches over, whether a
+  /// list or a table stood last, and whether such a place is here if the next
+  /// line lets it.
+  int bytes = 0;
+  bool afterList = false;
+  bool canEnd = false;
+
+  void _endLineSpans() => inlineMath = codeAt = linkAt = writtenInline = null;
+
+  int closed(String text, int end) {
+    var cut = end;
+    void hold(int? at, int cap) {
+      if (at != null &&
+          at < cut &&
+          end - at <= cap &&
+          utf8LengthOf(text, at, end) <= cap) {
+        cut = at;
+      }
+    }
+
+    for (final (at, cap) in holds) {
+      hold(at, cap);
+    }
+    hold(opening, _holdInline);
+    hold(display, _holdDisplayMath);
+    hold(inlineMath, _holdInline);
+    hold(writtenDisplay, _holdDisplayMath);
+    hold(writtenInline, _holdWrittenMath);
+    hold(codeAt, _holdInline);
+    for (final (mark: _, :count, :at) in emphasis) {
+      hold(at, count >= 2 ? _holdStrong : _holdEmphasis);
+    }
+    hold(brackets.firstOrNull, _holdInline);
+    hold(linkAt, _holdLink);
+    // A picture is held from its `!`.
+    if (cut > 0 &&
+        cut < end &&
+        text.codeUnitAt(cut) == 0x5B &&
+        text.codeUnitAt(cut - 1) == 0x21) {
+      cut--;
+    }
+    return cut;
+  }
+
+  /// Reads the line of [text] from [from] to [end], a [complete] one or the last
+  /// of what there is up to [length].
+  void readLine(
+    String text,
+    int from,
+    int end,
+    int length,
+    bool complete,
+    bool asWritten,
+  ) {
+    final line = text.substring(from, end);
+    final blank = line.trim().isEmpty;
+    if (canEnd && !blank) {
+      canEnd = false;
+      if (!line.startsWith(' ') &&
+          !line.startsWith('\t') &&
+          _listOrTable.matchAsPrefix(line) == null) {
+        bytes = 0;
+        display = null;
+      }
+    }
+    bytes += utf8LengthOf(text, from, end) + (complete ? 1 : 0);
+    _readMarkup(text, line, from, end, length, complete, asWritten);
+    if (!blank) {
+      afterList = _listOrTable.matchAsPrefix(line) != null;
+    } else if (complete && !blocks.inBlock && !afterList) {
+      canEnd |= bytes >= _chunkMin;
     }
   }
 
-  final blocks = _Blocks();
-  int? display, inlineMath, writtenDisplay, writtenInline;
-  int? codeAt;
-  var codeTicks = 0;
-  final emphasis = <({int mark, int count, int at})>[];
-  final brackets = <int>[];
-  int? linkAt;
-  var linkDepth = 0;
-  void endLineSpans() => inlineMath = codeAt = linkAt = writtenInline = null;
-
-  for (var from = 0; from < length;) {
-    final newline = text.indexOf('\n', from);
-    final complete = newline >= 0;
-    final end = complete ? newline : length;
-    final line = text.substring(from, end);
+  void _readMarkup(
+    String text,
+    String line,
+    int from,
+    int end,
+    int length,
+    bool complete,
+    bool asWritten,
+  ) {
+    final blank = line.trim().isEmpty;
     final role = blocks.inMath || display == null && writtenDisplay == null
         ? blocks.read(line)
         : FenceRole.none;
+    if (opening != null &&
+        (role == FenceRole.closing ||
+            !(role == FenceRole.code
+                ? blocks._fences.place(line).content.trim().isEmpty
+                : blank))) {
+      opening = null;
+    }
     switch (role) {
       case FenceRole.none:
         break;
       case FenceRole.code:
         // A closing fence being typed is no code.
         if (!complete && _closingBegins(line, blocks._fences)) {
-          hold(from, _holdInline);
+          holds.add((from, _holdInline));
         }
-        from = end + 1;
-        continue;
+        return;
       case FenceRole.closing:
-        if (!complete) hold(from, _holdInline);
-        from = end + 1;
-        continue;
+        if (!complete) holds.add((from, _holdInline));
+        return;
       case FenceRole.opening:
-        endLineSpans();
+        _endLineSpans();
         emphasis.clear();
         brackets.clear();
         // Its box comes with the first of its code, never empty.
-        if (!complete || !blocks.codeBegins(text.substring(end + 1))) {
-          hold(from, _holdInline);
-        }
-        from = end + 1;
-        continue;
+        opening = from;
+        return;
     }
-    if (complete && line.trim().isEmpty) {
-      endLineSpans();
+    if (complete && blank) {
+      _endLineSpans();
       writtenDisplay = null;
       emphasis.clear();
       brackets.clear();
-      from = end + 1;
-      continue;
+      return;
     }
     if (!complete &&
         display == null &&
         _bareMarker.matchAsPrefix(line) != null) {
-      hold(from, _holdInline);
+      holds.add((from, _holdInline));
     }
 
     int? after(int at) => at < length ? text.codeUnitAt(at) : null;
@@ -217,7 +290,8 @@ int closedMarkupEnd(String text, {bool asWritten = false}) {
 
     // A `$` that may be a formula or a price, `count` units wide.
     int dollar(int at, int width) {
-      if (text.startsWith(width == 2 ? r'\$' : r'$', at + width)) {
+      if (at + width * 2 <= length &&
+          text.startsWith(width == 2 ? r'\$' : r'$', at + width)) {
         if (writtenDisplay != null) {
           writtenDisplay = null;
         } else if (text.substring(from, at).trim().isEmpty) {
@@ -253,7 +327,7 @@ int closedMarkupEnd(String text, {bool asWritten = false}) {
         final next = after(at + 1);
         final inMath = inlineMath != null || display != null;
         if (next == null) {
-          hold(at, _holdInline);
+          holds.add((at, _holdInline));
         } else if (next == 0x5B && !inMath) {
           display = at;
         } else if (next == 0x5D && display != null) {
@@ -297,7 +371,7 @@ int closedMarkupEnd(String text, {bool asWritten = false}) {
           continue;
         case 0x2A || 0x5F || 0x7E:
           final count = run(at, unit);
-          _flank(emphasis, unit, count, at, text);
+          _flank(emphasis, unit, count, at, text, length);
           at += count;
           continue;
         case 0x5B:
@@ -324,44 +398,24 @@ int closedMarkupEnd(String text, {bool asWritten = false}) {
         case 0x3C when asWritten:
           final next = after(at + 1);
           if (next == null) {
-            hold(at, _holdInline);
+            holds.add((at, _holdInline));
           } else if (next == 0x2F || next == 0x21 || _isLetter(next)) {
             final close = line.indexOf('>', at - from);
             if (close >= 0) {
               at = from + close + 1;
               continue;
             }
-            if (!complete) hold(at, _holdInline);
+            if (!complete) holds.add((at, _holdInline));
           }
       }
       at++;
     }
     if (complete) {
-      endLineSpans();
+      _endLineSpans();
       emphasis.removeWhere((it) => it.count < 2);
       brackets.clear();
     }
-    from = end + 1;
   }
-
-  if (display case final at?) hold(at, _holdDisplayMath);
-  if (inlineMath case final at?) hold(at, _holdInline);
-  if (writtenDisplay case final at?) hold(at, _holdDisplayMath);
-  if (writtenInline case final at?) hold(at, _holdWrittenMath);
-  if (codeAt case final at?) hold(at, _holdInline);
-  for (final (mark: _, :count, :at) in emphasis) {
-    hold(at, count >= 2 ? _holdStrong : _holdEmphasis);
-  }
-  if (brackets.isNotEmpty) hold(brackets.first, _holdInline);
-  if (linkAt case final at?) hold(at, _holdLink);
-  // A picture is held from its `!`.
-  if (cut > 0 &&
-      cut < length &&
-      text.codeUnitAt(cut) == 0x5B &&
-      text.codeUnitAt(cut - 1) == 0x21) {
-    cut--;
-  }
-  return cut;
 }
 
 const _tick = 0x60;
@@ -392,6 +446,7 @@ void _flank(
   int count,
   int at,
   String text,
+  int length,
 ) {
   if (mark == 0x7E && count != 2) return;
   bool closes() {
@@ -404,7 +459,7 @@ void _flank(
   }
 
   final before = at == 0 ? null : text.codeUnitAt(at - 1);
-  final next = at + count < text.length ? text.codeUnitAt(at + count) : null;
+  final next = at + count < length ? text.codeUnitAt(at + count) : null;
   final spaceBefore = before == null || _isSpace(before);
   final markBefore = before != null && _isMark(before);
   if (next == null) {

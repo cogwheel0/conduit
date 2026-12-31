@@ -399,15 +399,13 @@ mod tests {
         };
         let mut results = vec![];
         for case in cases_at("text_pace.json", "open") {
-            let f = case.take(&["text", "drawn", "chunk"]);
+            let f = case.take(&["text", "drawn"]);
             let md = f["text"].as_str().unwrap();
             let drawn: Vec<usize> = (0..=md.chars().count() as u64)
                 .map(|n| &md[..at(md, n)])
                 .map(|md| md[..streaming_cut(md)].chars().count())
                 .collect();
-            let chunk = md[..chunk_start(md)].chars().count();
-            let want = (places(&f["drawn"]), f["chunk"].as_u64().unwrap() as usize);
-            results.push((case.name.clone(), same((drawn, chunk), want)));
+            results.push((case.name.clone(), same(drawn, places(&f["drawn"]))));
         }
         for case in cases_at("text_pace.json", "cases") {
             let f = case.take(&[

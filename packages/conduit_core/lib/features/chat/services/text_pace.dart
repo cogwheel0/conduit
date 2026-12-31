@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:characters/characters.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show closedMarkupEnd, lastChunkStart, utf8LengthOf;
+    show OpenMarkup, utf8LengthOf;
 
 /// An answer's text let out at a steady rate while it is written, a few
 /// characters a frame, however it arrives: at about the rate it comes at, a
@@ -53,7 +53,7 @@ class TextPace {
   /// In UTF-8 bytes, as the Mac counts them.
   static const _fresh = 400;
 
-  /// Whether the text is as the model wrote it (see [closedMarkupEnd]).
+  /// Whether the text is as the model wrote it (see [OpenMarkup]).
   final bool asWritten;
 
   int _shown = 0;
@@ -62,7 +62,10 @@ class TextPace {
   double _arrivalRate = 0;
   Duration _last;
   Duration? _ended;
-  int _base = 0;
+
+  /// How the text stands where it was read to last, and where it is out to.
+  late OpenMarkup _read = OpenMarkup(asWritten: asWritten);
+  late OpenMarkup _out = OpenMarkup(asWritten: asWritten);
   int _seenLength = 0;
   String _seenTail = '';
 
@@ -74,10 +77,9 @@ class TextPace {
   /// How much of [text] may be out: all of it once [done].
   int target(String text, {required bool done}) {
     if (done) return text.length;
-    if (!isContinuedBy(text)) _base = 0;
-    final base = _chunkBase(text, text.length);
-    final end = closedMarkupEnd(text.substring(base), asWritten: asWritten);
-    return math.max(base + end, math.min(_shown, text.length));
+    if (!isContinuedBy(text)) _forget();
+    final end = _read.closedEnd(text, text.length, settled: text.length);
+    return math.max(end, math.min(_shown, text.length));
   }
 
   /// Whether [text] still begins with what is out.
@@ -89,7 +91,7 @@ class TextPace {
   void reset(String text, int target) {
     _shown = _arrived = _whole(text, target);
     _carry = 0;
-    _base = 0;
+    _forget();
     _see(text);
   }
 
@@ -160,19 +162,15 @@ class TextPace {
     _seenTail = text.substring(math.max(0, _shown - 64), _shown);
   }
 
-  int _chunkBase(String text, int upTo) {
-    if (upTo < _base) return lastChunkStart(text.substring(0, upTo));
-    return _base += lastChunkStart(text.substring(_base, upTo));
+  void _forget() {
+    _read = OpenMarkup(asWritten: asWritten);
+    _out = OpenMarkup(asWritten: asWritten);
   }
 
   /// The first place from [at] on where no markup is open: a span the answer
   /// closed by [goal] goes out whole.
   int _closedFrom(String text, int at, int goal) {
-    final base = _chunkBase(text, at);
-    bool isOpen(int end) {
-      final part = text.substring(base, end);
-      return closedMarkupEnd(part, asWritten: asWritten) < part.length;
-    }
+    bool isOpen(int end) => _out.closedEnd(text, end, settled: at) < end;
 
     if (!isOpen(at)) return at;
     final next = _advance(text, at, 1, goal);
