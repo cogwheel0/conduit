@@ -7,7 +7,8 @@ import 'package:conduit_core/database/daos/outbox_https_only.dart'
     show kHttpsOnlyError;
 import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/account_storage_isolation.dart';
-import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/app_database.dart'
+    show AppDatabase, NoteRow;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/error/api_error.dart';
@@ -37,6 +38,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
@@ -224,6 +226,23 @@ final class NotesService {
           ),
         );
       }
+      // Any other one stored for the account is shown as it is, and the
+      // server's read behind it, unless that said it has none for it.
+      if (row != null &&
+          !_askFirst.contains((scope, id)) &&
+          await _readableHere(db, row)) {
+        account.require('note $id was read');
+        _readBehind(account, db, row);
+        return _naming(
+          copy,
+          _detail(
+            Note.fromJson(noteRowToServer(row)),
+            access,
+            pageId: pageId,
+            scope: scope,
+          ),
+        );
+      }
     }
     // Read fresh: the provider caches by id, and a note edited in another
     // window or on another device should not open as it was.
@@ -235,6 +254,7 @@ final class NotesService {
         if (!_container.read(isOnlineProvider)) throw _notReached(id);
         return null;
       }
+      _askFirst.remove((scope, id));
       if (db == null) {
         return _detail(note, access, pageId: pageId, scope: scope);
       }
@@ -255,10 +275,81 @@ final class NotesService {
       );
     } on Object catch (error) {
       if (_notFound(error)) return null;
+      if (_forbidden(error)) {
+        throw RpcError(
+          code: ConduitErrorCodes.unauthorized,
+          debugMessage: 'note $id may not be read any more',
+        );
+      }
       if (noteServerNotReached(error)) throw _notReached(id);
       rethrow;
     }
   }
+
+  /// Notes whose stored copy the server gave this account no other for: they are
+  /// asked for before they are shown, by account.
+  final Set<(String?, String)> _askFirst = <(String?, String)>{};
+
+  /// Notes being read behind their stored copy ([_readBehind]).
+  final Map<(String?, String), Future<void>> _behind =
+      <(String?, String), Future<void>>{};
+
+  Future<bool> _readableHere(AppDatabase db, NoteRow row) async {
+    final userId = _container.read(currentUserProvider2)?.id;
+    return userId != null &&
+        userId.isNotEmpty &&
+        await db.notesDao.getNoteForUser(row.id, userId: userId) != null;
+  }
+
+  /// Reads the note of [shown], just answered as it is stored, from its server.
+  /// The windows hear of it only when it is another one by then: its words, the
+  /// right to edit it, or that it is there at all.
+  void _readBehind(AccountScope account, AppDatabase db, NoteRow shown) {
+    final id = shown.id;
+    if (id.startsWith('local:')) return;
+    final key = (account.preferenceAccount, id);
+    _behind[key] ??= () async {
+      (String, String?, NoteWriteAccess) said(NoteRow row) => (
+        row.title,
+        row.data,
+        noteRowWriteAccess(
+          row,
+          accountId: _container.read(currentUserProvider2)?.id,
+        ),
+      );
+      final before = said(shown);
+      var there = true;
+      try {
+        _container.invalidate(noteByIdProvider(id));
+        there =
+            await readSettled(_container, noteByIdProvider(id).future) != null;
+      } on Object catch (error) {
+        // Not reached, or failing: the stored one stands.
+        if (!_notFound(error) && !_forbidden(error)) return;
+        there = false;
+      }
+      if (!account.isCurrent) return;
+      final now = await db.notesDao.getNote(id);
+      if (!account.isCurrent) return;
+      if (!there) _askFirst.add(key);
+      if (!there || now == null || now.deleted || said(now) != before) {
+        _changed(id);
+      }
+    }().catchError((Object error) {
+      DebugLogger.error(
+        'note-not-read-behind',
+        scope: 'daemon/notes',
+        error: error,
+      );
+    }).whenComplete(() => _behind.remove(key));
+  }
+
+  static bool _forbidden(Object error) => switch (error) {
+    ApiError(type: ApiErrorType.authorization) => true,
+    DioException(response: Response(statusCode: 403)) => true,
+    DioException(error: ApiError(type: ApiErrorType.authorization)) => true,
+    _ => false,
+  };
 
   /// Not on this device, and its server can't be asked: not a missing note.
   static RpcError _notReached(String id) => RpcError(

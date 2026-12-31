@@ -757,7 +757,14 @@ impl NotePane {
                             cx.notify();
                         }
                     },
-                    Err(e) => log::warn!("notes.get (refresh): {e}"),
+                    Err(e) => {
+                        log::warn!("notes.get (refresh): {e}");
+                        // No longer one this account may read.
+                        if e.code == conduit_protocol::ErrorCode::Unauthorized {
+                            this.set_load(Load::Failed(e.to_string()), cx);
+                            cx.notify();
+                        }
+                    }
                 }
             });
         })

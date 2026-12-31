@@ -403,6 +403,23 @@ fn a_note_deleted_elsewhere_goes_on_in_what_is_left_of_it(cx: &mut TestAppContex
     });
 }
 
+/// Shown as it is stored, the server then says that the account may not read it any
+/// more: it closes. Any other failure leaves it.
+#[gpui_kit::test]
+fn a_note_that_may_not_be_read_any_more_closes(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    for (code, closes) in [("rpc.timeout", false), ("rpc.unauthorized", true)] {
+        daemon.on::<methods::NotesGet>(move |_| {
+            Err(conduit_daemon::protocol::error(code, "refused"))
+        });
+        pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+        vcx.run_until_parked();
+        let closed = pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)));
+        assert_eq!(closed, closes, "{code}");
+    }
+}
+
 /// Words that were stored before the server could refuse them, and the page
 /// read again without the right to edit: what to do with them is offered at
 /// once, and again each time the note is open.
