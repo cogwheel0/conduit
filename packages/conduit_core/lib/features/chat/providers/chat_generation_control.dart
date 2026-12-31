@@ -700,7 +700,8 @@ Future<bool> _stopAnswers(
                 persistTurn: false,
               );
         }
-      } else if (last.metadata?['transport'] == kHermesTransport) {
+      } else if (last.metadata?['transport'] == kHermesTransport ||
+          isRestoredHermesDesktopRunningMessage(last)) {
         stoppedClientOwnedRun = true;
         // The registry owns the service/origin that created this run.
         final Conversation? active = ref.read(activeConversationProvider);
@@ -714,8 +715,10 @@ Future<bool> _stopAnswers(
                   assistantMessageId: last.id,
                 ),
               );
-        ownRunStopped = stop?.then((_) => true);
-        _observeDetachedCancellation(stop, scope: 'hermes/cancel');
+        // One that something else began has no run here, only its session.
+        final ended = stop ?? _stopHermesSessionTurn(ref, active, last);
+        ownRunStopped = ended?.then((_) => true);
+        _observeDetachedCancellation(ended, scope: 'hermes/cancel');
         if (stop == null) {
           // A restored placeholder may outlive its registry generation (for
           // example after process death or a provenance/key migration). It

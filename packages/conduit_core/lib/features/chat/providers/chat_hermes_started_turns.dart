@@ -50,6 +50,23 @@ void leaveFollowedHermesAnswer(ProviderContainer container, String answerId) {
       .forEach(registry.leave);
 }
 
+/// Stops the turn that the gateway's session of [chat] runs, where [answer] stands for
+/// it. Null where it doesn't.
+Future<void>? _stopHermesSessionTurn(
+  dynamic ref,
+  Conversation? chat,
+  ChatMessage answer,
+) {
+  final session = chat?.metadata['hermesSessionId'];
+  final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
+  return isNativeHermesConversation(chat) &&
+          isRestoredHermesDesktopRunningMessage(answer) &&
+          session is String &&
+          service is HermesSessionTurns
+      ? (service as HermesSessionTurns).interrupt(session)
+      : null;
+}
+
 /// What [chat] hears of its Hermes: another one in use, and turns that begin there.
 void _followHermes(Ref ref, ChatMessagesNotifier chat) {
   _followHermesStartedTurns(ref);

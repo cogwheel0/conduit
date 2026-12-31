@@ -86,7 +86,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
-    show HermesDesktopApiService;
+    show HermesDesktopApiService, HermesSessionsRunning;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
@@ -95,6 +95,7 @@ import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart
     show mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
+import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
@@ -199,6 +200,7 @@ part 'turns_columns.dart';
 part 'turns_earlier.dart';
 part 'turns_elsewhere.dart';
 part 'turns_held.dart';
+part 'turns_hermes_elsewhere.dart';
 part 'turns_hermes_history.dart';
 part 'turns_merge.dart';
 part 'turns_model.dart';
@@ -416,6 +418,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   final Set<String> _lookAgain = <String>{};
 
   StreamSubscription<String>? _startsElsewhere;
+  StreamSubscription<String>? _hermesSessions;
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
   final Map<String, _RemovedDraft> _removedDrafts = <String, _RemovedDraft>{};
@@ -3554,6 +3557,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _disposed = true;
     await _remaps?.cancel();
     await _startsElsewhere?.cancel();
+    _hearHermesSessions(null);
     for (final watch in _accountWatches) {
       watch.close();
     }
@@ -5018,6 +5022,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _chatPrompts?.settleAnswered(promptChat, <ChatMessage>[answer]);
     }
     final hermes = pendingHermesApprovalOf(session.scope.container, answer);
+    if (hermes == null) _withdrawSettledHermesApproval(session, answer);
     if (hermes != null &&
         session.scope.conversation != null &&
         session.asked.add('hermes:${hermes.promptKey}')) {

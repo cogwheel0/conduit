@@ -227,8 +227,6 @@ void main() {
           final next = await _Mac.start(folder, preferences, secrets);
           addTearDown(next.quit);
           await next.accountOpen();
-          // Nothing follows the turn of a Hermes chat at a gateway.
-          final follows = inAccount || !atGateway;
           final started = next.told.stream.firstWhere(
             (it) => it.event == ConduitEvents.turnStarted,
           );
@@ -236,16 +234,13 @@ void main() {
             (it) => it.event == ConduitEvents.turnFinished,
           );
           subscribeWindow(next.events, next.turns, 'window', [chat]);
-          if (follows) await started;
-          for (var i = 0; i < 30 && follows && atGateway; i++) {
+          await started;
+          for (var i = 0; i < 30 && atGateway; i++) {
             if (next.asked.isNotEmpty) break;
             await Future<void>.delayed(const Duration(milliseconds: 100));
           }
-          check(next.asked).length.equals(follows && atGateway ? 1 : 0);
-          if (follows) {
-            check((await next.chats.get(chat))!.messages.last.streaming)
-                .isTrue();
-          }
+          check(next.asked).length.equals(atGateway ? 1 : 0);
+          check((await next.chats.get(chat))!.messages.last.streaming).isTrue();
 
           if (stops) {
             await next.turns.stop(chat);
@@ -277,12 +272,13 @@ void main() {
             });
             prompts.clear();
             server.release('tide');
+            gateway.event('stored-1', 'session.info', {'running': false});
           }
-          if (follows) await ended;
+          await ended;
           await Future<void>.delayed(const Duration(milliseconds: 300));
           check(stopped()).length.equals(stops ? 1 : 0);
           final last = (await next.chats.get(chat))!.messages.last;
-          if (follows) check(last.streaming).isFalse();
+          check(last.streaming).isFalse();
           if (!stops) check(last.content).contains('Low tide is at noon.');
         });
       }

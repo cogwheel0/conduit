@@ -160,6 +160,41 @@ void _startedTurnCases(
     check(shown().last).equals(('assistant', 'At ', false));
   });
 
+  // Something else began it before the chat was opened: there is no run of it here.
+  for (final (what, stored) in [
+    ('before its first words', const <ChatMessage>[]),
+    (
+      'with words so far',
+      [
+        ChatMessage(
+          id: 'step',
+          role: 'assistant',
+          content: 'I will look.',
+          timestamp: DateTime.utc(2030),
+        ),
+      ],
+    ),
+  ]) {
+    test('that ran as the chat was opened is stopped by Stop, $what', () async {
+      open(_NativeHermesChat.new);
+      await service().readQueue('local-1');
+      app
+          .read(chatMessagesProvider.notifier)
+          .setMessages(
+            restoreHermesDesktopRunningMessage(
+              stored,
+              sessionId: 'local-1',
+              modelId: 'hermes',
+              isRunning: true,
+            ),
+          );
+      await app.read(stopGenerationSettledProvider)();
+      await _settle();
+      check(gateway().calls('session.interrupt')).length.equals(1);
+      check(shown().last.$3).isFalse();
+    });
+  }
+
   // It can be another device's, and goes on at Hermes without us.
   for (final (what, ends) in <(String, void Function(HermesRunRegistry))>[
     ('signing out or another server', (runs) => runs.cancelAll()),

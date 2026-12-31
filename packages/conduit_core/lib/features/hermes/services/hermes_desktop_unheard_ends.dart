@@ -27,6 +27,21 @@ extension HermesUnheardEnds on HermesDesktopApiService {
   }
 }
 
+/// The turns of a gateway's sessions, whoever began them.
+extension HermesSessionsRunning on HermesDesktopApiService {
+  /// Tells of a session, by its stored id, in which one begins or ends, and of one
+  /// that has something new to read.
+  Stream<String> get sessionNews => Stream.multi((news) {
+    final heard = [
+      _transcriptChanges.stream.listen(news.add),
+      _sessionTurnStateChanges.stream
+          .map((id) => _storedIdForRuntime(id) ?? id)
+          .listen(news.add, onDone: news.close),
+    ];
+    news.onCancel = () => Future.wait([for (final it in heard) it.cancel()]);
+  });
+}
+
 /// What a socket missed.
 extension _HermesMissedEvents on HermesDesktopApiService {
   /// The process a gateway's event numbers belong to, from its

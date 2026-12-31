@@ -26,6 +26,13 @@ final class _ChatSession {
   /// device's ([_AnswersElsewhere]).
   bool followsElsewhere = false;
 
+  /// The rows after which the turns began that were followed in this Hermes chat, each
+  /// one answer here still ([withHermesRunningAnswer]).
+  final Set<int> hermesTurns = {};
+
+  /// The last of them, if Stop ended it here: Hermes can say for a moment that it runs.
+  int? hermesTurnStopped;
+
   _PendingTurn? pending;
   _Turn? turn;
 
