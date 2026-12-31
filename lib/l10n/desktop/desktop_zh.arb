@@ -1898,7 +1898,6 @@
   "desktopValveCustom": "自定义",
   "desktopValveNone": "无",
   "desktopValveRequired": "必填",
-  "desktopFolderNameTaken": "名称“{name}”已被使用。",
   "desktopFolderNameTakenMessage": "请选择其他名称。",
   "desktopKeyboardChats": "聊天",
   "desktopKeyboardMessages": "消息",

@@ -11,7 +11,8 @@ use crate::stores::toasts::Retry;
 pub(super) type Chosen = (String, Option<String>);
 
 impl FolderSettingsSheet {
-    /// Whether the name and the icon were all there was to save, and the sheet is gone.
+    /// Whether the name and the icon were all there was to save. The sheet is gone then,
+    /// unless another folder has the name.
     pub(super) fn renames(&mut self, cx: &mut Context<Self>) -> bool {
         let chosen = (self.edit.name.clone(), self.edit.icon.clone());
         let rest = FolderEdit {
@@ -21,6 +22,20 @@ impl FolderSettingsSheet {
         };
         if rest != self.initial {
             return false;
+        }
+        // What is refused here already keeps the sheet, and what is in it.
+        let name = self.edit.name.trim();
+        let list = self.stores.chat_list.read(cx);
+        let parent = list
+            .folder(&self.folder_id)
+            .and_then(|f| f.parent_id.clone());
+        if name != self.initial.name.trim()
+            && list.folder_name_taken(name, parent.as_deref(), Some(&self.folder_id))
+        {
+            let taken = cx.l10n().folder_name_taken(name);
+            self.failure = Some(taken);
+            cx.notify();
+            return true;
         }
         let (stores, before) = (self.stores.clone(), self.initial.name.clone());
         send(stores, before, chosen, self.update_request(), cx);
@@ -152,5 +167,43 @@ mod tests {
             assert_eq!(s.edit.name, "Trips");
             assert!(s.is_dirty());
         });
+    }
+
+    /// A name another folder has is said in the sheet, which stays with what was typed, and
+    /// nothing is sent.
+    #[gpui_kit::test]
+    fn a_name_that_is_taken_keeps_the_sheet(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::FoldersGet>(
+            serde_json::from_value(serde_json::json!({
+                "id": "f1", "name": "Trips", "canRename": true, "canWrite": true
+            }))
+            .unwrap(),
+        );
+        let list = serde_json::from_value(serde_json::json!({
+            "chats": [],
+            "folders": [{"id": "f1", "name": "Trips"}, {"id": "f2", "name": "Recipes"}],
+        }))
+        .unwrap();
+        stores.chat_list.update(vcx, |c, _| c.list = Some(list));
+        vcx.update(|window, cx| super::super::open(stores.clone(), "f1", window, cx));
+        vcx.run_until_parked();
+        let open = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| sheet::current::<FolderSettingsSheet>(cx))
+        };
+        let settings = open(vcx).expect("Folder Settings");
+        settings.update_in(vcx, |s, window, cx| {
+            s.name
+                .update(cx, |n, cx| n.set_value("recipes", window, cx));
+            s.edit.name = "recipes".into();
+            s.save(window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(open(vcx).is_some(), "it went");
+        settings.read_with(vcx, |s, _| {
+            assert!(s.failure.as_ref().unwrap().contains("recipes"));
+            assert_eq!(s.edit.name, "recipes");
+        });
+        assert!(daemon.calls::<methods::FoldersUpdate>().is_empty());
     }
 }

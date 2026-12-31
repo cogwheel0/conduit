@@ -3652,6 +3652,7 @@
   "@scrollToBottom": {
     "description": "Tooltip for the button that scrolls a chat to the newest message."
   },
+  "folderNameTaken": "「{name}」という名前はすでに使われています。",
   "editFolder": "フォルダーを編集",
   "@editFolder": {
     "description": "Title and menu label for editing a folder."

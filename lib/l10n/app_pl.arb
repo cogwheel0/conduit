@@ -4508,6 +4508,14 @@
   "@scrollToBottom": {
     "description": "Tooltip for the button that scrolls a chat to the newest message."
   },
+  "folderNameTaken": "Nazwa „{name}” jest już zajęta.",
+  "@folderNameTaken": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "editFolder": "Edytuj folder",
   "@editFolder": {
     "description": "Title and menu label for editing a folder."

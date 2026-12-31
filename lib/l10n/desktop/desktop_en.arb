@@ -5660,11 +5660,6 @@
   "@desktopValveRequired": {
     "description": "Tool Settings: after a setting's name when it must have a value."
   },
-  "desktopFolderNameTaken": "The name “{name}” is already taken.",
-  "@desktopFolderNameTaken": {
-    "description": "Title of the alert when a desktop sidebar folder is given a name another folder beside it has. {name} is that name.",
-    "placeholders": { "name": { "type": "String", "example": "Recipes" } }
-  },
   "desktopFolderNameTakenMessage": "Choose a different name.",
   "@desktopFolderNameTakenMessage": {
     "description": "Message of the alert when a desktop sidebar folder's name is already taken; the name field opens again after it."

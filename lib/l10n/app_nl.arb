@@ -1729,6 +1729,7 @@
   "@scrollToBottom": {
     "description": "Tooltip for the button that scrolls a chat to the newest message."
   },
+  "folderNameTaken": "De naam ‘{name}’ is al in gebruik.",
   "editFolder": "Map bewerken",
   "@editFolder": {
     "description": "Title and menu label for editing a folder."

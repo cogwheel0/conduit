@@ -1898,7 +1898,6 @@
   "desktopValveCustom": "カスタム",
   "desktopValveNone": "なし",
   "desktopValveRequired": "必須",
-  "desktopFolderNameTaken": "「{name}」という名前はすでに使われています。",
   "desktopFolderNameTakenMessage": "別の名前を選んでください。",
   "desktopKeyboardChats": "チャット",
   "desktopKeyboardMessages": "メッセージ",

@@ -1264,7 +1264,12 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     );
   }
 
-  Future<void> _showEditFolderSheet(Folder folder) async {
+  /// [typed]: what was filled in before, and [problem], why it was not taken.
+  Future<void> _showEditFolderSheet(
+    Folder folder, {
+    _FolderEdit? typed,
+    String? problem,
+  }) async {
     if (Platform.isIOS) {
       final l10n = AppLocalizations.of(context)!;
       final api = ref.read(apiServiceProvider);
@@ -1279,14 +1284,14 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       }
 
       final currentIconAlias = normalizeFolderIconAlias(
-        latestFolder.meta?['icon']?.toString(),
+        typed?.icon ?? latestFolder.meta?['icon']?.toString(),
       );
       try {
         final result = await NativeSheetBridge.instance.presentSheet(
           root: NativeSheetDetailConfig(
             id: 'folder-edit-sheet',
             title: l10n.editFolder,
-            subtitle: l10n.editFolderDescription,
+            subtitle: problem ?? l10n.editFolderDescription,
             confirmActionId: 'save-folder',
             items: [
               NativeSheetItemConfig(
@@ -1294,7 +1299,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                 title: l10n.folderName,
                 sfSymbol: 'folder',
                 kind: NativeSheetItemKind.textField,
-                value: latestFolder.name,
+                value: typed?.name ?? latestFolder.name,
                 placeholder: l10n.folderName,
               ),
               ...folderIconSheetItems(l10n, currentIconAlias),
@@ -1318,10 +1323,19 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           UiUtils.showMessage(context, l10n.validationMissingRequired);
           return;
         }
-        await _saveEdit(
-          latestFolder.id,
-          (name: trimmedName, icon: folderIconFromSheet(result?.values)),
+        final edit = (
+          name: trimmedName,
+          icon: folderIconFromSheet(result?.values),
         );
+        // The sheet closes with its Save: it opens again as it was.
+        if (ref.read(foldersProvider.notifier).nameIsTaken(folder.id, edit.name)) {
+          return await _showEditFolderSheet(
+            folder,
+            typed: edit,
+            problem: l10n.folderNameTaken(edit.name),
+          );
+        }
+        await _saveEdit(folder, edit);
         return;
       } catch (_) {
         if (!mounted) {
@@ -1337,24 +1351,33 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final edit = await ThemedSheets.showCustom<_FolderEdit>(
       context: context,
       isScrollControlled: true,
-      builder: (sheetContext) => _FolderEditSheet(folder: folder),
+      builder: (sheetContext) => _FolderEditSheet(folder: folder, typed: typed),
     );
-    if (edit != null && mounted) await _saveEdit(folder.id, edit);
+    if (edit != null && mounted) await _saveEdit(folder, edit);
   }
 
-  /// Shows at once, and as it was again when the server refuses.
-  Future<void> _saveEdit(String folderId, _FolderEdit edit) async {
+  /// Shows at once, and as it was again when the server refuses: the notice of
+  /// that opens the form with what was typed.
+  Future<void> _saveEdit(Folder folder, _FolderEdit edit) async {
     final l10n = AppLocalizations.of(context)!;
     try {
       await ref
           .read(foldersProvider.notifier)
-          .editFolder(folderId, name: edit.name, icon: edit.icon);
+          .editFolder(folder.id, name: edit.name, icon: edit.icon);
       if (mounted) UiUtils.showMessage(context, l10n.saved);
     } catch (error) {
       if (!mounted) return;
-      UiUtils.showMessage(
+      AdaptiveSnackBar.show(
         context,
-        failedOrNotReached(l10n, error, l10n.errorMessage),
+        message: failedOrNotReached(l10n, error, l10n.errorMessage),
+        type: AdaptiveSnackBarType.error,
+        duration: const Duration(seconds: 8),
+        action: l10n.editFolder,
+        onActionPressed: () {
+          if (mounted) {
+            unawaited(covering(_showEditFolderSheet(folder, typed: edit)));
+          }
+        },
       );
     }
   }
@@ -1994,9 +2017,12 @@ class _FolderSheetFrame extends StatelessWidget {
 typedef _FolderEdit = ({String name, String icon});
 
 class _FolderEditSheet extends ConsumerStatefulWidget {
-  const _FolderEditSheet({required this.folder});
+  const _FolderEditSheet({required this.folder, this.typed});
 
   final Folder folder;
+
+  /// Filled in before.
+  final _FolderEdit? typed;
 
   @override
   ConsumerState<_FolderEditSheet> createState() => _FolderEditSheetState();
@@ -2004,19 +2030,22 @@ class _FolderEditSheet extends ConsumerStatefulWidget {
 
 class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
   late final TextEditingController _nameController;
-  late Folder _folder;
+  late Folder _folder = widget.folder;
   String? _selectedIconAlias;
   bool _isLoadingDetails = false;
+
+  /// The name that another folder has.
+  String? _taken;
 
   @override
   void initState() {
     super.initState();
-    _folder = widget.folder;
-    _nameController = TextEditingController(text: _folder.name);
+    final (:folder, :typed) = (folder: widget.folder, typed: widget.typed);
+    _nameController = TextEditingController(text: typed?.name ?? folder.name);
     _selectedIconAlias = normalizeFolderIconAlias(
-      _folder.meta?['icon']?.toString(),
+      typed?.icon ?? folder.meta?['icon']?.toString(),
     );
-    _loadLatestFolder();
+    if (typed == null) _loadLatestFolder();
   }
 
   @override
@@ -2068,6 +2097,12 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       _showSnackBar(l10n.validationMissingRequired);
+      return;
+    }
+    if (ref
+        .read(foldersProvider.notifier)
+        .nameIsTaken(widget.folder.id, name)) {
+      setState(() => _taken = name);
       return;
     }
     final _FolderEdit edit = (name: name, icon: _selectedIconAlias ?? '');
@@ -2128,10 +2163,18 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                   key: const ValueKey<String>('folder-edit-name-field'),
                   controller: _nameController,
                   textInputAction: TextInputAction.next,
+                  onChanged: (_) {
+                    if (_taken != null) setState(() => _taken = null);
+                  },
                   decoration: _buildFolderFieldDecoration(
                     context: context,
                     label: l10n.folderName,
                     hint: l10n.folderName,
+                  ).copyWith(
+                    errorText: _taken == null
+                        ? null
+                        : l10n.folderNameTaken(_taken!),
+                    errorMaxLines: 3,
                   ),
                 ),
               ),

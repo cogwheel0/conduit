@@ -680,9 +680,35 @@ class Folders extends _$Folders {
     return folder;
   }
 
+  /// Whether another folder beside folder [id] has [name], as far as the list
+  /// knows: a form can say so before it goes.
+  bool nameIsTaken(String id, String name) {
+    final folders = state.asData?.value ?? const <Folder>[];
+    final folder = folders.where((f) => f.id == id).firstOrNull;
+    return folder != null &&
+        folder.name != name.trim() &&
+        _isTaken(
+          folders,
+          name: name.trim(),
+          parentId: folder.parentId,
+          except: id,
+        );
+  }
+
+  static void _refuseTakenName(
+    List<Folder> folders, {
+    required String name,
+    required String? parentId,
+    required String except,
+  }) {
+    if (_isTaken(folders, name: name, parentId: parentId, except: except)) {
+      throw const FolderActionException(FolderActionFailure.nameTaken);
+    }
+  }
+
   /// Open WebUI keeps one folder of a name (in any case) per parent, and
   /// answers a second with a bare 400.
-  static void _refuseTakenName(
+  static bool _isTaken(
     List<Folder> folders, {
     required String name,
     required String? parentId,
@@ -692,16 +718,13 @@ class Folders extends _$Folders {
     String? parentOf(String? id) => id == null || id.isEmpty ? null : id;
     final lower = name.toLowerCase();
     final parent = parentOf(parentId);
-    final taken = folders.any(
+    return folders.any(
       (f) =>
           f.id != except &&
           !f.shared &&
           parentOf(f.parentId) == parent &&
           f.name.toLowerCase() == lower,
     );
-    if (taken) {
-      throw const FolderActionException(FolderActionFailure.nameTaken);
-    }
   }
 
   void removeFolder(String id) {

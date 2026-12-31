@@ -1898,7 +1898,6 @@
   "desktopValveCustom": "Własne",
   "desktopValveNone": "Brak",
   "desktopValveRequired": "Wymagane",
-  "desktopFolderNameTaken": "Nazwa „{name}” jest już zajęta.",
   "desktopFolderNameTakenMessage": "Wybierz inną nazwę.",
   "desktopKeyboardChats": "Czaty",
   "desktopKeyboardMessages": "Wiadomości",

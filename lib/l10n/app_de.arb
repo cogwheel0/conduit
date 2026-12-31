@@ -1732,6 +1732,7 @@
   "@scrollToBottom": {
     "description": "Tooltip for the button that scrolls a chat to the newest message."
   },
+  "folderNameTaken": "Der Name „{name}“ ist bereits vergeben.",
   "editFolder": "Ordner bearbeiten",
   "@editFolder": {
     "description": "Title and menu label for editing a folder."

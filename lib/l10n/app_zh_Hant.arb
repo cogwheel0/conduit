@@ -1730,6 +1730,7 @@
   "@scrollToBottom": {
     "description": "Tooltip for the button that scrolls a chat to the newest message."
   },
+  "folderNameTaken": "名稱「{name}」已被使用。",
   "editFolder": "編輯資料夾",
   "@editFolder": {
     "description": "Title and menu label for editing a folder."

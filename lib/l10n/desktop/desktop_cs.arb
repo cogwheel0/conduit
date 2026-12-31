@@ -1898,7 +1898,6 @@
   "desktopValveCustom": "Vlastní",
   "desktopValveNone": "Žádná",
   "desktopValveRequired": "Povinné",
-  "desktopFolderNameTaken": "Název „{name}“ už je obsazený.",
   "desktopFolderNameTakenMessage": "Zvolte jiný název.",
   "desktopKeyboardChats": "Chaty",
   "desktopKeyboardMessages": "Zprávy",

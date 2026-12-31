@@ -1898,7 +1898,6 @@
   "desktopValveCustom": "Своё значение",
   "desktopValveNone": "Нет",
   "desktopValveRequired": "Обязательно",
-  "desktopFolderNameTaken": "Имя «{name}» уже занято.",
   "desktopFolderNameTakenMessage": "Выберите другое имя.",
   "desktopKeyboardChats": "Чаты",
   "desktopKeyboardMessages": "Сообщения",

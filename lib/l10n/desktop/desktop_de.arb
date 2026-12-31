@@ -1898,7 +1898,6 @@
   "desktopValveCustom": "Eigener Wert",
   "desktopValveNone": "Keiner",
   "desktopValveRequired": "Erforderlich",
-  "desktopFolderNameTaken": "Der Name „{name}“ ist bereits vergeben.",
   "desktopFolderNameTakenMessage": "Wähle einen anderen Namen.",
   "desktopKeyboardChats": "Chats",
   "desktopKeyboardMessages": "Nachrichten",
