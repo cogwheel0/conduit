@@ -41,6 +41,19 @@ final class _TwoAgents extends HermesConfigController {
   void turn({required bool on}) => state = state.copyWith(enabled: on);
 }
 
+/// The notes, read once [hold] is over.
+final class _LateNotes extends ChatConnectionNotes {
+  _LateNotes(this.hold);
+  final Future<void> hold;
+
+  @override
+  FutureOr<Map<String, ChatNotes>> build() async {
+    final read = super.build();
+    await hold;
+    return await read;
+  }
+}
+
 void _onThisDevice() {
   group('a chat of the account on a model of this device,', () {
     late AppDatabase store;
@@ -55,6 +68,7 @@ void _onThisDevice() {
       bool hermes = true,
       bool apple = false,
       List<String> connections = const ['local'],
+      Future<void>? notesAfter,
     }) async {
       final app = await start(
         signedIn: true,
@@ -64,6 +78,10 @@ void _onThisDevice() {
           // One that keeps no connections of its own.
           backendConfigProvider.overrideWith(() => _Config('0.14.3')),
           databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
+          if (notesAfter != null)
+            chatConnectionNotesProvider.overrideWith(
+              () => _LateNotes(notesAfter),
+            ),
           applePccPlatformSupportedProvider.overrideWithValue(true),
           appleOnDeviceEnabledProvider.overrideWithBuild((_, _) => apple),
           applePccEnabledProvider.overrideWithBuild((_, _) => apple),
@@ -195,6 +213,63 @@ void _onThisDevice() {
       final model = await sendsWith(app);
       check(model).isNotNull().has(isHermesModel, 'Hermes').isTrue();
       check(model!.name).equals('pier');
+    });
+
+    for (final onDevice in [true, false]) {
+      test('its page names no other model until it is known that it is on '
+          '${onDevice ? 'Hermes' : 'its server\'s'}, and a message waits for '
+          'that', () async {
+        final before = await begin();
+        before.discovery.list(const []);
+        if (onDevice) {
+          await pickAndEnd(before, hermesSyntheticModel(name: 'pier'));
+        }
+
+        final read = Completer<void>();
+        final app = await begin(notesAfter: read.future);
+        app.discovery.list(const []);
+        await app.container.read(modelsProvider.notifier).refresh();
+        await pumpEventQueue();
+        check(selected(app)?.id).equals(_accountDefault.id);
+        final named = <String?>[];
+        app.container.listen(openChatModelPendingProvider, (_, pending) {
+          if (!pending) named.add(selected(app)?.name);
+        });
+        check(app.container.read(openChatModelPendingProvider)).isFalse();
+        openIt(app);
+        await pumpEventQueue();
+        check(app.container.read(openChatModelPendingProvider)).isTrue();
+        var ready = false;
+        final sending = sendsWith(app).then((model) {
+          ready = true;
+          return model;
+        });
+        await pumpEventQueue();
+        check(ready).isFalse();
+
+        read.complete();
+        final name = onDevice ? 'pier' : _accountDefault.name;
+        check((await sending)?.name).equals(name);
+        await pumpEventQueue();
+        check(app.container.read(openChatModelPendingProvider)).isFalse();
+        check(named).deepEquals([name]);
+      });
+    }
+
+    test('what was noted of it is read as it is loaded', () async {
+      await store.chatsDao.upsertLocalOnlyChat(
+        rows: ChatBlobMapper.blobToRows(
+          blob: const {'title': 'Saved'},
+          chatId: 'saved',
+          title: 'Saved',
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+      );
+      final app = await begin();
+      app.discovery.list(const []);
+      await loadConversationOnce(app.container, 'saved');
+      check(app.container.read(chatConnectionNotesProvider).hasValue).isTrue();
     });
 
     test('Hermes: opening it while another connection is in use switches '

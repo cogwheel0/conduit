@@ -175,6 +175,27 @@ ChatModel? _notedIn(ChatModelRead read, Conversation? chat) {
       const NoModel();
 }
 
+/// Whether it is still to be found which model the open chat uses, so that the
+/// one selected may be another's: a header or a message box names none then.
+final openChatModelPendingProvider = Provider.autoDispose<bool>((ref) {
+  final chat = ref.watch(activeConversationProvider);
+  // A pick is read from its notifier.
+  ref.watch(isManualModelSelectionProvider);
+  final selected = ref.watch(selectedModelProvider);
+  if (chat == null) return false;
+  bool isSelected(Model? model) =>
+      model?.id == selected?.id &&
+      (model == null ||
+          ModelService.of(model) == ModelService.of(selected!));
+  return switch (chatModelNow(ref.watch, chat)) {
+    // The selection follows a moment later.
+    UsesModel(:final model) => !isSelected(model),
+    FindingModel(answerer: true) => true,
+    FindingModel(:final shown) => shown == null || !isSelected(shown),
+    NoModel() => false,
+  };
+});
+
 String? _addressOf(ChatModelRead read, String profileId) =>
     read(openWebUiDirectConnectionsProvider).value?.records
         .where((record) => record.profile.id == profileId)
