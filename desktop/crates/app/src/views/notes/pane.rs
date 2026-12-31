@@ -621,6 +621,9 @@ impl NotePane {
             e.set_doc(doc, true, cx);
             e.set_read_only(read_only, cx);
         });
+        if self.page_id != detail.page_id {
+            self.still.another_page();
+        }
         self.page_id = detail.page_id.clone();
         self.written_at = None;
         self.base_ops = detail.ops.clone();

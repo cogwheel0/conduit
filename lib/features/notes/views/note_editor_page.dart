@@ -227,7 +227,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   double _bottomBarsHeight = 0;
 
   /// Whether a notice lies over the page's lower edge, where it moves no line from under
-  /// the finger. Decided as the note is first shown, whatever a notice says later: above
+  /// the finger. Decided as the page is first shown, whatever a notice says later: above
   /// the text is only one that was there then and asked nothing.
   bool? _noticeLow;
 
@@ -500,6 +500,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   bool _settlePage(Note note) {
     if (noteEditorHasPage(note, _pageId)) return false;
     _pageId = kNoteMainPageId;
+    _noticeLow = null;
     _persistence.pageMissing = false;
     return true;
   }
@@ -678,6 +679,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       // With none stored, the note is still gone.
       if (stored != null) _setNote(stored);
       _pageId = pageId;
+      _noticeLow = null;
+      _draftFailed = false;
       _settlePage(note);
       // What to do with refused words is offered on the pages that hold them.
       _persistence.writeRefused = _draftStored;
