@@ -3931,6 +3931,9 @@ mod end_room_tests;
 mod held_question_tests;
 
 #[cfg(test)]
+mod offline_where_tests;
+
+#[cfg(test)]
 mod quit_tests;
 
 #[cfg(test)]

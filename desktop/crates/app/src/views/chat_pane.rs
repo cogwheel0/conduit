@@ -72,6 +72,7 @@ use crate::views::chat::rows::queued::refused_for_https;
 use crate::views::chat::rows::{RowHost, RowSink, whole_markdown, with_copied_words};
 use crate::views::chat::transcript::{Place, Transcript};
 use crate::views::main_window::SidebarReveal;
+use crate::views::talks_to::TalksTo;
 
 /// The open chat: its store and transcript.
 pub struct OpenChat {
@@ -132,6 +133,8 @@ pub struct ChatPane {
     side_tasks_scroll: gpui_kit::ScrollHandle,
     side_tasks_newest: std::cell::RefCell<Option<String>>,
     pub composer_store: Entity<ComposerStore>,
+    /// Whom its next message goes to, as [`Self::sync_offline`] had it.
+    sends_to: TalksTo,
     pub composer: Entity<ChatComposer>,
     pub chat: Option<OpenChat>,
     /// Whether [`Self::chat`] is on screen: one kept loaded behind another
@@ -721,6 +724,10 @@ impl ChatPane {
             cx.observe(&composer_store, |this, _, cx| {
                 this.follow_temporary_rule(cx);
                 this.sync_settings_offer(cx);
+                if TalksTo::of_chat(&this.stores, this.composer_store.read(cx), cx) != this.sends_to
+                {
+                    this.sync_offline(cx);
+                }
                 this.sync_call_offer(cx);
                 this.sync_dictation_offer(cx);
                 this.sync_first(cx);
@@ -794,6 +801,7 @@ impl ChatPane {
             side_tasks_scroll: gpui_kit::ScrollHandle::new(),
             side_tasks_newest: std::cell::RefCell::new(None),
             composer_store,
+            sends_to: TalksTo::Server,
             composer,
             chat: None,
             chat_on_screen: false,
@@ -2392,7 +2400,8 @@ impl ChatPane {
     }
 
     fn sync_offline(&mut self, cx: &mut Context<Self>) {
-        let waits = crate::views::status::send_waits_for(&self.stores, cx);
+        self.sends_to = TalksTo::of_chat(&self.stores, self.composer_store.read(cx), cx);
+        let waits = crate::views::status::send_waits_for(&self.stores, self.sends_to, cx);
         let offline = waits.is_some();
         // The window's pill says the state once; Send, dimmed, says why in
         // its tooltip (no second word beside it).
