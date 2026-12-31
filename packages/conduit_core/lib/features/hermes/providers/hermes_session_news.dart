@@ -20,17 +20,20 @@ const Duration kHermesSessionNewsGap = Duration(seconds: 10);
 /// socket is open, which an idle one is not.
 const Duration kHermesSessionsFresh = Duration(minutes: 1);
 
-/// Counts each time the gateway's word had the session list read again: a host
-/// that sends its windows the list looks then whether it changed.
-final hermesSessionNewsProvider = NotifierProvider<HermesSessionNews, int>(
-  HermesSessionNews.new,
-);
+/// Each time the gateway's word had the session list read again: how many that
+/// makes, and the sessions it named, null where it named not all. A host that
+/// sends its windows the list looks then whether it changed.
+final hermesSessionNewsProvider =
+    NotifierProvider<HermesSessionNews, ({int count, Set<String>? named})>(
+      HermesSessionNews.new,
+    );
 
-class HermesSessionNews extends Notifier<int> {
+class HermesSessionNews extends Notifier<({int count, Set<String>? named})> {
   @override
-  int build() => 0;
+  ({int count, Set<String>? named}) build() => (count: 0, named: null);
 
-  void _count() => state++;
+  void _tell(Set<String>? named) =>
+      state = (count: state.count + 1, named: named);
 }
 
 /// When the last list read that answered was asked for, by its client.
@@ -38,10 +41,28 @@ final Expando<DateTime> _hermesSessionsReadAt = Expando(
   'hermes-sessions-read-at',
 );
 
+/// When the list was last asked for, answered or not, by its client.
+final Expando<DateTime> _hermesSessionsAskedAt = Expando(
+  'hermes-sessions-asked-at',
+);
+
+/// When a change was told of that nobody had the list read for.
+final Expando<DateTime> _hermesSessionsChangedAt = Expando(
+  'hermes-sessions-changed-at',
+);
+
+/// Whether [service]'s list was last asked for before such a change: what a
+/// read that is still out brings is from before it, too.
+bool _missesAChange(HermesBackendService service) {
+  final changedAt = _hermesSessionsChangedAt[service];
+  final askedAt = _hermesSessionsAskedAt[service];
+  return changedAt != null && askedAt != null && !askedAt.isAfter(changedAt);
+}
+
 /// Begins a read of [service]'s list; the answer is to be called once it has
 /// been read.
 void Function() beginHermesSessionsRead(HermesBackendService service) {
-  final asked = clock.now();
+  final asked = _hermesSessionsAskedAt[service] = clock.now();
   return () => _hermesSessionsReadAt[service] = asked;
 }
 
@@ -58,14 +79,16 @@ bool _hermesSessionsAreOld(HermesBackendService? service) {
 }
 
 /// Reads the session lists again if they were read long enough ago
-/// ([kHermesSessionsFresh]). One being read, or never asked for, is left alone.
+/// ([kHermesSessionsFresh]), or before a change told of meanwhile. One never
+/// asked for is left alone.
 void readOldHermesSessionsAgain(ProviderContainer container) {
-  if (!container.read(hermesSessionsProvider.exists) ||
-      container.read(hermesSessionsProvider).isLoading ||
-      !_hermesSessionsAreOld(container.read(hermesApiServiceProvider))) {
-    return;
+  if (!container.read(hermesSessionsProvider.exists)) return;
+  final isOut = container.read(hermesSessionsProvider).isLoading;
+  final service = container.read(hermesApiServiceProvider);
+  if (service == null) return;
+  if (_missesAChange(service) || !isOut && _hermesSessionsAreOld(service)) {
+    _readHermesSessionsAgain(container);
   }
-  _readHermesSessionsAgain(container);
 }
 
 void _readHermesSessionsAgain(ProviderContainer container) => container
@@ -79,16 +102,19 @@ void followHermesSessionNews(Ref ref, HermesDesktopApiService service) {
   final container = ref.container;
   DateTime? last;
   Timer? next;
+  Set<String>? named = {};
   void read() {
     next = null;
+    final told = named;
+    named = {};
     if (container.read(appLifecycleProvider).current?.isBackground ?? false) {
-      // Nobody sees it: old by now, it is read as somebody comes back.
-      _hermesSessionsReadAt[service] = DateTime.utc(0);
+      // Nobody sees it: it is read as somebody comes back.
+      _hermesSessionsChangedAt[service] = clock.now();
       return;
     }
     last = clock.now();
     _readHermesSessionsAgain(container);
-    container.read(hermesSessionNewsProvider.notifier)._count();
+    container.read(hermesSessionNewsProvider.notifier)._tell(told);
   }
 
   final events = service.rpc.events.listen((event) {
@@ -98,7 +124,12 @@ void followHermesSessionNews(Ref ref, HermesDesktopApiService service) {
       'gateway.ready' => _hermesSessionsAreOld(service),
       _ => false,
     };
-    if (!news || next != null) return;
+    if (!news) return;
+    named = switch (_sessionsNamed(event.payload)) {
+      final now? => named?.union(now),
+      null => null,
+    };
+    if (next != null) return;
     final since = last == null ? null : clock.now().difference(last!);
     if (since == null || since >= kHermesSessionNewsGap) return read();
     next = Timer(kHermesSessionNewsGap - since, read);
@@ -106,6 +137,20 @@ void followHermesSessionNews(Ref ref, HermesDesktopApiService service) {
   ref
     ..onDispose(events.cancel)
     ..onDispose(() => next?.cancel());
+}
+
+/// The sessions that changed, or null where [payload] doesn't name them all.
+Set<String>? _sessionsNamed(Map<String, dynamic> payload) {
+  final changes = payload['changes'];
+  if (changes is! List || changes.isEmpty) return null;
+  final named = <String>{};
+  for (final change in changes) {
+    if (change is! Map || change['full_refresh'] == true) return null;
+    for (final ids in [change['session_ids'], change['deleted_ids']]) {
+      if (ids is List) named.addAll(ids.whereType<String>());
+    }
+  }
+  return named;
 }
 
 /// Whether all that changed are sessions whose turn is followed here: they

@@ -121,7 +121,8 @@ final class HermesService {
       hermesThinkingChangesProvider,
       (_, _) => _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged()),
     );
-    _listNews = HermesListNews(_container, _announce, begins: _listBegins);
+    _listNews = HermesListNews(_container, _announce,
+        begins: _listBegins, isArchived: (id) => _known[id]?.archived ?? false);
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(

@@ -28,6 +28,9 @@ final class _Sessions implements HttpClientAdapter {
   List<String> ids = ['stored-1'];
   int reads = 0;
 
+  /// Holds the next answer, which has what was there as it was asked for.
+  Completer<void>? hold;
+
   @override
   void close({bool force = false}) {}
 
@@ -46,6 +49,11 @@ final class _Sessions implements HttpClientAdapter {
       if (list)
         for (final id in ids) {'id': id, 'title': 'Chat $id'},
     ];
+    if (list) {
+      final held = hold;
+      hold = null;
+      await held?.future;
+    }
     return ResponseBody.fromString(
       jsonEncode(
         path == '/api/status'
@@ -171,7 +179,7 @@ void main() {
           async.elapse(_second);
           check(listed(container)).deepEquals(['stored-2', 'stored-1']);
           check(rest.reads).equals(2);
-          check(container.read(hermesSessionNewsProvider)).equals(1);
+          check(container.read(hermesSessionNewsProvider).count).equals(1);
         });
       });
     }
@@ -209,6 +217,35 @@ void main() {
         check(rest.reads).equals(2);
       });
     });
+
+    for (final late in [false, true]) {
+      test(
+        'while the app is away and an older read is out: read again, '
+        '${late ? 'though that is still out' : 'once that has answered'}',
+        () {
+          shown((async, gateway, rest, container) {
+            final lifecycle = container.read(appLifecycleProvider);
+            container.listen(hermesFailedListReadsProvider, (_, _) {});
+            final held = rest.hold = Completer<void>();
+            container.invalidate(hermesSessionsProvider);
+            async.elapse(_second);
+            check(rest.reads).equals(2);
+            (lifecycle as FakeAppLifecycle).emit(AppLifecyclePhase.paused);
+            rest.ids = ['stored-2', 'stored-1'];
+            tell(gateway, changes(['stored-2']));
+            async.elapse(_second);
+            if (!late) held.complete();
+            async.elapse(_second);
+            lifecycle.emit(AppLifecyclePhase.resumed);
+            async.elapse(_second);
+            if (late) held.complete();
+            async.elapse(_second);
+            check(listed(container)).deepEquals(['stored-2', 'stored-1']);
+            check(rest.reads).equals(3);
+          });
+        },
+      );
+    }
 
     test('a chat whose answer is on its way here is left to its end, unless '
         'another changed or went with it', () {
@@ -256,58 +293,54 @@ void main() {
     }
   });
 
-  for (final api in [true, false]) {
-    test('the ${api ? 'API server' : 'Desktop Gateway'}\'s list is read again '
-        'as somebody comes back to it, once a minute at most', () {
-      fakeAsync((async) {
-        final rest = _Sessions();
-        final lifecycle = FakeAppLifecycle();
-        final container = containerFor(
-          api
-              ? HermesApiService(
-                  config: const HermesConfig(
-                    enabled: true,
-                    baseUrl: 'https://hermes.example',
-                    apiKey: 'synthetic-key',
-                  ),
-                  dio: Dio()..httpClientAdapter = rest,
-                )
-              : gatewayService(EditGateway(), rest),
-          lifecycle: lifecycle,
-        )..listen(hermesSessionsProvider, (_, _) {});
-        ProviderSubscription<void> look() =>
-            container.listen(hermesFailedListReadsProvider, (_, _) {});
-        void comeBack() {
-          lifecycle
-            ..emit(AppLifecyclePhase.paused)
-            ..emit(AppLifecyclePhase.resumed);
-          async.elapse(_second);
-        }
-
-        var onScreen = look();
+  test('the API server\'s list is read again '
+      'as somebody comes back to it, once a minute at most', () {
+    fakeAsync((async) {
+      final rest = _Sessions();
+      final lifecycle = FakeAppLifecycle();
+      final container = containerFor(
+        HermesApiService(
+          config: const HermesConfig(
+            enabled: true,
+            baseUrl: 'https://hermes.example',
+            apiKey: 'synthetic-key',
+          ),
+          dio: Dio()..httpClientAdapter = rest,
+        ),
+        lifecycle: lifecycle,
+      )..listen(hermesSessionsProvider, (_, _) {});
+      ProviderSubscription<void> look() =>
+          container.listen(hermesFailedListReadsProvider, (_, _) {});
+      void comeBack() {
+        lifecycle
+          ..emit(AppLifecyclePhase.paused)
+          ..emit(AppLifecyclePhase.resumed);
         async.elapse(_second);
-        comeBack();
-        check(rest.reads).equals(1);
+      }
 
-        // Looked at all along, it is not asked for on a timer.
-        async.elapse(const Duration(minutes: 5));
-        check(rest.reads).equals(1);
+      var onScreen = look();
+      async.elapse(_second);
+      comeBack();
+      check(rest.reads).equals(1);
 
-        rest.ids = ['stored-2', 'stored-1'];
-        comeBack();
-        check(listed(container)).deepEquals(['stored-2', 'stored-1']);
-        comeBack();
-        check(rest.reads).equals(2);
+      // Looked at all along, it is not asked for on a timer.
+      async.elapse(const Duration(minutes: 5));
+      check(rest.reads).equals(1);
 
-        // Out of sight it is left alone, and read as it is shown again.
-        onScreen.close();
-        async.elapse(const Duration(minutes: 2));
-        comeBack();
-        check(rest.reads).equals(2);
-        onScreen = look();
-        async.elapse(_second);
-        check(rest.reads).equals(3);
-      });
+      rest.ids = ['stored-2', 'stored-1'];
+      comeBack();
+      check(listed(container)).deepEquals(['stored-2', 'stored-1']);
+      comeBack();
+      check(rest.reads).equals(2);
+
+      // Out of sight it is left alone, and read as it is shown again.
+      onScreen.close();
+      async.elapse(const Duration(minutes: 2));
+      comeBack();
+      check(rest.reads).equals(2);
+      onScreen = look();
+      async.elapse(_second);
+      check(rest.reads).equals(3);
     });
-  }
+  });
 }

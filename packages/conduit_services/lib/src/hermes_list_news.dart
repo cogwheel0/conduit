@@ -12,10 +12,15 @@ import 'settled.dart';
 /// a list would show them otherwise: it tells of every step of an answer, and a
 /// window told reads all it has of Hermes again.
 final class HermesListNews<Began> {
-  HermesListNews(this._container, this._announce, {required this._begins}) {
+  HermesListNews(
+    this._container,
+    this._announce, {
+    required this._begins,
+    required this._isArchived,
+  }) {
     _news = _container.listen(
       hermesSessionNewsProvider,
-      (_, _) => unawaited(_look()),
+      (_, news) => unawaited(_look(news.named)),
     );
   }
 
@@ -24,7 +29,10 @@ final class HermesListNews<Began> {
 
   /// Notes what a read that begins now will be weighed against.
   final Began Function() _begins;
-  late final ProviderSubscription<int> _news;
+
+  /// Whether the windows list session [id] as archived.
+  final bool Function(String id) _isArchived;
+  late final ProviderSubscription<({int count, Set<String>? named})> _news;
 
   /// The read that a window was told of, until one has asked for it.
   Began? _read;
@@ -41,10 +49,13 @@ final class HermesListNews<Began> {
     return age != null && age < const Duration(seconds: 5) ? read : null;
   }
 
-  Future<void> _look() async {
+  Future<void> _look(Set<String>? named) async {
     // No window has asked for the list.
     if (!_container.read(hermesSessionsProvider.exists)) return;
     final began = _begins();
+    // Those are another list, which is not read to find out: it has many pages.
+    // One that is archived or brought back changes this list.
+    final inArchive = named?.any(_isArchived) ?? false;
     final before = _container.read(hermesSessionsProvider).value;
     final List<HermesSessionSummary> now;
     try {
@@ -52,7 +63,7 @@ final class HermesListNews<Began> {
     } on Object {
       return;
     }
-    if (before != null && _sameRows(before, now)) return;
+    if (!inArchive && before != null && _sameRows(before, now)) return;
     _read = began;
     _announce();
   }
