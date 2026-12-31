@@ -212,6 +212,8 @@ pub struct NotePane {
     pub refusal_offered: bool,
     /// A deleted note's text was kept as this new note.
     pub recovered: bool,
+    still: Still,
+    format_bar_shown: bool,
     copy: ConflictCopy,
     pub recordings: Vec<NoteRecordingDto>,
     pub ai: Option<AiAction>,
@@ -389,6 +391,8 @@ impl NotePane {
             refused: None,
             refusal_offered: false,
             recovered: false,
+            still: Still::default(),
+            format_bar_shown: false,
             copy: ConflictCopy::default(),
             recordings: vec![],
             ai: None,
@@ -997,46 +1001,6 @@ impl NotePane {
             .update(cx, |t, cx| t.show(level, text, cx));
     }
 
-    // ── Link ────────────────────────────────────────────────────────────
-
-    fn ask_link(&mut self, current: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let placeholder = cx.l10n().desktop_link_placeholder();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-        if let Some(url) = &current {
-            input.update(cx, |i, cx| i.set_value(url.clone(), window, cx));
-        }
-        let sub = cx.subscribe_in(&input, window, |this, input, e: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { .. } = e {
-                let url = input.read(cx).value().to_string();
-                this.apply_link(Some(url), window, cx);
-            }
-        });
-        self._subscriptions.push(sub);
-        let focus = input.read(cx).focus_handle(cx);
-        window.focus(&focus, cx);
-        self.link = Some(LinkPrompt { input, current });
-        cx.notify();
-    }
-
-    fn apply_link(&mut self, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.link = None;
-        let url = url.map(normalize_url);
-        self.editor.update(cx, |e, cx| e.set_link(url, cx));
-        let focus = self.editor.read(cx).focus.clone();
-        window.focus(&focus, cx);
-        cx.notify();
-    }
-
-    /// ⌘K's field, while it asks (the E2E).
-    pub fn link_field_for_tests(&self) -> Option<Entity<InputState>> {
-        self.link.as_ref().map(|l| l.input.clone())
-    }
-
-    /// Types `url` into ⌘K's field and applies it (the E2E).
-    pub fn apply_link_for_tests(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.apply_link(Some(url.to_string()), window, cx);
-    }
-
     /// Holds autosave (the E2E deletes the note behind a waiting change);
     /// releasing it saves.
     pub fn hold_saves_for_tests(&mut self, hold: bool, cx: &mut Context<Self>) {
@@ -1044,13 +1008,6 @@ impl NotePane {
         if !hold {
             self.save_now(cx);
         }
-    }
-
-    fn cancel_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.link = None;
-        let focus = self.editor.read(cx).focus.clone();
-        window.focus(&focus, cx);
-        cx.notify();
     }
 
     // ── Find ────────────────────────────────────────────────────────────
@@ -1393,7 +1350,7 @@ impl Render for NotePane {
                     .child(self.editor.clone())
                     .children(self.waiting_recordings(&t, cx))
                     .children(self.listed_files(&t, cx))
-                    .child(div().h(px(40.)));
+                    .child(div().h(px(40.) + self.still.room.get()));
                 let scroll = self.editor.read(cx).scroll.clone();
                 let editor_focus = self.editor.read(cx).focus.clone();
                 let editor = self.editor.downgrade();
@@ -1402,38 +1359,42 @@ impl Render for NotePane {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .when(editable, |d| d.child(self.format_bar(&t, cx)))
+                    .children(self.format_bar(&t, cx))
                     .children(self.find_bar(&t, window, cx))
                     .children(self.link_bar(&t, window, cx))
-                    .children(self.banner(&t, window, cx))
+                    .children(self.banner(&t, false, cx))
                     .children(self.recording_strip(&t, cx))
                     .child(
-                        div()
-                            .id("note-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&scroll)
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            // A click below the text puts the caret at its end.
-                            .on_click(move |e: &ClickEvent, window, cx| {
-                                if !editor_focus.is_focused(window) {
-                                    window.focus(&editor_focus, cx);
-                                }
-                                let at = e.position();
-                                editor
-                                    .update(cx, |ed, cx| {
-                                        let below = ed.layout.borrow().bounds.bottom();
-                                        if at.y > below && !ed.is_read_only() {
-                                            let end = ed.doc.end();
-                                            ed.select_to(end, false, cx);
-                                        }
-                                    })
-                                    .ok();
-                            })
-                            .child(column),
+                        self.over_text(
+                            div()
+                                .id("note-scroll")
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .track_scroll(&scroll)
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                // A click below the text puts the caret at its end.
+                                .on_click(move |e: &ClickEvent, window, cx| {
+                                    if !editor_focus.is_focused(window) {
+                                        window.focus(&editor_focus, cx);
+                                    }
+                                    let at = e.position();
+                                    editor
+                                        .update(cx, |ed, cx| {
+                                            let below = ed.layout.borrow().bounds.bottom();
+                                            if at.y > below && !ed.is_read_only() {
+                                                let end = ed.doc.end();
+                                                ed.select_to(end, false, cx);
+                                            }
+                                        })
+                                        .ok();
+                                })
+                                .child(column),
+                            &t,
+                            cx,
+                        ),
                     )
                     .child(self.footer(&t, cx))
                     .into_any_element()
@@ -1485,6 +1446,7 @@ impl Render for NotePane {
 }
 
 mod bars;
+use bars::Still;
 mod files;
 mod recordings;
 mod saving;

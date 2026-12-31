@@ -282,7 +282,18 @@ impl NotePane {
         Some(menu)
     }
 
-    pub(super) fn format_bar(&mut self, t: &ConduitTheme, cx: &mut Context<Self>) -> AnyElement {
+    /// There from the first time the note can be edited on, and then only disabled while
+    /// it can't be: gone, it would pull the text up.
+    pub(super) fn format_bar(
+        &mut self,
+        t: &ConduitTheme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let editable = self.editable();
+        self.format_bar_shown |= editable;
+        if !self.format_bar_shown {
+            return None;
+        }
         let l = self.l(cx);
         let r = t.roles;
         let marks = self.editor.read(cx).active_marks();
@@ -327,6 +338,7 @@ impl NotePane {
             IconButton::new(key, glyph, label)
                 .size(28., 15.)
                 .active(on)
+                .disabled(!editable)
                 .shortcut(Some(SharedString::from(chord.to_string())))
                 .on_click(h)
         };
@@ -363,7 +375,7 @@ impl NotePane {
             }
             menu.show(e.position(), window, cx);
         };
-        div()
+        let bar = div()
             .id("note-format-bar")
             .role(Role::Toolbar)
             .aria_label(l.desktop_note_format())
@@ -379,6 +391,7 @@ impl NotePane {
             .child(
                 Button::new("note-style", style_label)
                     .ghost()
+                    .disabled(!editable)
                     .on_click(Rc::new(style_menu)),
             )
             .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(r.divider))
@@ -463,6 +476,7 @@ impl NotePane {
                 kind == BlockKind::Code,
                 style(BlockKind::Code),
             ))
-            .into_any_element()
+            .into_any_element();
+        Some(bar)
     }
 }

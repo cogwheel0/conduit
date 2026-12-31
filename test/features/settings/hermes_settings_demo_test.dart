@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/hermes_settings_pages.dart';
@@ -10,8 +13,10 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_profile.da
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit/core/services/native_settings_readers.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
@@ -50,6 +55,76 @@ final class _DemoOn extends ReviewerMode {
 
   @override
   Future<void> setEnabled(bool enabled) async => state = enabled;
+}
+
+/// A gateway that signs in through the browser.
+Future<HttpServer> _gateway() async {
+  final blocked = HttpOverrides.current;
+  HttpOverrides.global = _RealHttp();
+  addTearDown(() => HttpOverrides.global = blocked);
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(() => server.close(force: true));
+  server.listen((request) async {
+    request.response
+      ..headers.contentType = ContentType.json
+      ..write(switch (request.uri.path) {
+        '/api/status' =>
+          '{"auth_required":true,"auth_flows":["cookie","native_pkce"]}',
+        '/auth/native/token' => jsonEncode({
+          'access_token': 'access',
+          'refresh_token': 'refresh',
+          'expires_at': DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000,
+        }),
+        '/api/profiles' => '{"profiles":[{"name":"default"}]}',
+        _ => '{}',
+      });
+    await request.response.close();
+  });
+  return server;
+}
+
+class _RealHttp extends HttpOverrides {}
+
+/// The browser's sign-in sheet: gone through, or closed.
+final class _Browser implements BrowserAuthPort {
+  _Browser({required this.goesThrough});
+
+  final bool goesThrough;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<BrowserAuthResult> authorize(
+    Uri url, {
+    required Uri redirectUri,
+    bool preferEphemeral = false,
+  }) async {
+    if (!goesThrough) return const BrowserAuthResult.cancelled();
+    final asked = url.queryParameters;
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(
+        Uri.parse(asked['redirect_uri']!).replace(
+          queryParameters: {'code': 'code', 'state': asked['state']!},
+        ),
+      );
+      request.followRedirects = false;
+      final response = await request.close();
+      await response.drain<void>();
+      return BrowserAuthResult(
+        outcome: BrowserAuthOutcome.success,
+        callbackUri: Uri.parse(
+          response.headers.value(HttpHeaders.locationHeader)!,
+        ),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  @override
+  Future<void> cancel() async {}
 }
 
 void main() {
@@ -131,6 +206,66 @@ void main() {
       container.read(reviewerModeProvider.notifier).state = true;
       await pages.hydrate(hermesSettingsPageId, _l10n);
       check(rows()).not((it) => it.contains(hermesHiddenChatsPageId));
+    });
+  }
+
+  for (final goesThrough in [true, false]) {
+    test('a connection whose native sign-in '
+        '${goesThrough ? 'went through ends' : 'was called off leaves'} the '
+        'demo', () async {
+      final gateway = await _gateway();
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({
+          PreferenceKeys.hermesEnabled: true,
+          PreferenceKeys.hermesConnections: HermesConnectionsDocument(
+            connections: [
+              HermesConnectionProfile(
+                id: _id,
+                name: 'Harbour agent',
+                baseUrl: 'http://127.0.0.1:${gateway.port}',
+                mode: HermesBackendMode.desktopGateway,
+                desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+                documentTrustPrincipalId:
+                    'aaaaaaaa-0000-4000-8000-000000000000',
+              ),
+            ],
+          ).encode(),
+          PreferenceKeys.hermesActiveConnectionId: _id,
+        }),
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          secureStorageProvider.overrideWithValue(
+            InMemorySecureKeyValueStore({}),
+          ),
+          reviewerModeProvider.overrideWith(_DemoOn.new),
+          browserAuthPortProvider.overrideWithValue(
+            _Browser(goesThrough: goesThrough),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(hermesConfigProvider.notifier)
+          .waitForSecretsHydration();
+      final pages = container
+          .read(settingsPageModulesProvider)
+          .whereType<HermesSettingsPages>()
+          .single;
+      final page = hermesConnectionPageId(_id);
+      container.read(settingsPagesProvider.notifier).register([
+        NativeSheetDetailConfig(id: page, title: ''),
+      ]);
+      await pages.hydrate(page, _l10n);
+
+      await pages.handleChange(
+        hermesConnectionRowId('sign-in-native', Uri.encodeComponent(_id)),
+        true,
+        _l10n,
+      );
+      check(container.read(reviewerModeProvider)).equals(!goesThrough);
     });
   }
 

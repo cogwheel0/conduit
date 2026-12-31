@@ -166,6 +166,9 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
     super.dispose();
   }
 
+  /// What the page said aloud before a move brought it here.
+  String? _announcedBefore;
+
   @override
   void initState() {
     super.initState();
@@ -179,6 +182,11 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
     // showing, and does not describe itself again; one under it describes
     // itself once it is uncovered, as it would have without the move.
     final arrived = _move.arrives(widget.detailId);
+    if (arrived) {
+      _announcedBefore = ref
+          .read(settingsPagesProvider)[widget.detailId]
+          ?.announcement;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final route = ModalRoute.of(context);
@@ -317,6 +325,7 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
       detail: detail,
       heldFrom: held,
       onReturned: _returned,
+      announcedBefore: _announcedBefore,
     );
   }
 }
@@ -334,6 +343,7 @@ class SettingsPageView extends ConsumerStatefulWidget {
     required this.detail,
     this.heldFrom,
     this.onReturned,
+    this.announcedBefore,
     this.leading = const [],
     this.leadingFor,
     this.selectedId,
@@ -361,6 +371,9 @@ class SettingsPageView extends ConsumerStatefulWidget {
   /// Called when a page opened from this one has closed.
   final VoidCallback? onReturned;
 
+  /// What the page said aloud before it moved between one column and two.
+  final String? announcedBefore;
+
   /// Drawn above the first group.
   final List<Widget> leading;
 
@@ -372,6 +385,10 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     implements SettingsColumnMember {
   final Map<String, String> _pendingText = {};
   late final SettingsColumnMove _move;
+
+  /// What the page last said aloud. As it opens that is nothing: a reason it
+  /// still has from its last visit is read out once it describes itself.
+  late String? _announced = widget.announcedBefore;
 
   /// The page column this page is in, on a wide window.
   SettingsColumnController? _column;
@@ -460,9 +477,9 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     super.didUpdateWidget(oldWidget);
     if (widget.detail.search == null) _searchText = '';
     final announcement = widget.detail.announcement;
-    if (announcement != null &&
-        announcement.isNotEmpty &&
-        announcement != oldWidget.detail.announcement) {
+    final isNew = announcement != _announced;
+    _announced = announcement;
+    if (isNew && announcement != null && announcement.isNotEmpty) {
       // As the native sheet posts it: read out once, as the page says it.
       unawaited(
         SemanticsService.sendAnnouncement(
@@ -515,9 +532,9 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   /// rows with the subtitle as their footer and destructive rows apart.
   List<NativeSheetSectionConfig> get _sections {
     final detail = widget.detail;
-    if (detail.sections.isNotEmpty) return detail.sections;
-    final plain = detail.items.where((item) => !item.destructive).toList();
-    final destructive = detail.items.where((item) => item.destructive).toList();
+    if (detail.sections.isNotEmpty) return detail.shownSections;
+    final plain = detail.shownItems.where((item) => !item.destructive).toList();
+    final destructive = detail.shownItems.where((item) => item.destructive).toList();
     return [
       if (plain.isNotEmpty)
         NativeSheetSectionConfig(footer: detail.subtitle, items: plain),
@@ -891,6 +908,10 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     final page = UtilityPageScaffold.settings(
       title: widget.detail.title,
       trailing: _barAction(context),
+      notice: switch (widget.detail.notice) {
+        final notice? => InsetGroupedList(children: [_row(notice)]),
+        null => null,
+      },
       children: [
         if (search != null) ...[
           SettingsSearchField(

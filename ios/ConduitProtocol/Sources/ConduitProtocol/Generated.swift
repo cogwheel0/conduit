@@ -48621,6 +48621,9 @@ public struct TurnStarted: Codable, Equatable, Sendable {
   /// The name each of its answers shows, by id, as
   /// `AnswerPresentationDto.displayName`: once stored, it is the same.
   public var displayNames: [String: String]
+  /// A message queued here (Hermes's Send Next), whose turn Hermes began by itself:
+  /// a page shows it as one that is sent. False for another device's.
+  public var queuedHere: Bool
 
   public init(
     chatId: String,
@@ -48628,7 +48631,8 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     model: String,
     companionIds: [String] = [],
     over: [String] = [],
-    displayNames: [String: String] = [:]
+    displayNames: [String: String] = [:],
+    queuedHere: Bool = false
   ) {
     self.chatId = chatId
     self.messageId = messageId
@@ -48636,6 +48640,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     self.companionIds = companionIds
     self.over = over
     self.displayNames = displayNames
+    self.queuedHere = queuedHere
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -48645,6 +48650,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     case companionIds
     case over
     case displayNames
+    case queuedHere
   }
 
   public init(from decoder: Decoder) throws {
@@ -48655,6 +48661,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     self.companionIds = try container.decodeIfPresent([String].self, forKey: .companionIds) ?? []
     self.over = try container.decodeIfPresent([String].self, forKey: .over) ?? []
     self.displayNames = try container.decodeIfPresent([String: String].self, forKey: .displayNames) ?? [:]
+    self.queuedHere = try container.decodeIfPresent(Bool.self, forKey: .queuedHere) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -48665,6 +48672,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     try container.encode(self.companionIds, forKey: .companionIds)
     try container.encode(self.over, forKey: .over)
     try container.encode(self.displayNames, forKey: .displayNames)
+    try container.encode(self.queuedHere, forKey: .queuedHere)
   }
 }
 
@@ -62482,7 +62490,7 @@ let wireEntries: [UInt64] = [
   0x844025287f40, // dto TurnFailed
   0x5f146770049f, // dto TurnFeedback
   0xb1e2f0b69620, // dto TurnFinished
-  0xc20aba6eb1e3, // dto TurnStarted
+  0xad73742c4077, // dto TurnStarted
   0x9d7cca53db1e, // dto TwoStepChallenge
   0x66e65b3e4c8d, // dto TwoStepCode
   0x95436e0b0e2c, // dto TwoStepResetToken

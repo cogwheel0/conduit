@@ -471,6 +471,7 @@ void main() {
       await pumpEventQueue();
       check(page()).deepEquals(_shown);
       var given = false;
+      final before = container.read(chatMessagesProvider)[2].timestamp;
       final pressed = DateTime(2026, 11, 7, 9);
       final edit = withClock(
         Clock.fixed(pressed),
@@ -487,9 +488,12 @@ void main() {
       await held.asked.future;
       const edited = ['Robin?', 'robin', 'Heron?', ''];
       check(page()).deepEquals(edited);
-      final answer = container.read(chatMessagesProvider).last;
+      final [_, _, asked, answer] = container.read(chatMessagesProvider);
       check(answer.isStreaming).isTrue();
       check(answer.timestamp).equals(pressed);
+      // The time Hermes will store it with.
+      check(asked.timestamp).equals(pressed);
+      check(asked.timeUnknown).isFalse();
 
       if (cancelled) {
         given = true;
@@ -501,6 +505,9 @@ void main() {
       await pumpEventQueue();
 
       check(page()).deepEquals(cancelled ? _shown : edited);
+      check(container.read(chatMessagesProvider)[2].timestamp).equals(
+        cancelled ? before : asked.timestamp,
+      );
       check(container.read(chatMessagesProvider).last)
         ..has((it) => it.isStreaming, 'isStreaming').isFalse()
         ..has((it) => it.error, 'error').isNull();

@@ -4765,6 +4765,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     messageId: 'msg-a1',
     withoutReasoningEffort: true,
   ),
+  'turnStartedQueuedHere': const TurnStarted(
+    chatId: 'local:hermes_tides',
+    messageId: 'msg-a2',
+    model: 'hermes-agent',
+    queuedHere: true,
+  ),
   'turnStartedCompared': const TurnStarted(
     chatId: 'chat-9a2e4d1b',
     messageId: 'msg-a1',

@@ -712,8 +712,8 @@ NativeSheetDetailConfig buildHermesConnectionPage(
   );
 }
 
-/// The server page of the connection in use: what it can do, its toolsets
-/// (switched on the Desktop Gateway), the gateway's actions, and its status.
+/// The server page of the connection in use: what it can do, the gateway's
+/// actions, its toolsets (switched on the Desktop Gateway), and its status.
 @visibleForTesting
 NativeSheetDetailConfig buildHermesServerPage(
   AppLocalizations l10n,
@@ -787,6 +787,36 @@ List<NativeSheetSectionConfig> _managementSections(
         ),
       ],
     ),
+    if (management.desktop)
+      NativeSheetSectionConfig(
+        title: l10n.hermesDesktopGateway,
+        items: [
+          NativeSheetItemConfig(
+            id: row('reload-skills'),
+            title: l10n.hermesReloadSkills,
+            subtitle: management.skills.isEmpty
+                ? l10n.hermesNoInstalledSkills
+                : management.skills.map((skill) => '/$skill').join(', '),
+            sfSymbol: 'arrow.clockwise',
+            showsDisclosure: false,
+            pending: management.gatewayActionRunning ? true : null,
+            disabled: management.gatewayActionRunning,
+          ),
+          NativeSheetItemConfig(
+            id: hermesMcpPageId,
+            title: l10n.hermesMcpServers,
+            sfSymbol: 'point.3.connected.trianglepath.dotted',
+          ),
+          NativeSheetItemConfig(
+            id: row('sign-out'),
+            title: l10n.hermesSignOut,
+            sfSymbol: 'rectangle.portrait.and.arrow.right',
+            showsDisclosure: false,
+            disabled: management.gatewayActionRunning,
+          ),
+        ],
+      ),
+    // Both come late, and together: below what is there at once.
     NativeSheetSectionConfig(
       title: l10n.hermesCapabilityToolsets,
       footer: toolsets != null && toolsets.isNotEmpty
@@ -824,35 +854,6 @@ List<NativeSheetSectionConfig> _managementSections(
             ),
       ],
     ),
-    if (management.desktop)
-      NativeSheetSectionConfig(
-        title: l10n.hermesDesktopGateway,
-        items: [
-          NativeSheetItemConfig(
-            id: row('reload-skills'),
-            title: l10n.hermesReloadSkills,
-            subtitle: management.skills.isEmpty
-                ? l10n.hermesNoInstalledSkills
-                : management.skills.map((skill) => '/$skill').join(', '),
-            sfSymbol: 'arrow.clockwise',
-            showsDisclosure: false,
-            pending: management.gatewayActionRunning ? true : null,
-            disabled: management.gatewayActionRunning,
-          ),
-          NativeSheetItemConfig(
-            id: hermesMcpPageId,
-            title: l10n.hermesMcpServers,
-            sfSymbol: 'point.3.connected.trianglepath.dotted',
-          ),
-          NativeSheetItemConfig(
-            id: row('sign-out'),
-            title: l10n.hermesSignOut,
-            sfSymbol: 'rectangle.portrait.and.arrow.right',
-            showsDisclosure: false,
-            disabled: management.gatewayActionRunning,
-          ),
-        ],
-      ),
     NativeSheetSectionConfig(
       title: l10n.hermesServerStatusTitle,
       items: [
@@ -906,6 +907,7 @@ NativeSheetDetailConfig buildHermesConnectionHeaderPage(
     confirmActionId: hermesConnectionRowId('header-add', key),
     confirmActionLabel: l10n.addHeader,
     discardPrompt: nativeDiscardPrompt(l10n),
+    announcement: notice,
     items: [
       if (notice != null)
         NativeSheetItemConfig(
@@ -2354,6 +2356,7 @@ class HermesSettingsPages extends SettingsPageModule {
       );
       if (!identical(_editors[key], editor)) return;
       if (signedIn) {
+        await endDemoForHermes(_ref.container, joins: true);
         await _loadProfiles(key, editor);
         await _test(l10n, key, editor);
       }

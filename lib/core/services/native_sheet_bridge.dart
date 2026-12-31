@@ -11,8 +11,10 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'native_sheet_alert.dart';
 import 'native_sheet_cover.dart';
+import 'native_sheet_notice.dart';
 
 export 'native_sheet_alert.dart';
+export 'native_sheet_notice.dart';
 
 void _logNativeSheetBridgeError(
   String method,
@@ -1422,9 +1424,10 @@ class NativeSheetDetailConfig {
       'id': id,
       'title': title,
       'subtitle': subtitle,
-      'items': items.map((item) => item.toMap()).toList(),
+      'items': shownItems.map((item) => item.toMap()).toList(),
       if (sections.isNotEmpty)
-        'sections': sections.map((section) => section.toMap()).toList(),
+        'sections': shownSections.map((section) => section.toMap()).toList(),
+      if (notice case final notice?) 'notice': notice.toMap(),
       if (confirmActionId != null) 'confirmActionId': confirmActionId,
       if (confirmActionLabel != null) 'confirmActionLabel': confirmActionLabel,
       if (maxHeightFraction != null) 'maxHeightFraction': maxHeightFraction,
@@ -2019,8 +2022,8 @@ extension on NativeSheetDetailConfig {
       id: id,
       title: title,
       subtitle: subtitle,
-      items: items.map((item) => item.toPlatform()).toList(),
-      sections: sections.map((section) => section.toPlatform()).toList(),
+      items: shownItems.map((item) => item.toPlatform()).toList(),
+      sections: shownSections.map((section) => section.toPlatform()).toList(),
       confirmActionId: confirmActionId,
       confirmActionLabel: confirmActionLabel,
       maxHeightFraction: maxHeightFraction,
@@ -2033,6 +2036,7 @@ extension on NativeSheetDetailConfig {
       discardCancelLabel: discardPrompt?.keepLabel,
       busy: busy ? true : null,
       announcement: announcement,
+      notice: notice?.toPlatform(),
       edited: edited ? true : null,
       search: switch (search) {
         null => null,

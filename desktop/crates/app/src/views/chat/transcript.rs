@@ -2020,6 +2020,7 @@ mod tests {
     fn started(id: &str) -> Event {
         Event::TurnStarted(conduit_protocol::TurnStarted {
             display_names: Default::default(),
+            queued_here: false,
             over: vec![],
             companion_ids: vec![],
             chat_id: "c1".into(),
@@ -4205,6 +4206,7 @@ mod tests {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
                     display_names: Default::default(),
+                    queued_here: false,
                     over: vec![],
                     companion_ids: vec!["a1".into(), "b1".into()],
                     chat_id: "c1".into(),
