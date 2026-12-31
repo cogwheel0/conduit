@@ -4518,9 +4518,8 @@ List<Map<String, dynamic>>? _outputContinuedWith(
 /// Top-level (rather than a notifier method) so tests can pin payload
 /// completeness against the ChatMessage model.
 ///
-/// The `parentId` is the one the message names. `MessagesDao.upsertLocalEchoTurn`
-/// goes by it only for a question not stored yet, and writes the parent it finds
-/// to both the row and `payload['parentId']`.
+/// `MessagesDao.upsertLocalEchoTurn` goes by the `parentId` of the message only for a
+/// question not stored yet, and writes the one it finds to the row and its payload.
 ///
 /// The payload must carry every durable server-shape field the message has:
 /// the sync outbox rebuilds the full chat blob from these rows and the

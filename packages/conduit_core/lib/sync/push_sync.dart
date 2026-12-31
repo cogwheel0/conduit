@@ -682,11 +682,23 @@ class PushSync {
           ? _serverMessages(chatId, resp['chat'])
           : null;
       landed?.removeWhere((id, _) => deleted.contains(id));
+      // One that may still be written goes as the server has it, which isn't
+      // stored here.
+      final shown = uncertain.isEmpty
+          ? pushed
+          : {
+              ...pushed,
+              for (final message in chatRowsFromDb(
+                chat,
+                await _db.messagesDao.getForChat(chatId),
+              ).messages)
+                if (uncertain.contains(message.id)) message.id: message,
+            };
       final ownSave =
           landed != null &&
           landed.entries.every((stored) {
-            final sent = pushed[stored.key];
-            return sent != null && !_showsOther(stored.value, sent);
+            final here = shown[stored.key];
+            return here != null && !_showsOther(stored.value, here);
           });
       // One that the server ended before this last read. Where that left the
       // chat's date as it was, no pull would see it.
@@ -783,6 +795,10 @@ class PushSync {
           } else {
             await _db.chatsDao.holdUnreadUntilPulled(chatId, serverUpdatedAt);
           }
+        } else if (!saved) {
+          // Only that it ended is new: a pull brings it, and it is no news.
+          await (_db.update(_db.chats)..where((t) => t.id.equals(chatId)))
+              .write(ChatsCompanion(heldTextAt: Value(serverUpdatedAt)));
         }
       });
       if (refused case final refused?) throw ChatBodyTakenRefusal(refused);
