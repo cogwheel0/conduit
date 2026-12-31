@@ -159,6 +159,7 @@ NativeSheetDetailConfig buildNativeMemoryAddDetail(
       subtitle: l10n.memoryEditorDescription,
       discardPrompt: nativeDiscardPrompt(l10n),
       edited: notice != null,
+      announcement: notice,
       items: [
         if (notice != null) _nativeMemoryNotice(pageId, notice),
         if (notice != null && canRetry && content.trim().isNotEmpty)
@@ -179,6 +180,7 @@ NativeSheetDetailConfig buildNativeMemoryAddDetail(
     title: l10n.addMemory,
     discardPrompt: nativeDiscardPrompt(l10n),
     edited: notice != null,
+    announcement: notice,
     confirmActionId: nativeMemoryNewSaveId,
     confirmActionLabel: l10n.save,
     sections: [
@@ -328,6 +330,7 @@ NativeSheetDetailConfig buildNativeMemoryEditDetail(
     title: l10n.editMemory,
     discardPrompt: nativeDiscardPrompt(l10n),
     edited: notice != null && content != null,
+    announcement: notice,
     sections: [
       if (notice != null)
         NativeSheetSectionConfig(

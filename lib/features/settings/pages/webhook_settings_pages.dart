@@ -165,6 +165,7 @@ NativeSheetDetailConfig buildWebhookPage(
     confirmActionId: row('save'),
     confirmActionLabel: l10n.save,
     discardPrompt: nativeDiscardPrompt(l10n),
+    announcement: notice?.text,
     sections: [
       if (notice != null)
         NativeSheetSectionConfig(

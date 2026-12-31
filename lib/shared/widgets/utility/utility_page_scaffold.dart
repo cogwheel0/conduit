@@ -411,6 +411,10 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
               leading: leading,
               title: title,
               actions: widget.trailing == null ? null : [widget.trailing!],
+              // As far from its edge as Back is from the other.
+              actionsPadding: const EdgeInsetsDirectional.only(
+                end: (kToolbarHeight - TouchTarget.minimum) / 2,
+              ),
             ),
           );
 

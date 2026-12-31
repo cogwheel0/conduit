@@ -5,7 +5,8 @@ extension NativeSheetNotice on NativeSheetDetailConfig {
   /// The row above the page's first control that says [announcement]: why a
   /// change was refused, say. It comes and goes while the page is used, so it is
   /// shown over the page's lower edge, where it moves no row from under the
-  /// finger. Null where the page has nothing else.
+  /// finger. Null where the page has nothing else, and where the next row is what
+  /// helps, Retry say: the two stay together.
   NativeSheetItemConfig? get notice => _withoutNotice?.notice;
 
   /// [sections] and [items] without the [notice].
@@ -21,11 +22,14 @@ extension NativeSheetNotice on NativeSheetDetailConfig {
   get _withoutNotice {
     if (announcement?.isEmpty ?? true) return null;
     NativeSheetItemConfig? notice;
-    for (final item in items.followedBy(sections.expand((s) => s.items))) {
-      if (item.kind != NativeSheetItemKind.info) break;
-      if (item.title == announcement) {
-        notice = item;
-        break;
+    search:
+    for (final rows in [items, for (final section in sections) section.items]) {
+      for (final (index, row) in rows.indexed) {
+        if (row.kind != NativeSheetItemKind.info) break search;
+        if (row.title != announcement) continue;
+        final next = rows.elementAtOrNull(index + 1);
+        if (!(next?.accent ?? false)) notice = row;
+        break search;
       }
     }
     if (notice == null) return null;

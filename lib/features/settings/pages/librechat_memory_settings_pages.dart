@@ -177,6 +177,7 @@ NativeSheetDetailConfig buildLibreChatMemoryPage(
     confirmActionId: row('save'),
     confirmActionLabel: l10n.save,
     discardPrompt: nativeDiscardPrompt(l10n),
+    announcement: notice,
     sections: [
       if (notice != null)
         NativeSheetSectionConfig(

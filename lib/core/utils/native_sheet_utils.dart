@@ -1964,6 +1964,7 @@ NativeSheetDetailConfig buildNativeSystemPromptDetail(
     subtitle: subtitle ?? l10n.yourSystemPromptDescription,
     discardPrompt: nativeDiscardPrompt(l10n),
     edited: notice != null,
+    announcement: notice,
     items: [
       if (notice != null) ...[
         NativeSheetItemConfig(
