@@ -716,7 +716,10 @@ impl NotePane {
                 let rests = this.rest_left(cx).is_none();
                 match result {
                     Ok(found) => match found.note {
-                        Some(detail) if rests => this.adopt_quietly(detail, cx),
+                        // Words that the server refused are the ones shown: said at once.
+                        Some(detail) if rests || detail.unsent_draft => {
+                            this.adopt_quietly(detail, cx)
+                        }
                         Some(detail) => this.take_files(detail, cx),
                         // Read again after the rest: written on in, its text
                         // is kept as a new note.
