@@ -27,10 +27,18 @@ import 'support/window.dart';
 
 /// The Mac's helper process and one window, over what an earlier one stored.
 final class _Mac {
-  _Mac._(this.runtime, this.events, this.hermes, this.turns, this.chats);
+  _Mac._(
+    this.runtime,
+    this.events,
+    this.requests,
+    this.hermes,
+    this.turns,
+    this.chats,
+  );
 
   final CoreRuntime runtime;
   final EventBus events;
+  final UiRequestsService requests;
   final HermesService hermes;
   final TurnsService turns;
   final ChatsService chats;
@@ -73,7 +81,7 @@ final class _Mac {
       hermes: hermes,
       temporary: turns.temporary,
     )..turns = turns;
-    final mac = _Mac._(runtime, events, hermes, turns, chats);
+    final mac = _Mac._(runtime, events, broker, hermes, turns, chats);
     events.attach('window', (envelope) {
       mac.told.add(envelope);
       if (envelope.event == ConduitEvents.uiRequest) {
@@ -98,6 +106,9 @@ final class _Mac {
   }
 
   Future<void> quit() async {
+    events.detach('window');
+    requests.onWindowsChanged();
+    await pumpEventQueue(times: 200);
     turns.hermesCards?.dispose();
     await turns.dispose();
     chats.dispose();
@@ -206,9 +217,34 @@ void main() {
               'content': 'hold:tide Low tide is at noon.',
             });
           }
+          // In a Hermes chat it waits for an approval as the app quits; in the
+          // other it asks a question while the app is away.
+          final approves = atGateway && !inAccount;
+          if (approves) {
+            const approval = {
+              'kind': 'approval',
+              'prompt_id': 'prompt-a',
+              'execution_generation': 2,
+              'command': 'mv list.txt list-old.txt',
+              'description': 'Rename the list',
+            };
+            final card = first.told.stream.firstWhere(
+              (it) => it.event == ConduitEvents.uiRequest,
+            );
+            prompts.add(approval);
+            gateway.frame({
+              'type': 'approval.request',
+              'session_id': 'stored-1',
+              'payload': approval,
+              'replay_epoch': 'epoch-1',
+              'admission_id': 'adm-1',
+            });
+            await card;
+          }
           accounts.dispose();
           auth.dispose();
           await first.quit();
+          check(gateway.paramsOf('approval.respond')).isEmpty();
 
           List<String> stopped() => [
             for (final (method, _) in gateway.calls)
@@ -218,12 +254,14 @@ void main() {
           ];
           check(stopped()).isEmpty();
 
-          prompts.add({
-            'kind': 'clarify',
-            'prompt_id': 'prompt-q',
-            'execution_generation': 2,
-            'question': 'Which pier?',
-          });
+          if (!approves) {
+            prompts.add({
+              'kind': 'clarify',
+              'prompt_id': 'prompt-q',
+              'execution_generation': 2,
+              'question': 'Which pier?',
+            });
+          }
           final next = await _Mac.start(folder, preferences, secrets);
           addTearDown(next.quit);
           await next.accountOpen();
@@ -248,7 +286,20 @@ void main() {
               await Future<void>.delayed(const Duration(milliseconds: 100));
             }
           } else {
-            if (next.asked.singleOrNull case final card?) {
+            if (approves) {
+              next.requests.respond(
+                UiResponse(
+                  requestId: next.asked.single.requestId,
+                  choice: 'once',
+                ),
+              );
+              for (var i = 0; i < 50; i++) {
+                if (gateway.paramsOf('approval.respond').isNotEmpty) break;
+                await Future<void>.delayed(const Duration(milliseconds: 100));
+              }
+              check(gateway.paramsOf('approval.respond').single['choice'])
+                  .equals('once');
+            } else if (next.asked.singleOrNull case final card?) {
               await next.turns.hermesCards!.answer(
                 HermesDecisionAnswer(
                   requestId: card.requestId,

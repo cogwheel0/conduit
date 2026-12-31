@@ -5342,24 +5342,23 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Completer<void> gone,
   ) async {
     final ask = _uiRequests;
+    if (ask == null) return;
     // Nothing waits on the answer once its run is over, or the prompt gone.
     final until = Future.any<void>([turn.ended.future, gone.future]);
     bool over() =>
         session.scope.isDisposed || turn.finished || gone.isCompleted;
     Map<String, String>? heldBack;
     while (true) {
-      final choice = ask == null
-          ? 'deny'
-          : await ask.askHermesApproval(
-              summary: approval.summary ?? '',
-              chatId: session.chatId,
-              choices: OpenChatApprovals._hermesApprovalChoices(approval),
-              cost: OpenChatApprovals._hermesApprovalCost(approval),
-              approvalKind: approval.kind,
-              access: approval.access,
-              heldBack: heldBack,
-              until: until,
-            );
+      final choice = await ask.askHermesApproval(
+        summary: approval.summary ?? '',
+        chatId: session.chatId,
+        choices: OpenChatApprovals._hermesApprovalChoices(approval),
+        cost: OpenChatApprovals._hermesApprovalCost(approval),
+        approvalKind: approval.kind,
+        access: approval.access,
+        heldBack: heldBack,
+        until: until,
+      );
       if (choice == null || over()) return;
       final sent = await sentOrHeldBack(
         () => resolveHermesApproval(
@@ -5372,7 +5371,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
       heldBack = sent.heldBack;
       // Asked again only for an answer Tailscale held back.
-      if (heldBack == null || ask == null || over()) return;
+      if (heldBack == null || over()) return;
     }
   }
 

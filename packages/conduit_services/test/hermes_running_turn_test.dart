@@ -90,6 +90,7 @@ void main() {
   }
 
   Iterable<String> stops() => sent({'prompt.cancel', 'session.interrupt'});
+  const answering = {'approval.respond', 'clarify.respond'};
   Iterable<EventEnvelope> of(String name) =>
       told.where((it) => it.event == name);
 
@@ -439,16 +440,35 @@ void main() {
     check((await shown()).last.$3).isFalse();
   });
 
-  test('goes on as the window leaves, and as the app quits', () async {
-    begins();
-    await open();
-    await event(ConduitEvents.turnStarted);
-    subscribeWindow(events, turns, 'window', const []);
-    await pumpEventQueue();
-    await quit();
-    await pumpEventQueue();
-    check(stops()).isEmpty();
-  });
+  for (final (what, waits) in [
+    ('', const <Map<String, Object?>>[]),
+    (', its approval waiting', [approval]),
+    (', its question waiting', [question]),
+  ]) {
+    test('goes on as the window leaves, and as the app quits$what', () async {
+      begins(waits: waits);
+      await open();
+      await event(ConduitEvents.turnStarted);
+      if (waits.isNotEmpty) await event(ConduitEvents.uiRequest);
+      subscribeWindow(events, turns, 'window', const []);
+      await pumpEventQueue();
+      check(sent(answering)).isEmpty();
+
+      // The app quits: its last window goes first.
+      events.detach('window');
+      requests.onWindowsChanged();
+      await pumpEventQueue(times: 200);
+      check(sent(answering)).isEmpty();
+      if (what.contains('approval')) {
+        // What a window that comes back is shown.
+        check(requests.pending.single.messageCode).equals('hermes.approval');
+      }
+      await quit();
+      await pumpEventQueue(times: 200);
+      check(sent(answering)).isEmpty();
+      check(stops()).isEmpty();
+    });
+  }
 
   test('is over here once another connection is in use, and goes on there',
       () async {
@@ -473,6 +493,7 @@ void main() {
     );
     check(turns.isRunning(_chat)).isFalse();
     check(stops()).isEmpty();
+    check(sent(answering)).isEmpty();
   });
 
   test('is followed again as the next one begins', () async {
