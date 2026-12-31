@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show DioException, DioExceptionType;
 
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
@@ -3359,12 +3360,16 @@ final class ChatsService {
     List<core.ChatMessage>? within,
     bool olderUnloaded = false,
   }) async {
+    // What another connection shows isn't known.
+    final shown =
+        answeredBy != null ||
+        hermesThoughtsShown(_container.read(hermesApiServiceProvider), chatId);
     messages = [
       for (final message in shownAnswers(
         messages,
         _container.read(apiServiceProvider),
       ))
-        withThoughts(message, chatId),
+        withThoughts(message, chatId, shown: shown),
     ];
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,

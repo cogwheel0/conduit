@@ -1504,6 +1504,7 @@ final class HermesDesktopApiService
     unawaited(_sessionTurnStateChanges.close());
     unawaited(_transcriptChanges.close());
     unawaited(_todoChanges.close());
+    unawaited(_thinking.changes.close());
     unawaited(_workingDirectoryChanges.close());
     unawaited(_sessionTitleChanges.close());
     unawaited(_backgroundWorkHints.close());

@@ -752,7 +752,7 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       )['display'];
       if (display == 'show' || display == 'hide') {
         final shown = display == 'show';
-        _thinking.shown = shown;
+        _thinking.learn(session['profile'] as String, shown: shown);
         // Told once: what `/reasoning` says in the session later stays. That
         // once is due for "off", too: the gateway keeps for the session what
         // this app told it before it was last closed.
@@ -776,23 +776,26 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   void _connected() {
     _announceQueuesOnConnect();
     _readUnheardEnds();
-    unawaited(_readWhetherThinkingShows());
+    for (final bot in {null, ..._sessionProfiles.values}) {
+      unawaited(_readWhetherThinkingShows(bot));
+    }
   }
 
   /// Reads the setting for what shows here ([_HermesThinkingRequests.shown]): as a
-  /// connection opens, and once it was changed from here. Hermes tells of no other
+  /// connection opens, and once it was changed from here. For the connection's own
+  /// profile, or for that of a [bot] as its chat opens. Hermes tells of no other
   /// change, and nothing waits for the answer.
-  Future<void> _readWhetherThinkingShows() async {
+  Future<void> _readWhetherThinkingShows([String? bot]) async {
     try {
       final display = _object(
         await _rpc.request<Object?>(
           'config.get',
-          params: {'key': 'reasoning'},
+          params: {'key': 'reasoning', 'profile': ?bot},
           timeout: const Duration(seconds: 5),
         ),
       )['display'];
       if (display == 'show' || display == 'hide') {
-        _thinking.shown = display == 'show';
+        _thinking.learn(bot ?? config.desktopProfile, shown: display == 'show');
       }
     } catch (_) {
       // What was known before counts on.
@@ -800,25 +803,29 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
   }
 }
 
-/// Stored [rows] as a chat shows them: without their thoughts where the user's
-/// Hermes shows none. It hands them out all the same, and a chat keeps them in
-/// its pages, for when the setting is on again. Where that isn't known, they show.
-List<Map<String, dynamic>> hermesRowsAsShown(
-  HermesBackendService service,
-  List<Map<String, dynamic>> rows,
-) => service is HermesDesktopApiService && service._thinking.shown == false
-    ? [
-        for (final row in rows)
-          {...row}
-            ..remove('reasoning')
-            ..remove('reasoning_content'),
-      ]
-    : rows;
+/// Whether the user's Hermes shows its thinking.
+extension HermesThinkingShown on HermesDesktopApiService {
+  /// In session [storedId], by the setting of the profile it belongs to: a Bot
+  /// Mode chat has its bot's. Null until Hermes told it.
+  bool? showsThinkingIn(String storedId) =>
+      _thinking.shown[_sessionProfiles[storedId] ?? config.desktopProfile];
+
+  /// Each time that is another than before.
+  Stream<void> get thinkingChanges => _thinking.changes.stream;
+}
 
 /// What this app asked of its sessions' thinking.
 final class _HermesThinkingRequests {
-  /// Whether the user's Hermes shows it, as it said last; null until it did.
-  bool? shown;
+  /// Whether each profile of the user's Hermes shows it, as it said last.
+  final Map<String, bool> shown = {};
+  final changes = StreamController<void>.broadcast();
+
+  void learn(String profile, {required bool shown}) {
+    // Not known, it shows.
+    final changed = (this.shown[profile] ?? true) != shown;
+    this.shown[profile] = shown;
+    if (changed && !changes.isClosed) changes.add(null);
+  }
 
   /// Whether each session was told to stream it and confirmed that, by gateway
   /// process and runtime session.

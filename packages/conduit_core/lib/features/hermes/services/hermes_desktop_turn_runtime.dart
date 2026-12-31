@@ -287,8 +287,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // unless Hermes marks it as the partial reply so far.
           final errorCopy = surface != null && !surface.partial;
           // Not sent while it was written, as where the user's Hermes shows none.
+          // Then it isn't taken up at all: another server can store this answer.
           final thought = answer.unheardThought(payload['reasoning']);
-          if (thought != null && _thinking.shown == true) {
+          if (thought != null && (showsThinkingIn(binding.storedId) ?? false)) {
             controller.add(thought);
           }
           final whole = errorCopy ? null : answer.complete(content);

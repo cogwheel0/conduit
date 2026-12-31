@@ -2696,7 +2696,7 @@ Future<void> _followQueuedHermesAnswer(
           .where((message) => message.id == assistantMessageId)
           .firstOrNull;
       final read = hermesMessagesToChatMessages(
-        hermesRowsAsShown(service, rows),
+        rows,
         modelId: placeholder?.model,
         sensitiveValues: hermesSentSecrets(service),
       );

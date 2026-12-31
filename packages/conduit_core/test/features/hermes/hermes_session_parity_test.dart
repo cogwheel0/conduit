@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -599,15 +600,15 @@ void main() {
     });
   });
 
-  test('a thought that comes with the end, or is stored, shows as the user has '
-      'Hermes show thinking', () async {
+  test('a thought that comes only with the end is taken up as the user has '
+      'Hermes show thinking, and stored ones stay in the rows', () async {
     const said = {'role': 'assistant', 'content': 'Low at six.'};
     for (final authority in [false, true]) {
-      for (final (display, live, stored) in [
-        ('show', true, true),
-        ('hide', false, false),
+      for (final (display, shown) in [
+        ('show', true),
+        ('hide', false),
         // It says nothing of it.
-        (null, false, true),
+        (null, null),
       ]) {
         final gateway = _Gateway(authority: authority)
           ..handler = (method, _) => method == 'config.get'
@@ -627,10 +628,10 @@ void main() {
         ]) {
           check(because: case_, rows).length.equals(3);
           check(because: case_, [
-            for (final row in hermesRowsAsShown(service, rows))
-              ?row['reasoning'] ?? row['reasoning_content'],
-          ]).length.equals(stored ? 2 : 0);
+            for (final row in rows) ?row['reasoning'] ?? row['reasoning_content'],
+          ]).length.equals(2);
         }
+        check(because: case_, service.showsThinkingIn('stored-1')).equals(shown);
 
         final sent = await _send(service, gateway);
         await sent.acknowledged;
@@ -649,9 +650,24 @@ void main() {
         check(
           because: case_,
           events.whereType<HermesReasoningDelta>(),
-        ).length.equals(live ? 1 : 0);
+        ).length.equals(shown == true ? 1 : 0);
       }
     }
+  });
+
+  test('that is the setting of the profile a chat belongs to', () async {
+    final gateway = _Gateway()
+      ..handler = (method, params) => method == 'config.get'
+          ? {'display': params['profile'] == 'kelp' ? 'show' : 'hide'}
+          : null;
+    final service = _service(gateway);
+    await service.getSessionMessages('stored-1');
+    final bot = await service.openBotChat(
+      const HermesBot(name: 'kelp', title: 'Kelp', chatSessionId: 'bot-1'),
+    );
+    await pumpEventQueue();
+    check(service.showsThinkingIn(bot)).equals(true);
+    check(service.showsThinkingIn('stored-1')).equals(false);
   });
 
   test('the setting for that is read once for each connection, and nothing '

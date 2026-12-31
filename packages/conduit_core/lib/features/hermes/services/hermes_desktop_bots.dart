@@ -100,6 +100,7 @@ extension _HermesDesktopBots on HermesDesktopApiService {
           byTitle: candidate == kHermesBotChatTitle,
         )).binding;
         _sessionProfiles[binding.storedId] = bot.name;
+        unawaited(_readWhetherThinkingShows(bot.name));
         return binding.storedId;
       } catch (error) {
         if (!isHermesDesktopSessionNotFound(error)) {
@@ -134,6 +135,7 @@ extension _HermesDesktopBots on HermesDesktopApiService {
       hidden: true,
     );
     _sessionProfiles[stored] = bot.name;
+    unawaited(_readWhetherThinkingShows(bot.name));
     return stored;
   }
 }
