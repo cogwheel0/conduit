@@ -683,6 +683,7 @@ class PushSync {
           : null;
       landed?.removeWhere((id, _) => deleted.contains(id));
       final ownSave =
+          saved &&
           landed != null &&
           landed.entries.every((stored) {
             final sent = pushed[stored.key];

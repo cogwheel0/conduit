@@ -318,10 +318,15 @@ void main() {
     await nothingWaits();
   });
 
-  for (final whole in [true, false]) {
+  for (final (whole, wordsBefore) in [
+    (true, false),
+    (true, true),
+    (false, false),
+  ]) {
     test('an answer that ${whole ? 'ends' : 'gets words'} on the server between the '
         'two reads of a push that saves nothing is '
-        '${whole ? 'taken by the next pull' : 'no news yet'}', () async {
+        '${whole ? 'taken by the next pull' : 'no news yet'}'
+        '${wordsBefore ? ', its words there at the first' : ''}', () async {
       await start('kettle-model');
       await sync();
       check((await db.chatsDao.getChat(_chat))!.serverUpdatedAt)
@@ -334,18 +339,23 @@ void main() {
         chatId: _chat,
         payload: const {'v': 2},
       );
-      var reads = 0;
-      client.onRead = () {
-        if (++reads != 2) return;
-        if (whole) return endsInItsSecond();
+      void getsWords(String words) {
         clock.now = dated();
         server.saveFromTask(_chat, {
           'history': {
             'messages': {
-              'a1': {...there(), 'content': 'The'},
+              'a1': {...there(), 'content': words},
             },
           },
         });
+      }
+
+      var reads = 0;
+      client.onRead = () {
+        reads++;
+        if (reads == 1 && wordsBefore) getsWords('The top one.');
+        if (reads != 2) return;
+        whole ? endsInItsSecond() : getsWords('The');
       };
       await drainer.drain();
       check(reads).equals(2);
