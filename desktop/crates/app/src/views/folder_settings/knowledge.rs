@@ -218,6 +218,7 @@ impl KnowledgePicker {
         self.files = None;
         let call = self.rpc.call::<methods::FilesList>(&ComposerSearch {
             query: self.query.clone(),
+            ..Default::default()
         });
         self._files = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {

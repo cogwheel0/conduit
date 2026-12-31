@@ -78,6 +78,7 @@ impl ServerFilesPicker {
         self.highlighted = 0;
         let call = self.rpc.call::<methods::FilesList>(&ComposerSearch {
             query: query.clone(),
+            ..Default::default()
         });
         let call = cx.background_spawn(call);
         self._search = Some(cx.spawn(async move |this, cx| {

@@ -1293,7 +1293,7 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.skillsSearch,
-      (r) => _requireComposer().skills(r.query),
+      (r) => _requireComposer().skills(r.query, onTerminalOf: r.onTerminalOf),
     );
     _on(
       ConduitMethodSpecs.contextSearch,

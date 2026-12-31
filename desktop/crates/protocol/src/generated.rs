@@ -8290,6 +8290,12 @@ fn default_attachment_availability_images() -> bool {
 pub struct ComposerSearch {
     #[serde(default)]
     pub query: String,
+    /// For `skills.search`: asks for the skills on this chat's Open Terminal
+    /// alone, each marked `SkillSummary.onTerminal`. Rows without the mark are
+    /// the answer of a host that doesn't know this field: the server's skills,
+    /// which a search without it lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_terminal_of: Option<ComposerOptionsQuery>,
 }
 
 /// A user or channel the `@` menu offers.
@@ -8321,6 +8327,9 @@ pub struct SkillSummary {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// It is on the chat's Open Terminal, not on the server.
+    #[serde(default)]
+    pub on_terminal: bool,
 }
 
 /// Reply to `skills.search`.
@@ -35483,7 +35492,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa0ae96eac036, // dto ComposerMentionDto
     0x9ca38fe65eeb, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
-    0x2e0edad6f705, // dto ComposerSearch
+    0xdd7e81171b16, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
     0x826e51b18265, // dto ComputerHandleRef
     0x4c40743d4861, // dto ComputerOpen
@@ -35966,7 +35975,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x01687655ad35, // dto SignInHttpsRequest
     0xaf1a29b777fa, // dto SignOutAll
     0x2292161bdeae, // dto SkillList
-    0x51b3c5867d86, // dto SkillSummary
+    0xeceec1785798, // dto SkillSummary
     0x292b657a0d61, // dto SpeechCommand
     0x1b482879ca31, // dto SpeechPreview
     0xaeaef44f5af9, // dto SpeechProgress

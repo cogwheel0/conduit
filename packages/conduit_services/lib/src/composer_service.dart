@@ -8,6 +8,7 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/composer/composer_placeholder.dart';
+import 'package:conduit_core/features/chat/composer/composer_skills.dart';
 import 'package:conduit_core/features/chat/composer/dictation_auto_send.dart'
     show accountAutoSendCounts;
 import 'package:conduit_core/utils/model_display_name.dart'
@@ -39,11 +40,19 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesConfigProvider,
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
-    show isTerminalAgentModel, isTerminalAgentModelId;
+    show
+        isTerminalAgentModel,
+        isTerminalAgentModelId,
+        parseTerminalAgentModelId;
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
-    show TerminalServerInfo;
+    show TerminalServerInfo, terminalPageScopeId;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
-    show folderMachineFor, terminalAvailableServersProvider;
+    show
+        folderMachineFor,
+        terminalAvailableServersProvider,
+        terminalServiceProvider;
+import 'package:conduit_core/features/terminal/services/terminal_service.dart'
+    show resolveSelectedTerminalServerForTest;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
@@ -745,12 +754,22 @@ final class ComposerService {
 
   static const int _mentionsPerKind = 4;
 
-  /// Open WebUI skills matching [query], for `$`.
-  Future<SkillList> skills(String query) async {
+  /// Open WebUI skills matching [query], for `$`: the server's, or with
+  /// [onTerminalOf] those on that chat's terminal.
+  Future<SkillList> skills(
+    String query, {
+    ComposerOptionsQuery? onTerminalOf,
+  }) async {
     final account = AccountScope.capture(_container);
     final api = _container.read(apiServiceProvider);
     if (api == null) return const SkillList();
-    final skills = await searchComposerSkills(api, query: query.trim());
+    final skills = onTerminalOf == null
+        ? await searchComposerSkills(api, query: query.trim())
+        : await searchTerminalSkills(
+            _container.read,
+            query: query,
+            machine: () => _terminalOf(onTerminalOf, account),
+          );
     account.require('the skills are answered');
     return SkillList(
       items: <SkillSummary>[
@@ -759,9 +778,40 @@ final class ComposerService {
             id: skill.id,
             name: skill.name,
             description: _text(skill.description),
+            onTerminal: isTerminalSkill(skill),
           ),
       ],
     );
+  }
+
+  /// The machine the next turn of [chat] runs on, as the turns choose it: a
+  /// coding agent's own, the one the chat's folder fixes, or the account's
+  /// selection. Null for none, or one the chat can't use.
+  Future<SkillsMachine?> _terminalOf(
+    ComposerOptionsQuery chat,
+    AccountScope account,
+  ) async {
+    final service = _container.read(terminalServiceProvider);
+    final chatId = chat.chatId;
+    final folderId = chatId == null
+        ? chat.folderId
+        : (await _conversation(chatId)).chat?.folderId;
+    final agent = parseTerminalAgentModelId(chat.modelId)?.terminalId;
+    final folder = agent == null
+        ? await _folderTerminal(folderId, account)
+        : null;
+    final id = folder == null
+        ? agent ?? _container.read(selectedTerminalIdProvider)
+        : folder.id;
+    if (service == null || id == null || !account.isCurrent) return null;
+    final scope = chatId ?? terminalPageScopeId;
+    final server = resolveSelectedTerminalServerForTest([
+      for (final server in await service.getAvailableServers())
+        if (server.isAvailableForChatScope(scope))
+          server.forModel(chat.modelId),
+    ], id);
+    if (server == null || server.needsModel || !account.isCurrent) return null;
+    return (server: server, scope: scope);
   }
 
   /// Notes, knowledge bases and knowledge files matching [query], for `#`:

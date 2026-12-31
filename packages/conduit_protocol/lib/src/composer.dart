@@ -457,7 +457,15 @@ abstract class AttachmentAvailability with _$AttachmentAvailability {
 /// `context.search` and `files.list`.
 @freezed
 abstract class ComposerSearch with _$ComposerSearch {
-  const factory ComposerSearch({@Default('') String query}) = _ComposerSearch;
+  const factory ComposerSearch({
+    @Default('') String query,
+
+    /// For `skills.search`: asks for the skills on this chat's Open Terminal
+    /// alone, each marked [SkillSummary.onTerminal]. Rows without the mark are
+    /// the answer of a host that doesn't know this field: the server's skills,
+    /// which a search without it lists.
+    ComposerOptionsQuery? onTerminalOf,
+  }) = _ComposerSearch;
 
   factory ComposerSearch.fromJson(Map<String, dynamic> json) =>
       _$ComposerSearchFromJson(json);
@@ -497,6 +505,9 @@ abstract class SkillSummary with _$SkillSummary {
     required String id,
     required String name,
     String? description,
+
+    /// It is on the chat's Open Terminal, not on the server.
+    @Default(false) bool onTerminal,
   }) = _SkillSummary;
 
   factory SkillSummary.fromJson(Map<String, dynamic> json) =>

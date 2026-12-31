@@ -1547,7 +1547,9 @@ impl ChatComposer {
             }
             Some(t) if t.kind == TriggerKind::Skill => {
                 let q = t.query.clone();
-                self.composer.update(cx, |c, cx| c.search_skills(&q, cx));
+                let opens = !matches!(&self.menu, Some(m) if m.trigger.kind == t.kind);
+                self.composer
+                    .update(cx, |c, cx| c.search_skills(&q, opens, cx));
             }
             _ => {}
         }
@@ -1728,9 +1730,11 @@ impl ChatComposer {
                 }
             }
             TriggerKind::Skill => {
-                for skill in c.skill_results.iter().take(MENU_LIMIT) {
+                let server = c.skill_results.iter().take(MENU_LIMIT);
+                let machine = c.terminal_skills().iter().take(MENU_LIMIT);
+                for skill in server.chain(machine) {
                     entries.push(Entry {
-                        group: None,
+                        group: skill.on_terminal.then(|| l10n.terminal()),
                         icon: IconName::Zap,
                         title: skill.name.clone(),
                         detail: skill.description.clone().unwrap_or_default(),
@@ -5351,6 +5355,7 @@ mod tests {
     mod menu_keys;
     mod no_model;
     mod placeholder;
+    mod terminal_skills;
     mod waiting_answer;
 
     use std::cell::RefCell;
@@ -6969,6 +6974,7 @@ mod tests {
                 id: "plain-english".into(),
                 name: "Plain English".into(),
                 description: None,
+                on_terminal: false,
             }],
         });
         let (view, cx, seen) = composer_with(&daemon, cx);

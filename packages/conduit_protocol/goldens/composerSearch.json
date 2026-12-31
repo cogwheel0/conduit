@@ -1,3 +1,7 @@
 {
-  "query": "ril"
+  "query": "ril",
+  "onTerminalOf": {
+    "chatId": "chat-1",
+    "modelId": "tide"
+  }
 }
