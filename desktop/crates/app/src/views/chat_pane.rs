@@ -6445,6 +6445,7 @@ mod tests {
         fn turn_started(chat: &str, id: &str, companions: &[&str]) -> conduit_protocol::Event {
             conduit_protocol::Event::TurnStarted(conduit_protocol::TurnStarted {
                 display_names: Default::default(),
+                queued_here: false,
                 chat_id: chat.into(),
                 message_id: id.into(),
                 model: "k".into(),
