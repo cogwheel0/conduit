@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
+import 'package:conduit/features/hermes/widgets/hermes_connection_switcher.dart';
 import 'package:conduit/features/settings/pages/hermes_settings_pages.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
@@ -18,6 +19,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/testing.dart' show HidingHermesGateway;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -132,6 +134,13 @@ final class _Rig {
       await tester.pump(const Duration(milliseconds: 10));
     }
     await work;
+  }
+
+  /// Lets what a press set going without being waited for end.
+  Future<void> finish() async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
   }
 
   /// Real event-loop turns, for work that goes over a real socket.
@@ -969,6 +978,7 @@ void main() {
       await rig.settleIo();
     }
     check(rig.container.read(hermesConfigProvider).connectionId).equals(_home);
+    check(rig.container.read(hermesConnectionPressedProvider)).equals(_work);
 
     gateway.release.complete();
     for (
@@ -994,9 +1004,7 @@ void main() {
 
   testWidgets('switching from the Hermes page waits for the token refresh '
       'its editor started', (tester) async {
-    // The binding blocks real HTTP; the refresh must really be in flight.
     final gateway = (await tester.runAsync(_rotatingGateway))!;
-    // Hermes stays off, so no live client refreshes the tokens itself.
     _store(
       enabled: false,
       connections: _connections(
@@ -1018,8 +1026,6 @@ void main() {
     );
     final rig = await _pump(tester, secrets: secrets);
 
-    // Opening the editor lists the connection's profiles, which refreshes
-    // its expired tokens.
     final opening = rig.module.hydrate(hermesConnectionPageId(_work), _l10n);
     for (var i = 0; i < 100 && !gateway.refreshing.isCompleted; i++) {
       await rig.settleIo();
@@ -1035,6 +1041,7 @@ void main() {
       await rig.settleIo();
     }
     check(rig.container.read(hermesConfigProvider).connectionId).equals(_home);
+    check(rig.container.read(hermesConnectionPressedProvider)).equals(_work);
 
     gateway.release.complete();
     for (
@@ -1403,23 +1410,57 @@ void main() {
   });
 
   group('hidden chats', () {
-    const hidden = HermesSessionSummary(
-      id: 'session-1',
-      title: 'Garden plans',
-      preview: 'Tomatoes first',
-    );
+    const hidden = HermesSessionSummary(id: 'session-1', title: 'Garden plans');
 
-    testWidgets('are listed and shown again from their menu', (tester) async {
-      final sessions = _HiddenSessions();
+    const other = HermesSessionSummary(id: 'session-2', title: 'Shed roof');
+    late HidingHermesGateway home;
+    late HidingHermesGateway work;
+
+    setUp(() {
+      home = HidingHermesGateway(_home);
+      work = HidingHermesGateway(_work);
+    });
+
+    /// The page over what [home] and [work] have hidden.
+    Future<_Rig> open(
+      WidgetTester tester, {
+      List<HermesSessionSummary> atWork = const [],
+    }) async {
+      for (final session in [hidden, other]) {
+        await home.hides(session);
+      }
+      for (final session in atWork) {
+        await work.hides(session);
+      }
       final rig = await _pump(
         tester,
         secrets: secrets,
         overrides: [
-          hermesHiddenSessionsProvider.overrideWith((ref) async => [hidden]),
-          hermesSessionsProvider.overrideWith(() => sessions),
+          hermesApiServiceProvider.overrideWith(
+            (ref) => ref.watch(hermesActiveConnectionIdProvider) == _work
+                ? work
+                : home,
+          ),
+          hermesHiddenSessionsProvider.overrideWith(
+            (ref) async =>
+                ref.watch(hermesApiServiceProvider) == work
+                ? atWork
+                : [hidden, other],
+          ),
         ],
       );
       await rig.open(hermesHiddenChatsPageId);
+      return rig;
+    }
+
+    List<String> rows(_Rig rig) => [
+      for (final row in rig.rows(hermesHiddenChatsPageId)) row.title,
+    ];
+
+    testWidgets('are listed, and one leaves with the press on Show', (
+      tester,
+    ) async {
+      final rig = await open(tester);
       final row = rig.row(
         hermesHiddenChatsPageId,
         hermesHiddenChatRowId('open', hidden.id),
@@ -1428,58 +1469,63 @@ void main() {
       check(row.rowActions.single.id)
           .equals(hermesHiddenChatRowId('unhide', hidden.id));
 
+      // Another is shown while the gateway has yet to answer for the first.
+      final words = {hidden.id: Completer<bool>(), other.id: Completer<bool>()};
+      home.takes = (id) => words[id]!.future;
       await rig.change(hermesHiddenChatRowId('unhide', hidden.id), true);
+      check(rows(rig)).deepEquals(['Shed roof']);
+      await rig.change(hermesHiddenChatRowId('unhide', other.id), true);
+      check(rows(rig)).deepEquals([_l10n.hermesHiddenChatsEmpty]);
+      check(home.changes).isEmpty();
+      words[hidden.id]!.complete(true);
+      words[other.id]!.complete(false);
+      await rig.finish();
 
-      check(sessions.unhidden).deepEquals([hidden.id]);
-      check(
-        rig.row(
-          hermesHiddenChatsPageId,
-          hermesHiddenChatRowId('open', hidden.id),
-        ),
-      ).isNull();
+      check(home.changes).deepEquals([(id: hidden.id, hidden: false)]);
+      check(rows(rig)).deepEquals([_l10n.hermesSessionUpdateFailed, 'Shed roof']);
+    });
+
+    testWidgets('one that is refused is back in its place, and it is said', (
+      tester,
+    ) async {
+      final rig = await open(tester);
+      home.takes = (_) async => false;
+      await rig.change(hermesHiddenChatRowId('unhide', hidden.id), true);
+      await rig.finish();
+      check(rows(rig)).deepEquals([
+        _l10n.hermesSessionUpdateFailed,
+        'Garden plans',
+        'Shed roof',
+      ]);
+
+      // Said once: gone when the page is left.
+      rig.module.pageLeft(hermesHiddenChatsPageId);
+      await rig.open(hermesHiddenChatsPageId);
+      check(rows(rig)).deepEquals(['Garden plans', 'Shed roof']);
     });
 
     for (final refused in [false, true]) {
       testWidgets('an unhide ${refused ? 'refused' : 'made'} after another '
-          'list was read leaves that list as it is', (tester) async {
-        final sessions = _HiddenSessions();
-        var listed = [hidden];
-        final rig = await _pump(
+          "connection's list was read leaves that list as it is", (
+        tester,
+      ) async {
+        final rig = await open(
           tester,
-          secrets: secrets,
-          overrides: [
-            hermesHiddenSessionsProvider.overrideWith((ref) async => listed),
-            hermesSessionsProvider.overrideWith(() => sessions),
+          atWork: const [
+            HermesSessionSummary(id: 'session-1', title: 'Office plans'),
           ],
         );
-        await rig.open(hermesHiddenChatsPageId);
-        final gate = sessions.gate = Completer<void>();
-        final unhiding = rig.module.handleChange(
-          hermesHiddenChatRowId('unhide', hidden.id),
-          true,
-          _l10n,
-        );
-        await tester.pump();
+        final word = Completer<bool>();
+        home.takes = (_) => word.future;
+        await rig.change(hermesHiddenChatRowId('unhide', hidden.id), true);
 
-        // The list is read again (another connection's, say) with a chat by
-        // the same id, still hidden there; then the first answer lands.
-        listed = [
-          const HermesSessionSummary(
-            id: 'session-1',
-            title: 'Office plans',
-            preview: 'Desks first',
-          ),
-        ];
+        // A chat by the same id is hidden there; then the first answer lands.
+        await rig.change(hermesSettingsRowId('use', _work), true);
         await rig.open(hermesHiddenChatsPageId);
-        sessions.refuses = refused;
-        gate.complete();
-        await rig.settle(unhiding);
+        word.complete(!refused);
+        await rig.finish();
 
-        final row = rig.row(
-          hermesHiddenChatsPageId,
-          hermesHiddenChatRowId('open', hidden.id),
-        );
-        check(row?.title).equals('Office plans');
+        check(rows(rig)).deepEquals(['Office plans']);
         check(rig.page(hermesHiddenChatsPageId)!.announcement).isNull();
       });
     }
@@ -1488,10 +1534,14 @@ void main() {
         'are read', (tester) async {
       final later = Completer<List<HermesSessionSummary>>();
       Future<List<HermesSessionSummary>> Function() read = () async => [hidden];
+      await home.hides(hidden);
       final rig = await _pump(
         tester,
         secrets: secrets,
-        overrides: [hermesHiddenSessionsProvider.overrideWith((ref) => read())],
+        overrides: [
+          hermesApiServiceProvider.overrideWithValue(home),
+          hermesHiddenSessionsProvider.overrideWith((ref) => read()),
+        ],
       );
       await rig.open(hermesHiddenChatsPageId);
       final open = hermesHiddenChatRowId('open', hidden.id);
@@ -1504,30 +1554,6 @@ void main() {
       check(rig.row(hermesHiddenChatsPageId, open)).isNull();
       later.complete(const []);
       await rig.settle(opening);
-    });
-
-    testWidgets('a refusal said on the page is gone once it is left', (
-      tester,
-    ) async {
-      final sessions = _HiddenSessions()..refuses = true;
-      final rig = await _pump(
-        tester,
-        secrets: secrets,
-        overrides: [
-          hermesHiddenSessionsProvider.overrideWith((ref) async => [hidden]),
-          hermesSessionsProvider.overrideWith(() => sessions),
-        ],
-      );
-      await rig.open(hermesHiddenChatsPageId);
-      await rig.change(hermesHiddenChatRowId('unhide', hidden.id), true);
-      check(rig.rows(hermesHiddenChatsPageId).map((row) => row.title))
-          .contains(_l10n.hermesSessionUpdateFailed);
-
-      rig.module.pageLeft(hermesHiddenChatsPageId);
-      await rig.open(hermesHiddenChatsPageId);
-
-      check(rig.rows(hermesHiddenChatsPageId).map((row) => row.title))
-          .not((it) => it.contains(_l10n.hermesSessionUpdateFailed));
     });
 
     testWidgets('that cannot be read say so', (tester) async {
@@ -1720,29 +1746,6 @@ class _SignOutFails extends HermesConfigController {
   Future<void> signOutDesktop() async {
     signOuts++;
     throw StateError('Hermes dashboard cookies could not be cleared.');
-  }
-}
-
-/// Hermes sessions, recording which were shown again.
-final class _HiddenSessions extends HermesSessionsController {
-  final List<String> unhidden = [];
-
-  /// Whether the server refuses the next change.
-  bool refuses = false;
-
-  /// Holds the next change's answer until completed, when set.
-  Completer<void>? gate;
-
-  @override
-  Future<List<HermesSessionSummary>> build() async => const [];
-
-  @override
-  Future<void> setHidden(HermesSessionSummary session, bool hidden) async {
-    final held = gate;
-    gate = null;
-    await held?.future;
-    if (refuses) throw StateError('offline');
-    if (!hidden) unhidden.add(session.id);
   }
 }
 

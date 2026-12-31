@@ -79,11 +79,16 @@ class ActiveCheckmark extends StatelessWidget {
 /// when it is off. It is switched to first: a switch that fails leaves
 /// Hermes as it was, rather than on with the connection it was meant to
 /// leave. Returns whether the connection is in use, with Hermes on.
+///
+/// [press] is one made already, which waited its turn, and is over by itself.
 Future<bool> useHermesConnection(
   BuildContext context,
   WidgetRef ref,
-  String connectionId,
-) => useHermesConnectionReading(context, ref.read, connectionId);
+  String connectionId, {
+  HermesConnectionPress? press,
+}) => press == null
+    ? useHermesConnectionReading(context, ref.read, connectionId)
+    : _useHermesConnection(context, ref.read, press);
 
 /// [useHermesConnection] for a caller that reads providers without a widget
 /// ref, such as a tapped notification.
@@ -93,20 +98,19 @@ Future<bool> useHermesConnectionReading(
   String connectionId,
 ) => read(hermesConnectionPressedProvider.notifier).during(
   connectionId,
-  () => _useHermesConnection(context, read, connectionId),
+  (press) => _useHermesConnection(context, read, press),
 );
 
 Future<bool> _useHermesConnection(
   BuildContext context,
   T Function<T>(ProviderListenable<T> provider) read,
-  String connectionId,
+  HermesConnectionPress press,
 ) async {
-  if (read(hermesActiveConnectionIdProvider) != connectionId) {
-    final switched = await switchHermesConnectionOf(
-      context,
-      read(hermesConfigProvider.notifier),
-      connectionId,
-    );
+  final pressed = read(hermesConnectionPressedProvider.notifier);
+  if (!pressed.isNewest(press)) return false;
+  if (read(hermesActiveConnectionIdProvider) != press.connectionId ||
+      pressed.switchesAwayFrom(press.connectionId)) {
+    final switched = await switchHermesConnectionFor(context, read, press);
     if (!switched || !context.mounted) return false;
   }
   final container = ProviderScope.containerOf(context, listen: false);
@@ -235,11 +239,12 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
 /// it only answers that it is already active.
 ///
 /// Asks its server about the session, whatever the token says of its own
-/// time. One the server refuses goes through the app's own expired-session flow
-/// ([AuthStateManager.onTokenInvalidated]: a silent sign-in with saved
-/// credentials, else sign-in). Answers whether the session still works; a
-/// server that cannot be reached says nothing against it, and neither does
-/// a refusal that comes after the account or its session changed.
+/// time. One the server refuses is renewed or signed in to again with what is
+/// saved, and the open chat stays; where neither works it ends
+/// ([AuthStateManager.answerRefusedSession]). Answers whether the account has a
+/// session that works; a server that cannot be reached says nothing against
+/// it, and neither does a refusal that comes after the account or its session
+/// changed.
 Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
   final api = container.read(apiServiceProvider);
   final token = api?.authToken;
@@ -262,8 +267,7 @@ Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
       if (error.response?.statusCode != 401 || !isConfirmedAuthFailure(error)) {
         return true;
       }
-      // The expired-session flow clears whatever session is current. A
-      // switch or a sign-in while the server answered made another one
+      // A switch or a sign-in while the server answered made another session
       // current, which this refusal says nothing about.
       final current = container.read(apiServiceProvider);
       if (current?.serverConfig.id != api.serverConfig.id ||
@@ -271,6 +275,9 @@ Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
           !identical(session.read(), epoch)) {
         return true;
       }
+      return await container
+          .read(authStateManagerProvider.notifier)
+          .answerRefusedSession(token);
     } finally {
       session.close();
     }

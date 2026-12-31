@@ -28,8 +28,8 @@ use conduit_protocol::{
     Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesGatewayFallbacksSet,
     HermesGatewayModelChoiceDto, HermesGatewayModelSet, HermesGatewayTaskSet,
     HermesGatewayTasksReset, HermesJobNotice, HermesJobRef, HermesJobs, HermesMcpCatalogEntryDto,
-    HermesMcpServers, HermesRef, HermesSessionDto, HermesSettingSet, HermesSettingValueDto,
-    HermesStatus, HermesToggle, HermesToolsetToggle, NoParams, NoticeLevel, events, methods,
+    HermesMcpServers, HermesSessionDto, HermesSettingSet, HermesSettingValueDto, HermesStatus,
+    HermesToggle, NoParams, NoticeLevel, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -48,6 +48,7 @@ use crate::stores::rpc::Rpc;
 
 mod jobs;
 pub mod mcp_catalog;
+mod switches;
 
 /// How often the jobs are read while a run is going or being stopped: a
 /// Stop lands at the run's next check, about a second after it is asked.
@@ -119,6 +120,7 @@ pub enum HermesAdminEvent {
 pub struct HermesAdminStore {
     rpc: Option<Rpc>,
     pub connections: Option<HermesConnections>,
+    picked: picked::Picked,
     /// A connections-list read failed and nothing newer was taken since:
     /// it is read again when the network comes back
     /// ([`HermesAdminStore::read_failed_again`]).
@@ -158,8 +160,8 @@ pub struct HermesAdminStore {
     /// Catalog servers Hermes is still installing, and whether each signs
     /// in with OAuth once listed: Settings says so until they are listed.
     pub mcp_installing: Vec<(String, bool)>,
-    /// Toolsets being turned on or off: their switches wait.
-    pub toolsets_busy: HashSet<String>,
+    toolsets_pressed: Pressed,
+    mcp_pressed: Pressed,
     /// Reload Skills is in flight.
     pub skills_reloading: bool,
     /// The gateway's own settings (Chat, Safety, Archiving), as
@@ -359,6 +361,7 @@ impl HermesAdminStore {
     /// Forgets everything (another account, a reconnect): read again when asked.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         (self.connections, self.named) = (None, None);
+        self.forget_pick();
         self.connections_failed = false;
         (self.status, self.status_answers) = (None, super::answered_now());
         self.catalog = None;
@@ -376,7 +379,8 @@ impl HermesAdminStore {
         self.forget_catalog();
         self.mcp_installing.clear();
         self.install_poll = None;
-        self.toolsets_busy.clear();
+        self.toolsets_pressed.clear();
+        self.mcp_pressed.clear();
         self.skills_reloading = false;
         self.forget_agent();
         self.changed(cx);
@@ -716,7 +720,8 @@ impl HermesAdminStore {
             self.busy.clear();
             self.jobs_pressed.clear();
             self.mcp_busy.clear();
-            self.toolsets_busy.clear();
+            self.toolsets_pressed.clear();
+            self.mcp_pressed.clear();
             self.skills_reloading = false;
             let agent_shown = self.agent.section.is_some();
             self.forget_agent();
@@ -1277,60 +1282,9 @@ impl HermesAdminStore {
                     return;
                 }
                 s.catalog = Some(match result {
-                    Ok(catalog) => Loaded::Ready(catalog),
+                    Ok(catalog) => Loaded::Ready(s.with_toolsets_pressed(catalog)),
                     Err(e) => Loaded::Failed(e.to_string()),
                 });
-                s.changed(cx);
-            });
-        })
-        .detach();
-    }
-
-    /// Turns toolset `name` on or off for new sessions (a Desktop
-    /// Gateway's), as the phone's switch: the switch waits meanwhile, and a
-    /// refusal is the phone's toast.
-    pub fn set_toolset(
-        &mut self,
-        stores: &Stores,
-        name: &str,
-        enabled: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(rpc) = self.rpc() else { return };
-        if !self.toolsets_busy.insert(name.to_string()) {
-            return;
-        }
-        self.changed(cx);
-        // Made on the connection in use now, or not at all; the catalog it
-        // answers with follows the order catalogs were asked in.
-        let call = rpc.call::<methods::HermesToolsetsSet>(&HermesToolsetToggle {
-            name: name.to_string(),
-            enabled,
-            connection: self.connection(),
-        });
-        let seq = self.catalog_order.ask();
-        let ticket = self.ticket(seq);
-        let name = name.to_string();
-        let toasts = stores.toasts.downgrade();
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                // After a switch the marks are the next connection's.
-                if s.is_current(ticket.generation) {
-                    s.toolsets_busy.remove(&name);
-                }
-                match result {
-                    Ok(catalog) => {
-                        if s.answers(ticket, |s| &mut s.catalog_order) {
-                            s.catalog = Some(Loaded::Ready(catalog));
-                        }
-                    }
-                    Err(e) => {
-                        log::info!("hermes.toolsets.set: {e}");
-                        let text = cx.l10n().hermes_toolset_update_failed();
-                        let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
-                    }
-                }
                 s.changed(cx);
             });
         })
@@ -1368,7 +1322,7 @@ impl HermesAdminStore {
                 match result {
                     Ok(catalog) => {
                         if s.answers(ticket, |s| &mut s.catalog_order) {
-                            s.catalog = Some(Loaded::Ready(catalog));
+                            s.catalog = Some(Loaded::Ready(s.with_toolsets_pressed(catalog)));
                         }
                         cx.emit(HermesAdminEvent::SkillsReloaded);
                     }
@@ -1408,7 +1362,7 @@ impl HermesAdminStore {
                 s.mcp = Some(match result {
                     Ok(servers) => {
                         s.forget_installed(&servers);
-                        Loaded::Ready(servers)
+                        Loaded::Ready(s.with_servers_pressed(servers))
                     }
                     Err(e) => Loaded::Failed(e.to_string()),
                 });
@@ -1450,7 +1404,7 @@ impl HermesAdminStore {
             return true;
         }
         self.forget_installed(&servers);
-        self.mcp = Some(Loaded::Ready(servers));
+        self.mcp = Some(Loaded::Ready(self.with_servers_pressed(servers)));
         self.changed(cx);
         true
     }
@@ -1961,32 +1915,9 @@ pub fn left_behind(item: &AreaItem, enabled: bool) -> bool {
     )
 }
 
-/// Puts connection `id` in use: Hermes's sessions, bots and rooms follow.
-/// A Hermes chat, room or bot of the connection left behind cannot stay
-/// open: a new chat takes its place.
-pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
-    let rpc = stores.connection.read(cx).rpc();
-    let call = rpc.call::<methods::HermesConnectionsActivate>(&HermesRef { id: id.to_string() });
-    let failure = cx.l10n().hermes_switch_connection_failed();
-    let navigation = stores.navigation.downgrade();
-    act_on_list(
-        stores,
-        call,
-        failure,
-        move |a, list, ticket, cx| {
-            // The list follows the order lists were asked in. The clean-up
-            // goes by whose page is shown: a Hermes chat, room or bot that
-            // opened under another connection than the one in use now
-            // closes; one of the connection in use stays, however late this
-            // answer comes.
-            a.answer_list(ticket, list, cx);
-            close_other_connections_page(a, &navigation, cx);
-        },
-        cx,
-    );
-}
-
 mod follow;
+mod picked;
+pub use picked::activate;
 #[cfg(test)]
 mod runs_tests;
 

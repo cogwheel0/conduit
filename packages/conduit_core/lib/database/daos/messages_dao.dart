@@ -63,6 +63,12 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return row.read(total) ?? 0;
   }
 
+  /// Whether answer [messageId] is stored in [chatId] as finished.
+  Future<bool> answerFinished(String chatId, String messageId) async {
+    final row = await getMessage(chatId, messageId);
+    return row != null && savedAnswerFinished(_decodePayloadMap(row.payload));
+  }
+
   Future<MessageRow?> getMessage(String chatId, String messageId) {
     return _messageById(chatId, messageId);
   }

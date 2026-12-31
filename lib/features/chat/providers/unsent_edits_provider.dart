@@ -1,4 +1,6 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
+    show giveUpRefusedEdit;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionHandleProvider;
 import 'package:conduit_core/providers/account_change_chats.dart'
@@ -31,6 +33,10 @@ final class UnsentEdit {
   /// The user was told of the refusal.
   bool told = false;
 
+  /// It is in the chat with its answer's place: its message is an ordinary one
+  /// again. In a Hermes chat that is the message it was made in.
+  bool shown = false;
+
   /// The user gave it up: a send still waiting goes nowhere.
   bool cancelled = false;
 }
@@ -38,11 +44,16 @@ final class UnsentEdit {
 /// The edit held for a message of the chat that is open, by the message's id,
 /// and what refused it. Null in any other chat, account or session.
 final unsentEditProvider = Provider.autoDispose
-    .family<({UnsentEdit edit, Object? refusal})?, String>((ref, messageId) {
+    .family<({UnsentEdit edit, Object? refusal, bool shown})?, String>((
+      ref,
+      messageId,
+    ) {
       if (ref.watch(unsentEditsProvider).isEmpty) return null;
       ref.watch(activeConversationProvider);
       final edit = ref.read(unsentEditsProvider.notifier)._heldFor(messageId);
-      return edit == null ? null : (edit: edit, refusal: edit.refusal);
+      return edit == null
+          ? null
+          : (edit: edit, refusal: edit.refusal, shown: edit.shown);
     });
 
 /// The edits that were not taken yet. A refused one stays until it is saved
@@ -85,17 +96,27 @@ class UnsentEdits extends Notifier<List<UnsentEdit>> {
   /// Keeps the words for the message, unless the edit was ended meanwhile.
   void refuse(UnsentEdit edit, Object refusal) {
     if (!state.contains(edit)) return;
-    edit.refusal = refusal;
+    edit
+      ..refusal = refusal
+      ..shown = false;
+    state = [...state];
+  }
+
+  void show(UnsentEdit edit) {
+    if (!state.contains(edit)) return;
+    edit.shown = true;
     state = [...state];
   }
 
   /// The chat has it.
   void done(UnsentEdit edit) => state = [...state]..remove(edit);
 
-  /// The user gave up [messageId]'s edit in the chat that is open.
+  /// The user gave up [messageId]'s edit in the chat that is open. One that is
+  /// shown is the chat's: Stop ends its answer.
   void cancel(String messageId) {
     final edit = _heldFor(messageId);
-    if (edit == null) return;
+    if (edit == null || edit.shown) return;
+    if (edit.refusal != null) giveUpRefusedEdit(ref, messageId);
     edit.cancelled = true;
     done(edit);
   }

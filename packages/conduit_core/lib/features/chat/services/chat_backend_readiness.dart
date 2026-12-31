@@ -333,9 +333,11 @@ Future<void>? accountStoreForTurn(
 /// Waits, no longer than [kAccountStoreOpening], until the store of the account
 /// a sign-in or a switch just made current is open or has failed to open: until
 /// then no chat is known to be that account's, and reading one is refused as if
-/// it didn't exist. Null when there is nothing to wait for.
+/// it didn't exist. Null when there is nothing to wait for, as in the demo, whose
+/// chats are in no store.
 Future<void>? accountStoreForRead(dynamic ref) {
   if (_accountStore(ref) != null ||
+      demoIsOn((provider) => ref.read(provider)) ||
       !(ref.exists(openWebUiAccountStorageIsolationProvider) as bool) ||
       !(ref.read(isAuthenticatedProvider2) as bool)) {
     return null;

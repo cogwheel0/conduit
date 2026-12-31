@@ -5,11 +5,14 @@ use std::sync::{Arc, Mutex};
 
 use crate::views::chat::transcript::Transcript;
 
+mod while_written;
+
 const HEADER: f32 = 48.;
 
 type Chats = Arc<Mutex<std::collections::HashMap<String, serde_json::Value>>>;
 
 struct Page<'a> {
+    daemon: FakeDaemon,
     chats: Chats,
     stores: Stores,
     pane: Entity<ChatPane>,
@@ -49,6 +52,7 @@ impl<'a> Page<'a> {
             Ok(chat)
         });
         let mut page = Self {
+            daemon,
             chats,
             stores,
             pane,
@@ -74,6 +78,13 @@ impl<'a> Page<'a> {
 
     /// One frame, and where each line begins in it.
     fn frame(&mut self) -> Vec<(String, f32)> {
+        let mut rows = self.texts();
+        rows.retain(|(text, _)| text.starts_with("Row "));
+        rows
+    }
+
+    /// [`Self::frame`], with everything it says.
+    fn texts(&mut self) -> Vec<(String, f32)> {
         self.vcx.run_until_parked();
         self.vcx
             .executor()
@@ -85,10 +96,9 @@ impl<'a> Page<'a> {
                 window.draw(cx).clear(cx)
             });
         });
-        let rows = texts
-            .into_iter()
-            .filter(|text| text.text.starts_with("Row "));
-        rows.map(|text| (text.text.to_string(), f32::from(text.bounds.top())))
+        let texts = texts.into_iter();
+        texts
+            .map(|text| (text.text.to_string(), f32::from(text.bounds.top())))
             .collect()
     }
 
@@ -425,5 +435,52 @@ fn a_link_to_the_hermes_chat_that_is_shown_goes_to_its_end(cx: &mut TestAppConte
     let navigation = page.stores.navigation.clone();
     navigation.update(page.vcx, |n, cx| n.open_at_end(id, cx));
     page.frames(20);
+    assert!(page.follows());
+}
+
+/// Two links at once, the first for the chat that is shown: the second one's chat, which was
+/// left further up, is shown at its end.
+#[gpui_kit::test]
+fn of_two_links_the_last_one_is_shown_at_its_end(cx: &mut TestAppContext) {
+    let page = &mut Page::open(cx);
+    page.stores_chat("chat-b", &[turn(5, &lines(300, 360))]);
+    page.shows("chat-b");
+    page.frames(30);
+    page.scrolls(-900.);
+    page.shows("chat-a");
+    page.frames(30);
+    let navigation = page.stores.navigation.clone();
+    navigation.update(page.vcx, |n, cx| {
+        n.open_at_end("chat-a", cx);
+        n.open_at_end("chat-b", cx);
+    });
+    page.frames(30);
+    let shown = page.first().0;
+    assert!(shown.starts_with("Row 3"), "the premise: {shown}");
+    assert!(page.follows());
+}
+
+/// Neither what was read nor the chat's last message is there any more: the way back ends by
+/// itself, and the chat is left where it is then.
+#[gpui_kit::test]
+fn a_place_that_is_gone_is_forgotten(cx: &mut TestAppContext) {
+    let page = &mut Page::open(cx);
+    page.scrolls(-900.);
+    page.shows("chat-b");
+    page.frames(10);
+    let there = [turn(0, &lines(0, 30)), turn(1, &lines(40, 90))];
+    page.stores_chat("chat-a", &[turn(3, &lines(100, 150))]);
+    page.shows("chat-a");
+    page.frames(10);
+    page.vcx
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(11));
+    page.frames(3);
+    assert!(page.follows(), "the premise");
+    page.shows("chat-b");
+    page.frames(10);
+    page.stores_chat("chat-a", &there);
+    page.shows("chat-a");
+    page.frames(30);
     assert!(page.follows());
 }

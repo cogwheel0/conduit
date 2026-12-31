@@ -9,6 +9,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
     show hermesMarkAllReadProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_seen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
@@ -55,8 +56,11 @@ class HermesRoomsSection extends ConsumerWidget {
     }
     final roomsAsync = ref.watch(hermesRoomsProvider);
     if (OnScreenScope.of(context)) ref.watch(hermesRoomsOnScreenProvider);
-    final rooms =
-        hermesStillRead(service, roomsAsync) ?? const <HermesRoom>[];
+    final names = ref.watch(hermesRoomNamesProvider);
+    final rooms = [
+      for (final room in hermesStillRead(service, roomsAsync) ?? const [])
+        hermesRoomNamed(room, names),
+    ];
     final bots =
         hermesStillRead(service, ref.watch(hermesBotsProvider)) ??
         const <HermesBot>[];

@@ -38,6 +38,23 @@ final class HermesMcpServer {
   /// The server's `mcp_servers.<name>.tools` filter, or null when the server
   /// registers every tool and utility family.
   final HermesMcpToolFilter? toolFilter;
+
+  HermesMcpServer turned(bool on) => on == enabled
+      ? this
+      : HermesMcpServer(
+          name: name,
+          description: description,
+          enabled: on,
+          auth: auth,
+          tools: tools,
+          toolFilter: toolFilter,
+        );
+}
+
+/// Hermes has the change of a server, and the chats that are open could not be told to
+/// read their servers again.
+final class HermesMcpNotReloadedException implements Exception {
+  const HermesMcpNotReloadedException();
 }
 
 /// The `tools` block of an `mcp_servers.<name>` entry.

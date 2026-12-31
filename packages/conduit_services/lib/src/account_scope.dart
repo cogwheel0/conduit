@@ -12,7 +12,12 @@ import 'package:conduit_core/persistence/account_scoped_preferences.dart'
 import 'package:conduit_core/providers/app_providers.dart'
     show currentChatId;
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeServerProvider, openWebUiAuthSessionEpochProvider;
+    show
+        activeServerProvider,
+        demoIsOn,
+        demoRunProvider,
+        openWebUiAuthSessionEpochProvider,
+        reviewerModeProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
@@ -57,10 +62,12 @@ final class AccountScope {
     required String? user,
     required String? server,
     required int switches,
+    required int? demo,
   }) : _session = session,
        _user = user,
        _server = server,
-       _switches = switches;
+       _switches = switches,
+       _demo = demo;
 
   /// Who is in charge now.
   factory AccountScope.capture(ProviderContainer container) => AccountScope._(
@@ -71,6 +78,7 @@ final class AccountScope {
     user: _read(() => container.read(currentUserProvider2))?.id,
     server: _serverAddress(container),
     switches: _read(() => container.read(accountSwitchCountProvider)) ?? 0,
+    demo: _demoShown(container),
   );
 
   final ProviderContainer _container;
@@ -90,6 +98,9 @@ final class AccountScope {
   final String? _server;
   final int _switches;
 
+  /// Which demo was shown over the account; null outside one.
+  final int? _demo;
+
   /// Who the account is, apart from its session: the server's address (in
   /// its comparable form), the primary account, the account its settings
   /// belong to, and the signed-in user. A renewed token or a rebuilt client
@@ -97,6 +108,10 @@ final class AccountScope {
   /// a saved server whose address changed in place included (it keeps its
   /// id but may reach another server, with the same user id there).
   Object get identity => (_server, primary, preferenceAccount, _user);
+
+  /// Whose a chat's choices are: the account's ([identity]), or those of the demo
+  /// shown over it, which end with it.
+  Object get chooser => (identity, _demo);
 
   /// Which account it is, whoever is signed in to it: [identity] without
   /// the user, which a sign-in renewing, or one not yet validated, leaves
@@ -213,6 +228,13 @@ final class AccountScope {
     final url = _read(() => container.read(activeServerProvider))?.value?.url;
     return url == null ? null : openWebUiServerIdentityUrl(url);
   }
+
+  /// Read only from a state already kept, as [_serverAddress] is: nobody else
+  /// switched it on.
+  static int? _demoShown(ProviderContainer container) =>
+      container.read(reviewerModeProvider.exists) && demoIsOn(container.read)
+      ? container.read(demoRunProvider)
+      : null;
 
   /// A sign the container cannot give (a test's container without it)
   /// counts as none, the same at capture and at every check.

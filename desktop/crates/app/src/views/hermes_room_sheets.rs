@@ -36,6 +36,8 @@ use crate::views::hermes_rooms::{self, failure_text};
 use crate::views::settings::controls::checkbox;
 use crate::views::sheet::{self, SheetBody};
 
+mod renaming;
+
 /// The sheets' width.
 pub const WIDTH: f32 = 480.;
 
@@ -514,6 +516,8 @@ pub struct RoomInfoSheet {
     pub notes: Entity<TextareaState>,
     pub edit: RoomEdit,
     initial: Option<RoomEdit>,
+    /// A name typed before, to fill in once the settings are there.
+    typed: Option<String>,
     /// The Hermes connection the room's settings were read on: saved there
     /// or not at all.
     connection: Option<String>,
@@ -588,6 +592,7 @@ impl RoomInfoSheet {
             notes,
             edit: RoomEdit::default(),
             initial: None,
+            typed: None,
             connection: None,
             bound,
             saving: false,
@@ -632,6 +637,7 @@ impl RoomInfoSheet {
         };
         self.connection = connection;
         self.adopt(edit, window, cx);
+        self.fill_in_typed(window, cx);
     }
 
     /// Shows `edit` as saved; edits made since are replaced.
@@ -693,38 +699,13 @@ impl RoomInfoSheet {
         cx.notify();
     }
 
-    /// Types into a field, as the user would (the E2E).
-    pub fn type_into(
-        &mut self,
-        field: &str,
-        text: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let value = text.to_string();
-        match field {
-            "name" => {
-                self.name.update(cx, |s, cx| s.set_value(value, window, cx));
-                self.edit.name = text.to_string();
-            }
-            "purpose" => {
-                self.purpose
-                    .update(cx, |s, cx| s.set_value(value, window, cx));
-                self.edit.purpose = text.to_string();
-            }
-            _ => {
-                self.notes
-                    .update(cx, |s, cx| s.set_value(value, window, cx));
-                self.edit.notes = text.to_string();
-            }
-        }
-        cx.notify();
-    }
-
     /// Saves the name (`hermes.rooms.rename`) and the purpose, notes and
     /// who answers (`hermes.rooms.saveContext`), each only when changed.
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.refuse_if_stale(cx) || !self.can_save(cx) {
+            return;
+        }
+        if self.renames(cx) {
             return;
         }
         let Some(rpc) = self.stores.hermes_rooms.read(cx).rpc() else {
@@ -1280,7 +1261,7 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
     use crate::views::sheet::SheetBody as _;
 
-    fn room() -> HermesRoomView {
+    pub(super) fn room() -> HermesRoomView {
         serde_json::from_value(json!({
             "roomId": "r1", "loaded": true, "running": true,
             "room": {"id": "r1", "name": "Greenhouse crew", "members": [
@@ -1359,6 +1340,7 @@ mod tests {
             serde_json::from_value::<HermesRoomDto>(json!({"id": "r1", "name": "Seed swap"}))
                 .unwrap(),
         );
+        daemon.returns::<methods::HermesRoomsSaveContext>(Default::default());
         stores.hermes_rooms.update(vcx, |h, cx| {
             h.show(Some("r1"), cx);
             h.on_event(&Event::HermesRoomsChanged(room()), cx);
@@ -1374,6 +1356,7 @@ mod tests {
         let held = daemon.hold::<methods::HermesRoomsRename>();
         sheet.update_in(vcx, |s, window, cx| {
             s.type_into("name", "Seed swap", window, cx);
+            s.type_into("purpose", "Seed trays", window, cx);
             s.save(window, cx);
             // Typed while the rename is out.
             s.type_into("name", "Seed swap crew", window, cx);
@@ -1386,6 +1369,10 @@ mod tests {
             "the sheet closed over words typed during its save"
         );
         sheet.read_with(vcx, |s, cx| {
+            assert!(
+                s.failure.is_none(),
+                "it closes only after a save that went through"
+            );
             assert_eq!(s.edit.name, "Seed swap crew");
             assert!(s.unsaved(cx), "the words typed meanwhile are still to save");
         });

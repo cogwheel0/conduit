@@ -15,6 +15,9 @@
 //!   wait. What was typed before any was read is for those that are read next, unless the
 //!   account's session ended by then, or the window went: that can't be told any more,
 //!   and it ends.
+//! * A new chat's know the model they are for, too. They bring it along: alone in the
+//!   draft it is for that one, and beside words for another somebody has to say which. A
+//!   model picked last, over words that are stored, is kept by itself.
 //! * What deletes the drafts ends it too: a sign-out, or the local data cleared.
 //!
 //! It outlasts the window it was typed in: what is in the box as that goes is left behind
@@ -22,6 +25,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::kept_model::WordsFor;
 use super::*;
 
 /// Words of a draft that the daemon has not confirmed.
@@ -47,9 +51,35 @@ impl Left {
 /// What is kept for one draft of an account.
 struct Kept {
     left: Left,
+    /// The model of a new chat's.
+    words_for: Option<WordsFor>,
+    /// Only the model: the words are stored.
+    is_pick: bool,
     /// Which stored drafts it was typed for, as [`LeftBehind::kept_in`] says. None gets
     /// the next that are read; nothing changes it after that.
     typed_for: Option<String>,
+}
+
+impl Kept {
+    /// The draft with this in it, and what it is for then. It is `stored` by now, for
+    /// `now`.
+    fn onto(self, stored: DraftWords, now: WordsFor) -> (DraftWords, WordsFor) {
+        if self.is_pick {
+            let same = *stored == *self.left.words && !stored.trim().is_empty();
+            return (stored, self.words_for.filter(|_| same).unwrap_or(now));
+        }
+        let own = self.left.words.clone();
+        let whole = self.left.onto(stored.clone());
+        let words_for = match self.words_for {
+            _ if own.trim().is_empty() => now,
+            None => now,
+            // It is all that is unsent there.
+            Some(its) if *whole == *own => its,
+            Some(its) if *whole == *stored || its.said() == now.said() => now,
+            Some(_) => WordsFor::Undecided,
+        };
+        (whole, words_for)
+    }
 }
 
 /// What is left behind, by the account it is for.
@@ -156,6 +186,11 @@ impl ComposerStore {
                 over: None,
             });
         }
+        let picks = self.picks_left(&words);
+        let models: HashMap<DraftKey, WordsFor> = (words.keys())
+            .filter(|key| key.chat_id.is_none())
+            .map(|key| (key.clone(), self.draft_is_for(key).clone()))
+            .collect();
         let typed_for = self.left_behind.kept_in.take();
         self.same_drafts = Default::default();
         let Some(account) = self.accounts.in_charge.clone() else {
@@ -175,10 +210,39 @@ impl ComposerStore {
         for (key, words) in words {
             let words = words.into_iter().map(|left| Kept {
                 left,
+                words_for: models.get(&key).cloned(),
+                is_pick: false,
                 typed_for: typed_for.clone(),
             });
             kept.entry(self.owed.now(&key)).or_default().extend(words);
         }
+        for (key, stored, words_for) in picks {
+            kept.entry(key).or_default().push(Kept {
+                left: Left {
+                    words: stored.into(),
+                    over: None,
+                },
+                words_for: Some(words_for),
+                is_pick: true,
+                typed_for: typed_for.clone(),
+            });
+        }
+    }
+
+    /// The models of new chats' drafts that the daemon has not confirmed, but for those
+    /// that go with `words`; each with the words it has.
+    fn picks_left(
+        &self,
+        words: &HashMap<DraftKey, Vec<Left>>,
+    ) -> Vec<(DraftKey, String, WordsFor)> {
+        let owed = self.owed_models().into_iter();
+        let alone = owed.filter(|key| !words.contains_key(key));
+        let picks = alone.filter_map(|key| {
+            let stored = self.owed.stored.get(&key)?.clone();
+            let words_for = self.draft_is_for(&key).clone();
+            Some((key, stored, words_for))
+        });
+        picks.collect()
     }
 
     /// Account `id` has no session now. Which stored drafts it had, if none was read, can't
@@ -252,7 +316,8 @@ impl ComposerStore {
         let typed = self._draft.as_ref().and_then(|typing| typing.words.clone());
         let shown = typed.map_or(self.draft_saved.clone(), |(_, words)| words);
         let mut words = shown.clone();
-        self.with_left_behind(&key, &mut words, Some(now), cx);
+        // The words are in the box already: what was chosen for those is for them.
+        self.with_left_behind(&key, &mut words, Some(now), u64::MAX, cx);
         if words != shown {
             self._draft = None;
             self.draft_saved = words.clone();
@@ -262,12 +327,13 @@ impl ComposerStore {
     }
 
     /// `key`'s draft was read as `words`, one of those `kept_in`: what was left of it goes
-    /// in.
+    /// in. The read was `asked` for at that moment: a model chosen since is for all of it.
     pub(super) fn with_left_behind(
         &mut self,
         key: &DraftKey,
         words: &mut DraftWords,
         kept_in: Option<String>,
+        asked: u64,
         cx: &mut Context<Self>,
     ) {
         // It can't be told, or only that question itself says it ([`same_drafts`]): all
@@ -291,7 +357,19 @@ impl ComposerStore {
         let mut its: Vec<_> = its.collect();
         its.sort_by_key(|(at, _)| at == key);
         let left = its.into_iter().flat_map(|(_, kept)| kept);
-        let whole = left.fold(words.clone(), |stored, kept| kept.left.onto(stored));
+        let left: Vec<_> = left.collect();
+        if left.is_empty() {
+            return;
+        }
+        let is_for = self.draft_is_for(key).clone();
+        let (whole, is_for) = (left.into_iter())
+            .fold((words.clone(), is_for), |(stored, now), kept| {
+                kept.onto(stored, now)
+            });
+        // First: the words are stored for it.
+        if key.chat_id.is_none() && !self.chosen_since(key, asked) {
+            self.left_model_is_back(key, is_for, cx);
+        }
         if whole != *words {
             self.save_now(key, whole.clone(), cx);
             *words = whole;
@@ -493,6 +571,8 @@ mod tests {
                     };
                     let three = Kept {
                         left: three,
+                        words_for: None,
+                        is_pick: false,
                         typed_for: Some("1".into()),
                     };
                     kept.insert(draft(Some("c9")).unwrap(), vec![three]);

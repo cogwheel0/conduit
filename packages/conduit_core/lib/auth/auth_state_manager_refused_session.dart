@@ -191,6 +191,17 @@ extension RefusedOpenWebUiSession on AuthStateManager {
     await _renewBrowserSessionInBackground(token, rejected: true);
   }
 
+  /// [_answerRefusalOf], and whether the same person has a session that works by
+  /// then.
+  Future<bool> _answerRefused(String token) async {
+    final person = _current.user?.id;
+    await _answerRefusalOf(token);
+    return _ref.mounted &&
+        _current.isAuthenticated &&
+        _current.token != token &&
+        _current.user?.id == person;
+  }
+
   /// The active account's saved password, or null when it signs in otherwise.
   /// Throws when it cannot be read: that is not "nothing saved".
   Future<Map<String, String>?> _savedPassword(

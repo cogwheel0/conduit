@@ -967,6 +967,9 @@ void main() {
   test('memories: list, add, edit, delete and the switch', () async {
     final memories = <String, String>{'work': 'Engineer'};
     var enabled = true;
+    Completer<void>? held;
+    var refuses = false;
+    final asked = <bool>[];
     fake
       ..on(
         'GET',
@@ -1003,8 +1006,13 @@ void main() {
       })
       // Registered last so it wins over the key route, as the server's own
       // route does.
-      ..on('PATCH', '/api/memories/preferences', (request, match) {
-        enabled = (request.data as Map)['memories'] as bool;
+      ..on('PATCH', '/api/memories/preferences', (request, match) async {
+        asked.add((request.data as Map)['memories'] as bool);
+        await held?.future;
+        if (refuses) {
+          return FakeLibreChatResponse.json({'error': 'no'}, statusCode: 403);
+        }
+        enabled = asked.last;
         return FakeLibreChatResponse.json({'updated': true});
       })
       // The setting is read back from the user's personalization.
@@ -1045,7 +1053,24 @@ void main() {
     ).equals('Memory with this key already exists.');
 
     await notifier.delete('tone');
-    await notifier.setEnabled(false);
+
+    // The switch shows at once, over a list read before the answer, too.
+    bool? shown() => container.read(libreChatMemoriesProvider).value?.enabled;
+    held = Completer<void>();
+    final presses = [
+      for (final on in [false, true, false]) notifier.setEnabled(on),
+    ];
+    check(shown()).equals(false);
+    container.invalidate(libreChatMemoriesProvider);
+    await container.read(libreChatMemoriesProvider.future);
+    check(shown()).equals(false);
+    held.complete();
+    check(await Future.wait(presses)).deepEquals([false, false, true]);
+    check(asked).deepEquals([false]);
+    refuses = true;
+    await check(notifier.setEnabled(true)).throws<LibreChatApiException>();
+    check(shown()).equals(false);
+    refuses = false;
     state = await container.read(libreChatMemoriesProvider.future);
     check(state.memories.memories.single.key).equals('job');
     check(enabled).isFalse();

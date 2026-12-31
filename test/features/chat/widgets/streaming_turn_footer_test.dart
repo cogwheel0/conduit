@@ -115,11 +115,19 @@ void main() {
         .widget<ThinkingStatusLabel>(find.byType(ThinkingStatusLabel))
         .startedAt;
     expect(started(), empty.timestamp);
-    withClock(
-      Clock.fixed(now),
-      () => container.read(answerRequestedAtProvider.notifier).note([empty.id]),
-    );
-    await tester.pump();
+    Future<void> requested(DateTime at) {
+      withClock(
+        Clock.fixed(at),
+        () =>
+            container.read(answerRequestedAtProvider.notifier).note([empty.id]),
+      );
+      return tester.pump();
+    }
+
+    // The seconds in which a new chat is made on its server start nothing anew.
+    await requested(empty.timestamp.add(const Duration(seconds: 2)));
+    expect(started(), empty.timestamp);
+    await requested(now);
     expect(started(), now);
 
     await tester.pumpWidget(

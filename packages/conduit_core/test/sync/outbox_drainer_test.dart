@@ -393,16 +393,15 @@ void main() {
     String? chatId,
     Map<String, dynamic> payload = const {},
     String? contentHash,
-  }) {
-    return db.transaction(
-      () => dao.enqueue(
-        kind: kind,
-        chatId: chatId,
-        payload: payload,
-        contentHash: contentHash,
-      ),
-    );
-  }
+  }) => db.transaction(
+    () => dao.enqueue(
+      kind: kind,
+      chatId: chatId,
+      // An update that names nothing sends nothing.
+      payload: {if (kind == .updateChat) 'branchEdit': true, ...payload},
+      contentHash: contentHash,
+    ),
+  );
 
   group('drain dispatch', () {
     // Pushed, then removed; with the test gate held, nothing is claimed or

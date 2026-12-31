@@ -1056,6 +1056,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
 
     if (messageIdsChanged) {
+      // Its message is gone, not still to come as in an older copy.
+      if (_awaitedPlace case final place?
+          when previousMessageIds.contains(place.messageId) &&
+              !_messageIdSet.contains(place.messageId)) {
+        _awaitedPlace = null;
+      }
       if (!_initialPositionResolved && _messageIds.isNotEmpty) {
         final turnComes =
             _isOlderCopy(previousMessageIds) && !_isOlderCopy(_messageIds);
@@ -2677,6 +2683,19 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     if (identical(_mountedRows[messageId], box)) {
       _mountedRows.remove(messageId);
     }
+    if (!_comingRows.contains(messageId)) return;
+    // Gone for good it can't say that it is whole. A route's transition takes
+    // it out for a moment only.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_mountedRows.containsKey(messageId)) _comesNoMore(messageId);
+    });
+  }
+
+  void _comesNoMore(String row) {
+    _comingRows.remove(row);
+    _textThere([row]);
+    // A place that is waited for may be given up now.
+    if (_awaitedPlace != null) _reserve?.markNeedsLayout();
   }
 
   FixedScrollMetrics? _scrollbarMetrics() {
@@ -2829,8 +2848,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
             _textThere([row]);
           }
         case AnswerWholeNotification():
-          _comingRows.remove(row);
-          _textThere([row]);
+          _comesNoMore(row);
           // It has all its height now, and the place was found if there is one.
           if (_awaitedPlace?.messageId == row) _awaitedPlace = null;
         case AnswerVersionNotification(:final below):

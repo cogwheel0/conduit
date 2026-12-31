@@ -23,8 +23,7 @@ class ThinkingStatusLabel extends StatefulWidget {
     this.style,
   });
 
-  /// When the reply was requested, not when its message began to wait for the
-  /// server; the elapsed time counts from here.
+  /// When the wait for the reply began; the elapsed time counts from here.
   final DateTime startedAt;
 
   /// Whether the highlight sweeps. False leaves the label still (Reduce

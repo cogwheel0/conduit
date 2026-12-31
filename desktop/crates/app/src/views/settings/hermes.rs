@@ -26,7 +26,7 @@ use conduit_components::views::kit::{Button, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppSettingsPatch, HermesConnectionDto, HermesMcpCatalogAdd, HermesMcpCatalogAdded,
-    HermesMcpRef, HermesMcpToggle, HermesStatus, NoParams, NoticeLevel, methods,
+    HermesMcpRef, HermesStatus, NoParams, NoticeLevel, methods,
 };
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
@@ -391,7 +391,8 @@ fn connection_row(
     let t = cx.conduit().clone();
     let r = t.roles;
     let summary = connection_summary_shown(c, l, cx);
-    let subtitle = if c.active {
+    let marked = stores.hermes_admin.read(cx).is_marked(&c.id);
+    let subtitle = if marked {
         format!("{} · {summary}", l.hermes_active_connection())
     } else {
         summary
@@ -417,7 +418,7 @@ fn connection_row(
         ))
         .role(Role::Button)
         .aria_label(SharedString::from(spoken))
-        .aria_selected(c.active)
+        .aria_selected(marked)
         .w_full()
         .min_h(px(t.metrics.row_height + 16.))
         .px(px(12.))
@@ -429,7 +430,7 @@ fn connection_row(
             div()
                 .w(px(16.))
                 .flex_none()
-                .when(c.active, |d| d.child(icon(IconName::Check, 14., r.text))),
+                .when(marked, |d| d.child(icon(IconName::Check, 14., r.text))),
         )
         .child(
             div()
@@ -454,7 +455,7 @@ fn connection_row(
                 ),
         )
         .child(edit);
-    if c.active {
+    if marked {
         return row.into_any_element();
     }
     let stores = stores.clone();
@@ -960,21 +961,10 @@ pub fn choose(stores: &Stores, menu: &str, value: &str, window: &mut Window, cx:
         "signIn" => sign_in(stores, &name, false, cx),
         "key" => crate::views::hermes_mcp::open_key(stores, &name, window, cx),
         "enable" | "disable" => {
-            let call = rpc.call::<methods::HermesMcpSetEnabled>(&HermesMcpToggle {
-                name: name.clone(),
-                enabled: action == "enable",
-                connection: connection.clone(),
-            });
-            let ticket = stores.hermes_admin.update(cx, |a, _| a.ask_mcp());
-            hermes_admin::act(
-                stores,
-                call,
-                l.desktop_hermes_mcp_action_failed(),
-                move |a, servers, cx| {
-                    a.answer_mcp(ticket, servers, cx);
-                },
-                cx,
-            );
+            let on = action == "enable";
+            stores
+                .hermes_admin
+                .update(cx, |a, cx| a.set_mcp_enabled(stores, &name, on, cx));
         }
         "remove" => {
             let spec = SheetSpec::new(

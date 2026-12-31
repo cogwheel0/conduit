@@ -8,6 +8,8 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart'
+    as core;
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
     as core;
 import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart'
@@ -83,6 +85,12 @@ final class HermesRoomsService implements HermesBotChats {
       _attachApp();
       if (_listWindows.isNotEmpty) unawaited(_announceList());
     });
+    _namesWatch = _container.listen<Object?>(core.hermesRoomNamesProvider, (
+      _,
+      _,
+    ) {
+      if (_listWindows.isNotEmpty) unawaited(_announceList(fresh: false));
+    });
     // The phone's room page reads its room through this container and names
     // it here; conduitd's windows watch theirs instead.
     _openRoomWatch = _container.listen<String?>(
@@ -98,10 +106,12 @@ final class HermesRoomsService implements HermesBotChats {
   /// The connection every room request and answer is bound to.
   final HermesConnectionKey connection;
   late final ProviderSubscription<Object?> _connectionWatch;
+  late final ProviderSubscription<Object?> _namesWatch;
   late final ProviderSubscription<String?> _openRoomWatch;
 
   void dispose() {
     _connectionWatch.close();
+    _namesWatch.close();
     _openRoomWatch.close();
     for (final watch in _watches.values.toList()) {
       _close(watch);
@@ -388,7 +398,11 @@ final class HermesRoomsService implements HermesBotChats {
   /// The rooms as last read, by id.
   final Map<String, core.HermesRoom> _rooms = <String, core.HermesRoom>{};
 
-  HermesRoomDto _roomDto(core.HermesRoom room) {
+  HermesRoomDto _roomDto(core.HermesRoom read) {
+    final room = core.hermesRoomNamed(
+      read,
+      _container.read(core.hermesRoomNamesProvider),
+    );
     final flags = _flags[room.id];
     return HermesRoomDto(
       id: room.id,

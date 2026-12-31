@@ -90,6 +90,16 @@ class _StreamingTurnFooterState extends ConsumerState<StreamingTurnFooter> {
     if (enabled) ConduitHaptics.lightImpact();
   }
 
+  /// A message can wait long for its server: the time counts from its request
+  /// then. The seconds in which a new chat is made there belong to the wait.
+  DateTime _waitsSince(DateTime? requestedAt) {
+    final sent = widget.message.timestamp;
+    return requestedAt != null &&
+            requestedAt.difference(sent) > const Duration(seconds: 10)
+        ? requestedAt
+        : sent;
+  }
+
   @override
   Widget build(BuildContext context) {
     // Queued/offline/stalled completions keep `isStreaming: true` on the
@@ -192,9 +202,7 @@ class _StreamingTurnFooterState extends ConsumerState<StreamingTurnFooter> {
                                         start: Spacing.xs,
                                       ),
                                       child: ThinkingStatusLabel(
-                                        startedAt:
-                                            requestedAt ??
-                                            widget.message.timestamp,
+                                        startedAt: _waitsSince(requestedAt),
                                         animate: !_disableAnimations,
                                       ),
                                     )

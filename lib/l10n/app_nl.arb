@@ -5198,6 +5198,7 @@
     }
   },
   "hermesMcpActionFailed": "De MCP-actie van Hermes is mislukt.",
+  "hermesMcpNotReloaded": "Opgeslagen. Open Hermes-chats hebben de wijziging mogelijk nog niet.",
   "hermesMcpKeepsValues": "Hermes bewaart elke waarde voor {name}.",
   "@hermesMcpKeepsValues": {
     "placeholders": {
