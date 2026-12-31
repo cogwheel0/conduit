@@ -29,6 +29,16 @@ impl Transcript {
         }
     }
 
+    /// The chat may be longer by itself: the page stays where its end was, and goes with
+    /// the next answer asked for here. Where nothing came, that still is its end, and the
+    /// list follows it again.
+    pub(super) fn stay_at_old_end(&mut self) {
+        if self.chase.is_none() && self.list.is_following_tail() {
+            self.list.pause_following_tail();
+            self.parked = true;
+        }
+    }
+
     /// Something more comes under an answer that had ended: the view stays.
     pub(super) fn rest_now(&mut self) {
         if self.rest.is_none() && self.list.is_following_tail() {

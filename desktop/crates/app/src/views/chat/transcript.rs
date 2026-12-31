@@ -734,6 +734,12 @@ impl Transcript {
         let newest = newest_answer(store);
         let was_at_end =
             self.follows_end() || self.parked || matches!(self.rest, Some(rest::Rest::At { .. }));
+        // Nobody here asked for it, and no answer is written: a newer copy of the chat.
+        let by_itself = !self.keys.is_empty()
+            && !store.is_streaming()
+            && !sent
+            && self.newest != NewestAnswer::Writing
+            && (keys != self.keys || revisions.0 != self.seen.0);
         let top = self.time_lines.top(&self.list, &self.keys);
         if (keys != self.keys || store.is_streaming()) && self.rest.is_some() {
             self.parked |= matches!(self.rest, Some(rest::Rest::At { .. }));
@@ -788,7 +794,7 @@ impl Transcript {
         self.time_lines
             .settle(top, &self.list, self.store.read(cx), cx);
         self.seen = revisions;
-        self.turn_pin_follows(was_at_end, cx);
+        let elsewhere = self.turn_pin_follows(was_at_end, cx);
         let was = std::mem::replace(&mut self.newest, newest);
         match (&was, &self.newest) {
             (NewestAnswer::Writing, NewestAnswer::Done { .. }) => self.rest_soon(cx),
@@ -806,6 +812,12 @@ impl Transcript {
         }
         if self.turn_pin.is_some() {
             // The answer grows below the question.
+        } else if elsewhere {
+            // Another device asked: it is answered below the page.
+            self.let_go();
+            self.list.pause_following_tail();
+        } else if by_itself {
+            self.stay_at_old_end();
         } else if (written || answer_moved) && !self.follows_answers(cx) {
             // Response Auto-Scroll off: the answer is written below the
             // view, which stays where it is (a send still went to the end).
@@ -3143,6 +3155,25 @@ mod tests {
         store.update(cx, |s, cx| s.on_event(&blocks_event(id, blocks), cx));
     }
 
+    /// The next question is asked here, and `a2` is written, six paragraphs so far.
+    fn asks_next(store: &Entity<ChatStore>, daemon: &FakeDaemon, cx: &mut VisualTestContext) {
+        daemon.returns::<methods::TurnsSend>(conduit_protocol::SendTurnAccepted {
+            chat_id: "c1".into(),
+            user_message_id: "u2".into(),
+            assistant_message_id: "a2".into(),
+        });
+        store.update(cx, |s, cx| {
+            let ask = "And the sun?";
+            let turn =
+                crate::stores::chat::TurnOptions::default().into_turn(ask.into(), None, false);
+            s.send(turn, crate::stores::chat::PendingMessage::new(ask), cx)
+                .detach();
+        });
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.on_event(&started("a2"), cx));
+        stream_answer(store, "a2", 6, cx);
+    }
+
     /// The text [`stream`] sends for `lines` paragraphs.
     fn streamed_text(lines: usize) -> String {
         (1..=lines)
@@ -3419,14 +3450,10 @@ mod tests {
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
         stop_at_a_tall_answers_end(&store, &transcript, &daemon, &question, cx);
 
-        daemon.returns::<methods::ChatsGet>(chat_result(vec![
-            question,
-            answer("a1", 12, SUGGESTIONS),
-            message("u2", "user", "And the sun?"),
-            answer("a2", 6, &[]),
-        ]));
-        store.update(cx, |s, cx| s.fetch(cx));
+        asks_next(&store, &daemon, cx);
         cx.run_until_parked();
+        // The page glides after an answer that is written.
+        quick_ask_frames(&transcript, cx);
         quick_ask_frames(&transcript, cx);
         let top = f32::from(list.viewport_bounds().top());
         let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
@@ -3609,14 +3636,10 @@ mod tests {
         let list = transcript.read_with(cx, |t, _| t.list_state().clone());
         hold_short_answer(&store, &transcript, &daemon, cx);
 
-        daemon.returns::<methods::ChatsGet>(chat_result(vec![
-            question,
-            answer("a1", 1, SUGGESTIONS),
-            message("u2", "user", "And the sun?"),
-            answer("a2", 6, &[]),
-        ]));
-        store.update(cx, |s, cx| s.fetch(cx));
+        asks_next(&store, &daemon, cx);
         cx.run_until_parked();
+        // The page glides after an answer that is written.
+        quick_ask_frames(&transcript, cx);
         quick_ask_frames(&transcript, cx);
         let top = f32::from(list.viewport_bounds().top());
         let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
@@ -3776,14 +3799,10 @@ mod tests {
         }
         assert!(held, "the view never came to rest");
 
-        daemon.returns::<methods::ChatsGet>(chat_result(vec![
-            question,
-            answer("a1", 1, SUGGESTIONS),
-            message("u2", "user", "And the sun?"),
-            answer("a2", 6, &[]),
-        ]));
-        store.update(cx, |s, cx| s.fetch(cx));
+        asks_next(&store, &daemon, cx);
         cx.run_until_parked();
+        // The page glides after an answer that is written.
+        quick_ask_frames(&transcript, cx);
         quick_ask_frames(&transcript, cx);
         let top = f32::from(list.viewport_bounds().top());
         let bottom = top + QUICK_ASK_VIEWPORT - BOTTOM_INSET;
@@ -3987,13 +4006,7 @@ mod tests {
         let (start, _) = painted(&list, 1).expect("the answer is on screen");
         assert!(start >= top - 0.5, "start {start}, top {top}");
 
-        daemon.returns::<methods::ChatsGet>(chat_result(vec![
-            question.clone(),
-            done,
-            message("u2", "user", "And how far is the sun?"),
-            answer("a2", 8, &[]),
-        ]));
-        store.update(cx, |s, cx| s.fetch(cx));
+        asks_next(&store, &daemon, cx);
         cx.run_until_parked();
         quick_ask_frames(&transcript, cx);
         quick_ask_frames(&transcript, cx);

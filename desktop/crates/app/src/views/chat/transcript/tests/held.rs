@@ -365,6 +365,60 @@ fn what_one_reads_stays_as_the_page_gets_narrower(cx: &mut TestAppContext) {
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
+/// A chat that is open at its end, with nobody touching: what a newer copy of it brings,
+/// or another device, comes below. The button to the end shows then. Where nothing came,
+/// the page goes on with its end.
+#[gpui_kit::test]
+fn a_page_at_the_chats_end_goes_nowhere_by_itself(cx: &mut TestAppContext) {
+    let stored = |to: usize| chat(vec![text(&words(0, to))]);
+    let turn = |answer: ChatMessageDto| {
+        let mut all = stored(12);
+        all.extend([message("u3", "user", "And on Europa?"), answer]);
+        all
+    };
+    let mut faults = vec![];
+    for (what, live) in [
+        ("a longer answer", false),
+        ("one turn more", false),
+        ("a turn another device began", true),
+    ] {
+        let mut page = Page::open(stored(12), cx);
+        page.copy(stored(12));
+        page.frames(5);
+        assert!(
+            page.transcript.read_with(page.cx, |t, _| t.follows_end()),
+            "the same again"
+        );
+        let (says, before) = first(&page.frame());
+        let long = page.length();
+        match what {
+            "a longer answer" => page.copy(stored(20)),
+            _ if live => {
+                page.copy(turn(message("a3", "assistant", "")));
+                page.store
+                    .update(page.cx, |s, cx| s.on_event(&started("a3"), cx));
+            }
+            _ => page.copy(turn(answer("a3", 14, &[]))),
+        }
+        for frame in 0..60 {
+            if live && frame < 30 {
+                let blocks = blocks_event("a3", vec![text(&words(50, 51 + frame / 3))]);
+                page.store.update(page.cx, |s, cx| s.on_event(&blocks, cx));
+            }
+            let is = place(&page.frame(), says, before);
+            if is.is_none_or(|is| (is - before).abs() > 0.5) {
+                faults.push(format!("{what}, frame {frame}: from {before} to {is:?}"));
+                break;
+            }
+        }
+        assert!(page.length() > long + 100., "{what}: it is there");
+        if page.cx.debug_bounds("scroll-to-bottom").is_none() {
+            faults.push(format!("{what}: no button to the end"));
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
 /// The daemon has only the beginning of an answer for a while: a page that rests is at its
 /// place again once there is all of it.
 #[gpui_kit::test]

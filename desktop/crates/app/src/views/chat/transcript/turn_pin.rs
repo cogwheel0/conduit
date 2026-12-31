@@ -121,8 +121,8 @@ impl Transcript {
 
     /// The rows changed. The question goes by another id once it is stored; gone
     /// altogether, the page rests at the chat's end. One that comes out of the queue is
-    /// pinned.
-    pub(super) fn turn_pin_follows(&mut self, was_at_end: bool, cx: &mut Context<Self>) {
+    /// pinned. Says whether a new one is another device's.
+    pub(super) fn turn_pin_follows(&mut self, was_at_end: bool, cx: &mut Context<Self>) -> bool {
         let queue = &self.store.read(cx).queue;
         let frozen = |frozen: bool| {
             let drafts = queue
@@ -152,17 +152,19 @@ impl Transcript {
         }
         let known = std::mem::replace(&mut self.newest_question, newest.cloned());
         let new = newest.is_some_and(|key| key != "pending") && known.as_ref() != newest;
+        // An answer deleted or a branch left can show an older question last.
+        let came = |known: &String| known != "pending" && questions.contains(known);
+        let came = new && known.as_ref().is_some_and(came);
         if !new || !self.queue_sends {
-            return;
+            return came && self.turn_pin.is_none();
         }
         self.queue_sends = false;
         let holds = (self.turn_pin.as_ref()).is_some_and(|pin| !matches!(pin.at, At::LetGo));
-        // An answer deleted or a branch left can show an older question last.
-        let came = known.is_some_and(|known| questions.contains(&known));
         if came && self.pins_queued && pins_queued(was_at_end, holds) {
             let (key, before) = questions.split_last().expect("the newest");
             self.pin(key.clone(), before.iter().cloned().collect(), false, cx);
         }
+        false
     }
 
     /// Something else moves the page now. The room stays while it is in view.
