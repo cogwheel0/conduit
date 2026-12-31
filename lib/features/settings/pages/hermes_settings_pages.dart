@@ -1302,7 +1302,12 @@ class HermesSettingsPages extends SettingsPageModule {
               from: PreferredBackend.hermes,
             );
       } else {
-        await endDemoForHermes(_ref.container, joins: true);
+        // Turned on by hand: a sign-in it still needs is asked for in its chats.
+        await endDemoForHermes(
+          _ref.container,
+          joins: true,
+          hasSession: (_) => true,
+        );
       }
       _rootNotice = null;
     } catch (error) {

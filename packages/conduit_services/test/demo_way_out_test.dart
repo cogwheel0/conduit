@@ -1,10 +1,14 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -69,10 +73,20 @@ void main() {
     await pumpEventQueue();
   }
 
-  /// An account that was there before the demo.
+  /// An account that was there before the demo, and is known to be somebody's:
+  /// whose it is is stored a moment after the sign-in.
   Future<void> withStudio() async {
     await begin('studio');
+    final known = Completer<void>();
+    final accountsRead = container.listen(openWebUiAccountsProvider, (_, next) {
+      final studio = next.value?.where((it) => it.id == 'studio').firstOrNull;
+      if (studio?.account.userId != null && !known.isCompleted) {
+        known.complete();
+      }
+    });
     await signIn();
+    await known.future;
+    accountsRead.close();
     check(await accounts()).deepEquals(['studio in use, signed in']);
   }
 
@@ -107,6 +121,64 @@ void main() {
     check(addedFromDemo(container)).isNull();
     check(await accounts()).isEmpty();
   });
+
+  test('beside an account whose session is over, another one given up leads '
+      'back into it, with that account as it was', () async {
+    await withStudio();
+    await container.read(optimizedStorageServiceProvider).deleteAuthToken();
+    container.invalidate(openWebUiAccountsProvider);
+    check(await accounts()).deepEquals(['studio in use']);
+    await enterDemo();
+    container
+        .read(accountAdditionOriginProvider.notifier)
+        .begin(container.read(primaryAccountProvider));
+    await begin('harbour');
+    check(await accounts()).deepEquals(['studio', 'harbour in use']);
+
+    check(await giveUpForDemo(container)).isTrue();
+    check(inDemo()).isTrue();
+    check(container.read(accountAdditionOriginProvider)).isNull();
+    check(await accounts()).deepEquals(['studio in use']);
+  });
+
+  for (final (before, added) in [
+    (PreferredBackend.direct, PreferredBackend.hermes),
+    (PreferredBackend.hermes, PreferredBackend.direct),
+    (PreferredBackend.unset, PreferredBackend.hermes),
+    (PreferredBackend.unset, PreferredBackend.direct),
+  ]) {
+    test('beside ${before.name} in charge, ${added.name} added from it takes '
+        'the chats from nobody', () async {
+      if (before == PreferredBackend.direct) {
+        await container
+            .read(directConnectionProfilesProvider.notifier)
+            .upsert(
+              DirectConnectionProfile(
+                id: 'kiosk',
+                name: 'Kiosk',
+                adapterKey: 'openai-compatible',
+                baseUrl: 'https://kiosk.example/v1',
+              ),
+              secretsConfirmedForNewOrigin: true,
+            );
+      } else if (before == PreferredBackend.hermes) {
+        final hermes = container.read(hermesConfigProvider.notifier);
+        await hermes.saveConnection(
+          baseUrl: 'https://hermes.example',
+          apiKeyChanged: true,
+          apiKey: 'key',
+        );
+        await hermes.setEnabled(true);
+      }
+      await switcher().chooseBackend(before);
+      await enterDemo();
+
+      await endDemoForConnection(container, added);
+      check(inDemo()).isFalse();
+      check(container.read(preferredBackendProvider))
+          .equals(before == PreferredBackend.unset ? added : before);
+    });
+  }
 
   group('beside an account that was there before,', () {
     setUp(() async {

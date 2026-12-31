@@ -1,11 +1,15 @@
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directConnectionProfilesProvider;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart'
     show HermesBackendMode, HermesDesktopAuthKind;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesConfigProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show demoIsOn, reviewerModeProvider;
+    show demoIsOn, openWebUiAccountsProvider, reviewerModeProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
-    show PreferredBackend;
+    show PreferredBackend, preferredBackendProvider;
+import 'package:conduit_core/providers/chat_entry_readiness_providers.dart'
+    show accountlessPrimaryBackendUsableProvider;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show OpenWebUiAccountChangeResult, accountAdditionOriginProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
@@ -93,24 +97,64 @@ Future<bool> giveUpForDemo(ProviderContainer container) async {
   final added = _added[container];
   if (added == null) return false;
   final accounts = container.read(primaryAccountSwitcherProvider);
-  // Back to the account that was there before the demo, if there was one.
-  final left = container.read(accountAdditionOriginProvider) != null
-      ? await accounts.abandonPendingSignIn()
-      : await accounts.signOutOfOpenWebUi(added, force: true) !=
-            OpenWebUiAccountChangeResult.blockedByActiveReply;
+  final addition = container.read(accountAdditionOriginProvider.notifier);
+  final endAddition = addition.endLater();
+  // Back to the account that was there before the demo, if one is signed in.
+  var left =
+      container.read(accountAdditionOriginProvider) != null &&
+      await accounts.abandonPendingSignIn();
+  // The demo needs none: beside signed-out ones it is removed all the same,
+  // unless its sign-in came meanwhile.
+  if (!left && _added[container] == added) {
+    final entries = await container.read(openWebUiAccountsProvider.future);
+    if (entries.any((entry) => entry.id == added && entry.hasSession)) {
+      return false;
+    }
+    left =
+        await accounts.signOutOfOpenWebUi(added, force: true) !=
+        OpenWebUiAccountChangeResult.blockedByActiveReply;
+    if (left) endAddition();
+  }
   if (left) await backToDemoWithout(container, added);
   return left;
 }
 
-/// A connection that needs no account can be used now. The demo ends for it, and an
-/// account that was there before the demo keeps the chats: the connection joins it.
+/// A connection that needs no account can be used now. The demo ends for it, and
+/// whoever had the chats before the demo keeps them, an account or a connection of
+/// another kind: this one joins.
 Future<void> endDemoForConnection(
   ProviderContainer container,
   PreferredBackend usable,
-) => endDemo(
-  container,
-  usable: container.read(primaryAccountProvider).id == null ? usable : null,
-);
+) async {
+  if (!demoIsOn(container.read)) return endDemo(container);
+  final taken =
+      container.read(primaryAccountProvider).id != null ||
+      await _connectionHasChats(container);
+  await endDemo(container, usable: taken ? null : usable);
+}
+
+/// Whether the chats are a Direct connection's or Hermes's. Not known counts as
+/// yes: nothing is taken from them.
+Future<bool> _connectionHasChats(ProviderContainer container) async {
+  switch (container.read(preferredBackendProvider)) {
+    case PreferredBackend.hermes:
+      return container.read(hermesConfigProvider).isUsable;
+    case PreferredBackend.direct:
+      try {
+        final profiles = await container.read(
+          directConnectionProfilesProvider.future,
+        );
+        return profiles.any((profile) => profile.isUsable) ||
+            container.read(accountlessPrimaryBackendUsableProvider);
+      } catch (_) {
+        return true;
+      }
+    case PreferredBackend.unset:
+    case PreferredBackend.owui:
+    case PreferredBackend.libreChat:
+      return false;
+  }
+}
 
 /// An account signed in.
 void noWayBackToDemo(ProviderContainer container) => _added[container] = null;

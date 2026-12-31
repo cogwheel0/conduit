@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
@@ -36,7 +38,7 @@ final class _Accounts extends Fake implements OpenWebUiAccountsController {
   }
 }
 
-/// Back from the address page of a server added from the demo.
+/// Back from the pages of a server added from the demo.
 void main() {
   for (final (when_, began, fails) in [
     ('before the sign-in began', false, false),
@@ -74,6 +76,47 @@ void main() {
       expect(chat, fails ? findsNothing : findsOneWidget);
       check(container.read(reviewerModeProvider)).equals(!fails);
       check(accounts.left).deepEquals([if (began && !fails) _added.id]);
+      await harness.unmount(tester);
+    });
+  }
+
+  for (final way in ['Cancel', 'system back']) {
+    testWidgets('$way on its sign-in page leads into the demo again', (
+      tester,
+    ) async {
+      final accounts = _Accounts(fails: false);
+      final harness = AdaptiveAuthHarness(
+        server: _added,
+        accountsController: accounts,
+      );
+      addTearDown(harness.dispose);
+      when(() => harness.storage.setReviewerMode(any()))
+          .thenAnswer((_) async {});
+      await tester.pumpWidget(harness.build(initialLocation: Routes.chat));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(Navigator).first),
+      );
+      await switchDemo(container, on: true);
+      await endDemo(container, added: _added.id);
+      unawaited(harness.router.pushNamed<void>(RouteNames.authentication));
+      await tester.pumpAndSettle();
+
+      if (way == 'Cancel') {
+        await tester.tap(
+          find.byKey(const ValueKey<String>('authentication-back-button')),
+        );
+      } else {
+        await tester.binding.handlePopRoute();
+      }
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('chat')),
+        findsOneWidget,
+      );
+      check(container.read(reviewerModeProvider)).isTrue();
+      check(accounts.left).deepEquals([_added.id]);
       await harness.unmount(tester);
     });
   }
