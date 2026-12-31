@@ -19,6 +19,7 @@ void main() {
     double box = _box,
     int rows = 12,
     String center = 'message-70',
+    ScrollPhysics physics = const AlwaysScrollableScrollPhysics(),
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -35,7 +36,7 @@ void main() {
             dockedHeight: card,
             horizontalPadding: 16,
             cacheExtent: 1200,
-            physics: const AlwaysScrollableScrollPhysics(),
+            physics: physics,
             pinnedUserMessageId: null,
             maintainVisibleAnchor: !follows,
             followLatest: follows,
@@ -76,12 +77,16 @@ void main() {
 
   for (final follows in [true, false]) {
     group(follows ? 'a page that goes along' : 'a page at rest', () {
-      Future<double> open(WidgetTester tester, {double card = 0}) async {
+      Future<double> open(
+        WidgetTester tester, {
+        double card = 0,
+        int rows = 12,
+      }) async {
         tester.view
           ..physicalSize = const Size(411, 914)
           ..devicePixelRatio = 1;
         addTearDown(tester.view.reset);
-        await show(tester, follows: follows, card: card);
+        await show(tester, follows: follows, card: card, rows: rows);
         return top(tester);
       }
 
@@ -155,6 +160,29 @@ void main() {
         final before = await open(tester, card: _card);
         await show(tester, follows: follows, box: _box + 60);
         check(top(tester)).equals(before - 60);
+      });
+
+      for (final by in [60.0, -60.0]) {
+        testWidgets('moves with the field where a card takes ${by < 0 ? 'the room '
+                  'it leaves' : 'less by as much'}', (tester) async {
+          final before = await open(tester);
+          await show(tester, follows: follows, card: _card, box: _box);
+          await show(
+            tester,
+            follows: follows,
+            card: _card - by,
+            box: _box + by,
+          );
+          check(top(tester)).equals(before - by);
+        });
+      }
+
+      testWidgets('stays as a card goes while the row it is counted from gets its '
+          'id', (tester) async {
+        final before = await open(tester, rows: 120);
+        await show(tester, follows: follows, card: _card, rows: 120);
+        await show(tester, follows: follows, rows: 120, center: 'server-70');
+        check(top(tester)).isCloseTo(before, .5);
       });
 
       testWidgets('moves with the message field', (tester) async {
@@ -264,6 +292,61 @@ void main() {
       });
     }
   }
+
+  testWidgets('the room under a chat gets no larger by pulling at it', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(411, 914)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const physics = AlwaysScrollableScrollPhysics(
+      parent: BouncingScrollPhysics(),
+    );
+    await show(tester, follows: false, card: _card, physics: physics);
+    await show(tester, follows: false, physics: physics);
+    final before = top(tester);
+    for (var pull = 0; pull < 3; pull++) {
+      await tester.timedDrag(
+        find.byType(ChatTimelineViewport),
+        const Offset(0, -250),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pumpAndSettle();
+      check(top(tester)).isCloseTo(before, .5);
+    }
+  });
+
+  testWidgets('a second way to the end that overtakes the first ends there', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(411, 914)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await show(tester, follows: false, card: _card);
+    await show(tester, follows: false);
+    await tester.timedDrag(
+      find.byType(ChatTimelineViewport),
+      const Offset(0, 120),
+      const Duration(milliseconds: 300),
+    );
+    await tester.pumpAndSettle();
+    const duration = Duration(milliseconds: 300);
+    final tops = <double>[top(tester)];
+    list.animateToLatest(duration: duration).ignore();
+    for (var i = 0; i < 40; i++) {
+      if (i == 4) list.animateToLatest(duration: duration).ignore();
+      await tester.pump(const Duration(milliseconds: 16));
+      tops.add(top(tester));
+    }
+    await tester.pumpAndSettle();
+    check(top(tester)).isCloseTo(914 - _box - 200, .5);
+    // It never turns back into the blank room.
+    for (final (i, now) in tops.indexed.skip(1)) {
+      check(because: 'frame $i', now).isGreaterOrEqual(tops[i - 1] - .5);
+    }
+  });
 
   testWidgets('an answer that goes on under a card comes out above it', (
     tester,

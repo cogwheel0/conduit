@@ -18,7 +18,6 @@ class SliverTimelineReserve extends MultiChildRenderObjectWidget {
   const SliverTimelineReserve({
     required this.anchorId,
     required this.anchorTopOf,
-    required this.withRoom,
     required this.topInset,
     required this.bottomInset,
     required this.onAttach,
@@ -28,10 +27,6 @@ class SliverTimelineReserve extends MultiChildRenderObjectWidget {
 
   final String? anchorId;
   final double? Function(String id) anchorTopOf;
-
-  /// How far the page reaches for rows that end there: further where room is held
-  /// under them, as the page would fall without it.
-  final double Function(double rowsEnd) withRoom;
   final double topInset;
   final double bottomInset;
   final void Function(RenderSliverTimelineReserve reserve, bool attached)
@@ -42,7 +37,6 @@ class SliverTimelineReserve extends MultiChildRenderObjectWidget {
       RenderSliverTimelineReserve(
         anchorId: anchorId,
         anchorTopOf: anchorTopOf,
-        withRoom: withRoom,
         topInset: topInset,
         bottomInset: bottomInset,
         onAttach: onAttach,
@@ -56,7 +50,6 @@ class SliverTimelineReserve extends MultiChildRenderObjectWidget {
     renderObject
       ..anchorId = anchorId
       ..anchorTopOf = anchorTopOf
-      ..withRoom = withRoom
       ..topInset = topInset
       ..bottomInset = bottomInset
       ..onAttach = onAttach;
@@ -73,7 +66,6 @@ class RenderSliverTimelineReserve extends RenderSliver
   RenderSliverTimelineReserve({
     required String? anchorId,
     required this.anchorTopOf,
-    required this.withRoom,
     required double topInset,
     required double bottomInset,
     required this.onAttach,
@@ -82,7 +74,6 @@ class RenderSliverTimelineReserve extends RenderSliver
        _bottomInset = bottomInset;
 
   double? Function(String id) anchorTopOf;
-  double Function(double rowsEnd) withRoom;
   void Function(RenderSliverTimelineReserve reserve, bool attached) onAttach;
 
   String? _anchorId;
@@ -214,7 +205,7 @@ class RenderSliverTimelineReserve extends RenderSliver
       }
     }
 
-    final scrollExtent = withRoom(offset + reserved);
+    final scrollExtent = offset + reserved;
     final paintExtent = math.min(
       calculatePaintOffset(constraints, from: 0, to: scrollExtent),
       constraints.remainingPaintExtent,

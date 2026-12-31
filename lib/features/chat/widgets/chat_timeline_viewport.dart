@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -149,15 +148,15 @@ class _ChatTimelineScrollPosition extends ScrollPositionWithSingleContext {
     _resolvedThisLayout = false;
     final settled = super.applyContentDimensions(
       minScrollExtent,
-      _layout._resolveMaxScrollExtent(
-        minScrollExtent,
-        maxScrollExtent,
-        viewportDimension,
+      _layout._reachOf(
+        this,
+        _layout._resolveMaxScrollExtent(
+          minScrollExtent,
+          maxScrollExtent,
+          viewportDimension,
+        ),
       ),
     );
-    _layout
-      .._lastUsableBottom = _layout._movingBottom(viewportDimension)
-      .._laidOutBottomPadding = _layout.widget.bottomPadding;
     // The reserve can shrink with the extent unchanged, which notifies no
     // metrics but moves the latest.
     _layout
@@ -181,7 +180,7 @@ class _ChatTimelineScrollPosition extends ScrollPositionWithSingleContext {
     }
     if (settled) {
       _settledPixels = pixels;
-      _layout._countOver(this);
+      _layout._layoutSettled(this);
     }
     return settled;
   }
@@ -238,9 +237,7 @@ class ChatTimelineViewportController {
 
   double? resolveLatestOffset() => _state?._resolveLatestOffset();
 
-  void jumpToLatest() => _state
-    ?.._closeRoom()
-    .._jumpToLatest();
+  void jumpToLatest() => _state?._jumpToLatest();
 
   void prepositionOneViewportFromLatest() =>
       _state?._prepositionOneViewportFromLatest();
@@ -248,13 +245,7 @@ class ChatTimelineViewportController {
   /// Moves to the latest with a spring that settles in about [duration] and
   /// follows the latest if it moves.
   Future<void> animateToLatest({required Duration duration}) async {
-    final state = _state;
-    if (state == null) return;
-    state
-      .._over = null
-      .._leavesRoom = true;
-    await state._animateToLatest(duration: duration);
-    state._leftRoom();
+    await _state?._animateToLatest(duration: duration);
   }
 
   /// Moves what stands at [globalTop] under the top bar, or as near as it can.
@@ -548,33 +539,17 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   int _navigationGeneration = 0;
   int _refreshGeneration = 0;
   double? _lastUsableBottom;
-  double _laidOutBottomPadding = 0;
 
-  /// How much came over the page by itself while it went along with the chat's
-  /// end, and where the rows ended then: as much as they grow since is written
-  /// above it.
-  /// [rowsEnd] is null until the next layout, where another row is the center now.
-  ({double height, double? rowsEnd})? _over;
+  /// By the last layout: how far the page can go for its rows, where they end from the
+  /// center, and how much was docked by itself. Null for another center.
+  double _end = 0;
+  double _endBefore = 0;
+  double? _rowsEnd;
+  double _docked = 0;
 
-  /// The end of the room held under the rows, as something went that lay over
-  /// the page. A growing answer fills it, and scrolling up closes it.
-  double? _roomTo;
-
-  /// How much of it is blank, by the last layout.
-  double _room = 0;
-
-  /// [_room] as another row became the center, from which [_roomTo] is counted: it is
-  /// kept as blank until the way there is over.
-  double? _carriedRoom;
-
-  /// The page is on its way to the chat's last words, out of the room.
-  bool _leavesRoom = false;
-
-  double _withRoom(double rowsEnd) {
-    if (_carriedRoom case final room?) _roomTo = rowsEnd + room;
-    _room = math.max(0, (_roomTo ?? 0) - rowsEnd);
-    return rowsEnd + _room;
-  }
+  /// The page stays where it is, also as less is below than it shows: something went
+  /// that lay over it. A growing answer fills that room, and scrolling up closes it.
+  bool _holdsRoom = false;
 
   double get _pinReserve =>
       widget.pinnedUserMessageId == null ? 0 : (_reserve?.reserved ?? 0);
@@ -600,8 +575,11 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     final usableBottom = _movingBottom(newMetrics.viewportDimension);
     final previousUsableBottom = _lastUsableBottom;
     _lastUsableBottom = usableBottom;
-    final bottomPadding = _laidOutBottomPadding;
-    _laidOutBottomPadding = widget.bottomPadding;
+    final rowsEnd = _rowsEndIn(newMetrics.viewportDimension);
+    final grown = math.max(0, rowsEnd - (_rowsEnd ?? rowsEnd));
+    _rowsEnd = rowsEnd;
+    final docked = _docked;
+    _docked = widget.dockedHeight;
     if (!mounted) return null;
     // The app's growth that this offset answers changes an extent.
     final mcpOffset = extentsChanged ? position.pendingMcpScrollOffset : null;
@@ -617,12 +595,19 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     final pixels = position.pixels;
     final scrolling = position.isScrollingNotifier.value;
     final wasAtMax =
-        (pixels - oldMetrics.maxScrollExtent).abs() <= _geometryEpsilon ||
-        _over != null &&
-            (pixels - _latestUnder(oldMetrics, bottomPadding)).abs() <=
-                _geometryEpsilon;
-    final latest = _latestUnder(newMetrics, widget.bottomPadding);
-    if (_maintainsLatestDuringLayout && !scrolling && wasAtMax) return latest;
+        (pixels - oldMetrics.maxScrollExtent).abs() <= _geometryEpsilon;
+    if (_maintainsLatestDuringLayout &&
+        !scrolling &&
+        (wasAtMax || pixels >= _endBefore - docked - _geometryEpsilon)) {
+      final moved =
+          pixels + (previousUsableBottom ?? usableBottom) - usableBottom;
+      // What is written under something docked comes out above it: two lines up for
+      // each new one.
+      return math
+          .min(math.max(_end, moved), moved + 2 * grown)
+          .clamp(newMetrics.minScrollExtent, newMetrics.maxScrollExtent)
+          .toDouble();
+    }
 
     if (_awaitedPlace case final place?
         when _initialPositionResolved &&
@@ -678,7 +663,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       if (pinned) {
         decided = true;
       } else if (wasAtMax) {
-        next = latest;
+        next = newMetrics.maxScrollExtent;
         decided = true;
       } else if (!atTop) {
         next += bottomDelta;
@@ -800,77 +785,32 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   double _movingBottom(double viewportDimension) =>
       viewportDimension - widget.bottomPadding + widget.dockedHeight;
 
-  /// How far the chat's rows reach by [metrics], laid out with [bottomPadding].
-  double _rowsEnd(ScrollMetrics metrics, double bottomPadding) =>
-      metrics.maxScrollExtent +
-      metrics.viewportDimension -
-      widget.topContentInset -
-      bottomPadding;
+  double _rowsEndIn(double viewportDimension) =>
+      _end + viewportDimension - widget.topContentInset - widget.bottomPadding;
 
-  /// The chat's end as far as a page goes along with it: under what came over
-  /// it by itself.
-  double _latestUnder(ScrollMetrics metrics, double bottomPadding) {
-    final max = metrics.maxScrollExtent;
-    final over = _over;
-    if (over == null) return max;
-    final rowsEnd = _rowsEnd(metrics, bottomPadding);
-    final grown = rowsEnd - (over.rowsEnd ?? rowsEnd);
-    return max - (over.height - math.max(0, grown)).clamp(0, over.height);
+  /// How far the page of [position] can go, whose rows end at [end]: to there, and
+  /// with [_holdsRoom] to where it stands.
+  double _reachOf(ScrollPosition position, double end) {
+    _endBefore = _end;
+    _end = end;
+    if (!_holdsRoom) return end;
+    final anchor = _centerRecoveryPending ? _freeAnchor : null;
+    final top = anchor == null ? null : _laidOutContentTop(anchor.messageId);
+    if (top != null) return math.max(end, _heldOffset(anchor!, top));
+    final bottom = _movingBottom(position.viewportDimension);
+    final stands = position.hasContentDimensions
+        // Not by pulling at the end.
+        ? math.min(position.pixels, position.maxScrollExtent)
+        : position.pixels;
+    return math.max(end, stands + (_lastUsableBottom ?? bottom) - bottom);
   }
 
-  /// [_over] is counted from here, where another row became the center.
-  void _countOver(ScrollMetrics metrics) {
-    if (_over case (:final height, rowsEnd: null)) {
-      _over = (
-        height: height,
-        rowsEnd: _rowsEnd(metrics, widget.bottomPadding),
-      );
-    }
-  }
-
-  /// Something docked by itself, or went, as this layout is still the one
-  /// without it.
-  void _dockChanged(double by, double bottomPadding) {
-    final position = _dimensionedPosition;
-    if (position == null || !_initialPositionResolved) return;
-    final latest = _latestUnder(position, bottomPadding);
-    if (widget.pinnedUserMessageId != null) {
-      _over = null;
-    } else if (widget.followLatest &&
-        (position.pixels - latest).abs() <= _geometryEpsilon) {
-      final over = position.maxScrollExtent - latest + by;
-      _over = over <= _geometryEpsilon
-          ? null
-          : (height: over, rowsEnd: _rowsEnd(position, bottomPadding));
-    }
-    if (by >= 0) return;
-    _roomTo =
-        position.pixels +
-        position.viewportDimension -
-        widget.topContentInset -
-        // What else changed there moves the page: the field, say.
-        (bottomPadding + by);
-  }
-
-  void _closeRoom() {
-    _over = null;
-    _carriedRoom = null;
-    if (_roomTo == null) return;
-    _roomTo = null;
-    _reserve?.markNeedsLayout();
-  }
-
-  /// The way to the chat's last words is over: the room closes where they are
-  /// reached, and moves nothing.
-  void _leftRoom() {
-    final position = _dimensionedPosition;
-    final there =
-        mounted &&
-        position != null &&
-        (_contentLatestOffset(position) - position.pixels).abs() <=
-            _geometryEpsilon;
-    _leavesRoom = false;
-    if (there) _closeRoom();
+  void _layoutSettled(ScrollPosition position) {
+    _lastUsableBottom = _movingBottom(position.viewportDimension);
+    _rowsEnd = _rowsEndIn(position.viewportDimension);
+    _docked = widget.dockedHeight;
+    _endBefore = _end;
+    if (position.pixels <= _end + _geometryEpsilon) _holdsRoom = false;
   }
 
   bool get _holdsVisibleAnchorDuringLayout =>
@@ -964,7 +904,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         rowBuilderChanged;
     final docked = widget.dockedHeight - oldWidget.dockedHeight;
     if (docked.abs() > _geometryEpsilon) {
-      _dockChanged(docked, oldWidget.bottomPadding);
+      if (docked < 0 && _initialPositionResolved) _holdsRoom = true;
+      // The height of all of it can be the same.
+      _reserve?.markNeedsLayout();
     }
     if (rowBuilderChanged) _rowWidgetCache.clear();
     if (rowBuilderChanged ||
@@ -1048,9 +990,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _invalidateInitialPositionCallback();
     _setCenterMessageId(_resolveInitialCenter());
     _goesElsewhere();
-    _over = null;
-    _roomTo = null;
-    _carriedRoom = null;
+    _holdsRoom = false;
     _comingRows.clear();
     _textlessRows.clear();
     _opening?.cancel();
@@ -1239,14 +1179,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   }
 
   void _setCenterMessageId(String messageId) {
-    // Both are counted from the center.
-    if (_roomTo != null) _carriedRoom = _room;
-    if ((_over, _dimensionedPosition) case (_?, final position?)) {
-      _over = (
-        height: position.maxScrollExtent - _latestUnder(position, _laidOutBottomPadding),
-        rowsEnd: null,
-      );
-    }
+    _rowsEnd = null;
     _centerMessageId = messageId;
     _refreshCenterIndex();
   }
@@ -1514,10 +1447,20 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     return position == null ? null : _contentLatestOffset(position);
   }
 
+  /// How far [position] is from the chat's end: nowhere, for a page that goes along
+  /// with it under what is docked.
+  double _distanceFromLatest(ScrollMetrics position) {
+    final distance = _contentLatestOffset(position) - position.pixels;
+    final over = widget.followLatest && widget.pinnedUserMessageId == null
+        ? widget.dockedHeight
+        : 0;
+    return distance <= over + _geometryEpsilon && over > 0
+        ? 0
+        : math.max(0, distance);
+  }
+
   double _contentLatestOffset(ScrollMetrics position) {
-    return (_latestUnder(position, _laidOutBottomPadding) -
-            _pinReserve -
-            (_leavesRoom ? _room : 0))
+    return (_end - _pinReserve)
         .clamp(position.minScrollExtent, position.maxScrollExtent)
         .toDouble();
   }
@@ -1550,8 +1493,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   }) {
     final position = _dimensionedPosition;
     if (position == null) return null;
-    final latest = _contentLatestOffset(position);
-    final distance = math.max(0, latest - position.pixels).toDouble();
+    final distance = _distanceFromLatest(position);
     final realOverflow =
         (position.maxScrollExtent - position.minScrollExtent) -
             _pinReserve -
@@ -1587,25 +1529,13 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           visibleMessageIds: previous?.visibleMessageIds ?? const <String>[],
         ) ??
         previous;
-    // The reader leaves it upwards: as much of it closes.
-    if (_roomTo case final room? when _userDragging) {
-      final reached =
-          position.pixels +
-          position.viewportDimension -
-          widget.topContentInset -
-          widget.bottomPadding;
-      if (reached < room) {
-        _roomTo = reached;
-        _reserve?.markNeedsLayout();
-      }
-    }
     _scheduleMetricsCallback();
   }
 
   double? _liveDistanceFromLatest() {
     final position = _dimensionedPosition;
     if (position == null) return null;
-    return math.max(0.0, _contentLatestOffset(position) - position.pixels);
+    return _distanceFromLatest(position);
   }
 
   /// Reports the live distance once per frame, only when it moved.
@@ -1658,9 +1588,6 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       // A route transition can leave this mounted state between render trees.
       // Do not turn that transient measurement outage into empty geometry.
       if (!_hasUsableViewportGeometry()) return;
-      if (_pendingRecenter == null && !_programmaticNavigationActive) {
-        _carriedRoom = null;
-      }
       if (!_initialPositionResolved && _messageIds.isNotEmpty) {
         // Re-arm asynchronous transcript settlement even when the parent
         // republishes an identity-equal message-ID list after the empty or
@@ -1678,8 +1605,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           !(_dimensionedPosition?.isScrollingNotifier.value ?? false)) {
         final position = _dimensionedPosition;
         if (position != null &&
-            (_contentLatestOffset(position) - position.pixels).abs() >
-                _geometryEpsilon) {
+            _distanceFromLatest(position) > _geometryEpsilon) {
           _jumpToLatest();
         }
       }
@@ -2471,7 +2397,6 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   void _handleUserDragStart() {
     if (_userDragging) return;
     _goesElsewhere();
-    _over = null;
     _userDragging = true;
     _anchorCorrectionAttempts = 0;
     _centerRecoveryPending = false;
@@ -3020,7 +2945,6 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
                 key: _centerSliverKey,
                 anchorId: widget.pinnedUserMessageId,
                 anchorTopOf: _laidOutRowTop,
-                withRoom: _withRoom,
                 topInset: widget.topContentInset,
                 bottomInset: widget.bottomPadding,
                 onAttach: _handleReserveAttach,
