@@ -78,7 +78,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     if (!_sessionProfiles.containsKey(binding.storedId)) {
       await _applySessionOptions(binding, options, cancelToken: cancelToken);
     }
-    await _followThinkingSetting(binding);
+    _tellThinkingSetting(binding);
     final attached = await _attachInput(binding.runtimeId, input);
     var text = attached.text;
     final stagedPaths = attached.paths;
@@ -182,9 +182,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       _ownTurnEnded(submissionId, error);
       _eventBuffer.deactivate(activeRuntimeId);
       if (unrecoveredGap) _emitTranscriptChange(storedId);
-      if (authoritativeIdle && promptAcknowledged && hasAuthoritativeState()) {
+      // Over before it started: what Hermes said meanwhile counts.
+      final idle = _runs.endsIdle(answer);
+      if ((authoritativeIdle || idle) &&
+          promptAcknowledged &&
+          hasAuthoritativeState()) {
         _applyAuthoritativeRunning(
-          false,
+          _runs.hears(binding.runtimeId, false),
           storedId: binding.storedId,
           runtimeId: binding.runtimeId,
         );
@@ -248,6 +252,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       if (event.type.startsWith('message.') ||
           (event.type == 'session.info' && payload['running'] == true)) {
         turnStarted = true;
+        // Its end alone tells of no start: another client can have cancelled it.
+        if (event.type.startsWith('message.') &&
+            event.type != 'message.complete') {
+          _runs.began(answer);
+        }
       }
       if (answer.take(event, value: value, add: controller.add)) return;
       if (_projectHermesTurnEvent(
@@ -289,7 +298,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // Not sent while it was written, as where the user's Hermes shows none.
           // Then it isn't taken up at all: another server can store this answer.
           final thought = answer.unheardThought(payload['reasoning']);
-          if (thought != null && (showsThinkingIn(binding.storedId) ?? false)) {
+          if (thought != null && showsThinkingIn(binding.storedId)) {
             controller.add(thought);
           }
           final whole = errorCopy ? null : answer.complete(content);
@@ -704,6 +713,18 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       admissionId = validateHermesOpaqueIdentifier(submitted['admission_id']);
     }
 
+    void accepted() {
+      final runs = turnStateFor(storedId) == HermesDesktopTurnState.running;
+      _runs.accepted(answer, activeRuntimeId, runs: runs);
+      if (hasAuthoritativeState()) {
+        _applyAuthoritativeRunning(
+          true,
+          storedId: binding.storedId,
+          runtimeId: binding.runtimeId,
+        );
+      }
+    }
+
     void replayEventsBeforeAcknowledgement() {
       for (final event in List<HermesDesktopEvent>.of(
         eventsBeforePromptAcknowledgement,
@@ -867,13 +888,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         return response();
       }
       promptAcknowledged = true;
-      if (hasAuthoritativeState()) {
-        _applyAuthoritativeRunning(
-          true,
-          storedId: binding.storedId,
-          runtimeId: binding.runtimeId,
-        );
-      }
+      accepted();
       replayEventsBeforeAcknowledgement();
     } catch (error) {
       DebugLogger.error(
@@ -920,13 +935,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             finish(error: kHermesUnknownAdmission);
             _emitTranscriptChange(storedId);
           } else {
-            if (hasAuthoritativeState()) {
-              _applyAuthoritativeRunning(
-                true,
-                storedId: binding.storedId,
-                runtimeId: binding.runtimeId,
-              );
-            }
+            accepted();
             replayEventsBeforeAcknowledgement();
           }
           return response();

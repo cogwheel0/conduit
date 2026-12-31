@@ -82,6 +82,7 @@ part 'hermes_desktop_live_runtime.dart';
 part 'hermes_desktop_queue.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
+part 'hermes_desktop_session_runs.dart';
 part 'hermes_desktop_session_titles.dart';
 part 'hermes_desktop_session_tools.dart';
 part 'hermes_desktop_todos.dart';
@@ -817,6 +818,7 @@ final class HermesDesktopApiService
   final _turnStates = StreamController<HermesDesktopTurnState>.broadcast();
   final _sessionTurnStateChanges = StreamController<String>.broadcast();
   final Map<String, HermesDesktopTurnState> _sessionTurnStates = {};
+  final _runs = _SessionRuns();
   final _transcriptChanges = StreamController<String>.broadcast();
   final _unheardEnds = <String>{};
 
