@@ -633,6 +633,7 @@ impl ArtifactsPane {
                     },
                 )
                 .track_scroll(&self.scroll)
+                .pb(crate::views::status::EndRoom::of(cx))
                 .flex_1(),
             )
             .into_any_element()

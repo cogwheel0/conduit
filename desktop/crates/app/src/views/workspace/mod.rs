@@ -1757,6 +1757,7 @@ impl WorkspacePane {
             |this, range, window, cx| this.render_rows(range, window, cx),
         )
         .track_scroll(&self.scroll)
+        .pb(crate::views::status::EndRoom::of(cx))
         .flex_1()
         .into_any_element()
     }

@@ -386,6 +386,7 @@ pub fn banner_pill(id: &'static str, label: SharedString, radius: f32, cx: &App)
     let r = t.roles;
     div()
         .id(id)
+        .debug_selector(|| "banner".into())
         .role(Role::Status)
         .aria_label(label)
         .min_w_0()
@@ -428,6 +429,33 @@ pub fn over_content(pill: Stateful<Div>, cx: &App) -> Div {
                 .child(pill),
         )
 }
+
+/// A banner ([`over_content`]) as a row of a page, which makes room for it.
+pub fn in_layout(banner: Div) -> Div {
+    banner.relative().top_0().flex_none().py(px(6.))
+}
+
+/// A banner ([`over_content`]) over a page's lower edge, or `above` it.
+pub fn at_the_end(banner: Div, above: f32) -> Div {
+    banner.top(gpui_kit::auto()).bottom(px(above + 12.))
+}
+
+/// The room a page leaves under its last row for a banner over its lower edge, set by the
+/// main window before it draws. The page keeps it until it is left, so that nothing moves
+/// as the banner goes either.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EndRoom(pub f32);
+
+impl EndRoom {
+    /// A banner of three lines, and what is around it.
+    pub const OF_A_BANNER: f32 = 92.;
+
+    pub fn of(cx: &App) -> gpui_kit::Pixels {
+        px(cx.try_global::<Self>().map_or(0., |room| room.0))
+    }
+}
+
+impl gpui_kit::Global for EndRoom {}
 
 /// A pill over routed content while the connection recovers.
 pub fn reconnect_banner(text: SharedString, cx: &App) -> Div {

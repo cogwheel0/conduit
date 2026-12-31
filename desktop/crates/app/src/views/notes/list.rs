@@ -1122,7 +1122,7 @@ impl Render for NotesList {
                 cx.processor(|this, ix, _, cx| this.render_row(ix, cx)),
             )
             .size_full()
-            .pb(px(16.))
+            .pb(px(16.) + crate::views::status::EndRoom::of(cx))
             .into_any_element()
         };
         div()

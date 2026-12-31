@@ -264,3 +264,104 @@ fn a_message_floats_over_a_console_only(cx: &mut TestAppContext) {
         assert_eq!(toast.top() < page.bottom(), floats, "{case}");
     }
 }
+
+/// The server goes away and comes back while the calendar is read: its controls and its
+/// rows stay where they are, the notice lies over the page's end alone, and the last row
+/// can be scrolled clear of it. A message stands below it.
+#[gpui_kit::test]
+fn an_offline_notice_moves_nothing_on_a_page(cx: &mut TestAppContext) {
+    use conduit_daemon::rpc::{ConnectionState, Handshake};
+    use gpui_kit::{Bounds, Pixels, px};
+
+    let daemon = FakeDaemon::new();
+    let items: Vec<_> = (0..30)
+        .map(|n| {
+            let at = json!({"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0});
+            json!({"key": format!("k{n}"), "kind": "event", "id": format!("k{n}"),
+                "calendarId": "c", "title": format!("Tide {n}"), "start": at,
+                "time": {"kind": "allDay"}})
+        })
+        .collect();
+    let day = json!({"year": 2026, "month": 11, "day": 12, "hour": 0, "minute": 0});
+    let agenda = json!({"available": true, "firstDay": day, "today": day,
+        "days": [{"day": day, "items": items}]});
+    daemon.on::<methods::CalendarAgenda>(move |_| Ok(agenda.clone()));
+    let (stores, view, vcx) = super::chat_menu_tests::bench(&daemon, cx);
+    vcx.simulate_resize(gpui_kit::size(px(720.), px(600.)));
+    stores.connection.update(vcx, |c, _| {
+        c.rpc = ConnectionState::Connected(Handshake {
+            protocol_version: "1.0.0".into(),
+            daemon_version: "0.1.0".into(),
+            session_id: "s".into(),
+            platform: "macos".into(),
+            needs_onboarding: Some(false),
+            response: None,
+            raw: json!({}),
+        })
+    });
+    let server = |how: &str, vcx: &mut VisualTestContext| {
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                calendar: true,
+                ..Default::default()
+            });
+            s.server = serde_json::from_value(json!({
+                "activeServerId": "a", "reachability": how, "maxSupportedVersion": "0.13.2",
+            }))
+            .ok();
+            cx.notify();
+        });
+        drawn(&view, vcx);
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        drawn(&view, vcx);
+    };
+    server("reachable", vcx);
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::Calendar, cx));
+    drawn(&view, vcx);
+    let at = |what: &'static str, vcx: &mut VisualTestContext| -> Option<Bounds<Pixels>> {
+        vcx.debug_bounds(what)
+    };
+    let places = |vcx: &mut VisualTestContext| {
+        [
+            "calendar-header",
+            "calendar-row-1",
+            "calendar-row-9",
+            "area-page",
+        ]
+        .map(|what| at(what, vcx))
+    };
+    let before = places(vcx);
+    assert!(before.iter().all(Option::is_some), "{before:?}");
+
+    server("unreachable", vcx);
+    let banner = at("banner", vcx).expect("the notice");
+    let page = at("area-page", vcx).expect("the page");
+    assert_eq!(places(vcx), before);
+    assert!(banner.bottom() <= page.bottom() && banner.top() > page.center().y);
+
+    let over = before[2].expect("a row").center();
+    vcx.simulate_event(gpui_kit::ScrollEvent {
+        position: over,
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-100_000.))),
+        ..Default::default()
+    });
+    drawn(&view, vcx);
+    let last = at("calendar-row-30", vcx).expect("the last row");
+    assert!(last.bottom() <= banner.top(), "{last:?} under {banner:?}");
+    server("reachable", vcx);
+    assert_eq!(
+        at("calendar-row-30", vcx),
+        Some(last),
+        "it fell as the notice went"
+    );
+
+    server("unreachable", vcx);
+    stores
+        .toasts
+        .update(vcx, |t, cx| t.show(NoticeLevel::Info, "Saved", cx));
+    drawn(&view, vcx);
+    let (toast, banner) = (at("toast", vcx).unwrap(), at("banner", vcx).unwrap());
+    assert!(banner.bottom() <= toast.top(), "{banner:?} and {toast:?}");
+}

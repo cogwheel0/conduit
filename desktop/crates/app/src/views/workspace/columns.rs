@@ -15,6 +15,11 @@ impl WorkspacePane {
             && crate::views::main_window::PaneWidth::of(window, cx) < LIST_WIDTH + FORM_MIN
     }
 
+    /// Whether an item's form is open, with Save at its lower edge.
+    pub fn is_editing(&self) -> bool {
+        self.editors.contains_key(&self.section)
+    }
+
     fn back_to_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let section = self.section;
         let label = crate::views::sidebar::workspace_label(section, cx.l10n());

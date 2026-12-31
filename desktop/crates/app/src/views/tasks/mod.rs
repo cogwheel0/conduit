@@ -838,6 +838,7 @@ impl TasksPane {
                     |this, range, window, cx| this.render_rows(range, window, cx),
                 )
                 .track_scroll(&self.scroll)
+                .pb(crate::views::status::EndRoom::of(cx))
                 .flex_1(),
             )
             .into_any_element()
@@ -1093,6 +1094,7 @@ impl TasksPane {
                     .max_w(px(680.))
                     .px(px(28.))
                     .py(px(20.))
+                    .pb(px(20.) + crate::views::status::EndRoom::of(cx))
                     .flex()
                     .flex_col()
                     .gap(px(18.))

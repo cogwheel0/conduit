@@ -419,7 +419,7 @@ impl CalendarPane {
             .iter()
             .enumerate()
             .map(|(i, calendar)| {
-                let badges = badges(calendar, &l);
+                let badges = format::badges(calendar, &l);
                 let only = calendar.visible && shown <= 1;
                 let dot = format::parse_color(calendar.color.as_deref()).unwrap_or(r.text_faint);
                 let id = calendar.id.clone();
@@ -558,6 +558,7 @@ impl CalendarPane {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .pb(crate::views::status::EndRoom::of(cx))
                     .px(px(6.))
                     .flex()
                     .flex_col()
@@ -605,6 +606,7 @@ impl CalendarPane {
             .map(|a| format::range_label(a, &l))
             .unwrap_or_default();
         div()
+            .debug_selector(|| "calendar-header".into())
             .flex_none()
             .h(px(52.))
             .px(px(16.))
@@ -815,6 +817,7 @@ impl CalendarPane {
         let menu_item = item.clone();
         div()
             .id(ElementId::NamedInteger("calendar-item".into(), row as u64))
+            .debug_selector(move || format!("calendar-row-{row}"))
             .role(Role::Row)
             .aria_label(SharedString::from(label))
             .aria_selected(selected)
@@ -994,27 +997,9 @@ impl CalendarPane {
         )
         .track_scroll(&self.scroll)
         .flex_1()
-        .pb(px(12.))
+        .pb(px(12.) + crate::views::status::EndRoom::of(cx))
         .into_any_element()
     }
-}
-
-/// What a calendar's row says about it: Default, Shared, Read-only.
-fn badges(calendar: &CalendarDto, l: &L10n) -> String {
-    if calendar.scheduled {
-        return l.calendar_read_only_badge();
-    }
-    let mut out = vec![];
-    if calendar.owned && calendar.is_default {
-        out.push(l.calendar_default_badge());
-    }
-    if !calendar.owned {
-        out.push(l.calendar_shared_badge());
-    }
-    if !calendar.writable {
-        out.push(l.calendar_read_only_badge());
-    }
-    out.join(" · ")
 }
 
 /// A calendar's colour as a dot.

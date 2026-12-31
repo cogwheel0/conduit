@@ -1090,6 +1090,7 @@ impl Render for FilesView {
             }
         })
         .track_scroll(&self.scroll)
+        .pb(crate::views::status::EndRoom::of(cx))
         .flex_1()
         .min_h_0();
         // A new folder being named is the first row, and the failure below it.
