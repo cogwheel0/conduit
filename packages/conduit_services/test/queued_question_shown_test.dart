@@ -82,6 +82,11 @@ void main() {
             if (!ended.isCompleted) ended.complete();
         }
       });
+      // First of all: what is told as the services end is read by no window.
+      addTearDown(() {
+        events.detach('window');
+        return reads;
+      });
       final sent = await turns.send(SendTurn(text: one, model: agent));
       chat = sent.chatId;
       first = sent.assistantMessageId;

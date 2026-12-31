@@ -86,7 +86,11 @@ import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
-    show HermesDesktopApiService, HermesDesktopQueue, HermesSessionsRunning;
+    show
+        HermesDesktopApiService,
+        HermesDesktopQueue,
+        HermesLiveWords,
+        HermesSessionsRunning;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'

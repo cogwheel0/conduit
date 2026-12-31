@@ -85,7 +85,8 @@ bool hasHermesTurn(List<ChatMessage> messages, HermesTurnPlace place) {
 ///
 /// Hermes stores a row for each step of a turn. The answer keeps one id across them,
 /// so that whoever shows it goes on with the same one. It is whole once the turn isn't
-/// [running], or the next question is there.
+/// [running], or the next question is there. Until then what it has [said] stands after
+/// the steps, as far as those don't have it yet.
 List<ChatMessage> withHermesRunningAnswer(
   List<ChatMessage> messages, {
   required String sessionId,
@@ -93,6 +94,7 @@ List<ChatMessage> withHermesRunningAnswer(
   required HermesTurnPlace place,
   required bool running,
   List<HermesPendingDesktopDecision> waits = const [],
+  List<String> said = const [],
 }) {
   final before = messages
       .takeWhile(
@@ -111,6 +113,7 @@ List<ChatMessage> withHermesRunningAnswer(
           modelId: modelId,
         ).firstOrNull?.metadata
       : null;
+  final stored = _letters(steps.map((step) => step.content).join());
   String idOf(String what) => const Uuid().v5(
     Namespace.url.value,
     'conduit:hermes-desktop:$sessionId:$what:${place.key}',
@@ -131,6 +134,9 @@ List<ChatMessage> withHermesRunningAnswer(
       content: [
         for (final step in steps)
           if (step.content.trim().isNotEmpty) step.content,
+        if (running)
+          for (final part in said)
+            if (!stored.contains(_letters(part))) part.trim(),
       ].join('\n\n'),
       timestamp: steps.firstOrNull?.timestamp ?? DateTime.now(),
       model: steps.lastOrNull?.model ?? modelId,
@@ -153,6 +159,9 @@ List<ChatMessage> withHermesRunningAnswer(
     ...next,
   ];
 }
+
+/// [text] without its white space, which Hermes stores otherwise than it streams it.
+String _letters(String text) => text.replaceAll(RegExp(r'\s+'), '');
 
 /// [answer], one of [withHermesRunningAnswer], as far as it came: nobody tells more of
 /// it here.

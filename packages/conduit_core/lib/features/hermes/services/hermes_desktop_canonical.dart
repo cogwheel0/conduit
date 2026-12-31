@@ -12,6 +12,9 @@ final class _HermesCanonicalSession {
 
   /// The gateway process that this session's numbers are of.
   String? epoch;
+
+  /// An undo from here is on its way.
+  bool undoing = false;
 }
 
 /// The most sessions whose fences are kept; the least recently used go.
@@ -307,6 +310,14 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
           event.executionGeneration ??
           (fences ? payload['execution_generation'] : null),
     );
+    // An undo by another client: nothing here took its rows away.
+    if (event.type == 'session.updated' &&
+        payload['rewound_count'] is int &&
+        _canonicalSessions[sessionId]?.undoing != true) {
+      if (_storedIdForRuntime(sessionId) case final storedId?) {
+        refreshShortenedTranscript(storedId);
+      }
+    }
   }
 
   /// [binding]'s fences, read from a fresh snapshot when not known yet (a
@@ -378,12 +389,14 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         'payload': payload,
       };
     }
+    final session = _canonicalSession(sessionId)
+      ..undoing = operation == 'rewind';
     try {
       final result = _object(
         await _rpc.request<Object?>(
           'session.mutate',
           params: {...params, ..._sessionScope(binding.storedId)},
-        ),
+        ).whenComplete(() => session.undoing = false),
       );
       _adoptCanonicalFences(
         sessionId,

@@ -110,6 +110,26 @@ void main() {
     'steering': false,
   };
 
+  /// How much Hermes was asked, once it is asked nothing more: over some answers of its
+  /// own, which leave the app time to ask.
+  Future<int> asksNoMore() async {
+    int asked() => gateway.calls.length + gateway.restCalls.length;
+    final client = HttpClient();
+    addTearDown(client.close);
+    for (var tries = 0, quiet = 0, before = asked(); quiet < 10; tries++) {
+      check(because: 'it goes on asking', tries).isLessThan(200);
+      final request = await client.get(
+        '127.0.0.1',
+        Uri.parse(gateway.baseUrl).port,
+        '/api/status',
+      );
+      await (await request.close()).drain<void>();
+      quiet = asked() == before ? quiet + 1 : 0;
+      before = asked();
+    }
+    return asked();
+  }
+
   /// A window opens the chat.
   Future<void> open() async {
     subscribeWindow(events, turns, 'window', [_chat]);
@@ -370,6 +390,16 @@ void main() {
     ]);
   });
 
+  test('asks Hermes nothing while nothing happens', () async {
+    begins();
+    await open();
+    await event(ConduitEvents.turnStarted);
+    final asked = await asksNoMore();
+    // Told again what is known, it reads once.
+    frame('session.info', {'running': true, 'pending': pending});
+    check(await asksNoMore()).isLessThan(asked + 8);
+  });
+
   test('leaves the answer before it alone where its question is not stored yet',
       () async {
     running = true;
@@ -478,6 +508,117 @@ void main() {
         check(last.$2).endsWith('The list is tidy.');
       });
     }
+  }
+
+  /// An event of the running turn, numbered as a gateway numbers a session's.
+  Map<String, Object?> numbered(
+    int seq,
+    String type, [
+    Map<String, Object?> payload = const {},
+  ]) => {
+    'type': type,
+    'session_id': 'stored-1',
+    'payload': payload,
+    'admission_id': 'adm-1',
+    'execution_generation': 2,
+    'replay_epoch': 'epoch-1',
+    'seq': seq,
+  };
+
+  Future<void> shows(String answer) async {
+    final wanted = ('assistant', answer, true);
+    for (var i = 0; i < 400 && (await shown()).last != wanted; i++) {
+      await pumpEventQueue();
+    }
+    check((await shown()).last).equals(('assistant', answer, true));
+  }
+
+  for (final (what, kept) in [
+    ('since the turn began', true),
+    ('from its next step on, where Hermes no longer has its start', false),
+  ]) {
+    test('has its words as they are written, $what', () async {
+      begins();
+      // Met in the middle: it wrote for a while, and stored one step.
+      gateway.answers['session.events.since'] = (_) => {
+        'epoch': 'epoch-1',
+        'truncated': false,
+        'events': [
+          if (kept) numbered(2, 'message.complete', {'text': 'All but one.'}),
+          if (kept) numbered(3, 'message.start'),
+          if (kept)
+            numbered(4, 'message.delta', {'text': 'I will look at it first.'}),
+          if (kept) numbered(5, 'tool.start', {'name': 'terminal'}),
+          numbered(6, 'message.delta', {'text': 'Three boats '}),
+          numbered(7, 'message.delta', {'text': 'are in'}),
+        ],
+      };
+      await open();
+      const stored = 'I will look at it first.';
+      await shows(kept ? '$stored\n\nThree boats are in' : stored);
+
+      gateway.frame(numbered(8, 'message.delta', {'text': ', one is out.'}));
+      if (kept) await shows('$stored\n\nThree boats are in, one is out.');
+      gateway.frame(numbered(9, 'tool.start', {'name': 'terminal'}));
+      final before = [
+        stored,
+        if (kept) 'Three boats are in, one is out.',
+      ].join('\n\n');
+      gateway.frame(numbered(10, 'message.delta', {'text': 'Now'}));
+      await shows('$before\n\nNow');
+      final asked = await asksNoMore();
+      for (final (at, word) in ['the', 'ropes.'].indexed) {
+        gateway.frame(numbered(11 + at, 'message.delta', {'text': ' $word'}));
+        await shows('$before\n\nNow ${at == 0 ? 'the' : 'the ropes.'}');
+      }
+      check(because: 'words ask for no read', await asksNoMore()).equals(asked);
+
+      // Stored now, they stand once.
+      rows.add(row(15, 'assistant', 'Three boats are in, one is out.'));
+      frame('session.info', {'running': true, 'pending': pending});
+      await shows(
+        '$stored\n\nThree boats are in, one is out.\n\nNow the ropes.',
+      );
+      running = false;
+      pending = [];
+      rows.add(row(16, 'assistant', 'Now the ropes. All tidy.'));
+      frame('session.info', {'running': false, 'pending': <Object?>[]});
+      await event(ConduitEvents.turnFinished);
+      check((await shown()).last.$2).equals(
+        '$stored\n\nThree boats are in, one is out.\n\nNow the ropes. All tidy.',
+      );
+    });
+  }
+
+  for (final (what, followed) in [
+    ('a turn that was there', false),
+    ('a turn that was followed here', true),
+  ]) {
+    test('an undo elsewhere takes $what away', () async {
+      if (followed) {
+        begins();
+        await open();
+        await event(ConduitEvents.turnStarted);
+        ends();
+        await event(ConduitEvents.turnFinished);
+      } else {
+        await open();
+      }
+      final kept = followed ? 2 : 0;
+      check(await shown()).length.equals(kept + 2);
+      told.clear();
+      rows.removeRange(kept, rows.length);
+      frame('session.updated', {
+        'operation': 'rewind',
+        'rewound_count': 2,
+        'revision': 4,
+        'execution_generation': 2,
+      });
+      await event(ConduitEvents.chatsChanged, (it) => it['chatId'] == _chat);
+      check([for (final row in await shown()) row.$2])
+          .deepEquals([for (final row in rows) row['content']! as String]);
+      check(of(ConduitEvents.turnStarted)).isEmpty();
+    });
   }
 
   for (final (what, waits) in [

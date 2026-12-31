@@ -147,3 +147,48 @@ void _ownTurnCases(
     });
   }
 }
+
+void _undoCases() {
+  test('an undo elsewhere has the chat read again, one from here does not',
+      () async {
+    final gateway = _Authority();
+    void undone() => gateway.event('session.updated', {
+      'operation': 'rewind',
+      'rewound_count': 2,
+      'revision': 4,
+    });
+    gateway.handler = (method, params) {
+      if (method == 'session.mutate' && params['operation'] == 'rewind') {
+        undone();
+        return {'rewound_count': 2, 'revision': 4};
+      }
+      return gateway.defaults(method, params);
+    };
+    final service = _service(
+      gateway,
+      rest: _Rest({
+        'GET /api/sessions/local-1/messages': (_) => (
+          200,
+          {
+            'messages': [
+              {'id': 7, 'role': 'user', 'content': 'Plan the trip'},
+              {'id': 8, 'role': 'assistant', 'content': 'Done.'},
+            ],
+          },
+        ),
+      }),
+    );
+    await service.createDesktopSession();
+    final changed = <String>[];
+    service.transcriptChanges.listen(changed.add);
+
+    await service.undoLastTurn('local-1', rowId: 7);
+    await pumpEventQueue();
+    check(changed).isEmpty();
+
+    undone();
+    await pumpEventQueue();
+    check(changed).deepEquals(['local-1']);
+    check(service.takeShortenedTranscript('local-1')).isTrue();
+  });
+}

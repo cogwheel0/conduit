@@ -27,16 +27,39 @@ extension HermesUnheardEnds on HermesDesktopApiService {
   }
 }
 
+/// The events with which Hermes may have stored a step of a turn, or tells of the turn
+/// itself.
+const _kHermesStepEvents = {
+  'session.info',
+  'tool.start',
+  'tool.complete',
+};
+
 /// The turns of a gateway's sessions, whoever began them.
 extension HermesSessionsRunning on HermesDesktopApiService {
+  /// Whether an undo that nothing here saw is still to be read in session [storedId].
+  bool isTranscriptShortened(String storedId) =>
+      _shortenedTranscripts.contains(storedId);
+
   /// Tells of a session, by its stored id, in which one begins or ends, and of one
-  /// that has something new to read.
+  /// that has something new to read. Not of what a read itself finds unchanged: who
+  /// reads at each news would read for ever.
   Stream<String> get sessionNews => Stream.multi((news) {
+    final last = <String, (HermesDesktopTurnState, String?)>{};
     final heard = [
       _transcriptChanges.stream.listen(news.add),
+      _rpc.events
+          .where((event) => _kHermesStepEvents.contains(event.type))
+          .map((event) => _storedIdForRuntime(event.sessionId))
+          .listen((id) => id == null ? null : news.add(id)),
       _sessionTurnStateChanges.stream
           .map((id) => _storedIdForRuntime(id) ?? id)
-          .listen(news.add, onDone: news.close),
+          .listen((id) {
+            final now = (turnStateFor(id), runningTurnFor(id)?.id);
+            if (last[id] == now) return;
+            last[id] = now;
+            news.add(id);
+          }, onDone: news.close),
     ];
     news.onCancel = () => Future.wait([for (final it in heard) it.cancel()]);
   });

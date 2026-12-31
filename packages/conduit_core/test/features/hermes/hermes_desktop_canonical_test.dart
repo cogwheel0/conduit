@@ -2737,6 +2737,8 @@ void main() {
     ).length.equals(1);
   });
 
+  _undoCases();
+
   test('a bot chat too long to read whole refuses history changes',
       () async {
     final gateway = _Authority();
