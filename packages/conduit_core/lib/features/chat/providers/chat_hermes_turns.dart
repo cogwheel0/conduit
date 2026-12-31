@@ -1323,8 +1323,8 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       projection,
       approvalPersistenceCoordinator.schedule,
     );
-    projection.keepOpen(ref, owner, projectionStore, persistenceContext);
   }
+  projection.keepOpen(ref, owner, projectionStore, persistenceContext);
 
   StreamSubscription<RemapEvent>? remapSubscription;
   ProviderSubscription<_HermesOpenWebUiBackendContext>?

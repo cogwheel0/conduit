@@ -3859,6 +3859,10 @@ class HermesSessionsController
           draftOwner!,
           'local:hermes_$id',
         );
+        await draftDatabase.syncMetaDao.dropOpenHermesTurnsOf(
+          'local:hermes_$id',
+          connection: connectionIdentity,
+        );
       } catch (error) {
         DebugLogger.warning(
           'hermes-draft-cleanup-failed',

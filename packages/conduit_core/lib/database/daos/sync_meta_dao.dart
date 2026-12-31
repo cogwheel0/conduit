@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
@@ -208,14 +209,47 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
   static String _openHermesKey(String chatId, String answerId) =>
       '$_openHermesPrefix$chatId/$answerId';
 
+  /// How many are kept, and for how long. Hermes can say nothing more of most by then.
+  static const int maxOpenHermesTurns = 100;
+  static const Duration openHermesTurnLife = Duration(days: 30);
+
   Future<void> keepOpenHermesTurn(
     String chatId,
     String answerId,
     Map<String, Object?> turn,
-  ) => setValue(
-    _openHermesKey(chatId, answerId),
-    jsonEncode({'chat': chatId, 'answer': answerId, 'turn': turn}),
-  );
+  ) => transaction(() async {
+    await setValue(
+      _openHermesKey(chatId, answerId),
+      jsonEncode({
+        'chat': chatId,
+        'answer': answerId,
+        'turn': turn,
+        'at': clock.now().millisecondsSinceEpoch,
+      }),
+    );
+    final kept = await _openHermesRows()
+      ..sort((a, b) => b.at.compareTo(a.at));
+    for (final (index, row) in kept.indexed) {
+      if (index < maxOpenHermesTurns && !_isPast(row.at)) continue;
+      await (delete(syncMeta)..where((t) => t.key.equals(row.key))).go();
+    }
+  });
+
+  static bool _isPast(int at) =>
+      clock.now().millisecondsSinceEpoch - at >
+      openHermesTurnLife.inMilliseconds;
+
+  /// Forgets what is kept of chat [chatId]'s turns with [connection].
+  Future<void> dropOpenHermesTurnsOf(
+    String chatId, {
+    required String connection,
+  }) async {
+    for (final kept in await openHermesTurns()) {
+      if (kept.chatId == chatId && kept.turn['connection'] == connection) {
+        await dropOpenHermesTurn(chatId, kept.answerId);
+      }
+    }
+  }
 
   Future<void> dropOpenHermesTurn(String chatId, String answerId) async {
     for (final kept in await openHermesTurns()) {
@@ -252,18 +286,56 @@ class SyncMetaDao extends DatabaseAccessor<AppDatabase>
 
   Future<List<({String chatId, String answerId, Map<String, dynamic> turn})>>
   openHermesTurns() async => [
-    for (final row
-        in await (select(
-          syncMeta,
-        )..where((t) => _keyFrom(t, _openHermesPrefix))).get())
-      if (jsonDecode(row.value)
-          case {
+    for (final row in await _openHermesRows())
+      if (row.turn case final turn? when !_isPast(row.at))
+        (chatId: turn.chatId, answerId: turn.answerId, turn: turn.turn),
+  ];
+
+  /// The rows as they are, [turn] being null for one that says nothing to this
+  /// version. One of a version that didn't note when counts as the oldest that stands.
+  Future<
+    List<
+      ({
+        String key,
+        int at,
+        ({String chatId, String answerId, Map<String, dynamic> turn})? turn,
+      })
+    >
+  >
+  _openHermesRows() async {
+    final oldest =
+        clock.now().millisecondsSinceEpoch - openHermesTurnLife.inMilliseconds;
+    Object? read(String value) {
+      try {
+        return jsonDecode(value);
+      } on FormatException {
+        return null;
+      }
+    }
+
+    return [
+      for (final row
+          in await (select(
+            syncMeta,
+          )..where((t) => _keyFrom(t, _openHermesPrefix))).get())
+        switch (read(row.value)) {
+          {
             'chat': final String chatId,
             'answer': final String answerId,
             'turn': final Map<String, dynamic> turn,
-          })
-        (chatId: chatId, answerId: answerId, turn: turn),
-  ];
+          } &&
+          final Map<String, dynamic> kept => (
+            key: row.key,
+            at: switch (kept['at']) {
+              final int at => at,
+              _ => oldest,
+            },
+            turn: (chatId: chatId, answerId: answerId, turn: turn),
+          ),
+          _ => (key: row.key, at: oldest, turn: null),
+        },
+    ];
+  }
 
   Future<String?> getNoteRemapTarget(String localId) {
     return getValue(noteRemapKey(localId));

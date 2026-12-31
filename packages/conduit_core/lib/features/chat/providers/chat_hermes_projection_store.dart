@@ -87,16 +87,31 @@ final class _HermesRunProjection {
     dynamic ref,
     _HermesConversationOwner owner,
     _HermesRunProjectionStore store,
-    _HermesProjectionPersistenceContext context,
+    _HermesProjectionPersistenceContext? context,
   ) {
-    final database = owner._mutationOwner.openWebUiDatabase;
-    if (!requiresDurablePersistence || database == null) return;
+    final AppDatabase? database;
+    final DatabaseManager databaseManager;
+    if (context != null) {
+      database = requiresDurablePersistence
+          ? owner._mutationOwner.openWebUiDatabase
+          : null;
+      databaseManager = context.databaseManager;
+    } else {
+      // A gateway says itself what runs in a session.
+      if (ref.read(hermesApiServiceProvider) is! HermesApiService) return;
+      database = _deviceDatabaseOrNull(ref);
+      if (database == null) return;
+      databaseManager =
+          ref.read(directLocalDatabaseManagerProvider) as DatabaseManager;
+    }
+    if (database == null) return;
     keeper = _HermesOpenTurnKeeper(
       ref,
       owner: owner,
       store: store,
       projection: this,
       context: context,
+      databaseManager: databaseManager,
       database: database,
     )..begin();
   }
