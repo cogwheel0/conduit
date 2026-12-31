@@ -630,6 +630,34 @@ void main() {
     await both({'a1': 'Newer.', 'b1': 'Ash.'});
   });
 
+  test('a question answered again is saved under what it follows, also where '
+      'the whole chat goes', () async {
+    client.keepsLeftOut = false;
+    MessageRowData row(String id, String? parent) {
+      final json = message(id, parent, 'Shino.');
+      return MessageRowData(
+        id: id,
+        chatId: _chatId,
+        parentId: parent,
+        role: json['role'] as String,
+        content: json['content'] as String,
+        createdAt: 7000,
+        orderIndex: 0,
+        payload: json,
+      );
+    }
+
+    await db.messagesDao.upsertLocalEchoTurn(
+      chatId: _chatId,
+      user: row('q2', 'b1'),
+      assistant: row('c2', 'q2'),
+    );
+    await edit('b1', 'Ash.');
+    await push.pushUpdateChat(_chatId);
+    check(named(0)).contains('q2');
+    check(under('q2')).equals('b1');
+  });
+
   test('a server that may drop what is left out gets everything', () async {
     client.keepsLeftOut = false;
     await edit('b1', 'Ash.');

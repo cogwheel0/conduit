@@ -275,6 +275,7 @@ impl ToolEditor {
         self.initial = self.form(cx);
         self.id_typed = true;
         self.submitted = false;
+        cx.emit(EditorEvent::Adopted);
         cx.notify();
     }
 

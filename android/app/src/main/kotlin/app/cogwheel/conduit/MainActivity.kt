@@ -22,6 +22,7 @@ import android.view.Menu
 import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityManager
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import androidx.core.app.ActivityCompat
@@ -329,6 +330,10 @@ class MainActivity : FlutterFragmentActivity() {
     private val sharedTexts = SharedTexts()
     private val keyboardShortcuts = KeyboardShortcuts()
     private var environmentChannel: MethodChannel? = null
+    private val touchExplorationListener =
+        AccessibilityManager.TouchExplorationStateChangeListener { on ->
+            environmentChannel?.invokeMethod("touchExplorationChanged", on)
+        }
     private var shareChannel: MethodChannel? = null
     private var pendingStagedShareInProgress: Boolean
         get() = PendingShareImportRuntime.isImportInProgress
@@ -455,11 +460,15 @@ class MainActivity : FlutterFragmentActivity() {
             PLATFORM_ENVIRONMENT_CHANNEL
         )
         environmentChannel = environment
+        val accessibility = getSystemService(AccessibilityManager::class.java)
+        accessibility.addTouchExplorationStateChangeListener(touchExplorationListener)
         environment.setMethodCallHandler { call, result ->
             when (call.method) {
                 "displayCornerRadius" -> result.success(displayCornerRadius())
                 "sdkInt" -> result.success(Build.VERSION.SDK_INT)
                 "deviceColors" -> result.success(deviceColors(this))
+                "touchExploration" -> result.success(accessibility.isTouchExplorationEnabled)
+                "noticeTime" -> result.success(noticeTime(accessibility))
                 else -> result.notImplemented()
             }
         }
@@ -1566,6 +1575,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
     
     override fun onDestroy() {
+        getSystemService(AccessibilityManager::class.java)
+            .removeTouchExplorationStateChangeListener(touchExplorationListener)
         if (::nativeSttBridge.isInitialized) {
             nativeSttBridge.dispose()
         }

@@ -35,6 +35,7 @@ import '../../hermes/services/hermes_dashboard_sign_in.dart';
 import '../../hermes/widgets/hermes_connection_switcher.dart'
     show
         HermesConnectionPress,
+        HermesConnectionPressed,
         activatePressedHermesConnection,
         hermesConnectionPressedProvider,
         hermesConnectionSummary;
@@ -712,8 +713,8 @@ NativeSheetDetailConfig buildHermesConnectionPage(
   );
 }
 
-/// The server page of the connection in use: what it can do, its toolsets
-/// (switched on the Desktop Gateway), the gateway's actions, and its status.
+/// The server page of the connection in use: what it can do, the gateway's
+/// actions, its toolsets (switched on the Desktop Gateway), and its status.
 @visibleForTesting
 NativeSheetDetailConfig buildHermesServerPage(
   AppLocalizations l10n,
@@ -787,6 +788,36 @@ List<NativeSheetSectionConfig> _managementSections(
         ),
       ],
     ),
+    if (management.desktop)
+      NativeSheetSectionConfig(
+        title: l10n.hermesDesktopGateway,
+        items: [
+          NativeSheetItemConfig(
+            id: row('reload-skills'),
+            title: l10n.hermesReloadSkills,
+            subtitle: management.skills.isEmpty
+                ? l10n.hermesNoInstalledSkills
+                : management.skills.map((skill) => '/$skill').join(', '),
+            sfSymbol: 'arrow.clockwise',
+            showsDisclosure: false,
+            pending: management.gatewayActionRunning ? true : null,
+            disabled: management.gatewayActionRunning,
+          ),
+          NativeSheetItemConfig(
+            id: hermesMcpPageId,
+            title: l10n.hermesMcpServers,
+            sfSymbol: 'point.3.connected.trianglepath.dotted',
+          ),
+          NativeSheetItemConfig(
+            id: row('sign-out'),
+            title: l10n.hermesSignOut,
+            sfSymbol: 'rectangle.portrait.and.arrow.right',
+            showsDisclosure: false,
+            disabled: management.gatewayActionRunning,
+          ),
+        ],
+      ),
+    // Both come late, and together: below what is there at once.
     NativeSheetSectionConfig(
       title: l10n.hermesCapabilityToolsets,
       footer: toolsets != null && toolsets.isNotEmpty
@@ -824,35 +855,6 @@ List<NativeSheetSectionConfig> _managementSections(
             ),
       ],
     ),
-    if (management.desktop)
-      NativeSheetSectionConfig(
-        title: l10n.hermesDesktopGateway,
-        items: [
-          NativeSheetItemConfig(
-            id: row('reload-skills'),
-            title: l10n.hermesReloadSkills,
-            subtitle: management.skills.isEmpty
-                ? l10n.hermesNoInstalledSkills
-                : management.skills.map((skill) => '/$skill').join(', '),
-            sfSymbol: 'arrow.clockwise',
-            showsDisclosure: false,
-            pending: management.gatewayActionRunning ? true : null,
-            disabled: management.gatewayActionRunning,
-          ),
-          NativeSheetItemConfig(
-            id: hermesMcpPageId,
-            title: l10n.hermesMcpServers,
-            sfSymbol: 'point.3.connected.trianglepath.dotted',
-          ),
-          NativeSheetItemConfig(
-            id: row('sign-out'),
-            title: l10n.hermesSignOut,
-            sfSymbol: 'rectangle.portrait.and.arrow.right',
-            showsDisclosure: false,
-            disabled: management.gatewayActionRunning,
-          ),
-        ],
-      ),
     NativeSheetSectionConfig(
       title: l10n.hermesServerStatusTitle,
       items: [
@@ -1321,7 +1323,23 @@ class HermesSettingsPages extends SettingsPageModule {
     await _applyRoot(l10n);
   }
 
-  Future<void> _switchTo(AppLocalizations l10n, String connectionId) async {
+  /// The connection that row [id] puts in use, of either page.
+  String? connectionPicked(String id) {
+    final use = hermesSettingsRowId('use', '');
+    if (id.startsWith(use)) return Uri.decodeComponent(id.substring(use.length));
+    final row = parseHermesConnectionRowId(id);
+    if (row == null || row.field != 'use') return null;
+    return _editors[row.key]?.controller?.connectionId;
+  }
+
+  HermesConnectionPressed get _presses =>
+      _ref.read(hermesConnectionPressedProvider.notifier);
+
+  Future<void> _switchTo(
+    AppLocalizations l10n,
+    String connectionId, {
+    HermesConnectionPress? press,
+  }) async {
     if (!canSwitchHermesConnection(
       picked: connectionId,
       active: _ref.read(hermesActiveConnectionIdProvider),
@@ -1332,9 +1350,11 @@ class HermesSettingsPages extends SettingsPageModule {
     )) {
       return;
     }
-    await _ref
-        .read(hermesConnectionPressedProvider.notifier)
-        .during(connectionId, (press) => _switchToPressed(l10n, press));
+    await _presses.during(
+      connectionId,
+      (press) => _switchToPressed(l10n, press),
+      made: press,
+    );
   }
 
   Future<void> _switchToPressed(
@@ -1357,7 +1377,9 @@ class HermesSettingsPages extends SettingsPageModule {
         scope: 'settings/hermes',
         data: {'errorType': error.runtimeType.toString()},
       );
-      _rootNotice = l10n.hermesSwitchConnectionFailed;
+      if (_presses.isNewest(press)) {
+        _rootNotice = l10n.hermesSwitchConnectionFailed;
+      }
     } finally {
       _switching = null;
     }
@@ -1763,13 +1785,16 @@ class HermesSettingsPages extends SettingsPageModule {
   Future<bool> _useConnection(
     AppLocalizations l10n,
     String key,
-    _Editor editor,
-  ) async {
+    _Editor editor, {
+    HermesConnectionPress? press,
+  }) async {
     final id = editor.controller?.connectionId;
     if (id == null || editor.switching) return false;
-    return _ref
-        .read(hermesConnectionPressedProvider.notifier)
-        .during(id, (press) => _usePressed(l10n, key, editor, press));
+    return _presses.during(
+      id,
+      (press) => _usePressed(l10n, key, editor, press),
+      made: press,
+    );
   }
 
   Future<bool> _usePressed(
@@ -1794,7 +1819,9 @@ class HermesSettingsPages extends SettingsPageModule {
         scope: 'settings/hermes',
         data: {'errorType': error.runtimeType.toString()},
       );
-      editor.notice = l10n.hermesSwitchConnectionFailed;
+      if (_presses.isNewest(press)) {
+        editor.notice = l10n.hermesSwitchConnectionFailed;
+      }
     } finally {
       editor.switching = false;
     }
@@ -2710,11 +2737,14 @@ class HermesSettingsPages extends SettingsPageModule {
   Future<bool> handleChange(
     String id,
     Object? value,
-    AppLocalizations l10n,
-  ) async {
+    AppLocalizations l10n, {
+
+    /// That of a row which puts a connection in use ([connectionPicked]).
+    HermesConnectionPress? hermesPress,
+  }) async {
     _l10n = l10n;
     if (id.startsWith(hermesSettingsRowPrefix)) {
-      await _handleRootChange(l10n, id, value);
+      await _handleRootChange(l10n, id, value, hermesPress);
       return true;
     }
     if (id.startsWith(hermesHiddenChatRowPrefix)) {
@@ -2826,7 +2856,12 @@ class HermesSettingsPages extends SettingsPageModule {
       case 'save':
         await _done(l10n, key, editor);
       case 'use':
-        final switched = await _useConnection(l10n, key, editor);
+        final switched = await _useConnection(
+          l10n,
+          key,
+          editor,
+          press: hermesPress,
+        );
         await _applyEditor(l10n, key, editor);
         // The list under the editor marks the connection in use: this one
         // now. Its pages already drawn, this editor among them, stay.
@@ -2927,6 +2962,7 @@ class HermesSettingsPages extends SettingsPageModule {
     AppLocalizations l10n,
     String id,
     Object? value,
+    HermesConnectionPress? press,
   ) async {
     final rest = id.substring(hermesSettingsRowPrefix.length);
     final separator = rest.indexOf(':');
@@ -2938,7 +2974,7 @@ class HermesSettingsPages extends SettingsPageModule {
       case 'enabled' when value is bool:
         await _setEnabled(l10n, value);
       case 'use' when argument != null:
-        await _switchTo(l10n, argument);
+        await _switchTo(l10n, argument, press: press);
       case 'delete' when argument != null:
         if (!await _delete(argument)) {
           _rootNotice = l10n.hermesDeleteConnectionFailed;

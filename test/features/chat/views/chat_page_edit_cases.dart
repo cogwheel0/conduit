@@ -155,8 +155,18 @@ void _edits() {
 
 /// A question that stands at the top already, and is edited there.
 void _editedAtTheTop() {
-  testWidgets('a question that was sent, and is edited more than an hour later '
-      'where it stands, never goes down', (tester) async {
+  _standsAtTheTop(
+    'is edited more than an hour later where it stands, never goes down',
+    refused: false,
+  );
+  _standsAtTheTop(
+    'whose answer is asked for again, stays with it once Hermes has gone',
+    refused: true,
+  );
+}
+
+void _standsAtTheTop(String what, {required bool refused}) {
+  testWidgets('a question that was sent, and $what', (tester) async {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
     final answer = StreamController<HermesRunEvent>();
@@ -225,6 +235,26 @@ void _editedAtTheTop() {
       await _settle(tester);
       check(top()).equals(sent);
 
+      if (refused) {
+        final shown = _lines(tester);
+        check(shown.keys).contains('markAnsweredx');
+        gateway.isGone = true;
+        tester
+            .widget<AssistantMessageWidget>(
+              find.byType(AssistantMessageWidget).last,
+            )
+            .onRegenerate!();
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          check(because: 'frame $i', top()).equals(sent);
+        }
+        check(
+          find.text(AppLocalizationsEn().channelSendError).evaluate(),
+        ).isNotEmpty();
+        check(_lines(tester)).deepEquals(shown);
+        return;
+      }
+
       await tester
           .widget<ConduitContextMenu>(
             find
@@ -266,6 +296,163 @@ void _editedAtTheTop() {
   });
 }
 
+/// What somebody reads further up as an answer below is asked for again.
+void _askedAgain() {
+  testWidgets('a refused answer is not told in another chat', (tester) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final gateway = _HeldGateway();
+    final (:app, :close) = await _open(tester, realCore: true, hermes: gateway);
+    void open(String session) => app
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            _chat(session).copyWith(
+              id: 'local:hermes_$session',
+              metadata: {'backend': 'hermes', 'hermesSessionId': session},
+              messages: [
+                for (final id in ['q', 'a'])
+                  ChatMessage(
+                    id: '$session-$id',
+                    role: id == 'q' ? 'user' : 'assistant',
+                    content: '$id of $session',
+                    timestamp: DateTime(2026, 11, 7),
+                  ),
+              ],
+            ),
+          ),
+        );
+    try {
+      open('one');
+      await _settle(tester);
+      tester
+          .widget<AssistantMessageWidget>(find.byType(AssistantMessageWidget).last)
+          .onRegenerate!();
+      await tester.pump();
+      open('two');
+      await _settle(tester);
+      gateway.read.completeError(StateError('No.'));
+      await _settle(tester);
+      check(find.text('a of two').evaluate()).isNotEmpty();
+      check(
+        find.text(AppLocalizationsEn().channelSendError).evaluate(),
+      ).isEmpty();
+    } finally {
+      await close();
+    }
+  });
+
+  for (final (what, ago, refused) in [
+    ('goes on', Duration.zero, false),
+    ('goes on, with the time above its question', const Duration(minutes: 90), false),
+    ('is refused', const Duration(minutes: 90), true),
+  ]) {
+    testWidgets('an answer asked for again below what is read moves none of it: '
+        'it $what', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _HeldGateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        hermes: gateway,
+      );
+      final chat = app.read(chatMessagesProvider.notifier);
+      final then = DateTime.now().subtract(ago);
+      final before = [
+        for (final (id, content) in [
+          ('q0', 'And before?'),
+          ('a0', _answer(9)),
+          ('q', 'markAskedx tides?'),
+          ('a', 'markOldx At noon.${'\n\nAnd on.' * 12}'),
+        ])
+          ChatMessage(
+            id: id,
+            role: id.startsWith('q') ? 'user' : 'assistant',
+            content: content,
+            timestamp: then,
+            metadata: {if (id.startsWith('a')) 'transport': 'hermes'},
+          ),
+      ];
+      try {
+        app
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                _chat('stored').copyWith(
+                  id: 'local:hermes_session',
+                  metadata: const {
+                    'backend': 'hermes',
+                    'hermesSessionId': 'session',
+                  },
+                  messages: before,
+                ),
+              ),
+            );
+        await _settle(tester);
+        final list = find.byType(ChatTimelineViewport);
+        for (var i = 0; (_lines(tester)['markAskedx'] ?? 0) < 400; i++) {
+          check(i).isLessThan(40);
+          await tester.timedDragFrom(
+            tester.getCenter(list),
+            const Offset(0, 120),
+            const Duration(milliseconds: 160),
+          );
+          await _settle(tester);
+        }
+        final shown = _lines(tester);
+        final read = {
+          for (final MapEntry(:key, :value) in shown.entries)
+            if (value < shown['markAskedx']!) key: value,
+        };
+        check(read).isNotEmpty();
+        Future<void> stays(String when) async {
+          for (var i = 0; i < 30; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            final now = _lines(tester);
+            check(because: '$when, frame $i', {
+              for (final line in read.keys) line: now[line],
+            }).deepEquals(read);
+          }
+        }
+
+        tester
+            .widget<AssistantMessageWidget>(
+              find.byWidgetPredicate(
+                (it) => it is AssistantMessageWidget && it.message.id == 'a',
+              ),
+            )
+            .onRegenerate!();
+        await stays('asked');
+        check(chat.state.last.isStreaming).isTrue();
+        check(chat.state.last.content).isEmpty();
+
+        if (refused) {
+          gateway.read.completeError(StateError('No.'));
+          await stays('refused');
+          check(chat.state.last.content).equals(before.last.content);
+          check(_lines(tester)).deepEquals(shown);
+          check(
+            find.text(AppLocalizationsEn().channelSendError).evaluate(),
+          ).isNotEmpty();
+          return;
+        }
+        gateway.read.complete();
+        await stays('sent');
+        check(
+          find.byType(TranscriptTimeLine).evaluate().length,
+        ).equals(ago == Duration.zero ? 0 : 1);
+        chat.appendToLastMessage(_answer(9));
+        await stays('answered');
+      } finally {
+        chat.finishStreaming();
+        await _settle(tester);
+        await close();
+      }
+    });
+  }
+}
+
 class _HermesModel extends SelectedModel {
   @override
   Model? build() => hermesSyntheticModel();
@@ -303,6 +490,7 @@ class _HeldGateway extends HermesApiService
   _HeldGateway() : super(config: _hermesConfig);
 
   final read = Completer<void>();
+  bool isGone = false;
 
   /// What it answers a turn with, if it takes one.
   Stream<HermesRunEvent>? answers;
@@ -316,6 +504,7 @@ class _HeldGateway extends HermesApiService
     CancelToken? cancelToken,
   }) async {
     await read.future;
+    if (isGone) throw StateError('No one is there.');
     if (stored case final rows?) return rows;
     return [
       {'id': 1, 'role': 'user', 'content': 'And before?'},

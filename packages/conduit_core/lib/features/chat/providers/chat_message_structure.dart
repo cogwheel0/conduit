@@ -62,7 +62,7 @@ class _ChatMessageListStructure {
       // changes whenever the label changes, keeping the list-shell rebuild
       // trigger in agreement with chat_page's layout signature. Use the
       // normalized extractor so trim/empty handling matches the displayed name.
-      ..write(_messageModelName(message) ?? '')
+      ..write(messageModelName(message) ?? '')
       ..write('\u0000')
       // What the lines with a time are drawn from. None of it changes while an
       // answer's words come in.

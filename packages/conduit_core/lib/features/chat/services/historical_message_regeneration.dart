@@ -5,6 +5,8 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show isNativeHermesConversation;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -199,6 +201,10 @@ Future<void> regenerateHistoricalMessageById(
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
 
+  /// Hermes has the question of a chat of its own again, or may have it. Until then
+  /// the old answer comes back where it is refused ([HermesTurnRefused]).
+  void Function()? onHermesTaken,
+
   /// The person's yes to what this takes to the account's server.
   EarlierMessagesYes? agreed,
 
@@ -366,6 +372,25 @@ Future<void> regenerateHistoricalMessageById(
     return;
   }
   var mutatedState = false;
+  // What the page had, where that can come back.
+  List<ChatMessage>? rowsToShowAgain() {
+    if (mutation.ownsCurrentState(ref, mutationRegistry)) {
+      return originalMessages;
+    }
+    final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
+    // A Hermes chat has the old answer back by itself, still set aside. What
+    // changed above the question meanwhile stays.
+    if (!mutation.ownsContext(ref, mutationRegistry) ||
+        page.lastOrNull?.id != assistantMessageId ||
+        page.last.metadata?['archivedVariant'] != true ||
+        !isNativeHermesConversation(activeAtStart)) {
+      return null;
+    }
+    return [
+      ...page.take(page.length - 1),
+      ...originalMessages.skipWhile((it) => it.id != assistantMessageId),
+    ];
+  }
 
   // The archive marker holds stored copies of the chat off only while the
   // regeneration prepares; one that gives up shows the answer again.
@@ -400,20 +425,18 @@ Future<void> regenerateHistoricalMessageById(
         agreed: agreed,
         model: turn,
         hermesQuestion: hermesQuestion,
+        onHermesTaken: onHermesTaken,
       );
       // It gave up without an error: nothing took the answer's place.
-      if (mutation.ownsCurrentState(ref, mutationRegistry)) {
-        notifier.setMessages(originalMessages);
-      }
+      if (rowsToShowAgain() case final rows?) showRowsAgain(ref, rows);
     } catch (error, stackTrace) {
-      final ownsMutation =
-          mutatedState && mutation.ownsCurrentState(ref, mutationRegistry);
-      if (ownsMutation) {
+      final rows = mutatedState ? rowsToShowAgain() : null;
+      if (rows != null) {
         _cancelPendingHistoricalRegeneration(
           ref: ref,
           api: ref.read(apiServiceProvider),
         );
-        notifier.setMessages(originalMessages);
+        showRowsAgain(ref, rows);
       } else if (mutatedState) {
         DebugLogger.log(
           'historical regeneration recovery skipped after ownership changed',

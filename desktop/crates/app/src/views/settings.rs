@@ -49,6 +49,7 @@ pub mod interface;
 pub mod librechat_memories;
 pub mod librechat_server;
 pub mod notifications;
+mod page_scroll;
 pub mod personalization;
 pub mod profile;
 mod server_lines;
@@ -657,6 +658,7 @@ pub struct SettingsView {
     /// How the page came: 1 pushed (a deep page, from the right), -1 back
     /// (from the left), 0 a category beside the last (a cross-fade).
     transition: i8,
+    scroll: page_scroll::PageScroll,
     focus: FocusHandle,
     /// The sidebar's search field: what it holds filters the categories.
     pub search: Entity<InputState>,
@@ -777,6 +779,7 @@ impl SettingsView {
             tab,
             switched: None,
             transition: 0,
+            scroll: Default::default(),
             focus,
             search,
             esc_key,
@@ -855,7 +858,9 @@ impl SettingsView {
     pub fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
         match self.tab.parent() {
             Some(parent) => {
+                let at = self.scroll.behind(parent);
                 self.show_tab(parent, cx);
+                self.scroll.handle.set_offset(at);
                 true
             }
             None => false,
@@ -887,6 +892,13 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn go_to(&mut self, tab: Tab) {
+        if tab != self.tab {
+            self.scroll.open(self.tab, tab);
+            self.tab = tab;
+        }
+    }
+
     /// Shows `tab`'s pane, fading it in over the one before. Every tab
     /// change comes through here, so a recording never outlives its pane.
     pub fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
@@ -916,7 +928,7 @@ impl SettingsView {
             } else {
                 0
             };
-            self.tab = tab;
+            self.go_to(tab);
             self.switched = Some(cx.background_executor().now());
             // The account's Interface settings, as the web or the phone
             // may have changed them since: read each time a pane showing
@@ -1084,7 +1096,7 @@ impl SettingsView {
 
     /// A saved Open WebUI server's sheet: its accounts and addresses.
     pub fn open_server(&mut self, server_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.tab = Tab::Accounts;
+        self.go_to(Tab::Accounts);
         cx.notify();
         // A LibreChat server is known by an account on it.
         if self.stores.accounts.read(cx).is_libre_chat(server_id) {
@@ -3053,7 +3065,7 @@ impl Render for SettingsView {
         // A pane that went away (signed out, Advanced turned off) gives the
         // window back to General.
         if !visible.contains(&self.tab) {
-            self.tab = Tab::FIRST;
+            self.go_to(Tab::FIRST);
         }
         let query = self.search.read(cx).value().to_string();
         let searching = !query.trim().is_empty();
@@ -3128,6 +3140,7 @@ impl Render for SettingsView {
         let mut frame = SettingsWindow::new(tabs, selected.id(), SETTINGS_SIDEBAR)
             .title(l10n.desktop_settings_title())
             .page_title(self.tab.label(&l10n))
+            .scroll(self.scroll.handle.clone())
             .search(search)
             .account(card)
             .empty(l10n.no_results())
@@ -4120,6 +4133,8 @@ mod language_tests {
 
 #[cfg(test)]
 mod redesign_tests {
+    mod page_scroll;
+
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
     use gpui_kit::TestAppContext;

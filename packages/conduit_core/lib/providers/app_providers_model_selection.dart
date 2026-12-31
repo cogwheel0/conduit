@@ -197,6 +197,22 @@ enum PickedFor {
   usual,
 }
 
+final Expando<String> _pickedOnHermes = Expando<String>();
+
+/// Notes that [model] was just picked: a Hermes agent on the connection in use,
+/// for the agents of every connection have the same id.
+void notePickedOnHermes(
+  T Function<T>(ProviderListenable<T>) read,
+  Model model,
+) {
+  if (isHermesModel(model)) {
+    _pickedOnHermes[model] = read(hermesConfigProvider).connectionId;
+  }
+}
+
+/// The Hermes connection that [pick] was made on, or null.
+String? pickedOnHermes(Model pick) => _pickedOnHermes[pick];
+
 // Track if the current model selection is manual (user-selected) or automatic (default)
 @Riverpod(keepAlive: true)
 class IsManualModelSelection extends _$IsManualModelSelection {

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -27,8 +28,11 @@ final class GatewayRefusal implements Exception {
 /// wire when [authority]. Every request is recorded with its params.
 final class EditGateway {
   EditGateway({this.authority = false}) {
-    when(() => channel.ready).thenAnswer((_) async {});
+    when(() => channel.ready).thenAnswer((_) async {
+      if (isGone) throw const SocketException('Connection refused');
+    });
     when(() => channel.stream).thenAnswer((_) {
+      if (isGone) return incoming.stream;
       scheduleMicrotask(
         () => incoming.add(
           jsonEncode({
@@ -75,11 +79,13 @@ final class EditGateway {
         );
         return;
       }
+      // Its socket went as this was heard.
+      if (isGone) return;
       void answer() => incoming.add(
         jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}),
       );
-      final held = holdSubmit;
-      if (method == 'prompt.submit' && held != null) {
+      final held = method == 'prompt.submit' ? holdSubmit : holds[method];
+      if (held != null) {
         unawaited(held.future.then((_) => answer()));
         return;
       }
@@ -88,13 +94,33 @@ final class EditGateway {
   }
 
   final bool authority;
+
+  /// Nothing listens there any more: [leave].
+  bool isGone = false;
+
+  /// Its socket closes, and no other is made. What it stored can't be read either,
+  /// unless [history] can.
+  void leave({bool history = false}) {
+    isGone = true;
+    rest!.isGone = !history;
+    unawaited(incoming.close());
+  }
+
+  void comeBack() {
+    incoming = StreamController<dynamic>.broadcast();
+    isGone = false;
+    rest!.isGone = false;
+  }
   final channel = _Channel();
   final sink = _Sink();
-  final incoming = StreamController<dynamic>.broadcast();
+  var incoming = StreamController<dynamic>.broadcast();
   final sent = <Map<String, dynamic>>[];
 
   /// When set, `prompt.submit` is answered only once it completes.
   Completer<void>? holdSubmit;
+
+  /// The same for other requests, by their method.
+  final holds = <String, Completer<void>>{};
 
   /// Answers a request in place of the defaults; null falls back to them.
   Object? Function(String method, Map<String, dynamic> params)? handler;
@@ -196,6 +222,12 @@ final class StoredTranscript implements HttpClientAdapter {
   /// When set, the next transcript read waits for it.
   Completer<void>? hold;
 
+  /// Whether the transcript can't be read.
+  bool fails = false;
+
+  /// Whether nothing listens there.
+  bool isGone = false;
+
   /// Called with each request's path before it is answered.
   void Function(String path)? onRequest;
 
@@ -214,6 +246,13 @@ final class StoredTranscript implements HttpClientAdapter {
     final path = options.uri.path;
     requests.add('${options.method} $path');
     onRequest?.call(path);
+    if (isGone) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'Connection refused',
+        error: const SocketException('Connection refused'),
+      );
+    }
     final other = RegExp(r'^/api/sessions/([^/]+)/messages$').firstMatch(path);
     final Object body;
     if (path == '/api/status') {
@@ -222,6 +261,7 @@ final class StoredTranscript implements HttpClientAdapter {
       final held = hold;
       hold = null;
       await held?.future;
+      if (fails) return ResponseBody.fromString('{}', 502);
       final offset = int.parse(options.uri.queryParameters['offset'] ?? '0');
       body = {'messages': transcript.skip(offset).toList()};
     } else if (other != null && others.containsKey(other.group(1))) {

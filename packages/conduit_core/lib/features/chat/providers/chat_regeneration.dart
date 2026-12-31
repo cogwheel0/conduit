@@ -171,12 +171,16 @@ hermesDesktopRewindTarget({
   );
 }
 
-/// An answer that is on the page before its run is made ready, and what is told
-/// as it goes on to that.
+/// An answer that is on the page before its run is made ready, in place of
+/// [replaces], and what is told as it goes on to that.
 typedef HermesShownAnswer = ({
   String answer,
   DateTime since,
-  void Function() goesOut,
+  ChatMessage? replaces,
+
+  /// It goes out, to the place in its session that is cut for it.
+  void Function(EditPlace? cut) goesOut,
+  void Function({bool sure}) taken,
 });
 
 Future<void> _regenerateHermesMessage(
@@ -202,7 +206,7 @@ Future<void> _regenerateHermesMessage(
   final mutationOwner = captureChatMutationOwner(ref, activeAtStart);
   final existingMessages = [
     for (final message in ref.read(chatMessagesProvider) as List<ChatMessage>)
-      if (message.id != shown?.answer) message,
+      if (message.id != shown?.answer) message else ?shown?.replaces,
   ];
   final previousAssistant = existingMessages.lastOrNull?.role == 'assistant'
       ? existingMessages.last
@@ -252,7 +256,7 @@ Future<void> _regenerateHermesMessage(
     id: assistantMessageId,
     role: 'assistant',
     content: '',
-    timestamp: shown?.since ?? DateTime.now(),
+    timestamp: shown?.since ?? clock.now(),
     model: selectedModel.id,
     isStreaming: isStreaming,
     error: error,
@@ -342,20 +346,12 @@ Future<void> _regenerateHermesMessage(
   // placeholder; its previous content remains available through [versions].
   final assistant = assistantMessage(isStreaming: true);
   installAssistant(assistant);
-  // Hermes stores the question anew: the time line is above it, not above its
-  // answer.
-  if (replayedUser != null) {
-    notifier.updateMessageById(
-      replayedUser.id,
-      (ChatMessage question) => question.copyWith(
-        timestamp: assistant.timestamp,
-        timeUnknown: false,
-      ),
-    );
-  }
-  shown?.goesOut();
+  shown?.goesOut(
+    rewind == null
+        ? null
+        : EditPlace.inside(row: rewind.rowId, seen: rewind.lastRowId),
+  );
   final sent = _editGoesOut(ref, kept, replayedUser, rewind);
-  var hasIt = false;
   await _dispatchHermesRunFromChat(
     ref,
     model: selectedModel,
@@ -365,10 +361,7 @@ Future<void> _regenerateHermesMessage(
     existingMessages: continuityMessages,
     question: question,
     kept: sent,
-    onSessionTaken: () {
-      hasIt = true;
-      onTaken?.call();
-    },
+    onSessionTaken: shown?.taken ?? ({bool sure = true}) => onTaken?.call(),
     forceNewSession: rewind == null,
     truncateBeforeRowId: rewind?.rowId,
     truncateSeenThroughRowId: rewind?.lastRowId,
@@ -406,17 +399,6 @@ Future<void> _regenerateHermesMessage(
             inputImagesSupported: inputImagesSupported,
           )
         : null,
-  );
-  // Never stored anew, it has its old time there. An edit takes itself back.
-  if (hasIt || shown != null || replayedUser == null) return;
-  notifier.updateMessageById(
-    replayedUser.id,
-    (ChatMessage question) => question.timestamp == assistant.timestamp
-        ? question.copyWith(
-            timestamp: replayedUser.timestamp,
-            timeUnknown: replayedUser.timeUnknown,
-          )
-        : question,
   );
 }
 
@@ -1047,6 +1029,29 @@ Future<void> regenerateMessage(
   }
 
   final reviewerMode = ref.read(reviewerModeProvider);
+  if (!reviewerMode &&
+      hermesShown == null &&
+      isNativeHermesConversation(conversationAtRegenerationStart) &&
+      (ref.read(chatMessagesProvider) as List<ChatMessage>).any(
+        (message) => message.role == 'user',
+      )) {
+    return _regenerateShownHermesAnswer(
+      ref,
+      conversationAtRegenerationStart!,
+      model: turnModelNow(ref, agreed, turn),
+      onTaken: onHermesTaken,
+      ask: (shown) => regenerateMessage(
+        ref,
+        userMessageContent,
+        attachments,
+        hermesQuestion: hermesQuestion,
+        requireWanted: requireWanted,
+        agreed: agreed,
+        model: turn,
+        hermesShown: shown,
+      ),
+    );
+  }
   final api = ref.read(apiServiceProvider);
   // Decided first, so the transport, the checks below and the model the
   // answer names all follow it, on every host.

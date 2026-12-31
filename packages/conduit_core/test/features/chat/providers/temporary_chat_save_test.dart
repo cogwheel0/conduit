@@ -206,6 +206,44 @@ void main() {
           .equals(failure);
     });
 
+    test('an answer is saved with the name of its model, where it has one, in '
+        'both of the chat\'s copies', () async {
+      final wire = _Wire();
+      final realApi = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'save-test',
+          name: 'Harbour home',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+        authToken: 'synthetic-token',
+      )..dio.httpClientAdapter = wire;
+      const agent = 'hermes:agent:default';
+      final ref = container(
+        realApi: realApi,
+        messages: [
+          _message('user', 'Plan my week'),
+          _message('assistant', 'Named').copyWith(
+            model: agent,
+            metadata: const {'modelName': 'Skerry'},
+          ),
+          _message('assistant', 'Not named').copyWith(model: agent),
+        ],
+      );
+
+      check(await saveTemporaryChat(ref)).equals(TemporaryChatSaveOutcome.saved);
+
+      final chat = (jsonDecode(wire.sent.single) as Map)['chat'] as Map;
+      final inHistory = ((chat['history'] as Map)['messages'] as Map).values;
+      for (final copy in [inHistory, chat['messages'] as List]) {
+        check({
+          for (final message in copy.cast<Map>())
+            if (message.containsKey('modelName'))
+              message['content']: message['modelName'],
+        }).deepEquals({'Named': 'Skerry'});
+      }
+    });
+
     test('the text of a document stays on this device', () async {
       final wire = _Wire();
       final realApi = ApiService(

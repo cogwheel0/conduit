@@ -1,5 +1,7 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/device_colors.dart';
+import 'package:conduit/platform/notice_time.dart';
+import 'package:conduit/platform/touch_exploration.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/theme/theme_providers.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -76,6 +78,48 @@ void main() {
     colors = null;
     await device.resumed();
     check(background()).equals(0xFF778899);
+  });
+
+  test('touch exploration is asked for once, and its changes are told '
+      'beside those of the colours', () async {
+    addTearDown(() => touchExploration.value = null);
+    colors = null;
+    DeviceColors(app(), await readDeviceColors());
+    // Android before this, or another phone, does not answer.
+    messenger.setMockMethodCallHandler(channel, (_) async => null);
+    await readTouchExploration();
+    check(touchExploration.value).isNull();
+
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      check(call.method).equals('touchExploration');
+      return false;
+    });
+    await readTouchExploration();
+    check(touchExploration.value).equals(false);
+
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(
+        const MethodCall('touchExplorationChanged', true),
+      ),
+      (_) {},
+    );
+    check(touchExploration.value).equals(true);
+  });
+
+  test('the time for a notice is kept while Android does not answer', () async {
+    addTearDown(debugSetNoticeTime);
+    Map<String, Object?>? answer = {'untilClosed': true, 'atLeastMs': 10000};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      check(call.method).equals('noticeTime');
+      return answer;
+    });
+    await readNoticeTime();
+    const asked = (untilClosed: true, atLeast: Duration(seconds: 10));
+    check(noticeTime).equals(asked);
+    answer = null;
+    await readNoticeTime();
+    check(noticeTime).equals(asked);
   });
 
   test('a phone without them shows the default, and keeps the choice', () async {

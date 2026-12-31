@@ -17,7 +17,7 @@ String chatMutationOwnerScopeForConversation(Conversation conversation) {
     return 'conduit-direct-runtime://${Uri.encodeComponent(conversation.id)}';
   }
   if (isNativeHermesConversation(conversation)) {
-    return 'conduit-hermes-runtime://${Uri.encodeComponent(conversation.id)}';
+    return hermesChatMutationOwnerScope(conversation.id);
   }
   // Unannotated conversations retain their historical OpenWebUI ownership.
   return ChatStorageIdentity(
@@ -25,6 +25,10 @@ String chatMutationOwnerScopeForConversation(Conversation conversation) {
     storage: ChatStorageKind.openWebUi,
   ).scopedId;
 }
+
+/// The scope of a chat of Hermes's own list.
+String hermesChatMutationOwnerScope(String chatId) =>
+    'conduit-hermes-runtime://${Uri.encodeComponent(chatId)}';
 
 /// Storage-scoped owner for a server-backed OpenWebUI chat.
 ///

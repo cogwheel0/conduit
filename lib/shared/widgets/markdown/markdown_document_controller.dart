@@ -354,7 +354,6 @@ class MarkdownDocumentController {
       return;
     }
     _queuedRequest = request;
-    _documentGeneration += 1;
   }
 
   Future<void> _refreshCompiledDocument(_MarkdownResolveRequest request) async {
@@ -782,11 +781,15 @@ class MarkdownDocumentController {
 
   bool _matchesRequestedRequest(_MarkdownResolveRequest request) {
     if (_requestedResolveMode != request.mode) return false;
-    if (request.mode == _MarkdownResolveMode.streamingPatch) {
-      return _requestedStreamingSessionId == request.patch?.sessionId &&
-          _requestedStreamingRevision == request.patch?.revision;
-    }
-    return _requestedPreparedContent == request.preparedContent;
+    return switch (request.mode) {
+      // A newer one waits already where text comes faster than it is compiled:
+      // that is this one with more in it.
+      _MarkdownResolveMode.streamingPatch =>
+        _requestedStreamingSessionId == request.patch?.sessionId,
+      _MarkdownResolveMode.streamingIncremental => true,
+      _MarkdownResolveMode.full =>
+        _requestedPreparedContent == request.preparedContent,
+    };
   }
 
   void _setState(

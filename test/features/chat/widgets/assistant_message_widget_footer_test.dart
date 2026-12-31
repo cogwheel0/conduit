@@ -707,8 +707,10 @@ void main() {
     await tester.pump();
     await tester.pump();
 
+    expect(contentBuilds, contentBuildsAfterFirstContent + 1);
+    await tester.pumpAndSettle();
     expect(shellBuilds, shellBuildsAfterFirstContent);
-    expect(contentBuilds, greaterThan(contentBuildsAfterFirstContent));
+    expect(contentBuilds, contentBuildsAfterFirstContent + 1);
     expect(
       find.textContaining(
         'First visible streaming batch with more text',
