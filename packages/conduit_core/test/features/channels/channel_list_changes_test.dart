@@ -56,6 +56,49 @@ void main() {
     }
   });
 
+  test('the count of members that comes while a channel is being muted leaves '
+      'the mute to the server', () async {
+    final answer = check(list().updateMuted('reef', true)).throws<StateError>();
+    list().setUserCount('reef', 7);
+    check(muted('reef')).isTrue();
+    await pumpEventQueue();
+    server.answers.single.completeError(StateError('refused'));
+    await answer;
+    check(muted('reef')).isFalse();
+    check(shown().first.userCount).equals(7);
+  });
+
+  for (final listed in [true, false]) {
+    test(
+      'of two changes to an open channel ${listed ? 'in the list' : 'without a row'} '
+      'each refusal takes back its own',
+      () async {
+        final id = listed ? 'reef' : 'cove';
+        container
+            .read(activeChannelProvider.notifier)
+            .set(Channel.fromJson({'id': id, 'name': 'Open'}));
+        final first = check(list().updateMuted(id, true)).throws<StateError>();
+        check(open()!.isChannelMuted).isTrue();
+        final second = check(list().updateMuted(id, false))
+            .throws<StateError>();
+        check(open()!.isChannelMuted).isFalse();
+        for (final answer in [first, second]) {
+          await pumpEventQueue();
+          server.answers.last.completeError(StateError('refused'));
+          await answer;
+          check(open()!.isChannelMuted).isFalse();
+        }
+        // The user's other device muted it since.
+        final third = check(list().updateMuted(id, true)).throws<StateError>();
+        list().setMuted(id, true);
+        await pumpEventQueue();
+        server.answers.last.completeError(StateError('refused'));
+        await third;
+        check(open()!.isChannelMuted).isTrue();
+      },
+    );
+  }
+
   test('a channel left or deleted goes at once, and a refusal brings it back '
       'with what came meanwhile', () async {
     for (final go in [list().leave, list().delete]) {

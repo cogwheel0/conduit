@@ -88,6 +88,10 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
   var _changes = UnansweredChanges<List<Channel>>();
   ListAccount? _changesOf;
 
+  /// Whether a channel is muted, while a change of that is on its way: for one
+  /// without a row.
+  final _openMutes = <String, UnansweredChanges<bool>>{};
+
   @override
   Future<List<Channel>> build() async {
     startForAccount();
@@ -95,6 +99,7 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     if (!identical(whose, _changesOf)) {
       _changes = UnansweredChanges();
       _changesOf = whose;
+      _openMutes.clear();
     }
     final api = ref.watch(apiServiceProvider);
     ref.watch(openWebUiSessionKeyProvider);
@@ -229,6 +234,7 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     // A read asked for before this may not have it.
     _asked?.outdated = true;
     if (_changes.shown case final shown?) state = AsyncValue.data(shown);
+    if (ref.read(activeChannelProvider) case final open?) _showMuteOf(open.id);
   }
 
   /// Lays [over] the list at once, and takes it back when [send] is refused,
@@ -331,21 +337,27 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
   Future<void> updateMuted(String channelId, bool isChannelMuted) async {
     if (ref.read(apiServiceProvider) == null) return;
     final isTheirs = stillHeldForNow();
-    final answer = _change(
-      over: (shown) => _muted(shown, channelId, isChannelMuted),
-      send: (api) => api.updateMemberMuteStatus(
-        channelId,
-        isChannelMuted: isChannelMuted,
+    final active = ref.read(activeChannelProvider);
+    final open = _openMutes[channelId] ??= UnansweredChanges(inTurn: false)
+      ..read(active?.isChannelMuted ?? !isChannelMuted);
+    await open.change(
+      over: (_) => isChannelMuted,
+      // In turn by the list's changes.
+      send: () => _change(
+        over: (shown) => _muted(shown, channelId, isChannelMuted),
+        send: (api) => api.updateMemberMuteStatus(
+          channelId,
+          isChannelMuted: isChannelMuted,
+        ),
+        taken: (said, stored) => _muted(said, channelId, stored),
       ),
-      taken: (said, stored) => _muted(said, channelId, stored),
+      taken: (_, stored) => stored,
+      shows: () {
+        if (!isTheirs()) return;
+        _showMuteOf(channelId);
+        if (!open.isWaiting) _openMutes.remove(channelId);
+      },
     );
-    _muteOpen(channelId, isChannelMuted);
-    var stored = !isChannelMuted;
-    try {
-      stored = await answer;
-    } finally {
-      if (isTheirs()) _muteOpen(channelId, stored);
-    }
   }
 
   /// Records whether [channelId] notifies for mentions only, from a
@@ -359,7 +371,8 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
       // A list still loading may bring the channel with its old setting.
       _asked?.outdated = true;
     }
-    _muteOpen(channelId, isChannelMuted);
+    _openMutes[channelId]?.read(isChannelMuted);
+    _showMuteOf(channelId, otherwise: isChannelMuted);
   }
 
   static List<Channel> _muted(List<Channel> channels, String id, bool muted) =>
@@ -368,17 +381,30 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
           channel.id == id ? channel.copyWith(isChannelMuted: muted) : channel,
       ];
 
-  /// The open channel [channelId] as the list shows it, or as [otherwise]: it
-  /// may not be in the list yet, as when it was opened from a notification.
-  void _muteOpen(String channelId, bool otherwise) {
+  /// Shows the open channel [channelId] muted as its row is. Without a row, as
+  /// when it was opened from a notification, by [_openMutes].
+  void _showMuteOf(String channelId, {bool? otherwise}) {
     final active = ref.read(activeChannelProvider);
     if (active == null || active.id != channelId) return;
     final listed = state.value?.where((channel) => channel.id == channelId);
-    final muted = listed?.firstOrNull?.isChannelMuted ?? otherwise;
-    if (active.isChannelMuted == muted) return;
+    final muted =
+        listed?.firstOrNull?.isChannelMuted ??
+        _openMutes[channelId]?.shown ??
+        otherwise;
+    if (muted == null || active.isChannelMuted == muted) return;
     ref
         .read(activeChannelProvider.notifier)
         .set(active.copyWith(isChannelMuted: muted));
+  }
+
+  /// The server counts [userCount] members in [channelId].
+  void setUserCount(String channelId, int? userCount) {
+    for (final channel in _said) {
+      if (channel.id == channelId) {
+        updateChannel(channel.copyWith(userCount: userCount));
+      }
+    }
+    _showMuteOf(channelId);
   }
 
   /// Counts one more unread message in [channelId], as a message someone

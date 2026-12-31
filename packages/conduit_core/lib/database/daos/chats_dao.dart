@@ -34,7 +34,6 @@ export 'chat_list_entry.dart';
 export 'server_chat_bulk_scope.dart';
 
 part 'chats_dao.g.dart';
-part 'chats_dao_read_ahead.dart';
 
 const _chatListColumns =
     'id, title, created_at, updated_at, pinned, archived, folder_id, '
@@ -358,7 +357,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   int get localReadStateClock => _readStateClock;
 
   bool _readStateChangedSince(String chatId, int since) =>
-      _unreadMarks.isUnanswered(chatId) ||
+      _unreadMarks.isUnderWay(chatId) ||
       (_readStateTouchedAt[chatId] ?? 0) > since;
 
   /// Whether a mark of unread of chat [chatId] is under way ([markUnread]
@@ -3860,7 +3859,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   /// request is sent, and returns the value it replaced. Every call must be
   /// followed by [finishUnread]; until then no chat list overrides it.
   Future<int?> markUnread(String chatId) async {
-    _unreadMarks.begin(chatId, at: _readStateTouchedAt[chatId]);
+    _unreadMarks.begin(chatId);
     _touchReadState(chatId);
     try {
       final previous = await transaction(() async {
@@ -3889,11 +3888,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
   }) async {
     try {
       if (!refused) return;
-      final before = _unreadMarks.takeBefore(chatId);
-      await _putBack(
-        chatId,
-        before ?? (lastReadAt: previous, heldUnread: false),
-        onlyUnread: true,
+      await customUpdate(
+        'UPDATE chats SET last_read_at = ? '
+        'WHERE id = ? AND last_read_at = 0',
+        variables: [Variable<int>(previous), Variable.withString(chatId)],
+        updates: {chats},
+        updateKind: UpdateKind.update,
       );
       _readStateStored();
     } finally {

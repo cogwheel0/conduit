@@ -2058,43 +2058,17 @@ void main() {
       check(after.serverWrites).deepEquals(['unread dated']);
     });
 
-    test('the chats are read here at once, and a refused one takes that back '
-        'but nothing read or marked since', () async {
-      final api = _MutationApi()..markAllGate = Completer<void>();
+    test('a refused one marks nothing here', () async {
+      final api = _MutationApi()..failure = StateError('refused');
       final container = containerWith(
         pulls: <String>[],
         apiOverride: apiServiceProvider.overrideWithValue(api),
         extraOverrides: [signedIn],
       );
-      for (final id in ['never', 'before', 'since', 'unread']) {
-        await seedServer(id, title: id, updatedAt: 100);
-      }
-      await serverDb.chatsDao.setLastReadAt('before', 90);
-      await listShows(container, (l) => l.any((c) => c.id == 'unread'));
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
 
-      final all = markAllConversationsRead(container);
-      final refused = check(all).throws<StateError>();
-      await api.markAllArrived.future;
-      for (final id in ['never', 'before', 'since', 'unread']) {
-        check(await storedReadAt(serverDb, id)).equals(100);
-      }
-      await serverDb.chatsDao.setLastReadAt('since', 120);
-      final unread = markConversationUnread(
-        container,
-        _openWebUiScoped('unread'),
-      );
-      await pumpEventQueue();
-      final marked = await storedReadAt(serverDb, 'unread');
-
-      api.failure = StateError('refused');
-      api.markAllGate!.complete();
-      await refused;
-      api.failure = null;
-      await unread.catchError((_) {});
-      check(await storedReadAt(serverDb, 'never')).isNull();
-      check(await storedReadAt(serverDb, 'before')).equals(90);
-      check(await storedReadAt(serverDb, 'since')).equals(120);
-      check(marked).isNotNull().isLessThan(100);
+      await check(markAllConversationsRead(container)).throws<StateError>();
+      check(await storedReadAt(serverDb, 'dated')).isNull();
     });
 
     test('on-device chats, with no server, are read here', () async {

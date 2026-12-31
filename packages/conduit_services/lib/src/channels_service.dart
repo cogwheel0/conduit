@@ -821,12 +821,9 @@ final class ChannelsService {
       if (_container.read(activeChannelProvider)?.id == channelId) {
         _container.read(activeChannelProvider.notifier).set(channel);
       }
-      final listed = _listed(channelId);
-      if (listed != null) {
-        _container
-            .read(channelsListProvider.notifier)
-            .updateChannel(listed.copyWith(userCount: channel.userCount));
-      }
+      _container
+          .read(channelsListProvider.notifier)
+          .setUserCount(channelId, channel.userCount);
     } on Object {
       // The count catches up the next time the channel opens.
     }

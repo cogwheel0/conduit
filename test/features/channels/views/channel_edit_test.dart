@@ -69,7 +69,9 @@ final class _Notices extends NullUiRequestPort {
     String message, {
     bool Function()? whileMeant,
     bool foreignWords = false,
-  }) => said.add(message);
+  }) {
+    if (whileMeant?.call() ?? true) said.add(message);
+  }
 }
 
 final class _Server implements HttpClientAdapter {
