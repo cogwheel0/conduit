@@ -77,6 +77,12 @@ void main() {
         'Day, Morning',
       ),
       (
+        'a table that a heading, a list or a quote ends',
+        '| A | B |\n|---|---|\n# Run a | b\n\n| C | D |\n|---|---|\n'
+            '- one | two\n\n| E | F |\n|---|---|\n> said | so',
+        'A, B Run a | b C, D one | two E, F said | so',
+      ),
+      (
         'pipes that are no table',
         'Run a | b\nor c | d\nor e || f',
         'Run a | b or c | d or e || f',

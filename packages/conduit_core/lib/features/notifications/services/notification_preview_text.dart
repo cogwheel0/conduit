@@ -80,6 +80,7 @@ final RegExp _cellEnd = RegExp(r'(?<!\\)\|');
 final RegExp _tableRule = RegExp(r'^:?-+:?$');
 final RegExp _emphasis = RegExp(r'(\*\*|__|~~|`)');
 final RegExp _space = RegExp(r'\s+');
+final RegExp _notQuote = RegExp('[^>]');
 
 /// Turns a Markdown reply into one line of plain text: reasoning blocks
 /// (`<details>`, `<think>`), fenced code, image and link markup, HTML tags and
@@ -106,8 +107,7 @@ String cleanNotificationText(String? text, {bool asPushed = false}) {
     result = result.replaceAll(_pushedLineMarker, '');
   } else {
     result = result.replaceAll(_rule, '');
-    result = result.replaceAll(_lineMarker, '');
-    result = _withTablesAsWords(result);
+    result = _withoutMarkersAndTables(result);
   }
   result = result.replaceAll(_emphasis, '');
   result = result.replaceAll(_space, ' ').trim();
@@ -123,25 +123,30 @@ List<String>? _cells(String line) {
   return [for (final cell in cells) cell.replaceAll(r'\|', '|').trim()];
 }
 
-/// [text] with each table's cells between commas and its rows between semicolons.
-/// Pipes that are no table's stay.
-String _withTablesAsWords(String text) {
-  if (!text.contains('|')) return text;
+/// [text] without the markers of its lines, and with each table's cells between
+/// commas and its rows between semicolons. Pipes that are no table's stay.
+String _withoutMarkersAndTables(String text) {
+  String bare(String line) => line.replaceAll(_lineMarker, '');
+  if (!text.contains('|')) return bare(text);
   final lines = text.split('\n');
   final read = <String>[];
   for (var at = 0; at < lines.length; at++) {
-    final head = _cells(lines[at]);
-    final rule = at + 1 < lines.length ? _cells(lines[at + 1]) : null;
+    final line = bare(lines[at]);
+    final head = _cells(line);
+    final rule = at + 1 < lines.length ? _cells(bare(lines[at + 1])) : null;
     if (head == null ||
         rule == null ||
         rule.length != head.length ||
         !rule.every(_tableRule.hasMatch)) {
-      read.add(lines[at]);
+      read.add(line);
       continue;
     }
+    final quotes = _markers(lines[at]).replaceAll(_notQuote, '');
     final rows = [head];
     for (at++; at + 1 < lines.length; at++) {
-      final row = _cells(lines[at + 1]);
+      // A heading, a list or another quote ends the table.
+      if (_markers(lines[at + 1]) != quotes) break;
+      final row = _cells(bare(lines[at + 1]));
       if (row == null) break;
       rows.add(row);
     }
@@ -153,6 +158,10 @@ String _withTablesAsWords(String text) {
   }
   return read.join('\n');
 }
+
+/// What marks [line] as a quote, a heading or a list's item, without its spaces.
+String _markers(String line) =>
+    (_lineMarker.stringMatch(line) ?? '').replaceAll(_space, '');
 
 /// [text], or of a longer one its first [notificationCleanInputLimit] code
 /// points outside its sections, and whether more was left out than those.
