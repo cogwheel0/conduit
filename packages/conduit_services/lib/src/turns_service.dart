@@ -420,6 +420,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The LibreChat chats of those to look in once more: a look that began offline,
   /// say, finds nothing.
   final Set<String> _lookAgain = <String>{};
+  final Set<String> _lookAgainInHermes = <String>{};
 
   StreamSubscription<String>? _startsElsewhere;
   StreamSubscription<String>? _hermesSessions;

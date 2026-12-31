@@ -145,15 +145,21 @@ ChatMergeResult mergeChat({
   // Case 1 — no remote change (also the 5s-overlap-window re-merge). Rows are
   // left untouched; only re-assert push if still dirty. IDEMPOTENT.
   if (serverUpdatedAt == base) {
+    // It can have ended within the second of the date.
+    final whole = {
+      for (final message in server.messages)
+        if (message.payload['done'] == true) message.id,
+    };
     return ChatMergeResult(
       merged: local,
-      // An answer the server may still write waits for a change of the server's.
+      // An answer the server may still write waits until it has.
       mustPush:
           chatEnvelopeDirty ||
           local.messages.any(
             (message) =>
                 dirtyMessageIds.contains(message.id) &&
-                !_isMarked(message, kEndUnknownMetadataKey),
+                (whole.contains(message.id) ||
+                    !_isMarked(message, kEndUnknownMetadataKey)),
           ),
       outcome: MergeOutcome.noRemoteChange,
       newServerUpdatedAt: base,

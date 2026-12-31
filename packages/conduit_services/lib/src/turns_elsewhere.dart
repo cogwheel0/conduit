@@ -113,9 +113,12 @@ extension _AnswersElsewhere on TurnsService {
     if (_container.read(hermesApiServiceProvider) == null) return;
     for (final chatId in chatIds) {
       if (!_events.watches(chatId) || isRunning(chatId)) continue;
-      // What is looked at now may have been asked too early.
-      if (_lookingElsewhere.contains(chatId)) _startedMeanwhile.add(chatId);
-      unawaited(_followIn(chatId, look: _lookInHermes));
+      if (_lookingElsewhere.contains(chatId)) {
+        // What looks now may have asked too early, or look for another's answer.
+        _lookAgainInHermes.add(chatId);
+      } else {
+        unawaited(_followIn(chatId, look: _lookInHermes));
+      }
     }
   }
 
@@ -206,6 +209,7 @@ extension _AnswersElsewhere on TurnsService {
       );
     } finally {
       _lookingElsewhere.remove(chatId);
+      if (_lookAgainInHermes.remove(chatId)) _followHermes([chatId]);
     }
   }
 
