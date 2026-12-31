@@ -9984,6 +9984,7 @@
     }
   },
   "hermesMcpActionFailed": "Działanie MCP w Hermes nie powiodło się.",
+  "hermesMcpNotReloaded": "Zapisano. Otwarte czaty Hermes mogą jeszcze nie mieć tej zmiany.",
   "hermesMcpKeepsValues": "Hermes przechowuje każdą wartość dla {name}.",
   "@hermesMcpKeepsValues": {
     "description": "Footer of the values a catalog MCP server {name} asks for.",
