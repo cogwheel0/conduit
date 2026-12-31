@@ -412,7 +412,7 @@ pub(crate) fn dispatch(request: OpenRequest, cx: &mut App) {
             // An alert can be older than its chat's id of today.
             let id = state.stores.router.read(cx).resolve(&id);
             let navigation = state.stores.navigation.clone();
-            navigation.update(cx, |n, cx| n.open(id, cx));
+            navigation.update(cx, |n, cx| n.open_at_end(id, cx));
             crate::with_main_view(cx, |view, window, cx| {
                 view.chat_pane
                     .update(cx, |p, cx| p.focus_composer(window, cx))

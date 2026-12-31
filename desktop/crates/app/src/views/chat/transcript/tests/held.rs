@@ -111,7 +111,7 @@ impl<'a> Page<'a> {
             .collect()
     }
 
-    fn texts(&mut self) -> Vec<gpui_kit::TextPlace> {
+    pub fn texts(&mut self) -> Vec<gpui_kit::TextPlace> {
         self.cx
             .executor()
             .advance_clock(std::time::Duration::from_micros(16_667));
