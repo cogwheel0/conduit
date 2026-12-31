@@ -25,7 +25,7 @@ ChatMessageVersion _buildAssistantVersionSnapshot(ChatMessage message) {
     content: message.content,
     timestamp: message.timestamp,
     model: message.model,
-    modelName: _messageModelName(message),
+    modelName: messageModelName(message),
     files: message.files == null
         ? null
         : List<Map<String, dynamic>>.from(message.files!),
@@ -57,12 +57,6 @@ ChatMessageVersion _buildAssistantVersionSnapshot(ChatMessage message) {
       _ => null,
     },
   );
-}
-
-String? _messageModelName(ChatMessage message) {
-  final raw = message.metadata?['modelName'] ?? message.metadata?['model_name'];
-  final value = raw?.toString().trim();
-  return value == null || value.isEmpty ? null : value;
 }
 
 List<ChatMessageVersion> _buildReplayVersions(ChatMessage message) {

@@ -15261,6 +15261,11 @@ pub struct ModelList {
     /// discovering at send time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_id: Option<String>,
+    /// What `selectedId` is called in this chat, where `models` names another:
+    /// the chat is on a saved Hermes connection that is not the one in use,
+    /// whose agent has the same id. A message there asks whether to switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_name: Option<String>,
     /// The picker's first list, as mobile's: the pinned models, or with
     /// none pinned the first few, the default and the selected one.
     #[serde(default)]
@@ -35802,7 +35807,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaa6b02eb6b77, // dto ModelControlList
     0x83baa1ad5411, // dto ModelControlOptionDto
     0x112b733f99fb, // dto ModelControlsQuery
-    0x6c5f667ca23e, // dto ModelList
+    0xf57515986c85, // dto ModelList
     0x8e46d4b33e78, // dto ModelListQuery
     0x375f552aa9db, // dto ModelOptionsDto
     0x069e880c2533, // dto ModelOptionsQuery

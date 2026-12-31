@@ -36179,6 +36179,10 @@ public struct ModelList: Codable, Equatable, Sendable {
   /// when the server offers none, which the composer shows rather than
   /// discovering at send time.
   public var selectedId: String?
+  /// What [selectedId] is called in this chat, where [models] names another:
+  /// the chat is on a saved Hermes connection that is not the one in use,
+  /// whose agent has the same id. A message there asks whether to switch.
+  public var selectedName: String?
   /// The picker's first list, as mobile's: the pinned models, or with
   /// none pinned the first few, the default and the selected one.
   public var featuredIds: [String]
@@ -36218,6 +36222,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     models: [ModelSummary] = [],
     showImageGenerationModel: Bool = false,
     selectedId: String? = nil,
+    selectedName: String? = nil,
     featuredIds: [String] = [],
     moreSections: [ModelSection] = [],
     canPin: Bool = false,
@@ -36230,6 +36235,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.models = models
     self.showImageGenerationModel = showImageGenerationModel
     self.selectedId = selectedId
+    self.selectedName = selectedName
     self.featuredIds = featuredIds
     self.moreSections = moreSections
     self.canPin = canPin
@@ -36244,6 +36250,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     case models
     case showImageGenerationModel
     case selectedId
+    case selectedName
     case featuredIds
     case moreSections
     case canPin
@@ -36259,6 +36266,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.models = try container.decodeIfPresent([ModelSummary].self, forKey: .models) ?? []
     self.showImageGenerationModel = try container.decodeIfPresent(Bool.self, forKey: .showImageGenerationModel) ?? false
     self.selectedId = try container.decodeIfPresent(String.self, forKey: .selectedId)
+    self.selectedName = try container.decodeIfPresent(String.self, forKey: .selectedName)
     self.featuredIds = try container.decodeIfPresent([String].self, forKey: .featuredIds) ?? []
     self.moreSections = try container.decodeIfPresent([ModelSection].self, forKey: .moreSections) ?? []
     self.canPin = try container.decodeIfPresent(Bool.self, forKey: .canPin) ?? false
@@ -36274,6 +36282,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     try container.encode(self.models, forKey: .models)
     try container.encode(self.showImageGenerationModel, forKey: .showImageGenerationModel)
     try container.encodeIfPresent(self.selectedId, forKey: .selectedId)
+    try container.encodeIfPresent(self.selectedName, forKey: .selectedName)
     try container.encode(self.featuredIds, forKey: .featuredIds)
     try container.encode(self.moreSections, forKey: .moreSections)
     try container.encode(self.canPin, forKey: .canPin)
@@ -62270,7 +62279,7 @@ let wireEntries: [UInt64] = [
   0xaa6b02eb6b77, // dto ModelControlList
   0x83baa1ad5411, // dto ModelControlOptionDto
   0x112b733f99fb, // dto ModelControlsQuery
-  0x6c5f667ca23e, // dto ModelList
+  0xf57515986c85, // dto ModelList
   0x8e46d4b33e78, // dto ModelListQuery
   0x375f552aa9db, // dto ModelOptionsDto
   0x069e880c2533, // dto ModelOptionsQuery

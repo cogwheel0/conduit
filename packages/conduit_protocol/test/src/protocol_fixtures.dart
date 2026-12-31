@@ -4365,6 +4365,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       ModelSummary(id: 'fake-model', name: 'Kestrel 8B', pinned: true),
     ],
     selectedId: 'fake-model',
+    selectedName: 'Garage agent',
     featuredIds: <String>['fake-model'],
     moreSections: <ModelSection>[
       ModelSection(ids: <String>['fake-other']),

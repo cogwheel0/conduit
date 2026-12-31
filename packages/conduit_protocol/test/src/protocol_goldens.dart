@@ -11222,6 +11222,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "showImageGenerationModel": false,
   "selectedId": "fake-model",
+  "selectedName": "Garage agent",
   "featuredIds": [
     "fake-model"
   ],

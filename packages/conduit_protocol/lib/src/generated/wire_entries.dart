@@ -594,7 +594,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto ModelControlList': 0xaa6b02eb6b77,
   'dto ModelControlOptionDto': 0x83baa1ad5411,
   'dto ModelControlsQuery': 0x112b733f99fb,
-  'dto ModelList': 0x6c5f667ca23e,
+  'dto ModelList': 0xf57515986c85,
   'dto ModelListQuery': 0x8e46d4b33e78,
   'dto ModelOptionsDto': 0x375f552aa9db,
   'dto ModelOptionsQuery': 0x069e880c2533,
