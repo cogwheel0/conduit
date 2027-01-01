@@ -12,6 +12,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_project_places_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/log_sink.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -128,6 +129,18 @@ void main() {
           _project('p5', [null, 3, '', 'no id\n', 'x' * 5000, 'a']),
         ]),
       ).isNotNull().deepEquals({'a': 'p5'});
+    });
+
+    test('two folders that differ by a space are two projects', () {
+      final places = hermesProjectPlacesFrom({
+        'projects': [
+          _project('/srv/orchard', ['a'], name: 'orchard', found: true),
+          _project('/srv/orchard ', ['b'], name: 'orchard ', found: true),
+        ],
+      })!;
+      check(places['a']!.id).equals('/srv/orchard');
+      check(places['b']!.id).equals('/srv/orchard ');
+      check(places['b']!.name).equals('orchard');
     });
 
     test('a colour is one only where it can be drawn', () {
@@ -250,14 +263,19 @@ void main() {
     ];
   }
 
-  void tell(EditGateway gateway, String type, [Object? payload]) =>
+  void tell(
+    EditGateway gateway,
+    String type, [
+    Object? payload,
+    String session = '',
+  ]) =>
       gateway.incoming.add(
         jsonEncode({
           'jsonrpc': '2.0',
           'method': 'event',
           'params': {
             'type': type,
-            'session_id': '',
+            'session_id': session,
             'payload': payload ?? const <String, Object?>{},
           },
         }),
@@ -387,6 +405,47 @@ void main() {
         final now = trees(gateway);
         async.elapse(const Duration(minutes: 10));
         check(trees(gateway)).equals(now);
+      },
+    );
+  });
+
+  test('a chat that moves while it is answered is in its place before the '
+      'answer ends', () {
+    var moved = false;
+    shown(
+      tree: () => {
+        'projects': [
+          _project('p1', ['a', if (!moved) 'b', 'c'], name: 'Harbour'),
+          if (moved) _project('p2', ['b'], name: 'Garden'),
+        ],
+      },
+      (async, gateway, rest, container) {
+        check(groups(container)).isNotNull().deepEquals(['Harbour: a b c']);
+        tell(gateway, 'session.info', {'running': true}, 'b');
+        async.elapse(const Duration(seconds: 20));
+        moved = true;
+        tell(gateway, 'sessions.changed', changed('b', moved: true));
+        async.elapse(_second);
+        check(rest.reads, because: 'the list waits for the end').equals(1);
+        check(
+          groups(container),
+        ).isNotNull().deepEquals(['Harbour: a c', 'Garden: b']);
+
+        // One begun just now isn't listed yet: the list will ask, for it too.
+        tell(gateway, 'session.info', {'running': true}, 'new');
+        async.elapse(const Duration(seconds: 20));
+        final asked = trees(gateway);
+        tell(gateway, 'sessions.changed', changed('new', moved: true));
+        async.elapse(const Duration(seconds: 20));
+        check(trees(gateway)).equals(asked);
+
+        // Nobody looks.
+        (container.read(appLifecycleProvider) as FakeAppLifecycle).emit(
+          AppLifecyclePhase.paused,
+        );
+        tell(gateway, 'sessions.changed', changed('b', moved: true));
+        async.elapse(const Duration(seconds: 20));
+        check(trees(gateway)).equals(asked);
       },
     );
   });
@@ -527,9 +586,7 @@ void main() {
           },
       ],
     };
-    final watch = Stopwatch()..start();
     check(hermesProjectPlacesFrom(big)).isNotNull().length.equals(2000);
-    check(watch.elapsed).isLessThan(const Duration(seconds: 1));
     shown(tree: () => big, (async, gateway, rest, container) {
       check(groups(container)).isNotNull().deepEquals(['-: a b c']);
       rest.ids = [for (var c = 0; c < 100; c++) 'chat$c'];

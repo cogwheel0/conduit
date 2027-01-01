@@ -23,6 +23,8 @@ final class HermesProject {
     final known = validateHermesBoundedString(
       id,
       maxCharacters: kMaxHermesProjectIdCharacters,
+      // A folder's name can end in a space.
+      trim: false,
     );
     final named = validateHermesBoundedString(
       name,

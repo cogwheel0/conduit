@@ -1586,10 +1586,10 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     state = state.copyWith(hermesShowScheduledSessions: value);
   }
 
-  /// Saved first, then shown, as [setHermesShowScheduledSessions].
+  /// Saved first, then shown; one that was not saved does not count later either.
   Future<void> setHermesGroupByProject(bool value) async {
     if (!await _awaitHydration()) return;
-    await PreferencesStore.putChecked(
+    await PreferencesStore.putOrKeep(
       scopedPreferenceWriteKey(PreferenceKeys.hermesGroupByProject),
       value,
     );

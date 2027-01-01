@@ -133,19 +133,28 @@ class HermesProjects extends Notifier<HermesProjectsState> {
       // A gateway that was too old may be another now.
       case 'gateway.ready':
         if (!_reading) _due = true;
-      // The list is read again for it, and asks.
       case 'sessions.changed':
         final changes = event.payload['changes'];
-        if (changes is List &&
-            changes.any((c) => c is Map && c['tree_changed'] == true)) {
-          _due = true;
+        if (changes is! List ||
+            !changes.any((c) => c is Map && c['tree_changed'] == true)) {
+          return;
+        }
+        _due = true;
+        // The list is read again for it, and asks; but not while a chat in it
+        // is answered. One that is not in it yet comes with the list.
+        final running = hermesChangedOnlyRunning(_service!, event.payload);
+        if (running != null && (_chats?.containsAll(running) ?? false)) {
+          _askInSight();
         }
       case 'projects.changed':
         _due = true;
-        final away =
-            ref.read(appLifecycleProvider).current?.isBackground ?? false;
-        if (_chats != null && !away) _ask();
+        if (_chats != null) _askInSight();
     }
+  }
+
+  void _askInSight() {
+    final away = ref.read(appLifecycleProvider).current?.isBackground ?? false;
+    if (!away) _ask();
   }
 
   void _ask() {
