@@ -296,7 +296,7 @@ pub struct NotePane {
 
 mod conflict_copy;
 mod find_bar;
-mod whose;
+pub(super) mod whose;
 
 use conflict_copy::ConflictCopy;
 
