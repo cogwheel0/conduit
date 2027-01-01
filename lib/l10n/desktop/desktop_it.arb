@@ -1264,7 +1264,6 @@
   "desktopAccountUnknownOutcome": "La modifica dell'account è terminata, ma questa versione di Conduit non sa dire come. Controlla l'elenco degli account.",
   "desktopAdd": "Aggiungi",
   "desktopAllModels": "Tutti i modelli",
-  "desktopAnswering": "Invio della risposta…",
   "desktopApprovalFailed": "La risposta non è arrivata. Riprova.",
   "desktopApprovalUnsupportedBody": "Non è ancora possibile rispondere qui a questa richiesta. Rispondi in Conduit sul telefono o in Open WebUI sul web, oppure ignorala.",
   "desktopApprovalUnsupportedTitle": "Rispondi su un altro dispositivo",

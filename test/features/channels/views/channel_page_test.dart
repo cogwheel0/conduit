@@ -313,8 +313,11 @@ void main() {
           )
           .toList();
       expect(
-        draftContexts.map((draft) => draft.scope),
-        containsAll(['channel', 'thread:channel-1']),
+        draftContexts.map((draft) => (draft.scope, draft.chatId)),
+        containsAll([
+          ('channel:channel-1', 'channel-1'),
+          ('channel:channel-1', 'message-1'),
+        ]),
       );
       expect(
         draftContexts.every((draft) => draft.temporary && draft.store == null),

@@ -9,6 +9,7 @@ import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
+import 'package:conduit_core/features/release_notes/services/release_notes_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,9 +48,21 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetViewPadding);
 
-        final notes = parseReleaseNotes(
+        final kept = parseReleaseNotes(
           File('assets/release_notes/$localeName.json').readAsStringSync(),
         );
+        // As after an update from a version before all of them.
+        final notes = const ReleaseNotesService()
+            .evaluate(
+              currentVersion: latestBundledReleaseNotesForVersion(
+                currentVersion: '',
+                notes: kept,
+              ).single.version,
+              lastSeenVersion: '0.0.1',
+              notes: kept,
+            )
+            .notes;
+        expect(notes, hasLength(kept.length));
         final locale = localeName == 'zh_Hant'
             ? const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant')
             : Locale(localeName);

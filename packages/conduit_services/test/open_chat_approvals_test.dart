@@ -1088,8 +1088,8 @@ void main() {
       check(libreChat.resumes).isEmpty();
     });
 
-    test('an answer that could not be sent comes back, marked failed, and '
-        'is sent once answered again', () async {
+    test('an answer the server broke on comes back as one that may have '
+        'arrived, and the same one is sent again', () async {
       final (:chatId, :request) = await pausedInApp(
         toolCall(const ['approve', 'reject']),
       );
@@ -1099,9 +1099,15 @@ void main() {
       final again = await asked(besides: request.requestId);
       check(again)
         ..has((r) => r.messageArgs['title'], 'title').equals('lookup_tide')
-        ..has((r) => r.detail['failed'], 'failed').equals(true)
+        ..has(
+          (r) => r.detail[UiRequestDetail.unconfirmed],
+          'unconfirmed',
+        ).equals(UiRequestDetail.again)
+        ..has((r) => r.detail[UiRequestDetail.given], 'given').equals('approve')
         ..has((r) => r.detail['chatId'], 'chatId').equals(chatId);
-      ui.respond(UiResponse(requestId: again.requestId, choice: 'approve'));
+      ui.respond(
+        UiResponse(requestId: again.requestId, choice: UiRequestDetail.again),
+      );
       await libreChat.resumesReach(2);
     });
 

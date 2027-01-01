@@ -56,6 +56,7 @@ extension OpenChatApprovals on TurnsService {
     session.appApprovals.clear();
     session.appApprovalsSaveFailed.clear();
     session.appApprovalsHeldBack.clear();
+    session.appApprovalsFailed.clear();
     for (final until in asked) {
       if (!until.isCompleted) until.complete();
     }
@@ -103,9 +104,7 @@ extension OpenChatApprovals on TurnsService {
           }
         }
         final hermes = pendingHermesApprovalOf(_container, message);
-        if (hermes != null &&
-            _takesAnswer(hermes) &&
-            _appShowsHermesApproval(hermes)) {
+        if (hermes != null && _appShowsHermesApproval(hermes)) {
           found['$chatId hermes:${hermes.promptKey}'] = (until) =>
               _askAppHermesApproval(session, ask, until, chatId, hermes);
         }
@@ -276,22 +275,26 @@ extension OpenChatApprovals on TurnsService {
   /// refused every time is tried only as often as someone answers.
   /// [saveFailed]: a window's Always could not be saved, which the new
   /// request says (`detail.askedAgain`), as the app's card says it. [heldBack]:
-  /// Tailscale held the answer back, which it says too.
+  /// Tailscale held the answer back, which it says too, as it does where it [failed]
+  /// otherwise.
   void _askAgain(
     _ChatSession session,
     String key,
     Future<void> until, {
     bool saveFailed = false,
+    bool failed = false,
     Map<String, String>? heldBack,
   }) {
     final asked = session.appApprovals[key];
     if (asked != null && !identical(asked.future, until)) return;
     if (saveFailed) session.appApprovalsSaveFailed.add(key);
+    if (failed) session.appApprovalsFailed.add(key);
     if (heldBack != null) session.appApprovalsHeldBack[key] = heldBack;
     session.appApprovals.remove(key)?.complete();
     _hostAppApprovals(session);
     // Gone meanwhile, nothing took it.
     session.appApprovalsHeldBack.remove(key);
+    session.appApprovalsFailed.remove(key);
   }
 
   /// Answers Direct MCP approval [id] with [choice] as the app's card does:
@@ -345,6 +348,7 @@ extension OpenChatApprovals on TurnsService {
       approvalKind: approval.kind,
       access: approval.access,
       heldBack: session.appApprovalsHeldBack.remove(key),
+      last: _lastAnswer(approval, failed: session.appApprovalsFailed.remove(key)),
       until: until,
     );
     if (choice == null || !_appHolds(session, account)) return;
@@ -367,26 +371,39 @@ extension OpenChatApprovals on TurnsService {
       if (sent.told != HermesDecisionAnswerOutcome.answered) {
         DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
         if (_appHolds(session, account)) _tellApproval(sent.told);
-        _askAgain(session, key, until, heldBack: sent.heldBack);
+        _askAgain(
+          session,
+          key,
+          until,
+          failed: sent.told == HermesDecisionAnswerOutcome.failed,
+          heldBack: sent.heldBack,
+        );
       }
     }
   }
 
-  /// Whether an answer to [approval] could go out. None can where one may have
-  /// arrived that Hermes would take again, for the next approval.
-  static bool _takesAnswer(HermesPendingApproval approval) =>
-      !approval.unsure || approval.takesOnce && approval.given != null;
+  /// What a card of [approval] says of the last answer to it.
+  static LastAnswer? _lastAnswer(
+    HermesPendingApproval approval, {
+    required bool failed,
+  }) => approval.unsure
+      ? (
+          failed: failed,
+          unsure: true,
+          again: approval.takesOnce,
+          given: approval.given,
+        )
+      : failed
+      ? kAnswerFailed
+      : null;
 
-  /// Says why an approval is asked again, or gone, though it was answered.
+  /// An approval that was settled before its answer came takes its card with it.
   void _tellApproval(HermesDecisionAnswerOutcome? outcome) {
-    final words = _container.read(coreStringsProvider);
-    final said = switch (outcome) {
-      HermesDecisionAnswerOutcome.unsure => words.promptAnswerUnsure,
-      HermesDecisionAnswerOutcome.failed => words.libreChatAnswerFailed,
-      HermesDecisionAnswerOutcome.settled => words.hermesClarifyAlreadySettled,
-      HermesDecisionAnswerOutcome.answered || null => null,
-    };
-    if (said != null) _uiRequests?.notify(UiNoticeLevel.warning, said);
+    if (outcome != HermesDecisionAnswerOutcome.settled) return;
+    _uiRequests?.notify(
+      UiNoticeLevel.warning,
+      _container.read(coreStringsProvider).hermesClarifyAlreadySettled,
+    );
   }
 
   /// A scope's Hermes approval's choices, as the Mac's card takes them:

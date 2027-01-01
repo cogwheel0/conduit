@@ -20,6 +20,7 @@ import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_core/utils/json_normalization.dart';
 
 import '../models/terminal_models.dart';
+import 'begun_shells.dart';
 import 'terminal_list_reads.dart';
 import 'terminal_port_preview.dart';
 
@@ -394,6 +395,8 @@ class TerminalService with _TerminalShellsApi {
   TerminalService(this.api);
 
   final ApiService api;
+  @override
+  late final begun = BegunShells(api.serverConfig.id);
   late final _listReads = TerminalListReads(api, _readAvailableServers);
 
   /// Uses the selected terminal's existing credentials and chat context for
@@ -687,6 +690,9 @@ class TerminalService with _TerminalShellsApi {
     final sessionId = _stringValue(data['id']);
     if (sessionId.isEmpty) {
       throw Exception('Terminal session ID missing from response');
+    }
+    if (server.isDirect) {
+      begun.add(server, id: sessionId, at: _stringValue(data['created_at']));
     }
 
     return TerminalSessionInfo(

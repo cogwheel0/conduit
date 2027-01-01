@@ -106,6 +106,13 @@ abstract class RpcError with _$RpcError implements Exception {
   );
 }
 
+/// What [RpcError.args] says beside the placeholders of a message.
+abstract final class RpcErrorArgs {
+  /// `true` where what was asked for was sent, and nothing says whether it arrived:
+  /// the very same may be asked once more, as the server takes it once.
+  static const String unconfirmed = 'unconfirmed';
+}
+
 /// Stable error identifiers. The UI maps each to an ARB key.
 ///
 /// Codes are namespaced by the RPC family that raises them so a new family can

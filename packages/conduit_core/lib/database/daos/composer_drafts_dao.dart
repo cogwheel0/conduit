@@ -273,6 +273,16 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
+  /// Deletes every draft in [scope], with what it holds beside its words.
+  Future<void> deleteDraftsIn(String scope) =>
+      attachedDatabase.transaction(() async {
+        for (final (table, column) in _unsent) {
+          await (attachedDatabase.delete(
+            table,
+          )..where((_) => column.equals(scope))).go();
+        }
+      });
+
   Future<void> deleteDraft(String scope, String chatId) => attachedDatabase.transaction(() async {
     final resolved = await resolveChatId(scope, chatId);
     await attachedDatabase.composerRecordingsDao.discardChat(scope, resolved);

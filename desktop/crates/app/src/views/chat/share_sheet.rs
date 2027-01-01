@@ -112,6 +112,7 @@ pub struct ShareSheet {
     /// Why the last call failed, as a sentence.
     pub failure: Option<String>,
     focus: FocusHandle,
+    _account: gpui_kit::Subscription,
 }
 
 impl ShareSheet {
@@ -123,6 +124,7 @@ impl ShareSheet {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let account = crate::views::sheet::close_with_account(&stores, cx);
         let mut sheet = Self {
             stores,
             chat_id,
@@ -131,6 +133,7 @@ impl ShareSheet {
             copied: false,
             failure: None,
             focus,
+            _account: account,
         };
         sheet.call(false, None, false, cx);
         sheet
@@ -174,6 +177,14 @@ impl ShareSheet {
             .map(|s| s.share_id.clone().unwrap_or_default())
     }
 
+    /// What was `asked` under an account has been answered: whether that is still the one
+    /// in charge. Nothing is shown or handed out of it under another.
+    fn answered(&mut self, asked: &Option<String>, cx: &mut Context<Self>) -> bool {
+        self.busy = false;
+        cx.notify();
+        !self.stores.accounts.read(cx).is_another(asked)
+    }
+
     /// `chats.share`: reads, publishes (`publish`) or sets who may open it;
     /// `copy` puts the link on the clipboard once it is there.
     fn call(
@@ -197,10 +208,13 @@ impl ShareSheet {
         self.failure = None;
         cx.notify();
         let turn = copy.then(|| crate::copy_turn::CopyTurn::begin(cx));
+        let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |s: &mut Self, cx| {
-                s.busy = false;
+                if !s.answered(&asked, cx) {
+                    return;
+                }
                 match result {
                     Ok(share) => {
                         if turn.is_some_and(|t| t.may_write(cx))
@@ -295,10 +309,13 @@ impl ShareSheet {
                 self.busy = true;
                 self.failure = None;
                 cx.notify();
+                let asked = self.stores.accounts.read(cx).scope_key();
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
                     let _ = this.update_in(cx, |s: &mut Self, window, cx| {
-                        s.busy = false;
+                        if !s.answered(&asked, cx) {
+                            return;
+                        }
                         match result {
                             Ok(share) => {
                                 if let Some(url) = share.url.clone() {
@@ -341,17 +358,20 @@ impl ShareSheet {
         self.busy = true;
         self.failure = None;
         cx.notify();
-        let toasts = self.stores.toasts.clone();
+        let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |s: &mut Self, cx| {
-                s.busy = false;
+                if !s.answered(&asked, cx) {
+                    return;
+                }
                 match result {
                     Ok(share) => {
                         s.share = Some(share);
                         s.copied = false;
                         let text = cx.l10n().shared_link_deleted();
-                        toasts.update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                        (s.stores.toasts)
+                            .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
                     }
                     Err(e) => {
                         log::warn!("chats.unshare: {e}");
@@ -945,6 +965,77 @@ mod tests {
         let unknown = audience_label(ShareAudience::Unknown, &l10n);
         assert_ne!(unknown, audience_label(ShareAudience::Private, &l10n));
         assert_eq!(unknown, l10n.resource_sharing_load_failed());
+    }
+
+    /// What the last account's server answers once another is in charge is not shown,
+    /// copied or told, also where the sheet is still up; as a rule it has closed by then.
+    #[gpui_kit::test]
+    fn a_link_is_its_own_accounts_alone(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::accounts::tests::{other, two};
+        use crate::views::sheet;
+        let mut wrong = vec![];
+        for pressed in ["copy", "delete", "refused"] {
+            for switched in [false, true] {
+                let (daemon, stores, _) = sheet::bench::bench(cx);
+                stores.accounts.update(cx, |a, cx| a.adopt(two(), cx));
+                daemon.returns::<methods::ChatsShare>(read(true, true, true, true));
+                daemon.returns::<methods::ChatsUnshare>(read(false, true, true, true));
+                let s = stores.clone();
+                let (share, vcx) = cx
+                    .add_window_view(move |window, cx| ShareSheet::new(s, "c1".into(), window, cx));
+                vcx.run_until_parked();
+                let mut next = read(true, true, true, true);
+                next.share_id = Some("s2".into());
+                daemon.returns::<methods::ChatsShare>(next);
+                if pressed == "refused" {
+                    daemon.once::<methods::ChatsShare>(Err(refusal("net.serverError", None)));
+                }
+                let held = (
+                    daemon.hold::<methods::ChatsShare>(),
+                    daemon.hold::<methods::ChatsUnshare>(),
+                );
+                share.update(vcx, |s, cx| match pressed {
+                    "delete" => s.delete_link(cx),
+                    _ => s.copy_link(cx),
+                });
+                vcx.run_until_parked();
+                if switched {
+                    stores.accounts.update(vcx, |a, cx| a.adopt(other(), cx));
+                }
+                drop(held);
+                vcx.run_until_parked();
+                let kept = share.read_with(vcx, |s, _| {
+                    assert!(!s.busy, "{pressed}: busy for ever");
+                    let id = s.share.as_ref().and_then(|s| s.share_id.clone());
+                    id.as_deref() == Some("s1") && !s.copied && s.failure.is_none()
+                });
+                let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+                if kept != switched || (switched && told != 0) {
+                    wrong.push(format!("{pressed}, switched {switched}: {told} told"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+
+        let (daemon, stores, vcx) = sheet::bench::bench(cx);
+        daemon.returns::<methods::ChatsShare>(read(true, true, true, true));
+        let s = stores.clone();
+        vcx.update(|window, cx| {
+            super::super::sheets::open(window, WIDTH, HEIGHT, "Share", cx, move |window, cx| {
+                ShareSheet::new(s, "c1".into(), window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        let up = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| sheet::current::<ShareSheet>(cx))
+                .is_some()
+        };
+        assert!(up(vcx));
+        sheet::bench::switch_account(&stores, vcx);
+        assert!(
+            !up(vcx),
+            "the next account has the last one's link before it"
+        );
     }
 }
 

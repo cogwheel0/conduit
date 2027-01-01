@@ -17,6 +17,7 @@ import 'package:conduit_core/utils/persisted_message_content.dart';
 
 import 'channel_providers.dart';
 import 'channel_sends.dart';
+import 'channel_drafts.dart';
 
 part 'channel_socket_handler.g.dart';
 
@@ -301,6 +302,9 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
           _replyReads.remove(messageId);
           if (messageId != null) {
             final parentId = data is Map ? data['parent_id'] as String? : null;
+            unawaited(
+              ref.read(channelDraftsProvider).threadGone(channelId, messageId),
+            );
             _applyToOwner(
               channelId,
               parentId,
@@ -326,6 +330,7 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
           }
         case 'channel:delete':
           ref.read(channelsListProvider.notifier).removeChannel(channelId);
+          unawaited(ref.read(channelDraftsProvider).channelGone(channelId));
         case 'channel:mute':
           if (parseChannelMuteEvent(event) case final mute?) {
             ref

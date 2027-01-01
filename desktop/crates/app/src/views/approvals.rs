@@ -40,12 +40,15 @@ use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Entity, Role, SharedString, Subscription, Window, div, px,
 };
 
+pub mod folded;
+
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::hermes_admin::follow::tell;
 use crate::stores::ui_requests::{
     Answer, Card, InputKind, LibreChatDecision, LibreChatQuestion, LibreChatTool, PauseProblem,
     Place, UiRequestsEvent, UiRequestsStore, allow, card, deny, edited_arguments_valid, named_chat,
+    unconfirmed,
 };
 use crate::views::chat::blocks::{is_tool_id, tool_display_name};
 use crate::views::forms;
@@ -56,6 +59,8 @@ mod around;
 mod from_chat;
 
 pub struct ApprovalsView {
+    /// What was chosen last on a set-up's card, by its request.
+    setup: Option<(String, String)>,
     stores: Stores,
     /// Quick Ask's, with its chat's questions; else the main window's.
     pub quick_ask: bool,
@@ -158,6 +163,7 @@ impl ApprovalsView {
             quick_ask: false,
             without_chats: false,
             room: None,
+            setup: None,
             for_request: None,
             input,
             secret,
@@ -525,8 +531,11 @@ impl ApprovalsView {
         value: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        if self.waiting(request_id, cx).is_none() {
+        let Some(request) = self.waiting(request_id, cx) else {
             return;
+        };
+        if let (Card::HermesSetup { .. }, Some(value)) = (card(&request), &value) {
+            self.setup = Some((request_id.to_string(), value.clone()));
         }
         let opened = self.stores.hermes_admin.read(cx).opened();
         (self.stores.ui_requests).update(cx, |u, cx| {
@@ -647,6 +656,10 @@ impl ApprovalsView {
         let Some(request) = self.waiting(request_id, cx) else {
             return false;
         };
+        if unconfirmed(&request).is_some() {
+            self.send_again(request_id, cx);
+            return true;
+        }
         match card(&request) {
             Card::LibreChatTool(t) => return self.allow_librechat_tool(&request, &t, cx),
             Card::LibreChatQuestion(q) => return self.answer_librechat_question(&request, &q, cx),
@@ -677,6 +690,10 @@ impl ApprovalsView {
         let Some(request) = self.waiting(request_id, cx) else {
             return false;
         };
+        // No other answer goes after one that may have arrived.
+        if unconfirmed(&request).is_some() {
+            return true;
+        }
         match card(&request) {
             Card::HermesSecret { .. } => {
                 self.answer_hermes(request_id, vec![], Some(String::new()), cx);
@@ -1664,7 +1681,7 @@ impl Render for ApprovalsView {
                 && let Some((last, around)) = self.last.clone()
             {
                 let l10n = cx.l10n().clone();
-                let card = self.card_for(&last, &l10n, window, cx);
+                let card = self.drawn_as(&last, &around, &l10n, window, cx);
                 let card = self.with_around(card, around);
                 // A shield over it: its buttons would answer the next card.
                 let card = div()
@@ -1680,8 +1697,8 @@ impl Render for ApprovalsView {
         };
         self.sync(&top, window, cx);
         let l10n = cx.l10n().clone();
-        let card = self.card_for(&top, &l10n, window, cx);
         let around = self.around(&top, &l10n, cx);
+        let card = self.drawn_as(&top, &around, &l10n, window, cx);
         self.last = Some((top, around.clone()));
         let card = self.with_around(card, around);
         self.refocus(window, cx);
@@ -1706,57 +1723,10 @@ impl Render for ApprovalsView {
 }
 
 #[cfg(test)]
-mod dock_tests {
-    use super::*;
-
-    #[test]
-    fn an_answered_card_fades_where_it_stands_then_its_room_closes() {
-        let going = |p: f32| dock_motion(motion::appear_at(p, false, false), false);
-        for i in 0..=20 {
-            let d = going(i as f32 / 20.);
-            assert_eq!((d.travel, d.anchor), (0., Anchor::Bottom), "{d:?}");
-            // Visible at all: (almost) whole.
-            if d.opacity > 0.15 {
-                assert!(d.height > 0.95, "cut while visible: {d:?}");
-            }
-        }
-        assert_eq!(going(1.).opacity, 1.);
-        assert_eq!(going(0.45).opacity, 0.);
-        assert_eq!(going(0.).height, 0.);
-        // Coming in it still rises from the composer.
-        let coming = dock_motion(motion::appear_at(0.5, true, false), false);
-        assert_eq!(coming.anchor, Anchor::Top);
-        assert!(coming.travel > 0.);
-        // Reduce Motion: a fade, the room kept until it has gone.
-        let reduced = dock_motion(motion::appear_at(0.5, false, true), true);
-        assert_eq!((reduced.height, reduced.travel), (1., 0.));
-    }
-}
+mod dock_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tool_approvals_ask_a_question_in_words() {
-        let l10n = L10n::new("en");
-        assert_eq!(
-            tool_question("get_current_timestamp", &l10n),
-            "Allow Get Current Timestamp?"
-        );
-        assert_eq!(tool_question("search", &l10n), "Allow Search?");
-        // The server's own words stay as written.
-        assert_eq!(
-            tool_question("Run the clock tool", &l10n),
-            "Run the clock tool"
-        );
-        // No name (core says "Tool"): the generic title.
-        assert_eq!(tool_question("Tool", &l10n), "Tool Approval");
-        assert_eq!(tool_question(" ", &l10n), "Tool Approval");
-        let de = L10n::new("de");
-        assert!(tool_question("tide_table", &de).contains("Tide Table"));
-    }
-}
+mod tests;
 
 #[cfg(test)]
 mod answer_tests {

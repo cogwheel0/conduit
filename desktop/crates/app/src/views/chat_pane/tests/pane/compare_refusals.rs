@@ -625,3 +625,79 @@ fn a_chat_with_no_models_left_says_that_its_model_is_gone(cx: &mut TestAppContex
     });
     assert_eq!(said, vec![l10n.chat_backend_model_unavailable()]);
 }
+
+/// A branch made of a chat, or a note made of an answer or of the words typed, is its own
+/// account's: once another one is in charge it opens nothing there, and says nothing.
+#[gpui_kit::test]
+fn what_was_made_of_a_chat_is_told_to_its_own_account_alone(cx: &mut TestAppContext) {
+    use crate::views::chat::actions::{RowCommand, RowContext, run};
+    let mut wrong = vec![];
+    for (made, refused) in [
+        ("branch", false),
+        ("answer", false),
+        ("answer", true),
+        ("words", false),
+    ] {
+        for switched in [false, true] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::ChatsFork>(|_| Ok(serde_json::json!({"chatId": "branched"})));
+            daemon.on::<methods::NotesSave>(move |_| {
+                if refused {
+                    return Err(refusal("net.serverError", &[]));
+                }
+                Ok(serde_json::json!({"summary": {"id": "n1", "title": "", "updatedAtMs": 1}}))
+            });
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            let (branch, note) = (
+                daemon.hold::<methods::ChatsFork>(),
+                daemon.hold::<methods::NotesSave>(),
+            );
+            match made {
+                "branch" => {
+                    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+                    let ctx = RowContext {
+                        store: store.downgrade(),
+                        pane: Some(pane.downgrade()),
+                        quick_ask: None,
+                        key: "a1".into(),
+                        target: "a1".into(),
+                        parts: vec![],
+                        mergeable: vec![],
+                        position: gpui_kit::Point::default(),
+                    };
+                    vcx.update(|window, cx| run(ctx, RowCommand::Fork, window, cx));
+                }
+                "answer" => {
+                    pane.update(vcx, |p, cx| p.save_answer_as_note("Sow thinly.".into(), cx));
+                }
+                _ => pane.update_in(vcx, |p, window, cx| {
+                    p.save_as_note("Glaze ratios".into(), window, cx)
+                }),
+            }
+            vcx.run_until_parked();
+            let calls = daemon.calls::<methods::ChatsFork>().len()
+                + daemon.calls::<methods::NotesSave>().len();
+            assert_eq!(calls, 1, "{made}: not asked");
+            if switched {
+                super::first_message::switch_account(&stores, vcx);
+                stores.navigation.update(vcx, |n, cx| n.reset(cx));
+                vcx.run_until_parked();
+            }
+            stores.toasts.update(vcx, |t, _| t.toasts.clear());
+            branch.release();
+            note.release();
+            vcx.run_until_parked();
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            let opened =
+                (stores.navigation).read_with(vcx, |n, _| n.selected_chat() == Some("branched"));
+            let here = !switched;
+            if told != usize::from(here) || opened != (here && made == "branch") {
+                wrong.push(format!(
+                    "{made}, refused {refused}, switched {switched}: {told} told, opened {opened}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
