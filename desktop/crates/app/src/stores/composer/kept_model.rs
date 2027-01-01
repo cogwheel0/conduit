@@ -86,12 +86,18 @@ impl Record {
     }
 }
 
+struct Begun {
+    model: ModelSummary,
+    /// Something was in the box. Else only what is stored for it, not read yet, may be.
+    sure: bool,
+}
+
 #[derive(Default)]
 pub(super) struct KeptModels {
     records: HashMap<Place, Record>,
     /// The model each box was begun under, which nobody chose
     /// ([`ComposerStore::begun_under`]).
-    begun: HashMap<Place, ModelSummary>,
+    begun: HashMap<Place, Begun>,
     clock: u64,
 }
 
@@ -190,14 +196,16 @@ impl ComposerStore {
     pub(super) fn untold_pick_ends(&mut self, text: &str) {
         let items =
             !self.attachments.is_empty() || !self.knowledge.is_empty() || !self.context.is_empty();
-        // Not read, what is stored in it may be words.
-        let known = self.draft_reading.is_none() && !self.draft_unknown;
-        if known
-            && text.trim().is_empty()
+        if text.trim().is_empty()
             && !items
             && let Some(place) = self.place()
         {
-            self.kept_models.begun.remove(&place);
+            // Not read, the words it was begun with may be stored in it.
+            let unread = self.draft_reading.is_some() || self.draft_unknown;
+            let begun = &mut self.kept_models.begun;
+            if !unread || begun.get(&place).is_some_and(|begun| !begun.sure) {
+                begun.remove(&place);
+            }
         }
         if self.box_holds() || !text.trim().is_empty() {
             return;
@@ -230,8 +238,8 @@ impl ComposerStore {
 
     fn begun_moves(&mut self, from: Place, to: Place) {
         let begun = &mut self.kept_models.begun;
-        if let Some(model) = begun.remove(&from) {
-            begun.insert(to, model);
+        if let Some(one) = begun.remove(&from) {
+            begun.insert(to, one);
         }
     }
 
@@ -271,6 +279,9 @@ impl ComposerStore {
         self.box_has_words = words;
         if words {
             self.box_sent = None;
+            if let Some(begun) = (self.place()).and_then(|p| self.kept_models.begun.get_mut(&p)) {
+                begun.sure = true;
+            }
         }
         self.box_emptied(cx);
     }
@@ -317,7 +328,7 @@ impl ComposerStore {
     /// draft couldn't be read: what comes joins that.
     pub(super) fn box_fills(&mut self) {
         if !self.box_holds() {
-            self.begin_under_shown();
+            self.begin_under_shown(true);
         }
         if !self.box_holds()
             && !self.draft_unknown
@@ -339,12 +350,12 @@ impl ComposerStore {
     /// daemon, which doesn't know of the words yet.
     pub(super) fn begun_under(&self) -> Option<&ModelSummary> {
         let begun = self.kept_models.begun.get(&self.place()?)?;
-        (self.box_holds() && self.own_model().is_none()).then_some(begun)
+        (self.box_holds() && self.own_model().is_none()).then_some(&begun.model)
     }
 
     /// What comes into the box is for the model shown. Where none is known yet, the
     /// first that is shown over it ([`Self::begin_once_shown`]).
-    fn begin_under_shown(&mut self) {
+    fn begin_under_shown(&mut self, sure: bool) {
         let Some(place) = self.place() else {
             return;
         };
@@ -352,9 +363,9 @@ impl ComposerStore {
         if self.list_answered()
             && !self.folder_model_out()
             && self.model_from() == ModelFrom::Account
-            && let Some(shown) = self.selected_model().cloned()
+            && let Some(model) = self.selected_model().cloned()
         {
-            self.kept_models.begun.insert(place, shown);
+            self.kept_models.begun.insert(place, Begun { model, sure });
         }
     }
 
@@ -364,7 +375,7 @@ impl ComposerStore {
             return;
         }
         if self.box_holds() && self.begun_under().is_none() {
-            self.begin_under_shown();
+            self.begin_under_shown(self.draft_reading.is_none() && !self.draft_unknown);
         }
     }
 

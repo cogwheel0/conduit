@@ -1417,3 +1417,23 @@ fn an_emptied_box_asks_what_the_model_shown_takes(cx: &mut TestAppContext) {
         assert!(store.read_with(cx, |s, _| s.options_answered()), "{was:?}");
     }
 }
+
+/// New Chat opened, and left before its draft is read, has begun nothing: back in it,
+/// it is on the model the account is on by then, also while the draft is read.
+#[gpui_kit::test]
+fn a_look_at_an_unread_new_chat_begins_nothing(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store) = disk.run(&["first", "later"], cx);
+    go_to(&store, "a", "", cx);
+    let read = daemon.hold::<methods::DraftsGet>();
+    new_chat(&store, None, "", cx);
+    assert_eq!(shown(&store, cx).as_deref(), Some("first"));
+    go_to(&store, "a", "", cx);
+    disk.offer(&daemon, &["later", "first"]);
+    new_chat(&store, None, "", cx);
+    assert!(store.read_with(cx, |s, _| s.draft_reading()));
+    assert_eq!(shown(&store, cx).as_deref(), Some("later"));
+    read.release();
+    cx.run_until_parked();
+    assert_eq!(shown(&store, cx).as_deref(), Some("later"));
+}
