@@ -5,7 +5,6 @@ import 'package:conduit/features/calendar/views/calendar_calendars_sheet.dart';
 
 import 'dart:async';
 
-import 'package:conduit/shared/widgets/own_first_text.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -759,6 +758,68 @@ void main() {
       expect(session.wire.stored('ev-mine')!['title'], 'Planning');
     });
 
+    testWidgets(
+      'of a new event closes its page, and leads back to the form with '
+      'what was typed in it since',
+      (tester) async {
+        final session = await pumpCalendar(tester);
+        await openAdd(tester);
+        await typeInto(tester, 'calendar-editor-title', 'Seed swap');
+        final gate = session.wire.holdWrites = Completer<void>();
+        await tester.tap(find.byKey(_save));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Seed swap'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        await typeInto(tester, 'calendar-editor-title', 'Seed fair');
+        await tester.tap(find.byKey(_save));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Seed fair'));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit'), findsOneWidget);
+
+        session.wire.rejectWrites = (status: 422, detail: 'No room');
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(session.wire.writes, hasLength(1));
+        expect(find.text('Edit'), findsNothing);
+        expect(find.text('Seed fair'), findsNothing);
+        expect(find.textContaining('says: "No room"'), findsOneWidget);
+
+        session.wire.rejectWrites = null;
+        await tester.tap(find.text('New Event'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(_save));
+        await tester.pumpAndSettle();
+        expect((session.wire.writes.last.data as Map)['title'], 'Seed fair');
+        expect(session.wire.writes.last.uri.path, endsWith('/events/create'));
+        expect(find.text('Seed fair'), findsOneWidget);
+      },
+    );
+
+    testWidgets('after the account changed is refused and keeps the form', (
+      tester,
+    ) async {
+      final session = await pumpCalendar(tester);
+      await openAdd(tester);
+      await typeInto(tester, 'calendar-editor-title', 'Standup');
+
+      session.switchAccount();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_save));
+      await tester.pumpAndSettle();
+
+      expect(session.wire.writes, isEmpty);
+      expect(
+        find.text(
+          'The account changed while this was open. Close it and try again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(_save), findsOneWidget);
+    });
+
     testWidgets('after the account changed is refused and keeps the form', (
       tester,
     ) async {
@@ -894,34 +955,25 @@ void main() {
       expect(find.byKey(_save), findsNothing);
     });
 
-    testWidgets('while a save is on its way nothing asks or closes, and the '
-        'save then closes the editor', (tester) async {
+    testWidgets('a new event closes the form with Save, and the agenda has it '
+        'before the server', (tester) async {
       final session = await pumpCalendar(tester);
       await openAdd(tester);
-      await typeInto(tester, 'calendar-editor-title', 'Renamed');
-      final gate = Completer<void>();
-      session.wire.holdWrites = gate;
-
+      await typeInto(tester, 'calendar-editor-title', 'Seed swap');
+      final gate = session.wire.holdWrites = Completer<void>();
       await tester.tap(find.byKey(_save));
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(session.wire.writes, hasLength(1));
-
-      await tester.tap(find.byTooltip('Close').last);
-      await tester.pumpAndSettle();
-      expect(find.text(_discardTitle), findsNothing);
-      await tester.drag(find.text('New Event').last, const Offset(0, 400));
-      await tester.pumpAndSettle();
-      expect(find.text(_discardTitle), findsNothing);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text(_discardTitle), findsNothing);
-      expect(find.byKey(_save), findsOneWidget);
-
-      gate.complete();
       await tester.pumpAndSettle();
       expect(find.byKey(_save), findsNothing);
-      expect(find.text(_discardTitle), findsNothing);
-      expect((session.wire.writes.single.data as Map)['title'], 'Renamed');
+      expect(find.text('Seed swap'), findsOneWidget);
+
+      // Opened meanwhile, it is there, and stays as the server takes it.
+      await tester.tap(find.text('Seed swap'));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+      expect(session.wire.writes, hasLength(1));
     });
 
     testWidgets('a change closes the form with Save, and the agenda has it '
@@ -1269,8 +1321,8 @@ void main() {
       expect(tester.getRect(find.byKey(_save)), save);
     });
 
-    testWidgets('in landscape with the keyboard up the form, Save and a long '
-        'error scroll as one and nothing overflows', (tester) async {
+    testWidgets('in landscape with the keyboard up the form and Save scroll as '
+        'one and nothing overflows', (tester) async {
       final session = await pumpCalendar(tester);
       // A phone on its side with the keyboard up leaves a strip of screen.
       tester.view.physicalSize = const Size(844, 390);
@@ -1304,22 +1356,7 @@ void main() {
       );
 
       await typeInto(tester, 'calendar-editor-title', 'Renamed');
-      session.wire.rejectWrites = (
-        status: 400,
-        detail: List.filled(40, 'The server explains at length.').join(' '),
-      );
-      await tester.ensureVisible(find.byKey(_save));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(_save));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      final error = tester.widget<OwnFirstText>(
-        find.byKey(const Key('calendar-editor-error')),
-      );
-      expect(error.maxLines, 3);
-
       // Save is reached by scrolling the sheet, and works from there.
-      session.wire.rejectWrites = null;
       await tester.ensureVisible(find.byKey(_save));
       await tester.pumpAndSettle();
       final keyboardTop = 390 - 160;

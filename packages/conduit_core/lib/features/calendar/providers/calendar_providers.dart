@@ -5,6 +5,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:collection/collection.dart';
+import 'package:dio/dio.dart';
+import 'package:uuid/uuid.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart'
@@ -38,6 +40,15 @@ final class CalendarUnavailableException implements Exception {
 final class CalendarOwnerChangedException extends StateError {
   CalendarOwnerChangedException()
     : super('The account changed since this calendar was opened');
+}
+
+/// Thrown for a change of an event made here that the server never made. That is told
+/// with the event, which has the change ([CalendarAgenda.unmade]).
+final class CalendarEventNotMadeException implements Exception {
+  const CalendarEventNotMadeException();
+
+  @override
+  String toString() => 'CalendarEventNotMadeException';
 }
 
 /// Why an operation was refused before any request was made.
@@ -272,6 +283,14 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// agenda that was read after the server took it.
   final _changes = <_Change>[];
 
+  /// The events made here, by the id of the app's own that each keeps: the server
+  /// gives its id only with its answer, and an open page, a row or a change on its
+  /// way would lose the event then.
+  final _made = <String, _Change>{};
+
+  /// Those ids, by the server's.
+  final _ownIds = <String, String>{};
+
   /// By id, an event whose last change was refused, as it was before that. One of a
   /// series has its times from the server alone.
   final _beforeRefused = <String, CalendarEventModel>{};
@@ -309,6 +328,8 @@ class CalendarAgenda extends _$CalendarAgenda {
     _filter = const <String>{};
     _answers.removeWhere((_, answer) => !_isCurrent(answer.owner));
     _changes.removeWhere((change) => !_isCurrent(change.owner));
+    _made.removeWhere((_, change) => !_isCurrent(change.owner));
+    _ownIds.removeWhere((_, id) => !_made.containsKey(id));
     _beforeRefused.clear();
     if (_defaultAsked case final last? when !_isCurrent(last.owner)) {
       _defaultAsked = null;
@@ -380,10 +401,15 @@ class CalendarAgenda extends _$CalendarAgenda {
   }) async {
     final operation = await _admit(owner);
     final before = [..._changes];
-    final event = await operation.api.getCalendarEvent(
-      eventId,
-      authSnapshot: operation.owner._auth,
-    );
+    final made = _made[eventId];
+    final event = made != null && !made.over.isCompleted
+        ? made.making!
+        : _named(
+            await operation.api.getCalendarEvent(
+              await _serverId(eventId),
+              authSnapshot: operation.owner._auth,
+            ),
+          );
     // Read while a change was on its way, it can be from before that.
     final changes = [
       for (final change in {...before, ..._changes})
@@ -436,30 +462,178 @@ class CalendarAgenda extends _$CalendarAgenda {
       endIso: isoWithOffset(startAtNs + 60 * 1000000000, zone),
       authSnapshot: owner._auth,
     );
-    final found = items.whereType<CalendarEventModel>().where(
-      (item) => item.id == eventId && item.startAtNs == startAtNs,
+    final found = items.whereType<CalendarEventModel>().map(_named).where(
+      (item) =>
+          item.id == (_ownIds[eventId] ?? eventId) &&
+          item.startAtNs == startAtNs,
     );
     return _stillOwned(owner, found.isEmpty ? null : found.first);
   }
 
-  /// Creates [form]'s event. The destination calendar has to be one the account
-  /// can write to.
+  /// [makeEvent], for who waits until it is made.
   Future<CalendarEventModel> createEvent(
     CalendarEventForm form, {
     required CalendarOwner owner,
-  }) async {
-    final operation = await _admit(owner);
-    final access = _requireAccess();
-    if (form.calendarId == scheduledTasksCalendarId ||
-        !_canWriteTo(access, form.calendarId)) {
-      throw const CalendarPermissionException(CalendarDenial.notWritable);
-    }
-    final created = await operation.api.createCalendarEvent(
-      form,
-      authSnapshot: operation.owner._auth,
+  }) => makeEvent(form, owner: owner).made;
+
+  /// Makes [form]'s event. The destination calendar has to be one the account
+  /// can write to.
+  ///
+  /// The agenda has it at once, by an id of its own that it keeps; what is asked of it
+  /// meanwhile goes out after it. Refused, it is gone again with that, and
+  /// [unmade] has it. [inPlaceOf]: the id of one that was not made, and is not to be
+  /// told of any more.
+  ({CalendarEventModel event, Future<CalendarEventModel> made}) makeEvent(
+    CalendarEventForm form, {
+    required CalendarOwner owner,
+    String? inPlaceOf,
+  }) {
+    _made.remove(inPlaceOf);
+    final event = form.asEvent('own_${const Uuid().v4()}', userId: owner.userId);
+    final change = _Change(owner, event);
+    // One after the other: what comes of the first is known before the next is made.
+    final alike = [
+      for (final other in _made.values)
+        if (other.making!.isLike(event)) other.over.future,
+    ];
+    final pressedAt = ref.read(calendarClockProvider)();
+    final data = agendaOf(owner);
+    final before = {
+      if (data != null)
+        for (final item in (_asRead[data] ?? data).items)
+          if (item is CalendarEventModel) item.id,
+    };
+    bool isNew(CalendarEventModel item) =>
+        !before.contains(item.id) &&
+        !_made.containsKey(item.id) &&
+        !_ownIds.containsKey(item.id) &&
+        item.isLike(event);
+    bool may(CalendarAgendaData? data) =>
+        form.calendarId != scheduledTasksCalendarId &&
+        (data?.calendars.any(
+              (calendar) =>
+                  calendar.id == form.calendarId &&
+                  data.access!.canWrite(calendar),
+            ) ??
+            false);
+    _made[event.id] = change;
+    final made = _atOnce(
+      owner,
+      change: change,
+      shows: data?.access != null && may(data),
+      shown: (data) {
+        final events = data.items.whereType<CalendarEventModel>();
+        if (events.any((item) => item.id == event.id)) return data;
+        // Read after it was made, and before the answer came.
+        final read = change.taken ? null : events.where(isNew).firstOrNull;
+        return data.copyWith(
+          items: [
+            for (final item in data.items)
+              if (read != null &&
+                  item is CalendarEventModel &&
+                  item.id == read.id)
+                item.named(event.id)
+              else
+                item,
+            if (read == null && data.covers(event)) event,
+          ].sortedBy<num>((item) => item.startAtNs),
+        );
+      },
+      send: () async {
+        await Future.wait(alike);
+        final operation = await _admit(owner);
+        if (!may(_requireAgenda(owner))) {
+          throw const CalendarPermissionException(CalendarDenial.notWritable);
+        }
+        CalendarEventModel stored;
+        try {
+          stored = await operation.api.createCalendarEvent(
+            form,
+            authSnapshot: operation.owner._auth,
+          );
+        } on DioException catch (error) {
+          // Without the server's word it can be there all the same.
+          final found = (error.response?.statusCode ?? 500) < 500
+              ? null
+              : await _findMade(event, owner, isNew, since: pressedAt);
+          if (found == null) rethrow;
+          stored = found;
+        }
+        if (_isCurrent(owner)) _ownIds[stored.id] = event.id;
+        return _named(stored);
+      },
     );
-    await _reload(owner);
-    return created;
+    return (event: event, made: made);
+  }
+
+  /// The event that [isNew], made since [since] by the server's own time, where it
+  /// tells one: the first of several. Null too where the server doesn't answer.
+  Future<CalendarEventModel?> _findMade(
+    CalendarEventModel event,
+    CalendarOwner owner,
+    bool Function(CalendarEventModel event) isNew, {
+    required DateTime since,
+  }) async {
+    final zone = ref.read(calendarZoneProvider);
+    try {
+      final read = await owner._api.readCalendarEvents(
+        startIso: isoWithOffset(event.startAtNs, zone),
+        endIso: isoWithOffset(event.startAtNs + 60 * 1000000000, zone),
+        calendarIds: [event.calendarId],
+        authSnapshot: owner._auth,
+      );
+      if (!_isCurrent(owner)) return null;
+      final ago = ref.read(calendarClockProvider)().difference(since);
+      final pressedAt = read.answeredAt?.subtract(ago).microsecondsSinceEpoch;
+      return read.items
+          .whereType<CalendarEventModel>()
+          .where(isNew)
+          .where(
+            (item) =>
+                pressedAt == null ||
+                item.createdAtNs == null ||
+                item.createdAtNs! >= pressedAt * 1000,
+          )
+          .sortedBy<num>((item) => item.createdAtNs ?? 0)
+          .firstOrNull;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Whether event [eventId] was to be made here, and was not.
+  bool isUnmade(String eventId) => _made[eventId]?.refused ?? false;
+
+  /// Event [eventId], which was not made ([isUnmade]), with what was changed in it
+  /// since; null where it was deleted since, or is made in another's place.
+  CalendarEventModel? unmade(String eventId) {
+    final change = _made[eventId];
+    if (change == null || !change.refused || change.deleted) return null;
+    return change.later.fold(
+      change.making!,
+      (event, later) => event!.changedBy(later._own, series: false),
+    );
+  }
+
+  /// Event [eventId], which was not made, is not wanted any more either.
+  void letGo(String eventId) => _made[eventId]?.deleted = true;
+
+  /// The id to ask the server for event [id] with, once it has one.
+  Future<String> _serverId(String id) async {
+    final change = _made[id];
+    if (change == null) return id;
+    await change.over.future;
+    return _ownIds.entries
+            .where((entry) => entry.value == id)
+            .firstOrNull
+            ?.key ??
+        (throw const CalendarEventNotMadeException());
+  }
+
+  /// [event], as the server has it, by the id it goes by here.
+  CalendarEventModel _named(CalendarEventModel event) {
+    final id = _ownIds[event.id];
+    return id == null ? event : event.named(id);
   }
 
   /// Applies [update] to [event], which is the event as the editor loaded it.
@@ -483,6 +657,7 @@ class CalendarAgenda extends _$CalendarAgenda {
       update,
       builtOn: _changesIn[event] ?? const [],
     );
+    _made[event.id]?.later.add(change);
     final earlier = [
       for (final change in _changes)
         if (change.eventId == event.id) change.over.future,
@@ -554,10 +729,12 @@ class CalendarAgenda extends _$CalendarAgenda {
         if (denied(data) case final denial?) {
           throw CalendarPermissionException(denial);
         }
-        return operation.api.updateCalendarEvent(
-          event.id,
-          change.update,
-          authSnapshot: operation.owner._auth,
+        return _named(
+          await operation.api.updateCalendarEvent(
+            await _serverId(event.id),
+            change.update,
+            authSnapshot: operation.owner._auth,
+          ),
         );
       },
     );
@@ -573,6 +750,7 @@ class CalendarAgenda extends _$CalendarAgenda {
   }) {
     bool may(CalendarAgendaData? data) =>
         data?.access?.canEdit(event, data.calendars) ?? false;
+    _made[event.id]?.deleted = true;
     return _atOnce(
       owner,
       shows: event.isStored && may(agendaOf(owner)),
@@ -589,8 +767,14 @@ class CalendarAgenda extends _$CalendarAgenda {
         if (!may(data)) {
           throw const CalendarPermissionException(CalendarDenial.notWritable);
         }
+        final String id;
+        try {
+          id = await _serverId(event.id);
+        } on CalendarEventNotMadeException {
+          return;
+        }
         await operation.api.deleteCalendarEvent(
-          event.id,
+          id,
           authSnapshot: operation.owner._auth,
         );
       },
@@ -626,7 +810,11 @@ class CalendarAgenda extends _$CalendarAgenda {
             ? _beforeRefused.putIfAbsent(before.id, () => before)
             : _beforeRefused[before.id] = before;
       }
-      if (_changes.remove(change)) _showChanges();
+      final making = change.making;
+      final shown = _changes.remove(change);
+      // With it goes what was asked of it.
+      if (making != null) _changes.removeWhere((c) => c.eventId == making.id);
+      if (shown) _showChanges();
       // Told first: a page that reads meanwhile could be closed before.
       if (_buildDropped) unawaited(_reload(owner));
       rethrow;
@@ -755,8 +943,17 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// [data], as it was read, with the changes it was read without.
   CalendarAgendaData _withChanges(CalendarAgendaData data) {
     final access = data.access;
-    if (access == null || _answers.isEmpty && _changes.isEmpty) return data;
-    final changed = _changes.fold(data, (data, change) => change.shown(data));
+    if (access == null ||
+        _answers.isEmpty && _changes.isEmpty && _ownIds.isEmpty) {
+      return data;
+    }
+    final named = data.copyWith(
+      items: [
+        for (final item in data.items)
+          item is CalendarEventModel ? _named(item) : item,
+      ],
+    );
+    final changed = _changes.fold(named, (data, change) => change.shown(data));
     final shown = changed.copyWith(
       access: access.withAnswers(
         {
@@ -800,7 +997,7 @@ class CalendarAgenda extends _$CalendarAgenda {
       throw const CalendarPermissionException(CalendarDenial.notInvited);
     }
     return operation.api.rsvpCalendarEvent(
-      event.id,
+      await _serverId(event.id),
       status,
       authSnapshot: operation.owner._auth,
     );
@@ -896,15 +1093,13 @@ class CalendarAgenda extends _$CalendarAgenda {
       limit: limit,
       authSnapshot: operation.owner._auth,
     );
-    return _stillOwned(owner, page);
-  }
-
-  CalendarAccess _requireAccess() {
-    final access = state.asData?.value.access;
-    if (access == null) {
-      throw const CalendarPermissionException(CalendarDenial.notLoaded);
-    }
-    return access;
+    return _stillOwned(
+      owner,
+      CalendarEventSearchPage(
+        items: [for (final event in page.items) _named(event)],
+        total: page.total,
+      ),
+    );
   }
 
   void _requireStored(CalendarEventModel event) {
@@ -913,13 +1108,6 @@ class CalendarAgenda extends _$CalendarAgenda {
         CalendarDenial.scheduledTaskEntry,
       );
     }
-  }
-
-  bool _canWriteTo(CalendarAccess access, String calendarId) {
-    for (final calendar in state.asData?.value.calendars ?? const []) {
-      if (calendar.id == calendarId) return access.canWrite(calendar);
-    }
-    return false;
   }
 
   CalendarRange _defaultRange() {
@@ -1118,7 +1306,7 @@ class CalendarAgenda extends _$CalendarAgenda {
 
 /// A change shown from the press on.
 final class _Change {
-  _Change(this.owner)
+  _Change(this.owner, [this.making])
     : before = null,
       series = false,
       _own = const CalendarEventUpdate({}),
@@ -1129,16 +1317,22 @@ final class _Change {
     CalendarEventModel event,
     this._own, {
     required List<_Change> builtOn,
-  }) : before = event,
+  }) : making = null,
+       before = event,
        series = event.isRecurring || builtOn.any((change) => change.series),
        _builtOn = builtOn;
 
   final CalendarOwner owner;
   late final CalendarAgendaData Function(CalendarAgendaData data) shown;
 
+  /// The event it makes, as it was asked for, with what was asked of that since.
+  final CalendarEventModel? making;
+  final later = <_Change>[];
+  bool deleted = false;
+
   /// The event it is of, where it is a change of one.
   final CalendarEventModel? before;
-  String? get eventId => before?.id;
+  String? get eventId => (making ?? before)?.id;
 
   /// Whether the server may still have that as a series, or is to make it one.
   final bool series;
