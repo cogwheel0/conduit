@@ -2794,6 +2794,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "id": "n2",
   "pageId": "p2",
+  "newest": true,
   "accountId": "account-1"
 }''',
 

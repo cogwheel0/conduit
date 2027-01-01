@@ -55,6 +55,7 @@
   "desktopNoteEnhancing": "Amélioration…",
   "desktopNoteGeneratingTitle": "Génération d’un titre…",
   "desktopNoteLoadFailed": "Impossible d’ouvrir cette note.",
+  "desktopNoteShownInCopy": "Le texte affiché ici se trouve dans une copie en conflit. La note elle-même contient l’autre version.",
   "desktopNoteCopyKept": "Cette note a été modifiée à deux endroits. L’autre version se trouve dans une copie en conflit.",
   "desktopNoteOpenCopy": "Ouvrir la copie",
   "desktopNoteUnsavedTitle": "Conserver vos modifications de « {title} » ?",

@@ -37306,25 +37306,30 @@ public struct NotePageDto: Codable, Equatable, Sendable {
 }
 
 /// Params for `notes.get` and `notes.discardDraft`: the note, and the page (by
-/// default the main page). [accountId]: as in [NoteRef].
+/// default the main page). [accountId]: as in [NoteRef]. With [newest] `notes.get`
+/// asks the server before it takes the note stored here.
 public struct NoteOpen: Codable, Equatable, Sendable {
   public var id: String
   public var pageId: String?
+  public var newest: Bool
   public var accountId: String?
 
   public init(
     id: String,
     pageId: String? = nil,
+    newest: Bool = false,
     accountId: String? = nil
   ) {
     self.id = id
     self.pageId = pageId
+    self.newest = newest
     self.accountId = accountId
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case pageId
+    case newest
     case accountId
   }
 
@@ -37332,6 +37337,7 @@ public struct NoteOpen: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.newest = try container.decodeIfPresent(Bool.self, forKey: .newest) ?? false
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
@@ -37339,6 +37345,7 @@ public struct NoteOpen: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encode(self.newest, forKey: .newest)
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
@@ -62342,7 +62349,7 @@ let wireEntries: [UInt64] = [
   0x9c6e3bc238e4, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
-  0xa626f3d0f16a, // dto NoteOpen
+  0x4b5c8ba30674, // dto NoteOpen
   0x63507e5d4803, // dto NotePageDto
   0x8289b9fcb4a9, // dto NotePin
   0x3b4558ffda3a, // dto NoteQuery

@@ -422,6 +422,7 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesDiscardDraft>(&NoteOpen {
             id: self.id.clone(),
             page_id: Some(self.page_id.clone()),
+            newest: false,
             account_id: self.opened_under.clone(),
         });
         cx.spawn_in(window, async move |this, cx| {

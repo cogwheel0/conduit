@@ -2043,6 +2043,7 @@ class RpcSession {
         note: await _requireNotes().get(
           open.id,
           pageId: open.pageId,
+          newest: open.newest,
           from: open.accountId,
         ),
       ),

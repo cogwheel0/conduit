@@ -90,6 +90,7 @@ fn a_page_being_written_in_stays_until_it_rests(cx: &mut TestAppContext) {
     stored.changed(text_ops(WEB), &pane, vcx);
     wait(vcx, Duration::from_secs(2));
     assert_eq!(shown(&pane, vcx), before, "changed under the caret");
+    assert!(!says_shown_in_copy(&pane, vcx), "in no copy");
 
     write(&pane, "and moss ", vcx);
     wait(vcx, SAVE_DELAY);
@@ -203,6 +204,11 @@ fn a_file_attached_while_writing_shows_and_saves_nothing(cx: &mut TestAppContext
     assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
 }
 
+/// Whether the footer says, in place of "Saved", that the copy has the text shown.
+fn says_shown_in_copy(pane: &Entity<NotePane>, vcx: &mut VisualTestContext) -> bool {
+    pane.read_with(vcx, |p, _| p.save == SaveState::Saved && p.copy.holds_shown)
+}
+
 fn says_copy(pane: &Entity<NotePane>, vcx: &mut VisualTestContext) -> bool {
     pane.read_with(vcx, |p, _| p.copy.shown())
 }
@@ -221,9 +227,15 @@ fn a_copy_that_comes_while_the_note_is_open_is_told(cx: &mut TestAppContext) {
     stored.has_copy(Some(("c5", 6)), 6);
     stored.changed(text_ops(WEB), &pane, vcx);
     assert!(!says_copy(&pane, vcx), "it holds the very text shown");
+    assert!(says_shown_in_copy(&pane, vcx));
+    let before = shown(&pane, vcx);
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(says_shown_in_copy(&pane, vcx), "asked once more");
+    assert_eq!(shown(&pane, vcx), before);
     wait(vcx, NOTE_REST);
     assert_eq!(bench::text(&pane, vcx), WEB);
     assert!(says_copy(&pane, vcx));
+    assert!(!says_shown_in_copy(&pane, vcx));
 
     pane.update(vcx, |p, cx| p.dismiss_copy(cx));
     stored.changed(text_ops("Ridge at dusk"), &pane, vcx);
@@ -401,6 +413,23 @@ fn a_note_deleted_elsewhere_goes_on_in_what_is_left_of_it(cx: &mut TestAppContex
         assert_eq!(p.note_id(), "local:c1");
         assert!(p.recovered);
     });
+}
+
+/// Shown as it is stored, the server then says that the account may not read it any
+/// more: it closes. Any other failure leaves it.
+#[gpui_kit::test]
+fn a_note_that_may_not_be_read_any_more_closes(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    for (code, closes) in [("rpc.timeout", false), ("rpc.unauthorized", true)] {
+        daemon.on::<methods::NotesGet>(move |_| {
+            Err(conduit_daemon::protocol::error(code, "refused"))
+        });
+        pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+        vcx.run_until_parked();
+        let closed = pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)));
+        assert_eq!(closed, closes, "{code}");
+    }
 }
 
 /// Words that were stored before the server could refuse them, and the page

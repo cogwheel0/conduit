@@ -7,7 +7,8 @@ import 'package:conduit_core/database/daos/outbox_https_only.dart'
     show kHttpsOnlyError;
 import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/account_storage_isolation.dart';
-import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/app_database.dart'
+    show AppDatabase, NoteRow;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/error/api_error.dart';
@@ -37,6 +38,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
@@ -46,6 +48,8 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'event_bus.dart';
 import 'settled.dart';
+
+part 'notes_service_behind.dart';
 
 /// Implements `notes.*` over the core's note providers.
 ///
@@ -174,6 +178,7 @@ final class NotesService {
   Future<NoteDetail?> get(
     String requested, {
     String? pageId,
+    bool newest = false,
     String? from,
   }) async {
     var id = requested;
@@ -231,6 +236,24 @@ final class NotesService {
           ),
         );
       }
+      // Any other one stored for the account is shown as it is, and the
+      // server's read behind it, unless that said it has none for it.
+      if (row != null &&
+          !newest &&
+          !_askFirst.contains((scope, id)) &&
+          await _readableHere(db, row)) {
+        account.require('note $id was read');
+        _readBehind(account, db, row);
+        return _naming(
+          copy,
+          _detail(
+            Note.fromJson(noteRowToServer(row)),
+            access,
+            pageId: pageId,
+            scope: scope,
+          ),
+        );
+      }
     }
     // Read fresh: the provider caches by id, and a note edited in another
     // window or on another device should not open as it was.
@@ -242,6 +265,7 @@ final class NotesService {
         if (!_container.read(isOnlineProvider)) throw _notReached(id);
         return null;
       }
+      _askFirst.remove((scope, id));
       if (db == null) {
         return _detail(note, access, pageId: pageId, scope: scope);
       }
@@ -262,10 +286,24 @@ final class NotesService {
       );
     } on Object catch (error) {
       if (_notFound(error)) return null;
+      if (_forbidden(error)) {
+        throw RpcError(
+          code: ConduitErrorCodes.unauthorized,
+          debugMessage: 'note $id may not be read any more',
+        );
+      }
       if (noteServerNotReached(error)) throw _notReached(id);
       rethrow;
     }
   }
+
+  /// Notes whose stored copy the server gave this account no other for: they are
+  /// asked for before they are shown, by account.
+  final Set<(String?, String)> _askFirst = <(String?, String)>{};
+
+  /// Notes being read behind their stored copy ([_readBehind]).
+  final Map<(String?, String), Future<void>> _behind =
+      <(String?, String), Future<void>>{};
 
   /// Not on this device, and its server can't be asked: not a missing note.
   static RpcError _notReached(String id) => RpcError(

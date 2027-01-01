@@ -145,12 +145,14 @@ abstract class NotePageDto with _$NotePageDto {
 }
 
 /// Params for `notes.get` and `notes.discardDraft`: the note, and the page (by
-/// default the main page). [accountId]: as in [NoteRef].
+/// default the main page). [accountId]: as in [NoteRef]. With [newest] `notes.get`
+/// asks the server before it takes the note stored here.
 @freezed
 abstract class NoteOpen with _$NoteOpen {
   const factory NoteOpen({
     required String id,
     String? pageId,
+    @Default(false) bool newest,
     String? accountId,
   }) = _NoteOpen;
 
