@@ -961,6 +961,77 @@ void main() {
         );
       }
 
+      testWidgets('is shown as stored again at once when refused, not when it '
+          'was read again', (tester) async {
+        final rig = await renamed(tester);
+        final hold = rig.wire.holdWrites = Completer<void>();
+        await rig.change(field('save'), true);
+        await rig.open(event);
+        expect(rig.row(event, '$event-title').title, 'Renamed');
+
+        rig.wire.rejectWrites = (status: 500, detail: 'no');
+        final read = rig.wire.holdEventReads = Completer<void>();
+        hold.complete();
+        await rig._settle(Future<void>.value());
+        expect(rig.row(event, '$event-title').title, 'Planning');
+
+        read.complete();
+        await rig._settle(Future<void>.value());
+        expect(rig.row(event, '$event-title').title, 'Planning');
+      });
+
+      testWidgets('moved to a month that is shown by then, is where it was '
+          'once refused, also where it cannot be read again', (tester) async {
+        final rig = await renamed(tester);
+        final before = rig.row(event, '$event-title').subtitle;
+        final hold = rig.wire.holdWrites = Completer<void>();
+        await rig.change(field('start-date'), '2026-11-03T00:00:00.000');
+        await rig.change(field('save'), true);
+        // As stored, it is in no other month.
+        rig.wire.agendaOverride = [];
+        await rig.change('$calendarGridId:month', '2026-11-01');
+        await rig.open(event);
+        expect(rig.row(event, '$event-title').subtitle, isNot(before));
+
+        rig.wire
+          ..rejectWrites = (status: 500, detail: 'no')
+          ..denyDetail = true;
+        hold.complete();
+        await rig._settle(Future<void>.value());
+
+        final shown = rig.row(event, '$event-title');
+        expect((shown.title, shown.subtitle), ('Planning', before));
+      });
+
+      for (final answers in [true, false]) {
+        testWidgets(
+          'refused while its form is opened again, keeps what was typed where '
+          'the read for that form ${answers ? 'answers' : 'fails'} after',
+          (tester) async {
+            final rig = await renamed(tester);
+            final hold = rig.wire.holdWrites = Completer<void>();
+            await rig.change(field('save'), true);
+            final read = rig.wire.holdEventReads = Completer<void>();
+            unawaited(rig.module.hydrate(editor, _l10n));
+            await rig._settle(Future<void>.value());
+            expect(rig.titles(editor), isNot(contains('Renamed')));
+
+            rig.wire.rejectWrites = (status: 500, detail: 'no');
+            surface.answer = 'edit';
+            hold.complete();
+            await rig._settle(Future<void>.value());
+            expect(rig.row(editor, field('title')).value, 'Renamed');
+            await rig.change(field('title'), 'Renamed again');
+
+            rig.wire.denyDetail = !answers;
+            read.complete();
+            await rig._settle(Future<void>.value());
+            expect(rig.row(editor, field('title')).value, 'Renamed again');
+            expect(rig.page(editor).edited, isTrue);
+          },
+        );
+      }
+
       testWidgets('is left at the month when its notice is put away', (
         tester,
       ) async {

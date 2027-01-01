@@ -582,7 +582,10 @@ class CalendarSettingsPages extends SettingsPageModule {
     final over = view.changing && !changing;
     view.changing = changing;
     if (!over) return;
-    view.event = _listed(view.event.key) ?? view.event;
+    // What was read before can be what was refused.
+    view
+      ..event = _listed(view.event.key) ?? view.event
+      ..fresh = null;
     final l10n = _l10n;
     if (l10n == null || !view.snapshot(_data).shouldFetch) return;
     unawaited(_loadEvent(l10n, view));
@@ -759,7 +762,12 @@ class CalendarSettingsPages extends SettingsPageModule {
         Uri.decodeComponent(editor.key),
         owner: owner,
       );
-      if (!_current(owner) || !identical(_editors[editor.key], editor)) return;
+      // Filled in again since ([_editAgain]), it keeps what was typed.
+      if (!_current(owner) ||
+          !identical(_editors[editor.key], editor) ||
+          editor.draft != null) {
+        return;
+      }
       final draft = CalendarEventDraft.edit(stored, zone: _zone);
       editor
         ..draft = draft
@@ -970,6 +978,7 @@ class CalendarSettingsPages extends SettingsPageModule {
       );
     } catch (error) {
       if (!_notifier.isCurrentOwner(owner)) return;
+      _putBack(l10n, draft.original!);
       if (_owner == null && !NativeSheetBridge.instance.settingsSheetOpen) {
         tellCalendarEventNotSaved(_ref.container, owner, draft, error);
         return;
@@ -996,6 +1005,17 @@ class CalendarSettingsPages extends SettingsPageModule {
       );
       if (answer == 'edit') await _editAgain(l10n, owner, draft);
     }
+  }
+
+  /// A page of [stored] that was opened in the days its change would have moved it
+  /// to: those have it no more, and it is where it was.
+  void _putBack(AppLocalizations l10n, CalendarEventModel stored) {
+    final view = _events[stored.key];
+    if (view == null || stored.isRecurring || _listed(stored.key) != null) {
+      return;
+    }
+    view.event = stored;
+    unawaited(_drawEvent(l10n, view));
   }
 
   /// Opens the form of [draft]'s event as it was filled in: here while the
