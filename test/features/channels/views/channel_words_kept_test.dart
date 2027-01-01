@@ -114,6 +114,7 @@ void main() {
   }
 
   Future<void> send(WidgetTester tester) async {
+    await tester.showKeyboard(box());
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -245,6 +246,8 @@ void main() {
       app = start();
       await open(tester, app, 'c1');
       check(words(tester)).equals('Yes, at six');
+      // The keyboard stays away until the box is touched.
+      check(tester.widget<EditableText>(box()).focusNode.hasFocus).isFalse();
       expect(
         find.text('Replying to Robin'),
         answers ? findsOneWidget : findsNothing,

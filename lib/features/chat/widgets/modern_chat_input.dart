@@ -625,6 +625,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _focusNode.addListener(() {
       if (!mounted || _isDeactivated) return;
       final hasFocus = _focusNode.hasFocus;
+      // It is told of other changes, too, and words that come back are an edit.
+      final isLost = _hasComposerFocus && !hasFocus;
       if (hasFocus) {
         _keyboardShortcuts.used();
         _keyboardPutAway = false;
@@ -660,7 +662,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         // Only restore when text is non-empty (excludes post-send clear),
         // the widget is enabled, and autofocus hasn't been explicitly
         // suppressed (excludes body tap / scroll dismiss).
-        if (!hasFocus &&
+        if (isLost &&
+            !hasFocus &&
             widget.enabled &&
             !_expandModalOpen &&
             !_isFallbackAttachmentPanelVisible &&
