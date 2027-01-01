@@ -5,9 +5,8 @@
 //!   then the date), by the core's rule ([`timeline_days`]).
 //! * Messages from one sender **group** under one name and avatar while
 //!   they follow each other within [`GROUP_WINDOW_MS`]; a day, another
-//!   sender, a gap or an app's private answer starts a new group (the
-//!   phone groups by sender alone; a desktop log is read across longer
-//!   gaps).
+//!   sender, a gap or an app's private answer starts a new group, by the
+//!   core's rule (`channelPostHasHeading`).
 //! * An app's **private answer** follows its message.
 //! * **Older** heads the list while earlier messages are left to load.
 
@@ -17,7 +16,8 @@ use conduit_protocol::{ChannelAppReplyEvent, ChannelMessageDto};
 use crate::l10n::L10n;
 use crate::views::timeline_days::timeline_days;
 
-/// Within this, a sender's messages share one heading.
+/// Within this, a sender's messages share one heading. The core's
+/// `kChannelPostPause`: `channel_post_headings.json` holds both to it.
 pub const GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -338,6 +338,47 @@ mod tests {
             ]
         );
         assert!(rows.iter().any(|r| r.key() == "r-d-a1"));
+    }
+
+    #[test]
+    fn the_cores_shared_heading_cases() {
+        use crate::shared_cases::{cases, same, str_at, verdict};
+        const FILE: &str = "channel_post_headings.json";
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let f = case.take(&["posts", "headings"]);
+                let posts = f["posts"].as_array().unwrap();
+                let mut answered = vec![];
+                let mut now = Local::now();
+                let messages: Vec<ChannelMessageDto> = posts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, post)| {
+                        let post = post.as_object().unwrap();
+                        let at: chrono::NaiveDateTime =
+                            str_at(post, "at").unwrap().parse().unwrap();
+                        now = at.and_local_timezone(Local).unwrap();
+                        let id = format!("m{i}");
+                        if post.contains_key("appAnswered") {
+                            answered.push(reply(&id));
+                        }
+                        let sender = str_at(post, "sender").unwrap();
+                        let mut message = message(&id, sender, now.timestamp_millis());
+                        message.reply_to_id = post.get("answers").map(|_| "a1".to_string());
+                        message
+                    })
+                    .collect();
+                let rows = channel_rows(&messages, &answered, false, true, false, &now);
+                let got: Vec<bool> = starts(&rows)
+                    .into_iter()
+                    .map(|(_, starts)| starts)
+                    .collect();
+                let want: Vec<bool> = serde_json::from_value(f["headings"].clone()).unwrap();
+                (case.name.clone(), same(got, want))
+            })
+            .collect();
+        verdict(FILE, results, &[]);
     }
 
     #[test]

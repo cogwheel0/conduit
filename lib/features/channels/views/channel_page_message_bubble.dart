@@ -36,9 +36,8 @@ class _MessageBubble extends StatelessWidget {
   final VoidCallback? onRetry;
   final String? avatarUrl;
 
-  /// Whether to show the avatar and sender name.
-  /// False for consecutive messages from the same
-  /// sender.
+  /// Whether to show the avatar, the sender's name and the time
+  /// ([channelPostHasHeading]).
   final bool showProfile;
   final String? currentUserId;
   final bool isEditing;

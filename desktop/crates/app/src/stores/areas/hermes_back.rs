@@ -14,6 +14,23 @@ impl AreasStore {
         self.changed(cx);
     }
 
+    /// Another of Hermes's lists could not be read: whether the conversations are being
+    /// read, at once if they weren't, to say if it is the gateway. Not where they have
+    /// failed already, which tells of it.
+    pub fn hermes_checked(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.failed.contains(&Area::Hermes) {
+            return false;
+        }
+        if !self.hermes_out {
+            self.read_list(Area::Hermes, cx);
+        }
+        self.hermes_out
+    }
+
+    pub fn hermes_reading(&self) -> bool {
+        self.hermes_out
+    }
+
     pub(super) fn hermes_read_ended(&mut self, cx: &mut Context<Self>) {
         if self.hermes_returning.read(self.hermes_unread()) {
             self.read_list(Area::Hermes, cx);

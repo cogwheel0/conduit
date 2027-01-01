@@ -1460,14 +1460,17 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   Widget _buildDocumentationMessage() {
     widget.debugOnShellBuild?.call();
-    final displayStatusHistory = filterVisibleStatusUpdates(
-      widget.message.statusHistory,
-      isStreaming: _uiTreatsAsStreaming,
-    );
+    final bool showingVersion = _activeVersionIndex >= 0;
+    // An earlier version keeps no steps, and those of the newest aren't its.
+    final displayStatusHistory = showingVersion
+        ? const <ChatStatusUpdate>[]
+        : filterVisibleStatusUpdates(
+            widget.message.statusHistory,
+            isStreaming: _uiTreatsAsStreaming,
+          );
     final hasStatusTimeline = displayStatusHistory.isNotEmpty;
     final activeCodeExecutions = _resolveActiveCodeExecutions();
     final hasCodeExecutions = activeCodeExecutions.isNotEmpty;
-    final bool showingVersion = _activeVersionIndex >= 0;
     final activeFiles = showingVersion
         ? widget.message.versions[_activeVersionIndex].files
         : widget.message.files;
@@ -1589,7 +1592,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
                 if (hasStatusTimeline) ...[
                   AnswerStatusTimeline(
-                    answerId: _activeAnswerId,
+                    answerId: widget.message.id as String,
                     updates: displayStatusHistory,
                     isStreaming: _uiTreatsAsStreaming,
                   ),

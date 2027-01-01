@@ -156,6 +156,9 @@ final class _Holds extends _FlagsService {
 final class _SignsIn extends HermesDashboardSignIn {
   Object? error = HermesDashboardSignInExpired(401, signedOut: true);
 
+  /// While set, the chats wait for it.
+  Completer<void>? answers;
+
   @override
   Future<HermesDashboardSignInOutcome> signIn(HermesConfig config) async {
     error = null;
@@ -171,6 +174,7 @@ final class _BehindSignIn extends HermesSessionsController {
 
   @override
   Future<List<HermesSessionSummary>> build() async {
+    await dashboard.answers?.future;
     if (dashboard.error case final error?) throw error;
     return hermesReadFrom(ref.watch(hermesApiServiceProvider)!, const [
       HermesSessionSummary(id: 'chat-1', title: 'Tide tables'),
@@ -525,13 +529,35 @@ void main() {
       await tester.pumpWidget(_host(container, const HermesSessionsTab()));
       await settle(tester);
       final ended = find.text(_l10n.answerErrorSignedOut('Gate pier'));
-      expect(ended, findsOneWidget);
+      final again = find.text(_l10n.hermesGatewaySignInAgain);
+      final connecting = find.text(_l10n.connecting);
       expect(failed, findsNothing);
       expect(retry, findsNothing);
-      await tester.tap(find.text(_l10n.hermesGatewaySignInAgain));
-      await settle(tester);
-      expect(ended, findsNothing);
-      expect(row, findsOneWidget);
+      // First with no chats known, then with some: read by itself, it goes on saying
+      // so, with its button. Signed in to, it is read because somebody asked.
+      for (final known in [false, true]) {
+        if (known) {
+          dashboard.error = HermesDashboardSignInExpired(401, signedOut: true);
+          container.invalidate(hermesSessionsProvider);
+          await settle(tester);
+          expect(row, findsOneWidget);
+        }
+        for (final asked in [false, true]) {
+          final answers = dashboard.answers = Completer<void>();
+          asked
+              ? await tester.tap(again)
+              : container.invalidate(hermesSessionsProvider);
+          await settle(tester);
+          expect(ended.hitTestable(), asked ? findsNothing : findsOne);
+          expect(again.hitTestable(), asked ? findsNothing : findsOne);
+          expect(connecting, asked && known ? findsOne : findsNothing);
+          dashboard.answers = null;
+          answers.complete();
+          await settle(tester);
+        }
+        expect(ended, findsNothing);
+        expect(row, findsOneWidget);
+      }
 
       // A proxy in front of Hermes, or a refusal of this one request.
       dashboard.error = HermesDashboardSignInExpired(401);

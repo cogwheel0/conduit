@@ -308,15 +308,10 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                                   ...accountComposerSpeech(ref),
                                   composerDraftContextProvider
                                       .overrideWithValue(
-                                        ephemeralComposerDraftContext(
-                                          scope: 'thread:${widget.channelId}',
-                                          chatId: widget.parentMessage.id,
-                                          session: (
-                                            ref.watch(apiServiceProvider),
-                                            ref.watch(
-                                              openWebUiAuthSessionEpochProvider,
-                                            ),
-                                          ),
+                                        channelDraftContext(
+                                          ref.watch,
+                                          channelId: widget.channelId,
+                                          threadId: widget.parentMessage.id,
                                         ),
                                       ),
                                 ],

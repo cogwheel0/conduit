@@ -138,10 +138,15 @@ fn an_answer_asked_elsewhere_moves_nothing_in_any_order(cx: &mut TestAppContext)
 
 /// The news of an answer that another device asked for comes before its question: it isn't
 /// drawn under the answer before it, but with its question, once the chat is read. If that
-/// fails, or brings none, it is drawn all the same.
+/// fails, or brings none or no chat, it is drawn all the same.
 #[gpui_kit::test]
 fn an_answer_is_not_drawn_before_its_question(cx: &mut TestAppContext) {
-    for what in ["its question comes", "none comes", "the read fails"] {
+    for what in [
+        "its question comes",
+        "none comes",
+        "the chat is gone",
+        "the read fails",
+    ] {
         let mut page = Page::open(stored(12), cx);
         let reads = page.daemon.calls::<methods::ChatsGet>().len();
         match what {
@@ -151,6 +156,10 @@ fn an_answer_is_not_drawn_before_its_question(cx: &mut TestAppContext) {
             }
             "none comes" => {
                 (page.daemon).returns::<methods::ChatsGet>(chat_result(stored(12)));
+            }
+            "the chat is gone" => {
+                (page.daemon)
+                    .returns::<methods::ChatsGet>(conduit_protocol::ChatResult { chat: None });
             }
             _ => {
                 (page.daemon)

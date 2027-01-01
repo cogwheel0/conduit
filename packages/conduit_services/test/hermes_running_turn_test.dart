@@ -882,6 +882,69 @@ void main() {
     });
   }
 
+  for (final here in [true, false]) {
+    test('of a message that waited in a chat left since '
+        '${here ? 'has its card, which is answered here' : 'asks nothing here, sent '
+              'by another device'}', () async {
+      final frames = <Map<String, Object?>>[];
+      gateway.answers['session.events.since'] = (_) => {
+        'epoch': 'epoch-1',
+        'truncated': false,
+        'events': [...frames],
+      };
+      void tells(String type, [Map<String, Object?> payload = const {}]) {
+        frames.add(numbered(frames.length + 8, type, payload));
+        gateway.frame(frames.last);
+      }
+
+      await open();
+      if (here) await desktop().queue('stored-1', 'Tidy the boat shed list.');
+      final waiting = {
+        ...startedRow('adm-1', 'Tidy the boat shed list.'),
+        if (here)
+          'input_id': gateway.paramsOf('prompt.submit').single['submission_id'],
+      };
+      pending = [
+        {...waiting, 'status': 'queued'},
+      ];
+      tells('session.info', {'running': false, 'pending': pending});
+      await asksNoMore();
+      subscribeWindow(events, turns, 'window', const []);
+      cards.forgetWindow('window');
+      await asksNoMore();
+
+      tells('message.start');
+      running = true;
+      pending = [waiting];
+      tells('session.info', {'running': true, 'pending': pending});
+      prompts.add(approval);
+      tells('approval.request', approval);
+      if (!here) {
+        await asksNoMore();
+        check(of(ConduitEvents.uiRequest)).isEmpty();
+        return;
+      }
+      final card = UiRequest.fromJson(
+        (await event(ConduitEvents.uiRequest)).payload,
+      );
+      check(card.messageCode).equals('hermes.approval');
+      check(card.detail['chatId']).equals(_chat);
+      final answered = asked('approval.respond');
+      requests.respond(UiResponse(requestId: card.requestId, choice: 'once'));
+      await answered;
+      check(gateway.paramsOf('approval.respond').single['prompt_id'])
+          .equals('prompt-1');
+      prompts.clear();
+      running = false;
+      pending = [];
+      tells('message.complete', {'text': 'The list is tidy.'});
+      tells('session.info', {'running': false, 'pending': <Object?>[]});
+      await asksNoMore();
+      check(turns.isRunning(_chat)).isFalse();
+      check(stops()).isEmpty();
+    });
+  }
+
   test('has all its words again after the connection was lost', () async {
     begins();
     final kept = [
