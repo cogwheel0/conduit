@@ -871,7 +871,12 @@ final class ChatsService {
   /// not an error worth a banner.
   Future<ChatDetail?> get(String id) async {
     final account = captureAccount();
-    final chat = await _get(id);
+    bool isWritten() => turns?.isRunning(id) ?? false;
+    final was = isWritten();
+    var chat = await _get(id);
+    // Its answer ended meanwhile: this can have it as before that, and nothing tells
+    // the window of it once more.
+    if (was && !isWritten()) chat = await _get(id);
     final pictures = this.pictures;
     if (chat == null || pictures == null) return chat;
     final messages = await pictures.named(

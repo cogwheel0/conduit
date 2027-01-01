@@ -370,6 +370,37 @@ void main() {
     });
   }
 
+  test("a window's read that is out as an answer asked elsewhere ends has it to "
+      'its end', () async {
+    final chats = ChatsService(
+      runtime.container,
+      events: events,
+      temporary: turns.temporary,
+    )..turns = turns;
+    addTearDown(chats.dispose);
+    owui.chats.seed(chatId, userId: 'user-ada');
+    show();
+    final ends = askedElsewhere();
+    await until(() => heard(ConduitEvents.turnStarted).isNotEmpty);
+
+    final held = owui.chats.holdChatReads = Completer<void>();
+    owui.chats.chatReadAsked = Completer<void>();
+    runtime.container.invalidate(loadConversationProvider(chatId));
+    final read = chats.get(chatId);
+    await clock.during(owui.chats.chatReadAsked.future);
+    // The server still makes a title under the answer's task, and is slow to say so.
+    final tasks = owui.chats.holdTaskLists = Completer<void>();
+    ends.complete();
+    await pumpEventQueue();
+    owui.chats.say(chatId, answerId(), {'content': 'Eggs, flour.', 'done': true});
+    await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
+    final answer = (await clock.during(read))!.messages.last;
+    expect((answer.content, answer.streaming), ('Eggs, flour.', false));
+    for (final it in [held, tasks]) {
+      it.complete();
+    }
+  });
+
   test('a chat whose server only makes a title is told as answering no longer '
       'than it is read', () async {
     owui.chats.seed(chatId, userId: 'user-ada');
