@@ -1,7 +1,7 @@
 import 'package:checks/checks.dart';
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/release_notes/models/release_note.dart';
 import 'package:conduit_core/features/release_notes/release_notes_banner_controller.dart';
+import 'package:conduit_core/features/release_notes/release_notes_bootstrap.dart';
 import 'package:conduit_core/features/release_notes/release_notes_coordination.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -36,54 +36,71 @@ void main() {
 
   tearDown(PreferencesStore.debugReset);
 
-  group('canPresentReleaseNotes', () {
-    test('an authenticated session may always present', () {
-      for (final backend in PreferredBackend.values) {
-        check(
-          canPresentReleaseNotes(AuthNavigationState.authenticated, backend),
-        ).isTrue();
+  group('captureReleaseNotesInstallProvenance', () {
+    // What an install of 4.4.0 or older leaves, with [backend] in charge. Its
+    // first start had nothing set up yet.
+    Future<String?> lastSeenAfterStart({
+      PreferredBackend? backend,
+      bool directConfigured = false,
+      String? recorded,
+    }) async {
+      await store.setBool(
+        PreferenceKeys.releaseNotesExistingInstallAtBootstrap,
+        false,
+      );
+      if (backend != null) {
+        await store.setString(PreferenceKeys.preferredBackend, backend.name);
       }
-    });
-
-    test('Direct needs a configured connection', () async {
-      check(
-        canPresentReleaseNotes(
-          AuthNavigationState.needsLogin,
-          PreferredBackend.direct,
-        ),
-      ).isFalse();
-      await store.setBool(PreferenceKeys.directConnectionsConfigured, true);
-      check(
-        canPresentReleaseNotes(
-          AuthNavigationState.needsLogin,
-          PreferredBackend.direct,
-        ),
-      ).isTrue();
-    });
-
-    test('Hermes needs the backend enabled', () async {
-      check(
-        canPresentReleaseNotes(
-          AuthNavigationState.needsLogin,
-          PreferredBackend.hermes,
-        ),
-      ).isFalse();
-      await store.setBool(PreferenceKeys.hermesEnabled, true);
-      check(
-        canPresentReleaseNotes(
-          AuthNavigationState.needsLogin,
-          PreferredBackend.hermes,
-        ),
-      ).isTrue();
-    });
-
-    test('a signed-out Open WebUI or unset backend never presents', () async {
-      await store.setBool(PreferenceKeys.directConnectionsConfigured, true);
-      await store.setBool(PreferenceKeys.hermesEnabled, true);
-      for (final backend in [PreferredBackend.owui, PreferredBackend.unset]) {
-        check(canPresentReleaseNotes(AuthNavigationState.needsLogin, backend))
-            .isFalse();
+      if (directConfigured) {
+        await store.setBool(PreferenceKeys.directConnectionsConfigured, true);
       }
+      if (recorded != null) {
+        await store.setString(PreferenceKeys.lastSeenReleaseVersion, recorded);
+      }
+      await captureReleaseNotesInstallProvenance();
+      return readReleaseNotesLastSeenVersion();
+    }
+
+    test('LibreChat in charge with no version recorded is an update', () async {
+      check(await lastSeenAfterStart(backend: PreferredBackend.libreChat))
+          .equals('4.4.0');
+    });
+
+    test('so is an Apple model in charge, which saves no connection', () async {
+      check(await lastSeenAfterStart(backend: PreferredBackend.direct))
+          .equals('4.4.0');
+    });
+
+    test('a recorded version stays', () async {
+      check(
+        await lastSeenAfterStart(
+          backend: PreferredBackend.libreChat,
+          recorded: '4.3.5',
+        ),
+      ).equals('4.3.5');
+    });
+
+    test('the others recorded theirs: without one, nothing was used', () async {
+      for (final backend in [
+        PreferredBackend.owui,
+        PreferredBackend.hermes,
+        PreferredBackend.unset,
+      ]) {
+        check(await lastSeenAfterStart(backend: backend)).isNull();
+      }
+      check(
+        await lastSeenAfterStart(
+          backend: PreferredBackend.direct,
+          directConfigured: true,
+        ),
+      ).isNull();
+    });
+
+    test('a fresh installation stays one after its first start', () async {
+      await captureReleaseNotesInstallProvenance();
+      check(readReleaseNotesLastSeenVersion()).isNull();
+      await captureReleaseNotesInstallProvenance();
+      check(readReleaseNotesLastSeenVersion()).isNull();
     });
   });
 
