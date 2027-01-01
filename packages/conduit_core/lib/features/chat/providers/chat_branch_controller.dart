@@ -333,6 +333,8 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);
   }
   _requireBranchMutationContext(ref, token);
+  await _sendQuestionsPutBack(ref, database, conversation.id);
+  _requireBranchMutationContext(ref, token);
 
   final answerers = await _answerersOf(ref, token);
   final outcome = await branches.forkAt(

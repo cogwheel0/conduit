@@ -576,6 +576,23 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return row.read<bool>('found');
   }
 
+  /// Whether a question of chat [chatId] was put back here (`questionsPutBack`)
+  /// while the server, by what is known of its copy, has it in a loop still.
+  Future<bool> serverHasLoop(String chatId) async {
+    final moved = await customSelect(
+      'SELECT id, server_print FROM messages WHERE chat_id = ? '
+      "AND role = 'user' AND instr(server_print || char(10), "
+      "' ' || coalesce(parent_id, '') || char(10)) = 0",
+      variables: [Variable.withString(chatId)],
+    ).get();
+    for (final row in moved) {
+      final print = row.read<String>('server_print').split('\n').first;
+      final parent = print.split(' ').last;
+      if (await _leadsTo(chatId, row.read('id'), parent)) return true;
+    }
+    return false;
+  }
+
   /// What [first], the first message of a turn, follows: a stored one what it
   /// did, a new one the message it names, where that is stored, else the last of
   /// the chat. A question answered again, or edited, is not at the end of the

@@ -409,6 +409,11 @@ Future<ChatShareLink> shareConversation(
   String conversationId,
 ) async {
   late final String serverUrl;
+  final rawId = ChatStorageIdentity.parse(conversationId).rawId;
+  await OpenWebUiAccountHold.during(ref, (account) async {
+    await _sendQuestionsPutBack(ref, account.database, rawId);
+    account.require();
+  });
   final shareId = await _changeOpenWebUiShareLink(ref, conversationId, (
     api,
     rawId,
