@@ -857,6 +857,59 @@ fn a_refusal_that_stands_is_told_once(cx: &mut gpui_kit::TestAppContext) {
     assert!(!pane.read_with(vcx, |p, _| p.is_busy()));
 }
 
+/// The notice that a recording isn't saved goes as that one is, also while the accounts
+/// are read again; what was said since about something else stays.
+#[gpui_kit::test]
+fn only_its_own_recording_takes_a_refusal_away(cx: &mut gpui_kit::TestAppContext) {
+    for (accounts_unread, said_since) in [(false, false), (true, false), (false, true)] {
+        let case = format!("accounts unread {accounts_unread}, something since {said_since}");
+        let (daemon, stores, area, vcx) = bench::open(cx);
+        in_charge(&stores, "a", vcx);
+        let l10n = vcx.update(|_, cx| cx.l10n().clone());
+        let pane = bench::pane(&area, vcx);
+        daemon.on::<methods::NotesAddRecording>(|_| {
+            let mut refused = conduit_daemon::protocol::error("auth.sessionExpired", "another");
+            refused.args.insert("reason".into(), "account".into());
+            Err(refused)
+        });
+        let again = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.executor().advance_clock(RETRY_DELAY);
+            vcx.run_until_parked();
+        };
+        pane.update(vcx, |p, cx| {
+            p.keep_recording(bench::take(p, "main", cx), cx)
+        });
+        vcx.run_until_parked();
+        again(vcx);
+        let not_kept = (l10n.desktop_recording_save_failed(), None);
+        assert_eq!(said(&stores, vcx), [not_kept], "{case}");
+        let since = (l10n.recording_failed(), None);
+        if said_since {
+            pane.update(vcx, |p, cx| p.say_microphone(since.0.clone(), None, cx));
+            assert_eq!(said(&stores, vcx), std::slice::from_ref(&since), "{case}");
+        }
+        daemon.returns::<methods::NotesAddRecording>(conduit_protocol::NoteRecordings {
+            note_id: "n1".into(),
+            recordings: vec![],
+        });
+        let storing = daemon.hold::<methods::NotesAddRecording>();
+        again(vcx);
+        if accounts_unread {
+            stores.accounts.update(vcx, |a, cx| a.reset(cx));
+        }
+        let before = said(&stores, vcx).len();
+        drop(storing);
+        vcx.run_until_parked();
+        let saved = (l10n.audio_recording_saved(), None);
+        let left = match (accounts_unread, said_since) {
+            (true, _) => vec![],
+            (_, true) => vec![since, saved],
+            _ => vec![saved],
+        };
+        assert_eq!(said(&stores, vcx), left, "{case}, {before} before");
+    }
+}
+
 /// A note is deleted while it records, and left; the recorder ends after that. The
 /// pane goes then, and Quit doesn't wait for it.
 #[gpui_kit::test]
