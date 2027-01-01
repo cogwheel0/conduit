@@ -561,6 +561,10 @@ impl ChatComposer {
                 }
                 // Dictation follows the draft and its model.
                 this.sync_dictation_target(cx);
+                if let Some(takes) = store.read(cx).takes_skills() {
+                    let left_out = if takes { vec![] } else { this.mentions(cx) };
+                    store.update(cx, |s, cx| s.say_skills_left_out(left_out, cx));
+                }
                 let offered = store.read(cx).context_offered();
                 if std::mem::replace(&mut this.context_offered, offered) != offered
                     && offered

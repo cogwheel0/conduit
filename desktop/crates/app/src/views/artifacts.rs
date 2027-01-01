@@ -185,6 +185,7 @@ impl ArtifactsPane {
         // Asked, and sent, only for the account it is shown for.
         let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         let stores = self.stores.clone();
+        let asked = stores.accounts.read(cx).scope_key();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
             if !ask.await {
                 return;
@@ -197,6 +198,7 @@ impl ArtifactsPane {
             let answer = deleted.await;
             cx.update(|cx| match answer {
                 Ok(()) => made_artifact_chip::close_listed(&artifact.id, cx),
+                Err(_) if stores.accounts.read(cx).is_another(&asked) => {}
                 Err(e) => {
                     log::warn!("artifacts.delete: {}", e.code.as_str());
                     let l = cx.l10n();

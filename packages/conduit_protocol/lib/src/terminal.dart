@@ -121,8 +121,8 @@ abstract class TerminalAttached with _$TerminalAttached {
     @Default(true) bool supported,
 
     /// Whether `terminal.shells` can tell which shells of the page run: not
-    /// for a direct terminal, whose key several people may use, nor for a
-    /// server that may list everyone's.
+    /// for a server that may list everyone's. Of a direct terminal, whose key
+    /// several people may use, those that Conduit began on this device.
     @Default(false) bool listsShells,
 
     /// What the terminal's listening ports open in.

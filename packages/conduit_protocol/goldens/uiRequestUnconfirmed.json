@@ -1,0 +1,16 @@
+{
+  "requestId": "req_11",
+  "kind": "hermesDecision",
+  "messageCode": "hermes.approval",
+  "messageArgs": {
+    "summary": "Clean the build folder"
+  },
+  "detail": {
+    "choices": [
+      "once"
+    ],
+    "unconfirmed": "again",
+    "given": "once"
+  },
+  "defaultChoice": "none"
+}

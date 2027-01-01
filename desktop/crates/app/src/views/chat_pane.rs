@@ -756,12 +756,7 @@ impl ChatPane {
                 // One notice per file, and per kind: the newest replaces the
                 // last, and a file's goes with its chip.
                 let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
-                if let ComposerEvent::FileGone { .. }
-                | ComposerEvent::ContextBack
-                | ComposerEvent::ModelChosen
-                | ComposerEvent::ApprovalModeChangeBegun
-                | ComposerEvent::ToolSignInBegun = event
-                {
+                if event.takes_back() {
                     this.stores
                         .toasts
                         .update(cx, |t, cx| t.dismiss_about(&about, cx));
@@ -883,6 +878,23 @@ impl ChatPane {
         self.stores
             .toasts
             .update(cx, |t, cx| t.show(level, text, cx));
+    }
+
+    /// The account in charge, as something is asked of its server.
+    pub fn asked_under(&self, cx: &App) -> Option<String> {
+        self.stores.accounts.read(cx).scope_key()
+    }
+
+    /// Whether another account than `asked` is in charge by now.
+    fn is_anothers(&self, asked: &Option<String>, cx: &App) -> bool {
+        self.stores.accounts.read(cx).is_another(asked)
+    }
+
+    /// [`Self::toast`] of what was asked under `asked`: not under another account.
+    fn toast_of(&self, asked: &Option<String>, level: NoticeLevel, text: String, cx: &mut App) {
+        if !self.is_anothers(asked, cx) {
+            self.toast(level, text, cx);
+        }
     }
 
     /// The Hermes connection in use, as this chat asks something of it.
@@ -1391,6 +1403,7 @@ impl ChatPane {
         };
         let from = chat.store.read(cx).chat_id().to_string();
         let task = chat.store.update(cx, |s, cx| s.save_temporary(cx));
+        let asked = self.asked_under(cx);
         let words = self.composer.read(cx).text(cx);
         self.composer_store
             .update(cx, |c, _| c.saving(&from, &words));
@@ -1412,7 +1425,7 @@ impl ChatPane {
                     .update(cx, |n, cx| n.on_remap(&from, &saved.chat_id, cx));
                 p.stores.chat_list.update(cx, |c, cx| c.refresh(cx));
                 let text = cx.l10n().desktop_chat_saved();
-                p.toast(NoticeLevel::Success, text, cx);
+                p.toast_of(&asked, NoticeLevel::Success, text, cx);
                 cx.notify();
             });
         })
@@ -1469,8 +1482,13 @@ impl ChatPane {
         self.stores.toasts.clone()
     }
 
-    /// Branch in New Chat made `chat_id`: it opens, and says so.
-    pub fn open_forked(&mut self, chat_id: String, cx: &mut Context<Self>) {
+    /// Branch in New Chat, `asked` under an account, made `chat_id`: it opens, and says
+    /// so. Neither under another one, but for a Hermes chat, which is no account's.
+    pub fn open_forked(&mut self, asked: &Option<String>, chat_id: String, cx: &mut Context<Self>) {
+        let hermes = crate::stores::areas::is_hermes_chat(&chat_id);
+        if !hermes && self.is_anothers(asked, cx) {
+            return;
+        }
         self.stores
             .navigation
             .update(cx, |n, cx| n.open(chat_id, cx));
@@ -3194,17 +3212,19 @@ impl ChatPane {
             .read(cx)
             .rpc()
             .call::<methods::NotesSave>(&note);
+        let asked = self.asked_under(cx);
         cx.spawn(async move |this, cx| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
                 let l10n = cx.l10n().clone();
-                match result {
-                    Ok(_) => this.toast(NoticeLevel::Info, l10n.desktop_saved_as_note(), cx),
+                let (level, text) = match result {
+                    Ok(_) => (NoticeLevel::Info, l10n.desktop_saved_as_note()),
                     Err(e) => {
                         log::warn!("notes.save: {e}");
-                        this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
+                        (NoticeLevel::Warning, l10n.error_message())
                     }
-                }
+                };
+                this.toast_of(&asked, level, text, cx);
             });
         })
         .detach();
@@ -3226,6 +3246,7 @@ impl ChatPane {
         let held = self.composer.update(cx, |c, _| c.take_along());
         let used = used.with_mentions(mentions).with_along(held);
         let words = self.went_out(text, used, cx);
+        let asked = self.asked_under(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             if result.is_err() {
@@ -3239,12 +3260,14 @@ impl ChatPane {
                             c.message_taken(&words.used, cx);
                             c.outside_emptied(cx);
                         });
-                        this.toast(NoticeLevel::Info, l10n.desktop_saved_as_note(), cx)
+                        let text = l10n.desktop_saved_as_note();
+                        this.toast_of(&asked, NoticeLevel::Info, text, cx)
                     }
                     Err(e) => {
                         log::warn!("notes.save: {e}");
                         if this.come_home(words, window, cx) {
-                            this.toast(NoticeLevel::Warning, l10n.error_message(), cx);
+                            let text = l10n.error_message();
+                            this.toast_of(&asked, NoticeLevel::Warning, text, cx);
                         }
                     }
                 }

@@ -19,6 +19,18 @@ void resetHermesForNewChat(dynamic ref) {
 /// left before and are only asked after since.
 Future<void> leaveAllHermesAnswersRunning(ProviderContainer ref) async {
   final store = ref.read(_hermesRunProjectionStoreProvider);
+  for (final projection in store._byKey.values) {
+    if (projection.finalized || projection.keeper != null) continue;
+    final turn = _openHermesTurnOf(
+      projection.message,
+      projection.sentAfterRow ?? projection.lastRowBefore,
+    );
+    if (turn == null) continue;
+    store.leftAtGateways[(turn.connection, turn.session)] = (
+      turn: turn,
+      question: projection.question,
+    );
+  }
   await leaveHermesAnswersRunning(ref, {
     for (final projection in store._byKey.values)
       if (!projection.finalized) projection.message.id,
@@ -207,6 +219,9 @@ Future<void> takeNewChatFolderModel(ProviderContainer container) async {
       final saved = (await resolveFolderDefaultModels(
         container,
         folderId,
+        onSaved: (saved) {
+          if (counts()) lookups._takeListed(folderId, saved);
+        },
       )).usable.firstOrNull;
       if (saved == null || !counts()) return;
       lookups._take(folderId, saved);
@@ -504,11 +519,13 @@ List<Model> folderUsableDefaultModels(List<String> saved, List<Model> models) {
 /// folder's saved defaults this server offers, in slot order (the first is
 /// the draft's model), and [FolderDefaultModels.missing] says the folder
 /// saved some but none is offered, as [folderDraftModelNoticeProvider] does.
-/// Selects nothing.
+/// Selects nothing. [onSaved] is told what the folder saved before the models are
+/// waited for.
 Future<FolderDefaultModels> resolveFolderDefaultModels(
   dynamic ref,
-  String folderId,
-) async {
+  String folderId, {
+  void Function(List<String> saved)? onSaved,
+}) async {
   const none = FolderDefaultModels(usable: <Model>[]);
   // The account asked for: one signed in meanwhile has other folders and
   // models, so the answer is none rather than a mix of the two.
@@ -525,6 +542,7 @@ Future<FolderDefaultModels> resolveFolderDefaultModels(
     keepGoing: sameAccount,
   );
   if (saved.isEmpty || !sameAccount()) return none;
+  onSaved?.call(saved);
   var models = const <Model>[];
   try {
     models = await _modelsWith(ref, saved);

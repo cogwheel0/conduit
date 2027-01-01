@@ -74,6 +74,7 @@ pub fn desktop_defaults() -> AppSettingsDto {
         voice_silence_duration: 2000,
         voice_barge_in_enabled: false,
         voice_auto_send_final: false,
+        voice_hold_to_talk: false,
         tts_engine: "device".into(),
         tts_voice: None,
         tts_voice_name: None,

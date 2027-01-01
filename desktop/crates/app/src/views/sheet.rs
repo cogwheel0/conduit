@@ -704,7 +704,7 @@ fn after_saves(cx: &mut App, then: Rc<dyn Fn(&mut App)>) {
 /// switch in Settings, which has its own window): what it shows and would
 /// save belongs to the account it opened for, never to the next one. Edits
 /// go with it, and nothing it was to reopen ([`after_dismiss`]) opens.
-pub fn close_with_account<V: SheetBody>(
+pub fn close_with_account<V: 'static>(
     stores: &crate::stores::Stores,
     cx: &mut Context<V>,
 ) -> Subscription {

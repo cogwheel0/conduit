@@ -22,6 +22,7 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,7 +68,7 @@ void main() {
   });
 
   testWidgets('a skill picked before switching to a Direct model goes out as '
-      'the text shown', (tester) async {
+      'the text shown, which is said', (tester) async {
     final sent = <String>[];
     await _pumpComposer(
       tester,
@@ -81,24 +82,110 @@ void main() {
       find.byKey(const ValueKey('skill-suggestion-code-review')),
     );
     await tester.pump();
-    ProviderScope.containerOf(
-      tester.element(find.byType(ModernChatInput)),
-    ).read(selectedModelProvider.notifier).set(
-      DirectModelRegistry().replaceProfileModels(
-        DirectConnectionProfile(
-          id: 'direct-profile',
-          name: 'Local',
-          adapterKey: kOllamaAdapterKey,
-          baseUrl: 'http://127.0.0.1:11434',
-        ),
-        [DirectRemoteModel(id: 'llama')],
-      ).single,
-    );
+    ProviderScope.containerOf(tester.element(find.byType(ModernChatInput)))
+        .read(selectedModelProvider.notifier)
+        .set(_direct());
     await tester.pump();
+    await tester.pump();
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(ModernChatInput)),
+    )!;
+    expect(
+      find.text(l10n.composerSkillsLeftOut('Code Review')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
     await tester.pump();
     expect(sent, ['\$Code Review']);
+  });
+
+  testWidgets('a skill that stays behind in the new chat of the servers is not '
+      'said to go to a Hermes agent, and is there on the way back', (
+    tester,
+  ) async {
+    await _pumpComposer(
+      tester,
+      api: _SkillApi((_) async => _skills(_codeReview)),
+    );
+    await tester.enterText(find.byType(TextField), '\$code');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey('skill-suggestion-code-review')),
+    );
+    await tester.pump();
+    final context = tester.element(find.byType(ModernChatInput));
+    final said = find.text(
+      AppLocalizations.of(context)!.composerSkillsLeftOut('Code Review'),
+    );
+    Future<void> use(Model model) async {
+      ProviderScope.containerOf(context)
+          .read(selectedModelProvider.notifier)
+          .set(model);
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    }
+
+    // The agent's new chat has unsent words of its own.
+    await use(hermesSyntheticModel());
+    expect(_composerText(tester), isEmpty);
+    expect(said, findsNothing);
+
+    await use(const Model(id: 'server-model', name: 'Server Model'));
+    expect(_composerText(tester), '\$Code Review ');
+    expect(said, findsNothing);
+
+    // A Direct model is written to in the same new chat.
+    await use(_direct());
+    expect(_composerText(tester), '\$Code Review ');
+    expect(said, findsOneWidget);
+  });
+
+  testWidgets('a skill left out is not said once its turn comes and the model '
+      'can use it again', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => PlatformUiCapabilities.debugPlatformOverride = null);
+    await _pumpComposer(
+      tester,
+      api: _SkillApi((_) async => _skills(_codeReview)),
+    );
+    await tester.enterText(find.byType(TextField), '\$code');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey('skill-suggestion-code-review')),
+    );
+    await tester.pump();
+    final context = tester.element(find.byType(ModernChatInput));
+    final said = find.text(
+      AppLocalizations.of(context)!.composerSkillsLeftOut('Code Review'),
+    );
+    Future<void> use(Model model) async {
+      ProviderScope.containerOf(context)
+          .read(selectedModelProvider.notifier)
+          .set(model);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    for (final back in [true, false]) {
+      AdaptiveSnackBar.show(
+        context,
+        message: 'Another notice',
+        whileMeant: () => true,
+      );
+      await tester.pump();
+      await use(_direct());
+      expect(said, findsNothing, reason: 'its turn is to come');
+      if (back) {
+        await use(const Model(id: 'server-model', name: 'Server Model'));
+      }
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Another notice'), findsNothing);
+      expect(said, back ? findsNothing : findsOneWidget);
+    }
+    await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 
   testWidgets('a skill of the chat\'s terminal comes behind the server\'s, and '
@@ -108,12 +195,7 @@ void main() {
       ..dio.httpClientAdapter = _Terminal(there.future);
     api.dio.interceptors.clear();
     final sent = <String>[];
-    await _pumpComposer(
-      tester,
-      api: api,
-      onSend: sent.add,
-      more: _onQuay(api),
-    );
+    await _pumpComposer(tester, api: api, onSend: sent.add, more: _onQuay(api));
 
     await tester.enterText(find.byType(TextField), '\$');
     await tester.pump(const Duration(milliseconds: 300));
@@ -573,3 +655,13 @@ final class _SkillApi extends ApiService {
     return search(query);
   }
 }
+
+Model _direct() => DirectModelRegistry().replaceProfileModels(
+  DirectConnectionProfile(
+    id: 'direct-profile',
+    name: 'Local',
+    adapterKey: kOllamaAdapterKey,
+    baseUrl: 'http://127.0.0.1:11434',
+  ),
+  [DirectRemoteModel(id: 'llama')],
+).single;
