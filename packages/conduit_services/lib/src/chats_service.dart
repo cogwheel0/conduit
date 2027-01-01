@@ -1145,7 +1145,12 @@ final class ChatsService {
     final outbox = await _queued?.forChat(id);
     var abilities = await _abilities(conversation, temporary: appTemporary);
     final parsedMessages = await _messages(
-      conversation.messages,
+      mutations.withAnswerServerWrites(
+        _container,
+        id,
+        conversation.messages,
+        ownerId: conversation.userId,
+      ),
       chatId: id,
       readOnly: opened.readOnly,
       answering: opened.answering,

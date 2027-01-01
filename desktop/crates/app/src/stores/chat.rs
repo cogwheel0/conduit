@@ -1008,6 +1008,9 @@ pub struct ChatStore {
     /// goes before what an older copy of the chat shows. An event does not
     /// say as much: it knows only of a chat the daemon has open.
     queue_idle: bool,
+    /// The daemon said that a reply runs while nothing here showed one
+    /// ([`Self::stoppable`]).
+    told: bool,
     /// How often [`Self::queue`] was told: a read that fails takes back
     /// nothing told since it was asked.
     queue_told: u64,
@@ -1194,6 +1197,7 @@ impl ChatStore {
             generation: 0,
             queue_about: None,
             queue_idle: false,
+            told: false,
             queue_told: 0,
             shown_read: 0,
             ended_at: HashMap::new(),
@@ -2444,6 +2448,7 @@ impl ChatStore {
 
     /// Recomputes which rows show, in order.
     fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.told &= !self.is_streaming();
         let messages = self.messages();
         let pending_shown = self.pending_shown();
         let cut = self.before_pending().len();
@@ -3190,7 +3195,10 @@ impl ChatStore {
     /// A stored answer is being written, wherever it stands: the core says
     /// which one is (`answersBeingWritten`).
     fn stored_reply_runs(&self) -> bool {
-        self.messages().iter().any(|m| m.streaming)
+        // What was heard of its end counts before a copy read while it ran.
+        let over = self.live.as_ref().filter(|l| l.heard && !l.streaming());
+        let over = over.map(|l| &l.message_id);
+        (self.messages().iter()).any(|m| m.streaming && Some(&m.id) != over)
     }
 
     /// A turn followed here is on its way or being written.

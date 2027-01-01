@@ -482,7 +482,7 @@ impl QuickAskView {
         self.notice = None;
         (self.subscribe_hook())(None, cx);
         self.composer.update(cx, |c, cx| {
-            (c.streaming, c.waits) = (false, false);
+            (c.streaming, c.waits, c.told) = (false, false, false);
             c.set_text("", window, cx);
         });
         cx.notify();
@@ -702,10 +702,10 @@ impl QuickAskView {
                         .chat_list
                         .update(cx, |c, _| c.note_answered(&id));
                 }
-                let waits = store.read(cx).answer_waits();
+                let (waits, told) = store.read_with(cx, |s, _| (s.answer_waits(), s.told_of()));
                 this.composer.update(cx, |c, cx| {
-                    if (c.streaming, c.waits) != (streaming, waits) {
-                        (c.streaming, c.waits) = (streaming, waits);
+                    if (c.streaming, c.waits, c.told) != (streaming, waits, told) {
+                        (c.streaming, c.waits, c.told) = (streaming, waits, told);
                         cx.notify();
                     }
                 });
@@ -889,7 +889,7 @@ impl QuickAskView {
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {
-                if s.is_streaming() && !s.answer_waits() {
+                if s.stoppable() {
                     s.stop(cx)
                 }
             });

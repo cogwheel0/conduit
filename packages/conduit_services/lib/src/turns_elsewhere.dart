@@ -18,13 +18,81 @@ extension _AnswersElsewhere on TurnsService {
     }
   }
 
-  /// One starts in [chatId], which counted as answering already.
-  void _startedElsewhere(String chatId) {
+  /// The windows hear that [chatId] is answering before its copy is read, which can
+  /// take seconds: until [_followIn] is over, its queue says so, and Stop is offered.
+  void _tellOf(String chatId) {
+    if (_toldElsewhere.add(chatId)) _publishAnswering(chatId);
+  }
+
+  void _publishAnswering(String chatId) {
+    if (_disposed) return;
+    final session = _sessionOf(chatId);
+    if (session != null && !session.scope.isDisposed) {
+      _publishQueue(session);
+      return;
+    }
+    _events.emit(
+      ConduitEventSpecs.queueChanged,
+      queueGet(chatId),
+      scope: chatId,
+    );
+  }
+
+  /// [state], of a chat the windows were told is answering ([_tellOf]).
+  QueueState _asTold(QueueState state) =>
+      !state.answering && _toldElsewhere.contains(state.chatId)
+      ? state.copyWith(answering: true, stop: true)
+      : state;
+
+  /// Stops the answer [_tellOf] told of: at the server now, and here once it is known
+  /// which one that is. False where none was told of.
+  Future<bool> _stopsElsewhere(String chatId, AccountScope account) async {
+    final looking = _lookingElsewhere[chatId];
+    if (looking == null ||
+        !_toldElsewhere.contains(chatId) ||
+        isRunning(chatId)) {
+      return false;
+    }
+    try {
+      await _container.read(apiServiceProvider)?.stopTasksByChat(chatId);
+    } on Object catch (error) {
+      // Asked again below, which says whether it was taken.
+      DebugLogger.warning(
+        'answer-elsewhere-not-stopped',
+        scope: 'daemon/turns',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+    await looking.future;
+    final session = _sessionOf(chatId);
+    final turn = session?.turn;
+    if (session != null &&
+        turn != null &&
+        turn.runsElsewhere &&
+        !turn.finished &&
+        account.isCurrent) {
+      await _stopTurn(session, turn);
+    }
+    return true;
+  }
+
+  /// The server says that one starts.
+  void _startedElsewhere(({String chatId, bool again}) start) {
+    final chatId = start.chatId;
     if (_disposed || !_events.watches(chatId)) return;
-    if (_lookingElsewhere.contains(chatId) ||
-        (_sessionOf(chatId)?.turn?.runsElsewhere ?? false)) {
+    if (!start.again) {
+      if (isRunning(chatId)) return;
+      _tellOf(chatId);
+      unawaited(_followIn(chatId));
+      return;
+    }
+    if (_lookingElsewhere.containsKey(chatId)) {
+      _startedMeanwhile.add(chatId);
+      if (!isRunning(chatId)) _tellOf(chatId);
+    } else if (_sessionOf(chatId)?.turn?.runsElsewhere ?? false) {
       _startedMeanwhile.add(chatId);
     } else if (!isRunning(chatId)) {
+      _tellOf(chatId);
       unawaited(_followIn(chatId));
     }
   }
@@ -37,7 +105,7 @@ extension _AnswersElsewhere on TurnsService {
     if (_container.read(libreChatStreamClientProvider) == null) return;
     for (final chatId in chatIds) {
       if (!_events.watches(chatId) || isRunning(chatId)) continue;
-      if (_lookingElsewhere.contains(chatId)) {
+      if (_lookingElsewhere.containsKey(chatId)) {
         _lookAgain.add(chatId);
       } else {
         unawaited(_followIn(chatId, look: _lookInLibreChat));
@@ -113,7 +181,7 @@ extension _AnswersElsewhere on TurnsService {
     if (_container.read(hermesApiServiceProvider) == null) return;
     for (final chatId in chatIds) {
       if (!_events.watches(chatId) || isRunning(chatId)) continue;
-      if (_lookingElsewhere.contains(chatId)) {
+      if (_lookingElsewhere.containsKey(chatId)) {
         // What looks now may have asked too early, or look for another's answer.
         _lookAgainInHermes.add(chatId);
       } else {
@@ -178,6 +246,7 @@ extension _AnswersElsewhere on TurnsService {
   void _endedElsewhere(_ChatSession session, _Turn turn) {
     session.followsElsewhere = false;
     if (_startedMeanwhile.remove(turn.chatId)) {
+      // Not told of yet: that word can have been of this same answer.
       unawaited(_followIn(turn.chatId));
     }
   }
@@ -189,7 +258,8 @@ extension _AnswersElsewhere on TurnsService {
     String chatId, {
     Future<void> Function(String chatId)? look,
   }) async {
-    if (!_lookingElsewhere.add(chatId)) return;
+    if (_lookingElsewhere.containsKey(chatId)) return;
+    final looking = _lookingElsewhere[chatId] = Completer<void>();
     try {
       do {
         _startedMeanwhile.remove(chatId);
@@ -209,6 +279,8 @@ extension _AnswersElsewhere on TurnsService {
       );
     } finally {
       _lookingElsewhere.remove(chatId);
+      if (_toldElsewhere.remove(chatId)) _publishAnswering(chatId);
+      looking.complete();
       if (_lookAgainInHermes.remove(chatId)) _followHermes([chatId]);
     }
   }
