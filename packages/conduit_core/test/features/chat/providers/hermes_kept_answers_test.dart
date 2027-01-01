@@ -552,6 +552,25 @@ void main() {
     check(answer().isStreaming).isTrue();
   });
 
+  fakeTimeTest('one whose connection and chat are both gone is kept no more, and the '
+      'next is asked after', () async {
+    start();
+    final hermes = app.read(_client) as _Api;
+    await database.syncMetaDao.keepOpenHermesTurn('chat-0', 'answer', {
+      'connection': 'gone',
+      'session': 'session-run-0',
+      'run': 'run-0',
+      'after': 0,
+    });
+    await keep('chat-1', 'run-1');
+    app.listen(hermesOpenTurnsProvider, (_, _) {});
+    await aWhile();
+    check(hermes.looked).deepEquals({'run-1'});
+    check([
+      for (final kept in await database.syncMetaDao.openHermesTurns()) kept.chatId,
+    ]).deepEquals(['chat-1']);
+  });
+
   for (final last in [true, false]) {
     for (final removed in [true, false]) {
       fakeTimeTest('${last ? 'the last' : 'an earlier'} answer has its note once '

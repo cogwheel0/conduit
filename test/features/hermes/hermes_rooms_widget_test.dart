@@ -23,6 +23,7 @@ import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_lists_return.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
@@ -247,6 +248,8 @@ Widget _app({required List overrides, required Widget home}) => ProviderScope(
     home: home,
   ),
 );
+
+const _archived = [HermesSessionSummary(id: 'a1', title: 'Tides', archived: true)];
 
 final class _Chats extends HermesSessionsController {
   _Chats(this.gone);
@@ -662,7 +665,7 @@ void main() {
       final service = _CreatingGateway().service;
       final failing = <String>{};
       final reads = <String>[];
-      Completer<void>? slow;
+      Completer<void>? slow, slowChats;
       Future<T> read<T extends Object>(String list, T rows) async {
         reads.add(list);
         final fails = failing.contains(list);
@@ -681,12 +684,12 @@ void main() {
             () => _Chats(() async {
               reads.add('sessions');
               final fails = failing.contains('sessions');
-              await slow?.future;
+              await (slowChats ?? slow)?.future;
               return fails;
             }),
           ),
           hermesArchivedSessionsProvider.overrideWith(
-            (ref) => read('archived', const []),
+            (ref) => read('archived', [..._archived]),
           ),
           hermesBotsProvider.overrideWith((ref) => read('bots', [..._bots])),
           hermesRoomCapabilitiesProvider.overrideWith(
@@ -697,16 +700,18 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      await tester.pumpWidget(
+      Future<void> show(Widget tab) => tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: const MaterialApp(
+          child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: HermesSessionsTab(showBottomNavigationBar: false),
+            home: tab,
           ),
         ),
       );
+      const tab = HermesSessionsTab(showBottomNavigationBar: false);
+      await show(tab);
       Future<void> settle() async {
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pump(const Duration(milliseconds: 100));
@@ -725,12 +730,7 @@ void main() {
         ({'sessions', ...sections}, null, {'sessions', ...sections}),
       ]) {
         failing.addAll(failed);
-        container
-          ..invalidate(hermesSessionsProvider)
-          ..invalidate(hermesArchivedSessionsProvider)
-          ..invalidate(hermesBotsProvider)
-          ..invalidate(hermesRoomCapabilitiesProvider)
-          ..invalidate(hermesRoomsProvider);
+        hermesTabLists.forEach(container.invalidate);
         await settle();
         failing.clear();
         reads.clear();
@@ -747,11 +747,83 @@ void main() {
           await settle();
         }
         expect(reads, unorderedEquals(read));
-        slow!.complete();
+        slow.complete();
         slow = null;
         await settle();
         expect(retry, findsNothing);
       }
+
+      // As the gateway comes back the chats are read first. What failed while it
+      // was away is read at once, and isn't told meanwhile.
+      const errors = [
+        'hermes-bots-error',
+        'hermes-rooms-error',
+        'hermes-archived-sessions-error',
+      ];
+      for (final lasts in [false, true]) {
+        failing.addAll(['sessions', ...sections]);
+        hermesTabLists.forEach(container.invalidate);
+        await settle();
+        lasts ? failing.remove('sessions') : failing.clear();
+        reads.clear();
+        container
+          ..invalidate(hermesSessionsProvider)
+          ..read(hermesSessionsProvider);
+        slow = Completer();
+        await settle();
+        expect(reads, unorderedEquals(['sessions', ...sections]));
+        for (final key in errors) {
+          expect(find.byKey(ValueKey(key)), findsNothing);
+        }
+        slow.complete();
+        slow = null;
+        await settle();
+        for (final key in errors) {
+          expect(
+            find.byKey(ValueKey(key)),
+            lasts ? findsOneWidget : findsNothing,
+          );
+        }
+      }
+
+      // The rooms come back first, and the chats take long: what fails on is told.
+      // Back while another tab was shown, nothing is as this one is.
+      failing.addAll(['sessions', ...sections]);
+      for (final shown in [true, false]) {
+        hermesTabLists.forEach(container.invalidate);
+        await settle();
+        if (!shown) await show(const SizedBox());
+        slowChats = shown ? Completer() : null;
+        shown ? failing.remove('rooms') : failing.clear();
+        readFailedHermesListsAgain(container, [
+          shown ? hermesRoomsProvider : hermesSessionsProvider,
+        ]);
+        if (!shown) container.read(hermesSessionsProvider);
+        await settle();
+        slow = shown ? null : Completer();
+        if (!shown) await show(tab);
+        await settle();
+        for (final key in errors) {
+          final told = shown && key != 'hermes-rooms-error';
+          expect(find.byKey(ValueKey(key)), told ? findsOne : findsNothing);
+        }
+        (slowChats ?? slow)!.complete();
+        slowChats = slow = null;
+        await settle();
+        failing.add('rooms');
+      }
+
+      // The gateway goes, and the chats are the last to fail: one message tells of it.
+      failing.addAll(['sessions', ...sections]);
+      slowChats = Completer();
+      hermesTabLists.forEach(container.invalidate);
+      await settle();
+      expect(find.text('Retry'), findsNothing);
+      slowChats.complete();
+      await settle();
+      expect(find.text('Retry'), findsOne);
+      slowChats = null;
+      failing.clear();
 
       // A pull reads them all.
       reads.clear();

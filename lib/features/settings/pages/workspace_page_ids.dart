@@ -1,8 +1,11 @@
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/workspace/editor/workspace_model_editor_state.dart'
+    show WorkspaceModelRelationshipKind;
 import 'package:conduit_core/navigation/routes.dart' show WorkspaceSection;
 
 import '../../../core/services/native_sheet_bridge.dart';
+import '../../../l10n/app_localizations.dart';
 
 /// The Workspace's own page of Settings: its sections, as the root's
 /// Workspace row opens it.
@@ -190,6 +193,33 @@ NativeSheetItemConfig workspaceNote(
   subtitle: subtitle,
   sfSymbol: symbol,
   kind: NativeSheetItemKind.info,
+);
+
+/// That what a model editor's page chooses from could not be read.
+String workspaceRelationshipUnread(
+  AppLocalizations l10n,
+  WorkspaceModelRelationshipKind kind,
+) => switch (kind) {
+  WorkspaceModelRelationshipKind.knowledge => l10n.workspaceModelKnowledgeUnread,
+  WorkspaceModelRelationshipKind.tools => l10n.failedToLoadTools,
+  WorkspaceModelRelationshipKind.skills => l10n.workspaceModelSkillsUnread,
+  WorkspaceModelRelationshipKind.filters ||
+  WorkspaceModelRelationshipKind.defaultFilters =>
+    l10n.workspaceModelFiltersUnread,
+  WorkspaceModelRelationshipKind.actions => l10n.workspaceModelActionsUnread,
+};
+
+/// What could not be read, and that a press reads it again.
+NativeSheetItemConfig workspaceRetryRow(
+  AppLocalizations l10n,
+  String id,
+  String title,
+) => NativeSheetItemConfig(
+  id: id,
+  title: title,
+  subtitle: l10n.workspaceRetry,
+  sfSymbol: 'exclamationmark.triangle',
+  showsDisclosure: false,
 );
 
 /// What went wrong, as a row with a warning sign.

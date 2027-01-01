@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shell",
   "terminalShellsNote": "即使頁面已關閉，Shell 仍會在伺服器上持續執行，直到你將其結束。",
+  "terminalShellsNoteDirect": "僅列出 Conduit 在此裝置上啟動的 Shell。",
   "terminalShellsNone": "此頁面沒有正在執行的 Shell。",
   "terminalShellsOtherChats": "其他聊天中",
   "terminalShellAnotherChat": "另一個聊天",
@@ -2310,6 +2311,10 @@
   "workspaceDenied": "您沒有權限管理工作區的這個部分。",
   "workspaceUnsupported": "此伺服器不支援工作區管理。",
   "workspaceLoadFailed": "無法載入工作區。",
+  "workspaceModelKnowledgeUnread": "無法載入知識庫。",
+  "workspaceModelSkillsUnread": "無法載入技能。",
+  "workspaceModelFiltersUnread": "無法載入篩選器。",
+  "workspaceModelActionsUnread": "無法載入動作。",
   "workspaceRetry": "重試",
   "workspaceSearchHint": "搜尋工作區資源",
   "workspaceLoadMore": "載入更多",
@@ -2749,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "無法建立資料夾。",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "無法重新命名資料夾。",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "重新命名資料夾",
   "@workspaceKnowledgeRenameFolder": {
@@ -3033,10 +3042,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "此版本快照將被移除。此動作無法復原。",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "版本已刪除",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "無法刪除目前上線的正式版本。",
   "@workspacePromptHistoryDeleteProduction": {
@@ -3710,6 +3715,9 @@
   "markdownShowMoreLines": "再顯示 {count} 行",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "收合",
+  "assistantCallEndsAfterAnswer": "回答後結束通話",
+  "assistantCallEndsAfterAnswerAndroid": "透過 Android 助理開始的通話會在回答完後結束。如果回答最後向你提問，通話會繼續。",
+  "assistantCallEndsAfterAnswerSiri": "透過 Siri 或捷徑開始的通話會在回答完後結束。如果回答最後向你提問，通話會繼續。",
   "voiceHoldToTalkDescription": "說話時按住麥克風按鈕。「標準」通話開始時為靜音。輕點一下仍可開啟或關閉麥克風。",
   "voiceCallHoldRelease": "放開以傳送",
   "voiceHoldRelease": "放開以完成",
@@ -6084,6 +6092,7 @@
   "chatShareUnavailableHermes": "Hermes 聊天沒有可分享的連結。",
   "chatShareUnavailableReadOnly": "此聊天屬於其他人，因此你無法分享。",
   "chatShareUnavailableUnsent": "此聊天尚未儲存到你的伺服器。儲存後即可分享。",
+  "composerSkillsLeftOut": "此模型無法使用 Open WebUI 的技能，因此以下技能會以純文字傳送：{names}",
   "chatContextNotTaken": "此模型無法使用筆記、知識或網頁。請將其移除後再傳送。",
   "visualizationFallbackTitle": "視覺化",
   "visualizationDrawingPreview": "正在繪製預覽…",
@@ -6115,6 +6124,7 @@
   "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。此伺服器網頁中的部分即時視訊無法使用。",
   "toolSignInNotSetUp": "此工具的登入未在伺服器上正確設定。請聯絡管理員。",
   "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。",
+  "toolMessageSentWithout": "訊息已在不使用 {tool} 的情況下傳送。",
   "toolSignInsTitle": "工具登入",
   "toolSignInsDescription": "你在此伺服器上自行登入的工具",
   "toolSignInsNone": "你未登入任何工具。",

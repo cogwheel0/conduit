@@ -41,6 +41,7 @@ class ReleaseNotesDecision {
   final ReleaseNotesDecisionType type;
   final String currentVersion;
   final String? previousVersion;
+  /// Newest first.
   final List<ReleaseNote> notes;
 
   bool get shouldPersist =>
@@ -83,7 +84,7 @@ class ReleaseNotesService {
                   note.parsedVersion.isBeforeOrSame(current),
             )
             .toList()
-          ..sort((a, b) => a.parsedVersion.compareTo(b.parsedVersion));
+          ..sort((a, b) => b.parsedVersion.compareTo(a.parsedVersion));
 
     if (matchingNotes.isEmpty) {
       return ReleaseNotesDecision.persistOnly(currentVersion: current.raw);

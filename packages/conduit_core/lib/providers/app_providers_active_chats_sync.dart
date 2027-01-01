@@ -67,7 +67,7 @@ class OnlyTasksChatIds extends Notifier<Set<String>> {
 class ActiveChatIds extends _$ActiveChatIds {
   @override
   Set<String> build() {
-    ref.onDispose(_startedAgain.close);
+    ref.onDispose(_starts.close);
     ref.onDispose(_idle.close);
     return const <String>{};
   }
@@ -101,18 +101,25 @@ class ActiveChatIds extends _$ActiveChatIds {
   void _keepOnlyTasks(bool Function(String chatId) stays) =>
       ref.read(onlyTasksChatIdsProvider.notifier)._keep(stays);
 
-  final _startedAgain = StreamController<String>.broadcast(sync: true);
+  final _starts =
+      StreamController<({String chatId, bool again, bool isOthers})>.broadcast(
+        sync: true,
+      );
 
-  /// Each chat an event says starts an answer while it already counts as
-  /// answering, which changes nothing to listen to: the task of the answer
-  /// before may still make a title.
-  Stream<String> get startedAgain => _startedAgain.stream;
+  /// Each chat an event says starts an answer, not one that is only marked here. One
+  /// that starts `again` counts as answering already, which changes nothing to listen
+  /// to: the task of the answer before may still make a title. One that `isOthers`
+  /// another person asked for, in a chat they share.
+  Stream<({String chatId, bool again, bool isOthers})> get starts =>
+      _starts.stream;
 
   /// The server's event that [chatId] starts an answer.
-  void started(String chatId) {
+  void started(String chatId, {bool isOthers = false}) {
     final again = state.contains(chatId);
     setActive(chatId);
-    if (again && !_startedAgain.isClosed) _startedAgain.add(chatId);
+    if (!_starts.isClosed) {
+      _starts.add((chatId: chatId, again: again, isOthers: isOthers));
+    }
   }
 
   final _idle = StreamController<String>.broadcast(sync: true);
@@ -643,7 +650,13 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     }
     final notifier = ref.read(activeChatIdsProvider.notifier);
     if (active) {
-      notifier.started(chatId);
+      // Only what a chat's other readers hear names who asked.
+      final asker = map['user_id'];
+      final me = ref.read(currentUserProvider2)?.id;
+      notifier.started(
+        chatId,
+        isOthers: asker is String && me != null && asker != me,
+      );
     } else {
       notifier.ended(chatId);
       final idle = _untilIdle[chatId];

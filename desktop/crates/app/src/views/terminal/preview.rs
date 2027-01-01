@@ -535,7 +535,11 @@ pub fn open(stores: Stores, handle: String, port: u16, cx: &mut App) {
         }
         Err(e) => {
             log::warn!("terminal.previewPort: {e}");
-            cx.update(|cx| not_opened(&stores, None, cx));
+            cx.update(|cx| {
+                if cx.default_global::<super::AccountWindows>().0 == asked_under {
+                    not_opened(&stores, None, cx);
+                }
+            });
         }
     })
     .detach();

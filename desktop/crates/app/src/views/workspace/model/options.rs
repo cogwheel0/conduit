@@ -8,8 +8,8 @@ use conduit_protocol::methods;
 use gpui_kit::{AnyElement, AsyncApp, Context, WeakEntity};
 
 use super::{ModelEditor, Relation};
-use crate::l10n::L10n;
-use crate::views::not_loaded::{Unread, unread_row};
+use crate::l10n::{ActiveL10n as _, L10n};
+use crate::views::not_loaded::{Unread, form_unread_row};
 
 impl ModelEditor {
     pub(super) fn load_options(&mut self, cx: &mut Context<Self>) {
@@ -43,21 +43,30 @@ impl ModelEditor {
         );
     }
 
+    /// The row where what there is to choose from couldn't be read, with Try
+    /// Again: of all of it, as the answer doesn't tell which list failed.
+    pub(super) fn options_unread_row(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let unread = self.options_unread?;
+        let view = cx.entity().downgrade();
+        let retry = Rc::new(move |_: &_, _: &mut _, cx: &mut _| {
+            let _ = view.update(cx, |v, cx| {
+                v.load_options(cx);
+                cx.notify();
+            });
+        });
+        let says = cx.l10n().desktop_workspace_model_options_unread();
+        Some(form_unread_row(id, says, unread, retry, cx))
+    }
+
     /// The rows of the Relationships section, after one that says so where
     /// what they choose from couldn't be read.
     pub(super) fn relation_rows(&self, l: &L10n, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows = vec![];
-        if let Some(unread) = self.options_unread {
-            let view = cx.entity().downgrade();
-            let retry = Rc::new(move |_: &_, _: &mut _, cx: &mut _| {
-                let _ = view.update(cx, |v, cx| {
-                    v.load_options(cx);
-                    cx.notify();
-                });
-            });
-            let failed = l.desktop_action_failed();
-            rows.push(unread_row("model-options-retry", failed, unread, retry, cx));
-        }
+        rows.extend(self.options_unread_row("model-options-retry", cx));
         rows.extend(Relation::ALL.map(|relation| self.relation_row(relation, l, cx)));
         rows
     }

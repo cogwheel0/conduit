@@ -146,6 +146,7 @@ impl AreasStore {
         };
         if mark_goes {
             self.hermes_mark_all = None;
+            self.hermes_unread_here.clear();
         } else if let Some(mark) = &mut self.hermes_mark_all {
             mark.of = now;
         }

@@ -4,11 +4,14 @@
 //! shown, from the server again after the first time, and after a reconnect.
 //! Everything goes when the account changes.
 
-use conduit_protocol::{ArtifactList, ArtifactListQuery, ArtifactRef, RpcError, methods};
+use conduit_protocol::{
+    ArtifactList, ArtifactListQuery, ArtifactRef, RpcError, SavedArtifactDto, methods,
+};
 use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
 
 use super::Stores;
 use super::connection::ConnectionEvent;
+use super::leaving::Leaving;
 use super::rpc::Rpc;
 
 /// Whose artifacts the list shows: the wire's `shown`, in the page's order.
@@ -17,6 +20,8 @@ pub const SHOWN: [&str; 3] = ["all", "mine", "shared"];
 pub struct SavedArtifactsStore {
     rpc: Rpc,
     pub list: Option<ArtifactList>,
+    /// Those deleted here that the daemon has not answered for.
+    leaving: Leaving<SavedArtifactDto>,
     /// The first page of what was asked for is on its way.
     pub loading: bool,
     pub loading_more: bool,
@@ -40,6 +45,7 @@ impl SavedArtifactsStore {
         Self {
             rpc,
             list: None,
+            leaving: Leaving::default(),
             loading: false,
             loading_more: false,
             failed: false,
@@ -151,8 +157,9 @@ impl SavedArtifactsStore {
         self.loading_more = false;
         self.failed = answer.is_err();
         match answer {
-            Ok(list) => {
+            Ok(mut list) => {
                 self.reads += u64::from(list.failure.is_none());
+                list.total -= self.leaving.hide(&mut list.items, |a| &a.id) as i64;
                 self.list = Some(list);
             }
             Err(e) => log::warn!("artifacts.list: {}", e.code.as_str()),
@@ -160,22 +167,43 @@ impl SavedArtifactsStore {
         cx.notify();
     }
 
-    /// Deletes the account's own `id`, for everybody it is shared with; the
-    /// list comes back without it. An error says why it wasn't, or that it
-    /// isn't known.
+    /// Deletes the account's own `id`, for everybody it is shared with. It
+    /// leaves the list at once, and is back in its place with an error, which
+    /// says why it wasn't deleted, or that it isn't known.
     pub fn delete(&mut self, id: &str, cx: &mut Context<Self>) -> Task<Result<(), RpcError>> {
         let call = self
             .rpc
             .call::<methods::ArtifactsDelete>(&ArtifactRef { id: id.into() });
+        self.leaving.leave(id);
+        if let Some(list) = &mut self.list {
+            list.total -= self.leaving.hide(&mut list.items, |a| &a.id) as i64;
+        }
+        cx.notify();
+        let id = id.to_string();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let list = call.await?;
-            this.update(cx, |s, cx| {
-                // Newer than what a call on its way brings, which began before.
-                s.asked += 1;
-                s.answered(s.asked, Ok(list), cx);
+            let answer = call.await;
+            this.update(cx, |s, cx| match answer {
+                Ok(list) => {
+                    // Nothing for the next account.
+                    if s.leaving.gone(&id) {
+                        // Newer than what a call on its way brings, which began before.
+                        s.asked += 1;
+                        s.answered(s.asked, Ok(list), cx);
+                    }
+                    Ok(())
+                }
+                Err(e) => {
+                    if let Some(list) = &mut s.list
+                        && s.leaving.back(&id, &mut list.items, |a| &a.id)
+                    {
+                        list.total += 1;
+                    }
+                    s.leaving.gone(&id);
+                    cx.notify();
+                    Err(e)
+                }
             })
-            .ok();
-            Ok(())
+            .unwrap_or(Ok(()))
         })
     }
 
@@ -287,6 +315,32 @@ mod tests {
         );
     }
 
+    /// Ordering: two are deleted, a list read meanwhile still has both, and the
+    /// first is refused.
+    #[gpui_kit::test]
+    fn a_deleted_one_is_back_in_its_place_where_it_is_refused(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ArtifactsList>(|_| Ok(list(&["a", "b", "c"], false)));
+        daemon.once::<methods::ArtifactsDelete>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "no",
+        )));
+        let store = cx.new(|_| SavedArtifactsStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.show(cx));
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::ArtifactsDelete>();
+        let (a, _b) = store.update(cx, |s, cx| (s.delete("a", cx), s.delete("b", cx)));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        let total =
+            |cx: &TestAppContext| store.read_with(cx, |s, _| s.list.as_ref().unwrap().total);
+        assert_eq!((ids(&store, cx), total(cx)), (vec!["c".to_string()], 7));
+        held.release_one();
+        cx.run_until_parked();
+        assert!(cx.foreground_executor().block_test(a).is_err());
+        assert_eq!((ids(&store, cx).join(" "), total(cx)), ("a c".into(), 8));
+    }
+
     #[gpui_kit::test]
     fn a_deleted_one_stays_away_and_another_account_starts_anew(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -298,6 +352,7 @@ mod tests {
         let held = daemon.hold_one::<methods::ArtifactsList>(0);
         store.update(cx, |s, cx| s.refresh(cx));
         let deleted = store.update(cx, |s, cx| s.delete("a", cx));
+        assert_eq!(ids(&store, cx), ["b"]);
         cx.run_until_parked();
         held.release();
         cx.run_until_parked();
@@ -315,5 +370,30 @@ mod tests {
         cx.run_until_parked();
         let last = daemon.calls::<methods::ArtifactsList>().pop().unwrap();
         assert!(last["query"].is_null(), "the last account's search: {last}");
+
+        // A delete the last account asked for: its list is not shown to the next, whose
+        // own is read on.
+        daemon.on::<methods::ArtifactsList>(|_| Ok(list(&["next"], false)));
+        for read_first in [false, true] {
+            let delete = daemon.hold::<methods::ArtifactsDelete>();
+            let deleted = store.update(cx, |s, cx| s.delete("a", cx));
+            cx.run_until_parked();
+            let read = daemon.hold::<methods::ArtifactsList>();
+            store.update(cx, |s, cx| s.reset(cx));
+            cx.run_until_parked();
+            if read_first {
+                read.release();
+                cx.run_until_parked();
+                delete.release();
+            } else {
+                delete.release();
+                cx.run_until_parked();
+                store.read_with(cx, |s, _| assert!(s.list.is_none() && s.loading));
+                read.release();
+            }
+            cx.run_until_parked();
+            assert!(cx.foreground_executor().block_test(deleted).is_ok());
+            assert_eq!(ids(&store, cx), ["next"], "read first: {read_first}");
+        }
     }
 }

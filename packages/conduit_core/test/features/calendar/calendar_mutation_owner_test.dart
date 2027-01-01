@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpDate;
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -20,6 +21,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
+part 'calendar_new_event_cases.dart';
 part 'calendar_shown_at_once.dart';
 
 const _server = ServerConfig(
@@ -952,6 +954,7 @@ void main() {
   });
 
   _shownAtOnce();
+  _newEvent();
 
   group('calendars', () {
     test('the account\'s default is its own, never another owner\'s', () async {
@@ -1295,6 +1298,14 @@ final class _Server implements HttpClientAdapter {
   Future<int> Function()? answersRsvp;
   final created = <Map<String, dynamic>>[];
 
+  /// What comes of each new event, once it is known: the status, 0 for a connection
+  /// that ends first, and whether the event is made.
+  Future<({int status, bool made})> Function()? answersCreate;
+
+  /// The server's own time, which it tells with every answer.
+  DateTime? now;
+  int _made = 0;
+
   late List<Map<String, dynamic>> events = [
     _event('ev-mine', 'cal-mine'),
     _event('ev-ro', 'cal-ro'),
@@ -1372,6 +1383,27 @@ final class _Server implements HttpClientAdapter {
       created.add(calendar);
       await holdWrites?.future;
       return _json(calendar);
+    }
+    if (path.endsWith('/events/create') && answersCreate != null) {
+      final word = await answersCreate!();
+      final body = options.data as Map<String, dynamic>;
+      final event = {
+        ..._event('srv-${++_made}', body['calendar_id'] as String),
+        ...body,
+        'user_id': 'user-1',
+        'attendees': <Object>[],
+        'created_at': now!.microsecondsSinceEpoch * 1000,
+      };
+      if (word.made) events = [...events, event];
+      if (word.status == 0) {
+        throw DioException.connectionError(
+          requestOptions: options,
+          reason: 'closed',
+        );
+      }
+      return word.status == 200
+          ? _json(event)
+          : _json({'detail': 'no'}, word.status);
     }
     if (path.endsWith('/update')) {
       final status = await answersWrite?.call() ?? 200;
@@ -1457,6 +1489,7 @@ final class _Server implements HttpClientAdapter {
         status,
         headers: {
           Headers.contentTypeHeader: [Headers.jsonContentType],
+          if (now case final now?) 'date': [HttpDate.format(now)],
         },
       );
 

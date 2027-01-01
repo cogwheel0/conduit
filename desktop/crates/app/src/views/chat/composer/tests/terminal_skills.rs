@@ -348,17 +348,109 @@ fn another_model_while_the_menu_is_open_takes_its_own_machine(cx: &mut TestAppCo
 
     // Picked for the chat, not for one message.
     at_model(None, &view, cx);
-    daemon.returns::<conduit_protocol::methods::ModelsList>(conduit_protocol::ModelList {
+    let list = |selected: &str, revision| conduit_protocol::ModelList {
         models: ["k", "egret"]
             .map(|id| {
                 serde_json::from_value(serde_json::json!({"id": id, "name": id})).expect("a model")
             })
             .to_vec(),
-        selected_id: Some("egret".into()),
+        selected_id: Some(selected.into()),
+        revision,
         ..Default::default()
-    });
+    };
+    daemon.returns::<conduit_protocol::methods::ModelsList>(list("k", 1));
     let store = view.read_with(cx, |c, _| c.composer.clone());
     store.update(cx, |s, cx| s.refresh_models(cx));
+    cx.run_until_parked();
+    daemon.returns::<conduit_protocol::methods::ModelsList>(list("egret", 2));
+    daemon.returns::<conduit_protocol::methods::ModelsSelect>(list("egret", 2));
+    store.update(cx, |s, cx| s.select_model("egret", cx));
     wait(cx);
     assert_eq!(names(&view, cx), ["Of egret"]);
+}
+
+/// A skill picked before the model was changed to one that can't use it is said, once,
+/// and again after a model between that could.
+#[gpui_kit::test]
+fn a_skill_the_model_cannot_use_is_said(cx: &mut TestAppContext) {
+    let daemon = daemon_with(Ok(serde_json::json!({"items": []})));
+    let (view, cx, _) = typed("Go $", &daemon, cx);
+    cx.simulate_keystrokes("enter");
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    let said = Rc::new(RefCell::new(vec![]));
+    let told = said.clone();
+    let _watch = cx.update(|_, cx| {
+        cx.subscribe(&store, move |_, event, cx| {
+            told.borrow_mut()
+                .extend(crate::views::chat::composer_notices::composer_notice(
+                    cx.l10n(),
+                    event,
+                ));
+        })
+    });
+    let goes_to = |skills: bool, cx: &mut VisualTestContext| {
+        daemon.returns::<conduit_protocol::methods::ComposerOptions>(ComposerOptions {
+            skills,
+            ..Default::default()
+        });
+        // As the daemon answers for the model chosen: none counts before that.
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        said.borrow_mut().split_off(0)
+    };
+    assert!(goes_to(true, cx).is_empty());
+    let text = L10n::new("en").composer_skills_left_out("Tide Tables");
+    assert_eq!(goes_to(false, cx), std::slice::from_ref(&text));
+    assert!(goes_to(false, cx).is_empty(), "said twice");
+    assert!(goes_to(true, cx).is_empty());
+    assert_eq!(goes_to(false, cx), [text]);
+
+    // Another chat opens, on such a model: the skill stays behind with its words.
+    assert!(goes_to(true, cx).is_empty());
+    daemon.returns::<conduit_protocol::methods::DraftsGet>(conduit_protocol::Draft::default());
+    let words = value(&view, cx);
+    store.update(cx, |s, cx| {
+        let other = crate::stores::composer::DraftKey {
+            chat_id: Some("c2".into()),
+            folder_id: None,
+        };
+        s.switch_draft(Some(other), &words, cx)
+    });
+    assert!(goes_to(false, cx).is_empty());
+    assert_eq!(value(&view, cx), "");
+}
+
+/// A model named with `@` for one message counts, and not the chat's: one that can't use
+/// the skill is told of, and what was said goes with it.
+#[gpui_kit::test]
+fn a_skill_the_model_of_one_message_cannot_use_is_said(cx: &mut TestAppContext) {
+    let daemon = daemon_with(Ok(serde_json::json!({"items": []})));
+    let (view, cx, _) = typed("Go $", &daemon, cx);
+    cx.simulate_keystrokes("enter");
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    let said = Rc::new(RefCell::new(vec![]));
+    let told = said.clone();
+    let _watch = cx.update(|_, cx| {
+        cx.subscribe(&store, move |_, event, _| match event {
+            ComposerEvent::SkillsLeftOut { names } => told.borrow_mut().push(names.join(", ")),
+            ComposerEvent::SkillsBack => told.borrow_mut().push("back".into()),
+            _ => {}
+        })
+    });
+    daemon.on::<conduit_protocol::methods::ComposerOptions>(|p| {
+        Ok(serde_json::json!({"skills": p["modelId"] != "reef"}))
+    });
+    store.update(cx, |s, cx| s.refresh_options(cx));
+    cx.run_until_parked();
+    let goes_to = |id: Option<&str>, cx: &mut VisualTestContext| {
+        let model =
+            id.map(|id| serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap());
+        store.update(cx, |s, cx| s.set_mention(model, cx));
+        cx.run_until_parked();
+        said.borrow_mut().split_off(0)
+    };
+    assert_eq!(goes_to(Some("reef"), cx), ["Tide Tables"]);
+    assert_eq!(goes_to(Some("heron"), cx), ["back"]);
+    assert_eq!(goes_to(Some("reef"), cx), ["Tide Tables"], "another time");
+    assert_eq!(goes_to(None, cx), ["back"]);
 }

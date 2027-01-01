@@ -209,7 +209,11 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
           ),
         const SizedBox(height: Spacing.md),
         Text(
-          l10n.terminalShellsNote,
+          [
+            // The server can't tell whose the others are.
+            if (widget.page.server.isDirect) l10n.terminalShellsNoteDirect,
+            l10n.terminalShellsNote,
+          ].join(' '),
           style: AppTypography.bodySmallStyle.copyWith(
             color: theme.textSecondary,
           ),

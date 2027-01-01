@@ -20,6 +20,7 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
 
 import 'channel_sends.dart';
 import 'channel_socket_handler.dart';
+import 'channel_drafts.dart';
 
 part 'channel_providers.g.dart';
 
@@ -275,14 +276,29 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
 
   /// Leaves [channelId], which is gone from the list and closed at once, and
   /// back in the list when the server refuses: this then throws.
-  Future<void> leave(String channelId) => _part(
+  Future<void> leave(String channelId) => _withItsWords(
     channelId,
-    (api) => api.updateMemberActiveStatus(channelId, isActive: false),
+    _part(
+      channelId,
+      (api) => api.updateMemberActiveStatus(channelId, isActive: false),
+    ),
   );
 
+  /// Once the channel is gone ([parted]), what is written in it goes, too.
+  Future<void> _withItsWords(String channelId, Future<void> parted) async {
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
+    await parted;
+    if (ref.mounted &&
+        identical(ref.read(openWebUiAuthSessionEpochProvider), session)) {
+      unawaited(ref.read(channelDraftsProvider).channelGone(channelId));
+    }
+  }
+
   /// Deletes [channelId] for everybody, shown as in [leave].
-  Future<void> delete(String channelId) =>
-      _part(channelId, (api) => api.deleteChannel(channelId));
+  Future<void> delete(String channelId) => _withItsWords(
+    channelId,
+    _part(channelId, (api) => api.deleteChannel(channelId)),
+  );
 
   Future<void> _part(
     String channelId,
@@ -295,9 +311,16 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     if (ref.read(activeChannelProvider)?.id == channelId) {
       ref.read(activeChannelProvider.notifier).clear();
     }
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
     return _change<void>(
       over: others,
-      send: send,
+      send: (api) async {
+        await send(api);
+        if (ref.mounted &&
+            identical(ref.read(openWebUiAuthSessionEpochProvider), session)) {
+          await ref.read(channelSendsProvider.notifier).forget(channelId);
+        }
+      },
       taken: (said, _) => others(said),
     );
   }
@@ -701,11 +724,14 @@ class ChannelMessages extends _$ChannelMessages
       _heard = heard;
       return [];
     }
+    // There with the page: what comes after it would move it.
+    final unsent = ref.read(channelSendsProvider.notifier).open(channelId);
     try {
       final rawMessages = await api.getChannelMessages(
         channelId,
         limit: _pageSize,
       );
+      await unsent;
       if (!_ownsRequest(api, authSessionEpoch, generation)) {
         return state.value ?? const <ChannelMessage>[];
       }
@@ -790,6 +816,9 @@ class ChannelMessages extends _$ChannelMessages
       if (older.length < _pageSize) _hasMore = false;
       final latest = state.value ?? const <ChannelMessage>[];
       state = AsyncValue.data(_appendUniqueOlder(latest, older));
+      ref
+          .read(channelSendsProvider.notifier)
+          .read(channelId, null, older);
     } finally {
       if (generation == _requestGeneration) {
         _loadMoreInFlight = false;
@@ -981,12 +1010,14 @@ class ThreadMessages extends _$ThreadMessages
       _buildRequestsInFlight -= 1;
       return [];
     }
+    final unsent = ref.read(channelSendsProvider.notifier).open(channelId);
     try {
       final raw = await api.getMessageThread(
         channelId,
         parentMessageId,
         limit: _pageSize,
       );
+      await unsent;
       if (!_ownsRequest(api, authSessionEpoch, generation)) {
         return state.value ?? const <ChannelMessage>[];
       }
@@ -1076,6 +1107,9 @@ class ThreadMessages extends _$ThreadMessages
       if (older.length < _pageSize) _hasMore = false;
       final latest = state.value ?? const <ChannelMessage>[];
       state = AsyncValue.data(_appendUniqueOlder(latest, older));
+      ref
+          .read(channelSendsProvider.notifier)
+          .read(channelId, parentMessageId, older);
     } finally {
       if (generation == _requestGeneration) {
         _loadMoreInFlight = false;

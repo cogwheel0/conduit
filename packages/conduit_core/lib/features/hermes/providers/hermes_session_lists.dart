@@ -1,5 +1,26 @@
 part of 'hermes_providers.dart';
 
+/// Where [config]'s set-aside chats are kept: its saved connection (none
+/// for one saved before connections had ids), its endpoint, and on the
+/// Desktop Gateway its profile. Session ids belong to one server and
+/// profile, so an endpoint edited or a profile switched looks up none of the
+/// other's chats, and finds them again when switched back.
+String hermesSetAsideScope(HermesConfig config) => jsonEncode([
+  config.connectionId ?? '',
+  HermesConfigController.connectionEndpoint(config.baseUrl) ?? config.baseUrl,
+  if (config.mode == HermesBackendMode.desktopGateway) config.desktopProfile,
+]);
+
+/// Whether set-aside [scope] belongs to saved connection [connectionId].
+bool hermesSetAsideScopeOfConnection(String scope, String connectionId) {
+  try {
+    final parts = jsonDecode(scope);
+    return parts is List && parts.isNotEmpty && parts.first == connectionId;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// The conversations [service] lists (archived and hidden ones left out),
 /// as the sessions list reads them, of that client alone: for work that
 /// must ask one connection and no other, where a provider would read

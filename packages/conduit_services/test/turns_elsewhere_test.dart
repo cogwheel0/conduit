@@ -262,6 +262,254 @@ void main() {
   Future<void> started() =>
       until(() => heard(ConduitEvents.turnStarted).isNotEmpty);
 
+  for (final stopped in [false, true]) {
+    test('the news of an answer asked elsewhere offers Stop while the chat is read'
+        '${stopped ? ', and Stop then stops it' : ', and its words come as '
+              'an answer being written'}', () async {
+      final chats = ChatsService(
+        runtime.container,
+        events: events,
+        temporary: turns.temporary,
+      )..turns = turns;
+      addTearDown(chats.dispose);
+      owui.chats.seed(chatId, userId: 'user-ada');
+      show();
+      await clock.during(
+        turns.send(
+          const SendTurn(
+            chatId: chatId,
+            model: 'kettle-model',
+            text: 'Is the kettle on?',
+          ),
+        ),
+      );
+      await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
+      await clock.during(syncAtRest(runtime));
+      window.clear();
+
+      // Its first read is out, and each later one waits for its own word.
+      final first = Completer<void>();
+      final second = Completer<void>();
+      owui.holdChatReads = first.future;
+      final ends = askedElsewhere();
+      ({bool answering, bool stop}) told() {
+        final last = heard(ConduitEvents.queueChanged).last.payload;
+        return (
+          answering: last['answering'] == true,
+          stop: last['stop'] == true,
+        );
+      }
+
+      await until(() => heard(ConduitEvents.queueChanged).isNotEmpty);
+      expect(told(), (answering: true, stop: true));
+      final asked = await clock.during(turns.queueRead(chatId));
+      expect((asked.answering, asked.stop), (true, true));
+      expect(heard(ConduitEvents.turnStarted), isEmpty);
+
+      if (stopped) {
+        final stop = turns.stop(chatId);
+        // Not once the chat has been read.
+        while (owui.chats.stopped.isEmpty) {
+          await pumpEventQueue();
+        }
+        owui.holdChatReads = null;
+        first.complete();
+        await clock.during(stop);
+        expect(owui.chats.stopped, isNotEmpty);
+        expect(turns.isRunning(chatId), isFalse);
+        expect(told().answering, isFalse);
+        ends.complete();
+        return;
+      }
+
+      // The chat is here with the answer's first words; what follows it still reads.
+      owui.holdChatReads = second.future;
+      first.complete();
+      ChatDetail? chat;
+      while (chat?.messages.last.id != answerId()) {
+        await clock.during(pumpEventQueue());
+        chat = await clock.during(chats.get(chatId));
+      }
+      expect(heard(ConduitEvents.turnStarted), isEmpty);
+      expect(chat!.messages.last.content, 'Eggs,');
+      expect(chat.messages.last.streaming, isTrue);
+      expect(told(), (answering: true, stop: true));
+
+      // The server says so again of the same answer, as Open WebUI does.
+      owui.chats.chatActive(chatId, active: true);
+      await pumpEventQueue();
+      second.complete();
+      await started();
+      // Its end is heard at once, and the chat is read late once more.
+      final last = Completer<void>();
+      owui.holdChatReads = last.future;
+      ends.complete();
+      await pumpEventQueue();
+      owui.chats
+        ..say(chatId, answerId(), {'content': 'Eggs, flour.', 'done': true})
+        ..chatActive(chatId, active: false);
+      await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
+      await until(() => !told().answering);
+      final before = heard(ConduitEvents.queueChanged).length;
+      await until(
+        () => heard(ConduitEvents.chatsChanged).length > 1,
+      );
+      await clock.during(pumpEventQueue(times: 200));
+      owui.holdChatReads = null;
+      last.complete();
+      await clock.during(syncAtRest(runtime));
+      expect(
+        heard(ConduitEvents.queueChanged)
+            .skip(before)
+            .where((e) => e.payload['answering'] == true),
+        isEmpty,
+        reason: 'it is over',
+      );
+      final over = await clock.during(chats.get(chatId));
+      expect(over!.messages.last.streaming, isFalse);
+    });
+  }
+
+  test("a window's read that is out as an answer asked elsewhere ends has it to "
+      'its end', () async {
+    final chats = ChatsService(
+      runtime.container,
+      events: events,
+      temporary: turns.temporary,
+    )..turns = turns;
+    addTearDown(chats.dispose);
+    owui.chats.seed(chatId, userId: 'user-ada');
+    show();
+    final ends = askedElsewhere();
+    await until(() => heard(ConduitEvents.turnStarted).isNotEmpty);
+
+    final held = owui.chats.holdChatReads = Completer<void>();
+    owui.chats.chatReadAsked = Completer<void>();
+    runtime.container.invalidate(loadConversationProvider(chatId));
+    final read = chats.get(chatId);
+    await clock.during(owui.chats.chatReadAsked.future);
+    // The server still makes a title under the answer's task, and is slow to say so.
+    final tasks = owui.chats.holdTaskLists = Completer<void>();
+    ends.complete();
+    await pumpEventQueue();
+    owui.chats.say(chatId, answerId(), {'content': 'Eggs, flour.', 'done': true});
+    await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
+    final answer = (await clock.during(read))!.messages.last;
+    expect((answer.content, answer.streaming), ('Eggs, flour.', false));
+    for (final it in [held, tasks]) {
+      it.complete();
+    }
+  });
+
+  for (final (who, by) in [('another person', 'user-bo'), ('this account', 'user-ada')]) {
+    test('while the chat is read, Stop is offered only for an answer of its own: '
+        '$who asked', () async {
+      owui.chats.seed(chatId, userId: 'user-ada');
+      show();
+      final read = Completer<void>();
+      owui.chats
+        ..chatReadAsked = Completer<void>()
+        ..holdChatReads = read;
+      final ends = owui.chats.runElsewhere(chatId);
+      owui.chats.chatActive(chatId, active: true, by: by);
+      await clock.during(owui.chats.chatReadAsked.future);
+      expect(
+        heard(ConduitEvents.queueChanged).any((e) => e.payload['stop'] == true),
+        by == 'user-ada',
+      );
+      final asked = await clock.during(turns.queueRead(chatId));
+      expect(asked.stop, by == 'user-ada');
+      owui.chats.holdChatReads = null;
+      read.complete();
+      await end(ends);
+      await clock.during(syncAtRest(runtime));
+    });
+  }
+
+  for (final (what, second, read) in [
+    ('a list of tasks', false, false),
+    ('a list of tasks, at a second question,', true, false),
+    ('a copy of the chat', false, true),
+  ]) {
+    test('$what made before the end of an answer asked elsewhere, and heard after it, '
+        'does not have it written again', () async {
+      final chats = ChatsService(
+        runtime.container,
+        events: events,
+        temporary: turns.temporary,
+      )..turns = turns;
+      addTearDown(chats.dispose);
+      owui.chats.seed(chatId, userId: 'user-ada');
+      show();
+      if (second) {
+        final ends = askedElsewhere();
+        await started();
+        await end(ends);
+        await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
+        await clock.during(syncAtRest(runtime));
+        window.clear();
+      }
+      final list = owui.chats.lateTaskList = (
+        asked: Completer<void>(),
+        answer: Completer<void>(),
+      );
+      final ends = askedElsewhere();
+      final answer = answerId();
+      await clock.during(list.asked.future);
+      // What the page reads once it knows that one runs.
+      final copy = Completer<void>();
+      if (read) {
+        owui.chats
+          ..chatReadAsked = Completer<void>()
+          ..holdChatReads = copy;
+        list.answer.complete();
+        await clock.during(owui.chats.chatReadAsked.future);
+        owui.chats.holdChatReads = null;
+      }
+      await end(ends);
+      owui.chats.say(chatId, answer, {'content': 'Eggs, flour.', 'done': true});
+      Future<ChatMessageDto> shown() async =>
+          (await clock.during(chats.get(chatId)))!.messages.last;
+      while ((await shown()).content != 'Eggs, flour.') {
+        await clock.during(pumpEventQueue());
+      }
+      await clock.during(syncAtRest(runtime));
+      window.clear();
+
+      (read ? copy : list.answer).complete();
+      await clock.during(pumpEventQueue(times: 400));
+      await clock.during(syncAtRest(runtime));
+      expect(heard(ConduitEvents.turnStarted), isEmpty);
+      expect(
+        heard(ConduitEvents.queueChanged)
+            .where((e) => e.payload['answering'] == true),
+        isEmpty,
+      );
+      expect(turns.isRunning(chatId), isFalse);
+      final last = await shown();
+      expect((last.id, last.content, last.streaming), (answer, 'Eggs, flour.', false));
+    });
+  }
+
+  test('a chat whose server only makes a title is told as answering no longer '
+      'than it is read', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    show();
+    owui.chats.chatActive(chatId, active: true);
+    await until(
+      () => heard(ConduitEvents.queueChanged)
+          .any((e) => e.payload['answering'] == false),
+    );
+    expect(
+      [
+        for (final e in heard(ConduitEvents.queueChanged))
+          e.payload['answering'],
+      ],
+      [true, false],
+    );
+    expect(heard(ConduitEvents.turnStarted), isEmpty);
+  });
+
   for (final (what, shape, live) in [
     (
       'that its device marks as streaming',

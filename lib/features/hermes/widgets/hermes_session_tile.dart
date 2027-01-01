@@ -243,12 +243,13 @@ Future<void> setHermesSessionFlag(
   BuildContext context,
   WidgetRef ref,
   String owner,
-  Future<void> Function(HermesSessionsController sessions) change,
-) {
+  Future<void> Function(HermesSessionsController sessions) change, {
+  String? failure,
+}) {
   final sessions = ref.read(hermesSessionsProvider.notifier);
   return runHermesSessionAction(
     context,
-    _sessionL10n(context).hermesSessionUpdateFailed,
+    failure ?? _sessionL10n(context).hermesSessionUpdateFailed,
     () {
       requireHermesSessionOwner(ref, owner);
       return change(sessions);
@@ -314,8 +315,10 @@ ConduitContextMenuAction? hermesSessionCommandAction(
 ) {
   final l10n = _sessionL10n(context);
   final owner = hermesSessionOwner(ref);
-  Future<void> flag(Future<void> Function(HermesSessionsController) change) =>
-      setHermesSessionFlag(context, ref, owner, change);
+  Future<void> flag(
+    Future<void> Function(HermesSessionsController) change, {
+    String? failure,
+  }) => setHermesSessionFlag(context, ref, owner, change, failure: failure);
   return switch (item) {
     ChatPageMoreItem.pin || ChatPageMoreItem.unpin => ConduitContextMenuAction(
       cupertinoIcon: item == ChatPageMoreItem.unpin
@@ -364,6 +367,9 @@ ConduitContextMenuAction? hermesSessionCommandAction(
           : l10n.markAsUnread,
       onSelected: () => flag(
         (s) => s.setUnread(session, item == ChatPageMoreItem.markUnread),
+        failure: item == ChatPageMoreItem.markRead
+            ? l10n.hermesMarkAllReadPartly(1)
+            : null,
       ),
       item: item,
     ),

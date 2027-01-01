@@ -1,3 +1,4 @@
+import 'package:conduit_core/models/machine_id.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'folder.freezed.dart';
@@ -203,17 +204,8 @@ extension FolderProjectDefaults on Folder {
     return value is String ? value : '';
   }
 
-  /// The machine the folder's chats run on (Open WebUI 0.13.5), stored as
-  /// `machine_id` or by its former name `terminal_id`. A present `machine_id`
-  /// wins even when empty, as the server reads it.
-  String? get machineId {
-    final data = this.data;
-    if (data == null) return null;
-    final value = data.containsKey('machine_id')
-        ? data['machine_id']
-        : data['terminal_id'];
-    return value is String && value.trim().isNotEmpty ? value.trim() : null;
-  }
+  /// The machine the folder's chats run on (Open WebUI 0.13.5).
+  String? get machineId => machineIdIn(data);
 }
 
 /// Why a project edit was not written.

@@ -20,7 +20,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::announce::{Priority, Says as _, live_text};
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, grouped_section};
 use conduit_protocol::{
@@ -42,6 +41,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
+use crate::views::refused_chats::about_saved;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 
@@ -104,6 +104,8 @@ pub struct ChatSettingsSheet {
     inputs: Vec<(String, Entity<InputState>)>,
     /// The daemon's verdict on what the fields hold.
     errors: BTreeMap<String, ChatSettingError>,
+    /// Counts the Saves refused for those: each is heard and comes into view.
+    refusals: u64,
     saving: bool,
     pub failure: Option<String>,
     generation: u64,
@@ -152,6 +154,7 @@ impl ChatSettingsSheet {
             system,
             inputs: vec![],
             errors: BTreeMap::new(),
+            refusals: 0,
             saving: false,
             failure: None,
             generation: 0,
@@ -433,9 +436,11 @@ impl ChatSettingsSheet {
                 if self.target.chat_id.is_none() && !self.target.account_defaults {
                     self.target.draft = state.params.clone();
                 }
-                self.stores
-                    .toasts
-                    .update(cx, |t, cx| t.show(NoticeLevel::Info, l10n.saved(), cx));
+                let chat = self.target.chat_id.clone();
+                self.stores.toasts.update(cx, |t, cx| match chat {
+                    Some(id) => t.show_about(NoticeLevel::Info, about_saved(&id), l10n.saved(), cx),
+                    None => t.show(NoticeLevel::Info, l10n.saved(), cx),
+                });
                 // The chat's More menu and the Chat menu follow.
                 cx.defer(crate::menus::refresh_menus);
                 let changed_since = self.edits != sent;
@@ -446,6 +451,7 @@ impl ChatSettingsSheet {
             }
             Ok(state) => {
                 self.errors = errors_of(&state);
+                self.refusals += 1;
             }
             Err(e) => {
                 log::warn!("chatSettings.save: {e}");
@@ -664,12 +670,18 @@ impl ChatSettingsSheet {
             .w_full()
             .flex()
             .items_start()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(forms::field(label, input, None, error, window, cx)),
-            )
+            .child(div().flex_1().min_w_0().child(forms::field_answered(
+                label,
+                input,
+                None,
+                forms::Answer {
+                    error,
+                    attempt: self.refusals,
+                },
+                false,
+                window,
+                cx,
+            )))
             .child(div().pt(px(9.)).pr(px(8.)).child(reset))
             .into_any_element()
     }
@@ -733,22 +745,14 @@ impl ChatSettingsSheet {
             .errors
             .get(&field.key)
             .map(|e| error_text(*e, field, l10n));
-        let t = cx.conduit().clone();
         div()
             .child(forms::form_row(label, popup, cx))
             .when_some(error, |d, e| {
+                let id = SharedString::from(format!("chat-setting-error-{}", field.key));
                 d.child(
-                    div()
-                        .id(gpui_kit::ElementId::Name(
-                            format!("chat-setting-error-{}", field.key).into(),
-                        ))
-                        .role(Role::Alert)
+                    forms::part_error(id, e, self.refusals, cx)
                         .px(px(12.))
-                        .pb(px(8.))
-                        .text_size(px(t.metrics.small))
-                        .text_color(t.roles.danger)
-                        .says(e.clone())
-                        .child(live_text("live", Some(e.into()), Priority::High)),
+                        .pb(px(8.)),
                 )
             })
             .into_any_element()
@@ -1181,6 +1185,8 @@ mod tests {
         use super::super::*;
         use crate::views::sheet::bench::bench;
 
+        mod refused;
+
         fn state(temperature: &str) -> ChatSettingsState {
             serde_json::from_value(serde_json::json!({
                 "chatId": "c1", "entry": "editor", "advanced": true,
@@ -1340,6 +1346,8 @@ mod tests {
                 top_p,
                 "temperature went back as loaded"
             );
+            let about = (stores.toasts).read_with(vcx, |t, _| t.toasts[0].about.clone());
+            assert_eq!(about, Some(about_saved("c1")));
         }
 
         #[gpui_kit::test]

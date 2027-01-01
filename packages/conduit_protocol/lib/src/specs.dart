@@ -1681,6 +1681,15 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.callsMute,
     result: CallState.fromJson,
   );
+  static const callsBeginTalking = ConduitMethodSpec<void, CallState>(
+    ConduitMethods.callsBeginTalking,
+    result: CallState.fromJson,
+  );
+  static const callsEndTalking = ConduitMethodSpec<CallEndTalking, CallState>(
+    ConduitMethods.callsEndTalking,
+    params: CallEndTalking.fromJson,
+    result: CallState.fromJson,
+  );
   static const callsSkip = ConduitMethodSpec<void, CallState>(
     ConduitMethods.callsSkip,
     result: CallState.fromJson,
@@ -2124,6 +2133,12 @@ abstract final class ConduitMethodSpecs {
     params: ChannelPost.fromJson,
     result: ChannelMessageDto.fromJson,
   );
+  static const channelsDropUnsent =
+      ConduitMethodSpec<ChannelMessageRef, OkResult>(
+        ConduitMethods.channelsDropUnsent,
+        params: ChannelMessageRef.fromJson,
+        result: OkResult.fromJson,
+      );
   static const channelsEditMessage =
       ConduitMethodSpec<ChannelMessageEdit, ChannelMessageDto>(
         ConduitMethods.channelsEditMessage,
@@ -3498,6 +3513,8 @@ abstract final class ConduitMethodSpecs {
         callsPause,
         callsResume,
         callsMute,
+        callsBeginTalking,
+        callsEndTalking,
         callsSkip,
         callsStopWork,
         callsReport,
@@ -3574,6 +3591,7 @@ abstract final class ConduitMethodSpecs {
         channelsLeave,
         channelsMessages,
         channelsPost,
+        channelsDropUnsent,
         channelsEditMessage,
         channelsDeleteMessage,
         channelsReact,

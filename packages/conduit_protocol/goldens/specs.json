@@ -1489,6 +1489,16 @@
       "result": "CallState"
     },
     {
+      "name": "calls.beginTalking",
+      "params": null,
+      "result": "CallState"
+    },
+    {
+      "name": "calls.endTalking",
+      "params": "CallEndTalking",
+      "result": "CallState"
+    },
+    {
       "name": "calls.skip",
       "params": null,
       "result": "CallState"
@@ -1867,6 +1877,11 @@
       "name": "channels.post",
       "params": "ChannelPost",
       "result": "ChannelMessageDto"
+    },
+    {
+      "name": "channels.dropUnsent",
+      "params": "ChannelMessageRef",
+      "result": "OkResult"
     },
     {
       "name": "channels.editMessage",

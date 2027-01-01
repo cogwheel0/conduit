@@ -3744,6 +3744,10 @@ pub enum StatusPhrase {
     /// signed in to. The description is the server's own line for it.
     #[serde(rename = "toolLeftOut")]
     ToolLeftOut,
+    /// The same once the user has signed in to `MessageStatusDto.tool`, in an answer
+    /// told as `toolLeftOut` before.
+    #[serde(rename = "sentWithoutTool")]
+    SentWithoutTool,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -3761,7 +3765,7 @@ pub struct MessageStatusDto {
     /// its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
-    /// The tool `hermesToolFailed` or `toolLeftOut` names.
+    /// The tool `hermesToolFailed`, `toolLeftOut` or `sentWithoutTool` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
@@ -4274,6 +4278,34 @@ pub enum CallNotice {
     ReplyIncomplete,
     #[serde(rename = "transcriptNotSaved")]
     TranscriptNotSaved,
+    /// The call was held to talk, and no words were heard.
+    #[serde(rename = "nothingHeard")]
+    NothingHeard,
+    /// It was held as long as it can be: what was said by then went.
+    #[serde(rename = "holdTooLong")]
+    HoldTooLong,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// What the end of a press on the microphone, by its button or its key, means:
+/// the core's `HoldToTalkEnd`, by the cases of its `hold_to_talk.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CallHoldEnd {
+    /// A tap: the call mutes, or listens on.
+    #[serde(rename = "tap")]
+    Tap,
+    /// What was said goes.
+    #[serde(rename = "send")]
+    Send,
+    /// What was said is thrown away.
+    #[serde(rename = "discard")]
+    Discard,
+    /// As `discard`, too short to have been a hold: all is as before.
+    #[serde(rename = "undo")]
+    Undo,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -4387,6 +4419,13 @@ pub struct CallState {
     pub level: f64,
     #[serde(default)]
     pub muted: bool,
+    /// Whether the call rests muted and listens while it is held
+    /// (`calls.beginTalking`), and whether it is `held` now: letting go still
+    /// decides something.
+    #[serde(default)]
+    pub hold_to_talk: bool,
+    #[serde(default)]
+    pub held: bool,
     #[serde(default)]
     pub can_pause: bool,
     #[serde(default)]
@@ -4432,6 +4471,8 @@ impl Default for CallState {
             work_request: None,
             level: Default::default(),
             muted: Default::default(),
+            hold_to_talk: Default::default(),
+            held: Default::default(),
             can_pause: Default::default(),
             can_resume: Default::default(),
             started_at_ms: None,
@@ -4455,6 +4496,13 @@ fn default_call_state_phase() -> CallPhase {
 #[serde(rename_all = "camelCase")]
 pub struct CallStopWork {
     pub request: i64,
+}
+
+/// Params for `calls.endTalking`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallEndTalking {
+    pub end: CallHoldEnd,
 }
 
 /// Params for `calls.start`: a call in chat `chatId`, or in a new chat
@@ -4496,6 +4544,11 @@ pub enum CallCommandKind {
     /// said in it, then its end. Another listen may begin before they come.
     #[serde(rename = "finishListen")]
     FinishListen,
+    /// From now on `CallCommand.throughPauses` says whether a pause ends an
+    /// utterance of listen `CallCommand.listen`. Once it does again, a pause is
+    /// counted from there.
+    #[serde(rename = "listenThrough")]
+    ListenThrough,
     /// Open the realtime audio: the microphone and the speaker on one
     /// echo-cancelled engine, over `WS` `CallCommand.path`. Answered once
     /// the audio runs, or with why it cannot.
@@ -4528,6 +4581,11 @@ pub struct CallCommand {
     pub listen: i64,
     #[serde(default)]
     pub continuous: bool,
+    /// With `CallCommandKind.listen` and `CallCommandKind.listenThrough`: no
+    /// pause, and no wait for the first word, ends an utterance, as the call is
+    /// held to talk. It goes on until the listen is stopped or finished.
+    #[serde(default)]
+    pub through_pauses: bool,
     /// The model whose backend transcribes (server speech).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
@@ -5013,6 +5071,25 @@ pub struct ChannelMessages {
     /// than the channel's page. Null when it could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ChannelMessageDto>,
+    /// With the newest page: what was written here and wasn't sent, in the
+    /// order written. Nothing of it goes out by itself. `channels.post` with the
+    /// same words, files and place sends one once more, and asks the server for
+    /// it first; `channels.dropUnsent` lets go of it. One the server turns out to
+    /// have is told as removed.
+    #[serde(default)]
+    pub unsent: Vec<ChannelUnsentDto>,
+}
+
+/// A message that wasn't sent, kept on the device until it is or is let go of.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelUnsentDto {
+    /// As it is shown. Its id is this device's.
+    pub message: ChannelMessageDto,
+    /// The server's time of the newest message there was as it was written: it
+    /// stands behind that. 0 where there was none, and null where none was known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_ms: Option<i64>,
 }
 
 /// Params for `channels.post`.
@@ -5973,6 +6050,10 @@ pub struct ChatChangeRefused {
     pub refusal: ChatRefusalKind,
     /// The chat's title. Empty when it has none.
     pub title: String,
+    /// The chat, where its own settings weren't taken. Null where they were, as
+    /// its pin, archive, folder or name was refused alone, or its delete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_of: Option<String>,
 }
 
 /// What a chat's More menu offers for its own settings (Open WebUI only).
@@ -10600,6 +10681,40 @@ pub struct HermesSessions {
     /// with Show.
     #[serde(default)]
     pub hidden_scheduled_runs: i64,
+    /// The conversations that are not pinned, by project, in the order to show
+    /// them in. Any in no group here stand above them: nobody knows yet where they
+    /// belong. Null: the list is not grouped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<Vec<HermesProjectGroupDto>>,
+    /// Group by Project (`AppSettings.hermesGroupByProject`) can be offered: the
+    /// connection is a Desktop Gateway.
+    #[serde(default)]
+    pub can_group_by_project: bool,
+    /// It is on, and this gateway is too old to say which project a chat is in.
+    #[serde(default)]
+    pub projects_too_old: bool,
+}
+
+/// One project's conversations in the Hermes list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesProjectGroupDto {
+    /// Hermes's id, by which a window keeps the group closed. Null for the
+    /// conversations in no project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Its name; empty for the conversations in none, which the window names.
+    #[serde(default)]
+    pub name: String,
+    /// `#rrggbb`, where somebody chose one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// One of its conversations is unread.
+    #[serde(default)]
+    pub unread: bool,
+    /// Its conversations, newest first (`HermesSessionDto.id`).
+    #[serde(default)]
+    pub session_ids: Vec<String>,
 }
 
 /// Params naming a Hermes session, job, or anything else by id.
@@ -15304,6 +15419,10 @@ pub struct ModelList {
     /// whose agent has the same id. A message there asks whether to switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_name: Option<String>,
+    /// The account's own models couldn't be read, and no other service offers
+    /// one: trying again may help, choosing can't.
+    #[serde(default)]
+    pub account_unread: bool,
     /// The picker's first list, as mobile's: the pinned models, or with
     /// none pinned the first few, the default and the selected one.
     #[serde(default)]
@@ -15407,8 +15526,8 @@ pub struct ModelSection {
     pub ids: Vec<String>,
 }
 
-/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
-/// answer waits for no list: `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
+/// message without a model. `models.changed` tells what the reading brought.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshModels {
@@ -15416,6 +15535,10 @@ pub struct RefreshModels {
     /// a minute old, as for a picker that opens.
     #[serde(default)]
     pub asked: bool,
+    /// Answered once the lists are read and the default is worked out, or can't
+    /// be, five seconds later at most; otherwise at once.
+    #[serde(default)]
+    pub wait: bool,
 }
 
 /// Params for `models.setPinned`.
@@ -17366,7 +17489,7 @@ pub struct ReleaseNotesState {
     /// update with notes, or the banner was not dismissed yet.
     #[serde(default)]
     pub banner: bool,
-    /// What the banner or the Release Notes sheet shows, oldest first.
+    /// What the banner or the Release Notes sheet shows, newest first.
     #[serde(default)]
     pub notes: Vec<ReleaseNoteDto>,
 }
@@ -18293,6 +18416,10 @@ pub struct AppSettingsDto {
     /// (`ComposerOptions.accountAutoSend`).
     #[serde(default)]
     pub voice_auto_send_final: bool,
+    /// Hold the microphone, or its key, to talk: in Standard calls, from their
+    /// start on, and in dictation.
+    #[serde(default)]
+    pub voice_hold_to_talk: bool,
     #[serde(default = "default_app_settings_dto_tts_engine")]
     pub tts_engine: String,
     /// The device voice, by identifier and name.
@@ -18314,6 +18441,9 @@ pub struct AppSettingsDto {
     /// the other Hermes chats (a pinned one always is).
     #[serde(default = "default_app_settings_dto_hermes_show_scheduled_sessions")]
     pub hermes_show_scheduled_sessions: bool,
+    /// The Hermes chats stand under their projects (`HermesSessions.projects`).
+    #[serde(default)]
+    pub hermes_group_by_project: bool,
     /// Every message action, by id, in the order Settings lists them
     /// (core's catalog: `copy`, `tts`, `regenerate`, ...). Not a setting.
     #[serde(default)]
@@ -18347,6 +18477,7 @@ impl Default for AppSettingsDto {
             voice_silence_duration: default_app_settings_dto_voice_silence_duration(),
             voice_barge_in_enabled: Default::default(),
             voice_auto_send_final: Default::default(),
+            voice_hold_to_talk: Default::default(),
             tts_engine: default_app_settings_dto_tts_engine(),
             tts_voice: None,
             tts_voice_name: None,
@@ -18356,6 +18487,7 @@ impl Default for AppSettingsDto {
             direct_voice_provider: None,
             hermes_show_scheduled_sessions: default_app_settings_dto_hermes_show_scheduled_sessions(
             ),
+            hermes_group_by_project: Default::default(),
             message_actions: Default::default(),
             default_inline_message_actions: Default::default(),
         }
@@ -18452,6 +18584,8 @@ pub struct AppSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_auto_send_final: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_hold_to_talk: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tts_engine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tts_voice: Option<String>,
@@ -18467,6 +18601,8 @@ pub struct AppSettingsPatch {
     pub direct_voice_provider: Option<DirectVoiceProviderDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hermes_show_scheduled_sessions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes_group_by_project: Option<bool>,
     /// `AppSettingsDto` field names to set back to null.
     #[serde(default)]
     pub clear: Vec<String>,
@@ -20225,8 +20361,8 @@ pub struct TerminalAttached {
     #[serde(default = "default_terminal_attached_supported")]
     pub supported: bool,
     /// Whether `terminal.shells` can tell which shells of the page run: not
-    /// for a direct terminal, whose key several people may use, nor for a
-    /// server that may list everyone's.
+    /// for a server that may list everyone's. Of a direct terminal, whose key
+    /// several people may use, those that Conduit began on this device.
     #[serde(default)]
     pub lists_shells: bool,
     /// What the terminal's listening ports open in.
@@ -26520,6 +26656,29 @@ pub mod methods {
         type Result = super::CallState;
     }
 
+    /// Holds a call to talk: it listens until `calls.endTalking`, which says what
+    /// becomes of what was said. An end of no hold does nothing.
+    ///
+    /// `calls.beginTalking`: no params -> CallState.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct CallsBeginTalking;
+
+    impl RpcMethod for CallsBeginTalking {
+        const NAME: &'static str = "calls.beginTalking";
+        type Params = NoParams;
+        type Result = super::CallState;
+    }
+
+    /// `calls.endTalking`: CallEndTalking -> CallState.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct CallsEndTalking;
+
+    impl RpcMethod for CallsEndTalking {
+        const NAME: &'static str = "calls.endTalking";
+        type Params = super::CallEndTalking;
+        type Result = super::CallState;
+    }
+
     /// Stops the answer being said; the request a realtime call waits for.
     ///
     /// `calls.skip`: no params -> CallState.
@@ -27453,6 +27612,18 @@ pub mod methods {
         const NAME: &'static str = "channels.post";
         type Params = super::ChannelPost;
         type Result = super::ChannelMessageDto;
+    }
+
+    /// Lets go of a message of `channels.messages`' `unsent`.
+    ///
+    /// `channels.dropUnsent`: ChannelMessageRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChannelsDropUnsent;
+
+    impl RpcMethod for ChannelsDropUnsent {
+        const NAME: &'static str = "channels.dropUnsent";
+        type Params = super::ChannelMessageRef;
+        type Result = super::OkResult;
     }
 
     /// `channels.editMessage`: ChannelMessageEdit -> ChannelMessageDto.
@@ -31110,6 +31281,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("CallState"),
     },
     MethodSpec {
+        name: "calls.beginTalking",
+        params: None,
+        result: Some("CallState"),
+    },
+    MethodSpec {
+        name: "calls.endTalking",
+        params: Some("CallEndTalking"),
+        result: Some("CallState"),
+    },
+    MethodSpec {
         name: "calls.skip",
         params: None,
         result: Some("CallState"),
@@ -31488,6 +31669,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "channels.post",
         params: Some("ChannelPost"),
         result: Some("ChannelMessageDto"),
+    },
+    MethodSpec {
+        name: "channels.dropUnsent",
+        params: Some("ChannelMessageRef"),
+        result: Some("OkResult"),
     },
     MethodSpec {
         name: "channels.editMessage",
@@ -33611,6 +33797,7 @@ pub mod conformance {
         "CalendarVisibility",
         "CalendarWallTime",
         "CallCommand",
+        "CallEndTalking",
         "CallReport",
         "CallStart",
         "CallState",
@@ -33658,6 +33845,7 @@ pub mod conformance {
         "ChannelSummary",
         "ChannelTyping",
         "ChannelTypingUsers",
+        "ChannelUnsentDto",
         "ChannelUser",
         "ChatAbilities",
         "ChatChangeRefused",
@@ -33896,6 +34084,7 @@ pub mod conformance {
         "HermesProcessKill",
         "HermesProcessRef",
         "HermesProfiles",
+        "HermesProjectGroupDto",
         "HermesProviderPlanDto",
         "HermesQueueResult",
         "HermesQueuedTurnDto",
@@ -34531,6 +34720,7 @@ pub mod conformance {
             "CalendarVisibility" => roundtrip::<super::CalendarVisibility>(json),
             "CalendarWallTime" => roundtrip::<super::CalendarWallTime>(json),
             "CallCommand" => roundtrip::<super::CallCommand>(json),
+            "CallEndTalking" => roundtrip::<super::CallEndTalking>(json),
             "CallReport" => roundtrip::<super::CallReport>(json),
             "CallStart" => roundtrip::<super::CallStart>(json),
             "CallState" => roundtrip::<super::CallState>(json),
@@ -34578,6 +34768,7 @@ pub mod conformance {
             "ChannelSummary" => roundtrip::<super::ChannelSummary>(json),
             "ChannelTyping" => roundtrip::<super::ChannelTyping>(json),
             "ChannelTypingUsers" => roundtrip::<super::ChannelTypingUsers>(json),
+            "ChannelUnsentDto" => roundtrip::<super::ChannelUnsentDto>(json),
             "ChannelUser" => roundtrip::<super::ChannelUser>(json),
             "ChatAbilities" => roundtrip::<super::ChatAbilities>(json),
             "ChatChangeRefused" => roundtrip::<super::ChatChangeRefused>(json),
@@ -34820,6 +35011,7 @@ pub mod conformance {
             "HermesProcessKill" => roundtrip::<super::HermesProcessKill>(json),
             "HermesProcessRef" => roundtrip::<super::HermesProcessRef>(json),
             "HermesProfiles" => roundtrip::<super::HermesProfiles>(json),
+            "HermesProjectGroupDto" => roundtrip::<super::HermesProjectGroupDto>(json),
             "HermesProviderPlanDto" => roundtrip::<super::HermesProviderPlanDto>(json),
             "HermesQueueResult" => roundtrip::<super::HermesQueueResult>(json),
             "HermesQueuedTurnDto" => roundtrip::<super::HermesQueuedTurnDto>(json),
@@ -35396,8 +35588,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x486ad13619ca, // dto ApiKeyValue
     0xf41f2ea12733, // dto AppPreferences
     0x485ab71f134b, // dto AppPreferencesPatch
-    0x00c271929c60, // dto AppSettingsDto
-    0x8170f15aa0d9, // dto AppSettingsPatch
+    0xb23c03583894, // dto AppSettingsDto
+    0x9fec5e354eb2, // dto AppSettingsPatch
     0xf74809891234, // dto AppleCommand
     0x76b21f34c943, // dto AppleEngineStatus
     0x53b9a323467e, // dto AppleGeneration
@@ -35459,10 +35651,11 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x01e1e0684552, // dto CalendarRsvpEdit
     0x53cb5cdc23a3, // dto CalendarVisibility
     0x69a839b4dc60, // dto CalendarWallTime
-    0xc947d7b3c0e4, // dto CallCommand
+    0x2ed64359f384, // dto CallCommand
+    0xae02b424fded, // dto CallEndTalking
     0x15224416dc82, // dto CallReport
     0xc7f9cf7ac020, // dto CallStart
-    0x5347c96dd772, // dto CallState
+    0xba344d484eb5, // dto CallState
     0x7ba30e87b971, // dto CallStopWork
     0x6229e530c27d, // dto CancelledResult
     0xfebde00ef634, // dto Capabilities
@@ -35493,7 +35686,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6888bc1a25b4, // dto ChannelMessageDto
     0x6ec1b9e03883, // dto ChannelMessageEdit
     0xd84f636ce5ee, // dto ChannelMessageRef
-    0xe231b69473c8, // dto ChannelMessages
+    0x8b7ac78098ee, // dto ChannelMessages
     0x7ba84b742c65, // dto ChannelMessagesChanged
     0x05a82657761b, // dto ChannelMessagesQuery
     0x20e0853491ec, // dto ChannelMute
@@ -35507,9 +35700,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1d780a833473, // dto ChannelSummary
     0xab22fc01d0c4, // dto ChannelTyping
     0xc8864559b582, // dto ChannelTypingUsers
+    0xc13380fd65bc, // dto ChannelUnsentDto
     0x8219208b22be, // dto ChannelUser
     0x243ba0b41570, // dto ChatAbilities
-    0x2ee814e793ca, // dto ChatChangeRefused
+    0x751d3f83ff63, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
     0xc04c4715e8de, // dto ChatDataSummary
@@ -35745,6 +35939,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x21a81f657dfd, // dto HermesProcessKill
     0xebab55fa6f7c, // dto HermesProcessRef
     0x0f8aba4dc58a, // dto HermesProfiles
+    0x5268d7ef5e65, // dto HermesProjectGroupDto
     0xd92deb9658df, // dto HermesProviderPlanDto
     0xbe122f9cfb5f, // dto HermesQueueResult
     0x0b200e788230, // dto HermesQueuedTurnDto
@@ -35775,7 +35970,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf74930ac564a, // dto HermesSessionSearchHitDto
     0x54e49436bf73, // dto HermesSessionSearchResults
     0xc8c9af6f7b29, // dto HermesSessionUpdate
-    0xd79599d8c0aa, // dto HermesSessions
+    0x5771c4f89a89, // dto HermesSessions
     0x9037816f95c8, // dto HermesSettingChange
     0xf505769c3ea7, // dto HermesSettingDto
     0xc94168c21e84, // dto HermesSettingSet
@@ -35892,7 +36087,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaa6b02eb6b77, // dto ModelControlList
     0x83baa1ad5411, // dto ModelControlOptionDto
     0x112b733f99fb, // dto ModelControlsQuery
-    0xf57515986c85, // dto ModelList
+    0xc95bda277bc2, // dto ModelList
     0x8e46d4b33e78, // dto ModelListQuery
     0x375f552aa9db, // dto ModelOptionsDto
     0x069e880c2533, // dto ModelOptionsQuery
@@ -35980,7 +36175,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x77a0d4a9c73c, // dto RecordingStarted
     0x0440612bc335, // dto RecordingTarget
     0x576750058bb8, // dto RecordingTranscribe
-    0x15b55aa3d42c, // dto RefreshModels
+    0x430d73deee75, // dto RefreshModels
     0x090d4b83494e, // dto RegenerateTurn
     0xfdef94f13920, // dto ReleaseNoteBullet
     0x9dee014747c9, // dto ReleaseNoteDto
@@ -36237,11 +36432,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd28f4463ed6b, // enum ArtifactKindDto
     0x5c72bdde179b, // enum AuthPhase
     0xce3a0128714d, // enum BulkChatAction
-    0x6a4daabd1943, // enum CallCommandKind
+    0xc7c0f7c2b326, // enum CallCommandKind
     0xef9224decb8f, // enum CallErrorKind
+    0xef80df58b120, // enum CallHoldEnd
     0x508852bfe8db, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
-    0xa863fa3520e9, // enum CallNotice
+    0xb2e0fca84843, // enum CallNotice
     0xe968ddb4b5f9, // enum CallPhase
     0x6a7c3121bbc1, // enum CallRefusal
     0x305b1581fdb7, // enum CallReportKind
@@ -36340,7 +36536,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0x9d198fd196b5, // enum StatusPhrase
+    0x6162f5c9f8e7, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen
@@ -36500,7 +36696,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x758e75064222, // method calendar.respond
     0xc4fcb37fcaec, // method calendar.save
     0xb66df6808caa, // method calendar.setVisible
+    0x22915199c180, // method calls.beginTalking
     0x785f7b612163, // method calls.end
+    0x1b5ccf86a4a7, // method calls.endTalking
     0xbc8b1f19ff5d, // method calls.get
     0x8d3dd71f318b, // method calls.mute
     0x77d1b193a481, // method calls.pause
@@ -36513,6 +36711,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc10817ae2dd0, // method channels.appAction
     0x65b11a213306, // method channels.delete
     0xd921204a5e02, // method channels.deleteMessage
+    0xf24e71fee71b, // method channels.dropUnsent
     0xb709368cf2d0, // method channels.editMessage
     0x0e3902dc18ea, // method channels.focus
     0x610c974e4416, // method channels.leave
@@ -37169,7 +37368,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xddef2ca2758c, // name ConduitMethods.calendarRespond
     0xdd0319485978, // name ConduitMethods.calendarSave
     0x51c9d159e0c1, // name ConduitMethods.calendarSetVisible
+    0x8a4e5850a600, // name ConduitMethods.callsBeginTalking
     0xe96d992edb51, // name ConduitMethods.callsEnd
+    0x48c1bc9c539b, // name ConduitMethods.callsEndTalking
     0xe7299ae4947e, // name ConduitMethods.callsGet
     0x9a03343ea60c, // name ConduitMethods.callsMute
     0x9ea7f96cedd6, // name ConduitMethods.callsPause
@@ -37184,6 +37385,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x852b1601bb6d, // name ConduitMethods.channelsAppAction
     0x57e3322df0c4, // name ConduitMethods.channelsDelete
     0xef84b77f8451, // name ConduitMethods.channelsDeleteMessage
+    0xaeb8cb04b36b, // name ConduitMethods.channelsDropUnsent
     0x55ba16530d32, // name ConduitMethods.channelsEditMessage
     0xaad2aa477573, // name ConduitMethods.channelsFocus
     0x6956978abcd8, // name ConduitMethods.channelsLeave

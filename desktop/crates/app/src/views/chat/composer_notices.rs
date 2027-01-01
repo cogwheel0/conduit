@@ -1,7 +1,7 @@
 //! What the composer says about a file or the next message's files, and
 //! what each notice is about, so a newer one replaces it.
 
-use crate::stores::composer::{ComposerEvent, ComposerStore, HttpsOnly};
+use crate::stores::composer::{ComposerEvent, ComposerStore, HttpsOnly, NoModel};
 use crate::views::chat::composer::approval_mode_label;
 use crate::views::chat::error_words::refusal_text;
 use crate::views::chat_pane::send_refusal::{attached_file_refusal_text, or_by_code};
@@ -35,9 +35,10 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::FolderModelsLeftOut => "folder-models",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
+        ComposerEvent::SkillsLeftOut { .. } | ComposerEvent::SkillsBack => "skills-left-out",
         ComposerEvent::ModelNotSelected(_)
         | ComposerEvent::ModelsNotRead(..)
-        | ComposerEvent::NoModelChosen { .. }
+        | ComposerEvent::NoModelChosen(_)
         | ComposerEvent::OwnModelGone
         | ComposerEvent::ModelChosen => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
@@ -107,6 +108,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::KeptForAnswer { waits: true } => l10n.chat_branch_wait_for_send(),
         ComposerEvent::KeptForAnswer { waits: false } => l10n.chat_data_controls_response_running(),
         ComposerEvent::ContextLeftOut { names } => l10n.desktop_context_left_out(&names.join(", ")),
+        ComposerEvent::SkillsLeftOut { names } => l10n.composer_skills_left_out(&names.join(", ")),
         // The core's reason (`DirectAttachmentRefusal`) and the limit it met.
         ComposerEvent::DirectFileRefused {
             name,
@@ -137,11 +139,12 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             let plain = l10n.desktop_action_failed();
             match or_by_code(plain.clone(), Some(code), reason.as_deref(), l10n) {
                 why if why != plain => format!("{} {why}", l10n.unable_to_load_models()),
-                _ => l10n.unable_to_load_models(),
+                _ => l10n.voice_call_models_unread(),
             }
         }
-        ComposerEvent::NoModelChosen { any: true } => l10n.no_model_selected(),
-        ComposerEvent::NoModelChosen { any: false } => l10n.no_models_available(),
+        ComposerEvent::NoModelChosen(NoModel::NotChosen) => l10n.no_model_selected(),
+        ComposerEvent::NoModelChosen(NoModel::Unread) => l10n.voice_call_models_unread(),
+        ComposerEvent::NoModelChosen(NoModel::NoneOffered) => l10n.no_models_available(),
         ComposerEvent::OwnModelGone => l10n.chat_backend_model_unavailable(),
         ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
         ComposerEvent::PinNotSaved => l10n.failed_to_update_pin(),
@@ -162,7 +165,8 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         | ComposerEvent::ToolSignInBegun
         | ComposerEvent::ModelChosen
         | ComposerEvent::ApprovalModeChangeBegun
-        | ComposerEvent::ContextBack => return None,
+        | ComposerEvent::ContextBack
+        | ComposerEvent::SkillsBack => return None,
     })
 }
 

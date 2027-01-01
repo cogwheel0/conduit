@@ -3098,6 +3098,7 @@
   },
   "terminalShells": "Shelly",
   "terminalShellsNote": "Shell běží na serveru, dokud ho neukončíte, i když je jeho stránka zavřená.",
+  "terminalShellsNoteDirect": "Uvedeny jsou jen shelly, které Conduit spustil na tomto zařízení.",
   "terminalShellsNone": "Pro tuto stránku neběží žádný shell.",
   "terminalShellsOtherChats": "V jiných chatech",
   "terminalShellAnotherChat": "Jiný chat",
@@ -4459,6 +4460,10 @@
   "workspaceDenied": "Nemáte oprávnění spravovat tuto část pracovního prostoru.",
   "workspaceUnsupported": "Tento server nepodporuje správu pracovního prostoru.",
   "workspaceLoadFailed": "Pracovní prostor se nepodařilo načíst.",
+  "workspaceModelKnowledgeUnread": "Znalosti se nepodařilo načíst.",
+  "workspaceModelSkillsUnread": "Dovednosti se nepodařilo načíst.",
+  "workspaceModelFiltersUnread": "Filtry se nepodařilo načíst.",
+  "workspaceModelActionsUnread": "Akce se nepodařilo načíst.",
   "workspaceRetry": "Zkusit znovu",
   "workspaceSearchHint": "Hledat v prostředcích pracovního prostoru",
   "workspaceLoadMore": "Načíst další",
@@ -4898,7 +4903,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Složku se nepodařilo vytvořit.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Složku se nepodařilo přejmenovat.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Přejmenovat složku",
   "@workspaceKnowledgeRenameFolder": {
@@ -5182,10 +5191,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Tento snímek verze bude odstraněn. Tuto akci nelze vrátit zpět.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Verze byla smazána",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Aktivní produkční verzi nelze smazat.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -5859,6 +5864,9 @@
   "markdownShowMoreLines": "{count, plural, one{Zobrazit další řádek} few{Zobrazit další {count} řádky} other{Zobrazit dalších {count} řádků}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Zobrazit méně",
+  "assistantCallEndsAfterAnswer": "Ukončit hovor po odpovědi",
+  "assistantCallEndsAfterAnswerAndroid": "Hovor zahájený asistentem Androidu skončí, jakmile dostanete odpověď. Pokud se vás odpověď na něco zeptá, hovor pokračuje.",
+  "assistantCallEndsAfterAnswerSiri": "Hovor zahájený přes Siri nebo Zkratky skončí, jakmile dostanete odpověď. Pokud se vás odpověď na něco zeptá, hovor pokračuje.",
   "voiceHoldToTalkDescription": "Při mluvení držte tlačítko mikrofonu. Hovory typu Standardní začínají ztlumené. Krátké klepnutí mikrofon dál zapíná a vypíná.",
   "voiceCallHoldRelease": "Uvolněním odešlete",
   "voiceHoldRelease": "Uvolněním dokončíte",
@@ -8233,6 +8241,7 @@
   "chatShareUnavailableHermes": "Chaty Hermes nemají odkazy ke sdílení.",
   "chatShareUnavailableReadOnly": "Tento chat patří někomu jinému, takže ho nemůžete sdílet.",
   "chatShareUnavailableUnsent": "Tento chat ještě není na vašem serveru. Sdílet ho půjde, až tam bude.",
+  "composerSkillsLeftOut": "Tento model nemůže používat dovednosti z Open WebUI, proto se odešlou jako obyčejný text: {names}",
   "chatContextNotTaken": "Tento model nemůže používat poznámky, znalosti ani webové stránky. Před odesláním je odeberte.",
   "visualizationFallbackTitle": "Vizualizace",
   "visualizationDrawingPreview": "Kreslení náhledu…",
@@ -8264,6 +8273,7 @@
   "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec. Některá živá videa na jeho webových stránkách nefungují.",
   "toolSignInNotSetUp": "Přihlášení k tomuto nástroji není na serveru správně nastavené. Obraťte se na správce.",
   "toolSignInMessageSentWithout": "{tool} vyžaduje přihlášení, proto byla vaše zpráva odeslána bez tohoto nástroje.",
+  "toolMessageSentWithout": "Vaše zpráva byla odeslána bez nástroje {tool}.",
   "toolSignInsTitle": "Přihlášení k nástrojům",
   "toolSignInsDescription": "Nástroje na tomto serveru, ke kterým jste se sami přihlásili",
   "toolSignInsNone": "Nejste přihlášeni k žádnému nástroji.",

@@ -188,6 +188,17 @@ class SettingsSurface {
           detailSheets: detailSheets,
           whole: whole,
         );
+    final sheet = NativeSheetBridge.instance.settingsSheet;
+    final handed = [
+      ...detailSheets,
+      ..._notHanded(sheet, [
+        for (final item in [
+          ...items,
+          for (final section in sections) ...section.items,
+        ]) ...[item.id, for (final action in item.rowActions) ?action.detailId],
+        ?whole?.trailingActionDetailId,
+      ], besides: detailSheets),
+    ];
     final native = await NativeSheetBridge.instance.applyDetailPatch(
       detailId: detailId,
       items: items,
@@ -195,10 +206,39 @@ class SettingsSurface {
       title: title,
       subtitle: subtitle,
       clearSubtitle: clearSubtitle,
-      detailSheets: detailSheets,
+      detailSheets: handed,
       whole: whole,
     );
+    if (native && identical(sheet, _sheet)) {
+      _handed.addAll(handed.map((page) => page.id));
+    }
     return native || flutter;
+  }
+
+  /// The sheet that is up, and the pages it has taken from here.
+  Object? _sheet;
+  final _handed = <String>{};
+
+  /// The pages among [leadsTo] that [sheet] has to be handed [besides] others: those
+  /// known from before it opened, as the app's own Settings drew them. A module takes
+  /// a known page as drawn and hands no stand-in for it, and a row that leads to a
+  /// page the sheet was never handed does nothing.
+  List<NativeSheetDetailConfig> _notHanded(
+    Object? sheet,
+    List<String> leadsTo, {
+    required List<NativeSheetDetailConfig> besides,
+  }) {
+    if (sheet == null) return const [];
+    if (!identical(sheet, _sheet)) {
+      _sheet = sheet;
+      _handed.clear();
+    }
+    final known = _ref.read(settingsPagesProvider);
+    final given = {..._handed, for (final page in besides) page.id};
+    return [
+      for (final id in leadsTo)
+        if (given.add(id)) ?known[id],
+    ];
   }
 
   /// Closes page [detailId] wherever it is open, back to the page that

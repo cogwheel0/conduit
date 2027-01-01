@@ -202,7 +202,7 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
                   ),
                   iconColor: theme.iconSecondary,
                   isCompact: true,
-                  onPressed: state.mutating ? null : _add,
+                  onPressed: _add,
                 ),
               SheetCloseButton(
                 tooltip: l10n.close,
@@ -326,7 +326,6 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
           state.members[index],
           canRemove: management.canManage,
           isSelf: state.members[index].id == currentUserId,
-          busy: state.mutating,
         );
       },
     );
@@ -338,7 +337,6 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
     ChannelMember member, {
     required bool canRemove,
     required bool isSelf,
-    required bool busy,
   }) {
     final theme = context.conduitTheme;
     final name = member.name.isEmpty ? l10n.channelUnknownMember : member.name;
@@ -361,7 +359,7 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
         ),
         iconColor: theme.iconSecondary,
         isCompact: true,
-        onPressed: busy ? null : () => _remove(member, name),
+        onPressed: () => _remove(member, name),
       );
     } else {
       trailing = null;

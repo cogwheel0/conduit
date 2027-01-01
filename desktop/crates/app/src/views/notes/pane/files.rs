@@ -128,7 +128,8 @@ impl NotePane {
         let downloads = conduit_daemon::paths::downloads();
         let ask = cx.prompt_for_new_path(&downloads, Some(&name));
         let staged = stage_file(file, &name, cx);
-        let toasts = self.stores.toasts.clone();
+        let stores = self.stores.clone();
+        let asked = stores.accounts.read(cx).scope_key();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
             let Ok(Ok(Some(target))) = ask.await else {
                 return;
@@ -146,8 +147,10 @@ impl NotePane {
             if let Err(e) = result {
                 log::warn!("downloading a note's file: {e}");
                 cx.update(|cx| {
-                    let text = cx.l10n().desktop_file_download_failed();
-                    toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                    if !stores.accounts.read(cx).is_another(&asked) {
+                        let text = cx.l10n().desktop_file_download_failed();
+                        (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                    }
                 });
             }
         })

@@ -1093,6 +1093,7 @@ pub mod tests {
             parent_id: None,
             messages: newest_first,
             has_older,
+            unsent: vec![],
         }
     }
 
@@ -1363,6 +1364,7 @@ pub mod tests {
             parent_id: Some("m1".into()),
             messages: vec![reply.clone()],
             has_older: false,
+            unsent: vec![],
         }));
         store.update(cx, |s, cx| s.open_thread(Some("m1".into()), cx));
         cx.run_until_parked();

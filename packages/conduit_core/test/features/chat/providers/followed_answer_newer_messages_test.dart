@@ -77,6 +77,9 @@ class _Web implements HttpClientAdapter {
   /// Once set, the page's next read of the chat waits for it, with the copy
   /// the server had when it was asked.
   Completer<void>? holdRead;
+
+  /// Whether that holds for each of its reads from then on, not for one.
+  bool holdsAll = false;
   final Completer<void> readHeld = Completer<void>();
 
   @override
@@ -104,8 +107,8 @@ class _Web implements HttpClientAdapter {
           if (sequence != null) 'stream_sequences': {'m3': sequence},
         });
         final hold = holdRead;
-        if (hold != null && !readHeld.isCompleted) {
-          readHeld.complete();
+        if (hold != null && (holdsAll || !readHeld.isCompleted)) {
+          if (!readHeld.isCompleted) readHeld.complete();
           await hold.future;
         }
         return reply;
@@ -594,6 +597,48 @@ void main() {
           await words(15);
           check(texts(page).take(3)).deepEquals(['Robin?', 'robin', 'Wren?']);
           check(page.messages.last.isStreaming).isTrue();
+        } finally {
+          await page.close();
+        }
+      });
+    });
+  }
+
+  // The server keeps the end before it tells of it, and its task goes on with a title.
+  for (final hasEnd in [false, true]) {
+    test('a read of the chat that began before the end of its answer does not have it '
+        'written again: ${hasEnd ? 'with' : 'without'} that end', () {
+      return onFakeTime(() async {
+        final socket = FakeSocketInjector();
+        final page = await _Page.open(others: false, socket: socket);
+        try {
+          if (hasEnd) page.save(_ended);
+          page.web
+            ..holdsAll = true
+            ..holdRead = Completer<void>();
+          // Whoever reads the chat while it is written has asked by then.
+          await Future<void>.delayed(const Duration(seconds: 10));
+          check(page.web.readHeld.isCompleted).isTrue();
+          check(page.messages.last.isStreaming).isTrue();
+          page.save(_ended);
+          socket.emitChatEvent(
+            'chat:completion',
+            {'content': 'robin', 'done': true},
+            conversationId: _chat,
+            messageId: 'm1',
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          check(page.messages.last.isStreaming).isFalse();
+
+          final written = <bool>[];
+          page.container.listen(
+            chatMessagesProvider,
+            (_, messages) => written.add(messages.last.isStreaming),
+          );
+          await page.release();
+          check(written).not((it) => it.contains(true));
+          check(texts(page)).deepEquals(['Robin?', 'robin']);
+          check(page.messages.last.isStreaming).isFalse();
         } finally {
           await page.close();
         }

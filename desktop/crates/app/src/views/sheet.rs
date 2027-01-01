@@ -704,7 +704,7 @@ fn after_saves(cx: &mut App, then: Rc<dyn Fn(&mut App)>) {
 /// switch in Settings, which has its own window): what it shows and would
 /// save belongs to the account it opened for, never to the next one. Edits
 /// go with it, and nothing it was to reopen ([`after_dismiss`]) opens.
-pub fn close_with_account<V: SheetBody>(
+pub fn close_with_account<V: 'static>(
     stores: &crate::stores::Stores,
     cx: &mut Context<V>,
 ) -> Subscription {
@@ -750,7 +750,7 @@ pub fn ask_for_account_closable(
     // The account in charge: one LibreChat account after another changes
     // no Open WebUI id.
     let accounts = stores.accounts.clone();
-    let opened = accounts.read(cx).scope_key();
+    let opened = accounts.read(cx).scope_in_session();
     let (asked, closer) = crate::shell::sheet::present_sheet_closable(window, spec, cx);
     let handed = closer.clone();
     let watch = {
@@ -1044,6 +1044,7 @@ impl<V: SheetBody> Render for SheetHost<V> {
 #[cfg(test)]
 mod tests {
     mod modal;
+    mod whose;
 
     use super::*;
 

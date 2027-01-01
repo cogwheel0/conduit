@@ -253,6 +253,45 @@ void main() {
     expect(find.byType(ChannelMembersSheet), findsNothing);
   });
 
+  testWidgets('a second member is removed, and somebody added, while the first '
+      'is on its way', (tester) async {
+    final first = Completer<void>();
+    final harness = await _Harness.open(
+      tester,
+      directory: _people(1, 5),
+      channel: _groupChannel(owner: 'user-1'),
+      userId: 'user-1',
+      handler: (h, request) async {
+        if (request.method == 'POST') await first.future;
+        return h.serve(request);
+      },
+    );
+    for (final id in ['user-3', 'user-4']) {
+      await tester.tap(find.byKey(Key('channel-member-remove-$id')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('channel-member-$id')), findsNothing);
+    }
+    expect(find.text('Members (3)'), findsWidgets);
+    check(harness.mutations).length.equals(1);
+    await tester.tap(find.byKey(const Key('channel-members-add')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChannelAddMembersSheet), findsOneWidget);
+
+    first.complete();
+    await tester.pumpAndSettle();
+    check([for (final request in harness.mutations) request.data]).deepEquals([
+      {
+        'user_ids': ['user-3'],
+      },
+      {
+        'user_ids': ['user-4'],
+      },
+    ]);
+    check(harness.membersChanged).equals(2);
+  });
+
   testWidgets('a refused remove says so and leaves the member in place', (
     tester,
   ) async {

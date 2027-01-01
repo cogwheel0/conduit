@@ -3862,6 +3862,10 @@
   "@terminalShellsNote": {
     "description": "Under the list of running shells: they go on without their page."
   },
+  "terminalShellsNoteDirect": "Only the shells that Conduit started on this device are listed.",
+  "@terminalShellsNoteDirect": {
+    "description": "Under the list of running shells of a terminal that several people may use with one key, before terminalShellsNote: shells begun elsewhere or by others are not in it."
+  },
   "terminalShellsNone": "No shells are running for this page.",
   "@terminalShellsNone": {
     "description": "Shown in the list of a terminal page's shells when none of them runs. Other pages may have some."
@@ -5834,6 +5838,22 @@
   "workspaceDenied": "You do not have permission to manage this workspace section.",
   "workspaceUnsupported": "This server does not support workspace management.",
   "workspaceLoadFailed": "Workspace could not be loaded.",
+  "workspaceModelKnowledgeUnread": "Unable to load knowledge.",
+  "@workspaceModelKnowledgeUnread": {
+    "description": "On the model editor's page that chooses them: the knowledge bases could not be read; Retry reads them again."
+  },
+  "workspaceModelSkillsUnread": "Unable to load skills.",
+  "@workspaceModelSkillsUnread": {
+    "description": "On the model editor's page that chooses them: the skills could not be read; Retry reads them again."
+  },
+  "workspaceModelFiltersUnread": "Unable to load filters.",
+  "@workspaceModelFiltersUnread": {
+    "description": "On the model editor's page that chooses them: the filter functions could not be read; Retry reads them again."
+  },
+  "workspaceModelActionsUnread": "Unable to load actions.",
+  "@workspaceModelActionsUnread": {
+    "description": "On the model editor's page that chooses them: the action functions could not be read; Retry reads them again."
+  },
   "workspaceRetry": "Retry",
   "workspaceSearchHint": "Search workspace resources",
   "workspaceLoadMore": "Load More",
@@ -6117,7 +6137,9 @@
   "workspaceKnowledgeFolderName": "Folder Name",
   "@workspaceKnowledgeFolderName": {"description":"Label for the folder name field."},
   "workspaceKnowledgeFolderCreateFailed": "The folder could not be created.",
-  "@workspaceKnowledgeFolderCreateFailed": {"description":"Error when creating or renaming a knowledge base folder fails."},
+  "@workspaceKnowledgeFolderCreateFailed": {"description":"Error when creating a knowledge base folder fails."},
+  "workspaceKnowledgeFolderRenameFailed": "The folder could not be renamed.",
+  "@workspaceKnowledgeFolderRenameFailed": {"description":"Error when renaming a knowledge base folder fails."},
   "workspaceKnowledgeRenameFolder": "Rename Folder",
   "@workspaceKnowledgeRenameFolder": {"description":"Action to rename a knowledge base directory."},
   "workspaceKnowledgeDeleteFolder": "Delete Folder",
@@ -6252,8 +6274,6 @@
   "@workspacePromptHistoryDelete": {"description":"Action that deletes a prompt history entry."},
   "workspacePromptHistoryDeleteConfirmMessage": "This version snapshot will be removed. This can't be undone.",
   "@workspacePromptHistoryDeleteConfirmMessage": {"description":"Confirmation dialog body for deleting a prompt version."},
-  "workspacePromptHistoryDeleted": "Version deleted",
-  "@workspacePromptHistoryDeleted": {"description":"Confirmation that a prompt version was deleted."},
   "workspacePromptHistoryDeleteProduction": "The live production version can't be deleted.",
   "@workspacePromptHistoryDeleteProduction": {"description":"Error shown when trying to delete the active production version."},
   "workspaceSkillCreateTitle": "New Skill",
@@ -8313,6 +8333,12 @@
   "@markdownShowMoreLines": {"description":"Action that expands a collapsed Markdown code block.","placeholders":{"count":{"type":"int","example":"12"}}},
   "markdownShowLess": "Show Less",
   "@markdownShowLess": {"description":"Action that collapses an expanded Markdown code block."},
+  "assistantCallEndsAfterAnswer": "End Call After the Answer",
+  "@assistantCallEndsAfterAnswer": {"description": "Settings › Voice: a switch. A call begun by the Android assistant, Siri or a Shortcut ends by itself after one answer."},
+  "assistantCallEndsAfterAnswerAndroid": "A call you start with the Android assistant ends once it has answered you. If the answer asks you something, the call goes on.",
+  "@assistantCallEndsAfterAnswerAndroid": {"description": "Explains assistantCallEndsAfterAnswer on Android."},
+  "assistantCallEndsAfterAnswerSiri": "A call you start with Siri or Shortcuts ends once it has answered you. If the answer asks you something, the call goes on.",
+  "@assistantCallEndsAfterAnswerSiri": {"description": "Explains assistantCallEndsAfterAnswer on iPhone and iPad. Siri and Shortcuts are Apple's names."},
   "voiceHoldToTalkDescription": "Hold the microphone button while you speak. Standard calls start muted. A short tap still turns the microphone on or off.",
   "@voiceHoldToTalkDescription": {"description":"Explains the Hold to Talk setting. Standard is the name of the voice call kind, as in voiceCallModeStandard."},
   "voiceCallHoldRelease": "Let go to send",
@@ -13411,7 +13437,7 @@
   },
   "pushFailureServerUnreachable": "The server couldn't be reached.",
   "@pushFailureServerUnreachable": {
-    "description": "Push failure: the Open WebUI or Hermes server could not be reached."
+    "description": "Push failure: the Open WebUI or Hermes server could not be reached. Also the line under an MCP server in the chat's + menu that could not be reached."
   },
   "pushFailureServerRejected": "The server refused the request.",
   "@pushFailureServerRejected": {
@@ -13767,7 +13793,7 @@
   },
   "voiceCallModelsUnread": "The list of models couldn't be loaded. Try again.",
   "@voiceCallModelsUnread": {
-    "description": "Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help."
+    "description": "Why a voice call can't start, or on the Mac a message can't be sent: no model is chosen yet, because the server's list of models could not be loaded. Trying again may help."
   },
   "voiceCallNotAllowed": "Your account can't make voice calls on this server.",
   "@voiceCallNotAllowed": {
@@ -14933,6 +14959,15 @@
   "@chatShareUnavailableUnsent": {
     "description": "Said in place of the share options when Share Chat is asked for a chat started offline that waits on the device until its Open WebUI server has made it. No link can exist before that."
   },
+  "composerSkillsLeftOut": "This model can't use skills from Open WebUI, so these are sent as plain text: {names}",
+  "@composerSkillsLeftOut": {
+    "description": "Notice at the message box when a skill was picked with $ and the model is then changed to one that can't use it (a Hermes, LibreChat, Direct or Apple model). The message can be sent, but the skill does nothing. {names} is the list of the skills' names, joined with commas. 'Open WebUI' is a product name; keep it.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "chatContextNotTaken": "This model can't use notes, knowledge or web pages. Remove them to send.",
   "@chatContextNotTaken": {
     "description": "Shown when a message is not sent because notes, knowledge or web pages are attached (with #, the + menu, Share or Shortcuts) and the model it goes to cannot use them: a LibreChat model, a Hermes agent, or a Direct or Apple model on the device. The draft and its attachments stay. Not tied to one screen: any send that is refused for this reason shows it."
@@ -15056,6 +15091,15 @@
   "toolSignInMessageSentWithout": "{tool} needs you to sign in, so your message was sent without it.",
   "@toolSignInMessageSentWithout": {
     "description": "Status line in an answer: Open WebUI could not reach this tool because the user isn't signed in to it, and answered without it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "toolMessageSentWithout": "Your message was sent without {tool}.",
+  "@toolMessageSentWithout": {
+    "description": "Status line in an answer, in place of toolSignInMessageSentWithout once the user has signed in to the tool: this answer went without it. tool is the tool's name.",
     "placeholders": {
       "tool": {
         "type": "String"

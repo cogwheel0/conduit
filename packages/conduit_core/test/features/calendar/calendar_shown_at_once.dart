@@ -50,6 +50,28 @@ void _shownAtOnce() {
       check(listed()).isTrue();
     });
 
+    test('a deleted event stays gone where the agenda was built anew before that '
+        'and is read late, after one asked for since', () async {
+      final built = session.server.slowAgenda = Completer<void>();
+      session.container.listen(calendarAgendaProvider, (_, _) {});
+      session.container.invalidate(backendConfigProvider);
+      await pumpEventQueue();
+      final reading = calendar.refresh(owner: owner);
+      await pumpEventQueue();
+      session.server.slowAgenda = null;
+      final deleted = calendar.deleteEvent(_own(), owner: owner);
+      await pumpEventQueue();
+      for (final word in words) {
+        word.complete(200);
+      }
+      await deleted;
+      check(listed()).isFalse();
+      built.complete();
+      await reading;
+      await pumpEventQueue();
+      check(listed()).isFalse();
+    });
+
     test('one the server keeps is back, with what was read meanwhile', () async {
       final deleted = check(
         calendar.deleteEvent(_own(), owner: owner),
@@ -147,6 +169,130 @@ void _shownAtOnce() {
       await pumpEventQueue();
       words.last.complete(200);
       await later;
+    });
+
+    for (final taken in [false, true]) {
+      test('an event opened in the days a change moved it to is where it was once '
+          'that is refused, ${taken ? 'with' : 'without'} the change before it, which '
+          'was ${taken ? 'taken' : 'refused'}', () async {
+        Future<Object?> change(
+          CalendarEventModel event,
+          Map<String, dynamic> fields,
+        ) => calendar
+            .updateEvent(event, CalendarEventUpdate(fields), owner: owner)
+            .then<Object?>((_) => null, onError: (Object error) => error);
+        final there = shown().range.shifted(
+          shown().range.dayCount,
+          zone: session.container.read(calendarZoneProvider),
+        );
+        final before = _own();
+
+        final first = change(before, {'title': 'Renamed'});
+        final read = await calendar.fetchEvent('ev-mine', owner: owner);
+        final second = change(read, {
+          'start_at': there.startNs,
+          'end_at': there.startNs + 1000,
+        });
+        await pumpEventQueue();
+        words[0].complete(taken ? 200 : 500);
+        check(await first == null).equals(taken);
+        session.server.events = [];
+        await calendar.refresh(owner: owner, range: there);
+        final opened = shown().items.whereType<CalendarEventModel>().single;
+        check((opened.title, opened.startAtNs))
+            .equals(('Renamed', there.startNs));
+        words[1].complete(500);
+        check(await second).isNotNull();
+
+        check(shown().items).isEmpty();
+        final now = calendar.afterChange(opened, owner: owner);
+        check((now.title, now.startAtNs)).equals((
+          taken ? 'Renamed' : before.title,
+          before.startAtNs,
+        ));
+      });
+    }
+
+    test('an open event is as it was before its last change, whatever was refused '
+        'before that', () async {
+      Future<Object?> change(
+        CalendarEventModel event,
+        Map<String, dynamic> fields,
+        int status,
+      ) async {
+        final saved = calendar
+            .updateEvent(event, CalendarEventUpdate(fields), owner: owner)
+            .then<Object?>((_) => null, onError: (Object error) => error);
+        await pumpEventQueue();
+        words.last.complete(status);
+        return saved;
+      }
+
+      check(await change(_own(), {'title': 'Refused'}, 500)).isNotNull();
+      // Renamed elsewhere since.
+      session.server.events = [
+        {..._event('ev-mine', 'cal-mine'), 'title': 'Elsewhere'},
+      ];
+      final read = await calendar.fetchEvent('ev-mine', owner: owner);
+      final there = shown().range.endNs;
+      final moves = {'start_at': there, 'end_at': there + 1000};
+      check(await change(read, moves, 500)).isNotNull();
+      final opened = read.changedBy(CalendarEventUpdate(moves), series: false);
+      session.server.events = [];
+      await calendar.refresh(owner: owner);
+      check(calendar.afterChange(opened, owner: owner).title)
+          .equals('Elsewhere');
+
+      session.server.events = [_event('ev-mine', 'cal-mine')];
+      check(await change(read, moves, 200)).isNull();
+      session.server.events = [];
+      await calendar.refresh(owner: owner);
+      check(calendar.afterChange(opened, owner: owner).startAtNs).equals(there);
+    });
+
+    test('where an event was before a refused move is not lost to, nor taken '
+        'from, a change of the last account', () async {
+      for (final late in [200, 500]) {
+        words.clear();
+        Future<Object?> change(CalendarOwner by, Map<String, dynamic> fields) =>
+            calendar
+                .updateEvent(_own(), CalendarEventUpdate(fields), owner: by)
+                .then<Object?>((_) => null, onError: (Object error) => error);
+        final last = change(owner, {'title': 'Of the last account'});
+        await pumpEventQueue();
+        check(words).length.equals(1);
+        session.switchAccount();
+        await session.container.read(calendarAgendaProvider.future);
+        owner = calendar.captureOwner()!;
+
+        final there = shown().range.endNs;
+        final moves = {'start_at': there, 'end_at': there + 1000};
+        final moved = change(owner, moves);
+        await pumpEventQueue();
+        if (late == 200) {
+          words[1].complete(500);
+          check(await moved).isA<DioException>();
+          words[0].complete(late);
+          await last;
+        } else {
+          words[0].complete(late);
+          await last;
+        }
+        final own = session.server.events;
+        session.server.events = [];
+        await calendar.refresh(owner: owner);
+        final opened = _own().changedBy(
+          CalendarEventUpdate(moves),
+          series: false,
+        );
+        check(calendar.afterChange(opened, owner: owner).startAtNs)
+            .equals(late == 200 ? _own().startAtNs : there);
+        session.server.events = own;
+        if (late == 500) {
+          words[1].complete(500);
+          await moved;
+        }
+      }
     });
 
     test('an event read by itself has the change on its way, and not one that '
