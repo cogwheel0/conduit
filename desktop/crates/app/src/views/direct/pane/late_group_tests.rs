@@ -41,7 +41,7 @@ fn the_servers_connections_leave_this_macs_in_place(cx: &mut TestAppContext) {
     };
     let before = add(vcx);
     pane.update(vcx, |p, cx| {
-        p.adopt_list(list(3), p.history_writes);
+        p.adopt_list(list(3), p.writes);
         cx.notify();
     });
     assert_eq!(add(vcx), before);

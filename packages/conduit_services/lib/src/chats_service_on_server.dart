@@ -1,5 +1,14 @@
 part of 'chats_service.dart';
 
+/// A version chosen in a chat: the message made its current one, and those the
+/// chat had then.
+final class _BranchChoice {
+  _BranchChoice(this.leaf, this.messages);
+
+  final String leaf;
+  final Set<String> messages;
+}
+
 /// Changes of an Open WebUI chat made on its server.
 extension _ChatsServiceOnServer on ChatsService {
   /// Refuses while signed out. An account that is only without a client goes
@@ -13,7 +22,50 @@ extension _ChatsServiceOnServer on ChatsService {
     }
   }
 
-  /// Makes sure the server kept [leaf] as [chatId]'s current message.
+  /// Makes a choice with [select] and records it as its chat's last one, under
+  /// the lock it is written in.
+  Future<_BranchChoice> _chooseBranch(
+    Future<void> Function(ChatBranchStands stands) select,
+  ) async {
+    _BranchChoice? choice;
+    try {
+      await select(({
+        required chatId,
+        required current,
+        required messageIds,
+        required leafId,
+      }) {
+        choice = _lastChosen[chatId] = _BranchChoice(leafId, messageIds);
+        return true;
+      });
+      return choice!;
+    } on Object {
+      _forgetChoice(choice);
+      rethrow;
+    }
+  }
+
+  void _forgetChoice(_BranchChoice? choice) =>
+      _lastChosen.removeWhere((_, last) => identical(last, choice));
+
+  /// Sends [choice] and sees that it stays ([_checkBranch]). Its record goes
+  /// with the end of that, unless a newer choice took its place.
+  Future<void> _confirmBranch(
+    String chatId,
+    _BranchChoice choice,
+    Future<void> Function(ChatBranchStands stands) select,
+    AccountScope account,
+  ) async {
+    try {
+      if (!account.isCurrent) return;
+      await _drain();
+      await _checkBranch(chatId, choice, select, account);
+    } finally {
+      _forgetChoice(choice);
+    }
+  }
+
+  /// Makes sure the server kept [choice] as [chatId]'s current message.
   ///
   /// Open WebUI finishes writing an answer a moment after its stream ends,
   /// and that write can put the branch back to the answer just written; a
@@ -21,14 +73,29 @@ extension _ChatsServiceOnServer on ChatsService {
   /// the server is asked, and the switch made again from what it now has,
   /// a few times at most.
   ///
+  /// The chat may have gone on by then: another version chosen, an answer that
+  /// runs, or a message since is the newer word, and nothing is made again.
+  ///
   /// Asked of the account that chose ([account]) only: once another is in
   /// charge, the server is not asked through its client.
-  Future<void> _confirmBranch(
+  Future<void> _checkBranch(
     String chatId,
-    String leaf,
-    Future<String> Function() select,
+    _BranchChoice choice,
+    Future<void> Function(ChatBranchStands stands) select,
     AccountScope account,
   ) async {
+    bool stands(String chatId, String? shown) =>
+        identical(_lastChosen[chatId], choice) &&
+        (shown == null || choice.messages.contains(shown));
+    Future<bool> goneOn(String current) async {
+      if (turns?.isRunning(current) ?? false) return true;
+      final stored = await _container
+          .read(appDatabaseProvider)
+          ?.chatsDao
+          .getChat(current);
+      return !account.isCurrent || !stands(current, stored?.currentMessageId);
+    }
+
     for (var attempt = 0; attempt < 3; attempt++) {
       await _pause(const Duration(milliseconds: 300));
       if (!account.isCurrent) return;
@@ -40,7 +107,7 @@ extension _ChatsServiceOnServer on ChatsService {
         final raw = await _api.getChatRaw(current);
         final chat = raw?['chat'];
         final history = chat is Map ? chat['history'] : null;
-        if (history is! Map || history['currentId'] == leaf) return;
+        if (history is! Map || history['currentId'] == choice.leaf) return;
       } on Object catch (error) {
         DebugLogger.error(
           'branch-check-failed',
@@ -49,7 +116,7 @@ extension _ChatsServiceOnServer on ChatsService {
         );
         return;
       }
-      if (!account.isCurrent) return;
+      if (!account.isCurrent || await goneOn(current)) return;
       try {
         await _container.read(syncEngineProvider.notifier).pullChatNow(current);
       } on Object catch (error) {
@@ -57,15 +124,25 @@ extension _ChatsServiceOnServer on ChatsService {
       }
       // The choice is made again only for the account that made it: under
       // another, the chat is not there to choose in.
-      if (!account.isCurrent) return;
+      if (!account.isCurrent || await goneOn(current)) return;
+      var made = false;
       try {
-        await select();
+        await select(
+          ({
+            required chatId,
+            required current,
+            required messageIds,
+            required leafId,
+          }) => made = stands(chatId, current),
+        );
       } on Object {
         // The choice landed before this. Under another account the core
         // refuses to make it again, which is no failure of the choice.
         if (!account.isCurrent) return;
         rethrow;
       }
+      if (!made || !account.isCurrent) return;
+      await _changedHere(current);
       await _drain();
     }
   }
