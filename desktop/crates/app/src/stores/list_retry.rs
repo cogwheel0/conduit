@@ -355,7 +355,9 @@ mod tests {
         daemon.on::<methods::HermesRoomsList>(|_| Err(unreachable()));
         areas.update(cx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
         rooms.update(cx, |r, cx| r.set_wanted(true, cx));
-        (chats(cx), bots(cx), room(cx));
+        chats(cx);
+        bots(cx);
+        room(cx);
         assert_eq!(told(cx), ["chats", "bots", "rooms"]);
 
         // The chats are read: the bots and the rooms are at once. The bots come back
@@ -376,7 +378,8 @@ mod tests {
         daemon.returns::<methods::HermesRoomsList>(HermesRooms::default());
         areas.update(cx, |a, cx| a.refresh(Area::Hermes, cx));
         rooms.update(cx, |r, cx| r.refresh(cx));
-        (chats(cx), bots(cx));
+        chats(cx);
+        bots(cx);
         assert_eq!(told(cx), ["chats", "bots", "rooms"]);
         room(cx);
         assert_eq!(told(cx), ["bots"], "the sign-in is told all along");
@@ -392,7 +395,8 @@ mod tests {
         chats(cx);
         assert_eq!(told(cx), ["bots"]);
         bots(cx);
-        (chats(cx), chats(cx));
+        chats(cx);
+        chats(cx);
         assert_eq!(told(cx), ["archived"]);
         assert_eq!(reads(), (8, 5, 4));
 
