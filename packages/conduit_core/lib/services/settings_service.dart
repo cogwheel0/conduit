@@ -1703,8 +1703,10 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   }
 
   Future<void> setAssistantCallEndsAfterAnswer(bool value) async {
-    state = state.copyWith(assistantCallEndsAfterAnswer: value);
-    await SettingsService.setAssistantCallEndsAfterAnswer(value);
+    await _show(
+      state.copyWith(assistantCallEndsAfterAnswer: value),
+      SettingsService.setAssistantCallEndsAfterAnswer(value),
+    );
   }
 
   Future<void> setVoiceAutoSendFinal(bool value) async {

@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
 import 'package:conduit_core/features/web_search/models/web_search_preferences.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -38,6 +41,7 @@ final _settings = <String, _Set>{
   'composerNotesButton': (s) => s.setShowComposerNotesButton(false),
   'modelNameInComposer': (s) => s.setShowModelNameInComposer(true),
   'hermesScheduledSessions': (s) => s.setHermesShowScheduledSessions(false),
+  'hermesGroupByProject': (s) => s.setHermesGroupByProject(true),
   'highContrast': (s) => s.setHighContrast(true),
   'slidingSidebar': (s) => s.setSlidingSidebarEnabled(true),
   'darkMode': (s) => s.setDarkMode(false),
@@ -45,6 +49,7 @@ final _settings = <String, _Set>{
   'openRouterImageModel': (s) => s.setOpenRouterImageGenerationModel('fern'),
   'voiceLocale': (s) => s.setVoiceLocaleId('de-DE'),
   'voiceHoldToTalk': (s) => s.setVoiceHoldToTalk(true),
+  'assistantCallEnds': (s) => s.setAssistantCallEndsAfterAnswer(true),
   'voiceAutoSend': (s) => s.setVoiceAutoSendFinal(true),
   'socketTransport': (s) => s.setSocketTransportMode('polling'),
   'messageActions': (s) => s.setInlineMessageActions(['copy']),
@@ -89,6 +94,13 @@ final _others =
         directHistoryPolicyProvider,
         (read) => read(directHistoryPolicyProvider.notifier)
             .setPolicy(DirectHistoryPolicy.localOnly),
+      ),
+      'device notifications': (
+        appSettingsProvider.select(
+          (_) => PreferencesStore.getBool(PreferenceKeys.notificationsEnabled),
+        ),
+        (read) => read(appSettingsProvider.notifier)
+            .setDeviceNotificationsEnabled(true),
       ),
       'direct images': (
         directMaxImagesPerRequestProvider,
@@ -146,6 +158,28 @@ void main() {
     addTearDown(PreferencesStore.debugReset);
     container = ProviderContainer();
     addTearDown(container.dispose);
+  });
+
+  test('each setter there is stands in the table', () {
+    Set<String> named(String path, RegExp what) => {
+      for (final match in what.allMatches(File(path).readAsStringSync()))
+        match[1]!,
+    };
+    final there = {
+      for (final part in ['', '_account_notifications'])
+        ...named(
+          'lib/services/settings_service$part.dart',
+          RegExp(r'^  Future<\w+> ((?:set|toggle)\w+)\(', multiLine: true),
+        ),
+    };
+    final tried = named(
+      'test/services/refused_settings_writes_test.dart',
+      RegExp(r'\.((?:set|toggle)\w+)\('),
+    );
+    check(there.length).isGreaterThan(50);
+    // Saves through setInlineMessageActions.
+    tried.add('setMessageActionVisible');
+    check(there.difference(tried)).isEmpty();
   });
 
   for (final MapEntry(key: name, value: set) in _settings.entries) {
