@@ -27,6 +27,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::hermes_admin::follow::tell;
 use crate::views::forms;
 use crate::views::panes::hermes_jobs::target_label;
 use crate::views::settings::controls::checkbox;
@@ -369,9 +370,7 @@ impl HermesJobSheet {
                             } else {
                                 l.hermes_job_created()
                             };
-                            s.stores
-                                .toasts
-                                .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                            tell(&s.stores, &s.opened, NoticeLevel::Success, text, cx);
                             // Words typed while the Save was out stay.
                             if !s.dirty(cx) {
                                 sheet::dismiss(cx);

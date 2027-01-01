@@ -93,11 +93,7 @@ final class _PendingTurn {
   /// Refuses one that a Stop took back before the chat had it.
   void requireNotStopped() {
     if (!startsOnceTaken || !dropped || taken) return;
-    throw const RpcError(
-      code: ConduitErrorCodes.conflict,
-      args: <String, String>{'reason': 'stopped'},
-      debugMessage: 'the question was stopped before it was sent',
-    );
+    throw _stoppedBeforeSent;
   }
 
   /// A comparison's answers, as they showed before its turn started.
@@ -301,9 +297,16 @@ extension _FailedSend on TurnsService {
     RpcError() => error,
     ChatBackendNotReadyException(:final reason) =>
       backendRefusal(reason, model: ''),
+    HermesTurnStopped() => _stoppedBeforeSent,
     _ => null,
   };
 }
+
+const _stoppedBeforeSent = RpcError(
+  code: ConduitErrorCodes.conflict,
+  args: <String, String>{'reason': 'stopped'},
+  debugMessage: 'the question was stopped before it was sent',
+);
 
 /// Save Chat for an account that may only have temporary chats: its server
 /// would refuse the chat ([temporaryChatEnforcedProvider]).

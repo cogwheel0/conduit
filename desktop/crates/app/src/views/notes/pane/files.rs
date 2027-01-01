@@ -228,6 +228,7 @@ impl NotePane {
                 note_id: self.id.clone(),
                 file_id: link.id.clone(),
                 page_id: Some(self.page_id.clone()),
+                account_id: self.opened_under.clone(),
             };
             move || rpc.call::<methods::NotesDetach>(&request)
         };
@@ -327,6 +328,7 @@ impl NotePane {
                         note_id: note_id.clone(),
                         file,
                         page_id: Some(page_id.clone()),
+                        account_id: opened.clone(),
                     })
                     .await
                 {

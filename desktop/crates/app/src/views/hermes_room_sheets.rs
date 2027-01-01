@@ -28,6 +28,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::hermes_admin::follow::tell;
 use crate::stores::navigation::AreaItem;
 use crate::views::forms;
 use crate::views::hermes_faces;
@@ -719,6 +720,7 @@ impl RoomInfoSheet {
         cx.notify();
         let edit = self.edit.clone();
         let asked_in = self.bound;
+        let opened = self.stores.hermes_admin.read(cx).opened();
         let rename = (edit.name.trim() != initial.name.trim()).then(|| {
             rpc.call::<methods::HermesRoomsRename>(&HermesRoomRename {
                 room_id: self.room_id.clone(),
@@ -789,9 +791,7 @@ impl RoomInfoSheet {
                         cx.notify();
                         return;
                     }
-                    stores
-                        .toasts
-                        .update(cx, |t, cx| t.show(NoticeLevel::Info, l.saved(), cx));
+                    tell(&stores, &opened, NoticeLevel::Info, l.saved(), cx);
                     let this = cx.entity();
                     if sheet::current::<Self>(cx).is_some_and(|open| open == this) {
                         sheet::dismiss(cx);

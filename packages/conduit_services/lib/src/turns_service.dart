@@ -86,15 +86,20 @@ import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
-    show HermesDesktopApiService;
+    show
+        HermesDesktopApiService,
+        HermesDesktopQueue,
+        HermesLiveWords,
+        HermesSessionsRunning;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
     show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
-    show mergeHermesTranscriptResetPage;
+    show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
+import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
@@ -199,6 +204,7 @@ part 'turns_columns.dart';
 part 'turns_earlier.dart';
 part 'turns_elsewhere.dart';
 part 'turns_held.dart';
+part 'turns_hermes_elsewhere.dart';
 part 'turns_hermes_history.dart';
 part 'turns_merge.dart';
 part 'turns_model.dart';
@@ -417,6 +423,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   final Set<String> _lookAgainInHermes = <String>{};
 
   StreamSubscription<String>? _startsElsewhere;
+  StreamSubscription<String>? _hermesSessions;
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
   final Map<String, _RemovedDraft> _removedDrafts = <String, _RemovedDraft>{};
@@ -2127,6 +2134,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Future<String?> Function()? selectedNow,
   }) async {
     final account = AccountScope.capture(_container);
+    _sessionOf(request.chatId)?.stopAsked = false;
     // The model of this moment, before anything is waited for: whatever is
     // picked meanwhile is the next turn's.
     var turn = _openTurn(request.chatId);
@@ -2392,6 +2400,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     final account = AccountScope.capture(_container);
     // As in [regenerate].
+    _sessionOf(request.chatId)?.stopAsked = false;
     var turn = _openTurn(request.chatId);
     final shown = request.model != null || turn != null
         ? null
@@ -3033,7 +3042,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         return (null, null);
       }
     }
-    final session = _sessionOf(chatId);
+    final session = _sessionOf(chatId)?..stopAsked = true;
     final turn = session?.turn;
     if (session == null || turn == null || turn.finished) {
       // A send not yet started: dropped now, not once the server answers
@@ -3062,7 +3071,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<void> _stopTurn(_ChatSession session, _Turn turn) async {
     turn.stopped = true;
     _withdrawLibreChatPause(session);
-    if (turn.clientOwned) {
+    if (_answerOf(session, turn) case final it?
+        when isRestoredHermesDesktopRunningMessage(it)) {
+      await _stopHermesSession(session, turn);
+    } else if (turn.clientOwned) {
       await _stopClientRun(session, turn);
     } else {
       await _stopInScope(session);
@@ -3567,6 +3579,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _disposed = true;
     await _remaps?.cancel();
     await _startsElsewhere?.cancel();
+    _hearHermesSessions(null);
     for (final watch in _accountWatches) {
       watch.close();
     }
@@ -3739,6 +3752,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     pending.assistantMessageId = assistantMessageId;
     pending.continues = continues;
     pending.startsOnceTaken = startsOnceTaken;
+    if (startsOnceTaken && session.stopAsked) pending.drop.complete();
     pending.queues =
         _container.read(primaryAccountProvider).kind ==
         PrimaryAccountKind.openWebUi;
@@ -3760,14 +3774,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
             for (final message in session.scope.messages)
               if (message.role == 'assistant') message.id: message,
           });
-        if (pending.dropped) {
-          throw const RpcError(
-            code: ConduitErrorCodes.conflict,
-            args: <String, String>{'reason': 'stopped'},
-            debugMessage: 'the words were stopped before they went out',
-          );
-        }
       }
+      if (pending.dropped) throw _stoppedBeforeSent;
       return start(onPlaceholder);
     }
 
@@ -5031,6 +5039,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _chatPrompts?.settleAnswered(promptChat, <ChatMessage>[answer]);
     }
     final hermes = pendingHermesApprovalOf(session.scope.container, answer);
+    if (hermes == null) _withdrawSettledHermesApproval(session, answer);
     if (hermes != null &&
         session.scope.conversation != null &&
         session.asked.add('hermes:${hermes.promptKey}')) {
@@ -5341,47 +5350,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ),
       scope: chatId,
     );
-  }
-
-  Future<void> _answerHermesApproval(
-    _ChatSession session,
-    _Turn turn,
-    HermesPendingApproval approval,
-    Completer<void> gone,
-  ) async {
-    final ask = _uiRequests;
-    // Nothing waits on the answer once its run is over, or the prompt gone.
-    final until = Future.any<void>([turn.ended.future, gone.future]);
-    bool over() =>
-        session.scope.isDisposed || turn.finished || gone.isCompleted;
-    Map<String, String>? heldBack;
-    while (true) {
-      final choice = ask == null
-          ? 'deny'
-          : await ask.askHermesApproval(
-              summary: approval.summary ?? '',
-              chatId: session.chatId,
-              choices: OpenChatApprovals._hermesApprovalChoices(approval),
-              cost: OpenChatApprovals._hermesApprovalCost(approval),
-              approvalKind: approval.kind,
-              access: approval.access,
-              heldBack: heldBack,
-              until: until,
-            );
-      if (choice == null || over()) return;
-      final sent = await sentOrHeldBack(
-        () => resolveHermesApproval(
-          session.scope.container,
-          approval,
-          choice: choice,
-        ),
-      );
-      if (sent.told == true) return;
-      DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
-      heldBack = sent.heldBack;
-      // Asked again only for an answer Tailscale held back.
-      if (heldBack == null || ask == null || over()) return;
-    }
   }
 
   // ---------------------------------------------------------------------------

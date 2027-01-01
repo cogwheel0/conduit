@@ -1073,7 +1073,7 @@ pub struct ComposerStore {
     /// The query the list shown answered ([`Self::models`]): the chat it
     /// is for. A turn goes only once the open chat's own list answered.
     models_for: Option<conduit_protocol::ModelListQuery>,
-    usual_model: Option<ModelSummary>,
+    usual_model: new_chat_model::UsualModel,
     /// What the model picker shows ([`Self::picker_list`]).
     picker_list: Option<PickerList>,
     /// The query whose list read failed last, with none shown for it: Send
@@ -1361,7 +1361,7 @@ impl ComposerStore {
             saves_without_draft: false,
             followed_chat: None,
             models_for: None,
-            usual_model: None,
+            usual_model: Default::default(),
             picker_list: None,
             list_failed: None,
             looks_for_model: false,
@@ -1674,7 +1674,7 @@ impl ComposerStore {
         self.forget_approval_mode();
         self.models = None;
         self.models_for = None;
-        self.usual_model = None;
+        self.usual_model = Default::default();
         self.picker_list = None;
         self.list_failed = None;
         self._models = None;
@@ -2189,6 +2189,9 @@ impl ComposerStore {
                     let Some((_, query)) = s.selecting.take() else {
                         return;
                     };
+                    if let Ok(list) = &result {
+                        s.note_pick(list, &query, (session, list.revision, seq));
+                    }
                     if s.list_query() == query {
                         match result {
                             Ok(list) => {

@@ -1030,10 +1030,12 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
 
     final runtimeId = binding?.runtimeId;
     final storedId = binding?.storedId ?? id;
-    final hadBufferedEvent =
+    // Words as they are written change no stored row.
+    bool rowsMayHaveChanged() =>
         isInitialTail &&
         runtimeId != null &&
-        _eventBuffer.take(runtimeId).isNotEmpty;
+        _eventBuffer.take(runtimeId).any((it) => !it.type.endsWith('.delta'));
+    final hadBufferedEvent = rowsMayHaveChanged();
     final isBotChat = _sessionProfiles.containsKey(storedId);
 
     Future<HermesTranscriptPage> load() async {
@@ -1316,10 +1318,7 @@ extension _HermesDesktopLiveRuntime on HermesDesktopApiService {
     final maxAttempts = isInitialTail ? 2 : 1;
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
       page = await load();
-      final arrivedDuringLoad =
-          isInitialTail &&
-          runtimeId != null &&
-          _eventBuffer.take(runtimeId).isNotEmpty;
+      final arrivedDuringLoad = rowsMayHaveChanged();
       if (!forceReload && !arrivedDuringLoad) break;
       forceReload = false;
       if (attempt == maxAttempts - 1) _emitTranscriptChange(id);

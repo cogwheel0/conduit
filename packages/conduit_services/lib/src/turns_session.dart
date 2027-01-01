@@ -26,6 +26,16 @@ final class _ChatSession {
   /// device's ([_AnswersElsewhere]).
   bool followsElsewhere = false;
 
+  /// The turns that were followed in this Hermes chat, by their key: each is one answer
+  /// here still ([withHermesRunningAnswer]), for as long as Hermes has it.
+  final Map<String, HermesTurnPlace> hermesTurns = {};
+
+  /// Reads the one that is followed now again.
+  void Function()? hermesReads;
+
+  /// The last of them, if Stop ended it here: Hermes can say for a moment that it runs.
+  String? hermesTurnStopped;
+
   _PendingTurn? pending;
   _Turn? turn;
 
@@ -75,6 +85,10 @@ final class _ChatSession {
   /// that have not yet started their turn or ended: a queued batch waits for
   /// them ([TurnsService._untilQuiet]).
   int claims = 0;
+
+  /// Stop was pressed since a question was last asked again: what of that has not
+  /// begun yet does not.
+  bool stopAsked = false;
 
   /// The last turn's post-turn sync, while it runs.
   Future<void>? settling;

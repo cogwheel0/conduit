@@ -97,11 +97,14 @@ const _iconRow = 'folder-icon';
 const _emojiRow = 'folder-emoji';
 const _default = '__default__';
 
-/// The icon's rows on the iPhone's folder sheet.
+/// The icon's rows on the iPhone's folder sheet, with the [emoji] typed there.
+/// [own]: the icon the folder has, whichever is picked.
 List<NativeSheetItemConfig> folderIconSheetItems(
   AppLocalizations l10n,
-  String? icon,
-) => [
+  String? icon, {
+  required String? own,
+  String emoji = '',
+}) => [
   NativeSheetItemConfig(
     id: _iconRow,
     title: l10n.icon,
@@ -116,7 +119,10 @@ List<NativeSheetItemConfig> folderIconSheetItems(
         sfSymbol: 'folder',
       ),
       // An icon chosen on the web stays the folder's choice.
-      if (customFolderIconAlias(icon) case final custom?)
+      for (final custom in {
+        ?customFolderIconAlias(own),
+        ?customFolderIconAlias(icon),
+      })
         NativeSheetOptionConfig(
           id: custom,
           label: customFolderIconLabel(custom),
@@ -136,15 +142,31 @@ List<NativeSheetItemConfig> folderIconSheetItems(
     sfSymbol: 'face.smiling',
     kind: NativeSheetItemKind.textField,
     keyboard: NativeSheetKeyboard.emoji,
-    value: '',
+    value: emoji,
   ),
 ];
+
+/// The same rows as the sheet's [values] have them.
+List<NativeSheetItemConfig> folderIconSheetItemsAgain(
+  AppLocalizations l10n,
+  Map<String, Object?> values, {
+  required String? own,
+}) => folderIconSheetItems(
+  l10n,
+  _pickedIn(values),
+  own: own,
+  emoji: values[_emojiRow] as String? ?? '',
+);
+
+String? _pickedIn(Map<String, Object?>? values) {
+  final picked = values?[_iconRow] as String?;
+  return picked == _default ? null : picked;
+}
 
 /// The icon to save from the sheet's [values]: an emoji typed goes before the
 /// one picked. Empty for the default.
 String folderIconFromSheet(Map<String, Object?>? values) {
   final emoji = lastEmojiIn(values?[_emojiRow] as String? ?? '');
   if (emoji != null) return folderIconForEmoji(emoji);
-  final picked = values?[_iconRow] as String?;
-  return picked == null || picked == _default ? '' : picked;
+  return _pickedIn(values) ?? '';
 }

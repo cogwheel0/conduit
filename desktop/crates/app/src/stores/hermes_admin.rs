@@ -1307,7 +1307,7 @@ impl HermesAdminStore {
         });
         let seq = self.catalog_order.ask();
         let ticket = self.ticket(seq);
-        let toasts = stores.toasts.downgrade();
+        let (stores, opened) = (stores.clone(), self.opened());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
@@ -1329,7 +1329,7 @@ impl HermesAdminStore {
                     Err(e) => {
                         log::info!("hermes.skills.reload: {e}");
                         let text = cx.l10n().hermes_action_failed();
-                        let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                        cx.defer(move |cx| tell(&stores, &opened, NoticeLevel::Error, text, cx));
                     }
                 }
                 s.changed(cx);
@@ -1746,9 +1746,10 @@ pub fn wire(stores: &Stores, cx: &mut App) {
             return;
         }
         let l = cx.l10n().clone();
+        let opened = admin.read(cx).opened();
         for notice in notices {
             if let Some((level, text)) = notice_text(&notice.kind, &l) {
-                s.toasts.update(cx, |t, cx| t.show(level, text, cx));
+                tell(&s, &opened, level, text, cx);
             }
         }
     })
@@ -1798,11 +1799,12 @@ pub fn act<T: Send + 'static>(
     done: impl FnOnce(&mut HermesAdminStore, T, &mut Context<HermesAdminStore>) + 'static,
     cx: &mut App,
 ) {
-    let generation = stores.hermes_admin.read(cx).generation;
+    let admin = stores.hermes_admin.read(cx);
+    let (generation, opened) = (admin.generation, admin.opened());
     answer(
         stores,
         call,
-        failure,
+        move |stores, cx| tell(stores, &opened, NoticeLevel::Error, failure, cx),
         move |a, value, cx| {
             if a.is_current(generation) {
                 done(a, value, cx);
@@ -1827,31 +1829,30 @@ pub fn act_on_list<T: Send + 'static>(
     answer(
         stores,
         call,
-        failure,
+        |stores, cx| toast_failure(stores, failure, cx),
         move |a, value, cx| done(a, value, ticket, cx),
         cx,
     );
 }
 
-/// Hands `call`'s answer to `done` on the store, or says `failure`.
+/// Hands `call`'s answer to `done` on the store, or has `refused` say it failed.
 fn answer<T: Send + 'static>(
     stores: &Stores,
     call: impl std::future::Future<Output = Result<T, RpcError>> + Send + 'static,
-    failure: String,
+    refused: impl FnOnce(&Stores, &mut App) + 'static,
     done: impl FnOnce(&mut HermesAdminStore, T, &mut Context<HermesAdminStore>) + 'static,
     cx: &mut App,
 ) {
-    let admin = stores.hermes_admin.downgrade();
-    let toasts = stores.toasts.downgrade();
+    let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         match result {
             Ok(value) => {
-                let _ = admin.update(cx, |a, cx| done(a, value, cx));
+                (stores.hermes_admin).update(cx, |a, cx| done(a, value, cx));
             }
             Err(e) => {
                 log::info!("hermes admin: {e}");
-                let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
+                cx.update(|cx| refused(&stores, cx));
             }
         }
     })
@@ -1917,7 +1918,10 @@ pub fn left_behind(item: &AreaItem, enabled: bool) -> bool {
 
 pub mod follow;
 mod picked;
+use follow::tell;
 pub use picked::activate;
+#[cfg(test)]
+mod notices_tests;
 #[cfg(test)]
 mod runs_tests;
 
