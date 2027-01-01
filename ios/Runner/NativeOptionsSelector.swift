@@ -434,29 +434,26 @@ final class NativeSheetNoticeCard: UIView {
     private let button = UIButton(type: .system)
     private lazy var row = UIStackView(arrangedSubviews: [label, button])
     private var onAction: (() -> Void)?
+    private var isProblem = true
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isHidden = true
         isUserInteractionEnabled = false
-        backgroundColor = NativeSheetTheme.shared.elevatedSurface
         layer.cornerRadius = 12
         layer.cornerCurve = .continuous
         // Apart from the rows it lies over, which can have its colour.
         layer.borderWidth = 1
-        layer.borderColor = NativeSheetTheme.shared.border.cgColor
         layer.shadowOpacity = 0.15
         layer.shadowRadius = 8
         layer.shadowOffset = CGSize(width: 0, height: 2)
         label.font = .preferredFont(forTextStyle: .footnote)
         label.adjustsFontForContentSizeCategory = true
-        label.textColor = NativeSheetTheme.shared.destructive
         label.numberOfLines = 0
         label.accessibilityIdentifier = "options-notice"
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         button.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
         button.titleLabel?.adjustsFontForContentSizeCategory = true
-        button.tintColor = NativeSheetTheme.shared.accent
         button.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         button.isHidden = true
         button.addAction(UIAction { [weak self] _ in self?.onAction?() }, for: .primaryActionTriggered)
@@ -476,6 +473,16 @@ final class NativeSheetNoticeCard: UIView {
             atLeast.isActive = true
         }
         arrange()
+        applyTheme()
+    }
+
+    /// Takes the theme's colours, again when it changes while the line stands here.
+    func applyTheme() {
+        let theme = NativeSheetTheme.shared
+        backgroundColor = theme.elevatedSurface
+        layer.borderColor = theme.border.cgColor
+        label.textColor = isProblem ? theme.destructive : theme.foreground
+        button.tintColor = theme.accent
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -504,8 +511,8 @@ final class NativeSheetNoticeCard: UIView {
         self.onAction = onAction
         // With nothing to press, a touch goes to the row below it.
         isUserInteractionEnabled = action != nil
-        label.textColor = isProblem
-            ? NativeSheetTheme.shared.destructive : NativeSheetTheme.shared.foreground
+        self.isProblem = isProblem
+        applyTheme()
         isHidden = text == nil
         superview?.setNeedsUpdateConstraints()
         superview?.setNeedsLayout()

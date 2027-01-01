@@ -171,6 +171,8 @@ final class NativeSheetTheme {
             collectionView.reloadData()
         } else if let noResults = view as? NativeSheetNoResultsLabel {
             noResults.textColor = secondaryForeground
+        } else if let notice = view as? NativeSheetNoticeCard {
+            notice.applyTheme()
         }
 
         view.setNeedsDisplay()
