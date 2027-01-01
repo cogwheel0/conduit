@@ -73,7 +73,8 @@ fn offer_again(stores: Stores, filled: Filled, text: String, asked_in: InSession
     let reopen = move |cx: &mut App| -> bool {
         let (stores, filled, said) = (stores.clone(), filled.clone(), said.clone());
         let main = |cx: &App| cx.try_global::<crate::AppState>()?.main_window;
-        let window = cx.active_window().or_else(|| main(cx));
+        // A sheet that is just closing can still be the active one.
+        let window = main(cx).or_else(|| cx.active_window());
         let Some(window) = window.filter(|_| asked_in.lasts(cx)) else {
             return false;
         };
@@ -87,7 +88,7 @@ fn offer_again(stores: Stores, filled: Filled, text: String, asked_in: InSession
             .unwrap_or(false)
     };
     let again = reopen.clone();
-    // Pressed, its window is the active one, and busy until the press is over.
+    // Pressed, its window is busy until the press is over.
     let run = Retry::new(move |cx| {
         let again = again.clone();
         cx.defer(move |cx| {
@@ -193,8 +194,13 @@ mod tests {
                     vcx.update(|_, cx| sheet::current::<EventSheet>(cx))
                         .is_some()
                 );
+                vcx.update(|window, _| window.activate_window());
             }
             held.release();
+            vcx.run_until_parked();
+            // A sheet that Quit closes has a moment to go.
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
             vcx.run_until_parked();
             assert_eq!(quits.get(), usize::from(!refused));
             assert_eq!(form(vcx).is_some(), refused);
