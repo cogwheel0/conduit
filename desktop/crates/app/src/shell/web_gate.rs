@@ -156,7 +156,7 @@ mod tests {
                 .strip_prefix(&root)
                 .unwrap()
                 .to_string_lossy()
-                .to_string();
+                .replace('\\', "/");
             // The gate, the policy it puts on, and two fixtures: one builds a web view past it, to check that
             // wry's own delegate denies the microphone too, the other has a sign-in's.
             if matches!(
