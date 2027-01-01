@@ -59,6 +59,9 @@ class HermesProjects extends Notifier<HermesProjectsState> {
   HermesDesktopApiService? _service;
   var _wasOn = false;
 
+  /// This time that the list is grouped: a tree asked for in another says nothing.
+  var _time = Object();
+
   /// The chats last listed; null before the list was read.
   Set<String>? _chats;
   var _due = true;
@@ -78,6 +81,7 @@ class HermesProjects extends Notifier<HermesProjectsState> {
       appSettingsProvider.select((s) => s.hermesGroupByProject),
     );
     _service = null;
+    _time = Object();
     _chats = null;
     _due = true;
     _reading = _failed = false;
@@ -98,6 +102,10 @@ class HermesProjects extends Notifier<HermesProjectsState> {
     _service = service;
     final events = service.rpc.events.listen(_hear);
     ref.onDispose(events.cancel);
+    final phases = ref.read(appLifecycleProvider).changes.listen((phase) {
+      if (phase.isForeground && _due) _askUnlessListing();
+    });
+    ref.onDispose(phases.cancel);
     // A list that was read before.
     scheduleMicrotask(() {
       if (!identical(_service, service) ||
@@ -132,7 +140,9 @@ class HermesProjects extends Notifier<HermesProjectsState> {
     switch (event.type) {
       // A gateway that was too old may be another now.
       case 'gateway.ready':
-        if (!_reading) _due = true;
+        if (_reading) return;
+        _due = true;
+        _askUnlessListing();
       case 'sessions.changed':
         final changes = event.payload['changes'];
         if (changes is! List ||
@@ -144,22 +154,33 @@ class HermesProjects extends Notifier<HermesProjectsState> {
         // is answered. One that is not in it yet comes with the list.
         final running = hermesChangedOnlyRunning(_service!, event.payload);
         if (running != null && (_chats?.containsAll(running) ?? false)) {
-          _askInSight();
+          _ask();
         }
       case 'projects.changed':
         _due = true;
-        if (_chats != null) _askInSight();
+        if (_chats != null) _ask();
     }
   }
 
-  void _askInSight() {
-    final away = ref.read(appLifecycleProvider).current?.isBackground ?? false;
-    if (!away) _ask();
-  }
+  /// A list that is read again for the same news asks itself, for the chats it has
+  /// then.
+  void _askUnlessListing() => scheduleMicrotask(() {
+    if (_service == null ||
+        _chats == null ||
+        ref.read(hermesSessionsProvider).isLoading) {
+      return;
+    }
+    _ask();
+  });
 
   void _ask() {
     final service = _service;
     if (service == null || _next != null || state.tooOld && !_due) return;
+    // Nobody looks: it is asked as somebody comes back.
+    if (ref.read(appLifecycleProvider).current?.isBackground ?? false) {
+      _due = true;
+      return;
+    }
     if (_reading) {
       _due = true;
       return;
@@ -184,12 +205,13 @@ class HermesProjects extends Notifier<HermesProjectsState> {
     _due = false;
     _askedAt = clock.now();
     final chats = _chats ?? const <String>{};
+    final time = _time;
     try {
       final tree = await service.readProjectPlaces();
       // Nothing of a connection that is not in use any more is kept.
       if (!ref.mounted ||
           !identical(service, ref.read(hermesApiServiceProvider)) ||
-          !identical(service, _service)) {
+          !identical(time, _time)) {
         return;
       }
       _failed = false;
@@ -215,7 +237,7 @@ class HermesProjects extends Notifier<HermesProjectsState> {
         ),
       );
     } on Object catch (error) {
-      if (!identical(service, _service)) return;
+      if (!identical(time, _time)) return;
       _failed = _due = true;
       // No word of the answer: it has the names of projects.
       DebugLogger.warning(
@@ -224,7 +246,7 @@ class HermesProjects extends Notifier<HermesProjectsState> {
         data: {'errorType': error.runtimeType.toString()},
       );
     } finally {
-      if (identical(service, _service)) {
+      if (identical(time, _time)) {
         _reading = false;
         if (_due && !_failed) _ask();
       }

@@ -96,6 +96,22 @@ void main() {
     });
   }
 
+  test('a new name leaves a connection the names of its projects', () async {
+    final (:container, account: _, device: _) = await start();
+    final places = jsonEncode([_alpha, _address(_alpha), 'default']);
+    await HermesProjectPlacesStore.keep(places, {
+      'tides': const HermesProject(id: 'p1', name: 'Harbour'),
+    });
+    await container
+        .read(hermesConfigProvider.notifier)
+        .saveConnection(
+          connectionId: _alpha,
+          baseUrl: _address(_alpha),
+          name: 'Boathouse',
+        );
+    check(HermesProjectPlacesStore.of(places)).isNotNull();
+  });
+
   test('an account opened after a connection was deleted keeps nothing of it, '
       'and takes nothing of it into New Chat', () async {
     final (:container, :account, device: _) = await start(open: false);

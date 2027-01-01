@@ -450,6 +450,100 @@ void main() {
     );
   });
 
+  test('a tree asked for before grouping was off and on again says nothing over '
+      'the newer one', () {
+    final names = ['Old', 'New'];
+    Object? tree() => {
+      'projects': [
+        _project('p1', ['a', 'b', 'c'], name: names.removeAt(0)),
+      ],
+    };
+    shown(holds: true, tree: tree, (async, gateway, rest, container) {
+      final settings = container.read(appSettingsProvider.notifier);
+      check(trees(gateway)).equals(1);
+      final late = gateway.holds.remove('projects.tree')!;
+      for (final on in [false, true]) {
+        unawaited(settings.setHermesGroupByProject(on));
+        async.elapse(_second);
+      }
+      check(trees(gateway)).equals(2);
+      check(groups(container)).isNotNull().deepEquals(['New: a b c']);
+      late.complete();
+      async.elapse(_second);
+      check(groups(container)).isNotNull().deepEquals(['New: a b c']);
+      check(
+        HermesProjectPlacesStore.of(hermesSetAsideScope(config))!['a']!.name,
+      ).equals('New');
+    });
+  });
+
+  test('a gateway that was too old is asked as it is back, though the list was '
+      'read just now', () {
+    Object? answer = {
+      'projects': [
+        {'id': 'p1', 'label': 'Harbour', 'sessionCount': 3},
+      ],
+    };
+    shown(tree: () => answer, (async, gateway, rest, container) {
+      check(container.read(hermesProjectsProvider).tooOld).isTrue();
+      answer = {
+        'projects': [
+          _project('p1', ['a', 'b', 'c'], name: 'Harbour'),
+        ],
+      };
+      tell(gateway, 'gateway.ready');
+      async.elapse(const Duration(seconds: 11));
+      check(rest.reads).equals(1);
+      check(container.read(hermesProjectsProvider).tooOld).isFalse();
+      check(groups(container)).isNotNull().deepEquals(['Harbour: a b c']);
+    });
+  });
+
+  test('a gateway that is back after long is asked once its list is read again, '
+      'for the chats of that', () {
+    shown(
+      tree: () => {
+        'projects': [
+          _project('p1', ['a', 'b', 'c', 'new'], name: 'Harbour'),
+        ],
+      },
+      (async, gateway, rest, container) {
+        async.elapse(const Duration(minutes: 2));
+        final asked = trees(gateway);
+        rest.ids = ['new', 'a', 'b', 'c'];
+        tell(gateway, 'gateway.ready');
+        async.elapse(_second);
+        check(trees(gateway)).equals(asked + 1);
+        check(groups(container)).isNotNull().deepEquals(['Harbour: new a b c']);
+      },
+    );
+  });
+
+  test('nothing is asked for while the app is away, and what is due as it is '
+      'back', () {
+    shown(
+      tree: () => {
+        'projects': [
+          _project('p1', ['a', 'b', 'c'], name: 'Harbour'),
+        ],
+      },
+      (async, gateway, rest, container) {
+        final app = container.read(appLifecycleProvider) as FakeAppLifecycle;
+        // Put off, as the last is not ten seconds ago; then the app goes.
+        tell(gateway, 'projects.changed');
+        async.elapse(_second);
+        check(trees(gateway)).equals(1);
+        app.emit(AppLifecyclePhase.paused);
+        async.elapse(const Duration(seconds: 30));
+        check(trees(gateway)).equals(1);
+        app.emit(AppLifecyclePhase.resumed);
+        async.elapse(_second);
+        check(rest.reads).equals(1);
+        check(trees(gateway)).equals(2);
+      },
+    );
+  });
+
   test('the projects stand still while one is written in, and are in order '
       'again when somebody comes back', () {
     shown(
