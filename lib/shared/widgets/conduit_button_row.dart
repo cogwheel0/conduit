@@ -6,7 +6,8 @@ bool _buttonWraps(BuildContext context) =>
 
 /// The room [button] needs for its words in [maxWidth]: its usual height as long as
 /// they fit in it, and more once they don't. Its corners are those of one line.
-({double height, double radius, EdgeInsets padding}) _measureButton(
+({double height, double radius, EdgeInsets padding, bool severalLines})
+_measureButton(
   BuildContext context,
   ConduitButton button, {
   required double maxWidth,
@@ -28,6 +29,7 @@ bool _buttonWraps(BuildContext context) =>
   return (
     height: height,
     radius: around(line) / 2,
+    severalLines: words > line,
     padding: EdgeInsets.symmetric(
       horizontal: _buttonPadding(button),
       vertical: math.min(Spacing.sm, (height - words) / 2),

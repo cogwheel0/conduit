@@ -547,21 +547,23 @@ class ConduitButton extends StatelessWidget {
                 ? constraints.maxWidth
                 : minWidth;
 
-            final (:height, :radius, :padding) = _measureButton(
+            final (:height, :radius, :padding, :severalLines) = _measureButton(
               context,
               this,
               maxWidth: width ?? constraints.maxWidth,
             );
 
+            final glass = useNative && PlatformUiCapabilities.usesNativeIOS26;
+            // The system's own button has one line, and cuts more words.
+            final byLabel = glass
+                ? !severalLines &&
+                      (icon == null || !isLoading && nativeSymbol != null)
+                : icon == null;
+
             final button = SizedBox(
               width: isFullWidth ? double.infinity : width,
               height: height,
-              child:
-                  icon == null ||
-                      (useNative &&
-                          PlatformUiCapabilities.usesNativeIOS26 &&
-                          !isLoading &&
-                          nativeSymbol != null)
+              child: byLabel
                   ? AdaptiveButton(
                       onPressed: isEnabled ? onPressed : null,
                       // A label that already reads as in progress
@@ -578,7 +580,7 @@ class ConduitButton extends StatelessWidget {
                       color: displayedBackgroundColor,
                       textColor: displayedTextColor,
                       labelStyle: textStyle,
-                      style: useNative && PlatformUiCapabilities.usesNativeIOS26
+                      style: glass
                           ? isSecondary
                                 ? AdaptiveButtonStyle.glass
                                 : AdaptiveButtonStyle.prominentGlass
@@ -595,7 +597,7 @@ class ConduitButton extends StatelessWidget {
                       onPressed: onPressed,
                       enabled: !isLoading && onPressed != null,
                       color: displayedBackgroundColor,
-                      style: useNative && PlatformUiCapabilities.usesNativeIOS26
+                      style: glass
                           ? isSecondary
                                 ? AdaptiveButtonStyle.glass
                                 : AdaptiveButtonStyle.prominentGlass
