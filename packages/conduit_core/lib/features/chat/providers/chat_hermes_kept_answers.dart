@@ -122,7 +122,8 @@ final class _HermesKeptAnswers {
           final turn?
               when turn.connection == inUse && _isOpen(message) =>
             _running(message, turn, last: index == messages.length - 1),
-          final turn? when message.isStreaming && _isElsewhere(turn.connection) =>
+          // Its connection isn't in use, or is gone.
+          final turn? when message.isStreaming && turn.connection != inUse =>
             _withoutEnd(message),
           _ => message,
         },

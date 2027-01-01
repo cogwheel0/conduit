@@ -659,6 +659,33 @@ void main() {
         });
       }
 
+      fakeTimeTest('left at a connection that is then deleted, it stays as the words so '
+          'far, and nobody waits for more', () async {
+        final it = await _App.answering(hermes());
+        await it.switchTo(_pier);
+        await it.connections.deleteConnection(_harbour);
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check((await it.stored()).content.trim()).equals(_half.trim());
+        check(it.shown)
+          ..has((m) => m.content, 'content').equals(_half)
+          ..has((m) => m.isStreaming, 'isStreaming').isFalse();
+
+        for (final restarted in [false, true]) {
+          it.app.read(activeConversationProvider.notifier).clear();
+          if (restarted) it.app.invalidate(hermesOpenTurnsProvider);
+          await pumpEventQueue();
+          check(because: '$restarted', await it.kept()).equals(restarted ? 0 : 1);
+          final again = await it.app
+              .read(chatDatabaseRepositoryProvider)
+              .loadConversation('chat-1');
+          it.app.read(activeConversationProvider.notifier).set(again!.conversation);
+          await Future<void>.delayed(const Duration(minutes: 1));
+          check(because: '$restarted', it.shown)
+            ..has((m) => m.content.trim(), 'content').equals(_half.trim())
+            ..has((m) => m.isStreaming, 'isStreaming').isFalse();
+        }
+      });
+
       fakeTimeTest('taken up again, it goes on as the other is chosen once more', () async {
         final it = await _App.answering(hermes());
         await it.switchTo(_pier);
