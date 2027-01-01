@@ -19,24 +19,22 @@ Future<void> _settled() => Future<void>.delayed(const Duration(seconds: 6));
 typedef _Act = Future<void> Function(_MuteCall call);
 
 void _holdToTalkTests() {
-  for (final (held, onButton, takenAway, end) in const [
-    (0, true, false, HoldToTalkEnd.tap),
-    (299, true, false, HoldToTalkEnd.tap),
-    (300, true, false, HoldToTalkEnd.send),
-    (299, false, false, HoldToTalkEnd.undo),
-    (300, false, false, HoldToTalkEnd.discard),
-    (299, true, true, HoldToTalkEnd.undo),
-    (300, true, true, HoldToTalkEnd.discard),
-  ]) {
-    test('a touch of $held ms, ${onButton ? 'on' : 'off'} the button'
-        '${takenAway ? ', taken away' : ''}: ${end.name}', () {
+  final fixture = jsonDecode(
+    File('test/fixtures/hold_to_talk.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  test('a hold is as long as every UI takes it to be', () {
+    check(longestHoldToTalk.inMilliseconds).equals(fixture['longestMs'] as int);
+  });
+  for (final it
+      in (fixture['cases'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+    test('${it['name']}: ${it['end']}', () {
       check(
         holdToTalkEnd(
-          held: Duration(milliseconds: held),
-          onButton: onButton,
-          takenAway: takenAway,
-        ),
-      ).equals(end);
+          held: Duration(milliseconds: it['heldMs'] as int),
+          onButton: it['onButton'] as bool,
+          takenAway: it['takenAway'] as bool,
+        ).name,
+      ).equals(it['end'] as String);
     });
   }
 
