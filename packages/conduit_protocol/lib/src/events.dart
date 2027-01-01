@@ -29,6 +29,9 @@ abstract final class ConduitEvents {
   /// The server refused a change of a chat. Payload [ChatChangeRefused].
   static const String chatsChangeRefused = 'chats.changeRefused';
 
+  /// The server refused a change of a folder. Payload [FolderChangeRefused].
+  static const String foldersChangeRefused = 'folders.changeRefused';
+
   /// The app's own interface opened another chat, or a new one ([OpenChat]);
   /// unscoped. Only a host inside the phone's app sends it. It ends the
   /// previous open chat's `turn.*` events from that host.
@@ -39,8 +42,8 @@ abstract final class ConduitEvents {
   /// [AccountsChanged].
   static const String accountsChanged = 'accounts.changed';
 
-  /// A saved server's name or addresses changed, or which address is in
-  /// use. Payload [ServersChanged].
+  /// A saved server's name or addresses changed, which address is in use, or
+  /// whether the core can reach it. Payload [ServersChanged].
   static const String serversChanged = 'servers.changed';
   static const String notesChanged = 'notes.changed';
   static const String channelsMessage = 'channels.message';
@@ -248,6 +251,7 @@ abstract final class ConduitEvents {
     turnFinished,
     chatsChanged,
     chatsChangeRefused,
+    foldersChangeRefused,
     chatsOpenChanged,
     accountsChanged,
     serversChanged,

@@ -269,11 +269,11 @@ final class CalendarWire implements HttpClientAdapter {
   ) async {
     requests.add(options);
     final path = options.uri.path;
+    if (options.method != 'GET') await holdWrites?.future;
     final rejection = rejectWrites;
     if (options.method != 'GET' && rejection != null) {
       return _json({'detail': rejection.detail}, rejection.status);
     }
-    if (options.method != 'GET') await holdWrites?.future;
 
     if (path == '/api/v1/groups/') return _json(<Object>[]);
     if (path == '/api/v1/calendars/') {
@@ -680,4 +680,9 @@ Future<CalendarSession> pumpCalendar(
   unawaited(router.push<void>(location));
   await tester.pumpAndSettle();
   return session;
+}
+
+Future<void> openCalendars(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('calendar-manage-calendars')));
+  await tester.pumpAndSettle();
 }

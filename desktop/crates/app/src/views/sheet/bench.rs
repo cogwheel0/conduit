@@ -139,3 +139,37 @@ pub const LEAVING: [Leaving; 3] = [
     Leaving::AnsweredAfter,
     Leaving::Failed,
 ];
+
+/// One frame, if the window asks for one: a window at rest draws none.
+pub fn frame(vcx: &mut VisualTestContext) -> bool {
+    vcx.run_until_parked();
+    let asked = vcx.update(|window, cx| window.simulate_next_frame(cx)) > 0;
+    vcx.run_until_parked();
+    asked
+}
+
+/// The window at rest.
+pub fn drawn(vcx: &mut VisualTestContext) {
+    for _ in 0..20 {
+        if !frame(vcx) {
+            return;
+        }
+    }
+}
+
+/// The sheet in `vcx` is scrolled to `fraction` of its body by hand.
+pub fn scrolled(fraction: f32, vcx: &mut VisualTestContext) {
+    vcx.update(|window, cx| {
+        super::scroll_to(fraction, cx);
+        // From inside its own update it isn't reached.
+        window.refresh();
+    });
+    drawn(vcx);
+}
+
+/// Whether `what` lies above the sheet's buttons, whole.
+pub fn in_view(what: &'static str, vcx: &mut VisualTestContext) -> bool {
+    let place = (vcx.debug_bounds(what)).unwrap_or_else(|| panic!("no {what}"));
+    let end = vcx.debug_bounds("sheet-footer").expect("its buttons").top();
+    place.top() >= gpui_kit::px(0.) && place.bottom() <= end
+}

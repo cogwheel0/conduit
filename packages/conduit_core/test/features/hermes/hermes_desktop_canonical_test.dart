@@ -15,7 +15,9 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
-import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart' show restoreHermesDesktopRunningMessage;
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show hermesMessagesToChatMessages, restoreHermesDesktopRunningMessage;
+import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart' show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -47,36 +49,12 @@ import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 part 'hermes_desktop_authority.dart';
+part 'hermes_next_turn_cases.dart';
 part 'hermes_own_turn_cases.dart';
 part 'hermes_sent_turn_cases.dart';
 part 'hermes_started_turn_cases.dart';
 
 /// The open chat continues Hermes session `local-1`.
-/// An OpenWebUI chat whose latest reply came from Hermes session
-/// `local-1`.
-final class _MixedChat extends ActiveConversationNotifier {
-  @override
-  Conversation? build() => Conversation(
-    id: 'owui-chat-1',
-    title: 'Tides',
-    createdAt: DateTime.utc(2030),
-    updatedAt: DateTime.utc(2030),
-  );
-}
-
-final class _MixedMessages extends ChatMessagesNotifier {
-  @override
-  List<ChatMessage> build() => [
-    ChatMessage(
-      id: 'reply-1',
-      role: 'assistant',
-      content: 'Working on it.',
-      timestamp: DateTime.utc(2030),
-      metadata: const {'hermesSessionId': 'local-1'},
-    ),
-  ];
-}
-
 final class _OpenHermesChat extends ActiveConversationNotifier {
   @override
   Conversation? build() => Conversation(
@@ -294,6 +272,8 @@ void main() {
       check(creates.last['request_id']).equals(creates.first['request_id']);
     },
   );
+
+  group('the next turn:', _nextTurnCases);
 
   group('a turn', () {
     late _Authority gateway;
@@ -1726,6 +1706,50 @@ void main() {
       });
     }
 
+    // The socket went before Hermes handled the answer, and another was given
+    // elsewhere. Hermes no longer lists the question, says it was resolved, or
+    // (legacy) expired: never by which answer.
+    for (final wire in ['unlisted', 'resolved', 'legacy']) {
+      test('an answer without a reply does not count as the one that settled its '
+          'question ($wire)', () async {
+        final legacy = wire == 'legacy';
+        final gateway = _Authority()
+          ..prompts = [
+            {
+              'kind': 'clarify',
+              'prompt_id': 'prompt-g',
+              'execution_generation': 2,
+              'question': 'Any notes?',
+            },
+          ];
+        if (legacy) gateway.readyPayload = const {};
+        final service = _service(gateway);
+        if (!legacy) await service.pendingDecisionsForSession('local-1');
+        await _settle();
+        final method = legacy ? 'request.answer' : 'clarify.respond';
+        var asked = 0;
+        gateway.handler = (called, params) {
+          if (called != method) return gateway.defaults(called, params);
+          if (asked++ > 0) {
+            return {'status': legacy ? 'expired' : 'already_resolved'};
+          }
+          if (wire == 'unlisted') gateway.prompts = const [];
+          gateway.incoming.addError(StateError('gone'));
+          return _Authority.silent;
+        };
+        Future<void> give(String answer) => service.respondToClarifyForm(
+          runtimeId: 'local-1',
+          requestId: 'prompt-g',
+          answers: {'q0': answer},
+        );
+
+        await check(give('none')).throws<HermesDesktopRpcException>();
+        await _settle();
+        await check(give('none')).throws<HermesDecisionAlreadySettled>();
+        check(asked).equals(wire == 'unlisted' ? 1 : 2);
+      });
+    }
+
     test('answers a password request with its response frame', () async {
       final gateway = _Authority();
       final service = _service(gateway);
@@ -2948,8 +2972,9 @@ void main() {
       gateway.incoming.addError(StateError('dropped'));
 
       check(await changed).equals('local-1');
-      check(service.queuedTurnsFor('local-1')).isNull();
+      check(service.queueIsListed('local-1')).isFalse();
       check(await service.readQueue('local-1')).isNotNull().length.equals(1);
+      check(service.queueIsListed('local-1')).isTrue();
     });
 
     test('an edit replaces the turn under its own submission id', () async {

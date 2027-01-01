@@ -51,6 +51,7 @@ import 'composer_wire.dart' show contextToDto;
 import 'draft_items_service.dart';
 import 'draft_mentions.dart';
 import 'hermes_service.dart';
+import 'hermes_words.dart' show KeptWords;
 import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
@@ -475,6 +476,62 @@ final class DraftsService {
     return Draft(text: text ?? '');
   }
 
+  /// [keepSent] for [words] of the Hermes chat [chatId] that go out by another call than
+  /// a send: a command as it was typed, or what a steer says. They are kept as they are.
+  /// The chat's draft can still say what they were typed from a moment before, and that
+  /// is taken out of it; what is attached there stays. Without [mentions] the draft's
+  /// are kept with words that are all of it. The app's own composer keeps its words
+  /// itself.
+  Future<KeptWords?> keepWords(
+    String chatId,
+    String words, [
+    List<ComposerMentionDto>? mentions,
+  ]) async {
+    if (!_windowsPickModels || demoIsOn(_container.read)) return null;
+    try {
+      final draft = await contextFor(chatId, null);
+      final store = draft.store;
+      if (store == null) return null;
+      final stored = await store.readAll(draft.scope, draft.chatId);
+      final typedFrom = stored.text.trim();
+      final fromDraft = typedFrom.isNotEmpty && _isTypedFrom(words, typedFrom);
+      final sent = _container
+          .read(sentMessagesProvider)
+          .keep(
+            draft,
+            words,
+            model: StoredComposerModel.undecided,
+            plain: true,
+            withItems: false,
+            takes: fromDraft,
+            typedFrom: typedFrom,
+            picked: DraftMentions.encode(
+              words,
+              mentions ??
+                  (words == stored.text
+                      ? DraftMentions.of(stored.items, stored.text)
+                      : const []),
+            ),
+          );
+      await sent?.stored;
+      return sent == null ? null : (sent: sent, fromDraft: fromDraft);
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'sent-words-not-kept',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return null;
+    }
+  }
+
+  /// Whether a box that said [draft] can say [words] a moment later: more was typed, or a
+  /// command put before it, or another one.
+  static bool _isTypedFrom(String words, String draft) =>
+      words.replaceFirst(_command, '').startsWith(draft.replaceFirst(_command, ''));
+
+  static final _command = RegExp(r'^/\S*(\s+|$)');
+
   /// Keeps the message that [request] sends until it is safe, and has it out of
   /// the windows' draft it was written in ([SendTurn.fromDraft]) in the same
   /// write. Null where nothing is kept of it, as of a temporary chat's. A draft
@@ -802,7 +859,11 @@ final class DraftsService {
     // Placed for the account in use when asked: once another one is, the
     // chat id may name one of its chats, whose draft is not this one's.
     final account = _account();
-    final active = chatId == null ? null : await _conversation(chatId);
+    final active = switch (chatId) {
+      null => null,
+      // Not waited for: another connection can be in use after that.
+      final id => _hermesConversation(id) ?? await _conversation(id),
+    };
     _checkAccount(account);
     return resolveComposerDraftContext(
       _container.read,
@@ -813,29 +874,33 @@ final class DraftsService {
     );
   }
 
+  static Conversation _bare(String chatId) {
+    final now = DateTime.now();
+    return Conversation(id: chatId, title: '', createdAt: now, updatedAt: now);
+  }
+
+  /// [_conversation] of a Hermes chat, whose transcript is not fetched for that; null
+  /// for any other.
+  Conversation? _hermesConversation(String chatId) {
+    final sessionId = hermesSessionOf(chatId);
+    if (sessionId == null) return null;
+    return markNativeHermesConversation(
+      _bare(chatId).copyWith(
+        metadata: <String, dynamic>{
+          'backend': 'hermes',
+          'hermesSessionId': sessionId,
+          kHermesConnectionIdentityMetadataKey: ?hermesElsewhere?.call(sessionId),
+        },
+      ),
+    );
+  }
+
   /// Enough of [chatId]'s conversation to place its draft: whose it is, and
-  /// where its messages are kept. A Hermes session's transcript is not
-  /// fetched for that, nor a temporary chat's or one opened by a shared link, which
+  /// where its messages are kept. A temporary chat's transcript is not
+  /// fetched for that, nor that of one opened by a shared link, which
   /// keep no draft.
   Future<Conversation> _conversation(String chatId) async {
-    final now = DateTime.now();
-    final bare = Conversation(
-      id: chatId,
-      title: '',
-      createdAt: now,
-      updatedAt: now,
-    );
-    if (hermesSessionOf(chatId) case final sessionId?) {
-      return markNativeHermesConversation(
-        bare.copyWith(
-          metadata: <String, dynamic>{
-            'backend': 'hermes',
-            'hermesSessionId': sessionId,
-            kHermesConnectionIdentityMetadataKey: ?hermesElsewhere?.call(sessionId),
-          },
-        ),
-      );
-    }
+    final bare = _bare(chatId);
     if (_temporary.contains(chatId) || isSharedLinkChatId(chatId)) return bare;
     // Never read from the server, which does not know such an id.
     if (TemporaryChats.isTemporary(chatId)) {

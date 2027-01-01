@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:conduit/features/terminal/widgets/terminal_pick.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
@@ -17,6 +20,8 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../../terminal/providers/terminal_providers.dart';
+import '../../terminal/widgets/terminal_section_components.dart'
+    show chatMachineNote;
 
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
@@ -367,22 +372,23 @@ class _ComposerAttachmentKeyboardState
     final availableTerminalServersAsync = restrictedMode
         ? null
         : ref.watch(terminalAvailableServersProvider);
-    final folderMachine = restrictedMode
-        ? null
-        : ref.watch(chatFolderMachineProvider);
+    final machine = restrictedMode ? null : ref.watch(chatMachineProvider);
     Widget terminalTile(TerminalServerInfo server) => _buildToggleTile(
       icon: Platform.isIOS
           ? CupertinoIcons.chevron_left_slash_chevron_right
           : Icons.terminal_rounded,
       title: server.displayName,
-      subtitle: folderMachine != null && folderMachine.explainsLockOn(server)
-          ? AppLocalizations.of(context)!.folderMachineOnly(folderMachine.name)
+      subtitle: machine != null && machine.explainsLockOn(server)
+          ? chatMachineNote(l10n, machine)
           : server.subtitle,
       value: selectedTerminalId == server.selectionId,
-      enabled: folderMachine?.fixed != true,
-      onChanged: (_) async {
-        await ref.read(terminalSelectionControllerProvider).toggle(server);
-      },
+      enabled: machine == null,
+      onChanged: (_) => unawaited(
+        sayTerminalPickRefused(
+          context,
+          ref.read(terminalSelectionControllerProvider).toggle(server),
+        ),
+      ),
     );
     final deviceTerminals = <TerminalServerInfo>[
       for (final server

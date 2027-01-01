@@ -1288,7 +1288,7 @@ final class _Server implements HttpClientAdapter {
   String defaultCalendar = 'cal-mine';
   bool ownsMore = false;
 
-  /// The status a delete or a new default gets, once it is known.
+  /// The status a delete, a change or a new default gets, once it is known.
   Future<int> Function()? answersWrite;
 
   /// The status each answer to an invitation gets, once it is known.
@@ -1372,6 +1372,10 @@ final class _Server implements HttpClientAdapter {
       created.add(calendar);
       await holdWrites?.future;
       return _json(calendar);
+    }
+    if (path.endsWith('/update')) {
+      final status = await answersWrite?.call() ?? 200;
+      if (status != 200) return _json({'detail': 'no'}, status);
     }
     if (options.method == 'DELETE' || path.endsWith('/default')) {
       await holdWrites?.future;

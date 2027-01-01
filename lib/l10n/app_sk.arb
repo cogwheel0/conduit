@@ -3056,6 +3056,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "Tento agent beží na {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "V tomto priečinku možno použiť iba {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -3215,6 +3225,7 @@
     "description": "Button label to delete a channel"
   },
   "channelLeaveRefused": "Conduit nemohol opustiť „{channel}“. Skúste to znova.",
+  "deleteRefused": "Conduit nemohol odstrániť „{name}“. Skúste to znova.",
   "channelDeleteRefused": "Conduit nemohol odstrániť „{channel}“. Skúste to znova.",
   "channelEdit": "Upraviť kanál",
   "@channelEdit": {
@@ -4730,10 +4741,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model bol odstránený.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nová znalostná báza",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4757,10 +4764,6 @@
   "workspaceKnowledgeSaveFailed": "Znalostnú bázu sa nepodarilo uložiť.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Znalostná báza bola odstránená.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Odstrániť znalostnú bázu",
   "@workspaceKnowledgeDelete": {
@@ -5096,10 +5099,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt bol odstránený",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt bol uložený",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -5289,10 +5288,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Zručnosť bola odstránená",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importovať zručnosti",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -5333,7 +5328,6 @@
   "workspaceToolContentRequired": "Pred uložením pridajte zdrojový kód Python.",
   "workspaceToolWarning": "Nástroje na serveri spúšťajú ľubovoľný kód Python. Pridávajte iba kód z dôveryhodných zdrojov.",
   "workspaceToolSaved": "Nástroj bol uložený",
-  "workspaceToolDeleted": "Nástroj bol odstránený",
   "workspaceToolSaveFailed": "Nástroj sa nepodarilo uložiť.",
   "workspaceToolManageAccess": "Spravovať prístup",
   "workspaceToolClone": "Duplikovať",
@@ -5374,6 +5368,9 @@
   "workspaceValveEnabled": "Zapnuté",
   "workspaceValveDisabled": "Vypnuté",
   "noteConflictCopyBadge": "Konfliktná kópia",
+  "noteShownInCopy": "Text zobrazený tu je v konfliktnej kópii. Samotná poznámka má druhú verziu.",
+  "noteCopyKept": "Táto poznámka bola zmenená na dvoch miestach. Druhá verzia je v konfliktnej kópii.",
+  "noteOpenCopy": "Otvoriť kópiu",
   "noteConflictCopySuffix": " (konfliktná kópia)",
   "notificationChannelDescription": "Upozorniť, keď niekto pošle správu v kanáli alebo súkromnej správe.",
   "notificationChannelMessagesDescription": "Odpovede, správy kanála a dokončené odpovede",
@@ -5902,8 +5899,6 @@
   "hermesJobUpdated": "Naplánovaná úloha bola aktualizovaná.",
   "hermesJobDeleteTitle": "Odstrániť úlohu",
   "hermesJobDeleteMessage": "Odstrániť túto naplánovanú úlohu? Túto akciu nemožno vrátiť späť.",
-  "hermesJobDeleteFailed": "Naplánovanú úlohu sa nepodarilo odstrániť.",
-  "hermesJobDeleted": "Naplánovaná úloha bola odstránená.",
   "hermesJobEditorEditTitle": "Upraviť úlohu",
   "hermesJobNameHint": "Denný súhrn",
   "hermesJobPromptLabel": "Pokyn",
@@ -6162,10 +6157,12 @@
   "personalToolSettingsOwnerChanged": "Prihlásený účet sa zmenil, preto sa nič neuložilo. Znova otvorte nastavenia a pokračujte.",
   "personalToolSettingsInvalid": "Server tieto hodnoty neprijal.",
   "noteReadOnlyNotice": "Táto poznámka je iba na čítanie. Môžete si ju prečítať, ale nie zmeniť.",
+  "folderChangeRefused": "Server neprijal zmenu priečinka „{folder}“, preto tam nie je uložená.",
   "chatChangeRefused": "Server neprijal zmenu chatu „{title}“, preto tam nie je uložená.",
   "chatMoveRefused": "Server nepresunul chat „{title}“. Je opäť tam, kde bol.",
   "chatDeleteRefused": "Server neodstránil chat „{title}“. Je opäť medzi vašimi chatmi.",
   "chatGoneFromServer": "Chat „{title}“ už na serveri nie je, preto sa tam zmena neuložila.",
+  "folderChangesRefused": "Server neprijal zmeny viacerých priečinkov.",
   "chatChangesRefused": "Server neprijal zmeny viacerých chatov.",
   "noteDeleteRefused": "Conduit nemohol odstrániť „{title}“. Poznámku môžu odstrániť len ľudia, ktorí ju môžu upravovať.",
   "notePages": "Strany",
@@ -6248,12 +6245,14 @@
   "chatBranchMessageMissing": "Táto verzia už nie je dostupná.",
   "chatForkOffline": "Na rozvetvenie tohto chatu sa pripojte k internetu.",
   "chatForkForbidden": "Váš účet nemôže rozvetvovať chaty.",
+  "chatDuplicateForbidden": "Váš účet nemôže duplikovať chaty.",
   "chatForkSourceMissing": "Server už tento chat nemá.",
   "chatForkUnsupported": "Tento server nemôže rozvetvovať chaty.",
   "chatForkFailed": "Chat sa nepodarilo rozvetviť. Skúste to znova.",
   "codeInterpreter": "Interpret kódu",
   "codeInterpreterDescription": "Spúšťajte kód na serveri na analýzu údajov a vytváranie súborov.",
   "codeInterpreterBrowserEngine": "Tento server spúšťa kód vo webovom prehliadači, čo Conduit zatiaľ nevie.",
+  "codeInterpreterTerminalOn": "Najprv vypnite terminál",
   "codeInterpreterUnavailable": "Pre tento server, účet ani model nie je dostupný.",
   "folderProjectSettings": "Nastavenia priečinka",
   "folderProjectSettingsDescription": "Predvolené hodnoty pre nové chaty v tomto priečinku. Server na každý chat v ňom použije jeho znalosti a systémový prompt.",
@@ -6401,6 +6400,7 @@
   "calendarRsvpDeclined": "Nezúčastním sa",
   "calendarRsvpPending": "Zatiaľ bez odpovede",
   "calendarRsvpFailed": "Vašu odpoveď sa nepodarilo odoslať.",
+  "calendarRsvpRefused": "Conduit nemohol odoslať vašu odpoveď na „{name}“. Skúste to znova.",
   "calendarEventEdit": "Upraviť",
   "calendarEventEditSeries": "Upraviť sériu",
   "calendarEventDelete": "Odstrániť",
@@ -7069,6 +7069,7 @@
   "libreChatChangeServer": "Použiť iný server",
   "libreChatSessionEnded": "Vaša relácia na {server} sa skončila. Prihláste sa znova.",
   "libreChatDuplicateChat": "Duplikovať chat",
+  "chatCopying": "Duplikujem…",
   "libreChatCopyFailed": "Chat sa nepodarilo skopírovať. Skontrolujte pripojenie a skúste to znova.",
   "libreChatMemoryKeyLabel": "Kľúč",
   "libreChatMemoryKeyHint": "napr. preferencie",

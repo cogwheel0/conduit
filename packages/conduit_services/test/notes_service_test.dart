@@ -149,6 +149,8 @@ void main() {
             _Certifying.new,
           ),
           appDatabaseProvider.overrideWith((ref) => active),
+          apiServiceProvider.overrideWithValue(null),
+          isOnlineProvider.overrideWithValue(true),
           notesListProvider.overrideWith(_NoNotes.new),
           currentUserProvider2.overrideWithValue(null),
           // Who is in charge, as the account scope reads it; the switches

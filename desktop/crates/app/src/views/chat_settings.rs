@@ -389,6 +389,7 @@ impl ChatSettingsSheet {
 
     /// Save: only what changed is written. Errors stay on the form.
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if !self.can_save() {
             return;
         }

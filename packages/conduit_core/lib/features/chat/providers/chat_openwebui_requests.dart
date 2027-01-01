@@ -154,6 +154,27 @@ Future<void> _whileStored(
   }
 }
 
+/// Has the server take the order of chat [chatId] first, where it has questions
+/// in a loop still that were put back here: what it is asked next goes by its
+/// own copy. Asks for nothing in any other chat. Refused, or not taken within
+/// five seconds (no such limit with [untilOver]), the caller goes on all the
+/// same, and nothing waits for it.
+Future<void> sendQuestionsPutBack(
+  dynamic ref,
+  AppDatabase? db,
+  String chatId, {
+  bool untilOver = false,
+}) async {
+  try {
+    if (db == null || !await db.messagesDao.serverHasLoop(chatId)) return;
+    final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+    final saved = engine.saveNowForDatabase(db, chatId);
+    await (untilOver ? saved : saved.timeout(const Duration(seconds: 5)));
+  } on Object catch (error) {
+    DebugLogger.error('put-back-not-sent', scope: 'chat/sync', error: error);
+  }
+}
+
 /// How long [_requireServerHasChat] waits for a chat to be made.
 const Duration _chatCreationWait = Duration(seconds: 10);
 
@@ -197,6 +218,40 @@ Future<void> _requireServerHasChat(
       isTemporaryChat(open.id) ||
       !chatMutationTokenStillActive(ref, owner)) {
     throw StateError('The server does not have this chat yet.');
+  }
+}
+
+/// How long a message waits for the change of its folder that is on its way.
+const Duration _folderChangeWait = _chatCreationWait;
+
+/// Waits for what was just changed in the folder of [chat], or [folderId], to be on the
+/// server, which reads the folder's prompt, models and knowledge as it answers. Refused,
+/// put off or without a connection, it is not waited for.
+Future<void> _untilFolderChangeSent(
+  dynamic ref, {
+  String? chatId,
+  String? folderId,
+}) async {
+  final db = _readAppDatabaseOrNull(ref);
+  if (db == null || !(ref.read(isOnlineProvider) as bool)) return;
+  final folder =
+      folderId ??
+      (chatId == null ? null : (await db.chatsDao.getChat(chatId))?.folderId);
+  if (folder == null) return;
+  final change = await db.outboxDao.dueFolderData(folder);
+  if (change == null) return;
+  final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+  final waited = Completer<void>();
+  final deadline = Timer(_folderChangeWait, waited.complete);
+  engine.drainNowForDatabase(db).ignore();
+  try {
+    await db.outboxDao.untilTried(
+      change,
+      orUntil: waited.future,
+      orPutOff: true,
+    );
+  } finally {
+    deadline.cancel();
   }
 }
 

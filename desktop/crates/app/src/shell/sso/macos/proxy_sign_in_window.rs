@@ -13,7 +13,8 @@ use gpui_kit::{
 };
 use gpui_webview::WebView;
 
-use super::{SsoWindow, close, cookies_sent_to, tailscale_proxy};
+use super::sso_window::SsoWindow;
+use super::{close, cookies_sent_to, tailscale_proxy};
 use crate::shell::sso::NoPage;
 use crate::shell::sso::attempt::Attempt;
 use crate::shell::sso::proxy_sign_in::{Account, ProxyWindow, Reports, sign_in};
@@ -118,6 +119,8 @@ fn run_with_rule(
     let opened = open_window_clear_root(options, cx, |window, cx| {
         let commits = tailscale_proxy::Commits::default();
         let seen = commits.clone();
+        let stopped = commits.1.clone();
+        let new_windows = stopped.new_windows.clone();
         let server = server_url.clone();
         let origin = origin_of(&server_url);
         // Caught once: a second callback (a page sending it twice) is no
@@ -127,10 +130,11 @@ fn run_with_rule(
             // A fresh, non-persistent store: what the sign-in leaves goes
             // with the window.
             .with_incognito(true)
+            .with_new_window_req_handler(new_windows.handler())
             .with_navigation_handler(move |url: String| {
                 let prefix = nav_prefix.lock().ok().and_then(|p| p.clone());
                 let Some(prefix) = prefix else {
-                    return proxy_nav(&url, &server);
+                    return proxy_nav(&url, &server) || stopped.at(&url);
                 };
                 match nav(&url, &prefix, &[server.as_str()]) {
                     Nav::Allow => true,
@@ -140,10 +144,7 @@ fn run_with_rule(
                         }
                         false
                     }
-                    Nav::Block => {
-                        log::info!("web sign-in: a navigation was blocked");
-                        false
-                    }
+                    Nav::Block => stopped.at(&url),
                 }
             })
             .with_on_page_load_handler(move |event, url: String| {
@@ -164,16 +165,20 @@ fn run_with_rule(
         let webview = cx.new(|cx| {
             let webview =
                 WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
-            crate::shell::web_media::guard(webview.raw());
+            crate::shell::web_gate::for_sign_in(webview.raw());
             let shown = tailscale_proxy::open_first_page(webview.raw(), rule.as_ref(), &start);
-            tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
+            tailscale_proxy::follow(
+                webview.raw(),
+                start.clone(),
+                None,
+                shown,
+                commits,
+                refuse,
+                cx,
+            );
             webview
         });
-        cx.new(|_| SsoWindow {
-            title: title.clone().into(),
-            webview,
-            _closed: closed_tx,
-        })
+        cx.new(|cx| SsoWindow::new(&title, webview, &new_windows, closed_tx, cx))
     });
     let (handle, view): (AnyWindowHandle, Entity<SsoWindow>) = match opened {
         Ok(opened) => opened,

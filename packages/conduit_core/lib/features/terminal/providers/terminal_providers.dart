@@ -12,12 +12,15 @@ import 'package:conduit_core/network/no_redirect_web_socket.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesOnlyModeProvider;
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
 
+import '../models/terminal_agent_model.dart' show terminalAgentTerminalId;
 import '../models/terminal_models.dart';
 import '../services/terminal_service.dart';
 
@@ -305,9 +308,10 @@ final terminalSelectedServerProvider = FutureProvider<TerminalServerInfo?>(
 Future<TerminalServerInfo?> _terminalSelectedServer(Ref ref) async {
   final servers = await ref.watch(terminalAvailableServersProvider.future);
   final selectedTerminalId = ref.watch(selectedTerminalIdProvider);
-  final server = resolveSelectedTerminalServerForTest(
+  final server = pickedTerminalServer(
     servers,
     selectedTerminalId,
+    letGo: ref.watch(terminalPicksProvider),
   );
   if (server == null || !server.requiresModelContext) return server;
   // The chat's model's own machine: only this terminal follows a change of
@@ -359,10 +363,6 @@ final class FolderMachine {
   /// per chat or per model (a template's `scope`) is only suggested.
   final bool fixed;
 
-  /// If a required machine is missing, explain the restriction on every row.
-  bool explainsLockOn(TerminalServerInfo server) =>
-      fixed && (selectionId == null || selectionId == server.selectionId);
-
   @override
   bool operator ==(Object other) =>
       other is FolderMachine &&
@@ -401,6 +401,84 @@ FolderMachine? folderMachineFor(
     fixed: !template || (server != null && scope != 'chat' && scope != 'model'),
   );
 }
+
+/// The one machine a chat's turns run on, so that no terminal can be chosen in it:
+/// its coding agent's own, or the one its folder fixes.
+final class ChatMachine {
+  const ChatMachine({
+    required this.selectionId,
+    required this.name,
+    required this.ofAgent,
+  });
+
+  /// The account's terminal for it. Null when the account cannot use it.
+  final String? selectionId;
+
+  /// The machine's listed name, else its id.
+  final String name;
+
+  /// Whether it is the agent's, which the chat's folder does not change.
+  final bool ofAgent;
+
+  /// Where the machine is missing, every row says why none can be chosen.
+  bool explainsLockOn(TerminalServerInfo server) =>
+      selectionId == null || selectionId == server.selectionId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatMachine &&
+      other.selectionId == selectionId &&
+      other.name == name &&
+      other.ofAgent == ofAgent;
+
+  @override
+  int get hashCode => Object.hash(selectionId, name, ofAgent);
+}
+
+/// The machine a chat on [model] in a folder with [folder]'s is held to, judged
+/// against the account's [servers] (null while they are unknown); null where a
+/// terminal can be chosen.
+///
+/// In a new chat ([saved] is false) an agent that was picked holds it to nothing
+/// yet: another terminal chosen there has its own agents.
+ChatMachine? chatMachineFor({
+  required Model? model,
+  required bool saved,
+  required FolderMachine? folder,
+  required List<TerminalServerInfo>? servers,
+}) {
+  final fixed = folder?.fixed ?? false;
+  final agent = terminalAgentTerminalId(model);
+  if (agent != null && (saved || fixed)) {
+    if (servers is HalfReadTerminalServers) servers = null;
+    final server = servers
+        ?.where((s) => s.isSystem && s.selectionId == agent)
+        .firstOrNull;
+    return ChatMachine(
+      selectionId: servers == null ? agent : server?.selectionId,
+      name: server?.displayName ?? agent,
+      ofAgent: true,
+    );
+  }
+  if (folder == null || !fixed) return null;
+  return ChatMachine(
+    selectionId: folder.selectionId,
+    name: folder.name,
+    ofAgent: false,
+  );
+}
+
+/// [chatMachineFor] the open chat, or the new one.
+final chatMachineProvider = Provider<ChatMachine?>(
+  (ref) => chatMachineFor(
+    model: ref.watch(selectedModelProvider),
+    saved: isSavedTerminalChatScopeId(
+      ref.watch(terminalSessionScopeIdProvider),
+    ),
+    folder: ref.watch(chatFolderMachineProvider),
+    servers: ref.watch(terminalAvailableServersProvider).asData?.value,
+  ),
+);
 
 /// The machine the open chat's folder, or the folder a new chat is started
 /// in, sets for it. The server's folder list carries no folder settings, so
@@ -549,39 +627,142 @@ final terminalAutoConnectProvider = Provider<bool>((ref) => true);
 final terminalSelectionControllerProvider =
     Provider<TerminalSelectionController>(TerminalSelectionController.new);
 
+/// The terminal picks of the account in use, and whether none was picked while the
+/// account's settings, as they were read, can still name a direct one.
+final terminalPicksProvider = NotifierProvider<TerminalPicks, bool>(
+  TerminalPicks.new,
+);
+
+/// The terminal in force, of [servers]: [selectedId]'s, else the one the account's
+/// settings name, unless that is [letGo] of ([terminalPicksProvider]).
+TerminalServerInfo? pickedTerminalServer(
+  List<TerminalServerInfo> servers,
+  String? selectedId, {
+  required bool letGo,
+}) => selectedId == null && letGo
+    ? null
+    : resolveSelectedTerminalServerForTest(servers, selectedId);
+
+/// Picks a terminal: shown at once, then marked in the account's settings, where the
+/// web page reads the choice of a direct one.
+///
+/// While a pick is out, the last one counts. Once none is, it is what the server took
+/// last: a refused pick is taken back, and the terminals are read anew if any pick was
+/// taken since. All of it ends with the account, as [selectedTerminalIdProvider] does.
+class TerminalPicks extends Notifier<bool> {
+  var _picks = _AccountPicks();
+
+  @override
+  bool build() {
+    // At once as the account changes, not only as the picks are read again.
+    ref.onDispose(() => _picks = _AccountPicks());
+    return false;
+  }
+
+  /// The direct terminal, or none, that the server was last told to mark. Null where
+  /// it was told nothing: the settings say.
+  ({String? id})? get marked => _picks.marked;
+
+  /// Has [show] show [picked], or none, then saves what [find] has for it. Refused,
+  /// or not found, it shows what the server took last, and this throws: unless
+  /// something else was picked since, or another chat was opened, which has a
+  /// terminal of its own.
+  Future<void> pick(
+    String? picked, {
+    required void Function(String? selectionId) show,
+    required FutureOr<TerminalServerInfo?> Function() find,
+  }) async {
+    final picks = _picks;
+    final service = ref.read(terminalServiceProvider);
+    Object chat() => ref.read(chatPicksSessionProvider.notifier).conversation;
+    final conversation = chat();
+    if (picks.out == 0 || !identical(conversation, picks.conversation)) {
+      picks
+        ..conversation = conversation
+        ..taken = ref.read(selectedTerminalIdProvider);
+    }
+    final before = picks.last;
+    final answered = Completer<void>();
+    picks
+      ..last = answered.future
+      ..out += 1;
+    state = picked == null;
+    show(picked);
+    bool current() => ref.mounted && identical(picks, _picks);
+    try {
+      await before;
+      final server = await find();
+      // Never saved for the next account.
+      if (!current()) return;
+      final direct = server != null && server.isDirect
+          ? server.selectionId
+          : null;
+      await service?.updateDirectTerminalSelection(direct);
+      picks
+        ..marked = (id: direct)
+        ..unread = true;
+      if (identical(conversation, picks.conversation)) picks.taken = picked;
+    } catch (_) {
+      if (current() &&
+          picks.out == 1 &&
+          identical(conversation, chat()) &&
+          ref.read(selectedTerminalIdProvider) == picked) {
+        show(picks.taken);
+      }
+      rethrow;
+    } finally {
+      picks.out -= 1;
+      answered.complete();
+      if (current() && picks.out == 0) {
+        if (picks.unread) {
+          picks.unread = false;
+          ref.invalidate(terminalAvailableServersProvider);
+        }
+        state = false;
+      }
+    }
+  }
+}
+
+/// The picks of one account.
+final class _AccountPicks {
+  /// How many the server has not answered yet: they are saved in order.
+  int out = 0;
+
+  /// Done once the last of them was answered.
+  Future<void> last = Future.value();
+
+  /// What was picked in [conversation] as the server last answered.
+  String? taken;
+  Object? conversation;
+
+  ({String? id})? marked;
+
+  /// Whether one was taken since the terminals were read for it.
+  bool unread = false;
+}
+
 class TerminalSelectionController {
   TerminalSelectionController(this.ref);
 
   final Ref ref;
 
+  /// Picks [server], or none, as [TerminalPicks.pick] does.
   Future<void> select(TerminalServerInfo? server) async {
-    // The server refuses any other machine for a chat in this folder.
+    // The chat's turns run on no other.
     bool refused() {
-      final folder = ref.read(chatFolderMachineProvider);
-      return folder != null &&
-          folder.fixed &&
-          server?.selectionId != folder.selectionId;
+      final held = ref.read(chatMachineProvider);
+      return held != null && server?.selectionId != held.selectionId;
     }
 
     if (refused()) return;
-    final service = ref.read(terminalServiceProvider);
-    if (service != null) {
-      await service.updateDirectTerminalSelection(
-        server != null && server.isDirect ? server.selectionId : null,
-      );
-    }
-    // The folder's machine may have been read meanwhile.
-    if (refused()) return;
+    await ref
+        .read(terminalPicksProvider.notifier)
+        .pick(server?.selectionId, show: _show, find: () => server);
+  }
 
-    final selectedTerminalNotifier = ref.read(
-      selectedTerminalIdProvider.notifier,
-    );
-    if (server == null) {
-      selectedTerminalNotifier.clear();
-    } else {
-      selectedTerminalNotifier.set(server.selectionId);
-    }
-
+  void _show(String? selectionId) {
+    ref.read(selectedTerminalIdProvider.notifier).set(selectionId);
     _resetTerminalState();
   }
 
@@ -624,7 +805,6 @@ class TerminalSelectionController {
     ref
         .read(terminalConnectionStateProvider.notifier)
         .set(const TerminalConnectionState.disconnected());
-    refreshAvailableServers();
     requestTerminalRefresh();
   }
 }

@@ -336,6 +336,7 @@ class ComposerDraftStore {
     SentWords words, {
     bool withItems = true,
     bool takes = false,
+    String? typedFrom,
     String? picked,
     StoredComposerModel? model,
   }) {
@@ -348,6 +349,7 @@ class ComposerDraftStore {
         words,
         withItems: withItems,
         takes: takes,
+        typedFrom: typedFrom,
         picked: picked,
         // A stored chat has a model of its own.
         model: chatId.isEmpty ? model?.encode() : null,
@@ -386,6 +388,10 @@ class ComposerDraftStore {
   /// Puts the waiting message [id] with its chat [chatId], if that is stored now.
   Future<bool> placeWaiting(String id, String chatId) =>
       _queue(() => _database.placeWaitingWords(id, chatId));
+
+  /// Message [id] on its way has [items] beside its words, too.
+  Future<void> sendingWith(String id, List<String> items) =>
+      _queue(() => _database.addSentItems(id, items));
 
   /// What became known of message [id] on its way.
   Future<void> sendingAs(String id, SentWords words) =>

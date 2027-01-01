@@ -120,7 +120,7 @@ pub fn frame_end() -> AnyElement {
 pub struct InlineWebView {
     #[cfg(target_os = "macos")]
     inner: mac::Inner,
-    /// What holds its pages to the hosts they may reach ([`Self::held`]).
+    /// What its pages load through ([`crate::shell::web_gate`]); none for a player.
     #[cfg(target_os = "macos")]
     page: Option<HeldPage<super::held_page::Web>>,
     seen: Cell<u64>,
@@ -162,7 +162,7 @@ impl InlineWebView {
         let builder = super::dropped_files::keep_from_page(builder);
         let inner = mac::Inner::new(builder, window)?;
         let page = match &inner.content {
-            mac::Content::Web(web) => super::held_page::hold(web, rules),
+            mac::Content::Web(web) => crate::shell::web_gate::shut_to(web, None, Some(rules)),
             mac::Content::View(_) => return None,
         };
         Some(Rc::new(Self {
@@ -206,49 +206,41 @@ impl InlineWebView {
         window: &Window,
         ready: impl FnOnce(&wry::WebView) -> bool,
     ) -> Option<Rc<Self>> {
-        use super::held_page;
-        use wry::WebViewExtMacOS as _;
+        let rules: Option<serde_json::Value> = match rules {
+            Some(rules) => Some(serde_json::from_str(rules).ok()?),
+            None => None,
+        };
         let builder = super::dropped_files::keep_from_page(builder);
         let inner = mac::Inner::new(builder, window)?;
         let mac::Content::Web(web) = &inner.content else {
             return None;
         };
+        let page = crate::shell::web_gate::shut_to(web, Some(address), rules.as_ref());
         if !ready(web) {
             return None;
         }
-        let rules: Option<serde_json::Value> = match rules {
-            Some(rules) => Some(serde_json::from_str(rules).ok()?),
-            None => None,
-        };
-        let page = rules.map(|rules| held_page::hold_at(Some(address.to_string()), web, &rules));
-        match &page {
-            Some(page) => page.load(html),
-            None => held_page::load_at(&web.webview(), html, Some(address)),
-        }
+        page.load(html);
         Some(Rc::new(Self {
             inner,
-            page,
+            page: Some(page),
             seen: Cell::new(0),
             shown: Cell::new(false),
             top: Cell::default(),
         }))
     }
 
-    /// Loads `html`; a [`Self::held`] one once its rules are set.
+    /// Loads `html` once its rules are set.
     pub fn load(&self, html: &str) {
         #[cfg(target_os = "macos")]
         match &self.page {
             Some(page) => page.load(html),
-            None => {
-                let _ = self.webview().load_html(html);
-            }
+            None => log::error!("inline web view: a player shows no page"),
         }
         #[cfg(not(target_os = "macos"))]
         let _ = html;
     }
 
-    /// Answers when a [`Self::held`] one's rules can't be set, so that no
-    /// page is shown.
+    /// Answers when its rules can't be set, so that no page is shown.
     pub fn refused(&self) -> Option<oneshot::Receiver<()>> {
         #[cfg(target_os = "macos")]
         return self.page.as_ref()?.refused();
@@ -261,9 +253,13 @@ impl InlineWebView {
     #[cfg(target_os = "macos")]
     pub fn new(builder: wry::WebViewBuilder, window: &Window) -> Option<Rc<Self>> {
         let inner = mac::Inner::new(builder, window)?;
+        let mac::Content::Web(web) = &inner.content else {
+            return None;
+        };
+        let page = crate::shell::web_gate::shut(web);
         Some(Rc::new(Self {
             inner,
-            page: None,
+            page: Some(page),
             seen: Cell::new(0),
             shown: Cell::new(false),
             top: Cell::default(),
@@ -536,10 +532,7 @@ mod mac {
             let (_, parent, container) = parts(window)?;
             let raw = Retained::as_ptr(&container) as *mut c_void;
             let webview = match builder.build_as_child(&Parent(NonNull::new(raw)?)) {
-                Ok(w) => {
-                    crate::shell::web_media::guard(&w);
-                    w
-                }
+                Ok(w) => w,
                 Err(e) => {
                     log::warn!("inline web view: {e}");
                     container.removeFromSuperview();

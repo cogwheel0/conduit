@@ -59,6 +59,7 @@ pub mod hermes_tasks;
 pub mod hermes_work;
 pub mod interface;
 pub mod layout;
+pub mod leaving;
 pub(crate) mod list_retry;
 pub mod location;
 pub mod media;
@@ -162,6 +163,7 @@ pub const SESSION_EVENTS: &[&str] = &[
     events::HERMES_CHANGED,
     events::CAPABILITIES_CHANGED,
     events::AUTH_CHANGED,
+    events::SERVERS_CHANGED,
 ];
 
 impl Stores {
@@ -508,6 +510,10 @@ impl Stores {
                 s.refresh_capabilities(cx);
                 s.refresh_server(cx);
             }),
+            // Which can be that the core found the server gone, or back.
+            Event::ServersChanged(_) => {
+                self.session.update(cx, |s, cx| s.refresh_server(cx));
+            }
             _ => {}
         }
     }
@@ -588,6 +594,41 @@ pub(crate) mod event_tests {
             stores.session.read_with(cx, |s, cx| s.backend(cx)),
             Some(Backend::Direct)
         );
+    }
+
+    /// The core found the account's server gone, or back: said and taken back with its
+    /// word, not at the next look the window takes by itself.
+    #[gpui_kit::test]
+    fn the_cores_word_on_the_server_is_the_windows(cx: &mut TestAppContext) {
+        use crate::stores::session::tests::server;
+        use conduit_protocol::{ServerReachability, ServersChanged};
+
+        assert!(SESSION_EVENTS.contains(&events::SERVERS_CHANGED));
+        let daemon = FakeDaemon::new();
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores.accounts.update(cx, |a, cx| {
+            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
+        });
+        for (how, gone) in [
+            (ServerReachability::Reachable, false),
+            (ServerReachability::Unreachable, true),
+            (ServerReachability::Reachable, false),
+        ] {
+            daemon.returns::<methods::ServersStatus>(server(how));
+            let told = Event::ServersChanged(ServersChanged {
+                server_id: Some("a".into()),
+            });
+            cx.update(|cx| stores.on_event(&told, cx));
+            cx.run_until_parked();
+            let session = &stores.session;
+            assert!(session.read_with(cx, |s, _| s.server.is_some()), "{how:?}");
+            assert_eq!(
+                session.read_with(cx, |s, cx| s.server_unreachable(cx)),
+                gone,
+                "{how:?}"
+            );
+        }
+        assert_eq!(daemon.calls::<methods::ServersStatus>().len(), 3);
     }
 
     /// Sync Now has the chats pulled, which the daemon holds back for a plain

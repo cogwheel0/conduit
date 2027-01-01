@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +14,7 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 
 import '../../../core/services/haptic_service.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_date_time_picker.dart';
@@ -31,19 +34,84 @@ import 'calendar_sheet_frame.dart';
 /// Creates an event, or edits [event], for the account [owner] that opened it.
 ///
 /// [event] must be the stored event, which for a recurring one is its series.
-/// Returns true once the server accepted the change. A refused save, including
-/// one for an account that has since changed, leaves every field as typed.
+/// Returns true once a new event is made, or a change of one is on its way: the
+/// agenda has that at once, and a refusal is told over whatever is shown then, with
+/// the way back to the form as it was filled in ([draft]).
 Future<bool?> showCalendarEventEditor(
   BuildContext context, {
   required CalendarOwner owner,
   CalendarEventModel? event,
   CalendarWallTime? initialDay,
+  CalendarEventDraft? draft,
 }) {
   return ThemedSheets.showCustom<bool>(
     context: context,
     routeSettings: const ClosesForChat(),
-    builder: (_) =>
-        CalendarEventEditor(owner: owner, event: event, initialDay: initialDay),
+    builder: (_) => CalendarEventEditor(
+      owner: owner,
+      event: event,
+      initialDay: initialDay,
+      draft: draft,
+    ),
+  );
+}
+
+/// Sends the change that [draft] is of its event, once its form has closed.
+Future<void> _saveBehind(
+  ProviderContainer container,
+  CalendarOwner owner,
+  CalendarEventDraft draft, {
+  required CalendarZone zone,
+}) async {
+  final calendar = container.read(calendarAgendaProvider.notifier);
+  try {
+    await calendar.updateEvent(
+      draft.original!,
+      draft.toUpdate(zone: zone),
+      owner: owner,
+    );
+  } catch (error) {
+    tellCalendarEventNotSaved(container, owner, draft, error);
+  }
+}
+
+/// Says over the app that the change [draft] is of its event was refused with
+/// [error], with the way back to the form as it was filled in.
+void tellCalendarEventNotSaved(
+  ProviderContainer container,
+  CalendarOwner owner,
+  CalendarEventDraft draft,
+  Object error,
+) {
+  final calendar = container.read(calendarAgendaProvider.notifier);
+  final context = NavigationService.context;
+  if (context == null || !context.mounted || !calendar.isCurrentOwner(owner)) {
+    return;
+  }
+  final l10n = AppLocalizations.of(context)!;
+  AdaptiveSnackBar.show(
+    context,
+    message: calendarErrorText(l10n, error, fallback: l10n.calendarSaveFailed),
+    maxLines: AdaptiveSnackBar.foreignWordLines,
+    ownFirst: true,
+    type: AdaptiveSnackBarType.error,
+    duration: const Duration(seconds: 8),
+    action: draft.original!.isRecurring
+        ? l10n.calendarEditSeriesTitle
+        : l10n.calendarEditEventTitle,
+    onActionPressed: () {
+      final context = NavigationService.context;
+      if (context == null || !calendar.isCurrentOwner(owner)) return;
+      unawaited(
+        showCalendarEventEditor(
+          context,
+          owner: owner,
+          event: draft.original,
+          draft: draft,
+        ),
+      );
+    },
+    whileMeant: () => calendar.isCurrentOwner(owner),
   );
 }
 
@@ -53,11 +121,15 @@ class CalendarEventEditor extends ConsumerStatefulWidget {
     required this.owner,
     this.event,
     this.initialDay,
+    this.draft,
   });
 
   final CalendarOwner owner;
   final CalendarEventModel? event;
   final CalendarWallTime? initialDay;
+
+  /// The change of [event] as it was filled in before.
+  final CalendarEventDraft? draft;
 
   @override
   ConsumerState<CalendarEventEditor> createState() =>
@@ -101,6 +173,7 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
       );
     }
     _opened = _draft;
+    _draft = widget.draft ?? _draft;
     _title.text = _draft.title;
     _description.text = _draft.description;
     _location.text = _draft.location;
@@ -284,24 +357,25 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
       setState(() => _saveAttempted = true);
       return;
     }
+    if (!draft.isNew) {
+      if (!_notifier.isCurrentOwner(widget.owner)) {
+        setState(() => _error = l10n.calendarAccountChanged);
+        return;
+      }
+      unawaited(_saveBehind(ref.container, widget.owner, draft, zone: _zone));
+      ConduitHaptics.success();
+      Navigator.of(context).pop(true);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
     });
     try {
-      final stored = draft.original;
-      if (stored == null) {
-        await _notifier.createEvent(
-          draft.toCreateForm(zone: _zone),
-          owner: widget.owner,
-        );
-      } else {
-        await _notifier.updateEvent(
-          stored,
-          draft.toUpdate(zone: _zone),
-          owner: widget.owner,
-        );
-      }
+      await _notifier.createEvent(
+        draft.toCreateForm(zone: _zone),
+        owner: widget.owner,
+      );
       // A save accepted for the previous account stays accepted, but it must
       // not close this editor as though it were for the signed-in one.
       _requireOwner();

@@ -15,7 +15,7 @@ part 'sync_meta_dao.g.dart';
 /// §9.3 cleanup ran).
 @DriftAccessor(tables: [SyncMeta])
 class SyncMetaDao extends DatabaseAccessor<AppDatabase>
-    with _$SyncMetaDaoMixin {
+    with _$SyncMetaDaoMixin, LastingWatches {
   SyncMetaDao(super.db);
 
   Future<String?> getValue(String key) async {

@@ -19,7 +19,6 @@ import '../../../core/utils/model_logos.dart'
     show ModelLogos, modelLogoCatalogRevisionProvider;
 
 import 'dart:io' show File, Platform;
-import 'dart:collection';
 import 'dart:math' as math;
 
 import '../../../shared/widgets/sidebar_layout_contract.dart';
@@ -232,6 +231,7 @@ import '../widgets/openwebui_prompt_overlay.dart';
 import '../widgets/openwebui_task_list.dart';
 import '../widgets/chat_row_layout_metadata.dart';
 import 'hermes_transcript_refresh.dart';
+import 'kept_places.dart';
 import 'shown_turns.dart';
 import '../widgets/answer_words.dart' show AnswerNotification;
 import '../widgets/chat_timeline_row.dart';
@@ -628,8 +628,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   int? _timelineHistoryIndexDesyncLogGeneration;
   int? _timelineTailMetadataDesyncLogGeneration;
   OpenWebUiOwner _savedScrollAnchorsOwner = (user: null, account: null);
-  final LinkedHashMap<String, ChatScrollAnchor> _savedScrollAnchors =
-      LinkedHashMap<String, ChatScrollAnchor>();
+  final _savedPlaces = KeptPlaces();
   final MarkdownPrewarmThrottle _markdownPrewarmThrottle =
       MarkdownPrewarmThrottle();
   String? _lastMarkdownPrewarmSignature;
@@ -704,6 +703,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _explicitLatestNavigationInFlight = false;
   int _explicitLatestNavigationGeneration = 0;
   ChatScrollAnchor? _initialScrollAnchor;
+  final _keptPlace = KeptPlace();
   final ChatMessageSendAdmissionGuard _messageSendAdmission =
       ChatMessageSendAdmissionGuard();
   bool _screenRequestScheduled = false;
@@ -800,6 +800,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (_isUserInteractingWithScroll &&
         metrics.distanceFromLatest > _scrollButtonHideThreshold) {
       _bottomAnchorController.detachByUser();
+    }
+    final below = metrics.distanceFromLatest;
+    final atEnd = !metrics.hasRealContentOverflow || below <= _wayToEnd;
+    if (_timelineScrollMode == ChatTimelineScrollMode.freeScrolling &&
+        !_wantsPinToTop &&
+        _keptPlace.shows(_timelineViewportController, atEnd: atEnd) &&
+        below <= _scrollButtonHideThreshold) {
+      _resumeLatestPresentation();
     }
     final visibleMessageIds = metrics.visibleMessageIds.toSet();
     final shouldPrewarm =
@@ -1082,10 +1090,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // A message that waited in Hermes's queue goes where a sent one does, but for a
     // reader who is elsewhere in the chat.
     ref.listenManual(hermesTurnBegunHereProvider, (_, begun) {
-      if (begun == null ||
-          _timelineScrollMode == ChatTimelineScrollMode.freeScrolling) {
-        return;
-      }
+      final away = _timelineScrollMode == ChatTimelineScrollMode.freeScrolling;
+      if (begun == null || away && !_keptPlace.isEnd) return;
       _activatePinToTopAnchor(
         begun.questionId,
         begun.answerId,
@@ -2889,12 +2895,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       hasScrollableContent: anchorState.hasScrollableContent,
       distanceFromLatest: anchorState.distanceFromBottom,
     );
-
-    if (showButton != _showScrollToBottom) {
-      setState(() {
-        _showScrollToBottom = showButton;
-      });
-    }
+    if (showButton == _showScrollToBottom) return;
+    setState(() => _showScrollToBottom = showButton);
   }
 
   bool _shouldExposeScrollToBottomButton({
@@ -2931,12 +2933,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// until the decision actually flips.
   void _handleLatestDistanceChanged(double distance) {
     if (!mounted || _isDeactivated || !_pinnedTurnPlaced) return;
-    final threshold = _showScrollToBottom
-        ? _scrollButtonHideThreshold
-        : _scrollButtonShowThreshold;
-    if ((distance > threshold) == _showScrollToBottom) return;
+    if ((distance > _wayToEnd) == _showScrollToBottom) return;
     _scheduleScrollToBottomVisibilitySync();
   }
+
+  double get _wayToEnd => _showScrollToBottom
+      ? _scrollButtonHideThreshold
+      : _scrollButtonShowThreshold;
 
   bool _hasScrollableTranscriptContent() {
     return _timelineViewportController.hasRealContentOverflow;
@@ -3009,7 +3012,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // viewport back toward the streaming tail.
     _releasePinForUserDrag();
     _cancelPendingViewportNavigation();
-    _bottomAnchorController.detachByUser();
+    _leavesEnd();
 
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || ownerGeneration != _conversationOwnerGeneration) return;
@@ -3198,12 +3201,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
     if (isActiveConversationInPlaceRemap(ref, outgoingId, conversationId)) {
-      if (outgoingId != null &&
-          conversationId != null &&
-          _savedScrollAnchors.containsKey(outgoingId)) {
-        _savedScrollAnchors[conversationId] = _savedScrollAnchors.remove(
-          outgoingId,
-        )!;
+      if (outgoingId != null && conversationId != null) {
+        _savedPlaces.renamed(outgoingId, conversationId);
       }
       _lastConversationId = conversationId;
       markConversationRead(ref, conversationId);
@@ -3251,9 +3250,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _lastVisibleMessageIds = const <String>{};
     _clearPinToTopAnchor();
     _invalidateChatListStableLayoutMetadata();
-    final anchor = conversationId == null
-        ? null
-        : _savedScrollAnchors[conversationId];
+    final anchor = _savedPlaces.opens(conversationId, opened);
+    _keptPlace.opens(atPlace: anchor != null);
     if (anchor != null) {
       _bottomAnchorController.detachByUser();
       _timelineScrollMode = ChatTimelineScrollMode.freeScrolling;
@@ -3303,14 +3301,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void _forgetOthersScrollAnchors() {
     final owner = readOpenWebUiOwner(ref, _savedScrollAnchorsOwner);
     if (owner == _savedScrollAnchorsOwner) return;
-    _savedScrollAnchors.clear();
+    _savedPlaces.clear();
     _savedScrollAnchorsOwner = owner;
-  }
-
-  void _keepScrollAnchor(String id, ChatScrollAnchor anchor) {
-    _forgetOthersScrollAnchors();
-    _savedScrollAnchors.remove(id);
-    _savedScrollAnchors[id] = anchor;
   }
 
   void _saveCurrentScrollAnchor({String? conversationId}) {
@@ -3318,15 +3310,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (id == null) return;
     // With an answer at the end the page is there again, and goes along.
     if (_turns.goesAlong(_timelineScrollMode)) {
-      _savedScrollAnchors.remove(id);
+      _savedPlaces.forget(id);
       return;
     }
     final anchor = _timelineViewportController.captureTopVisibleAnchor();
     if (anchor == null) return;
-    _keepScrollAnchor(id, anchor);
-    while (_savedScrollAnchors.length > 20) {
-      _savedScrollAnchors.remove(_savedScrollAnchors.keys.first);
-    }
+    _forgetOthersScrollAnchors();
+    final below = _timelineViewportController.distanceFromLatest;
+    _savedPlaces.keep(
+      id,
+      anchor,
+      atTop: _timelineViewportController.captureWordsAtTop(),
+      // A Hermes chat that was left at its end opens at its end.
+      among: below > _scrollButtonShowThreshold ? _timelineModelSource : null,
+      shownAs: _rowId,
+    );
   }
 
   void _cancelPendingViewportNavigation() {
@@ -3417,11 +3415,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _scheduleScrollToBottomVisibilitySync();
   }
 
+  void _leavesEnd() {
+    _keptPlace.touched();
+    _bottomAnchorController.detachByUser();
+  }
+
   /// A page opened in an answer grows downwards from where it is. Following the
   /// chat's end would take its top out of view at once.
   void _stayWherePageOpened() {
     _cancelPinnedTurnAutomaticFollow();
-    _bottomAnchorController.detachByUser();
+    _leavesEnd();
     _scheduleScrollToBottomVisibilitySync();
   }
 
@@ -3916,6 +3919,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       estimateRowExtent: estimateRowExtent,
       onRowExtentMeasured: rememberRowExtent,
       initialAnchor: _initialScrollAnchor,
+      initialWords: _savedPlaces.words,
       pinnedUserMessageId: switch (_pinnedUserMessageId) {
         final id? when _wantsPinToTop => _rowId(id),
         _ => null,
@@ -3969,7 +3973,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           _beginScrollProfile('user_drag');
         }
         _isUserInteractingWithScroll = true;
-        _bottomAnchorController.detachByUser();
+        _leavesEnd();
         if (debugShouldExposePinnedLatestOnDragForTesting(
               pinnedTurnActive: pinnedTurnWasActive,
               hasScrollableContent: _hasScrollableTranscriptContent(),
@@ -5228,6 +5232,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     final isLoadingConversation = ref.watch(isLoadingConversationProvider);
     final activeConversation = ref.watch(activeConversationProvider);
+    _savedPlaces.shown = activeConversation;
     final hermesBot = chatHermesBotPresentation(activeConversation);
     final formattedModelName = selectedModel != null
         ? displayNameForModel(selectedModel)
@@ -5654,13 +5659,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _bottomAnchorController.resetForDetachedScroll();
       _timelineScrollMode = ChatTimelineScrollMode.followingLatest;
       _initialScrollAnchor = null;
-      if (_lastConversationId case final id?) _savedScrollAnchors.remove(id);
+      if (_lastConversationId case final id?) _savedPlaces.forget(id);
       return;
     }
-    _bottomAnchorController.detachByUser();
+    _leavesEnd();
     _timelineScrollMode = ChatTimelineScrollMode.freeScrolling;
     _initialScrollAnchor = anchor;
-    if (_lastConversationId case final id?) _keepScrollAnchor(id, anchor);
+    _forgetOthersScrollAnchors();
+    if (_lastConversationId case final id?) _savedPlaces.keep(id, anchor);
   }
 
   void _toggleResponsiveDrawer(BuildContext context) {

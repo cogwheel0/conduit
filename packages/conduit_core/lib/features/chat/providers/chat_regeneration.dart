@@ -1220,6 +1220,9 @@ Future<void> regenerateMessage(
   if (!reviewerMode) await _requireServerHasChat(ref, regenerationMutationOwner);
   if (!ownsCurrentPreparationState()) return;
   activeConversation = ref.read(activeConversationProvider);
+  final database = regenerationMutationOwner.openWebUiDatabase;
+  await sendQuestionsPutBack(ref, database, activeConversation.id);
+  if (!ownsCurrentPreparationState()) return;
   final noteAnswerer = answererToNote(
     ref,
     [selectedModel],
@@ -1297,6 +1300,7 @@ Future<void> regenerateMessage(
           ? choices.terminalId
           : ref.read(selectedTerminalIdProvider) as String?,
     );
+    await _untilFolderChangeSent(ref, chatId: regenerationOwner.chatId);
     final turnUserSettings =
         agreed?._takenSettings ??
         await _TurnUserSettings.read(

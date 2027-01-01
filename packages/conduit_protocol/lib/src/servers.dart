@@ -606,7 +606,8 @@ abstract class ServerAddressEditResult with _$ServerAddressEditResult {
 }
 
 /// Payload of `servers.changed`: a saved server's name or addresses
-/// changed, or which of them is in use. Fetch `servers.addresses.list`.
+/// changed, or which of them is in use (fetch `servers.addresses.list`), or
+/// whether the core can reach it (`servers.status`).
 @freezed
 abstract class ServersChanged with _$ServersChanged {
   const factory ServersChanged({String? serverId}) = _ServersChanged;

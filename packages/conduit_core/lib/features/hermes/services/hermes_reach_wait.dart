@@ -39,7 +39,7 @@ bool hermesOutOfReach(Object? error) => switch (error) {
     timedOut || disconnected || notReady,
   WebSocketChannelException(:final inner) =>
     inner == null || hermesOutOfReach(inner),
-  WebSocketException() => false,
+  WebSocketException(:final httpStatusCode) => _notThere(httpStatusCode),
   TlsException() => false,
   HermesDesktopGatewayStartingException() ||
   IOException() ||

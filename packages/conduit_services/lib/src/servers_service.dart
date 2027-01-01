@@ -1,18 +1,15 @@
 import 'dart:async';
 
 import 'package:conduit_core/network/network_address.dart';
-import 'package:conduit_core/auth/api_auth_interceptor.dart'
-    show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/https_address_offer.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart' as core;
-import 'package:conduit_core/auth/proxy_renewal.dart' show proxySessionExpired;
 import 'package:conduit_core/auth/proxy_session.dart'
     show withCapturedProxyCookies;
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show refusingAlways, witnessedRefusal;
+    show refusingAlways;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
@@ -25,8 +22,7 @@ import 'package:conduit_core/providers/openwebui_route_resolver.dart'
     show OpenWebUiRouteStatus, openWebUiRouteResolverProvider;
 import 'package:conduit_core/providers/server_version_warning_controller.dart';
 import 'package:conduit_core/models/backend_config.dart';
-import 'package:conduit_core/services/api_service.dart'
-    show ApiService, HealthCheckResult;
+import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -38,8 +34,8 @@ import 'package:uuid/uuid.dart';
 import 'account_scope.dart';
 import 'asked_https_move.dart';
 import 'event_bus.dart';
+import 'server_reach.dart';
 import 'settled.dart';
-import 'tailscale_refusal_error.dart';
 import 'unchanged_as_saved.dart';
 import 'voice_service.dart';
 
@@ -74,10 +70,12 @@ final class ServersService {
         if (from != null && to != null && previous != next) _changed(to);
       },
     );
+    _reach = ServerReach(_container, _changed);
   }
 
   final ProviderContainer _container;
   final EventBus? _events;
+  late final ServerReach _reach;
   late final ProviderSubscription<(String?, String?)> _routeWatch;
 
   /// The daemon's own running answers, which the core's guard cannot see:
@@ -99,7 +97,10 @@ final class ServersService {
   OptimizedStorageService get _storage =>
       _container.read(optimizedStorageServiceProvider);
 
-  void dispose() => _routeWatch.close();
+  void dispose() {
+    _routeWatch.close();
+    _reach.dispose();
+  }
 
   void _changed(String? serverId) => _events?.emit(
     ConduitEventSpecs.serversChanged,
@@ -1188,74 +1189,7 @@ final class ServersService {
       );
     }
 
-    // `verifyAndGetConfig`, not `backendConfigProvider`. That provider hands
-    // back the *cached* config and refreshes in the background, so on a first
-    // connection it is null simply because nothing has been fetched yet --
-    // which this used to report as "not an Open WebUI server", the one answer
-    // guaranteed to send the user back to re-check a URL that was correct.
-    //
-    // The probe returns a config, or null for every failure: a request
-    // that never arrived as much as an answer that is not Open WebUI's.
-    // `/health` tells those apart, because every Open WebUI serves it. A
-    // server out of reach used to be reported as "not Open WebUI", which
-    // sends the user to re-check an address that is fine.
-    BackendConfig? config;
-    try {
-      config = await api.verifyAndGetConfig(withAudio: false);
-    } on Object catch (error) {
-      return _unreachable(activeId, error);
-    }
-
-    if (config == null) {
-      // Refused before it left the device (Tailscale, or saved servers not
-      // read yet), it says nothing of the server.
-      final heldBack = witnessedRefusal() != null;
-      final HealthCheckResult health;
-      try {
-        health = await api.checkHealthWithProxyDetection();
-        if (health == HealthCheckResult.unreachable) {
-          return _unreachable(activeId, null);
-        }
-        _noteProxySession(health, account, api);
-        if (heldBack && health == HealthCheckResult.healthy) {
-          config = await api.verifyAndGetConfig(withAudio: false);
-          if (config == null && witnessedRefusal() != null) {
-            return _unreachable(activeId, null);
-          }
-        }
-      } on Object catch (error) {
-        return _unreachable(activeId, error);
-      }
-      if (config == null) {
-        return ServerStatus(
-          activeServerId: activeId,
-          reachability: ServerReachability.notOpenWebUi,
-          errorCode: ConduitErrorCodes.connectionFailed,
-          maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
-          behindProxy: health == HealthCheckResult.proxyAuthRequired,
-        );
-      }
-    }
-
-    return ServerStatus(
-      activeServerId: activeId,
-      capabilities: capabilitiesFor(config),
-      reachability: ServerReachability.reachable,
-      version: config.version,
-      isVersionSupported: config.isVersionSupported,
-      versionNotice:
-          !config.isVersionSupported &&
-          !_container
-              .read(serverVersionWarningDismissedProvider)
-              .contains(
-                serverVersionWarningToken(
-                  serverId: activeId,
-                  version: config.version,
-                ),
-              ),
-      maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
-      takesPastedToken: ServerVersionCompat.takesPastedToken(config.version),
-    );
+    return _reach.status(api, activeId, account);
   }
 
   /// The notice about a newer server is put away, as the phone's card is: for
@@ -1271,45 +1205,6 @@ final class ServersService {
         );
     return const OkResult(ok: true);
   }
-
-  /// The proxy in front of the server sends the signed-in [account] to its
-  /// sign-in page: the core says so in place where the host has a place for
-  /// it, else as a connection issue. The account keeps its session.
-  ///
-  /// Another account's server answering meanwhile is no word on this one's,
-  /// nor is an answer to [asked] once another connection took its place.
-  void _noteProxySession(
-    HealthCheckResult health,
-    AccountScope account,
-    ApiService asked,
-  ) {
-    if (!account.isCurrent ||
-        !identical(asked, _container.read(apiServiceProvider))) {
-      return;
-    }
-    final server = _container.read(activeServerProvider).asData?.value;
-    final auth = _container.read(authStateManagerProvider).asData?.value;
-    if (auth == null ||
-        !auth.isAuthenticated ||
-        !proxySessionExpired(server, health)) {
-      return;
-    }
-    _container
-        .read(authStateManagerProvider.notifier)
-        .onAuthIssue(AuthFailureKind.proxySessionExpired);
-  }
-
-  static ServerStatus _unreachable(String activeId, Object? error) =>
-      ServerStatus(
-        activeServerId: activeId,
-        reachability: ServerReachability.unreachable,
-        errorCode: failureCodeOf(
-          error,
-          other: ConduitErrorCodes.connectionFailed,
-        ),
-        errorArgs: failureArgsOf(error),
-        maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
-      );
 
   /// Projects the server's config onto the protocol's capability flags.
   ///

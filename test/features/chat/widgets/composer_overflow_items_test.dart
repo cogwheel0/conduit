@@ -803,8 +803,8 @@ void main() {
     expect(container.read(selectedToolIdsProvider), isEmpty);
   });
 
-  test('a chat whose folder fixes its machine offers no other terminal, and '
-      'says why', () {
+  test('a chat held to a machine, by its folder or its agent, offers no other '
+      'terminal, and says why', () {
     TerminalServerInfo machine(String id, String name) => TerminalServerInfo(
       kind: TerminalServerKind.system,
       selectionId: id,
@@ -812,7 +812,7 @@ void main() {
       baseUrl: Uri.parse('https://owui.example/api/v1/machines/$id'),
       name: name,
     );
-    List<ComposerOverflowItem> rows(FolderMachine folder) =>
+    List<ComposerOverflowItem> rows(ChatMachine? held) =>
         buildComposerOverflowConnectionItems(
           l10n: l10n,
           connections: ComposerPersonalConnections(
@@ -821,48 +821,37 @@ void main() {
               machine('buildbox', 'Build box'),
               machine('sparebox', 'Spare box'),
             ],
-            selectedTerminalId: folder.selectionId,
-            folderMachine: folder,
+            selectedTerminalId: held == null ? 'buildbox' : held.selectionId,
+            machine: held,
           ),
           selectedToolIds: const [],
         );
-    final why = l10n.folderMachineOnly('Build box');
+    for (final (ofAgent, why) in [
+      (false, l10n.folderMachineOnly('Build box')),
+      (true, l10n.agentMachineOnly('Build box')),
+    ]) {
+      final held = rows(
+        ChatMachine(
+          selectionId: 'buildbox',
+          name: 'Build box',
+          ofAgent: ofAgent,
+        ),
+      );
+      expect([for (final row in held) row.enabled], [false, false]);
+      expect([for (final row in held) row.selected], [true, false]);
+      expect([for (final row in held) row.subtitle == why], [true, false]);
 
-    final fixed = rows(
-      const FolderMachine(
-        machineId: 'buildbox',
-        selectionId: 'buildbox',
-        name: 'Build box',
-        fixed: true,
-      ),
-    );
-    expect([for (final row in fixed) row.enabled], [false, false]);
-    expect([for (final row in fixed) row.selected], [true, false]);
-    expect([for (final row in fixed) row.subtitle == why], [true, false]);
+      // One the account cannot use: every row says so.
+      final unusable = rows(
+        ChatMachine(selectionId: null, name: 'Build box', ofAgent: ofAgent),
+      );
+      expect([for (final row in unusable) row.enabled], [false, false]);
+      expect([for (final row in unusable) row.subtitle], [why, why]);
+    }
 
-    // One the account cannot use: the chat runs on none, which every row says.
-    final unusable = rows(
-      const FolderMachine(
-        machineId: 'buildbox',
-        selectionId: null,
-        name: 'Build box',
-        fixed: true,
-      ),
-    );
-    expect([for (final row in unusable) row.enabled], [false, false]);
-    expect([for (final row in unusable) row.subtitle], [why, why]);
-
-    // A machine made per chat is only suggested.
-    final suggested = rows(
-      const FolderMachine(
-        machineId: 'template:kiln',
-        selectionId: 'buildbox',
-        name: 'Build box',
-        fixed: false,
-      ),
-    );
-    expect([for (final row in suggested) row.enabled], [true, true]);
-    expect([for (final row in suggested) row.subtitle == why], [false, false]);
+    final free = rows(null);
+    expect([for (final row in free) row.enabled], [true, true]);
+    expect([for (final row in free) row.selected], [true, false]);
   });
 
   group('native personal connections', _nativePersonalConnectionTests);

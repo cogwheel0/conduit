@@ -535,7 +535,7 @@ Future<AutomationSession> pumpAutomations(
     routes: [
       ShellRoute(
         builder: (_, _, child) =>
-            KeyedSubtree(key: automationShellKey, child: child),
+            Scaffold(key: automationShellKey, body: child),
         routes: [
           for (final (path, name, key) in [
             (Routes.chat, RouteNames.chat, automationChatKey),

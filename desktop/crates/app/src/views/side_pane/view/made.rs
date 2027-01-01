@@ -359,7 +359,7 @@ impl MadePage {
             log::warn!("artifact: no Tailscale rule, not loaded: {e:?}");
             let _ = this.update(cx, |s, cx| match e {
                 NoPage::ServersUnread => s.refuse_for(cx.l10n().desktop_embed_servers_unread(), cx),
-                NoPage::Rule(_) => s.not_opened(cx),
+                NoPage::Rule(_) | NoPage::NotLoaded | NoPage::Blocked(_) => s.not_opened(cx),
             });
         }
     }

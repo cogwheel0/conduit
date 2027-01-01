@@ -257,10 +257,15 @@ void main() {
       connect(ended, origin: 'http://elsewhere.example'),
       throwsA(isA<WebSocketException>()),
     );
-    // Its grace over, the listener is gone.
+    // Its grace over, the listener is gone: nobody answers any more. The connection is
+    // refused, or breaks off where it was made just before. A refusal by a listener
+    // that is still there would be a WebSocketException.
     graceEnds!();
     await pumpEventQueue();
-    await expectLater(connect(ended), throwsA(isA<SocketException>()));
+    await expectLater(
+      connect(ended),
+      throwsA(anyOf(isA<SocketException>(), isA<HttpException>())),
+    );
   });
 
   test('a redirect ends the viewer, and the host it names is never asked',

@@ -18,10 +18,11 @@ use conduit_protocol::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, FontWeight, Role, SharedString, Subscription,
+    AnyElement, App, AsyncApp, Context, Entity, FontWeight, Role, SharedString, Subscription, Task,
     WeakEntity, Window, div, px, relative,
 };
 
+use super::saved_behind::Filled;
 use super::{color_dot, confirm_delete, format};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
@@ -46,6 +47,8 @@ pub struct EventSheet {
     pub detail: Option<CalendarEventDetail>,
     /// Reading the event failed.
     pub load_error: Option<RpcError>,
+    /// The newest read: one begun before it has nothing to say any more.
+    loading: Option<Task<()>>,
     /// The last change was refused: what to say.
     pub failure: Option<String>,
     /// The event and its answer are the opening account's: the sheet closes
@@ -61,39 +64,77 @@ impl EventSheet {
             key,
             detail: None,
             load_error: None,
+            loading: None,
             failure: None,
             _account: account,
         };
-        this.load(window, cx);
+        let _ = window;
+        this.load(cx);
         this
     }
 
-    fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load(&mut self, cx: &mut Context<Self>) {
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<methods::CalendarEvent>(&CalendarItemRef {
             key: self.key.clone(),
         });
-        let _ = window;
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                match result {
-                    Ok(mut detail) => {
-                        let calendar = s.stores.calendar.read(cx);
-                        if let Some(answer) = calendar.answering(&s.key) {
-                            detail.item.answer = Some(answer.into());
+        self.loading = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    match result {
+                        Ok(mut detail) => {
+                            let calendar = s.stores.calendar.read(cx);
+                            if let Some(answer) = calendar.answering(&s.key) {
+                                detail.item.answer = Some(answer.into());
+                            }
+                            s.detail = Some(detail);
+                            s.load_error = None;
                         }
-                        s.detail = Some(detail);
+                        Err(e) => {
+                            log::warn!("calendar.event: {e}");
+                            // What showed before can be what was refused.
+                            s.detail = None;
+                            s.load_error = Some(e);
+                        }
                     }
-                    Err(e) => {
-                        log::warn!("calendar.event: {e}");
-                        s.load_error = Some(e);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+                    cx.notify();
+                });
+            }),
+        );
+    }
+
+    /// The change `filled` is of this event was refused: shown as it was stored, before
+    /// it has been read again. An occurrence of a series had its own times all along. That
+    /// read says whether the account is invited and what it answered: the form doesn't
+    /// know which of its people the account is.
+    pub(super) fn goes_back(&mut self, filled: &Filled, cx: &mut Context<Self>) {
+        let Some(detail) = self.detail.as_mut() else {
+            return;
+        };
+        if filled.key.as_ref() != Some(&self.key) {
+            return;
+        }
+        let stored = &filled.editor.fields;
+        let some = |text: &String| Some(text.clone()).filter(|text| !text.is_empty());
+        detail.item.title.clone_from(&stored.title);
+        detail.item.location = some(&stored.location);
+        detail.description = some(&stored.description);
+        detail.attendee_count = stored.attendees.len() as i64;
+        detail.repeat.clone_from(&stored.repeat);
+        detail.item.recurring = filled.editor.series;
+        if !filled.editor.series {
+            detail.item.all_day = stored.all_day;
+            detail.item.start = stored.start.clone();
+            detail.item.end.clone_from(&stored.end);
+            detail.item.last_day.clone_from(&stored.end);
+        }
+        let calendar = (filled.editor.calendars.iter()).find(|c| c.id == stored.calendar_id);
+        if let Some(calendar) = calendar {
+            detail.calendar_name = Some(calendar.name.clone());
+            detail.calendar_color.clone_from(&calendar.color);
+        }
+        cx.notify();
     }
 
     /// An answer is on its way, from this sheet or an earlier one of the event.

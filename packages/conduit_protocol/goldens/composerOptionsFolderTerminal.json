@@ -33,6 +33,7 @@
   "chatInFolder": false,
   "folderTerminal": {
     "id": "buildbox",
-    "name": "Build box"
+    "name": "Build box",
+    "ofAgent": false
   }
 }

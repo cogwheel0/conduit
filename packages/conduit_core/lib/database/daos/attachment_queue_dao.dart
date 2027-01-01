@@ -8,7 +8,7 @@ part 'attachment_queue_dao.g.dart';
 /// Accessor for the per-server [AttachmentQueue] table.
 @DriftAccessor(tables: [AttachmentQueue])
 class AttachmentQueueDao extends DatabaseAccessor<AppDatabase>
-    with _$AttachmentQueueDaoMixin {
+    with _$AttachmentQueueDaoMixin, LastingWatches {
   AttachmentQueueDao(super.db);
 
   /// All queued attachments, oldest first.

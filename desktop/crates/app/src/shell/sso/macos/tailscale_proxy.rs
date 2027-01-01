@@ -14,7 +14,7 @@ use objc2::runtime::AnyObject;
 use objc2_foundation::NSArray;
 use wry::WebViewExtMacOS as _;
 
-use super::NoPage;
+use super::{NoPage, load_failure};
 
 #[link(name = "Network", kind = "framework")]
 unsafe extern "C" {
@@ -102,9 +102,13 @@ pub fn with_current_rule<T: 'static>(
 
 /// Whether a navigation committed in a window since its first page was
 /// last asked for: wry's `PageLoadEvent::Started` is WebKit's
-/// `didCommitNavigation`, and nothing tells of a navigation that failed.
+/// `didCommitNavigation`. Of one that failed, or that the window's rule stopped,
+/// [`load_failure`] tells.
 #[derive(Clone, Default)]
-pub struct Commits(std::rc::Rc<std::cell::Cell<bool>>);
+pub struct Commits(
+    std::rc::Rc<std::cell::Cell<bool>>,
+    pub(super) load_failure::Stopped,
+);
 
 impl Commits {
     /// Whether a navigation committed since the first page was last asked for.
@@ -116,6 +120,7 @@ impl Commits {
     pub fn saw(&self, event: &wry::PageLoadEvent) {
         if matches!(event, wry::PageLoadEvent::Started) {
             self.0.set(true);
+            self.1.new_windows.page_shown();
         }
     }
 }
@@ -128,8 +133,10 @@ impl Commits {
 /// going past what is saved now: `refuse` then takes why, once, and the
 /// window ends ([`cut_short`]), as one whose first rule cannot be read
 /// never opens. So does one that shows no page yet and gets none because the
-/// saved servers can't be read.
+/// saved servers can't be read, one whose page WebKit can't load, and one whose
+/// page goes to an address that the window's rule keeps it from.
 pub(super) fn follow(
+    webview: &wry::WebView,
     target_url: String,
     routing: Option<String>,
     shown: super::Shown,
@@ -137,6 +144,9 @@ pub(super) fn follow(
     refuse: oneshot::Sender<NoPage>,
     cx: &mut gpui_kit::Context<gpui_webview::WebView>,
 ) {
+    let refuse = Refuse::new(refuse);
+    let failed = refuse.clone();
+    let failures = load_failure::tell(webview, commits.1.clone(), move |why| failed.with(why));
     let shown = std::cell::RefCell::new(shown);
     let target = target_url.clone();
     let take = move |webview: &mut gpui_webview::WebView,
@@ -164,7 +174,29 @@ pub(super) fn follow(
         Ok(())
     };
     let following = follow_page(target_url, routing, or_refuse(refuse, take), cx);
-    cx.on_release(move |_, _| drop(following)).detach();
+    cx.on_release(move |_, _| drop((following, failures)))
+        .detach();
+}
+
+/// Ends a window with why, once.
+#[derive(Clone)]
+struct Refuse(std::rc::Rc<std::cell::Cell<Option<oneshot::Sender<NoPage>>>>);
+
+impl Refuse {
+    fn new(refuse: oneshot::Sender<NoPage>) -> Self {
+        Self(std::rc::Rc::new(std::cell::Cell::new(Some(refuse))))
+    }
+
+    fn with(&self, why: NoPage) {
+        if let Some(refuse) = self.0.take() {
+            // A blocked page's host is the user's own business.
+            match &why {
+                NoPage::Blocked(_) => log::warn!("sso: the window ends: a page was blocked"),
+                _ => log::warn!("sso: the window ends: {why:?}"),
+            }
+            let _ = refuse.send(why);
+        }
+    }
 }
 
 /// Whether `rule` keeps the page at `target` off because the saved servers
@@ -176,10 +208,9 @@ fn servers_unread(rule: Option<&TailscaleWebViewProxyDto>, target: &str) -> bool
 /// A window's rule for [`follow_page`]: `take` says why the window can't go on
 /// with it. `refuse` takes, once, that or why a rule could not be read.
 fn or_refuse<T>(
-    refuse: oneshot::Sender<NoPage>,
+    refuse: Refuse,
     take: impl Fn(&mut T, Option<TailscaleWebViewProxyDto>) -> Result<(), NoPage>,
 ) -> impl Fn(&mut T, Result<Option<TailscaleWebViewProxyDto>, String>, &mut gpui_kit::Context<T>) {
-    let refuse = std::cell::Cell::new(Some(refuse));
     move |window, next, _| {
         let why = match next {
             Ok(next) => match take(window, next) {
@@ -188,10 +219,7 @@ fn or_refuse<T>(
             },
             Err(why) => NoPage::Rule(why),
         };
-        if let Some(refuse) = refuse.take() {
-            log::warn!("sso: the window ends: {why:?}");
-            let _ = refuse.send(why);
-        }
+        refuse.with(why);
     }
 }
 
@@ -444,7 +472,7 @@ mod tests {
     };
     use gpui_kit::{AppContext as _, TestAppContext};
 
-    use super::{NoPage, cut_short, fetch, follow_page, or_refuse, with_current_rule};
+    use super::{NoPage, Refuse, cut_short, fetch, follow_page, or_refuse, with_current_rule};
     use crate::stores::rpc::fake::FakeDaemon;
 
     /// #1860: the lookup every sign-in window makes asks the daemon whatever
@@ -647,7 +675,7 @@ mod tests {
                 _following: follow_page(
                     "https://ai.internal.lan/".into(),
                     None,
-                    or_refuse(refuse, move |_: &mut Window, _| {
+                    or_refuse(Refuse::new(refuse), move |_: &mut Window, _| {
                         attaches.then_some(()).ok_or(NoPage::ServersUnread)
                     }),
                     cx,

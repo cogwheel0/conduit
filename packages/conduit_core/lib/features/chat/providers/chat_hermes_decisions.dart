@@ -247,16 +247,16 @@ bool hermesCardIsOpenChats(
 
 /// What answering a Hermes question came to.
 enum HermesDecisionAnswerOutcome {
-  /// Hermes took the answer; the question is closed.
+  /// Hermes took the answer; the question is closed, or closes in its turn where
+  /// its chat or card has gone meanwhile.
   answered,
 
   /// Hermes had already settled it (answered elsewhere, or it expired); the
   /// question is closed and the answer was not sent.
   settled,
 
-  /// The answer did not arrive, or the chat changed under it: the question
-  /// stays open to be answered again, unless Hermes took it as the chat
-  /// changed, which closes it in its turn.
+  /// The answer did not arrive, or was not sent as the chat had changed: the
+  /// question stays open to be answered again.
   failed,
 }
 
@@ -371,7 +371,7 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
     if (!configController.sessionActionAdmissionIsCurrent(admission) ||
         !owns()) {
       if (service is HermesDesktopApiService) settleTaken(service);
-      return HermesDecisionAnswerOutcome.failed;
+      return HermesDecisionAnswerOutcome.answered;
     }
     closeHermesDecision(ref, decision.messageId, decision.requestId);
     return HermesDecisionAnswerOutcome.answered;
@@ -411,7 +411,7 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
   if (!configController.sessionActionAdmissionIsCurrent(admission) ||
       !ownsDesktop(service)) {
     settleTaken(service);
-    return HermesDecisionAnswerOutcome.failed;
+    return HermesDecisionAnswerOutcome.answered;
   }
   closeHermesDecision(ref, decision.messageId, decision.requestId);
   return HermesDecisionAnswerOutcome.answered;

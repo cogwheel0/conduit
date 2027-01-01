@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:conduit/features/notes/utils/note_editor_address.dart';
 import 'package:conduit/features/notes/utils/note_from_chat.dart';
 import 'package:conduit/features/notes/views/note_editor_page.dart';
+import 'package:conduit/features/notes/widgets/note_floating_actions.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -8,10 +12,15 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/notes/services/note_conflict_copy.dart';
 import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -19,6 +28,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -45,6 +55,20 @@ class _Online extends Notifier<bool> {
 class _QuietSyncEngine extends SyncEngine {
   @override
   Future<void> sendRestingNotes() async {}
+  @override
+  Future<void> drainNow() async {}
+  @override
+  Future<void> drainOutbox() async {}
+  /// The list of notes can't be read: a note found gone is let go of later.
+  static bool listFails = false;
+  @override
+  Future<void> letGoneNotesGo({String? found}) async {
+    if (listFails) return;
+    await ref
+        .read(appDatabaseProvider)!
+        .notesDao
+        .letGoneNoteGo(found!, accountId: 'ada');
+  }
 }
 
 class _Notes extends ApiService {
@@ -60,16 +84,32 @@ class _Notes extends ApiService {
 
   String text = 'High at six';
   int updatedAt = 1713786305000000000;
+  bool writeAccess = true;
   DioException? fails;
+
+  /// While set, its answer is on the way.
+  Completer<void>? held;
+
+  /// What the model writes, once it has.
+  Completer<String>? written;
+
+  @override
+  Future<String?> enhanceNoteContent(String content, {required String modelId}) =>
+      written!.future;
+
+  @override
+  Future<String?> generateNoteTitle(String content, {required String modelId}) =>
+      written!.future;
 
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
+    await held?.future;
     if (fails case final error?) throw error;
     return {
       'id': id,
-      'user_id': 'ada',
+      'user_id': writeAccess ? 'ada' : 'bo',
       'title': 'Tide times',
-      'write_access': true,
+      'write_access': writeAccess,
       'data': {
         'content': {'md': text, 'html': '', 'json': null},
       },
@@ -126,6 +166,9 @@ void main() {
           (ref) async => WorkspaceCapabilities.all,
         ),
         syncEngineProvider.overrideWith(_QuietSyncEngine.new),
+        selectedModelProvider.overrideWithValue(
+          const Model(id: 'gull', name: 'Gull'),
+        ),
         workspacePrincipalLookupProvider.overrideWithValue(
           WorkspacePrincipalLookup(
             fetchUser: (_) async => null,
@@ -143,15 +186,32 @@ void main() {
     }
   }
 
-  Future<AppLocalizations> open(WidgetTester tester) async {
+  Future<AppLocalizations> open(
+    WidgetTester tester, {
+    String id = _tides,
+  }) async {
+    final router = GoRouter(
+      initialLocation: Routes.notePath(id),
+      routes: [
+        GoRoute(
+          path: Routes.noteEditor,
+          builder: (_, state) => NoteEditorPage(
+            key: noteEditorKey(state.pathParameters['id']!, fromChat: false),
+            noteId: state.pathParameters['id']!,
+          ),
+        ),
+      ],
+    );
+    attachRouterForTest(router);
+    addTearDown(router.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(
+        child: MaterialApp.router(
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const NoteEditorPage(noteId: _tides),
+          routerConfig: router,
         ),
       ),
     );
@@ -181,6 +241,362 @@ void main() {
     await open(tester);
     expect(shown(tester), 'High at seven');
     await close(tester);
+  });
+
+  group('a note stored here is shown while its server is asked', () {
+    FleatherController editor(WidgetTester tester) =>
+        tester.widget<FleatherEditor>(find.byType(FleatherEditor)).controller;
+
+    bool readOnly(WidgetTester tester) =>
+        tester.widget<FleatherEditor>(find.byType(FleatherEditor)).readOnly;
+
+    /// Opened again with the server's answer on the way.
+    Future<AppLocalizations> openStored(WidgetTester tester) async {
+      await open(tester);
+      await close(tester);
+      api.held = Completer<void>();
+      final l10n = await open(tester);
+      expect(shown(tester), 'High at six');
+      expect(readOnly(tester), isFalse);
+      return l10n;
+    }
+
+    Future<void> answer(WidgetTester tester) async {
+      api.held!.complete();
+      api.held = null;
+      await settle(tester);
+    }
+
+    void type(WidgetTester tester, int at, String text) => editor(
+      tester,
+    ).replaceText(at, 0, text, selection: TextSelection.collapsed(offset: at));
+
+    Future<List<String>> copies() async => [
+      for (final row in await db.select(db.notes).get())
+        if (row.isConflictCopy)
+          Note.fromJson(noteRowToServer(row)).markdownContent,
+    ];
+
+    testWidgets('also by the id it had before its server took it', (
+      tester,
+    ) async {
+      await open(tester);
+      await close(tester);
+      await db.syncMetaDao.setValue(
+        SyncMetaDao.noteRemapKey('local:copy'),
+        _tides,
+      );
+      api.held = Completer<void>();
+      await open(tester, id: 'local:copy');
+      expect(shown(tester), 'High at six');
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      expect(shown(tester), 'High at seven');
+      await close(tester);
+    });
+
+    testWidgets('and stays as it is when the answer is the same', (
+      tester,
+    ) async {
+      await openStored(tester);
+      final before = editor(tester);
+      before.updateSelection(const TextSelection.collapsed(offset: 4));
+      await answer(tester);
+      expect(editor(tester), same(before));
+      expect(before.selection, const TextSelection.collapsed(offset: 4));
+      await close(tester);
+    });
+
+    testWidgets('and takes other words with the caret where it was', (
+      tester,
+    ) async {
+      await openStored(tester);
+      editor(tester).updateSelection(const TextSelection.collapsed(offset: 11));
+      api
+        ..text = 'Always high at six'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      expect(shown(tester), 'Always high at six');
+      expect(editor(tester).selection.baseOffset, 18);
+      await close(tester);
+    });
+
+    testWidgets('and keeps what was typed meanwhile', (tester) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump();
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      expect(shown(tester), 'High at six sharp');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(shown(tester), 'High at six sharp');
+      expect(find.text(l10n.noteCopyKept), findsOneWidget);
+      expect(await copies(), ['High at seven']);
+
+      await tester.pump(kNoteRest);
+      await settle(tester);
+      expect(shown(tester), 'High at six sharp');
+      await tester.tap(find.text(l10n.done));
+      await settle(tester);
+      expect(find.text(l10n.noteCopyKept), findsNothing);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('and keeps what was typed and stored meanwhile until the '
+        'writing rests', (tester) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      expect(shown(tester), 'High at six sharp');
+      expect(find.text(l10n.noteShownInCopy), findsOneWidget);
+      expect(await copies(), ['High at six sharp']);
+
+      await tester.pump(kNoteRest - const Duration(seconds: 2));
+      expect(shown(tester), 'High at six sharp');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(shown(tester), 'High at seven');
+      expect(find.text(l10n.noteShownInCopy), findsNothing);
+      expect(find.text(l10n.noteCopyKept), findsOneWidget);
+      await tester.tap(find.text(l10n.noteOpenCopy));
+      await settle(tester);
+      expect(shown(tester), 'High at six sharp');
+      expect(find.text(l10n.noteCopyKept), findsNothing);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('and says where a sync kept what was typed in a copy, once its '
+        'answer is long in', (tester) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump(const Duration(seconds: 1));
+      await answer(tester);
+      expect(find.text(l10n.noteShownInCopy), findsNothing);
+
+      // Sending what was typed, the sync finds another text there.
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await db.notesDao.mergeServerNote(
+        serverRaw: await api.getNoteById(_tides),
+        readerId: 'ada',
+      );
+      await settle(tester);
+      expect(await copies(), ['High at six sharp']);
+      expect(shown(tester), 'High at six sharp');
+      expect(find.text(l10n.noteShownInCopy), findsOneWidget);
+
+      await tester.pump(kNoteRest);
+      await settle(tester);
+      expect(shown(tester), 'High at seven');
+      expect(find.text(l10n.noteCopyKept), findsOneWidget);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('and written on in, the text shown becomes the note, the '
+        'other one its copy', (tester) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      type(tester, 17, ' today');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(find.text(l10n.noteShownInCopy), findsNothing);
+      expect(find.text(l10n.noteCopyKept), findsOneWidget);
+      expect(await copies(), contains('High at seven'));
+      await tester.pump(kNoteRest);
+      await settle(tester);
+      expect(shown(tester), 'High at six sharp today');
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('and closes to edits when the right is gone', (tester) async {
+      final l10n = await openStored(tester);
+      api.writeAccess = false;
+      await answer(tester);
+      expect(shown(tester), 'High at six');
+      expect(readOnly(tester), isTrue);
+      expect(find.text(l10n.noteAccessRevokedNotice), findsNothing);
+      await close(tester);
+    });
+
+    testWidgets('and offers what was typed until the right was found gone', (
+      tester,
+    ) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump();
+      api.writeAccess = false;
+      await answer(tester);
+      expect(shown(tester), 'High at six sharp');
+      expect(readOnly(tester), isTrue);
+      expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('and goes on where the right to edit is back', (tester) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      api.writeAccess = false;
+      await answer(tester);
+      await close(tester);
+
+      api
+        ..writeAccess = true
+        ..held = Completer<void>();
+      await open(tester);
+      expect(shown(tester), 'High at six sharp');
+      expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+      await answer(tester);
+      expect(shown(tester), 'High at six sharp');
+      expect(readOnly(tester), isFalse);
+      expect(find.text(l10n.noteAccessRevokedNotice), findsNothing);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    for (final typed in [false, true]) {
+      testWidgets('and says at once that it was deleted'
+          '${typed ? ', going on in what was typed' : ''}', (tester) async {
+        final l10n = await openStored(tester);
+        if (typed) {
+          type(tester, 11, ' sharp');
+          await tester.pump(const Duration(seconds: 1));
+          await settle(tester);
+        }
+        api.fails = _failure(status: 404, body: const {'detail': 'Not found'});
+        await answer(tester);
+        expect(shown(tester), typed ? 'High at six sharp' : 'High at six');
+        expect(
+          find.textContaining(l10n.noteNotFound),
+          typed ? findsNothing : findsOneWidget,
+        );
+        expect(readOnly(tester), isFalse);
+        expect(await copies(), [if (typed) 'High at six sharp']);
+        await close(tester);
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
+
+    for (final saved in [false, true]) {
+      testWidgets('and keeps what was typed${saved ? ' and stored' : ''} until '
+          'it was found that it may not be read', (tester) async {
+        final l10n = await openStored(tester);
+        type(tester, 11, ' sharp');
+        await tester.pump(Duration(seconds: saved ? 1 : 0));
+        if (saved) await settle(tester);
+        api.fails = _failure(status: 403, body: const {'detail': 'Forbidden'});
+        await answer(tester);
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        expect(shown(tester), 'High at six sharp');
+        expect(readOnly(tester), isTrue);
+        expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+        expect(find.text(l10n.noteDiscardChanges), findsOneWidget);
+
+        // Given up, nothing of the note is left to see.
+        await tester.tap(find.text(l10n.noteDiscardChanges));
+        await settle(tester);
+        expect(find.byType(FleatherEditor), findsNothing);
+        await close(tester);
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
+
+    for (final title in [false, true]) {
+      testWidgets('and takes no ${title ? 'title' : 'text'} of a model once the '
+          'right is gone', (tester) async {
+        final l10n = await openStored(tester);
+        final actions = tester.widget<NoteFloatingActions>(
+          find.byType(NoteFloatingActions),
+        );
+        api.written = Completer<String>();
+        (title ? actions.onGenerateTitle : actions.onEnhance)();
+        await tester.pump();
+        api.writeAccess = false;
+        await answer(tester);
+        api.written!.complete('High at noon');
+        await settle(tester);
+        expect(shown(tester), 'High at six');
+        expect(find.text('High at noon'), findsNothing);
+        expect(
+          find.text(
+            title ? l10n.failedToGenerateTitle : l10n.failedToEnhanceNote,
+          ),
+          findsOneWidget,
+        );
+        await close(tester);
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
+
+    testWidgets('and says that it is gone also where the list of notes can\'t be '
+        'read, and deletes nothing', (tester) async {
+      _QuietSyncEngine.listFails = true;
+      addTearDown(() => _QuietSyncEngine.listFails = false);
+      final l10n = await openStored(tester);
+      api.fails = _failure(status: 404, body: const {'detail': 'Not found'});
+      await answer(tester);
+      expect(shown(tester), 'High at six');
+      expect(find.textContaining(l10n.noteNotFound), findsOneWidget);
+      expect(await db.notesDao.getNote(_tides), isNotNull);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('and lets go of a copy that was deleted elsewhere', (
+      tester,
+    ) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump();
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(find.text(l10n.noteOpenCopy), findsOneWidget);
+      final copy = (await db.notesDao.conflictCopyOf(_tides)).id!;
+      await (db.delete(db.notes)..where((t) => t.id.equals(copy))).go();
+      await settle(tester);
+      expect(find.text(l10n.noteOpenCopy), findsNothing);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('and is not shown any more once it may not be read', (
+      tester,
+    ) async {
+      await openStored(tester);
+      api.fails = _failure(status: 403, body: const {'detail': 'Forbidden'});
+      await answer(tester);
+      expect(find.byType(FleatherEditor), findsNothing);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
   });
 
   testWidgets('a note not on the device says so while its server is not '
@@ -243,6 +659,97 @@ void main() {
       await close(tester);
       await tester.pump(const Duration(seconds: 10));
     }
+  });
+
+  testWidgets('Open Copy leads nowhere for somebody who has gone elsewhere '
+      'while it waited for a save', (tester) async {
+    await open(tester);
+    await close(tester);
+    final router = GoRouter(
+      initialLocation: Routes.notePath(_tides),
+      routes: [
+        StatefulShellRoute.indexedStack(
+          builder: (_, _, shell) => shell,
+          branches: [
+            StatefulShellBranch(
+              initialLocation: Routes.notePath(_tides),
+              routes: [
+                GoRoute(
+                  path: Routes.noteEditor,
+                  builder: (_, state) => NoteEditorPage(
+                    key: noteEditorKey(
+                      state.pathParameters['id']!,
+                      fromChat: false,
+                    ),
+                    noteId: state.pathParameters['id']!,
+                  ),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: Routes.chat,
+                  builder: (_, _) => const Text('The chat'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    attachRouterForTest(router);
+    addTearDown(router.dispose);
+    api.held = Completer<void>();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await settle(tester);
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(NoteEditorPage)),
+    )!;
+    final editor = tester
+        .widget<FleatherEditor>(find.byType(FleatherEditor))
+        .controller;
+    void type(String text) => editor.replaceText(
+      11,
+      0,
+      text,
+      selection: const TextSelection.collapsed(offset: 11),
+    );
+    type(' sharp');
+    await tester.pump();
+    api
+      ..text = 'High at seven'
+      ..updatedAt += 60000000000
+      ..held!.complete();
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+
+    final saves = Completer<void>();
+    unawaited(
+      container.read(noteLocksProvider).runExclusive(_tides, () => saves.future),
+    );
+    type(' today');
+    await tester.tap(find.text(l10n.noteOpenCopy));
+    await settle(tester);
+    router.go(Routes.chat);
+    await settle(tester);
+    expect(find.text('The chat'), findsOneWidget);
+    saves.complete();
+    await settle(tester);
+    expect(find.text('The chat'), findsOneWidget);
+    await close(tester);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   group('a note opened from a chat', () {

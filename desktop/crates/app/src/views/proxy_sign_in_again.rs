@@ -391,14 +391,29 @@ mod tests {
         let failed = vcx.update(|_, cx| cx.l10n().desktop_proxy_sign_in_failed());
         assert_eq!(view.read_with(vcx, |v, _| v.failed.clone()), Some(failed));
 
-        // No window opens while the saved servers can't be read: it says that.
-        view.update_in(vcx, |v, window, cx| {
-            v.follow(Task::ready(SsoOutcome::ServersUnread), window, cx)
-        });
-        vcx.run_until_parked();
-        assert!(shows(vcx));
-        let unread = vcx.update(|_, cx| cx.l10n().desktop_embed_servers_unread());
-        assert_eq!(view.read_with(vcx, |v, _| v.failed.clone()), Some(unread));
+        // A window that got no page says why.
+        let l10n = vcx.update(|_, cx| cx.l10n().clone());
+        for (ended, why) in [
+            (
+                SsoOutcome::ServersUnread,
+                l10n.desktop_embed_servers_unread(),
+            ),
+            (
+                SsoOutcome::NotLoaded,
+                l10n.desktop_sign_in_page_not_loaded(),
+            ),
+            (
+                SsoOutcome::Blocked("login.example".into()),
+                l10n.desktop_sign_in_page_blocked("login.example"),
+            ),
+        ] {
+            view.update_in(vcx, |v, window, cx| {
+                v.follow(Task::ready(ended), window, cx)
+            });
+            vcx.run_until_parked();
+            assert!(shows(vcx));
+            assert_eq!(view.read_with(vcx, |v, _| v.failed.clone()), Some(why));
+        }
 
         daemon.returns::<methods::AuthStatus>(snapshot(false));
         view.update_in(vcx, |v, window, cx| {

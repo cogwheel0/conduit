@@ -316,7 +316,9 @@ final class ProtocolServices {
     );
     turns
       ..keepsSent = drafts.keepSent
+      ..keepsWords = drafts.keepWords
       ..draftItems = _draftItems;
+    hermesCards.keepsWords = drafts.keepWords;
     drafts
       ..readsChat = turns.readChat
       ..hermesElsewhere = hermes.connection.elsewhere;
@@ -348,7 +350,7 @@ final class ProtocolServices {
     turns
       ..modelNow = models.modelFor
       ..pickedIn = models.pickedIn;
-    _composer = ComposerService(
+    final composer = _composer = ComposerService(
       container,
       readChat: turns.readChat,
       modelNow: models.modelFor,
@@ -390,10 +392,12 @@ final class ProtocolServices {
       container,
       events: events,
       modelFor: models.modelFor,
+      fixedMachineOf: composer.fixedMachineOf,
     );
     _computer = ComputerRpcService(
       container,
       modelFor: models.modelFor,
+      fixedMachineOf: composer.fixedMachineOf,
       terminals: _terminals,
     );
     _voice = VoiceService(

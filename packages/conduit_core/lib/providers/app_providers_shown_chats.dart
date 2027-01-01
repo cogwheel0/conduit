@@ -234,7 +234,9 @@ class ShownChats extends Notifier<Map<String, String>> {
     }
     if (watch.readCopy == entry.updatedAt) return;
     watch.readCopy = entry.updatedAt;
-    unawaited(_read(chat, watch, entry.updatedAt));
+    unawaited(
+      outsideTransaction(() => _read(chat, watch, entry.updatedAt)),
+    );
   }
 
   /// Reads [chat] up to its stored copy dated [copy] (epoch seconds), if it

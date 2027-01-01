@@ -517,12 +517,14 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Consumer(
-            builder: (buildContext, ref, _) {
-              context = buildContext;
-              widgetRef = ref;
-              return const SizedBox.shrink();
-            },
+          home: Scaffold(
+            body: Consumer(
+              builder: (buildContext, ref, _) {
+                context = buildContext;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
           ),
         ),
       ),

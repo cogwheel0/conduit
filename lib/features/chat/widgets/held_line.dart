@@ -117,7 +117,7 @@ class HeldLine {
     if (found.isEmpty) return null;
     // What changes its height within the text can stand above that line.
     final (:box, :words, line: _, :top) = found.removeLast();
-    final end = min(to - top, box.textSize.height);
+    final end = min(to - top, box!.textSize.height);
     final line = box.getPositionForOffset(Offset(box.textSize.width, end - 1));
     return HeldLine._([
       (box: box, words: words, line: line, top: top + _lineTop(box, line)),
@@ -148,12 +148,18 @@ class HeldLine {
 
   double get top => _found.first.top;
 
+  /// The words alone, to be looked for in other rows later on.
+  HeldLine get apart => HeldLine._([
+    for (final (box: _, :words, :line, :top) in _found)
+      (box: null, words: words, line: line, top: top),
+  ]);
+
   /// Where [top] is in [row] now, or null when none of the words are left.
   double? topIn(RenderObject row) {
     final first = _found.first;
     // All of them: a box can hold the same words from another place by now.
     if (_found.every((text) => _isStill(text, row))) {
-      return _topWithin(row, first.box) + _lineTop(first.box, first.line);
+      return _topWithin(row, first.box!) + _lineTop(first.box!, first.line);
     }
     final now = <(String, RenderParagraph, double)>[];
     _visitTexts(row, 0, (box, top) {
@@ -183,10 +189,13 @@ class HeldLine {
   }
 
   static bool _isStill(_Text text, RenderObject row) {
-    if (!text.box.attached || text.box.text.toPlainText() != text.words) {
+    final box = text.box;
+    if (box == null ||
+        !box.attached ||
+        box.text.toPlainText() != text.words) {
       return false;
     }
-    RenderObject? at = text.box;
+    RenderObject? at = box;
     while (at != null && !identical(at, row)) {
       at = at.parent;
     }
@@ -205,9 +214,12 @@ class _HeldSpot extends HeldLine {
   double? topIn(RenderObject row) => HeldLine._spotTop(row, 0, below);
 }
 
+/// Words on screen, and where they are from the list's top inset.
+typedef WordsAtTop = ({HeldLine words, double offset});
+
 /// [top] is of [line] in it, or of the text itself where that is null.
 typedef _Text = ({
-  RenderParagraph box,
+  RenderParagraph? box,
   String words,
   TextPosition? line,
   double top,
@@ -219,6 +231,14 @@ bool _visitTexts(
   double top,
   bool Function(RenderParagraph text, double top) visit,
 ) {
+  // A code block is marked again while its row is laid out: what it measures then is of
+  // the last time, which only a debug build refuses to say.
+  var isMarked = false;
+  assert(() {
+    isMarked = box.debugNeedsLayout;
+    return true;
+  }());
+  if (isMarked) return true;
   if (box is RenderParagraph) return visit(box, top);
   var more = true;
   // Leaves out what is there and not shown.

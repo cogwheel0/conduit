@@ -25,7 +25,8 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::views::forms::{
-    self, field, form_buttons, form_error, form_group, form_note, form_row, normalize_url,
+    self, field, form_buttons, form_error, form_group, form_note, form_note_answered, form_row,
+    normalize_url,
 };
 use crate::views::onboarding::{OnboardingView, Step};
 use crate::views::words;
@@ -256,6 +257,7 @@ impl HermesView {
     }
 
     pub fn test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         let Some(edit) = self.edit(cx) else {
             self.focus_invalid(None, window, cx);
             return;
@@ -328,6 +330,7 @@ impl HermesView {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         let Some(edit) = self.edit(cx) else {
             self.focus_invalid(None, window, cx);
             return;
@@ -368,6 +371,7 @@ impl HermesView {
             return;
         };
         let connection = Some(connection);
+        crate::views::sheet::asked(cx);
         let call = self
             .stores
             .connection
@@ -583,7 +587,9 @@ impl Render for HermesView {
             .when_some(self.error.clone(), |d, e| {
                 d.child(form_error("hermes-error", e, cx))
             })
-            .when_some(note, |d, (text, ok)| d.child(form_note(text, ok, cx)))
+            .when_some(note, |d, (text, ok)| {
+                d.child(form_note_answered(text, ok, 0, cx))
+            })
             .child(form_buttons(vec![
                 Button::new("hermes-test", l10n.desktop_test_connection())
                     .disabled(!self.can_save(cx))

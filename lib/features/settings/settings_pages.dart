@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/native_sheet_bridge.dart';
+import '../../core/services/native_sheet_page.dart';
 import '../../core/utils/native_sheet_utils.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/services/navigation_service.dart';
@@ -207,6 +208,10 @@ class SettingsSurface {
     await NativeSheetBridge.instance.closeDetail(detailId);
   }
 
+  /// Opens page [detailId], drawn before, over the page the sheet shows, as a row
+  /// that leads there would. Returns whether the sheet was open to do it.
+  Future<bool> openDetail(String detailId) => openNativeSheetPage(detailId);
+
   /// Asks before a connection's credentials go unencrypted to its server.
   Future<bool> confirmPlainHttp(AppLocalizations l10n) async =>
       await ask(
@@ -292,10 +297,15 @@ class SettingsSurface {
 
   /// Says [message] where Settings is: over the native sheet while it is up,
   /// where a notice of the app's own would lie behind it, else as that notice.
+  /// With [foreignWords], a server's, which can be any length, follow its first
+  /// line.
+  /// [whileMeant] marks one not to be missed, as with [AdaptiveSnackBar.show].
   Future<void> say(
     AppLocalizations l10n,
     String message, {
     bool isError = false,
+    bool foreignWords = false,
+    bool Function()? whileMeant,
   }) async {
     if (NativeSheetBridge.instance.settingsSheetOpen) {
       await ask(
@@ -306,7 +316,13 @@ class SettingsSurface {
     }
     final context = NavigationService.context;
     if (context == null || !context.mounted) return;
-    UiUtils.showMessage(context, message, isError: isError);
+    UiUtils.showMessage(
+      context,
+      message,
+      isError: isError,
+      foreignWords: foreignWords,
+      whileMeant: whileMeant,
+    );
   }
 
   /// Sends page [detail] as a whole -- its bar actions and discard question

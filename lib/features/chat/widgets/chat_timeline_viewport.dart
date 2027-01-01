@@ -140,6 +140,15 @@ class _ChatTimelineScrollPosition extends ScrollPositionWithSingleContext {
     if (activity case final SpringScrollActivity spring) spring.shiftBy(shift);
   }
 
+  /// Of the rows, where one comes in or grows above what is held.
+  @override
+  void correctBy(double correction) {
+    super.correctBy(correction);
+    if (activity case final SpringScrollActivity spring) {
+      spring.shiftBy(correction);
+    }
+  }
+
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
     if (!hasViewportDimension) {
@@ -215,6 +224,19 @@ class ChatTimelineViewportController {
       _state?._programmaticNavigationActive ?? false;
   ChatTimelineViewportMetrics? get metrics => _state?._metricsSnapshot;
 
+  /// Whether the chat stands where it was to open, and no row is waited for there.
+  bool get hasOpened =>
+      (_state?._initialPositionResolved ?? false) &&
+      _state?._awaitedPlace == null;
+
+  /// Whether it opened at its end, with no message of the place it was to open at.
+  bool get missesPlace => switch (_state) {
+    final state? when state._initialPositionResolved =>
+      state._awaitedPlace != null &&
+          !state._messageIdSet.contains(state._awaitedPlace!.messageId),
+    _ => false,
+  };
+
   double get distanceFromLatest => metrics?.distanceFromLatest ?? 0;
   bool get hasRealContentOverflow => metrics?.hasRealContentOverflow ?? false;
 
@@ -234,6 +256,9 @@ class ChatTimelineViewportController {
 
   ChatScrollAnchor? captureTopVisibleAnchor() =>
       _state?._captureTopVisibleAnchor();
+
+  /// The words first read there.
+  WordsAtTop? captureWordsAtTop() => _state?._captureWordsAtTop();
 
   double? resolveLatestOffset() => _state?._resolveLatestOffset();
 
@@ -344,6 +369,7 @@ class ChatTimelineViewport extends StatefulWidget {
     required this.onTrailingRefresh,
     required this.onNativeScrollToTop,
     this.initialAnchor,
+    this.initialWords,
     this.pinnedUserMessageId,
     this.leadingContent,
     this.liveFooter,
@@ -387,6 +413,10 @@ class ChatTimelineViewport extends StatefulWidget {
   /// changes, so callers can remember it beyond this viewport's lifetime.
   final void Function(int sourceIndex, double extent)? onRowExtentMeasured;
   final ChatScrollAnchor? initialAnchor;
+
+  /// The words that were at the top there, where [initialAnchor]'s message was another
+  /// one then.
+  final WordsAtTop? initialWords;
   final ChatTimelineRowBuilder rowBuilder;
   final String? pinnedUserMessageId;
   final Widget? leadingContent;
@@ -449,7 +479,7 @@ class _VisibleAnchor {
 
   /// The words that are held instead, in a row that began above the screen,
   /// and where they are from the inset.
-  final ({HeldLine words, double offset})? line;
+  final WordsAtTop? line;
 
   /// The row the list counted from is gone: this is held even where nothing
   /// else is, until it is laid out from another one.
@@ -899,14 +929,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       _heldRow() != null ||
       _scrollOwnsOffset();
 
-  /// The row that stays at rest: a question that is pinned, or the one read.
+  /// The row that stays at rest: a question that is pinned, also on its way to the
+  /// top, or the one read.
   String? _heldRow() {
-    if (!_initialPositionResolved ||
-        _userDragging ||
-        _programmaticNavigationActive) {
-      return null;
-    }
+    if (!_initialPositionResolved || _userDragging) return null;
     if (widget.pinAutomatic) return widget.pinnedUserMessageId;
+    if (_programmaticNavigationActive) return null;
     return _holdsVisibleAnchorDuringLayout ? _freeAnchor?.messageId : null;
   }
 
@@ -1479,6 +1507,22 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     );
   }
 
+  WordsAtTop? _captureWordsAtTop() {
+    final viewport = _viewportRect;
+    final best = viewport == null ? null : _topVisibleRow();
+    final row = _mountedRows[best?.id];
+    if (viewport == null || best == null || row == null) return null;
+    final offset = best.rect.top - viewport.top - widget.topContentInset;
+    final words = HeldLine.of(
+      row,
+      from: math.max(0, -offset),
+      to: _wordsEnd - offset,
+    );
+    return words == null
+        ? null
+        : (words: words.apart, offset: offset + words.top);
+  }
+
   /// What is held while something around it changes: the first words on screen.
   /// So what stands above a change that is on screen stays, and what comes after
   /// it makes room.
@@ -1547,16 +1591,11 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     return position == null ? null : _contentLatestOffset(position);
   }
 
-  /// How far [position] is from the chat's end: nowhere, for a page that goes along
-  /// with it under what is docked.
+  /// How far [position] is from the chat's end. What is docked lies over the page and
+  /// changes nothing of that, neither as it comes nor as it goes.
   double _distanceFromLatest(ScrollMetrics position) {
-    final distance = _contentLatestOffset(position) - position.pixels;
-    final over = widget.followLatest && widget.pinnedUserMessageId == null
-        ? widget.dockedHeight
-        : 0;
-    return distance <= over + _geometryEpsilon && over > 0
-        ? 0
-        : math.max(0, distance);
+    final over = widget.pinnedUserMessageId == null ? widget.dockedHeight : 0;
+    return math.max(0, _contentLatestOffset(position) - position.pixels - over);
   }
 
   double _contentLatestOffset(ScrollMetrics position) {
@@ -1929,6 +1968,29 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       return;
     }
     if (!_comingRows.contains(saved.messageId)) _awaitedPlace = null;
+    if (_awaitedPlace == null &&
+        _isTooShortFor(saved) &&
+        saved.continuesIn.isNotEmpty) {
+      // The place is in the next one: from this one's end on.
+      final height = _contentHeight(saved);
+      if (_dimensionedPosition case final position?) {
+        position.jumpTo(
+          (position.pixels + rect.bottom - viewport.top - widget.topContentInset)
+              .clamp(position.minScrollExtent, position.maxScrollExtent)
+              .toDouble(),
+        );
+      }
+      _initialPositionAttempts = 0;
+      final next = ChatScrollAnchor(
+        messageId: saved.continuesIn.first,
+        offsetWithinMessage: saved.offsetForContentHeight(height) + height,
+        continuesIn: saved.continuesIn.sublist(1),
+      );
+      _scheduleInitialPositionCallback(
+        () => _settleInitialSavedAnchor(next, ownerGeneration),
+      );
+      return;
+    }
     if (_awaitedPlace != null) {
       // Then its message's top, rather than what comes after it.
       if (_dimensionedPosition case final position?) {
@@ -1945,11 +2007,13 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       _finishInitialPosition(ownerGeneration);
       return;
     }
-    final desired =
-        viewport.top +
-        widget.topContentInset +
-        saved.offsetForContentHeight(rect.height - lead);
-    final delta = rect.top + lead - desired;
+    final inset = viewport.top + widget.topContentInset;
+    final delta =
+        _fromWordsAtTop(saved, inset) ??
+        rect.top +
+            lead -
+            inset -
+            saved.offsetForContentHeight(rect.height - lead);
     if (delta.abs() <= _geometryEpsilon ||
         _initialPositionAttempts >= _maxInitialPositionAttempts) {
       _finishInitialPosition(ownerGeneration);
@@ -1976,6 +2040,22 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _scheduleInitialPositionCallback(
       () => _settleInitialSavedAnchor(saved, ownerGeneration),
     );
+  }
+
+  /// How far the words of [widget.initialWords] are from where they were, in the rows
+  /// that [saved] is in or after. Each has a foot of its own, which the distance takes
+  /// for a part of the answer: it leads no further than to them.
+  double? _fromWordsAtTop(ChatScrollAnchor saved, double inset) {
+    final at = widget.initialWords;
+    if (at == null) return null;
+    for (final id in [saved.messageId, ...saved.continuesIn]) {
+      final (row, rect) = (_mountedRows[id], _rowRect(id));
+      if (row == null || rect == null) break;
+      if (at.words.topIn(row) case final inRow?) {
+        return rect.top + inRow - inset - at.offset;
+      }
+    }
+    return null;
   }
 
   void _settleInitialLatestPosition(int ownerGeneration) {

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher, Offset, Rect;
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -32,6 +31,8 @@ import '../../workspace/widgets/workspace_import_sheet.dart'
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'workspace_page_ids.dart';
+import 'workspace_item_delete.dart';
+import 'workspace_share_origin.dart';
 import 'workspace_tool_settings_pages.dart' show workspaceToolIncompatibility;
 
 String workspaceSectionTitle(AppLocalizations l10n, WorkspaceSection section) =>
@@ -321,7 +322,6 @@ final class WorkspaceListState {
     this.hasMore = false,
     this.loadingMore = false,
     this.capabilities = WorkspaceSectionCapabilities.none,
-    this.busy = const {},
     this.running,
     this.notice,
     this.noticeIsError = false,
@@ -343,9 +343,6 @@ final class WorkspaceListState {
   final bool hasMore;
   final bool loadingMore;
   final WorkspaceSectionCapabilities capabilities;
-
-  /// Resources whose change from a row's menu is on its way.
-  final Set<String> busy;
 
   /// The list-wide action under way: `import` or `export`.
   final String? running;
@@ -464,7 +461,7 @@ NativeSheetDetailConfig buildWorkspaceListPage(
             )
           else
             for (final item in items)
-              _listRow(l10n, section, item, busy: state.busy.contains(item.id)),
+              _listRow(l10n, section, item),
           if (items != null && state.hasMore)
             NativeSheetItemConfig(
               id: workspaceRowId('list-more', key),
@@ -526,9 +523,8 @@ NativeSheetDetailConfig buildWorkspaceListPage(
 NativeSheetItemConfig _listRow(
   AppLocalizations l10n,
   WorkspaceSection section,
-  WorkspaceListItem item, {
-  required bool busy,
-}) {
+  WorkspaceListItem item,
+) {
   final key = section.name;
   final knowledge = section == WorkspaceSection.knowledge;
   return NativeSheetItemConfig(
@@ -553,9 +549,8 @@ NativeSheetItemConfig _listRow(
         ? workspaceSectionSymbol(section)
         : 'pause.circle',
     avatarBytes: item.avatarBytes,
-    pending: busy ? true : null,
     rowActions: [
-      if (item.writeAccess && item.toggleable && !busy)
+      if (item.writeAccess && item.toggleable)
         NativeSheetRowAction(
           id: workspaceRowId('list-active', key, item.id),
           label: item.isActive
@@ -573,7 +568,7 @@ NativeSheetItemConfig _listRow(
                 },
           sfSymbol: item.isActive ? 'pause.circle' : 'play.circle',
         ),
-      if (item.writeAccess && !item.external && !busy)
+      if (item.writeAccess && !item.external)
         NativeSheetRowAction(
           id: workspaceRowId('list-delete', key, item.id),
           label: switch (section) {
@@ -614,7 +609,6 @@ class WorkspaceSettingsPages extends SettingsPageModule {
 
   bool _hubShown = false;
   final Set<WorkspaceSection> _listsShown = {};
-  final Map<WorkspaceSection, Set<String>> _busy = {};
   final Map<WorkspaceSection, String> _running = {};
   final Map<WorkspaceSection, ({String text, bool error})> _notices = {};
   final List<ProviderSubscription<Object?>> _following = [];
@@ -868,7 +862,6 @@ class WorkspaceSettingsPages extends SettingsPageModule {
       hasMore: list.hasMore,
       loadingMore: list.loadingMore,
       capabilities: capabilities,
-      busy: _busy[section] ?? const {},
       running: _running[section],
       notice: notice?.text,
       noticeIsError: notice?.error ?? false,
@@ -1036,44 +1029,6 @@ class WorkspaceSettingsPages extends SettingsPageModule {
     return true;
   }
 
-  Future<void> _withBusy(
-    AppLocalizations l10n,
-    WorkspaceSection section,
-    String itemId,
-    Future<void> Function() action, {
-    required String failure,
-  }) async {
-    final busy = _busy.putIfAbsent(section, () => {});
-    if (!busy.add(itemId)) return;
-    // The account the row was drawn for: the change goes to it or nowhere.
-    final account = _account();
-    _notices.remove(section);
-    await _applyList(l10n, section);
-    // Checked with nothing awaited before the request: another account may
-    // have signed in while the row was drawn busy, and may hold an item by
-    // the same id.
-    if (_account() != account) {
-      // The row was drawn busy; draw it ready again.
-      busy.remove(itemId);
-      if (_listsShown.contains(section)) await _applyList(l10n, section);
-      return;
-    }
-    try {
-      await action();
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'workspace-row-action-failed',
-        scope: 'settings/workspace',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _notices[section] = (text: failure, error: true);
-    } finally {
-      busy.remove(itemId);
-    }
-    if (_listsShown.contains(section)) await _applyList(l10n, section);
-  }
-
   /// The row shows it at once, and waits for nothing.
   Future<void> _toggle(
     AppLocalizations l10n,
@@ -1123,44 +1078,40 @@ class WorkspaceSettingsPages extends SettingsPageModule {
         WorkspaceSection.prompts => l10n.workspacePromptSaveFailed,
       };
 
+  /// The row goes at once, and waits for nothing.
   Future<void> _delete(
     AppLocalizations l10n,
     WorkspaceSection section,
     String itemId,
-  ) => _withBusy(l10n, section, itemId, () async {
-    switch (section) {
-      case WorkspaceSection.models:
-        await _ref.read(workspaceModelsProvider.notifier).delete(itemId);
-        _notices[section] = (text: l10n.workspaceModelDeleted, error: false);
-      case WorkspaceSection.knowledge:
-        await _ref.read(workspaceKnowledgeProvider.notifier).delete(itemId);
-        _notices[section] = (
-          text: l10n.workspaceKnowledgeDeleted,
-          error: false,
-        );
-      case WorkspaceSection.tools:
-        await _ref.read(workspaceToolsProvider.notifier).delete(itemId);
-        _notices[section] = (text: l10n.workspaceToolDeleted, error: false);
-      case WorkspaceSection.skills:
-        await _ref.read(workspaceSkillsProvider.notifier).delete(itemId);
-        _notices[section] = (text: l10n.workspaceSkillDeleted, error: false);
-      default:
-        await _ref.read(workspacePromptsProvider.notifier).delete(itemId);
-        _notices[section] = (text: l10n.workspacePromptDeleted, error: false);
-    }
-  }, failure: _saveFailed(l10n, section));
-
-  /// Where the share sheet opens from: the middle of the screen, as iPad
-  /// asks for an origin.
-  Rect? _shareOrigin() {
-    final view = PlatformDispatcher.instance.views.firstOrNull;
-    if (view == null) return null;
-    final size = view.physicalSize / view.devicePixelRatio;
-    return Rect.fromCenter(
-      center: size.center(Offset.zero),
-      width: 1,
-      height: 1,
+  ) async {
+    final item = _listState(section).items
+        ?.where((item) => item.id == itemId)
+        .firstOrNull;
+    if (item == null) return;
+    final session = WorkspaceSessionIdentity.read(_ref);
+    _notices.remove(section);
+    unawaited(
+      tellRefusedDelete(
+        _surface,
+        l10n,
+        name: item.title,
+        id: itemId,
+        deletion: switch (section) {
+          WorkspaceSection.models =>
+            _ref.read(workspaceModelsProvider.notifier).delete(itemId),
+          WorkspaceSection.knowledge =>
+            _ref.read(workspaceKnowledgeProvider.notifier).delete(itemId),
+          WorkspaceSection.tools =>
+            _ref.read(workspaceToolsProvider.notifier).delete(itemId),
+          WorkspaceSection.skills =>
+            _ref.read(workspaceSkillsProvider.notifier).delete(itemId),
+          WorkspaceSection.prompts =>
+            _ref.read(workspacePromptsProvider.notifier).delete(itemId),
+        },
+        stillIn: () => session.isCurrent(_ref),
+      ),
     );
+    if (_listsShown.contains(section)) await _applyList(l10n, section);
   }
 
   Future<void> _export(AppLocalizations l10n, WorkspaceSection section) async {
@@ -1212,7 +1163,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
             .shareJson(
               filename: filename,
               data: payload,
-              sharePositionOrigin: _shareOrigin(),
+              sharePositionOrigin: workspaceShareOrigin(),
             );
       }
     } catch (error, stackTrace) {

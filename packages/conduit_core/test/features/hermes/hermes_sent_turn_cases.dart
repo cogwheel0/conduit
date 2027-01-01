@@ -109,6 +109,31 @@ void _sentTurnCases() {
     check(service.queuedTurnsFor('local-1')).isNull();
   });
 
+  test('a message that waits for a question ahead of it, and is taken out '
+      'meanwhile, never goes to the gateway', () async {
+    final asks = service.questionAhead('local-1');
+    final sending = service.queue('local-1', 'And the parking');
+    final after = service.queue('local-1', 'And the tide');
+    check(shown()).length.equals(3);
+    final id = service.queuedTurnsFor('local-1')![1].id;
+
+    check(await service.removeQueuedTurn('local-1', id))
+        .equals(HermesQueueOutcome.done);
+    check(shown()).length.equals(2);
+    check(shown().last).endsWith(': And the tide');
+    // Nobody has to send it again.
+    await sending;
+
+    asks();
+    check(await asked.future).not((it) => it.equals(id));
+    answers(admitted);
+    await after;
+    check([
+      for (final prompt in gateway.calls('prompt.submit')) prompt['text'],
+    ]).deepEquals(['And the tide']);
+    check(gateway.calls('prompt.cancel')).isEmpty();
+  });
+
   test('a message on its way is taken out by the id the gateway gave '
       'it', () async {
     final sending = service.queue('local-1', 'And the parking');

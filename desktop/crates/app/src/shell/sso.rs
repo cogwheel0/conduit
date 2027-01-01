@@ -61,21 +61,27 @@ pub enum SsoOutcome {
     TimedOut,
     /// No page: a list of saved servers could not be read.
     ServersUnread,
+    /// A page of the sign-in could not be loaded.
+    NotLoaded,
+    /// The sign-in led to a page that its window does not load, at this host.
+    Blocked(String),
     Failed(String),
 }
 
 impl SsoOutcome {
     /// What a form says of a window that failed: that the saved servers can't be
-    /// read, else its own words, `otherwise`.
+    /// read, its page not be loaded, or was blocked, else its own words, `otherwise`.
     pub fn why(&self, otherwise: String, l10n: &crate::l10n::L10n) -> String {
         match self {
             Self::ServersUnread => l10n.desktop_embed_servers_unread(),
+            Self::NotLoaded => l10n.desktop_sign_in_page_not_loaded(),
+            Self::Blocked(host) => l10n.desktop_sign_in_page_blocked(host),
             _ => otherwise,
         }
     }
 }
 
-/// Why a sign-in window is not opened, or ends, before its page shows.
+/// Why a sign-in window is not opened, or ends, without its page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoPage {
     /// A list of saved servers could not be read, so no page may load: one of
@@ -83,12 +89,18 @@ pub enum NoPage {
     ServersUnread,
     /// The Tailscale rule could not be read, or attached.
     Rule(String),
+    /// WebKit could not load a page of the sign-in.
+    NotLoaded,
+    /// The window's rule keeps it from a page of the sign-in, at this host.
+    Blocked(String),
 }
 
 impl From<NoPage> for SsoOutcome {
     fn from(why: NoPage) -> Self {
         match why {
             NoPage::ServersUnread => Self::ServersUnread,
+            NoPage::NotLoaded => Self::NotLoaded,
+            NoPage::Blocked(host) => Self::Blocked(host),
             NoPage::Rule(why) => Self::Failed(why),
         }
     }
@@ -98,6 +110,8 @@ impl From<NoPage> for DashboardOutcome {
     fn from(why: NoPage) -> Self {
         match why {
             NoPage::ServersUnread => Self::ServersUnread,
+            NoPage::NotLoaded => Self::Failed("its page was not loaded".into()),
+            NoPage::Blocked(host) => Self::Blocked(host),
             NoPage::Rule(why) => Self::Failed(why),
         }
     }
@@ -111,9 +125,16 @@ impl std::fmt::Debug for SsoOutcome {
             Self::Cancelled => f.write_str("Cancelled"),
             Self::TimedOut => f.write_str("TimedOut"),
             Self::ServersUnread => f.write_str("ServersUnread"),
+            Self::NotLoaded => f.write_str("NotLoaded"),
+            Self::Blocked(_) => f.write_str("Blocked"),
             Self::Failed(why) => f.debug_tuple("Failed").field(why).finish(),
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn is_web(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
 }
 
 /// `scheme://host[:port]` of `url`.
@@ -248,6 +269,8 @@ pub enum DashboardOutcome {
     TimedOut,
     /// As [`SsoOutcome::ServersUnread`].
     ServersUnread,
+    /// As [`SsoOutcome::Blocked`].
+    Blocked(String),
     Failed(String),
 }
 
@@ -525,6 +548,8 @@ fn run_sign_in_window(
 pub mod attempt;
 #[cfg(target_os = "macos")]
 mod first_page;
+#[cfg(target_os = "macos")]
+mod new_window;
 pub mod proxy_sign_in;
 pub mod tool_sign_in;
 pub mod web_sign_in;
@@ -538,54 +563,24 @@ pub(crate) use macos::tailscale_proxy;
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use conduit_components::ActiveConduitTheme as _;
-    use conduit_components::window::{TOOLBAR_HEIGHT, drag_region, open_window_clear_root};
+    use conduit_components::window::open_window_clear_root;
     use futures::channel::{mpsc, oneshot};
     use futures::{FutureExt as _, StreamExt as _};
     use gpui_kit::prelude::*;
-    use gpui_kit::{
-        AnyWindowHandle, AsyncApp, Bounds, Context, Entity, SharedString, Window, WindowBounds,
-        div, px, size,
-    };
+    use gpui_kit::{AnyWindowHandle, AsyncApp, Bounds, Entity, WindowBounds, px, size};
     use gpui_webview::WebView;
 
     use super::*;
 
     pub(super) use super::first_page::{Page, Shown};
 
+    mod load_failure;
     pub(super) mod proxy_sign_in_window;
+    mod sso_window;
     pub(crate) mod tailscale_proxy;
     pub(super) mod web_sign_in_window;
 
-    struct SsoWindow {
-        title: SharedString,
-        webview: Entity<WebView>,
-        /// Dropped with the window: that is how closing it cancels.
-        _closed: oneshot::Sender<()>,
-    }
-
-    impl Render for SsoWindow {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let t = cx.conduit().clone();
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .bg(t.roles.window)
-                .child(
-                    drag_region("sso-titlebar")
-                        .h(px(TOOLBAR_HEIGHT))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(t.metrics.control))
-                        .text_color(t.roles.text_subtle)
-                        .child(self.title.clone()),
-                )
-                .child(div().flex_1().min_h_0().child(self.webview.clone()))
-        }
-    }
+    use sso_window::SsoWindow;
 
     /// `proxy`: the window renews a sign-in proxy's session
     /// ([`super::run_proxy_sso`]) and is done once the proxy lets it through.
@@ -640,15 +635,18 @@ mod macos {
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let commits = tailscale_proxy::Commits::default();
             let seen = commits.clone();
+            let stopped = commits.1.clone();
+            let new_windows = commits.1.new_windows.clone();
             let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent WKWebsiteDataStore: only cookies
                 // this flow sets can be read, and none outlive the window.
                 .with_incognito(true)
+                .with_new_window_req_handler(new_windows.handler())
                 .with_navigation_handler(move |url: String| {
                     if super::origin_of(&url).as_deref() != Some(nav_origin.as_str()) {
                         left_seen.store(true, std::sync::atomic::Ordering::Relaxed);
                     }
-                    url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+                    super::is_web(&url) || stopped.at(&url)
                 })
                 .with_on_page_load_handler(move |event, url: String| {
                     seen.saw(&event);
@@ -662,20 +660,24 @@ mod macos {
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 let shown = tailscale_proxy::open_first_page(
                     webview.raw(),
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, refuse, cx);
+                tailscale_proxy::follow(
+                    webview.raw(),
+                    start.clone(),
+                    routing.clone(),
+                    shown,
+                    commits,
+                    refuse,
+                    cx,
+                );
                 webview
             });
-            cx.new(|_| SsoWindow {
-                title: title.clone().into(),
-                webview,
-                _closed: closed_tx,
-            })
+            cx.new(|cx| SsoWindow::new(&title, webview, &new_windows, closed_tx, cx))
         });
         let (handle, view): (AnyWindowHandle, Entity<SsoWindow>) = match opened {
             Ok(opened) => opened,
@@ -862,14 +864,16 @@ mod macos {
             let returned = returned.clone();
             let commits = tailscale_proxy::Commits::default();
             let seen = commits.clone();
+            let stopped = commits.1.clone();
+            let new_windows = commits.1.new_windows.clone();
             let mut builder = wry::WebViewBuilder::new()
                 // A fresh, non-persistent store: no earlier sign-in's cookies
                 // can sign this one in, and none outlive the window.
                 .with_incognito(true)
+                .with_new_window_req_handler(new_windows.handler())
                 .with_navigation_handler(move |url: String| {
-                    if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
-                    {
-                        return false;
+                    if !super::is_web(&url) {
+                        return stopped.at(&url);
                     }
                     match super::librechat_nav(&url, &origins, &base_path) {
                         LibreChatNav::Allow => true,
@@ -903,20 +907,24 @@ mod macos {
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 let shown = tailscale_proxy::open_first_page(
                     webview.raw(),
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, refuse, cx);
+                tailscale_proxy::follow(
+                    webview.raw(),
+                    start.clone(),
+                    routing.clone(),
+                    shown,
+                    commits,
+                    refuse,
+                    cx,
+                );
                 webview
             });
-            cx.new(|_| SsoWindow {
-                title: title.clone().into(),
-                webview,
-                _closed: closed_tx,
-            })
+            cx.new(|cx| SsoWindow::new(&title, webview, &new_windows, closed_tx, cx))
         });
         let (handle, view): (AnyWindowHandle, Entity<SsoWindow>) = match opened {
             Ok(opened) => opened,
@@ -1044,6 +1052,25 @@ mod macos {
         )
     }
 
+    /// The dashboard window's answer to each navigation: [`DashboardNav`]'s, from its
+    /// first page `start` on. `seen` hears of an address it stops.
+    fn dashboard_rule(
+        start: String,
+        origin: String,
+        seen: tailscale_proxy::Commits,
+    ) -> impl Fn(String) -> bool {
+        let nav = std::cell::Cell::new(DashboardNav::default());
+        move |url| {
+            if !super::is_web(&url) {
+                return seen.1.at(&url);
+            }
+            let asked = nav.get().asking(&url, &start, seen.any());
+            let (allowed, next) = asked.step(&url, &origin);
+            nav.set(next);
+            allowed || seen.1.at(&url)
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn run_hermes_dashboard_with_proxy(
         plan: conduit_protocol::HermesDashboardPlan,
@@ -1055,8 +1082,6 @@ mod macos {
         tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
         cx: &mut App,
     ) -> Task<DashboardOutcome> {
-        use std::sync::{Arc, Mutex};
-
         use conduit_protocol::{
             HermesCookieDto, HermesDashboardCancel, HermesDashboardCookies, methods,
         };
@@ -1074,11 +1099,11 @@ mod macos {
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
         options.window_min_size = Some(size(px(420.), px(480.)));
         let origin = plan.origin.clone();
-        let nav = Arc::new(Mutex::new(DashboardNav::default()));
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let nav_origin = origin.clone();
             let commits = tailscale_proxy::Commits::default();
             let seen = commits.clone();
+            let new_windows = commits.1.new_windows.clone();
             let committed = commits.clone();
             let start = plan.login_url.clone();
             let mut builder = wry::WebViewBuilder::new()
@@ -1086,20 +1111,8 @@ mod macos {
                 // cookies can sign this one in, and none outlive the window
                 // (the daemon keeps the session it is handed).
                 .with_incognito(true)
-                .with_navigation_handler(move |url: String| {
-                    if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
-                    {
-                        return false;
-                    }
-                    let Ok(mut state) = nav.lock() else {
-                        return false;
-                    };
-                    let (allowed, next) = state
-                        .asking(&url, &start, committed.any())
-                        .step(&url, &nav_origin);
-                    *state = next;
-                    allowed
-                })
+                .with_new_window_req_handler(new_windows.handler())
+                .with_navigation_handler(dashboard_rule(start, nav_origin, committed))
                 .with_on_page_load_handler(move |event, url: String| {
                     seen.saw(&event);
                     if matches!(event, wry::PageLoadEvent::Finished) {
@@ -1112,20 +1125,24 @@ mod macos {
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 let shown = tailscale_proxy::open_first_page(
                     webview.raw(),
                     tailscale_proxy_cfg.as_ref(),
                     &plan.login_url,
                 );
-                tailscale_proxy::follow(plan.login_url.clone(), None, shown, commits, refuse, cx);
+                tailscale_proxy::follow(
+                    webview.raw(),
+                    plan.login_url.clone(),
+                    None,
+                    shown,
+                    commits,
+                    refuse,
+                    cx,
+                );
                 webview
             });
-            cx.new(|_| SsoWindow {
-                title: title.clone().into(),
-                webview,
-                _closed: closed_tx,
-            })
+            cx.new(|cx| SsoWindow::new(&title, webview, &new_windows, closed_tx, cx))
         });
         let (handle, view): (AnyWindowHandle, Entity<SsoWindow>) = match opened {
             Ok(opened) => opened,

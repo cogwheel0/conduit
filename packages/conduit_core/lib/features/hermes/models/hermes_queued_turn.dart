@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesHeldEvents;
 
@@ -40,6 +42,21 @@ final class HermesQueuedTurn {
   String toString() => 'HermesQueuedTurn($id, editable: $editable)';
 }
 
+/// Where a turn that ended is stored in its session: the row of its question ([asked])
+/// and the [last] one that was stored as it ended.
+typedef HermesTurnRows = ({int asked, int last});
+
+/// The rows that [receipt] names, a gateway's `persisted_turn`; null where it doesn't
+/// list them.
+HermesTurnRows? hermesTurnRows(Object? receipt) {
+  if (receipt is! Map) return null;
+  final (asked, listed) = (receipt['user_row_id'], receipt['row_ids']);
+  if (asked is! int || asked <= 0 || listed is! List<Object?>) return null;
+  final rows = listed.whereType<int>();
+  if (rows.isEmpty) return null;
+  return (asked: asked, last: rows.fold(asked, max));
+}
+
 /// A turn that the gateway began to run and no run of this client's follows: one
 /// queued here, or another device's.
 final class HermesStartedTurn {
@@ -49,7 +66,12 @@ final class HermesStartedTurn {
     required this.socket,
     required this.queuedHere,
     required this.events,
+    this.before,
   });
+
+  /// Where the turn before it is stored, if the gateway said so as that ended: what comes
+  /// after is this one's.
+  final HermesTurnRows? before;
 
   /// The session it runs in.
   final String storedId;

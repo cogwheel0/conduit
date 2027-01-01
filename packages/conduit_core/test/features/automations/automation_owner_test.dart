@@ -626,6 +626,44 @@ void main() {
       });
     });
 
+    test('a task deleted is gone at once, also over a read from before it, and '
+        'back where that is refused', () async {
+      final session = await _Session.start();
+      addTearDown(session.dispose);
+      session.server.tasks = [_task('a'), _task('b')];
+      session.container.listen(automationsProvider, (_, _) {});
+      await session.container.read(automationsProvider.future);
+      final tasks = session.container.read(automationsProvider.notifier);
+      final owner = tasks.captureOwner()!;
+      (String, int) shown() {
+        final data = session.container.read(automationsProvider).requireValue;
+        return (data.items.map((task) => task.id).join(' '), data.total);
+      }
+
+      session.server.writeRejection = (status: 403, detail: 'No.');
+      final refused = check(tasks.remove('a', owner: owner)).throws<Object>();
+      check(shown()).equals(('b', 1));
+      await refused;
+      check(shown()).equals(('a b', 2));
+
+      session.server.writeRejection = null;
+      final hold = session.server.holdDeletes = Completer<void>();
+      final gone = tasks.remove('a', owner: owner);
+      final again = tasks.remove('a', owner: owner);
+      await pumpEventQueue();
+      await tasks.refresh(owner: owner);
+      check(shown()).equals(('b', 1));
+      hold.complete();
+      await gone;
+      await again;
+      check(shown()).equals(('b', 1));
+      await pumpEventQueue();
+      check(shown()).equals(('b', 1));
+      check(
+        session.server.requests.where((r) => r.uri.path.endsWith('/delete')),
+      ).length.equals(2);
+    });
+
     test('a run request is one POST and leaves history alone', () async {
       final session = await _Session.start();
       addTearDown(session.dispose);
@@ -908,6 +946,9 @@ final class _Server implements HttpClientAdapter {
 
   /// Holds the answer to a write after the server has acted on it.
   Completer<void>? holdWrites;
+
+  /// Holds a delete before the server acts on it.
+  Completer<void>? holdDeletes;
   int listStatus = 200;
   int pageSize = 30;
   int? total;
@@ -949,7 +990,11 @@ final class _Server implements HttpClientAdapter {
         },
       ]);
     }
-    if (path.endsWith('/delete')) return _json(true);
+    if (path.endsWith('/delete')) {
+      await holdDeletes?.future;
+      tasks.removeWhere((t) => path.contains('/automations/${t['id']}/'));
+      return _json(true);
+    }
     if (path.contains('/channels/')) {
       await holdReads?.future;
       return _json({'id': 'c', 'write_access': true});

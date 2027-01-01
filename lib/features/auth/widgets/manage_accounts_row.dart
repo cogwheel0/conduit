@@ -7,9 +7,9 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import 'auth_grouped_form.dart';
 
-/// Under a sign-in form whose account's session has ended: opens the saved
-/// accounts. Another one may still be signed in, and switching to it needs no
-/// sign-in here.
+/// Under a sign-in form whose account's session has ended, and on the Welcome
+/// page that Back leads to from there: opens the saved accounts. Another one may
+/// still be signed in, and switching to it needs no sign-in here.
 class ManageAccountsRow extends StatelessWidget {
   const ManageAccountsRow({super.key, this.enabled = true});
 

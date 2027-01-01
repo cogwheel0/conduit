@@ -27,6 +27,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_todo_providers.dar
 import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart'
+    show hermesOutOfReach;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show TailscaleRouteRefused, refusingAlways;
 import 'package:conduit_core/models/chat_message.dart';
@@ -37,10 +39,12 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_service.dart' show hermesSessionOf;
+import 'hermes_words.dart';
 import 'ui_requests_service.dart';
 
 /// Opens (or joins) the live scope of a chat and keeps it open until
@@ -362,7 +366,7 @@ final class HermesCardsService {
         identical(watch.queueReading, service) ||
         (!force &&
             (identical(watch.queueSettled, service) ||
-                service.queuedTurnsFor(sessionId) != null))) {
+                service.queueIsListed(sessionId)))) {
       return;
     }
     watch.queueReading = service;
@@ -380,7 +384,7 @@ final class HermesCardsService {
             watch.queueReading = null;
             // A change heard while the read was out (the socket went) is
             // newer than the read: it is read again, never settled.
-            if (service.queuedTurnsFor(sessionId) == null &&
+            if (!service.queueIsListed(sessionId) &&
                 generation == watch.queueGeneration) {
               watch.queueSettled = service;
             }
@@ -481,11 +485,17 @@ final class HermesCardsService {
     }
     final result = await _onConnection(
       request.connection,
-      (service, sessionId) => service.editQueuedTurn(
-        sessionId,
-        request.turnId,
-        text,
-        submissionId: request.editId,
+      (service, sessionId) => _unknownUnreached(
+        () => service.editQueuedTurn(
+          sessionId,
+          request.turnId,
+          text,
+          submissionId: request.editId,
+        ),
+        (
+          outcome: core.HermesQueueOutcome.unknown,
+          submissionId: request.editId ?? const Uuid().v4(),
+        ),
       ),
       request.chatId,
     );
@@ -499,11 +509,26 @@ final class HermesCardsService {
   Future<HermesQueueResult> removeQueued(HermesQueuedTurnRef request) async {
     final outcome = await _onConnection(
       request.connection,
-      (service, sessionId) =>
-          service.removeQueuedTurn(sessionId, request.turnId),
+      (service, sessionId) => _unknownUnreached(
+        () => service.removeQueuedTurn(sessionId, request.turnId),
+        core.HermesQueueOutcome.unknown,
+      ),
       request.chatId,
     );
     return HermesQueueResult(outcome: _outcome(outcome));
+  }
+
+  /// What [change] answers, and [unknown] where Hermes is out of reach.
+  static Future<T> _unknownUnreached<T>(
+    Future<T> Function() change,
+    T unknown,
+  ) async {
+    try {
+      return await change();
+    } on Object catch (error) {
+      if (!hermesOutOfReach(error)) rethrow;
+      return unknown;
+    }
   }
 
   /// Runs [body] on the connection [asked] names (the one in use when it
@@ -576,9 +601,29 @@ final class HermesCardsService {
     }
     final service = _desktop();
     return _sideTask(
-      await _guard(() => service.askAside(sessionId, kind, text)),
+      await _sendWords(
+        request.chatId,
+        request.typed ?? '/${kind.name} $text',
+        () => service.askAside(sessionId, kind, text),
+      ),
     );
   }
+
+  /// Keeps the words of a command until Hermes took them (`DraftsService.keepWords`).
+  Future<KeptWords?> Function(String chatId, String words)? keepsWords;
+
+  /// [_guard] for a command with [words] of the user's, as they were typed.
+  Future<T> _sendWords<T>(
+    String chatId,
+    String words,
+    Future<T> Function() send, {
+    bool Function(T result)? took,
+  }) => sendHermesWords(
+    HermesConnectionThen(_container, _connection),
+    keepsWords?.call(chatId, words),
+    () => _guard(send),
+    took: took ?? (_) => true,
+  );
 
   OkResult dismiss(HermesSideTaskRef request) {
     final sessionId = _sessionOf(request.chatId);
@@ -755,12 +800,23 @@ final class HermesCardsService {
       );
     }
     final focus = request.focus?.trim();
-    final result = await _guard(
-      () => service.compactSession(
-        sessionId,
-        focus: focus == null || focus.isEmpty ? null : focus,
-      ),
+    Future<core.HermesCompactResult> compacts() => service.compactSession(
+      sessionId,
+      focus: focus == null || focus.isEmpty ? null : focus,
     );
+    final typed = request.typed;
+    final result = typed == null
+        ? await _guard(compacts)
+        : await _sendWords(
+            request.chatId,
+            typed,
+            compacts,
+            took: (result) => switch (result.outcome) {
+              core.HermesCompactOutcome.aborted ||
+              core.HermesCompactOutcome.busy => false,
+              _ => true,
+            },
+          );
     return HermesCompactResultDto(
       outcome: switch (result.outcome) {
         core.HermesCompactOutcome.compacted => HermesCompactOutcome.compacted,
@@ -1176,8 +1232,15 @@ final class HermesCardsService {
       offer.answering = false;
     }
     if (!current()) {
+      // Hermes tells every window that a question is settled before it replies to
+      // the answer that settled it: the card can go by our own. Not one that is
+      // asked again by now, which that answer does not settle.
       return HermesDecisionResult(
-        status: offer.done
+        status:
+            outcome == HermesDecisionAnswerOutcome.answered &&
+                offer.turn == turn
+            ? HermesDecisionStatus.answered
+            : offer.done
             ? HermesDecisionStatus.settled
             : HermesDecisionStatus.failed,
       );

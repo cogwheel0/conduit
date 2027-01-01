@@ -11,6 +11,8 @@ import 'package:conduit_core/features/notes/providers/notes_providers.dart'
     show activeNoteProvider;
 import 'package:conduit_core/features/prompts/providers/prompts_providers.dart'
     show activePromptCommandProvider;
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
+    show terminalPicksProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -69,6 +71,7 @@ void resetOpenWebUiAccountState(dynamic ref) {
     toolsListProvider,
     selectedToolIdsProvider,
     selectedTerminalIdProvider,
+    terminalPicksProvider,
     selectedFilterIdsProvider,
     contextAttachmentsProvider,
     knowledgeBasesProvider,

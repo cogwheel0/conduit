@@ -28,9 +28,9 @@ final _labelEnds = RegExp(r'[|>\s]+');
 bool isTerminalSkill(WorkspaceSkillSummary skill) =>
     _terminalSkillId.hasMatch(skill.id);
 
-/// The skills that match [query] on the machine of the terminal chosen for the
-/// chat, which the server offers its model. None where no terminal is chosen,
-/// and none, without a word, where it doesn't answer: as Open WebUI's own page.
+/// The skills that match [query] on the machine that the chat's turns run on,
+/// which the server offers its model. None where they run on none, and none,
+/// without a word, where it doesn't answer: as Open WebUI's own page.
 /// [machine] finds the terminal of a chat that isn't the one [read] is for.
 Future<List<WorkspaceSkillSummary>> searchTerminalSkills(
   ComposerAvailabilityRead read, {
@@ -38,9 +38,6 @@ Future<List<WorkspaceSkillSummary>> searchTerminalSkills(
   Future<SkillsMachine?> Function()? machine,
 }) async {
   if (!read(terminalSkillsSupportedProvider)) return const [];
-  if (machine == null && read(selectedTerminalIdProvider) == null) {
-    return const [];
-  }
   try {
     return await _terminalSkills(
       read,
@@ -62,14 +59,18 @@ typedef SkillsMachine = ({TerminalServerInfo server, String scope});
 
 Future<SkillsMachine?> _machineOfChat(ComposerAvailabilityRead read) async {
   final scope = read(terminalSessionScopeIdProvider);
+  final model = read(selectedModelProvider);
   final chosen = terminalIdForModelRequest(
-    read(selectedModelProvider),
+    model,
     selectedTerminalId: read(selectedTerminalIdProvider),
   );
   if (chosen == null) return null;
-  final server = await read(terminalSelectedServerProvider.future);
-  // Another stands in for one that is gone, but the turns name the one chosen.
-  return server == null || !server.isNamed(chosen)
+  // The one that the turns name, or none: no other stands in for one that is gone.
+  final server = (await read(terminalAvailableServersProvider.future))
+      .where((server) => server.isNamed(chosen))
+      .firstOrNull
+      ?.forModel(model?.id);
+  return server == null || server.needsModel
       ? null
       : (server: server, scope: scope);
 }

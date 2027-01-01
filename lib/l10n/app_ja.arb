@@ -3057,6 +3057,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "このエージェントは{machine}で実行されます",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "このフォルダーでは{machine}のみ使用できます",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -3215,6 +3225,7 @@
     "description": "Button label to delete a channel"
   },
   "channelLeaveRefused": "「{channel}」を退出できませんでした。もう一度お試しください。",
+  "deleteRefused": "「{name}」を削除できませんでした。もう一度お試しください。",
   "channelDeleteRefused": "「{channel}」を削除できませんでした。もう一度お試しください。",
   "channelEdit": "チャンネルを編集",
   "@channelEdit": {
@@ -4424,10 +4435,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "モデルを削除しました。",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "新しいナレッジベース",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4451,10 +4458,6 @@
   "workspaceKnowledgeSaveFailed": "ナレッジベースを保存できませんでした。",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "ナレッジベースを削除しました。",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "ナレッジベースを削除",
   "@workspaceKnowledgeDelete": {
@@ -4790,10 +4793,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "プロンプトを削除しました",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "プロンプトを保存しました",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -4983,10 +4982,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "スキルを削除しました",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "スキルをインポート",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -5027,7 +5022,6 @@
   "workspaceToolContentRequired": "保存する前に Python ソースを追加してください。",
   "workspaceToolWarning": "ツールはサーバー上で任意の Python コードを実行します。信頼できるソースのコードのみ追加してください。",
   "workspaceToolSaved": "ツールを保存しました",
-  "workspaceToolDeleted": "ツールを削除しました",
   "workspaceToolSaveFailed": "ツールを保存できませんでした。",
   "workspaceToolManageAccess": "アクセスを管理",
   "workspaceToolClone": "複製",
@@ -5068,6 +5062,9 @@
   "workspaceValveEnabled": "有効",
   "workspaceValveDisabled": "無効",
   "noteConflictCopyBadge": "競合コピー",
+  "noteShownInCopy": "ここに表示されている内容は競合コピーにあります。メモ自体はもう一方の内容です。",
+  "noteCopyKept": "このメモは2か所で変更されました。もう一方の内容は競合コピーにあります。",
+  "noteOpenCopy": "コピーを開く",
   "noteConflictCopySuffix": "（競合コピー）",
   "notificationChannelDescription": "チャンネルまたはDMでメッセージが送信されたときに通知します。",
   "notificationChannelMessagesDescription": "返信、チャンネルメッセージ、完了した応答",
@@ -5596,8 +5593,6 @@
   "hermesJobUpdated": "スケジュールジョブを更新しました。",
   "hermesJobDeleteTitle": "ジョブを削除",
   "hermesJobDeleteMessage": "このスケジュールジョブを削除しますか？この操作は取り消せません。",
-  "hermesJobDeleteFailed": "スケジュールジョブを削除できませんでした。",
-  "hermesJobDeleted": "スケジュールジョブを削除しました。",
   "hermesJobEditorEditTitle": "ジョブを編集",
   "hermesJobNameHint": "毎日のまとめ",
   "hermesJobPromptLabel": "プロンプト",
@@ -5856,10 +5851,12 @@
   "personalToolSettingsOwnerChanged": "ログイン中のアカウントが変更されたため、何も保存されませんでした。設定を開き直して続行してください。",
   "personalToolSettingsInvalid": "サーバーがこれらの値を受け付けませんでした。",
   "noteReadOnlyNotice": "このノートは読み取り専用です。閲覧のみ可能で、変更はできません。",
+  "folderChangeRefused": "サーバーがフォルダ「{folder}」の変更を受け付けなかったため、変更はサーバーに保存されていません。",
   "chatChangeRefused": "サーバーが「{title}」の変更を受け付けなかったため、変更はサーバーに保存されていません。",
   "chatMoveRefused": "サーバーが「{title}」を移動しませんでした。チャットは元の場所に戻りました。",
   "chatDeleteRefused": "サーバーが「{title}」を削除しませんでした。チャットは一覧に戻りました。",
   "chatGoneFromServer": "「{title}」はサーバーにもうないため、変更はサーバーに保存されませんでした。",
+  "folderChangesRefused": "サーバーが複数のフォルダの変更を受け付けませんでした。",
   "chatChangesRefused": "サーバーが複数のチャットの変更を受け付けませんでした。",
   "noteDeleteRefused": "「{title}」を削除できませんでした。ノートを削除できるのは、編集できる人だけです。",
   "notePages": "ページ",
@@ -5942,12 +5939,14 @@
   "chatBranchMessageMissing": "そのバージョンは利用できなくなりました。",
   "chatForkOffline": "このチャットを分岐するにはオンラインにしてください。",
   "chatForkForbidden": "このアカウントではチャットを分岐できません。",
+  "chatDuplicateForbidden": "このアカウントではチャットを複製できません。",
   "chatForkSourceMissing": "サーバーにこのチャットがなくなりました。",
   "chatForkUnsupported": "このサーバーではチャットを分岐できません。",
   "chatForkFailed": "このチャットを分岐できませんでした。もう一度お試しください。",
   "codeInterpreter": "コードインタープリター",
   "codeInterpreterDescription": "サーバー上でコードを実行して、データの分析やファイルの作成ができます。",
   "codeInterpreterBrowserEngine": "このサーバーはコードをWebブラウザで実行しますが、Conduit はまだ対応していません。",
+  "codeInterpreterTerminalOn": "先にターミナルをオフにしてください",
   "codeInterpreterUnavailable": "このサーバー、アカウント、またはモデルでは使用できません。",
   "folderProjectSettings": "フォルダ設定",
   "folderProjectSettingsDescription": "このフォルダ内の新しいチャットの既定値です。サーバーは、フォルダ内のすべてのチャットにナレッジとシステムプロンプトを適用します。",
@@ -6095,6 +6094,7 @@
   "calendarRsvpDeclined": "不参加",
   "calendarRsvpPending": "未回答",
   "calendarRsvpFailed": "返答を送信できませんでした。",
+  "calendarRsvpRefused": "「{name}」への返答を送信できませんでした。もう一度お試しください。",
   "calendarEventEdit": "編集",
   "calendarEventEditSeries": "シリーズを編集",
   "calendarEventDelete": "削除",
@@ -6763,6 +6763,7 @@
   "libreChatChangeServer": "別のサーバーを使用",
   "libreChatSessionEnded": "{server} のセッションが終了しました。もう一度サインインしてください。",
   "libreChatDuplicateChat": "チャットを複製",
+  "chatCopying": "複製しています…",
   "libreChatCopyFailed": "チャットをコピーできませんでした。接続を確認してもう一度お試しください。",
   "libreChatMemoryKeyLabel": "キー",
   "libreChatMemoryKeyHint": "例: preferences",

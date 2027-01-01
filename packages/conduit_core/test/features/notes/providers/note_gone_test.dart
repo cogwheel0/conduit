@@ -83,10 +83,11 @@ class _HeldNote extends _NoNotes {
 }
 
 class _Engine extends SyncEngine {
-  int lookedForGone = 0;
+  final lookedForGone = <String?>[];
 
   @override
-  Future<void> letGoneNotesGo() async => lookedForGone++;
+  Future<void> letGoneNotesGo({String? found}) async =>
+      lookedForGone.add(found);
 
   @override
   Future<void> sendRestingNotes() async {}
@@ -96,9 +97,9 @@ void main() {
   test('a listed note that Open WebUI says is gone is looked for in the '
       'list, and on no other answer', () async {
     for (final (status, body, looked) in [
-      (404, const {'detail': 'Not found'}, 1),
-      (404, '404 page not found', 0),
-      (500, const {'detail': 'Failed'}, 0),
+      (404, const {'detail': 'Not found'}, true),
+      (404, '404 page not found', false),
+      (500, const {'detail': 'Failed'}, false),
     ]) {
       final db = AppDatabase(NativeDatabase.memory());
       final engine = _Engine();
@@ -134,7 +135,10 @@ void main() {
       await container
           .read(noteByIdProvider('gone-note').future)
           .then((_) {}, onError: (_) {});
-      check(because: '$status $body', engine.lookedForGone).equals(looked);
+      check(
+        because: '$status $body',
+        engine.lookedForGone,
+      ).deepEquals([if (looked) 'gone-note']);
       container.dispose();
       api.dispose();
       await db.close();
