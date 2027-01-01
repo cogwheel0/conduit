@@ -165,7 +165,14 @@ mod tests {
             } else {
                 json!([])
             };
-            Ok(json!({"fields": p["fields"], "changed": true, "issues": issues}))
+            // As the form of each token was opened: the tests type a title, if anything.
+            let opened = match p["token"].as_str() {
+                Some("new") => "",
+                Some("change") => "Seed fair",
+                _ => "Seed swap",
+            };
+            let changed = p["fields"]["title"] != opened || !p["movedStart"].is_null();
+            Ok(json!({"fields": p["fields"], "changed": changed, "issues": issues}))
         });
     }
 
