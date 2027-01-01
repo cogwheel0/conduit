@@ -75,7 +75,14 @@ class _ArtifactsListTabState extends ConsumerState<ArtifactsListTab>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _onScreen = TickerMode.valuesOf(context).enabled;
+    final shown = TickerMode.valuesOf(context).enabled;
+    if (shown && !_onScreen) {
+      // Nothing tells of what was made meanwhile.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _onScreen) unawaited(_list.refresh());
+      });
+    }
+    _onScreen = shown;
   }
 
   @override

@@ -128,8 +128,11 @@ class SavedArtifacts extends Notifier<AsyncValue<SavedArtifactsData>> {
   /// Reads the list again, as far as it was read.
   Future<void> refresh() => _load(state.value?.page ?? 1);
 
-  /// Reads the next page.
+  /// Reads the next page, after a read of the list on its way: its answer
+  /// would be dropped otherwise, and the page put under the old rows.
   Future<void> loadMore() async {
+    await settled();
+    if (!ref.mounted) return;
     final data = state.value;
     if (data == null || !data.hasMore || _more == _asked) return;
     final asked = _more = ++_asked;

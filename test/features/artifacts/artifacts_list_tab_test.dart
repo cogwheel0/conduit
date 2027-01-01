@@ -67,6 +67,7 @@ class _Server extends ApiService {
   ArtifactRefusal? refuses;
   ArtifactRefusal? refusesDelete;
   Completer<void>? holds;
+  Completer<void>? answers;
   final asked = <_Asked>[];
 
   @override
@@ -76,6 +77,7 @@ class _Server extends ApiService {
     int page = 1,
   }) async {
     asked.add((query: query, shown: shown, page: page));
+    await answers?.future;
     if (refuses case final reason?) throw ArtifactRefusedException(reason);
     final found = [
       for (final item in all)
@@ -277,6 +279,39 @@ void main() {
     await tester.pumpAndSettle();
     check(find.byType(ArtifactPageView).evaluate()).isEmpty();
   }, variant: _iPhone);
+
+  testWidgets('shown again, the list is read again, with its rows standing '
+      'meanwhile', (tester) async {
+    server.all = [_artifact(1, 'Tide table')];
+    final shown = ValueNotifier(true);
+    addTearDown(shown.dispose);
+    await pump(
+      tester,
+      shows: ValueListenableBuilder(
+        valueListenable: shown,
+        builder: (_, enabled, child) =>
+            TickerMode(enabled: enabled, child: child!),
+        child: ArtifactsListTab(searchController: search),
+      ),
+    );
+    check(server.asked).length.equals(1);
+    shown.value = false;
+    await tester.pumpAndSettle();
+    server.all = [_artifact(2, 'Ferry times'), ...server.all];
+    check(server.asked).length.equals(1);
+
+    final answers = server.answers = Completer<void>();
+    shown.value = true;
+    await tester.pump();
+    await tester.pump();
+    check(server.asked).length.equals(2);
+    check(find.text('Tide table').evaluate()).length.equals(1);
+    answers.complete();
+    await tester.pumpAndSettle();
+    check(find.text('Ferry times').evaluate()).length.equals(1);
+    check(find.text('Tide table').evaluate()).length.equals(1);
+    check(server.asked).length.equals(2);
+  });
 
   testWidgets('a deleted one is gone with the press, and back in its place '
       'when the server refuses', (tester) async {
