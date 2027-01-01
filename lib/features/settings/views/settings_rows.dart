@@ -369,7 +369,7 @@ class SettingsRow extends StatelessWidget {
       // A statement, said whole, as the native sheet says it.
       titleMaxLines: isWhole ? null : 12,
       subtitle: item.subtitle,
-      subtitleMaxLines: 12,
+      subtitleMaxLines: null,
       destructive: item.destructive,
       hapticType: null,
       // The choice in use, as iOS marks it: a row with nothing to do.

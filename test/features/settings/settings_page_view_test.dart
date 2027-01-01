@@ -453,12 +453,14 @@ void main() {
         'Your own server encrypts each push notification so that only this '
         'device can read it. The key that decrypts it never leaves this '
         'device, so nothing in between can read it.';
+    final more = List.filled(9, statement).join(' ');
     await _pumpPage(
       tester,
       _detail([
-        const NativeSheetItemConfig(
+        NativeSheetItemConfig(
           id: 'intro',
           title: statement,
+          subtitle: more,
           kind: NativeSheetItemKind.info,
         ),
       ]),
@@ -466,6 +468,9 @@ void main() {
 
     final text = tester.widget<Text>(find.text(statement));
     check(text.maxLines).isNotNull().isGreaterThan(2);
+    check(
+      tester.renderObject<RenderParagraph>(find.text(more)).didExceedMaxLines,
+    ).isFalse();
   });
 
   testWidgets("a row menu item naming a page opens it, as a row leading to "
