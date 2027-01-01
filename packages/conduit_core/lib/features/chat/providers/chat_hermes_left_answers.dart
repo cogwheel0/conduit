@@ -78,6 +78,23 @@ void _leftNotStopped(Object error) => DebugLogger.warning(
   data: {'errorType': error.runtimeType.toString()},
 );
 
+/// Stops [turn], and says whether nothing more is to be heard of it: an API server tells
+/// the end of its run itself.
+Future<bool> _stopLeftHermesTurn(
+  HermesBackendService service,
+  _OpenHermesTurn turn,
+  ChatMessage? question,
+) async {
+  if (service is! HermesApiService) {
+    return _interruptHermesTurn(service, turn, question);
+  }
+  // A response was stopped as its stream was closed.
+  if (turn.run case final run? when turn.mode != kHermesResponsesMode) {
+    await service.stopRun(run);
+  }
+  return false;
+}
+
 Future<void> _stopLeftHermesAnswers(
   ProviderContainer ref,
   String id,
@@ -121,7 +138,7 @@ Future<void> _stopLeftHermesAnswers(
     for (final (:turn, :question) in own) {
       if (over.isCancelled) return;
       try {
-        await _interruptHermesTurn(service, turn, question);
+        await _stopLeftHermesTurn(service, turn, question);
         ref
             .read(_hermesRunProjectionStoreProvider)
             .leftAtGateways
@@ -133,20 +150,15 @@ Future<void> _stopLeftHermesAnswers(
     for (final (:database, :kept, :turn) in stored) {
       if (over.isCancelled) return;
       try {
-        if (service is HermesApiService) {
-          // A response was stopped as its stream was closed.
-          if (turn.run case final run? when turn.mode != kHermesResponsesMode) {
-            await service.stopRun(run);
-          }
-          continue;
-        }
         final chatId =
             await _resolveDurableChatOwner(database, kept.chatId) ?? kept.chatId;
         final row = await database.messagesDao.getMessage(chatId, kept.answerId);
-        if (row == null) continue;
-        final question = await _HermesAsks._questionOf(database, chatId, row);
+        // Hermes itself stores a chat of its own list.
+        final question = row == null
+            ? null
+            : await _HermesAsks._questionOf(database, chatId, row);
         if (over.isCancelled ||
-            !await _interruptHermesTurn(service, turn, question) ||
+            !await _stopLeftHermesTurn(service, turn, question) ||
             over.isCancelled) {
           continue;
         }

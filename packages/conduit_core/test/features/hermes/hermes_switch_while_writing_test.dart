@@ -416,10 +416,14 @@ final class _App {
     await pumpEventQueue();
   }
 
-  static Future<_App> answering(_Hermes hermes, {bool asResponse = false}) async {
+  static Future<_App> answering(
+    _Hermes hermes, {
+    bool asResponse = false,
+    bool temporary = false,
+  }) async {
     final it = _App(hermes);
     await it._start();
-    await it._asks(asResponse: asResponse);
+    await it._asks(asResponse: asResponse, temporary: temporary);
     return it;
   }
 
@@ -510,39 +514,45 @@ final class _App {
       ..listen(hermesOpenTurnsProvider, (_, _) {});
   }
 
-  Future<void> _asks({required bool asResponse}) async {
-    await database.chatsDao.upsertLocalOnlyChat(
-      rows: ChatBlobMapper.blobToRows(
-        blob: {
-          'title': 'Tides',
-          'history': {
-            'currentId': 'answer',
-            'messages': {
-              'question': {
-                'id': 'question',
-                'parentId': null,
-                'childrenIds': ['answer'],
-                'role': 'user',
-                'content': _asked,
-                'timestamp': 1,
-              },
-              'answer': {
-                'id': 'answer',
-                'parentId': 'question',
-                'childrenIds': <String>[],
-                'role': 'assistant',
-                'content': '',
-                'timestamp': 1,
+  Future<void> _asks({
+    required bool asResponse,
+    required bool temporary,
+  }) async {
+    final chatId = temporary ? newTemporaryChatId(null) : 'chat-1';
+    if (!temporary) {
+      await database.chatsDao.upsertLocalOnlyChat(
+        rows: ChatBlobMapper.blobToRows(
+          blob: {
+            'title': 'Tides',
+            'history': {
+              'currentId': 'answer',
+              'messages': {
+                'question': {
+                  'id': 'question',
+                  'parentId': null,
+                  'childrenIds': ['answer'],
+                  'role': 'user',
+                  'content': _asked,
+                  'timestamp': 1,
+                },
+                'answer': {
+                  'id': 'answer',
+                  'parentId': 'question',
+                  'childrenIds': <String>[],
+                  'role': 'assistant',
+                  'content': '',
+                  'timestamp': 1,
+                },
               },
             },
           },
-        },
-        chatId: 'chat-1',
-        title: 'Tides',
-        createdAt: 1,
-        updatedAt: 1,
-      ),
-    );
+          chatId: 'chat-1',
+          title: 'Tides',
+          createdAt: 1,
+          updatedAt: 1,
+        ),
+      );
+    }
     final at = DateTime.utc(2026, 12, 31);
     final question = ChatMessage(
       id: 'question',
@@ -564,17 +574,17 @@ final class _App {
         'parentId': 'question',
       },
     );
+    final chat = Conversation(
+      id: chatId,
+      title: 'Tides',
+      createdAt: at,
+      updatedAt: at,
+      messages: [question, answer],
+    );
     app.read(activeConversationProvider.notifier).set(
-      withChatStorageProvenance(
-        Conversation(
-          id: 'chat-1',
-          title: 'Tides',
-          createdAt: at,
-          updatedAt: at,
-          messages: [question, answer],
-        ),
-        ChatStorageKind.openWebUi,
-      ),
+      temporary
+          ? chat
+          : withChatStorageProvenance(chat, ChatStorageKind.openWebUi),
     );
     app.read(chatMessagesProvider.notifier).setMessages([question, answer]);
     unawaited(
@@ -731,6 +741,16 @@ void main() {
           });
         }
       }
+
+      fakeTimeTest('left at it in a temporary chat, it is stopped once the connection is '
+          'deleted', () async {
+        final it = await _App.answering(hermes(), temporary: true);
+        await it.switchTo(_pier);
+        check(it.hermes.wasStopped).isFalse();
+        await it.connections.deleteConnection(_harbour);
+        await pumpEventQueue();
+        check(it.hermes.wasStopped).isTrue();
+      });
 
       fakeTimeTest('left as the deletion of its connection waits, it is stopped', () async {
         final it = await _App.answering(hermes());

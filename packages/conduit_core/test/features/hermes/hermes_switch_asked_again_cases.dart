@@ -141,13 +141,14 @@ void _askedAgainCases(String wire, _Hermes Function() hermes) {
       });
     }
   }
-  if (overApi) return;
-  for (final ended in [false, true]) {
+  for (final ended in [false, if (!overApi) true]) {
     fakeTimeTest("over $wire, an answer left in a chat of Hermes's own list is "
         '${ended ? 'let be, ended by then,' : 'stopped'} once its connection is deleted',
         () async {
       final it = _App(hermes());
-      (it.hermes as _Gateway).stored.transcript = _wasThere();
+      if (it.hermes case final _Gateway gateway) {
+        gateway.stored.transcript = _wasThere();
+      }
       await it._start();
       it._opensHermesChat();
       await pumpEventQueue();
