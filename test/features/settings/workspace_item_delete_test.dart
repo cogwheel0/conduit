@@ -15,6 +15,9 @@ final class _Surface extends SettingsSurface {
   final closed = <String>[];
   final said = <String>[];
 
+  /// Of those, what may hold a server's own words, and is taken back with its account.
+  final foreign = <String>[];
+
   @override
   Future<void> closeDetail(String detailId) async => closed.add(detailId);
 
@@ -25,7 +28,10 @@ final class _Surface extends SettingsSurface {
     bool isError = false,
     bool foreignWords = false,
     bool Function()? whileMeant,
-  }) async => said.add(message);
+  }) async {
+    said.add(message);
+    if (foreignWords && whileMeant!()) foreign.add(message);
+  }
 }
 
 final _surface = Provider<_Surface>(_Surface.new);
@@ -78,6 +84,7 @@ void main() {
       answer.completeError(error);
       await pumpEventQueue();
       check(surface.said).deepEquals(told);
+      check(surface.foreign).deepEquals(told);
     });
   }
 }
