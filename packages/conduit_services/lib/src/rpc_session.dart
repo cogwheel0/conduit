@@ -1457,6 +1457,7 @@ class RpcSession {
       (q) => _requireChannels().messages(q),
     );
     _on(ConduitMethodSpecs.channelsPost, (p) => _requireChannels().post(p));
+    _on(ConduitMethodSpecs.channelsUnsent, (q) => _requireChannels().unsent(q));
     _on(ConduitMethodSpecs.channelsDropUnsent, (p) async {
       await _requireChannels().dropUnsent(p);
       return ok;

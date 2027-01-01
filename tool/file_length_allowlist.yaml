@@ -26,7 +26,6 @@ files:
   desktop/crates/app/src/views/admin/state.rs: 2441
   desktop/crates/app/src/views/approvals.rs: 2827
   desktop/crates/app/src/views/calendar/mod.rs: 1867
-  desktop/crates/app/src/views/channels/mod.rs: 1569
   desktop/crates/app/src/views/chat/blocks.rs: 2233
   desktop/crates/app/src/views/chat/composer.rs: 7442
   desktop/crates/app/src/views/chat/diagrams.rs: 1623

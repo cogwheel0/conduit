@@ -4,13 +4,18 @@
 //! no window of the server's copy before that. One that failed stays where it
 //! was sent, for Retry, and goes by itself when the daemon finds it on the
 //! server after all: the refusal names the id it is then told as gone under.
+//!
+//! The daemon stores those, and tells of them with the newest page, also after a
+//! restart. One that never reached it is this window's alone, which keeps it while
+//! something else is shown.
 
 use std::time::Duration;
 
-use conduit_protocol::{ChannelReplyPreview, ChannelSenderKind, ChannelUser};
+use conduit_protocol::{
+    ChannelMessageRef, ChannelReplyPreview, ChannelSenderKind, ChannelUnsentDto, ChannelUser,
+};
 
 use super::*;
-use crate::stores::composer::OneShot;
 
 /// The daemon answers a post within its own limits, one after the other: given
 /// up on here first, it could be sent and shown as not sent.
@@ -24,17 +29,6 @@ pub struct Written {
     pub files: Vec<conduit_protocol::ChannelFileDto>,
     /// The thread it is for.
     pub parent_id: Option<String>,
-    pub used: OneShot,
-}
-
-/// A message that wasn't sent, for its box again.
-#[derive(Clone, Debug)]
-pub struct Unsent {
-    pub written: Written,
-    /// The message it answered, and how many choices of one there had been
-    /// ([`ChannelStore::reply_choices`]).
-    pub answers: Option<String>,
-    pub choices: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -42,16 +36,72 @@ pub struct Sending {
     /// As it is shown; its id is this window's.
     pub message: ChannelMessageDto,
     pub failed: bool,
-    unsent: Unsent,
+    written: Written,
+    /// The message it answers.
+    answers: Option<String>,
     /// The newest message there was as it was written, 0 where there was none: known
     /// at the latest with the first page read.
     there_ms: Option<i64>,
     /// What the daemon calls it, once it failed.
     send_id: Option<String>,
+    /// The server can have it only as a later message than this.
+    since_ms: i64,
+    /// What others that were out with it became.
+    others: Vec<String>,
     version: u64,
 }
 
 impl Sending {
+    /// One that the daemon keeps: nobody knows whether the server has it.
+    fn kept(unsent: ChannelUnsentDto) -> Self {
+        let ChannelUnsentDto { message, after_ms } = unsent;
+        Self {
+            written: Written {
+                // With its mentions written out.
+                text: message.content.clone(),
+                mentions: vec![],
+                files: message.files.clone(),
+                parent_id: message.parent_id.clone(),
+            },
+            answers: message.reply_to_id.clone(),
+            send_id: Some(message.id.clone()),
+            since_ms: since(after_ms, message.created_at_ms),
+            others: vec![],
+            there_ms: after_ms,
+            failed: true,
+            version: 0,
+            message,
+        }
+    }
+
+    /// Whether the daemon can mean this one with `other`, which it gave no name.
+    fn is(&self, other: &Sending) -> bool {
+        self.failed
+            && self.send_id.is_none()
+            && self.message.created_at_ms <= other.message.created_at_ms
+            && self.written.parent_id == other.written.parent_id
+            && self.answers == other.answers
+            && self.says_as(&other.message)
+    }
+
+    /// Whether `message` has its words and files.
+    fn says_as(&self, message: &ChannelMessageDto) -> bool {
+        let sent = self.written.files.iter().map(|f| &f.id);
+        sent.eq(message.files.iter().map(|f| &f.id))
+            && (self.written.text.trim() == message.content.trim()
+                || !self.written.mentions.is_empty() && self.message.display == message.display)
+    }
+
+    /// Whether the server's `message`, of the same place, can be this one.
+    fn can_be(&self, message: &ChannelMessageDto) -> bool {
+        message.mine
+            && message.sender_kind == ChannelSenderKind::User
+            && message.created_at_ms > self.since_ms
+            && message.reply_to_id == self.answers
+            && !self.others.contains(&message.id)
+            && self.says_as(message)
+    }
+
     /// Where it stands among the messages' times: at the end while it is on its
     /// way, and as long as it isn't known what was there as it was written.
     fn place(&self) -> i64 {
@@ -59,17 +109,23 @@ impl Sending {
     }
 }
 
+/// The newest message there was as one was written at `at_ms`; where that isn't known,
+/// a little before it, as the server's clock can be another.
+fn since(there_ms: Option<i64>, at_ms: i64) -> i64 {
+    there_ms.unwrap_or_else(|| at_ms.saturating_sub(60_000))
+}
+
 impl ChannelStore {
     /// `channels.post`: shown at the end at once, in the thread of its parent
     /// when it has one, else as an answer to the message being replied to, if
     /// any. The answer is the message where it wasn't sent and this channel is
-    /// closed by then: nothing shows it here any more.
+    /// closed by then: who shows the channel next has it ([`Self::take_back`]).
     pub fn post(
         &mut self,
         written: Written,
         me: String,
         cx: &mut Context<Self>,
-    ) -> futures::channel::oneshot::Receiver<Option<Unsent>> {
+    ) -> futures::channel::oneshot::Receiver<Option<Sending>> {
         if let Some(stop) = self.pace.sent() {
             self.say_typing(stop, cx);
         }
@@ -114,13 +170,12 @@ impl ChannelStore {
         };
         let there_ms = self.newest(written.parent_id.as_ref());
         self.sending.push(Sending {
+            since_ms: since(there_ms, message.created_at_ms),
+            others: vec![],
             message,
             failed: false,
-            unsent: Unsent {
-                written,
-                answers,
-                choices: self.reply_choices,
-            },
+            written,
+            answers,
             there_ms,
             send_id: None,
             version: 0,
@@ -134,7 +189,7 @@ impl ChannelStore {
         &mut self,
         id: &str,
         cx: &mut Context<Self>,
-    ) -> Option<futures::channel::oneshot::Receiver<Option<Unsent>>> {
+    ) -> Option<futures::channel::oneshot::Receiver<Option<Sending>>> {
         let at = (self.sending.iter()).position(|s| s.message.id == id && s.failed)?;
         let mut again = self.sending.remove(at);
         again.failed = false;
@@ -147,14 +202,12 @@ impl ChannelStore {
         &mut self,
         id: String,
         cx: &mut Context<Self>,
-    ) -> futures::channel::oneshot::Receiver<Option<Unsent>> {
+    ) -> futures::channel::oneshot::Receiver<Option<Sending>> {
         let (back, unsent) = futures::channel::oneshot::channel();
         let Some(sending) = self.sending.iter().find(|s| s.message.id == id) else {
             return unsent;
         };
-        let Unsent {
-            written, answers, ..
-        } = sending.unsent.clone();
+        let (written, answers) = (sending.written.clone(), sending.answers.clone());
         let call = self.rpc.call_with_timeout::<methods::ChannelsPost>(
             &ChannelPost {
                 channel_id: self.channel_id.clone(),
@@ -183,13 +236,16 @@ impl ChannelStore {
         id: &str,
         result: Result<ChannelMessageDto, RpcError>,
         cx: &mut Context<Self>,
-    ) -> Option<Unsent> {
+    ) -> Option<Sending> {
         let at = self.sending.iter().position(|s| s.message.id == id)?;
         let unsent = match result {
             Ok(message) => {
                 let sent = self.sending.remove(at);
+                for other in &mut self.sending {
+                    other.others.push(message.id.clone());
+                }
                 // In the same step, so that it is there once.
-                match &sent.unsent.written.parent_id {
+                match &sent.written.parent_id {
                     None => self.list.upsert(message),
                     Some(parent) => {
                         if let Some(t) = self.thread.as_mut().filter(|t| &t.parent_id == parent) {
@@ -201,13 +257,11 @@ impl ChannelStore {
             }
             Err(e) => {
                 log::warn!("channels.post: {e}");
-                if self.closed {
-                    Some(self.sending.remove(at).unsent)
-                } else {
-                    self.sending[at].failed = true;
-                    self.sending[at].send_id = e.args.get("sendId").cloned();
-                    None
-                }
+                self.sending[at].failed = true;
+                self.sending[at].send_id = e.args.get("sendId").cloned();
+                let closed = self.closed.then(|| self.sending.remove(at));
+                self.find_unnamed();
+                closed
             }
         };
         self.touch(cx);
@@ -220,23 +274,134 @@ impl ChannelStore {
     pub(super) fn place_unsent(&mut self, parent: Option<&String>) {
         let newest = self.newest(parent).unwrap_or(0);
         for s in &mut self.sending {
-            if s.unsent.written.parent_id.as_ref() == parent {
+            if s.written.parent_id.as_ref() == parent {
                 s.there_ms.get_or_insert(newest);
             }
         }
     }
 
-    /// Lets go of message `id`, which wasn't sent.
+    /// What the daemon keeps unsent of the channel, or of the thread `parent`. It knows
+    /// best what became of those it has named; those it never heard of stay.
+    pub(super) fn adopt_unsent(&mut self, parent: Option<&String>, kept: Vec<ChannelUnsentDto>) {
+        let named: Vec<String> = kept.iter().map(|u| u.message.id.clone()).collect();
+        self.sending.retain(|s| {
+            s.written.parent_id.as_ref() != parent
+                || !s.failed
+                || (s.send_id.as_ref()).is_none_or(|id| named.contains(id))
+        });
+        let mut left = vec![];
+        for unsent in kept {
+            let unsent = Sending::kept(unsent);
+            if self.sending.iter().any(|s| s.send_id == unsent.send_id) {
+                continue;
+            }
+            match self.sending.iter_mut().find(|s| s.is(&unsent)) {
+                Some(own) => own.send_id = unsent.send_id,
+                None => left.push(unsent),
+            }
+        }
+        self.sending.splice(0..0, left);
+        self.find_unnamed();
+    }
+
+    /// One that wasn't sent, and that the daemon gave no name, goes where the messages
+    /// have it: nobody will tell of it, and Retry would send it twice. Not while another
+    /// with its words is on its way, whose message that can be.
+    pub(super) fn find_unnamed(&mut self) {
+        let out: Vec<Sending> = (self.sending.iter().filter(|s| !s.failed).cloned()).collect();
+        let mut found: Vec<String> = vec![];
+        self.sending.retain(|s| {
+            if !s.failed || s.send_id.is_some() || out.iter().any(|o| s.says_as(&o.message)) {
+                return true;
+            }
+            let there = match (&s.written.parent_id, &self.thread) {
+                (None, _) => self.list.messages(),
+                (Some(p), Some(t)) if &t.parent_id == p => t.list.messages(),
+                _ => return true,
+            };
+            let its = there.iter().find(|m| !found.contains(&m.id) && s.can_be(m));
+            found.extend(its.map(|m| m.id.clone()));
+            its.is_none()
+        });
+    }
+
+    /// The channel, or its thread `parent`, can't be read: the daemon tells what it
+    /// keeps unsent there.
+    pub(super) fn read_unsent(&mut self, parent: Option<String>, cx: &mut Context<Self>) {
+        let call = self
+            .rpc
+            .call::<methods::ChannelsUnsent>(&ChannelMessagesQuery {
+                channel_id: self.channel_id.clone(),
+                parent_id: parent.clone(),
+                older: false,
+            });
+        let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| match result {
+                Ok(page) => {
+                    s.adopt_unsent(parent.as_ref(), page.unsent);
+                    s.touch(cx);
+                }
+                Err(e) => log::warn!("channels.unsent: {e}"),
+            });
+        });
+        self.keep(task);
+    }
+
+    /// Lets go of message `id`, which wasn't sent. It is back where the daemon
+    /// couldn't delete it.
     pub fn drop_unsent(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.sending.retain(|s| s.message.id != id || !s.failed);
+        let Some(at) = (self.sending.iter()).position(|s| s.message.id == id && s.failed) else {
+            return;
+        };
+        let dropped = self.sending.remove(at);
+        // It keeps one it has named, and would bring it back.
+        if let Some(message_id) = dropped.send_id.clone() {
+            let call = self
+                .rpc
+                .call::<methods::ChannelsDropUnsent>(&ChannelMessageRef {
+                    channel_id: self.channel_id.clone(),
+                    message_id,
+                });
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let Err(e) = call.await else { return };
+                log::warn!("channels.dropUnsent: {e}");
+                let _ = this.update(cx, |s, cx| {
+                    if !s.sending.iter().any(|s| s.send_id == dropped.send_id) {
+                        s.sending.insert(at.min(s.sending.len()), dropped);
+                        s.touch(cx);
+                    }
+                });
+            })
+            .detach();
+        }
         self.touch(cx);
     }
 
-    /// The channel closes: those that weren't sent go back to their boxes.
-    pub(super) fn take_unsent(&mut self) -> Vec<Unsent> {
+    /// The channel closes: those that weren't sent, for when it is shown again.
+    pub(super) fn take_unsent(&mut self) -> Vec<Sending> {
         let (failed, out) = (self.sending.drain(..)).partition(|s: &Sending| s.failed);
         self.sending = out;
-        failed.into_iter().map(|s: Sending| s.unsent).collect()
+        failed
+    }
+
+    /// Those that weren't sent while the channel was shown before, or since.
+    pub fn take_back(&mut self, unsent: Vec<Sending>, cx: &mut Context<Self>) {
+        if unsent.is_empty() {
+            return;
+        }
+        for mut unsent in unsent {
+            if unsent.send_id.is_some() && self.sending.iter().any(|s| s.send_id == unsent.send_id)
+            {
+                continue;
+            }
+            // Another store counted it.
+            self.sent_count += 1;
+            unsent.message.id = format!("sending-{}", self.sent_count);
+            self.sending.push(unsent);
+        }
+        self.find_unnamed();
+        self.touch(cx);
     }
 
     /// The daemon says that messages went: one that wasn't sent is there after
@@ -261,7 +426,7 @@ impl ChannelStore {
         };
         let held = all.len();
         for s in &self.sending {
-            if s.unsent.written.parent_id.as_ref() != parent {
+            if s.written.parent_id.as_ref() != parent {
                 continue;
             }
             // Behind the ones it was sent after, its own included.
@@ -321,7 +486,6 @@ pub(crate) mod tests {
             mentions: vec![],
             files: vec![],
             parent_id: parent.map(Into::into),
-            used: OneShot::default(),
         }
     }
 
@@ -419,10 +583,14 @@ pub(crate) mod tests {
     fn one_not_sent_before_the_list_was_there_stands_at_its_end(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::ChannelsOpen>(details("c1"));
-        daemon.returns::<methods::ChannelsMessages>(page(
-            vec![message("m2", 20, "At six"), message("m1", 10, "Tide?")],
-            false,
-        ));
+        // By the time it answers, both have failed.
+        daemon.returns::<methods::ChannelsMessages>(ChannelMessages {
+            unsent: vec![kept("s1", "s1", 50, None), kept("s2", "s2", 51, None)],
+            ..page(
+                vec![message("m2", 20, "At six"), message("m1", 10, "Tide?")],
+                false,
+            )
+        });
         let list = daemon.hold::<methods::ChannelsMessages>();
         let rpc = daemon.rpc();
         let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
@@ -446,6 +614,216 @@ pub(crate) mod tests {
         );
     }
 
+    fn kept(id: &str, text: &str, at: i64, after_ms: Option<i64>) -> ChannelUnsentDto {
+        let mut message = message(id, at, text);
+        message.mine = true;
+        ChannelUnsentDto { message, after_ms }
+    }
+
+    /// What an earlier run left stands behind what was there then. It goes out as it was
+    /// written, or is let go of, and the daemon hears of that.
+    #[gpui_kit::test]
+    fn what_the_daemon_kept_is_there_and_can_go_out_or_go(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChannelsOpen>(details("c1"));
+        daemon.once::<methods::ChannelsDropUnsent>(Err(conduit_daemon::protocol::error(
+            "internal",
+            "not deleted",
+        )));
+        daemon.once::<methods::ChannelsDropUnsent>(Ok(conduit_protocol::OkResult { ok: true }));
+        daemon.returns::<methods::ChannelsMessages>(ChannelMessages {
+            unsent: vec![
+                kept("s1", "For <@U:u2|Juniper>", 50, Some(10)),
+                kept("s2", "Two", 51, Some(10)),
+                kept("s3", "Nobody knew", 52, None),
+            ],
+            ..page(
+                vec![message("m2", 20, "Six"), message("m1", 10, "Tide?")],
+                false,
+            )
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+        cx.run_until_parked();
+        let all = [
+            "Tide?",
+            "For <@U:u2|Juniper>!",
+            "Two!",
+            "Six",
+            // Written before anything was known: behind what the first page has.
+            "Nobody knew!",
+        ];
+        assert_eq!(shown(&store, cx), all);
+        assert!(daemon.calls::<methods::ChannelsPost>().is_empty());
+        // Read once more, they are there once.
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx), all);
+
+        store.update(cx, |s, cx| s.drop_unsent("s2", cx));
+        assert!(!shown(&store, cx).contains(&"Two!".to_string()));
+        cx.run_until_parked();
+        // The daemon couldn't.
+        assert_eq!(shown(&store, cx), all);
+
+        store.update(cx, |s, cx| s.drop_unsent("s2", cx));
+        cx.run_until_parked();
+        let dropped = daemon.calls::<methods::ChannelsDropUnsent>();
+        assert_eq!(dropped.len(), 2);
+        assert_eq!(dropped[1]["messageId"], "s2");
+
+        daemon.returns::<methods::ChannelsPost>(message("m3", 60, "For Juniper"));
+        store.update(cx, |s, cx| drop(s.send_again("s1", cx)));
+        cx.run_until_parked();
+        let post = daemon.calls::<methods::ChannelsPost>().pop().unwrap();
+        assert_eq!(post["content"], "For <@U:u2|Juniper>");
+        assert_eq!(
+            shown(&store, cx),
+            ["Tide?", "Six", "Nobody knew!", "For Juniper"]
+        );
+    }
+
+    /// A start without a connection: what an earlier run left is there all the same, in
+    /// the channel and in a thread, and once when the channel can be read.
+    #[gpui_kit::test]
+    fn what_was_kept_is_there_while_the_channel_cant_be_read(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChannelsOpen>(details("c1"));
+        let away = || conduit_daemon::protocol::error("net.connectionFailed", "away");
+        daemon.on::<methods::ChannelsMessages>(move |_| Err(away()));
+        daemon.on::<methods::ChannelsUnsent>(|query| {
+            let unsent = match query["parentId"].as_str() {
+                None => kept("s1", "One", 50, Some(10)),
+                Some(parent) => {
+                    let mut unsent = kept("s2", "In the thread", 51, None);
+                    unsent.message.parent_id = Some(parent.into());
+                    unsent
+                }
+            };
+            let page = ChannelMessages {
+                unsent: vec![unsent],
+                ..page(vec![], false)
+            };
+            Ok(serde_json::to_value(page).unwrap())
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx), ["One!"]);
+        store.update(cx, |s, cx| s.open_thread(Some("m1".into()), cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(s.failed.is_some());
+            let thread = s.shown(Some(&"m1".to_string()));
+            assert_eq!(thread.len(), 1);
+            assert_eq!(thread[0].content, "In the thread");
+        });
+        daemon.returns::<methods::ChannelsMessages>(ChannelMessages {
+            unsent: vec![kept("s1", "One", 50, Some(10))],
+            ..page(
+                vec![message("m2", 20, "Six"), message("m1", 10, "Tide?")],
+                false,
+            )
+        });
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx), ["Tide?", "One!", "Six"]);
+    }
+
+    /// The daemon went away over a message: the window has it as its own, and the daemon,
+    /// once it is there again, too. One it never heard of stays.
+    #[gpui_kit::test]
+    fn one_that_both_have_is_there_once(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = open(&daemon, cx);
+        for text in ["Stored", "Never heard"] {
+            daemon.once::<methods::ChannelsPost>(Err(conduit_daemon::protocol::error(
+                "rpc.timeout",
+                "gone",
+            )));
+            post(&store, text, cx);
+            cx.run_until_parked();
+        }
+        daemon.once::<methods::ChannelsPost>(Err(refusal("s9")));
+        post(&store, "Let go of elsewhere", cx);
+        cx.run_until_parked();
+        daemon.returns::<methods::ChannelsMessages>(ChannelMessages {
+            unsent: vec![kept("s1", "Stored", i64::MAX, Some(10))],
+            ..page(vec![message("m1", 10, "Tide?")], false)
+        });
+        store.update(cx, |s, cx| s.fetch(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx), ["Tide?", "Stored!", "Never heard!"]);
+        store.update(cx, |s, cx| {
+            s.on_event(&told(vec![message("m2", 20, "Stored")], &["s1"]), cx)
+        });
+        assert_eq!(shown(&store, cx), ["Tide?", "Never heard!", "Stored"]);
+    }
+
+    /// The daemon went away over a message, and the server has it: it stands there once,
+    /// however that comes out, and no older or other one of the same words counts.
+    #[gpui_kit::test]
+    fn one_without_a_name_goes_where_the_messages_have_it(cx: &mut TestAppContext) {
+        let mine = |id: &str, at: i64, text: &str| {
+            let mut message = message(id, at, text);
+            message.mine = true;
+            message
+        };
+        let gone = || conduit_daemon::protocol::error("rpc.timeout", "gone");
+        for told_by_event in [false, true] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ChannelsOpen>(details("c1"));
+            let first = vec![mine("m1", 10, "Yes")];
+            daemon.returns::<methods::ChannelsMessages>(page(first.clone(), false));
+            let rpc = daemon.rpc();
+            let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+            cx.run_until_parked();
+            daemon.once::<methods::ChannelsPost>(Err(gone()));
+            post(&store, "Yes", cx);
+            cx.run_until_parked();
+            store.update(cx, |s, cx| s.fetch(cx));
+            cx.run_until_parked();
+            assert_eq!(shown(&store, cx), ["Yes", "Yes!"], "an older one");
+            store.update(cx, |s, cx| {
+                s.on_event(&told(vec![message("m2", 20, "Yes")], &[]), cx)
+            });
+            assert_eq!(shown(&store, cx), ["Yes", "Yes!", "Yes"], "somebody else's");
+
+            let its = mine("m3", 30, "Yes");
+            if told_by_event {
+                store.update(cx, |s, cx| s.on_event(&told(vec![its], &[]), cx));
+            } else {
+                let now = vec![its, message("m2", 20, "Yes"), first[0].clone()];
+                daemon.returns::<methods::ChannelsMessages>(page(now, false));
+                store.update(cx, |s, cx| s.fetch(cx));
+                cx.run_until_parked();
+            }
+            assert_eq!(shown(&store, cx), ["Yes", "Yes", "Yes"]);
+        }
+    }
+
+    /// Two with the same words, of which the server took one: the other one waits.
+    #[gpui_kit::test]
+    fn one_without_a_name_is_not_taken_for_another_that_was_sent(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = open(&daemon, cx);
+        let mut sent = message("m2", 20, "Yes");
+        sent.mine = true;
+        daemon.once::<methods::ChannelsPost>(Err(conduit_daemon::protocol::error(
+            "rpc.timeout",
+            "gone",
+        )));
+        daemon.once::<methods::ChannelsPost>(Ok(sent.clone()));
+        let answers = daemon.hold::<methods::ChannelsPost>();
+        post(&store, "Yes", cx);
+        post(&store, "Yes", cx);
+        cx.run_until_parked();
+        answers.release();
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.on_event(&told(vec![sent], &[]), cx));
+        assert_eq!(shown(&store, cx), ["Tide?", "Yes!", "Yes"]);
+    }
+
     /// Written before the first page: it stands behind what that has, also when that is
     /// nothing, and before what comes later, also when that is heard during the read or
     /// before the refusal.
@@ -455,7 +833,15 @@ pub(crate) mod tests {
             for refused_late in [false, true] {
                 let daemon = FakeDaemon::new();
                 daemon.returns::<methods::ChannelsOpen>(details("c1"));
-                daemon.returns::<methods::ChannelsMessages>(page(first.clone(), false));
+                // The daemon has it among the unsent once it has failed.
+                let unsent = match refused_late {
+                    false => vec![kept("s1", "One", 50, None)],
+                    true => vec![],
+                };
+                daemon.returns::<methods::ChannelsMessages>(ChannelMessages {
+                    unsent,
+                    ..page(first.clone(), false)
+                });
                 let list = daemon.hold::<methods::ChannelsMessages>();
                 let rpc = daemon.rpc();
                 let store =

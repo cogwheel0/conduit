@@ -233,7 +233,7 @@ impl ChannelTimeline {
                 &store.app_replies,
                 store.list.has_older,
                 store.loaded,
-                store.failed.is_some(),
+                store.failed.is_some() && store.list.messages().is_empty(),
                 &Local::now(),
             ),
             Source::Thread(parent) => match &store.thread {
@@ -242,7 +242,7 @@ impl ChannelTimeline {
                     &store.shown(Some(parent)),
                     &store.app_replies,
                     thread.list.has_older,
-                    thread.failed.is_some(),
+                    thread.failed.is_some() && thread.list.messages().is_empty(),
                     &Local::now(),
                 ),
                 _ => vec![],
@@ -805,8 +805,8 @@ impl ChannelTimeline {
                     failed,
                     reason: None,
                     own: false,
-                    retry: Rc::new(move |_, window, cx| {
-                        let _ = pane.update(cx, |p, cx| p.send_again(&message, window, cx));
+                    retry: Rc::new(move |_, _, cx| {
+                        let _ = pane.update(cx, |p, cx| p.send_again(&message, cx));
                     }),
                 };
                 let content = super::unsent::content(column.into_any_element(), state, &l, &t);

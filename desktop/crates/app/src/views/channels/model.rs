@@ -64,8 +64,8 @@ impl TimelineRow {
 }
 
 /// A channel's rows: `messages` oldest first, `replies` the app answers on
-/// show, `has_older` whether earlier messages are left, `unread` whether they
-/// could not be read last.
+/// show, `has_older` whether earlier messages are left, `unread` whether none could be
+/// read: then only what wasn't sent is there, under why.
 pub fn channel_rows<Tz: TimeZone>(
     messages: &[ChannelMessageDto],
     replies: &[ChannelAppReplyEvent],
@@ -74,10 +74,12 @@ pub fn channel_rows<Tz: TimeZone>(
     unread: bool,
     now: &DateTime<Tz>,
 ) -> Vec<TimelineRow> {
-    if unread && messages.is_empty() {
-        return vec![TimelineRow::Unread];
-    }
     let mut rows = Vec::with_capacity(messages.len() + 8);
+    if unread {
+        rows.push(TimelineRow::Unread);
+        push_messages(&mut rows, messages, replies, true, now);
+        return rows;
+    }
     if has_older {
         rows.push(TimelineRow::Older);
     }
@@ -100,7 +102,6 @@ pub fn thread_rows<Tz: TimeZone>(
     unread: bool,
     now: &DateTime<Tz>,
 ) -> Vec<TimelineRow> {
-    let unread = unread && replies.is_empty();
     let mut rows = Vec::with_capacity(replies.len() + 4);
     if let Some(parent) = parent {
         rows.push(TimelineRow::Parent(parent.id.clone()));
@@ -116,9 +117,7 @@ pub fn thread_rows<Tz: TimeZone>(
     }
     if unread {
         rows.push(TimelineRow::Unread);
-        return rows;
-    }
-    if has_older {
+    } else if has_older {
         rows.push(TimelineRow::Older);
     }
     push_messages(&mut rows, replies, app_replies, false, now);
@@ -323,7 +322,7 @@ mod tests {
             message("d", "u2", t + 120_000 + GROUP_WINDOW_MS + 1),
             message("e", "u2", t + 120_000 + GROUP_WINDOW_MS + 2),
         ];
-        let rows = channel_rows(&messages, &[reply("d")], true, true, true, &noon);
+        let rows = channel_rows(&messages, &[reply("d")], true, true, false, &noon);
         assert_eq!(rows[0], TimelineRow::Older);
         assert_eq!(rows[1], TimelineRow::Day(noon.date_naive()));
         assert_eq!(
@@ -404,6 +403,26 @@ mod tests {
             [TimelineRow::Empty]
         );
         assert!(channel_rows(&[], &[], false, false, false, &two).is_empty());
+    }
+
+    /// What wasn't sent stands under it.
+    #[test]
+    fn why_nothing_could_be_read_stands_over_what_was_not_sent() {
+        let noon = Local.with_ymd_and_hms(2026, 11, 10, 12, 0, 0).unwrap();
+        let t = noon.timestamp_millis();
+        let unsent = [message("a", "u1", t)];
+        let keys =
+            |rows: Vec<TimelineRow>| -> Vec<String> { rows.iter().map(TimelineRow::key).collect() };
+        let unread = TimelineRow::Unread.key();
+        assert_eq!(
+            keys(channel_rows(&unsent, &[], false, true, true, &noon)),
+            [unread.as_str(), "day-2026-11-10", "m-a"]
+        );
+        let parent = message("p", "u1", t - 1);
+        assert_eq!(
+            keys(thread_rows(Some(&parent), &unsent, &[], false, true, &noon)),
+            ["p-p", unread.as_str(), "m-a"]
+        );
     }
 
     #[test]

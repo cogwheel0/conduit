@@ -39,14 +39,12 @@ extension _Sending on ChannelsService {
       // A window can have had it from here, as one that wasn't sent.
       if (unsent != null) _unsentGone(channelId, parentId, unsent);
       return _message(_shown(message)!);
-    } on RpcError {
-      rethrow;
     } on Object catch (error) {
-      _sameAccount(session);
-      final told = tailscaleRefusalRpcError(error);
+      final told = _refusalUnder(session) ?? tailscaleRefusalRpcError(error);
       throw RpcError(
         code: told?.code ?? failedOrNotReachedCode(error),
-        // Found on the server later, it is told as gone under this id.
+        // Found on the server later, it is told as gone under this id, and with the
+        // next page it is not among the unsent: also once another account is in use.
         args: {...?told?.args, 'sendId': sending.id},
         debugMessage: 'not posted: ${error.runtimeType}',
       );

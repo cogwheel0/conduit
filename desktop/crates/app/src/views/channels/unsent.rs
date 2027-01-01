@@ -88,37 +88,31 @@ impl ChannelPane {
     }
 
     /// Both stay until it is known what comes of the message, though the pane may
-    /// go: its words then go back to its box.
+    /// go: one that wasn't sent is there again with the channel.
     pub(super) fn follow_post(
         &mut self,
-        answer: futures::channel::oneshot::Receiver<Option<sending::Unsent>>,
-        window: &mut Window,
+        answer: futures::channel::oneshot::Receiver<Option<sending::Sending>>,
         cx: &mut Context<Self>,
     ) {
         self.words.update(cx, |w, _| w.posts());
         let (words, store) = (self.words.clone(), self.store.clone());
-        cx.spawn_in(window, async move |_, cx| {
+        cx.spawn(async move |_, cx| {
             let unsent = answer.await.ok().flatten();
             drop(store);
-            let _ = cx.update(|window, cx| {
-                words.update(cx, |w, cx| {
-                    w.posted();
-                    if let Some(unsent) = unsent {
-                        w.not_sent(unsent);
-                        if w.shown.is_some() {
-                            w.put_back(window, cx);
-                        }
-                    }
-                });
+            words.update(cx, |w, cx| {
+                w.posted();
+                if let Some(unsent) = unsent {
+                    w.not_sent(vec![unsent], cx);
+                }
             });
         })
         .detach();
     }
 
     /// Retry on message `id`, which wasn't sent.
-    pub fn send_again(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn send_again(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(answer) = self.store.update(cx, |s, cx| s.send_again(id, cx)) {
-            self.follow_post(answer, window, cx);
+            self.follow_post(answer, cx);
         }
     }
 }

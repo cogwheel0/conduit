@@ -50,6 +50,17 @@ fn written(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> String {
     pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx))
 }
 
+/// The channel's messages that weren't sent.
+fn unsent(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> Vec<String> {
+    pane.read_with(vcx, |p, cx| {
+        let store = p.store.read(cx);
+        (store.shown(None).iter())
+            .filter(|m| store.sending(&m.id).is_some_and(|s| s.failed))
+            .map(|m| m.content.clone())
+            .collect()
+    })
+}
+
 /// The message the next post answers.
 fn answers(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> Option<String> {
     pane.read_with(vcx, |p, cx| p.store.read(cx).replying_to.clone())
@@ -369,24 +380,16 @@ fn a_reply_chosen_and_nothing_written_is_there_again(cx: &mut TestAppContext) {
     assert_eq!(answers(&pane, vcx).as_deref(), Some("m3"));
 }
 
-/// The channel is open again by the time its post is refused: what the post
-/// answered comes back with its words, unless another reply was chosen.
+/// The channel is open again by the time its post is refused, or not yet: the message
+/// stands among the others with what it answers, and the box keeps what was begun since.
 #[gpui_kit::test]
-fn a_refused_reply_reaches_the_channel_opened_again(cx: &mut TestAppContext) {
-    let (daemon, stores, vcx) = bench(cx);
-    daemon.on::<methods::ChannelsPost>(|_| {
-        Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
-    });
-    let (area, vcx) = area(&stores, vcx);
-    // Chosen in the channel opened again; an empty one is taken back at once.
-    for (chosen, left_again, then) in [
-        (None, false, Some("m3")),
-        (Some("m5"), false, Some("m5")),
-        (Some(""), false, None),
-        (None, true, Some("m3")),
-        (Some("m5"), true, Some("m5")),
-        (Some(""), true, None),
-    ] {
+fn a_refused_message_reaches_the_channel_opened_again(cx: &mut TestAppContext) {
+    for (opened, chosen) in [(true, None), (true, Some("m5")), (false, None)] {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.on::<methods::ChannelsPost>(|_| {
+            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+        });
+        let (area, vcx) = area(&stores, vcx);
         let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
         write(&pane, "Kelp on the slipway", vcx);
         let held = daemon.hold_one::<methods::ChannelsPost>(0);
@@ -395,33 +398,34 @@ fn a_refused_reply_reaches_the_channel_opened_again(cx: &mut TestAppContext) {
             p.composer.update(cx, |c, cx| c.submit(window, cx));
         });
         vcx.run_until_parked();
-        assert_eq!(answers(&pane, vcx), None);
         drop(pane);
-        show(&stores, &area, Some("c2"), vcx);
-        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
-        if let Some(id) = chosen {
-            pane.update_in(vcx, |p, window, cx| {
-                p.reply_to("m5".into(), window, cx);
-                if id.is_empty() {
-                    p.store.update(cx, |s, cx| s.reply_to(None, cx));
-                }
-            });
-        }
-        drop(pane);
-        if left_again {
-            show(&stores, &area, Some("c2"), vcx);
+        let other = show(&stores, &area, Some("c2"), vcx).unwrap();
+        if opened {
+            let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+            write(&pane, "Bring boots", vcx);
+            if let Some(id) = chosen {
+                pane.update_in(vcx, |p, window, cx| p.reply_to(id.into(), window, cx));
+            }
+        } else {
+            assert!(unsent(&other, vcx).is_empty());
         }
         held.release();
         vcx.run_until_parked();
         let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
-        assert_eq!(written(&pane, vcx), "Kelp on the slipway");
-        assert_eq!(answers(&pane, vcx).as_deref(), then, "{chosen:?}");
-        write(&pane, "", vcx);
+        assert_eq!(unsent(&pane, vcx), ["Kelp on the slipway"], "{opened}");
+        let words = if opened { "Bring boots" } else { "" };
+        assert_eq!(written(&pane, vcx), words);
+        assert_eq!(answers(&pane, vcx).as_deref(), chosen);
+
+        // And it goes out from there as it was.
         pane.update(vcx, |p, cx| {
-            p.store.update(cx, |s, cx| s.reply_to(None, cx))
+            let id = p.store.read(cx).shown(None).last().unwrap().id.clone();
+            p.send_again(&id, cx)
         });
-        drop(pane);
-        show(&stores, &area, Some("c2"), vcx);
+        vcx.run_until_parked();
+        let post = daemon.calls::<methods::ChannelsPost>().pop().unwrap();
+        assert_eq!(post["content"], "Kelp on the slipway");
+        assert_eq!(post["replyToId"], "m3");
     }
 }
 
@@ -484,6 +488,8 @@ fn words_that_went_with_their_person_stay_gone(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     let composer = words.read_with(vcx, |w, _| w.composer.clone());
     assert_eq!(composer.read_with(vcx, |c, cx| c.text(cx)), "");
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    assert!(unsent(&pane, vcx).is_empty());
     assert!(words.read_with(vcx, |w, _| w.sends_no_file()));
 }
 
@@ -522,74 +528,32 @@ fn a_refused_thread_post_leaves_the_channels_reply(cx: &mut TestAppContext) {
     assert_eq!(answers(&pane, vcx), None);
 }
 
+/// What wasn't sent stays where it stood as the channel is left and shown again, as often
+/// as that is, and the box keeps its own words.
 #[gpui_kit::test]
-fn a_post_refused_after_the_channel_was_left_gives_its_words_back(cx: &mut TestAppContext) {
+fn a_message_that_was_not_sent_stays_in_the_list(cx: &mut TestAppContext) {
     let (daemon, stores, vcx) = bench(cx);
-    daemon.on::<methods::ChannelsPost>(|_| {
-        Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
-    });
     let (area, vcx) = area(&stores, vcx);
+    daemon.on::<methods::ChannelsPost>(|_| {
+        Err(conduit_daemon::protocol::error(
+            "net.connectionFailed",
+            "away",
+        ))
+    });
     let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
-    write(&pane, "Kelp on the slipway", vcx);
-    let held = daemon.hold_one::<methods::ChannelsPost>(0);
+    write(&pane, "Low tide at six", vcx);
     pane.update_in(vcx, |p, window, cx| {
         p.composer.update(cx, |c, cx| c.submit(window, cx))
     });
     vcx.run_until_parked();
-    assert_eq!(written(&pane, vcx), "");
+    write(&pane, "Bring boots", vcx);
     drop(pane);
-
-    show(&stores, &area, Some("c2"), vcx);
-    held.release();
-    vcx.run_until_parked();
-    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
-    assert_eq!(written(&pane, vcx), "Kelp on the slipway");
-}
-
-/// What wasn't sent goes back to its own box as the channel goes, behind what is
-/// written there by then: at once or, still on its way, as it fails.
-#[gpui_kit::test]
-fn a_message_that_was_not_sent_goes_back_behind_the_words_there(cx: &mut TestAppContext) {
-    use crate::stores::channel::sending::tests::written as message;
-
-    let (daemon, stores, vcx) = bench(cx);
-    let (area, vcx) = area(&stores, vcx);
-    let away = || conduit_daemon::protocol::error("net.connectionFailed", "away");
-    for late in [false, true] {
-        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
-        write(&pane, "", vcx);
-        daemon.on::<conduit_protocol::methods::ChannelsPost>(move |_| Err(away()));
-        let held = late.then(|| daemon.hold::<conduit_protocol::methods::ChannelsPost>());
-        pane.update_in(vcx, |p, window, cx| {
-            p.store
-                .update(cx, |s, cx| s.reply_to(Some("m1".into()), cx));
-            let mut written = message("Low tide at six", None);
-            written.used = p.composer_store.read(cx).one_shot();
-            let answer = p
-                .store
-                .update(cx, |s, cx| s.post(written, "Robin".into(), cx));
-            p.follow_post(answer, window, cx);
-        });
-        vcx.run_until_parked();
-        assert_eq!(answers(&pane, vcx), None);
-        write(&pane, "Bring boots", vcx);
-
+    for _ in 0..2 {
         let other = show(&stores, &area, Some("c2"), vcx).unwrap();
-        if let Some(held) = held {
-            held.release();
-            vcx.run_until_parked();
-        }
-        assert_eq!(written(&other, vcx), "");
+        assert!(unsent(&other, vcx).is_empty());
         let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
-        assert_eq!(
-            written(&pane, vcx),
-            "Bring boots\n\nLow tide at six",
-            "late: {late}"
-        );
-        assert_eq!(answers(&pane, vcx).as_deref(), Some("m1"));
-        pane.update_in(vcx, |p, _, cx| {
-            p.store.update(cx, |s, cx| s.reply_to(None, cx))
-        });
+        assert_eq!(unsent(&pane, vcx), ["Low tide at six"]);
+        assert_eq!(written(&pane, vcx), "Bring boots");
     }
 }
 

@@ -1879,6 +1879,11 @@
       "result": "ChannelMessageDto"
     },
     {
+      "name": "channels.unsent",
+      "params": "ChannelMessagesQuery",
+      "result": "ChannelMessages"
+    },
+    {
       "name": "channels.dropUnsent",
       "params": "ChannelMessageRef",
       "result": "OkResult"
