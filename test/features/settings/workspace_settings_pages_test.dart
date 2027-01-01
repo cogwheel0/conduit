@@ -706,6 +706,10 @@ void main() {
       await rig.change(_modelRow('name'), 'Café');
       await rig.change(_modelRow('name'), 'Café Guide 3.5');
       check(id()).equals('cafe-guide-35');
+      await rig.change(_modelRow('name'), 'Мой бот');
+      await rig.change(_modelRow('save'));
+      check(rig.page(_newModel).announcement)
+          .equals(_l10n.workspaceModelIdRequired);
       await rig.change(_modelRow('id'), 'guide');
       check(id()).equals('guide');
       await rig.change(_modelRow('name'), 'Harbour Guide');

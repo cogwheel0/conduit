@@ -36,6 +36,7 @@ class Tools:
     test('keeps the letter under any accent', () {
       check(WorkspaceToolContent.nameToId('Dvořák Łódź'))
           .equals('dvorak_lodz');
+      check(WorkspaceToolContent.nameToId('Мой бот')).equals('');
     });
 
     test('trims leading and trailing underscores', () {

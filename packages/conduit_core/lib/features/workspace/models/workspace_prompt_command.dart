@@ -12,6 +12,7 @@ abstract final class WorkspacePromptCommand {
   static final RegExp _valid = RegExp(r'^[a-zA-Z0-9_-]+$');
   static final RegExp _leadingSlashes = RegExp(r'^/+');
   static final RegExp _whitespace = RegExp(r'\s+');
+  static final RegExp _letterOrDigit = RegExp('[a-z0-9]');
   static final RegExp _illegal = RegExp(r'[^a-zA-Z0-9_-]');
 
   /// The bare token submitted to the server: trimmed, with any leading slashes
@@ -35,9 +36,13 @@ abstract final class WorkspacePromptCommand {
   /// `slugify`: fold accents, collapse whitespace to hyphens, drop anything
   /// outside `[a-zA-Z0-9-_]`, and lowercase. Used to auto-fill the command in
   /// create mode until the user edits it manually.
+  ///
+  /// Empty where no letter or digit is left, as for a name in another script:
+  /// hyphens alone would be the command of every such prompt.
   static String slugify(String name) {
-    return plainLetters(name.trim())
+    final slug = plainLetters(name.trim())
         .replaceAll(_whitespace, '-')
         .replaceAll(_illegal, '');
+    return _letterOrDigit.hasMatch(slug) ? slug : '';
   }
 }

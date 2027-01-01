@@ -64,7 +64,9 @@ void main() {
         // Another script has no such letter.
         ('調査 Bot', '-bot'),
         ('調査', ''),
-        ('Мой бот', '-'),
+        // Nothing but hyphens would be the same for every such name.
+        ('Мой бот', ''),
+        ('- _', ''),
       ]) {
         check(because: name, WorkspacePromptCommand.slugify(name))
             .equals(command);
