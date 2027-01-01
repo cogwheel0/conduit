@@ -2766,7 +2766,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Не удалось создать папку.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Не удалось переименовать папку.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Переименовать папку",
   "@workspaceKnowledgeRenameFolder": {
@@ -6124,6 +6128,7 @@
   "chatShareUnavailableHermes": "У чатов Hermes нет ссылок для общего доступа.",
   "chatShareUnavailableReadOnly": "Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться.",
   "chatShareUnavailableUnsent": "Этого чата ещё нет на вашем сервере. Поделиться им можно будет, когда он там появится.",
+  "composerSkillsLeftOut": "Эта модель не может использовать навыки из Open WebUI, поэтому они отправляются обычным текстом: {names}",
   "chatContextNotTaken": "Эта модель не может использовать заметки, знания и веб-страницы. Удалите их, чтобы отправить.",
   "visualizationFallbackTitle": "Визуализация",
   "visualizationDrawingPreview": "Рисуется предпросмотр…",

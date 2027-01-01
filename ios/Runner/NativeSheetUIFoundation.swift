@@ -537,6 +537,8 @@ enum NativeSheetSettingsStyle {
         content.imageToTextPadding = iconSpacing
     }
 
+    /// Call as a row is configured, with its own colours: a theme change
+    /// reloads the tables, and they use their cells again.
     static func applyCellStyle(_ cell: UITableViewCell) {
         cell.backgroundColor = NativeSheetTheme.shared.surface
         cell.preservesSuperviewLayoutMargins = true

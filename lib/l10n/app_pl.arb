@@ -5795,7 +5795,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Nie można utworzyć folderu.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Nie można zmienić nazwy folderu.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Zmień nazwę folderu",
   "@workspaceKnowledgeRenameFolder": {
@@ -11424,6 +11428,14 @@
   "chatShareUnavailableHermes": "Czaty Hermes nie mają linków do udostępnienia.",
   "chatShareUnavailableReadOnly": "Ten czat należy do kogoś innego, więc nie możesz go udostępnić.",
   "chatShareUnavailableUnsent": "Tego czatu nie ma jeszcze na Twoim serwerze. Udostępnisz go, gdy się tam znajdzie.",
+  "composerSkillsLeftOut": "Ten model nie może używać umiejętności z Open WebUI, więc zostaną wysłane jako zwykły tekst: {names}",
+  "@composerSkillsLeftOut": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "chatContextNotTaken": "Ten model nie może używać notatek, wiedzy ani stron internetowych. Usuń je, aby wysłać.",
   "visualizationFallbackTitle": "Wizualizacja",
   "visualizationDrawingPreview": "Rysowanie podglądu…",

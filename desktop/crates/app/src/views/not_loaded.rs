@@ -1,7 +1,7 @@
 //! What couldn't be read, with Try Again beside it.
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, ClickHandler, settings_row};
+use conduit_components::views::kit::{Button, ClickHandler, setting_row, settings_row};
 use conduit_components::views::settings::settings_section;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Div, SharedString, div, px};
@@ -16,7 +16,12 @@ pub enum Unread {
     AskedAgain,
 }
 
-fn try_again(id: &'static str, asked: bool, retry: ClickHandler, cx: &App) -> impl IntoElement {
+fn try_again(
+    id: &'static str,
+    asked: bool,
+    retry: ClickHandler,
+    cx: &App,
+) -> impl IntoElement + use<> {
     div().debug_selector(move || id.into()).child(
         Button::new(id, cx.l10n().desktop_try_again())
             .disabled(asked)
@@ -59,13 +64,38 @@ pub fn unread_row(
     retry: ClickHandler,
     cx: &App,
 ) -> AnyElement {
+    let (says, again) = parts(id, text, unread, retry, cx);
+    settings_row(None, says, None, again, cx).into_any_element()
+}
+
+/// [`unread_row`] in a form, whose labels start at the card's inset: no row there has
+/// an icon.
+pub fn form_unread_row(
+    id: &'static str,
+    text: String,
+    unread: Unread,
+    retry: ClickHandler,
+    cx: &App,
+) -> AnyElement {
+    let (says, again) = parts(id, text, unread, retry, cx);
+    setting_row(says, None, again, cx).into_any_element()
+}
+
+/// What the row says, and its button.
+fn parts(
+    id: &'static str,
+    text: String,
+    unread: Unread,
+    retry: ClickHandler,
+    cx: &App,
+) -> (String, impl IntoElement + use<>) {
     let asked = unread == Unread::AskedAgain;
     let says = if asked {
         cx.l10n().desktop_loading()
     } else {
         text
     };
-    settings_row(None, says, None, try_again(id, asked, retry, cx), cx).into_any_element()
+    (says, try_again(id, asked, retry, cx))
 }
 
 /// The settings group `title` when what it shows couldn't be read.

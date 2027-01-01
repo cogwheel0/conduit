@@ -5462,7 +5462,6 @@ private final class NativeSheetDropdownTableViewCell: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
-        NativeSheetSettingsStyle.applyCellStyle(self)
 
         rootStack.axis = .vertical
         rootStack.spacing = 8
@@ -5476,24 +5475,20 @@ private final class NativeSheetDropdownTableViewCell: UITableViewCell {
         textStack.spacing = 2
         textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        iconView.tintColor = NativeSheetTheme.shared.icon
         iconView.contentMode = .scaleAspectFit
         iconView.setContentHuggingPriority(.required, for: .horizontal)
 
         titleLabel.font = .preferredFont(forTextStyle: .body)
-        titleLabel.textColor = NativeSheetTheme.shared.foreground
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
 
         subtitleLabel.font = .preferredFont(forTextStyle: .footnote)
-        subtitleLabel.textColor = NativeSheetTheme.shared.secondaryForeground
         subtitleLabel.adjustsFontForContentSizeCategory = true
         subtitleLabel.numberOfLines = 0
 
         button.titleLabel?.font = .preferredFont(forTextStyle: .body)
         button.titleLabel?.adjustsFontForContentSizeCategory = true
         button.titleLabel?.numberOfLines = 2
-        button.tintColor = NativeSheetTheme.shared.icon
         button.contentHorizontalAlignment = .leading
         button.showsMenuAsPrimaryAction = true
         button.changesSelectionAsPrimaryAction = true
@@ -5528,7 +5523,16 @@ private final class NativeSheetDropdownTableViewCell: UITableViewCell {
         button.menu = nil
     }
 
+    private func applyTheme() {
+        NativeSheetSettingsStyle.applyCellStyle(self)
+        iconView.tintColor = NativeSheetTheme.shared.icon
+        titleLabel.textColor = NativeSheetTheme.shared.foreground
+        subtitleLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+        button.tintColor = NativeSheetTheme.shared.icon
+    }
+
     func configure(item: NativeSheetItem, onValueChanged: @escaping (String) -> Void) {
+        applyTheme()
         titleLabel.text = item.title
         subtitleLabel.text = item.subtitle
         subtitleLabel.isHidden = item.subtitle?.isEmpty ?? true
@@ -5588,19 +5592,16 @@ private final class NativeSheetMultilineTextTableViewCell: UITableViewCell, UITe
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
-        NativeSheetSettingsStyle.applyCellStyle(self)
         stack.axis = .vertical
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         captionLabel.font = .preferredFont(forTextStyle: .caption1)
-        captionLabel.textColor = NativeSheetTheme.shared.secondaryForeground
         captionLabel.adjustsFontForContentSizeCategory = true
         captionLabel.numberOfLines = 0
         textView.font = .preferredFont(forTextStyle: .body)
         textView.adjustsFontForContentSizeCategory = true
         textView.layer.cornerCurve = .continuous
         textView.layer.cornerRadius = 12
-        textView.backgroundColor = NativeSheetTheme.shared.input
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         textView.delegate = self
         textView.isScrollEnabled = false
@@ -5626,11 +5627,18 @@ private final class NativeSheetMultilineTextTableViewCell: UITableViewCell, UITe
         textView.text = ""
     }
 
+    private func applyTheme() {
+        NativeSheetSettingsStyle.applyCellStyle(self)
+        captionLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+        textView.backgroundColor = NativeSheetTheme.shared.input
+    }
+
     func configure(
         item: NativeSheetItem,
         value: String,
         onTextChanged: @escaping (String) -> Void
     ) {
+        applyTheme()
         captionLabel.text = item.title
         textView.text = value
         textView.accessibilityLabel = item.title
@@ -5664,30 +5672,24 @@ private final class NativeSheetTextFieldTableViewCell: UITableViewCell {
             : reuseIdentifier == Self.reuseIds[3] ? EmojiTextField() : UITextField()
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
-        NativeSheetSettingsStyle.applyCellStyle(self)
 
         stack.axis = .vertical
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         titleLabel.font = .preferredFont(forTextStyle: .body)
-        titleLabel.textColor = NativeSheetTheme.shared.foreground
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
 
         subtitleLabel.font = .preferredFont(forTextStyle: .footnote)
-        subtitleLabel.textColor = NativeSheetTheme.shared.secondaryForeground
         subtitleLabel.adjustsFontForContentSizeCategory = true
         subtitleLabel.numberOfLines = 0
 
         textField.font = .preferredFont(forTextStyle: .body)
         textField.adjustsFontForContentSizeCategory = true
-        textField.backgroundColor = NativeSheetTheme.shared.input
         textField.layer.cornerRadius = 12
         textField.layer.cornerCurve = .continuous
         textField.clipsToBounds = true
-        textField.textColor = NativeSheetTheme.shared.foreground
-        textField.tintColor = NativeSheetTheme.shared.accent
         textField.returnKeyType = .done
         textField.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 44))
         textField.leftViewMode = .always
@@ -5738,12 +5740,22 @@ private final class NativeSheetTextFieldTableViewCell: UITableViewCell {
         }
     }
 
+    private func applyTheme() {
+        NativeSheetSettingsStyle.applyCellStyle(self)
+        titleLabel.textColor = NativeSheetTheme.shared.foreground
+        subtitleLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+        textField.backgroundColor = NativeSheetTheme.shared.input
+        textField.textColor = NativeSheetTheme.shared.foreground
+        textField.tintColor = NativeSheetTheme.shared.accent
+    }
+
     func configure(
         item: NativeSheetItem,
         value: String,
         onTextChanged: @escaping (String) -> Void,
         onReturn: @escaping () -> Void
     ) {
+        applyTheme()
         titleLabel.text = item.title
         subtitleLabel.text = item.subtitle
         subtitleLabel.isHidden = item.subtitle?.isEmpty ?? true
@@ -5793,12 +5805,10 @@ private final class NativeSheetReadOnlyTextTableViewCell: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
-        NativeSheetSettingsStyle.applyCellStyle(self)
         stack.axis = .vertical
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         captionLabel.font = .preferredFont(forTextStyle: .caption1)
-        captionLabel.textColor = NativeSheetTheme.shared.secondaryForeground
         captionLabel.adjustsFontForContentSizeCategory = true
         captionLabel.numberOfLines = 0
         textView.font = .preferredFont(forTextStyle: .body)
@@ -5824,7 +5834,13 @@ private final class NativeSheetReadOnlyTextTableViewCell: UITableViewCell {
         nil
     }
 
+    private func applyTheme() {
+        NativeSheetSettingsStyle.applyCellStyle(self)
+        captionLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+    }
+
     func configure(item: NativeSheetItem) {
+        applyTheme()
         captionLabel.text = item.title
         textView.text = (item.value as? String) ?? item.subtitle ?? ""
     }
@@ -5841,8 +5857,6 @@ private final class NativeSheetCodeTableViewCell: UITableViewCell, UITextViewDel
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
-        NativeSheetSettingsStyle.applyCellStyle(self)
-        textView.tintColor = NativeSheetTheme.shared.accent
         textView.backgroundColor = .clear
         textView.textContainerInset = UIEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
         // Code is typed as is.
@@ -5944,11 +5958,17 @@ private final class NativeSheetCodeTableViewCell: UITableViewCell, UITextViewDel
         setCode("")
     }
 
+    private func applyTheme() {
+        NativeSheetSettingsStyle.applyCellStyle(self)
+        textView.tintColor = NativeSheetTheme.shared.accent
+    }
+
     func configure(
         item: NativeSheetItem,
         value: String,
         onTextChanged: @escaping (String) -> Void
     ) {
+        applyTheme()
         if textView.text != value { setCode(value) }
         textView.isEditable = !item.disabled
         textView.accessibilityLabel = item.title
@@ -6080,7 +6100,6 @@ private final class NativeSheetSliderTableViewCell: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
-        NativeSheetSettingsStyle.applyCellStyle(self)
         stack.axis = .vertical
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -6088,13 +6107,11 @@ private final class NativeSheetSliderTableViewCell: UITableViewCell {
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
         subtitleLabel.font = .preferredFont(forTextStyle: .footnote)
-        subtitleLabel.textColor = NativeSheetTheme.shared.secondaryForeground
         subtitleLabel.adjustsFontForContentSizeCategory = true
         subtitleLabel.numberOfLines = 0
         valueLabel.font = .preferredFont(forTextStyle: .body)
         valueLabel.adjustsFontForContentSizeCategory = true
         valueLabel.textAlignment = .natural
-        valueLabel.textColor = NativeSheetTheme.shared.secondaryForeground
         slider.addTarget(self, action: #selector(sliderEditingChanged), for: .valueChanged)
         slider.addTarget(self, action: #selector(sliderReleased), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         contentView.addSubview(stack)
@@ -6120,7 +6137,14 @@ private final class NativeSheetSliderTableViewCell: UITableViewCell {
         onCommit = nil
     }
 
+    private func applyTheme() {
+        NativeSheetSettingsStyle.applyCellStyle(self)
+        subtitleLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+        valueLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+    }
+
     func configure(item: NativeSheetItem, onValueCommitted: @escaping (Double) -> Void) {
+        applyTheme()
         boundItem = item
         onCommit = onValueCommitted
         titleLabel.text = item.title
@@ -6389,7 +6413,6 @@ private final class NativeSheetSourceTableViewCell: UITableViewCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        NativeSheetSettingsStyle.applyCellStyle(self)
         rootStack.axis = .vertical
         rootStack.spacing = 6
         rootStack.translatesAutoresizingMaskIntoConstraints = false
@@ -6401,7 +6424,6 @@ private final class NativeSheetSourceTableViewCell: UITableViewCell {
         indexLabel.font = UIFontMetrics(forTextStyle: .caption1)
             .scaledFont(for: .systemFont(ofSize: 12, weight: .semibold))
         indexLabel.adjustsFontForContentSizeCategory = true
-        indexLabel.textColor = NativeSheetTheme.shared.secondaryForeground
         indexLabel.textAlignment = .natural
         indexLabel.setContentHuggingPriority(.required, for: .horizontal)
         indexLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -6413,18 +6435,15 @@ private final class NativeSheetSourceTableViewCell: UITableViewCell {
         titleLabel.font = UIFontMetrics(forTextStyle: .body)
             .scaledFont(for: .systemFont(ofSize: 17, weight: .semibold))
         titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.textColor = NativeSheetTheme.shared.foreground
         titleLabel.numberOfLines = 2
 
         detailLabel.font = .preferredFont(forTextStyle: .caption1)
         detailLabel.adjustsFontForContentSizeCategory = true
-        detailLabel.textColor = NativeSheetTheme.shared.secondaryForeground
         detailLabel.numberOfLines = 1
         detailLabel.lineBreakMode = .byTruncatingMiddle
 
         snippetLabel.font = .preferredFont(forTextStyle: .footnote)
         snippetLabel.adjustsFontForContentSizeCategory = true
-        snippetLabel.textColor = NativeSheetTheme.shared.secondaryForeground
         snippetLabel.numberOfLines = 4
 
         contentView.addSubview(rootStack)
@@ -6449,7 +6468,16 @@ private final class NativeSheetSourceTableViewCell: UITableViewCell {
         nil
     }
 
+    private func applyTheme() {
+        NativeSheetSettingsStyle.applyCellStyle(self)
+        indexLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+        titleLabel.textColor = NativeSheetTheme.shared.foreground
+        detailLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+        snippetLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+    }
+
     func configure(item: NativeSheetItem) {
+        applyTheme()
         titleLabel.text = item.title
         detailLabel.text = item.sourceDisplayUrl ?? item.sourceDisplayType
         detailLabel.isHidden = detailLabel.text?.isEmpty ?? true
@@ -6473,7 +6501,6 @@ private final class NativeSheetSourceTableViewCell: UITableViewCell {
 
         accessoryType = item.url == nil ? .none : .disclosureIndicator
         selectionStyle = item.url == nil ? .none : .default
-        NativeSheetSettingsStyle.applyCellStyle(self)
     }
 }
 
@@ -6498,7 +6525,6 @@ private final class NativeSheetStatusTableViewCell: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
-        NativeSheetSettingsStyle.applyCellStyle(self)
 
         rootStack.axis = .vertical
         rootStack.spacing = 10
@@ -6508,7 +6534,6 @@ private final class NativeSheetStatusTableViewCell: UITableViewCell {
         headerStack.alignment = .top
         headerStack.spacing = NativeSheetSettingsStyle.iconSpacing
 
-        iconView.tintColor = NativeSheetTheme.shared.icon
         iconView.contentMode = .scaleAspectFit
         iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(
             pointSize: NativeSheetSettingsStyle.iconSize,
@@ -6523,13 +6548,11 @@ private final class NativeSheetStatusTableViewCell: UITableViewCell {
         titleLabel.font = UIFontMetrics(forTextStyle: .body)
             .scaledFont(for: .systemFont(ofSize: 17, weight: .semibold))
         titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.textColor = NativeSheetTheme.shared.foreground
         titleLabel.numberOfLines = 0
 
         querySectionLabel.text = nativeLocalized("native.sheet.searches", "Searches")
         querySectionLabel.font = .preferredFont(forTextStyle: .caption1)
         querySectionLabel.adjustsFontForContentSizeCategory = true
-        querySectionLabel.textColor = NativeSheetTheme.shared.secondaryForeground
 
         queryStack.axis = .vertical
         queryStack.spacing = 6
@@ -6538,7 +6561,6 @@ private final class NativeSheetStatusTableViewCell: UITableViewCell {
         linkSectionLabel.text = nativeLocalized("native.sheet.sources", "Sources")
         linkSectionLabel.font = .preferredFont(forTextStyle: .caption1)
         linkSectionLabel.adjustsFontForContentSizeCategory = true
-        linkSectionLabel.textColor = NativeSheetTheme.shared.secondaryForeground
 
         linkStack.axis = .vertical
         linkStack.spacing = 6
@@ -6574,10 +6596,19 @@ private final class NativeSheetStatusTableViewCell: UITableViewCell {
         clearArrangedSubviews(from: linkStack)
     }
 
+    private func applyTheme() {
+        NativeSheetSettingsStyle.applyCellStyle(self)
+        iconView.tintColor = NativeSheetTheme.shared.icon
+        titleLabel.textColor = NativeSheetTheme.shared.foreground
+        querySectionLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+        linkSectionLabel.textColor = NativeSheetTheme.shared.secondaryForeground
+    }
+
     func configure(
         item: NativeSheetItem,
         onOpenLink: @escaping (URL) -> Void
     ) {
+        applyTheme()
         titleLabel.text = item.title
         let symbolName = item.pending ? "circle.dotted" : "circle.fill"
         iconView.image = UIImage(systemName: symbolName)
