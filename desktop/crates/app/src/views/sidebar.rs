@@ -5783,10 +5783,9 @@ impl SidebarView {
     /// phone.
     fn duplicate(&mut self, chat_id: &str, cx: &mut Context<Self>) {
         let toasts = self.stores.toasts.clone();
-        if !toasts.update(cx, |t, cx| t.start_copy(chat_id, cx)) {
+        let Some(copying) = toasts.update(cx, |t, cx| t.start_copy(chat_id, cx)) else {
             return;
-        }
-        let source = chat_id.to_string();
+        };
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<conduit_protocol::methods::ChatsClone>(&conduit_protocol::ChatRef {
             id: chat_id.to_string(),
@@ -5799,7 +5798,7 @@ impl SidebarView {
         let scope = accounts.read(cx).scope_key();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = call.await;
-            toasts.update(cx, |t, cx| t.copied(&source, cx));
+            toasts.update(cx, |t, cx| t.done(copying, cx));
             let _ = this.update(cx, |s, cx| match result {
                 Ok(_) if accounts.read(cx).is_another(&scope) => {}
                 Ok(copy) => {

@@ -70,7 +70,7 @@ Future<void> branchHermesChatFromMessage(
   // A chat chosen while the branch is made wins: the branch waits in the
   // list.
   final navigation = ref.read(hermesSessionNavigationEpochProvider);
-  final copied = startChatCopy(context, sessionId);
+  final copied = startHermesSessionCopy(context, sessionId);
   if (copied == null) return;
   try {
     final branch = await ref

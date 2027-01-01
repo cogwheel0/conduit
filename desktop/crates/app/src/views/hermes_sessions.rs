@@ -330,10 +330,10 @@ pub fn rename(stores: &Stores, session: &HermesSessionRef, title: &str, cx: &mut
 /// Fork: a copy of the session joins the list (the phone's Fork opens
 /// nothing either).
 fn fork(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
-    if !(stores.toasts).update(cx, |t, cx| t.start_copy(&session.id, cx)) {
+    let chat_id = crate::stores::navigation::hermes_chat_id(&session.id);
+    let Some(copying) = (stores.toasts).update(cx, |t, cx| t.start_copy(&chat_id, cx)) else {
         return;
-    }
-    let source = session.id.clone();
+    };
     let call = stores
         .connection
         .read(cx)
@@ -342,12 +342,21 @@ fn fork(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
     let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
-        (stores.toasts).update(cx, |t, cx| t.copied(&source, cx));
         cx.update(|cx| match result {
-            Ok(_) => stores.areas.update(cx, |a, cx| {
-                a.refresh(crate::stores::navigation::Area::Hermes, cx)
-            }),
+            Ok(_) => {
+                stores.areas.update(cx, |a, cx| {
+                    a.refresh(crate::stores::navigation::Area::Hermes, cx)
+                });
+                // It is there once the list has it.
+                let toasts = stores.toasts.clone();
+                crate::stores::areas::once_hermes_read(
+                    &stores.areas,
+                    move |cx| toasts.update(cx, |t, cx| t.done(copying, cx)),
+                    cx,
+                );
+            }
             Err(e) => {
+                (stores.toasts).update(cx, |t, cx| t.done(copying, cx));
                 log::warn!("hermes.forkSession: {e}");
                 let text = cx.l10n().hermes_session_fork_failed();
                 tell(&stores, &opened, NoticeLevel::Warning, text, cx);
@@ -474,10 +483,9 @@ pub fn continue_chat(
 /// Branch from Here on reply `message_id` of Hermes chat `chat_id`: the
 /// new session's chat opens.
 pub fn branch(stores: &Stores, chat_id: &str, message_id: &str, cx: &mut App) {
-    if !(stores.toasts).update(cx, |t, cx| t.start_copy(chat_id, cx)) {
+    let Some(copying) = (stores.toasts).update(cx, |t, cx| t.start_copy(chat_id, cx)) else {
         return;
-    }
-    let source = chat_id.to_string();
+    };
     let call = stores
         .connection
         .read(cx)
@@ -489,7 +497,7 @@ pub fn branch(stores: &Stores, chat_id: &str, message_id: &str, cx: &mut App) {
     let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
-        (stores.toasts).update(cx, |t, cx| t.copied(&source, cx));
+        (stores.toasts).update(cx, |t, cx| t.done(copying, cx));
         cx.update(|cx| match result {
             Ok(session) => open(&stores, &opened, &session, cx),
             Err(e) => {
@@ -576,6 +584,62 @@ mod tests {
     }
 
     /// Delete… of a hidden session takes it out of Hidden Chats too, once
+    /// Fork and Branch from Here of one session are one copy, said until the list has it.
+    /// Once another connection is in use nothing is left of it, and that one's session
+    /// of the same id can be copied.
+    #[gpui_kit::test]
+    fn a_sessions_copy_is_one_until_the_list_has_it(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::navigation::Area;
+        use crate::views::sheet::bench::{bench, hermes};
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<methods::HermesForkSession>(session(false, false, false));
+        let uses = |id: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            (stores.hermes_admin).update(vcx, |s, cx| s.adopt_connections(hermes(id), cx));
+            vcx.run_until_parked();
+        };
+        uses("a", vcx);
+        (stores.areas).update(vcx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
+        vcx.run_until_parked();
+        let said = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            vcx.run_until_parked();
+            let copying = L10n::new("en").chat_copying();
+            stores.toasts.read_with(vcx, |t, _| {
+                t.toasts.iter().filter(|t| t.message == copying).count()
+            })
+        };
+        let asked = |daemon: &crate::stores::rpc::fake::FakeDaemon| {
+            let forks = daemon.calls::<methods::HermesForkSession>().len();
+            (forks, daemon.calls::<methods::HermesHistoryBranch>().len())
+        };
+        let forks = daemon.hold::<methods::HermesForkSession>();
+        let list = daemon.hold::<methods::HermesSessions>();
+        vcx.update(|_, cx| {
+            fork(&stores, &named("s1"), cx);
+            branch(&stores, "local:hermes_s1", "m1", cx);
+        });
+        assert_eq!(said(vcx), 1);
+        forks.release();
+        assert_eq!(said(vcx), 1, "the list has no copy yet");
+        vcx.update(|_, cx| branch(&stores, "local:hermes_s1", "m1", cx));
+        vcx.run_until_parked();
+        assert_eq!(asked(&daemon), (1, 0));
+        list.release();
+        assert_eq!(said(vcx), 0);
+
+        let forks = daemon.hold::<methods::HermesForkSession>();
+        vcx.update(|_, cx| fork(&stores, &named("s1"), cx));
+        assert_eq!(said(vcx), 1);
+        uses("b", vcx);
+        assert_eq!(said(vcx), 0);
+        vcx.update(|_, cx| fork(&stores, &named("s1"), cx));
+        vcx.run_until_parked();
+        assert_eq!(asked(&daemon), (3, 0));
+        forks.release();
+        assert_eq!(said(vcx), 0);
+    }
+
     /// Undo Last Turn that Hermes did not answer may have been made: it
     /// says so, and whether the chat was read again, never "Try again"
     /// (that could undo a second turn). One Hermes refused keeps the

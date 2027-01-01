@@ -14,6 +14,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../l10n/app_localizations_en.dart';
@@ -165,7 +166,8 @@ class HermesSessionTile extends ConsumerWidget {
     WidgetRef ref,
     String owner,
   ) async {
-    final copied = startChatCopy(context, session.id);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final copied = startHermesSessionCopy(context, session.id);
     if (copied == null) return;
     await runHermesSessionAction(
       context,
@@ -173,7 +175,16 @@ class HermesSessionTile extends ConsumerWidget {
       () async {
         try {
           requireHermesSessionOwner(ref, owner);
-          await ref.read(hermesSessionsProvider.notifier).fork(session.id);
+          final copy = await ref
+              .read(hermesSessionsProvider.notifier)
+              .fork(session.id);
+          if (copy == null) return;
+          // It is made, and there once the list, read again for it, has it.
+          try {
+            await readFirstAnswer(container, hermesSessionsProvider);
+          } catch (_) {
+            // The list says itself that it could not be read.
+          }
         } finally {
           copied();
         }
