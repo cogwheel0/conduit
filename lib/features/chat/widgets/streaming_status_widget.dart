@@ -165,7 +165,11 @@ class _StreamingStatusWidgetState extends State<StreamingStatusWidget> {
       padding: EdgeInsets.zero,
       builder: (ctx) {
         return DraggableScrollableSheet(
-          initialChildSize: DraggableModalSheetSizes.initialChildSize,
+          initialChildSize: sheetOpenSize(
+            ctx,
+            DraggableModalSheetSizes.initialChildSize,
+            full: DraggableModalSheetSizes.maxChildSize,
+          ),
           minChildSize: DraggableModalSheetSizes.minChildSize,
           maxChildSize: DraggableModalSheetSizes.maxChildSize,
           expand: false,
