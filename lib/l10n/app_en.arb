@@ -15049,6 +15049,15 @@
       }
     }
   },
+  "toolMessageSentWithout": "Your message was sent without {tool}.",
+  "@toolMessageSentWithout": {
+    "description": "Status line in an answer, in place of toolSignInMessageSentWithout once the user has signed in to the tool: this answer went without it. tool is the tool's name.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
   "toolSignInsTitle": "Tool Sign-Ins",
   "@toolSignInsTitle": {
     "description": "Settings row under Chats, and the title of its page: the tools (MCP servers of an Open WebUI server) the user signed in to themselves, each with Sign Out."

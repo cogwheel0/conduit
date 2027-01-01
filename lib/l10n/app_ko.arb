@@ -5893,6 +5893,7 @@
   "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다. 이 서버의 웹 페이지에서는 일부 실시간 영상이 작동하지 않습니다.",
   "toolSignInNotSetUp": "이 도구의 로그인이 서버에 올바르게 설정되지 않았습니다. 관리자에게 문의하세요.",
   "toolSignInMessageSentWithout": "{tool}에 로그인해야 하므로 메시지가 이 도구 없이 전송되었습니다.",
+  "toolMessageSentWithout": "메시지가 {tool} 없이 전송되었습니다.",
   "toolSignInsTitle": "도구 로그인",
   "toolSignInsDescription": "이 서버에서 직접 로그인한 도구",
   "toolSignInsNone": "로그인한 도구가 없습니다.",

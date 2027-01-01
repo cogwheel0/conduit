@@ -6127,6 +6127,7 @@
   "tailscaleAlwaysNote": "Conduit si collega a questo server solo tramite Tailscale. Finché Tailscale non è connesso, non si collega affatto. Alcuni video dal vivo nelle sue pagine web non funzionano.",
   "toolSignInNotSetUp": "L'accesso a questo strumento non è configurato correttamente sul server. Rivolgiti a un amministratore.",
   "toolSignInMessageSentWithout": "{tool} richiede il tuo accesso, quindi il messaggio è stato inviato senza questo strumento.",
+  "toolMessageSentWithout": "Il messaggio è stato inviato senza {tool}.",
   "toolSignInsTitle": "Accessi agli strumenti",
   "toolSignInsDescription": "Strumenti di questo server a cui hai effettuato l'accesso",
   "toolSignInsNone": "Non hai effettuato l'accesso a nessuno strumento.",
