@@ -2758,7 +2758,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Der Ordner konnte nicht erstellt werden.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Der Ordner konnte nicht umbenannt werden.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Ordner umbenennen",
   "@workspaceKnowledgeRenameFolder": {

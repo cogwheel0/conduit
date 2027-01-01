@@ -1191,7 +1191,7 @@ void main() {
           renameFolder,
           'dir-1',
           _formRow('done', renameFolder, 'dir-1'),
-          _l10n.workspaceKnowledgeFolderCreateFailed,
+          _l10n.workspaceKnowledgeFolderRenameFailed,
         ),
         (
           WorkspaceKnowledgeForms.move,

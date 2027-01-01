@@ -1924,7 +1924,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
       ),
       WorkspaceKnowledgeForms.renameFolder => (
         (WorkspaceKnowledgeFiles files) => files.updateDirectory(target, name),
-        l10n.workspaceKnowledgeFolderCreateFailed,
+        l10n.workspaceKnowledgeFolderRenameFailed,
       ),
       _ => (
         (WorkspaceKnowledgeFiles files) => files.rename(target, name),
