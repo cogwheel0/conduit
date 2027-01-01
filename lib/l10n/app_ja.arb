@@ -3057,6 +3057,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "このエージェントは{machine}で実行されます",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "このフォルダーでは{machine}のみ使用できます",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -5945,6 +5955,7 @@
   "chatBranchMessageMissing": "そのバージョンは利用できなくなりました。",
   "chatForkOffline": "このチャットを分岐するにはオンラインにしてください。",
   "chatForkForbidden": "このアカウントではチャットを分岐できません。",
+  "chatDuplicateForbidden": "このアカウントではチャットを複製できません。",
   "chatForkSourceMissing": "サーバーにこのチャットがなくなりました。",
   "chatForkUnsupported": "このサーバーではチャットを分岐できません。",
   "chatForkFailed": "このチャットを分岐できませんでした。もう一度お試しください。",

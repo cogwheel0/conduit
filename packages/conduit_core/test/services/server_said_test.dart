@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show kMaxAnswerServerWords;
@@ -39,6 +41,10 @@ void main() {
       ({'detail': 'Schedule too frequent.'}, 'Schedule too frequent.'),
       ({'message': 'No tides today.'}, 'No tides today.'),
       ('Upstream is asleep', 'Upstream is asleep'),
+      // Where the request asked for the bytes.
+      (utf8.encode('{"detail": "No copies here."}'), 'No copies here.'),
+      (utf8.encode('<html><body>502 Bad Gateway</body></html>'), null),
+      (utf8.encode('{"detail": "cut'), null),
       ('<html><body>502 Bad Gateway</body></html>', null),
       ({'detail': '{"loc":["body"],"msg":"x"}'}, null),
       (

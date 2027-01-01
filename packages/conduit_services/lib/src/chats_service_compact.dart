@@ -119,7 +119,8 @@ extension ChatsServiceCompact on ChatsService {
         }
         if (error.response != null || !sameAccount()) {
           throw RpcError(
-            code: ConduitErrorCodes.serverError,
+            code: failedOrNotReachedCode(error),
+            args: saidArgs(serverSaid(error)),
             debugMessage: 'the chat could not be compacted: ${error.message}',
           );
         }
@@ -129,7 +130,7 @@ extension ChatsServiceCompact on ChatsService {
         );
         if (!after.entries.any((e) => before[e.key] != e.value)) {
           throw RpcError(
-            code: ConduitErrorCodes.serverError,
+            code: failedOrNotReachedCode(error),
             debugMessage: 'no reply to the compaction: ${error.message}',
           );
         }

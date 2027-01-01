@@ -1328,6 +1328,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "Deze agent draait op {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "In deze map kan alleen {machine} worden gebruikt",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -4101,6 +4111,7 @@
   "chatBranchMessageMissing": "Die versie is niet meer beschikbaar.",
   "chatForkOffline": "Ga online om deze chat te vertakken.",
   "chatForkForbidden": "Je account kan geen chats vertakken.",
+  "chatDuplicateForbidden": "Je account kan geen chats dupliceren.",
   "chatForkSourceMissing": "De server heeft deze chat niet meer.",
   "chatForkUnsupported": "Deze server kan geen chats vertakken.",
   "chatForkFailed": "Kon deze chat niet vertakken. Probeer het opnieuw.",

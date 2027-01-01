@@ -1329,6 +1329,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "此代理在 {machine} 上執行",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "此資料夾中只能使用 {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -4102,6 +4112,7 @@
   "chatBranchMessageMissing": "該版本已無法使用。",
   "chatForkOffline": "請連線後再為此聊天建立分支。",
   "chatForkForbidden": "你的帳戶無法為聊天建立分支。",
+  "chatDuplicateForbidden": "你的帳戶無法複製對話。",
   "chatForkSourceMissing": "伺服器上已沒有此聊天。",
   "chatForkUnsupported": "此伺服器無法為聊天建立分支。",
   "chatForkFailed": "無法為此聊天建立分支，請再試一次。",

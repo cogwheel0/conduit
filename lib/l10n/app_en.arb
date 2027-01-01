@@ -3814,6 +3814,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "This agent runs on {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "Only {machine} can be used in this folder",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -8827,6 +8837,10 @@
   "chatForkForbidden": "Your account can't branch chats.",
   "@chatForkForbidden": {
     "description": "Shown when the server refuses to fork a chat because the account may not import chats."
+  },
+  "chatDuplicateForbidden": "Your account can't duplicate chats.",
+  "@chatDuplicateForbidden": {
+    "description": "Shown when the server refuses to copy a chat (Duplicate Chat, or Clone Chat on a shared chat) because the account may not import chats."
   },
   "chatForkSourceMissing": "The server no longer has this chat.",
   "@chatForkSourceMissing": {

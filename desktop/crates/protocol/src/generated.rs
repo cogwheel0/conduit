@@ -3740,6 +3740,10 @@ pub enum StatusPhrase {
     HermesToolFailed,
     #[serde(rename = "processing")]
     Processing,
+    /// The answer went without `MessageStatusDto.tool`, which the user is not
+    /// signed in to. The description is the server's own line for it.
+    #[serde(rename = "toolLeftOut")]
+    ToolLeftOut,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -3752,11 +3756,12 @@ pub enum StatusPhrase {
 pub struct MessageStatusDto {
     /// What the line reads, worded as Open WebUI's client words it.
     pub description: String,
-    /// When `description` is core's own wording rather than Open WebUI's:
-    /// which, for the window to word in its own language.
+    /// When `description` is core's own wording rather than Open WebUI's, or
+    /// core has better words than the server's: which, for the window to word in
+    /// its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
-    /// The tool `hermesToolFailed` names.
+    /// The tool `hermesToolFailed` or `toolLeftOut` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
@@ -13078,6 +13083,9 @@ pub struct HermesSideTaskStart {
     /// `btw` or `background`.
     pub kind: String,
     pub text: String,
+    /// The command as it stood in the message box (`/bg Which tide?`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
 }
 
 /// Params for `hermes.work.dismiss`: one of `chatId`'s side tasks.
@@ -13413,6 +13421,10 @@ pub struct HermesCompact {
     /// What the summary should keep in view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<String>,
+    /// The command as it stood in the message box. Null for a compaction asked for
+    /// elsewhere, whose `focus` is none of the chat's draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
 }
 
 /// How a compaction ended.
@@ -35635,7 +35647,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5fbfd4741a38, // dto HermesCheckpointsQuery
     0xcf69904b7599, // dto HermesClarifyAnswer
     0xf1d9953860b8, // dto HermesCommandDto
-    0xd15b674368ec, // dto HermesCompact
+    0x2400ec379ec2, // dto HermesCompact
     0xa742ce0dd02b, // dto HermesCompactResultDto
     0x1f41ff58507c, // dto HermesCompleteRequest
     0x004dceb26e22, // dto HermesCompletionDto
@@ -35742,7 +35754,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x16df770505e8, // dto HermesSettingsEdit
     0x64354808cd8d, // dto HermesSideTaskDto
     0x4dcf2148e5a9, // dto HermesSideTaskRef
-    0xf24ac119be39, // dto HermesSideTaskStart
+    0x4aec7b0b86ef, // dto HermesSideTaskStart
     0xde9306a25447, // dto HermesSignInRequest
     0xbf3e730f95b5, // dto HermesSkillDto
     0xce2ed7597959, // dto HermesStatus
@@ -36297,7 +36309,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0xc77ca7a6fdd3, // enum StatusPhrase
+    0x9d198fd196b5, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

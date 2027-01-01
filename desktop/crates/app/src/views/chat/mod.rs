@@ -56,6 +56,7 @@ pub mod share_sheet;
 pub mod sheets;
 pub mod sources;
 pub mod speech_bar;
+mod status_text;
 pub mod tags_sheet;
 pub mod tasks;
 mod terminal_file_chip;

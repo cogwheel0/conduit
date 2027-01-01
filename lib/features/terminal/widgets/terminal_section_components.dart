@@ -1,4 +1,6 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
+    show ChatMachine;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -8,6 +10,12 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/utility_components.dart';
+
+/// Why no terminal can be chosen in a chat that is held to [machine].
+String chatMachineNote(AppLocalizations l10n, ChatMachine machine) =>
+    machine.ofAgent
+    ? l10n.agentMachineOnly(machine.name)
+    : l10n.folderMachineOnly(machine.name);
 
 class TerminalIconActionButton extends StatelessWidget {
   const TerminalIconActionButton({
