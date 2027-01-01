@@ -12,6 +12,7 @@ pub(super) struct Around {
     /// How many wait, where that is said.
     queue: Option<usize>,
     note: Option<String>,
+    answering: bool,
 }
 
 impl ApprovalsView {
@@ -44,6 +45,7 @@ impl ApprovalsView {
             chat: self.chat_of(top, cx),
             held_back: held_back_words(&top.detail, l10n),
             queue: Some(count).filter(|count| *count > 1 && !stepped),
+            answering,
             note: if answering {
                 Some(l10n.desktop_answering())
             } else if let Some(error) = hermes_failed {
@@ -54,8 +56,21 @@ impl ApprovalsView {
         }
     }
 
+    /// Whether the answer to `id` is on its way. It was for a card that leaves, which
+    /// goes as it stood then, its buttons out.
+    pub(super) fn is_answering(&self, id: &str, cx: &App) -> bool {
+        let requests = self.stores.ui_requests.read(cx);
+        let waits = requests.queue.iter().any(|r| r.request_id == id);
+        requests.answering.contains(id)
+            || !waits
+                && (self.last.as_ref())
+                    .is_some_and(|(last, around)| last.request_id == id && around.answering)
+    }
+
     pub(super) fn with_around(&self, mut card: ApprovalCard, around: Around) -> ApprovalCard {
-        if let Some((id, name)) = around.chat {
+        if let Some((_, name)) = around.chat.as_ref().filter(|_| self.without_chats) {
+            card = card.from_unopened(name.clone());
+        } else if let Some((id, name)) = around.chat {
             let navigation = self.stores.navigation.clone();
             card = card.from(name, move |_, _, cx| {
                 navigation.update(cx, |n, cx| n.open(id.clone(), cx))

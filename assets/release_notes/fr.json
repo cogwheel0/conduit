@@ -492,31 +492,35 @@
     {
       "version": "4.5.0",
       "title": "Nouveautés",
-      "intro": "Bonjour ! Ce que vous n'avez pas encore envoyé est toujours là après un redémarrage, avec ses fichiers, tout comme les messages qui attendaient encore. Vous pouvez maintenir le bouton du micro pendant que vous parlez, et les nouveaux chats peuvent aller dans un dossier de votre choix. Ce que Hermes dit avant d'utiliser un outil reste maintenant dans sa réponse et, sur Android, Conduit peut prendre les couleurs de votre fond d'écran.",
+      "intro": "Bonjour ! Les réponses s'affichent maintenant mot à mot à un rythme régulier, et la page reste là où vous lisez, même une fois la réponse terminée. Presque tout ce que vous touchez se voit aussitôt, même avec un serveur lent. Ce que vous n'avez pas encore envoyé est toujours là après un redémarrage, avec ses fichiers. Vous pouvez maintenir le bouton du micro pendant que vous parlez, et les nouveaux chats peuvent aller dans un dossier de votre choix.",
       "bullets": [
         {
-          "text": "Messages non envoyés : les fichiers, pages web, notes et connaissances ajoutés à un message sont toujours là après un redémarrage, avec son texte. Les messages qui attendaient derrière une réponse, un message que LibreChat ou Hermes n'avait pas encore reçu et une modification qui n'était pas partie reviennent dans la zone de saisie de leur chat et partent quand vous les envoyez. Les chats temporaires et ceux que quelqu'un a partagés avec vous ne les gardent pas. Ce que vous partagez vers Conduit se place sous ce que vous aviez déjà partagé sans l'envoyer.",
-          "icon": "direct"
-        },
-        {
-          "text": "Voix : activez Maintenir pour parler dans Réglages › Voix, puis maintenez le bouton du micro pendant que vous parlez. Une pause n'arrête rien. Dans un appel Standard, relâcher envoie ce que vous avez dit. En dictée, vos mots vont dans la zone de saisie, ou partent si Envoi automatique est activé. Relâchez à côté du bouton, et ce que vous avez dit est abandonné. La lecture à voix haute commence plus tôt avec un serveur lent, et un appel vous dit dans votre langue pourquoi il ne peut pas démarrer ou s'est terminé.",
-          "icon": "polish"
-        },
-        {
-          "text": "Open WebUI : choisissez où vont les nouveaux chats dans Réglages › Discussions › Dossier des nouveaux chats, ou avec Utiliser pour les nouveaux chats dans le menu d'un dossier. Avec Open WebUI 0.13.4 ou plus récent, vous pouvez écrire dans un chat que quelqu'un a partagé avec vous, si les réponses y sont autorisées. Quand les modèles de votre serveur ne peuvent pas être chargés, un message le dit aussitôt. Si la session de votre proxy de connexion a pris fin, un message en attente le dit et propose Se reconnecter via le proxy.",
-          "icon": "direct"
-        },
-        {
-          "text": "Hermes : ce qu'il dit avant d'utiliser un outil reste dans la réponse, tout comme son raisonnement, si votre Hermes l'affiche. Ce que vous écriviez dans un chat Hermes est toujours là après un redémarrage, les Salons qui ont du nouveau portent un point, et un outil en échec le dit dans votre langue. Quand votre connexion à un Hermes doté d'une page de connexion a pris fin, l'app le dit et propose Se reconnecter.",
+          "text": "À lire si vous utilisez Hermes : dans la version 4.4.0, après l'ouverture d'un chat Hermes puis un retour en arrière, le message suivant du chat précédent partait à Hermes, avec toute la conversation antérieure de ce chat. C'est corrigé, et chaque chat a retrouvé son propre modèle.",
           "icon": "hermes"
         },
         {
-          "text": "Réponses et couleurs : les formules sont aussi dessinées dans le raisonnement d'un modèle et dans les liens, restent dans leur liste ou leur tableau, et les matrices ne se défont plus. Les blocs de code dans les listes et les citations gardent leur place, et la copie donne le code exactement comme dans la réponse. Copier avec le raisonnement, dans le menu Plus d'une réponse, emporte aussi le raisonnement du modèle. Sur Android 12 et versions ultérieures, Couleurs de l’appareil, dans Réglages › Apparence, donne à Conduit les couleurs de votre fond d'écran.",
+          "text": "Réponses : les mots arrivent régulièrement au lieu de venir par à-coups, avec tous les serveurs et tous les modèles. Après le dernier mot, plus rien ne bouge, et les messages précédents ne disparaissent plus un instant quand vous redemandez ou modifiez une question. Une réponse lancée sur un autre appareil continue dans le chat ouvert. Les formules sont aussi dessinées dans le raisonnement d'un modèle, et Copier avec le raisonnement se trouve dans le menu Plus d'une réponse.",
           "icon": "polish"
         },
         {
-          "text": "Comptes : quand votre serveur LibreChat passe en https, connectez-vous-y et votre compte suit, avec ses chats et ses brouillons. Changer de compte mène directement au suivant, et les messages en attente sont dans leurs chats quand vous revenez. La déconnexion prévient d'abord quand des chats ou des notes présents uniquement sur cet appareil vont être supprimés. Si les notifications sont activées dans votre compte et que la question n'a jamais été posée sur cet appareil, Conduit demande une fois s'il peut en envoyer.",
+          "text": "Aussitôt : dès que vous touchez Envoyer, votre message est dans le chat et la zone de saisie est vide. Épingler, déplacer, renommer, archiver et supprimer des chats, modifier des dossiers, ainsi que les réactions, modifications et messages dans les canaux : tout se voit immédiatement. Si votre serveur refuse, l'état d'avant revient et l'app le dit.",
           "icon": "direct"
+        },
+        {
+          "text": "Messages non envoyés : les fichiers, pages web, notes et connaissances ajoutés à un message sont toujours là après un redémarrage, avec son texte. Les messages qui attendaient derrière une réponse, ou que LibreChat ou Hermes n'avait pas encore reçus, reviennent dans la zone de saisie de leur chat et partent quand vous les envoyez. Les chats temporaires et ceux que quelqu'un a partagés avec vous ne les gardent pas.",
+          "icon": "direct"
+        },
+        {
+          "text": "Voix et couleurs : activez Maintenir pour parler dans Réglages › Voix, puis maintenez le bouton du micro pendant que vous parlez. Relâcher envoie ce que vous avez dit dans un appel Standard, et le place dans la zone de saisie en dictée. Relâchez à côté du bouton, et c'est abandonné. Sur Android 12 et versions ultérieures, Couleurs de l’appareil, dans Réglages › Apparence, donne à Conduit les couleurs de votre fond d'écran.",
+          "icon": "polish"
+        },
+        {
+          "text": "Open WebUI et comptes : choisissez où vont les nouveaux chats dans Réglages › Discussions › Dossier des nouveaux chats. Avec Open WebUI 0.13.4 ou plus récent, vous pouvez écrire dans un chat que quelqu'un a partagé avec vous, si les réponses y sont autorisées. Quand votre serveur LibreChat passe en https, connectez-vous-y et votre compte suit. Un serveur joint par le Tailscale intégré à Conduit répond de nouveau après un passage de Conduit en arrière-plan. La déconnexion prévient d'abord quand des chats ou des notes présents uniquement sur cet appareil vont être supprimés.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes : une réponse continue quand vous fermez l'app, et elle est là à votre retour, avec le bouton d'arrêt et ce que Hermes vous demande. Ce qu'il dit avant d'utiliser un outil reste dans la réponse, tout comme son raisonnement, si votre Hermes l'affiche. Les Salons qui ont du nouveau portent un point. Quand votre connexion à un Hermes doté d'une page de connexion a pris fin, l'app propose Se reconnecter.",
+          "icon": "hermes"
         }
       ]
     }

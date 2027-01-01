@@ -11,21 +11,54 @@ impl ApprovalsView {
         let id = named_chat(top).filter(|_| !self.quick_ask)?;
         let id = self.stores.router.read(cx).resolve(id);
         let open = self.stores.navigation.read(cx).selection().chat_id();
-        if open.as_deref() == Some(id.as_str()) {
+        if open.as_deref() == Some(id.as_str()) && !self.without_chats {
             return None;
         }
-        let name = self.name_of(&id, cx);
+        let kept = || {
+            let requests = self.stores.ui_requests.read(cx);
+            requests.chat_name(&top.request_id).map(str::to_string)
+        };
+        let name = self.name_of(&id, cx).or_else(kept)?;
         Some((id, name))
     }
 
-    fn name_of(&self, id: &str, cx: &App) -> String {
+    /// As the sidebar names it: an untitled Hermes chat goes by its first words. None
+    /// where no list has it.
+    fn name_of(&self, id: &str, cx: &App) -> Option<String> {
         let (areas, rooms) = (&self.stores.areas, &self.stores.hermes_rooms);
         crate::desktop::hermes_chat_title(id, areas.read(cx), rooms.read(cx))
             .or_else(|| {
-                let listed = self.stores.chat_list.read(cx).find(id)?;
-                Some(listed.title.trim().to_string()).filter(|title| !title.is_empty())
+                let session = id.strip_prefix("local:hermes_")?;
+                let session = areas.read(cx).hermes_session(session)?;
+                Some(crate::views::sidebar::hermes_title(session, cx.l10n()))
             })
-            .unwrap_or_else(|| cx.l10n().desktop_new_conversation())
+            .or_else(|| {
+                let listed = self.stores.chat_list.read(cx).find(id)?;
+                Some(match listed.title.trim() {
+                    "" => cx.l10n().desktop_new_conversation(),
+                    title => title.to_string(),
+                })
+            })
+    }
+
+    /// Remembers what the chats that wait are called, while they are listed.
+    pub(super) fn keep_names(&self, cx: &mut Context<Self>) {
+        let requests = self.stores.ui_requests.read(cx);
+        let router = self.stores.router.read(cx);
+        let named: Vec<_> = (requests.queue.iter())
+            .filter_map(|r| {
+                let name = self.name_of(&router.resolve(named_chat(r)?), cx)?;
+                let known = requests.chat_name(&r.request_id) == Some(name.as_str());
+                (!known).then(|| (r.request_id.clone(), name))
+            })
+            .collect();
+        if !named.is_empty() {
+            self.stores.ui_requests.update(cx, |u, _| {
+                for (request, name) in named {
+                    u.keep_chat_name(&request, name);
+                }
+            });
+        }
     }
 }
 
@@ -66,6 +99,9 @@ mod tests {
         let listed: HermesSessions = serde_json::from_value(json!({"sessions": [
             {"id": "s1", "chatId": "local:hermes_s1", "title": "Tide tables"},
             {"id": "s2", "chatId": "local:hermes_s2", "title": "Slipway"},
+            {"id": "s3", "chatId": "local:hermes_s3", "title": "Untitled session",
+                "preview": "Is the tide out?\nAnd when is it in?"},
+            {"id": "s4", "chatId": "local:hermes_s4", "title": ""},
         ]}))
         .unwrap();
         b.stores
@@ -80,11 +116,19 @@ mod tests {
             .ui_requests
             .update(vcx, |u, cx| u.on_request(ask, cx));
         assert!(drawn("approval-chat", vcx), "another chat is open");
-        let name = |vcx: &mut VisualTestContext| {
-            b.view
-                .read_with(vcx, |v, cx| v.name_of("local:hermes_s1", cx))
-        };
-        assert_eq!(name(vcx), "Tide tables");
+        for (id, name) in [
+            ("local:hermes_s1", "Tide tables"),
+            ("local:hermes_s3", "Is the tide out?"),
+            ("local:hermes_s4", "Untitled Conversation"),
+        ] {
+            let named = b.view.read_with(vcx, |v, cx| v.name_of(id, cx));
+            assert_eq!(named.as_deref(), Some(name), "{id}");
+        }
+        // One that no list has is not called anything.
+        let unlisted = b
+            .view
+            .read_with(vcx, |v, cx| v.name_of("local:hermes_s5", cx));
+        assert_eq!(unlisted, None);
 
         // It opens the chat, and answers nothing.
         let at = vcx.debug_bounds("approval-chat").unwrap().center();
@@ -112,6 +156,12 @@ mod tests {
     #[gpui_kit::test]
     fn a_card_that_leaves_keeps_its_height(cx: &mut TestAppContext) {
         let (b, vcx) = bench(cx);
+        let listed = json!({"sessions": [
+            {"id": "s1", "chatId": "local:hermes_s1", "title": "Tide tables"},
+        ]});
+        b.stores.areas.update(vcx, |a, cx| {
+            a.adopt_hermes(serde_json::from_value(listed).unwrap(), cx)
+        });
         b.stores
             .navigation
             .update(vcx, |n, cx| n.open("local:hermes_s2", cx));
