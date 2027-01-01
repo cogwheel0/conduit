@@ -1480,18 +1480,6 @@ impl ChatStore {
 
     // ── Queue ───────────────────────────────────────────────────────────
 
-    /// A message typed now would be queued behind the running answer. Behind
-    /// one that waits in the outbox (sent while offline) it is sent, and waits
-    /// there too, unless the daemon offers the queue then: to a Direct model it
-    /// would go at once.
-    pub fn queue_offered(&self) -> bool {
-        self.queue.offer
-            && (self.is_streaming()
-                || self.told_of()
-                || self.answer_queued()
-                || self.question_held())
-    }
-
     /// The newest message is a question the server holds until a reply
     /// still running in the chat ends: a message sent now would go under
     /// it, and the server answers a held question only while nothing does.

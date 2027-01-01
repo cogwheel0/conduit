@@ -311,6 +311,68 @@ fn a_held_message_outlasts_what_passes(cx: &mut TestAppContext) {
     }
 }
 
+/// Sent in a folder's new chat before the folder has said its model: that shows, and the
+/// message goes once, with the folder's model or else the account's. Where there is
+/// neither, the servers are asked for one as ever.
+#[gpui_kit::test]
+fn a_message_waits_for_its_folders_model(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    let both = || conduit_protocol::ModelList {
+        models: ["k", "folders"]
+            .map(|id| serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap())
+            .into(),
+        selected_id: Some("k".into()),
+        ..Default::default()
+    };
+    let sent = || daemon.calls::<methods::TurnsSend>();
+    for (at, (found, list, model)) in [
+        (Some("folders"), both(), Some("folders")),
+        (None, both(), Some("k")),
+        (None, listed(None), None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        daemon.returns::<methods::ModelsList>(list);
+        daemon.returns::<methods::FoldersDraftModel>(
+            serde_json::from_value(
+                serde_json::json!({"folderId": "f1", "modelIds": Vec::from_iter(found)}),
+            )
+            .unwrap(),
+        );
+        let folder = daemon.hold::<methods::FoldersDraftModel>();
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+        vcx.run_until_parked();
+        write(&pane, "Any herons?", vcx);
+        press_send(&pane, vcx);
+        press_send(&pane, vcx);
+        assert_eq!(sent().len(), at, "{found:?}, too soon");
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            vcx.debug_bounds("composer-sending").is_some(),
+            "nothing shows that the press was taken"
+        );
+        let refreshed = daemon.calls::<methods::ModelsRefresh>().len();
+        folder.release();
+        vcx.run_until_parked();
+        let Some(model) = model else {
+            assert_eq!(sent().len(), at);
+            assert!(daemon.calls::<methods::ModelsRefresh>().len() > refreshed);
+            let unread = vcx.update(|_, cx| cx.l10n().voice_call_models_unread());
+            assert!(told(&stores, vcx).contains(&unread));
+            continue;
+        };
+        let sent = sent();
+        assert_eq!(sent.len(), at + 1, "{found:?}");
+        assert_eq!(sent[at]["model"], model);
+        assert_eq!(sent[at]["folderId"], "f1");
+    }
+}
+
 /// The folder says that it has no model while the list asked for is still out: that
 /// one is waited for.
 #[gpui_kit::test]

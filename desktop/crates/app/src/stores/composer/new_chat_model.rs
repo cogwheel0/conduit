@@ -241,6 +241,14 @@ impl ComposerStore {
             && matches!(self.new_chat_model.folder, FolderModel::Asked { .. })
     }
 
+    /// A message of the new chat can't go before its folder has said the model.
+    pub fn waits_for_folder(&self) -> bool {
+        self.channel.is_none()
+            && self.chat_id().is_none()
+            && self.mention.is_none()
+            && self.folder_model_out()
+    }
+
     /// The folder the new chat is made in; none in an open chat.
     pub(super) fn new_chats_folder(&self) -> Option<String> {
         self.filed_in.clone().filter(|_| self.chat_id().is_none())

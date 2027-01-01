@@ -520,11 +520,13 @@ List<Model> folderUsableDefaultModels(List<String> saved, List<Model> models) {
 /// the draft's model), and [FolderDefaultModels.missing] says the folder
 /// saved some but none is offered, as [folderDraftModelNoticeProvider] does.
 /// Selects nothing. [onSaved] is told what the folder saved before the models are
-/// waited for.
+/// waited for. After [patience] the list at hand says which there are, and none is
+/// called missing.
 Future<FolderDefaultModels> resolveFolderDefaultModels(
   dynamic ref,
   String folderId, {
   void Function(List<String> saved)? onSaved,
+  Duration? patience,
 }) async {
   const none = FolderDefaultModels(usable: <Model>[]);
   // The account asked for: one signed in meanwhile has other folders and
@@ -544,8 +546,20 @@ Future<FolderDefaultModels> resolveFolderDefaultModels(
   if (saved.isEmpty || !sameAccount()) return none;
   onSaved?.call(saved);
   var models = const <Model>[];
+  var isNew = true;
   try {
-    models = await _modelsWith(ref, saved);
+    final reading = _modelsWith(ref, saved);
+    models = patience == null
+        ? await reading
+        : await reading.timeout(
+            patience,
+            onTimeout: () {
+              isNew = false;
+              return sameAccount()
+                  ? ref.read(modelsProvider).value ?? const []
+                  : const [];
+            },
+          );
   } catch (_) {
     // No model list: nothing can be matched, and nothing is claimed missing.
     return none;
@@ -553,7 +567,10 @@ Future<FolderDefaultModels> resolveFolderDefaultModels(
   if (!sameAccount()) return none;
   final usable = folderUsableDefaultModels(saved, models);
   if (usable.isEmpty) {
-    return FolderDefaultModels(usable: usable, missing: models.isNotEmpty);
+    return FolderDefaultModels(
+      usable: usable,
+      missing: isNew && models.isNotEmpty,
+    );
   }
   return FolderDefaultModels._resolve(
     saved,

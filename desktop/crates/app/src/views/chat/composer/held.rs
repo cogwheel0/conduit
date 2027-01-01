@@ -1,5 +1,5 @@
-//! A message sent in a new chat without a model: it stays in the field until the
-//! servers have said whether there is one, and goes then, once.
+//! A message sent in a new chat without a model, or before its folder has said the
+//! model: it stays in the field until that is known, and goes then, once.
 
 use super::*;
 use crate::stores::composer::Composed;
@@ -7,6 +7,8 @@ use crate::stores::composer::Composed;
 pub(super) struct HeldMessage {
     text: String,
     with: Composed,
+    /// It was the folder that it waited for.
+    for_folder: bool,
 }
 
 /// In Send's place while a message is held.
@@ -40,16 +42,23 @@ impl ChatComposer {
     }
 
     /// Send, while nothing can be sent: the open chat's list is asked for again,
-    /// or in a new chat the servers for a model, which the message waits for.
+    /// or in a new chat the servers for a model, which the message waits for. So it does
+    /// for its folder to say one.
     pub(super) fn send_waits(&mut self, cx: &mut Context<Self>) {
         // A file not placed yet waits for the same model.
         let sends = self.has_something_to_send(cx);
-        let holds = sends && self.composer.read(cx).needs_a_model();
+        let store = self.composer.read(cx);
+        let for_folder = store.waits_for_folder();
+        let holds = sends && (for_folder || store.needs_a_model());
         self.composer
             .update(cx, |c, cx| c.ask_list_again(sends, cx));
         if holds {
             let (text, with) = self.message_now(cx);
-            self.held = Some(HeldMessage { text, with });
+            self.held = Some(HeldMessage {
+                text,
+                with,
+                for_folder,
+            });
             cx.notify();
         }
     }
@@ -84,14 +93,18 @@ impl ChatComposer {
         // Its model is there, and its files are on their way, or Send can't be pressed
         // for a moment.
         let soon = store.next_model().is_some() && (store.uploading() || self.is_covered(cx));
-        if same && (store.asks_for_model() || soon) {
+        if same && (store.waits_for_folder() || store.asks_for_model() || soon) {
             return;
         }
         let goes = same && self.can_send(cx);
+        // The folder has none, and nor has the account.
+        let asks = same && !goes && held.for_folder;
         self.held = None;
         cx.notify();
         if goes {
             self.submit(window, cx);
+        } else if asks {
+            self.send_waits(cx);
         }
     }
 }
