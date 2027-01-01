@@ -498,17 +498,30 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     }
     if (!identical(oldWidget.detail, widget.detail)) {
       // Text typed and not yet done stays in a field the update leaves as
-      // it was (another row filled in meanwhile, say): that field is kept,
-      // with what is in it. Every other field starts from the page.
+      // it was (another row filled in meanwhile, say), or as it was handed
+      // over (typed on after Done). Every other field starts from the page.
+      String textOf(NativeSheetItemConfig item) =>
+          item.value is String ? item.value as String : '';
       final before = {
-        for (final item in _itemsOf(oldWidget.detail)) item.id: item.value,
+        for (final item in _itemsOf(oldWidget.detail)) item.id: textOf(item),
       };
-      final kept = {
-        for (final item in _itemsOf(widget.detail))
-          if (_pendingText[item.id] case final text?
-              when before.containsKey(item.id) && before[item.id] == item.value)
-            item.id: text,
-      };
+      final kept = <String, String>{};
+      // Nor does a field that shows the same as before start again: it would
+      // lose its focus, and the keyboard with it.
+      final same = <String>{};
+      for (final item in _itemsOf(widget.detail)) {
+        final was = before[item.id];
+        if (was == null) continue;
+        final value = textOf(item);
+        final given = _committedText[item.id];
+        if (_pendingText[item.id] case final text?
+            when value == was || value == given) {
+          kept[item.id] = text;
+          same.add(item.id);
+        } else if (value == (given ?? was)) {
+          same.add(item.id);
+        }
+      }
       _pendingText
         ..clear()
         ..addAll(kept);
@@ -516,7 +529,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       _chosen.clear();
       _order.clear();
       _generation++;
-      _textKeys.removeWhere((id, _) => !kept.containsKey(id));
+      _textKeys.removeWhere((id, _) => !same.contains(id));
     }
   }
 

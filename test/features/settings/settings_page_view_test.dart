@@ -1055,6 +1055,51 @@ void main() {
     check(controller.changes).isEmpty();
   });
 
+  testWidgets('a field one is in stays so as the page is described again', (
+    tester,
+  ) async {
+    NativeSheetDetailConfig form(String name, {required String base}) =>
+        _detail([
+          NativeSheetItemConfig(
+            id: 'name',
+            title: 'Name',
+            kind: NativeSheetItemKind.textField,
+            value: name,
+          ),
+          NativeSheetItemConfig(id: 'base', title: 'Base', subtitle: base),
+        ]);
+    final page = ValueNotifier(form('', base: 'Loading'));
+    await _pumpPage(tester, page.value, follows: page);
+    final field = find.descendant(
+      of: _row('name'),
+      matching: find.byType(EditableText),
+    );
+    EditableText shown() => tester.widget<EditableText>(field);
+
+    // Nothing is typed yet as a list comes in.
+    await tester.tap(field);
+    await tester.pump();
+    check(shown().focusNode.hasFocus).isTrue();
+    page.value = form('', base: 'Harbour');
+    await tester.pump();
+    check(shown().focusNode.hasFocus).isTrue();
+
+    // Done, and typed on while the page has still to say what it was given.
+    await tester.enterText(field, 'Tide');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.enterText(field, 'Tide guide');
+    page.value = form('Tide', base: 'Harbour');
+    await tester.pump();
+    check(shown().controller.text).equals('Tide guide');
+    check(shown().focusNode.hasFocus).isTrue();
+
+    // A text of the page's own takes its place.
+    page.value = form('Ebb', base: 'Harbour');
+    await tester.pump();
+    check(shown().controller.text).equals('Ebb');
+  });
+
   testWidgets('a page described again drops the values set on the last one', (
     tester,
   ) async {
