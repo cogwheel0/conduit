@@ -135,6 +135,16 @@ void _sendOnlyIf(bool Function()? stillValid) {
   if (stillValid?.call() == false) throw const HermesDecisionAnswerWithdrawn();
 }
 
+/// What came of [sent], the request that carries an answer.
+Future<Object?> _answerTaken(Future<Object?> sent) async {
+  try {
+    return await sent;
+  } on HermesDesktopRpcException catch (error) {
+    if (error.deliveryAmbiguous) throw const HermesDecisionAnswerUncertain();
+    rethrow;
+  }
+}
+
 /// For an answer Hermes took after the chat that asked had changed.
 extension HermesDesktopAnsweredDecisions on HermesDesktopApiService {
   /// Closes the question [requestId] in its turn, wherever its chat is
@@ -642,7 +652,7 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       if (prompt == null) return false;
     }
     _sendOnlyIf(stillValid);
-    final reply = await _rpc.request<Object?>(
+    final reply = await _answerTaken(_rpc.request<Object?>(
       '${prompt.kind}.respond',
       params: {
         'session_id': prompt.sessionId,
@@ -651,7 +661,7 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
         prompt.kind == 'approval' ? 'choice' : 'answer': value,
         ..._runtimeScope(prompt.sessionId),
       },
-    );
+    ));
     if (reply is! Map || reply['status'] != 'already_resolved') return true;
     await HermesPendingDecisionStore.resolve(
       origin: _origin,

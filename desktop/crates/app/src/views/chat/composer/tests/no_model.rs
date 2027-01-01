@@ -1,7 +1,7 @@
 //! The message box before there is a model.
 
 use super::*;
-use crate::stores::composer::{Attachment, ComposerEvent, UploadState};
+use crate::stores::composer::{Attachment, ComposerEvent, NoModel, UploadState};
 
 /// With no model the + menu offers files, one added waits, and Send, by the
 /// keyboard and by a click, says that a model is needed instead of nothing.
@@ -40,7 +40,7 @@ fn a_file_waits_and_send_says_a_model_is_needed(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         let said = said.clone();
         cx.subscribe(&store, move |_, e: &ComposerEvent, _| {
-            if matches!(e, ComposerEvent::NoModelChosen { any: true }) {
+            if matches!(e, ComposerEvent::NoModelChosen(NoModel::NotChosen)) {
                 *said.borrow_mut() += 1;
             }
         })
@@ -48,10 +48,12 @@ fn a_file_waits_and_send_says_a_model_is_needed(cx: &mut TestAppContext) {
     });
     cx.simulate_input("When is high water?");
     cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
     assert_eq!(*said.borrow(), 1, "by the keyboard");
     cx.update(|window, cx| window.draw(cx).clear(cx));
     let send = cx.debug_bounds("composer-send").expect("Send is drawn");
     cx.simulate_click(send.center(), Default::default());
+    cx.run_until_parked();
     assert_eq!(*said.borrow(), 2, "by a click");
     assert!(sent.borrow().is_empty(), "sent without a model");
 }

@@ -60,6 +60,9 @@ final class _FolderApi extends ApiService {
   /// While set, a create or a rename is answered as this one ends.
   Completer<void>? hold;
 
+  /// The status a change of a folder is refused with, if it is.
+  int? answers;
+
   @override
   Future<Map<String, dynamic>> createFolder({
     ApiAuthSnapshot? authSnapshot,
@@ -90,6 +93,14 @@ final class _FolderApi extends ApiService {
       name == null ? 'icon of $id to ${meta?['icon']}' : 'rename $id to $name',
     );
     await hold?.future;
+    if (answers case final status?) {
+      final options = RequestOptions(path: '/folders/$id/update');
+      throw DioException.badResponse(
+        statusCode: status,
+        requestOptions: options,
+        response: Response(requestOptions: options, statusCode: status),
+      );
+    }
     return null;
   }
 
@@ -746,6 +757,25 @@ void main() {
         refused(ConduitErrorCodes.notFound),
       );
     });
+
+    for (final (status, told) in [
+      (403, refused(ConduitErrorCodes.serverError)),
+      // It broke, and refused nothing.
+      (500, throwsA(isA<DioException>())),
+    ]) {
+      test('a rename answered with $status is told as what it is', () async {
+        final folders = settings(const <Folder>[
+          Folder(id: 'work', name: 'Work'),
+        ]);
+        await container.read(activeServerProvider.future);
+        listed.complete();
+        api.answers = status;
+        await expectLater(
+          folders.update(const FolderUpdate(id: 'work', name: 'Field work')),
+          told,
+        );
+      });
+    }
 
     // The prompt the form shows, unchanged, goes as no prompt: another
     // writer's newer one stands.

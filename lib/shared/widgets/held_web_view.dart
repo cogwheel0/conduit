@@ -15,8 +15,8 @@ bool get webViewTakesHostRules =>
     defaultTargetPlatform == TargetPlatform.iOS ||
     defaultTargetPlatform == TargetPlatform.macOS;
 
-/// [webViewHostRules] as the plugin takes them; none on Android, whose web
-/// view has no such rules.
+/// [webViewHostRulesWithoutPlainHttp] as the plugin takes them; none on Android,
+/// whose web view has no such rules.
 ///
 /// The plugin reads them before it loads a page given as `initialData`, and
 /// loads none where they can't be set. A page loaded later may be there first.
@@ -26,8 +26,27 @@ List<ContentBlocker> heldContentBlockers({
   Iterable<String> frameHosts = const [],
 }) => [
   if (webViewTakesHostRules)
-    for (final rule in webViewHostRules(hosts: hosts, frameHosts: frameHosts))
-      ContentBlocker.fromMap(rule),
+    for (final rule in webViewHostRulesWithoutPlainHttp(
+      hosts: hosts,
+      frameHosts: frameHosts,
+    ))
+      _contentBlocker(rule),
+];
+
+/// The plugin asks each rule whether its address is case-sensitive; WebKit's own
+/// answer is no.
+ContentBlocker _contentBlocker(Map<String, Map<String, Object>> rule) =>
+    ContentBlocker.fromMap({
+      ...rule,
+      'trigger': {'url-filter-is-case-sensitive': false, ...?rule['trigger']},
+    });
+
+/// What keeps plain http from a page that may use the network ([plainHttpRules]). A
+/// web view has these or [heldContentBlockers], and is built and given its page as
+/// with those, unless it is a sign-in's.
+List<ContentBlocker> shutContentBlockers() => [
+  if (webViewTakesHostRules)
+    for (final rule in plainHttpRules()) _contentBlocker(rule),
 ];
 
 /// The answer of a held page's own [address] to [request], for Android's web
@@ -98,7 +117,8 @@ const Duration heldWebViewTurnLimit = Duration(seconds: 2);
 final List<_HeldWebViewTurnState> _turns = [];
 Timer? _turnLimit;
 
-/// Builds web views with [heldContentBlockers] one after the other.
+/// Builds web views with [heldContentBlockers] or [shutContentBlockers] one after
+/// the other.
 ///
 /// The plugin stores the rules of every view under one name. WebKit before
 /// iOS 26 sets several lists at once, so that views built together could get

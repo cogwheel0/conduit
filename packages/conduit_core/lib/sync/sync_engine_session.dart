@@ -115,3 +115,20 @@ extension _ServerAsked on Ref {
       await read(proxySignInNeededProvider.notifier)
           .serverAnswers(refused: refused, sentOn: sentOn);
 }
+
+extension _RefusedFolders on Ref {
+  RefusedFolderChanges _refusedFolders(
+    AppDatabase db,
+    FolderLocks locks,
+    SyncApiClient client,
+  ) => RefusedFolderChanges(
+    db: db,
+    locks: locks,
+    client: client,
+    serverAnswers: _serverAnswers,
+    session: () => mounted && identical(read(appDatabaseProvider), db)
+        ? read(openWebUiAuthSessionEpochProvider)
+        : null,
+    tell: (refusal) => read(hostFolderChangeRefusedProvider)(refusal),
+  );
+}

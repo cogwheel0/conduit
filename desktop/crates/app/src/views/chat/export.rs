@@ -14,6 +14,7 @@ use gpui_kit::{App, Window};
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
+use crate::stores::hermes_admin::follow::tell;
 
 fn stores(cx: &App) -> Option<Stores> {
     cx.try_global::<crate::AppState>().map(|s| s.stores.clone())
@@ -106,6 +107,8 @@ pub fn export(chat_id: String, kind: ExportKind, window: &mut Window, cx: &mut A
     let Some(stores) = stores(cx) else {
         return;
     };
+    let hermes = crate::stores::areas::is_hermes_chat(&chat_id);
+    let opened = stores.hermes_admin.read(cx).opened();
     let task = (stores.chat_list.read(cx)).export(&kind.request(chat_id), cx);
     window
         .spawn(cx, async move |cx| {
@@ -115,7 +118,10 @@ pub fn export(chat_id: String, kind: ExportKind, window: &mut Window, cx: &mut A
                     log::warn!("chats.export: {e}");
                     let _ = cx.update(|_, cx| {
                         let text = cx.l10n().chat_export_failed();
-                        toast(&stores, NoticeLevel::Error, text, cx);
+                        match hermes {
+                            true => tell(&stores, &opened, NoticeLevel::Error, text, cx),
+                            false => toast(&stores, NoticeLevel::Error, text, cx),
+                        }
                     });
                     return;
                 }

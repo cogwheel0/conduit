@@ -3058,7 +3058,7 @@
   },
   "agentMachineOnly": "Tento agent beží na {machine}",
   "@agentMachineOnly": {
-    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
     "placeholders": {
       "machine": {
         "type": "String",
@@ -4741,10 +4741,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model bol odstránený.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nová znalostná báza",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4768,10 +4764,6 @@
   "workspaceKnowledgeSaveFailed": "Znalostnú bázu sa nepodarilo uložiť.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Znalostná báza bola odstránená.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Odstrániť znalostnú bázu",
   "@workspaceKnowledgeDelete": {
@@ -5107,10 +5099,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt bol odstránený",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt bol uložený",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -5300,10 +5288,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Zručnosť bola odstránená",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importovať zručnosti",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -5344,7 +5328,6 @@
   "workspaceToolContentRequired": "Pred uložením pridajte zdrojový kód Python.",
   "workspaceToolWarning": "Nástroje na serveri spúšťajú ľubovoľný kód Python. Pridávajte iba kód z dôveryhodných zdrojov.",
   "workspaceToolSaved": "Nástroj bol uložený",
-  "workspaceToolDeleted": "Nástroj bol odstránený",
   "workspaceToolSaveFailed": "Nástroj sa nepodarilo uložiť.",
   "workspaceToolManageAccess": "Spravovať prístup",
   "workspaceToolClone": "Duplikovať",
@@ -5916,8 +5899,6 @@
   "hermesJobUpdated": "Naplánovaná úloha bola aktualizovaná.",
   "hermesJobDeleteTitle": "Odstrániť úlohu",
   "hermesJobDeleteMessage": "Odstrániť túto naplánovanú úlohu? Túto akciu nemožno vrátiť späť.",
-  "hermesJobDeleteFailed": "Naplánovanú úlohu sa nepodarilo odstrániť.",
-  "hermesJobDeleted": "Naplánovaná úloha bola odstránená.",
   "hermesJobEditorEditTitle": "Upraviť úlohu",
   "hermesJobNameHint": "Denný súhrn",
   "hermesJobPromptLabel": "Pokyn",
@@ -6176,10 +6157,12 @@
   "personalToolSettingsOwnerChanged": "Prihlásený účet sa zmenil, preto sa nič neuložilo. Znova otvorte nastavenia a pokračujte.",
   "personalToolSettingsInvalid": "Server tieto hodnoty neprijal.",
   "noteReadOnlyNotice": "Táto poznámka je iba na čítanie. Môžete si ju prečítať, ale nie zmeniť.",
+  "folderChangeRefused": "Server neprijal zmenu priečinka „{folder}“, preto tam nie je uložená.",
   "chatChangeRefused": "Server neprijal zmenu chatu „{title}“, preto tam nie je uložená.",
   "chatMoveRefused": "Server nepresunul chat „{title}“. Je opäť tam, kde bol.",
   "chatDeleteRefused": "Server neodstránil chat „{title}“. Je opäť medzi vašimi chatmi.",
   "chatGoneFromServer": "Chat „{title}“ už na serveri nie je, preto sa tam zmena neuložila.",
+  "folderChangesRefused": "Server neprijal zmeny viacerých priečinkov.",
   "chatChangesRefused": "Server neprijal zmeny viacerých chatov.",
   "noteDeleteRefused": "Conduit nemohol odstrániť „{title}“. Poznámku môžu odstrániť len ľudia, ktorí ju môžu upravovať.",
   "notePages": "Strany",
@@ -7070,6 +7053,10 @@
   "libreChatMcpConnect": "Pripojiť v LibreChate",
   "libreChatApprovalRun": "Povoliť spustenie {tool}?",
   "libreChatQuestionProgress": "Otázka {current} z {total}",
+  "promptAnswerSending": "Odosiela sa odpoveď…",
+  "promptAnswerUnsure": "Neprišlo žiadne potvrdenie. Vaša odpoveď mohla, ale nemusela doraziť.",
+  "promptAnswerCountsOnce": "Rovnakú odpoveď môžete odoslať znova. Počíta sa len raz.",
+  "promptAnswerSendAgain": "Odoslať znova",
   "libreChatAnswerFailed": "Odpoveď sa nepodarilo odoslať. Skúste to znova.",
   "libreChatApprovalRespond": "Odpovedať",
   "libreChatApprovalArguments": "Argumenty (JSON)",
@@ -7111,6 +7098,7 @@
   "hermesBranchFromHere": "Rozvetviť odtiaľto",
   "hermesBranchFailed": "Z tohto chatu sa nepodarilo vytvoriť vetvu. Skúste to znova.",
   "hermesUndoLastTurn": "Vrátiť poslednú výmenu správ",
+  "hermesUndoingLastTurn": "Vraciam…",
   "hermesUndoLastTurnDone": "Posledná výmena správ bola vrátená.",
   "hermesUndoLastTurnFailed": "Poslednú výmenu správ sa nepodarilo vrátiť. Skúste to znova.",
   "hermesArchivedLoadError": "Archivované chaty sa nepodarilo načítať.",

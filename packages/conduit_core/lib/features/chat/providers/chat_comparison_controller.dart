@@ -754,6 +754,7 @@ Future<void> runComparisonCompletion(
   requireOwner();
   if (isTemporaryChat(chatId)) return;
 
+  await _untilFolderChangeSent(ref, chatId: chatId);
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
     first: () => api.getUserSettings(),

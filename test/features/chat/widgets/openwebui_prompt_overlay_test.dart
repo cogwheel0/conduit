@@ -15,6 +15,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -359,6 +360,60 @@ void main() {
       find.byKey(const ValueKey('openwebui-prompt-error')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a decision folds at once, and where nobody knows whether it '
+      'arrived only the same goes out again', (tester) async {
+    final decided = <bool>[];
+    var answer = Completer<void>();
+    await _pump(
+      tester,
+      OpenWebUiPromptOverlay(
+        prompt: const OpenWebUiComposerPrompt(
+          identity: 'tool:1',
+          kind: OpenWebUiComposerPromptKind.toolApproval,
+          title: 'filesystem',
+          message: 'rm -r shed/old',
+        ),
+        onDecision: (approved) {
+          decided.add(approved);
+          return answer.future;
+        },
+      ),
+    );
+    await tester.tap(find.text('Approve'));
+    await tester.pump();
+    expect(find.text('Sending your answer…'), findsOneWidget);
+    expect(find.text('Deny'), findsNothing);
+
+    answer.completeError(
+      DioException(
+        requestOptions: RequestOptions(path: '/resolve'),
+        type: DioExceptionType.receiveTimeout,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(find.text('Deny'), findsNothing);
+    answer = Completer<void>();
+    await tester.tap(find.text('Send Again'));
+    await tester.pump();
+    expect(find.text('Sending your answer…'), findsOneWidget);
+    expect(decided, [true, true]);
+
+    // It never went out: nothing more is known of the first.
+    answer.completeError(
+      DioException(
+        requestOptions: RequestOptions(path: '/resolve'),
+        type: DioExceptionType.connectionTimeout,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(find.text("Couldn't send your answer. Try again."), findsOneWidget);
+    expect(find.text('Deny'), findsNothing);
   });
 
   testWidgets('attached overlay renders above the composer shell', (
