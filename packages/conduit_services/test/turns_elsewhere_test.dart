@@ -106,13 +106,14 @@ void main() {
     if (ok()) return Future<void>.value();
     final done = Completer<void>();
     late final void Function() untap;
-    untap = events.tap((_, _, _) {
+    untap = events.tap((_, _, _) => scheduleMicrotask(() {
+      // Not in the tap itself: the window gets the event after it.
       if (done.isCompleted || !ok()) return;
       // The check can publish an event itself, whose tap completed [done].
       if (done.isCompleted) return;
       done.complete();
-      scheduleMicrotask(untap);
-    });
+      untap();
+    }));
     return clock.during(done.future);
   }
 
@@ -348,6 +349,7 @@ void main() {
       // Its end is heard at once, and the chat is read late once more.
       final last = Completer<void>();
       owui.chats.holdChatReads = last;
+      final listed = heard(ConduitEvents.chatsChanged).length;
       ends.complete();
       await pumpEventQueue();
       owui.chats
@@ -356,9 +358,8 @@ void main() {
       await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
       await until(() => !told().answering);
       final before = heard(ConduitEvents.queueChanged).length;
-      await until(
-        () => heard(ConduitEvents.chatsChanged).length > 1,
-      );
+      // The list tells of the end; what it tells in a short while it tells once.
+      await until(() => heard(ConduitEvents.chatsChanged).length > listed);
       await clock.during(pumpEventQueue(times: 200));
       owui.chats.holdChatReads = null;
       last.complete();

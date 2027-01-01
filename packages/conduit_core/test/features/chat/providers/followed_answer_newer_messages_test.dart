@@ -66,6 +66,7 @@ class _Web implements HttpClientAdapter {
 
   /// Whether the chat's tasks can be read, and how often they were.
   bool tasksRead = true;
+  Completer<void>? holdTasks;
   int taskReads = 0;
   int reads = 0;
 
@@ -116,6 +117,7 @@ class _Web implements HttpClientAdapter {
         return reply;
       case '/api/v1/chats/$_chat/runs' || '/api/tasks/chat/$_chat':
         taskReads++;
+        await holdTasks?.future;
         if (!tasksRead) throw StateError('no connection');
         return json({
           'run_ids': server.getTaskIdsByChat(_chat),
@@ -729,6 +731,50 @@ void main() {
           storedReplyFacts(shown, userId: me, ownerId: me, states: const {}),
         ).equals((answering: true, stop: true));
       } finally {
+        await page.close();
+      }
+    });
+  });
+
+  test('an answer that ends just as it is taken up is over at once', () {
+    return onFakeTime(() async {
+      final socket = FakeSocketInjector();
+      final page = await _Page.open(
+        stored: _ended,
+        others: false,
+        socket: socket,
+      );
+      try {
+        void active(bool active) => socket.emitChatEvent(
+          'chat:active',
+          {'active': active},
+          conversationId: _chat,
+          messageId: 'm3',
+        );
+        page
+          ..save(asked('wr'))
+          ..server.runTask(_chat, 'task-1');
+        await page.pull();
+        page.container.listen(activeChatsSyncProvider, (_, _) {});
+        final written = Completer<void>();
+        page.container.listen(chatMessagesProvider, (_, messages) {
+          if (!messages.last.isStreaming || written.isCompleted) return;
+          written.complete();
+          // The server is slow to say what runs from here on.
+          page
+            ..save(asked('wren', done: true))
+            ..server.endTask(_chat, 'task-1')
+            ..web.holdTasks = Completer<void>();
+          active(false);
+        });
+        active(true);
+        await written.future;
+        await Future<void>.delayed(const Duration(seconds: 1));
+        check(page.messages.last.isStreaming).isFalse();
+        check(texts(page).last).equals('wren');
+        check(page.container.read(activeChatIdsProvider)).isEmpty();
+      } finally {
+        page.web.holdTasks?.complete();
         await page.close();
       }
     });
