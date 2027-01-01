@@ -46,7 +46,9 @@ String defaultModelLabel(
   '' => automaticModelLabel(strings, openWebUiAccount: openWebUiAccount),
   final chosen =>
     models.where((model) => model.id == chosen).firstOrNull?.name ??
-        (awaited ? settingsWordToCome : strings.directConnectionUnavailableLabel),
+        (awaited
+            ? settingsWordToCome
+            : strings.directConnectionUnavailableLabel),
 };
 
 /// Whether the service of the Default Model in Settings has yet to say what it
@@ -61,9 +63,8 @@ final defaultModelAwaitedProvider = Provider<bool>((ref) {
   final ofAccount =
       !chosen.startsWith(kHermesModelIdPrefix) &&
       DirectModelId.decode(chosen) == null;
-  return ofAccount
-      ? accountModelsUnread(ref.watch)
-      : chosenServiceUnread(ref.watch);
+  return ofAccount && accountModelsUnread(ref.watch) ||
+      chosenServiceUnread(ref.watch);
 });
 
 /// The settings, with Default Model as [models] has it where it was saved by the id
@@ -75,6 +76,22 @@ AppSettings settingsWithListedDefault(Ref ref, List<Model> models) {
       .resolveOpenWebUiWireModel(models, settings.defaultModel ?? '');
   return listed == null ? settings : settings.copyWith(defaultModel: listed.id);
 }
+
+/// The id Default Model has among the models listed now, as
+/// [settingsWithListedDefault] has it: what a window compares with its list.
+final listedDefaultModelIdProvider = Provider<String?>((ref) {
+  final id = ref.watch(
+    appSettingsProvider.select((settings) => settings.defaultModel),
+  );
+  if (id == null ||
+      id.isEmpty ||
+      id.startsWith(kHermesModelIdPrefix) ||
+      DirectModelId.decode(id) != null) {
+    return id;
+  }
+  final models = ref.watch(modelsProvider).value ?? const <Model>[];
+  return settingsWithListedDefault(ref, models).defaultModel;
+});
 
 /// Where what a page waits on from the server stands.
 enum SettingsLoad {

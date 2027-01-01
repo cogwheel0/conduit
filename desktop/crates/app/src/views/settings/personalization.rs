@@ -28,6 +28,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::memories::{Reading, Refused};
+use crate::stores::session::SessionEvent;
 use crate::views::forms;
 use crate::views::not_loaded::{Unread, unread_section};
 
@@ -119,12 +120,27 @@ impl PersonalizationPane {
         });
         // A Hermes or Direct connection's models can come after the list was first read.
         cx.subscribe(&stores.connection, |this: &mut Self, _, event, cx| {
-            if let ConnectionEvent::Daemon(event) = event
-                && matches!(event.as_ref(), Event::ModelsChanged)
-            {
-                this.read_models(cx);
+            match event {
+                // conduitd is back, or the Mac woke or has its network again.
+                ConnectionEvent::Connected { .. }
+                | ConnectionEvent::Gap
+                | ConnectionEvent::Reachable => this.read_models(cx),
+                ConnectionEvent::Daemon(event)
+                    if matches!(event.as_ref(), Event::ModelsChanged) =>
+                {
+                    this.read_models(cx)
+                }
+                _ => {}
             }
         })
+        .detach();
+        // The server is back while the network never went.
+        cx.subscribe(
+            &stores.session,
+            |this: &mut Self, _, event, cx| match event {
+                SessionEvent::ServerBack => this.read_models(cx),
+            },
+        )
         .detach();
         let account = stores.memories.read(cx).account();
         cx.on_release(move |this: &mut Self, cx| {
@@ -1041,6 +1057,30 @@ mod tests {
             let models = p.models.as_ref().expect("the models");
             assert!(!models.default_unread);
             assert_eq!(models.models[0].name, "Reader");
+        });
+        // conduitd or the network was away, or the server alone.
+        type Back<'a> = &'a dyn Fn(&mut gpui_kit::VisualTestContext);
+        let named = |name: &str, vcx: &mut gpui_kit::VisualTestContext, back: Back| {
+            daemon.returns::<methods::ModelsList>(list(
+                false,
+                serde_json::json!([{"id": "reader", "name": name}]),
+            ));
+            back(vcx);
+            vcx.run_until_parked();
+            view.read_with(vcx, |p, _| {
+                assert_eq!(p.models.as_ref().unwrap().models[0].name, name);
+            });
+        };
+        let connection = stores.connection.clone();
+        named("Gap", vcx, &|vcx| {
+            connection.update(vcx, |_, cx| cx.emit(ConnectionEvent::Gap))
+        });
+        named("Network", vcx, &|vcx| {
+            connection.update(vcx, |_, cx| cx.emit(ConnectionEvent::Reachable))
+        });
+        let session = stores.session.clone();
+        named("Server", vcx, &|vcx| {
+            session.update(vcx, |_, cx| cx.emit(SessionEvent::ServerBack))
         });
     }
 

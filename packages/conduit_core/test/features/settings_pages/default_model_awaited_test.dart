@@ -1,14 +1,20 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/auth_state.dart' show AuthStatus;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_cache_store.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/settings_pages/settings_page_parts.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:riverpod/riverpod.dart';
@@ -45,7 +51,131 @@ final class _Slow extends Fake implements DirectProviderAdapter {
       );
 }
 
+/// The account's connections, said after two seconds.
+final class _Kept extends OpenWebUiDirectConnectionsController {
+  _Kept(this.there);
+
+  final bool there;
+
+  @override
+  Future<OpenWebUiDirectConnectionsSnapshot?> build() => Future.delayed(
+    const Duration(seconds: 2),
+    () => OpenWebUiDirectConnectionsSnapshot(
+      serverId: 'server',
+      accountId: 'user',
+      documentRevision: '1',
+      ui: const {},
+      records: [
+        if (there)
+          OpenWebUiDirectConnectionRecord(
+            index: 0,
+            profile: DirectConnectionProfile(
+              id: 'pier',
+              name: 'Pier',
+              adapterKey: kOpenAiCompatibleAdapterKey,
+              baseUrl: 'https://pier.example/v1',
+              modelIdPrefix: 'pier',
+            ),
+            revision: '1',
+            contentRevision: '1',
+            rawConfig: const {},
+            authType: 'bearer',
+            compatibility: OpenWebUiDirectConnectionCompatibility.compatible,
+          ),
+      ],
+    ),
+  );
+}
+
+final class _Config extends BackendConfigNotifier {
+  @override
+  Future<BackendConfig?> build() => Future.delayed(
+    const Duration(seconds: 1),
+    () =>
+        const BackendConfig(serverId: 'server', enableDirectConnections: true),
+  );
+}
+
+final class _Listed extends Models {
+  @override
+  bool get openWebUiHasAnswered => true;
+
+  @override
+  Future<List<Model>> build() async =>
+      ref.watch(directModelDiscoveryProvider).value?.models ?? const [];
+}
+
 void main() {
+  for (final (how, saved) in [
+    ('by its own id', DirectModelId.encode('pier', 'cove')),
+    ('by the id Open WebUI knows it by', 'pier.cove'),
+  ]) {
+    for (final there in [true, false]) {
+      fakeTimeTest('a default of a connection kept in the account, saved $how, '
+          'is awaited until ${there ? 'that one has answered' : 'the account '
+                    'has said that it keeps none'}', () async {
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            reviewerModeProvider.overrideWithValue(false),
+            isAuthenticatedProvider2.overrideWithValue(true),
+            isAuthLoadingProvider2.overrideWithValue(false),
+            authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+            primaryAccountKindProvider.overrideWithValue(
+              PrimaryAccountKind.openWebUi,
+            ),
+            modelsProvider.overrideWith(_Listed.new),
+            backendConfigProvider.overrideWith(_Config.new),
+            openWebUiDirectConnectionsAvailableProvider.overrideWith(
+              (ref) => ref.watch(backendConfigProvider).value != null,
+            ),
+            openWebUiDirectConnectionsProvider.overrideWith(() => _Kept(there)),
+            appSettingsProvider.overrideWithValue(
+              AppSettings(defaultModel: saved),
+            ),
+            directConnectionProfilesProvider.overrideWith(_Profiles.new),
+            directDeviceTrustKeyProvider.overrideWith(
+              (ref) async => List.filled(32, 7),
+            ),
+            directProviderAdapterRegistryProvider.overrideWithValue(
+              DirectProviderAdapterRegistry([
+                _Slow(const ['cove']),
+              ]),
+            ),
+            directModelCacheStoreProvider.overrideWithValue(
+              DirectModelCacheStore(
+                read: () async => null,
+                write: (_) async {},
+                delete: () async {},
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final said = <bool>[];
+        container
+          ..listen(
+            defaultModelAwaitedProvider,
+            (_, awaited) => said.add(awaited),
+            fireImmediately: true,
+          )
+          ..listen(listedDefaultModelIdProvider, (_, _) {});
+        bool awaited() => container.read(defaultModelAwaitedProvider);
+        check(awaited()).isTrue();
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        check(awaited()).isTrue();
+        await Future<void>.delayed(const Duration(seconds: 2));
+        check(awaited()).equals(there);
+        await Future<void>.delayed(const Duration(seconds: 10));
+        check(awaited()).isFalse();
+        // It was told once: no word came and went meanwhile.
+        check(said).deepEquals([true, false]);
+        check(container.read(listedDefaultModelIdProvider))
+            .equals(there ? DirectModelId.encode('pier', 'cove') : saved);
+      });
+    }
+  }
+
   final cove = DirectModelId.encode('shed', 'cove');
   for (final (what, before, refreshed) in [
     ('as its first list is asked for again', null, true),
