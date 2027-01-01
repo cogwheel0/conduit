@@ -982,7 +982,8 @@ class _DirectConnectionSectionHeader extends StatelessWidget {
                     label: l10n.addDirectConnection,
                     onPressed: onAdd,
                   )
-                else if (constraints.maxWidth < 330)
+                else if (constraints.maxWidth < 330 ||
+                    MediaQuery.textScalerOf(context).scale(1) > 1.3)
                   ConduitIconButton(
                     icon: Icons.add,
                     tooltip: l10n.addDirectConnection,

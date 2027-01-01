@@ -689,8 +689,7 @@ class _FolderProjectSettingsSheetState
               ],
               const SizedBox(height: Spacing.md),
               if (picker == null)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                ConduitButtonRow(
                   children: [
                     ConduitButton(
                       key: const ValueKey('folder-project-cancel'),
@@ -699,7 +698,6 @@ class _FolderProjectSettingsSheetState
                       isCompact: true,
                       onPressed: _saving ? null : _requestClose,
                     ),
-                    const SizedBox(width: Spacing.sm),
                     ConduitButton(
                       key: const ValueKey('folder-project-save'),
                       text: l10n.save,

@@ -14,6 +14,7 @@ import '../../core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 part 'accessible_form_field.dart';
+part 'conduit_button_row.dart';
 
 /// Unified component library following Conduit design patterns
 /// This provides consistent, reusable UI components throughout the app
@@ -506,8 +507,6 @@ class ConduitButton extends StatelessWidget {
         : unfilled && !isLoading
         ? context.conduitTheme.iconDisabled
         : context.conduitTheme.buttonDisabledText;
-    final height = isCompact ? TouchTarget.minimum : TouchTarget.comfortable;
-    final horizontalPadding = isCompact ? Spacing.md : Spacing.buttonPadding;
     final textStyle = AppTypography.standard.copyWith(
       fontWeight: FontWeight.w600,
       color: displayedTextColor,
@@ -548,6 +547,12 @@ class ConduitButton extends StatelessWidget {
                 ? constraints.maxWidth
                 : minWidth;
 
+            final (:height, :radius, :padding) = _measureButton(
+              context,
+              this,
+              maxWidth: width ?? constraints.maxWidth,
+            );
+
             final button = SizedBox(
               width: isFullWidth ? double.infinity : width,
               height: height,
@@ -581,11 +586,8 @@ class ConduitButton extends StatelessWidget {
                       size: isCompact
                           ? AdaptiveButtonSize.small
                           : AdaptiveButtonSize.medium,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: horizontalPadding,
-                        vertical: Spacing.sm,
-                      ),
-                      borderRadius: BorderRadius.circular(height / 2),
+                      padding: padding,
+                      borderRadius: BorderRadius.circular(radius),
                       minSize: Size(effectiveMinWidth, height),
                       useNative: useNative,
                     )
@@ -601,11 +603,8 @@ class ConduitButton extends StatelessWidget {
                       size: isCompact
                           ? AdaptiveButtonSize.small
                           : AdaptiveButtonSize.medium,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: horizontalPadding,
-                        vertical: Spacing.sm,
-                      ),
-                      borderRadius: BorderRadius.circular(height / 2),
+                      padding: padding,
+                      borderRadius: BorderRadius.circular(radius),
                       minSize: Size(effectiveMinWidth, height),
                       useNative: useNative,
                       child: isLoading
@@ -641,7 +640,9 @@ class ConduitButton extends StatelessWidget {
                                       EnhancedAccessibilityService.createAccessibleText(
                                         text,
                                         style: textStyle,
-                                        maxLines: 1,
+                                        maxLines: _buttonWraps(context)
+                                            ? null
+                                            : 1,
                                       ),
                                 ),
                               ],

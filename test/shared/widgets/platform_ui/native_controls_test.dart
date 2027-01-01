@@ -697,7 +697,7 @@ void main() {
   );
 
   testWidgets(
-    'native icon labels retain text scaling and existing button geometry',
+    'native icon labels retain text scaling and the width given to the button',
     (tester) async {
       await tester.pumpWidget(
         host(
@@ -716,10 +716,7 @@ void main() {
       final button = tester.widget<CNButton>(find.byType(CNButton));
       expect(button.config.labelFontSize, AppTypography.standard.fontSize! * 2);
       expect(button.config.imagePadding, 8);
-      expect(
-        tester.getSize(find.byType(ConduitButton)),
-        const Size(480, TouchTarget.comfortable),
-      );
+      expect(tester.getSize(find.byType(ConduitButton)).width, 480);
       await tester.pump(const Duration(milliseconds: 500));
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
