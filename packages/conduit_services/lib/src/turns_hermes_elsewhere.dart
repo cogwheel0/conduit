@@ -173,8 +173,16 @@ extension _HermesElsewhere on TurnsService {
       ),
       (_, error) {
         final chatId = session.chatId;
-        if (error != null && chatId != null && !TurnsService._busy(session)) {
-          _announce(chatId);
+        if (error == null || chatId == null || TurnsService._busy(session)) return;
+        _announce(chatId);
+        // The turn can be over there already, and nothing tells of that again.
+        final service = _container.read(hermesApiServiceProvider);
+        final id = hermesSessionOf(chatId);
+        if (id != null &&
+            service is HermesDesktopApiService &&
+            !_hermesRuns(service, id) &&
+            _endsInLeftAnswer(chatId)) {
+          unawaited(_readHermesAgain(service, id));
         }
       },
     );

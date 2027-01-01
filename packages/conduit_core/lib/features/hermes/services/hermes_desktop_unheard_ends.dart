@@ -57,6 +57,36 @@ extension HermesUnheardEnds on HermesDesktopApiService {
   }
 }
 
+/// How long Hermes has to answer a Stop before it isn't known whether it stops.
+const _stopAnsweredWithin = Duration(seconds: 7);
+
+/// What is known of a turn's Stop.
+final class _StopOfTurn {
+  _StopOfTurn(this._cancelled);
+
+  final CancelToken? _cancelled;
+  final _failed = Completer<void>();
+
+  /// Whether `prompt.submit` went out. Before it there is nothing to stop.
+  bool isSent = false;
+  bool _cutShort = false;
+
+  /// Completes once the turn can go on though it was stopped.
+  Future<void> get failed => _failed.future;
+
+  /// Hermes refused the Stop, or didn't answer it.
+  void unheard() {
+    if (!isSent || _cutShort || _failed.isCompleted) return;
+    if (_cancelled?.cancelError?.error == kHermesTurnStopped) _failed.complete();
+  }
+
+  /// Hermes says itself that the turn is over, whatever it answers to the Stop.
+  void turnEnded({required bool cutShort}) {
+    _cutShort |= cutShort;
+    unheard();
+  }
+}
+
 /// The events with which Hermes may have stored a step of a turn, or tells of the turn
 /// itself.
 const _kHermesStepEvents = {

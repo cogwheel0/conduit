@@ -109,7 +109,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     var promptAcknowledged = follows != null;
     var promptUnsure = false;
     var transcriptCut = false;
-    final stopFailed = Completer<void>();
+    final stop = _StopOfTurn(cancelToken);
     HermesResponseStream response() => HermesResponseStream(
       events: controller.stream,
       sessionId: storedId,
@@ -117,7 +117,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       promptUnsure: () => promptUnsure && !promptAcknowledged,
       transcriptCut: () => transcriptCut,
       newestRowBefore: newestRow,
-      stopFailed: stopFailed.future,
+      stopFailed: stop.failed,
     );
     // Set once the gateway shows this turn running. Until then an idle
     // `session.info` is left over from before the prompt (session setup, a
@@ -326,6 +326,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // `interrupted`: it did run, and its idle settles the turn.
           final outcome = value('outcome').toLowerCase();
           final interrupted = value('status').toLowerCase() == 'interrupted';
+          final cutShort = interrupted || failed || outcome == 'cancelled';
+          stop.turnEnded(cutShort: cutShort);
           if (admissionId != null &&
               event.admissionId == admissionId &&
               ((outcome == 'cancelled' && !interrupted) ||
@@ -690,12 +692,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
       reconcileAfterDisconnect();
     });
-    // Set once `prompt.submit` is sent; before it, an error is the slash
-    // command's, and no turn of this prompt's can run.
-    var submitting = false;
     Future<void> interruptTurn() async {
       // A followed one is ended by [HermesDesktopQueue.stopTurn] alone.
       if (follows != null || hermesTurnIsLeft(cancelToken)) return;
+      // A connection that only swallows it says so after a minute.
+      final unanswered = Timer(_stopAnsweredWithin, stop.unheard);
       try {
         if (canonical) {
           await _canonicalInterrupt(binding, admissionId: admissionId);
@@ -709,10 +710,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           );
         }
       } catch (_) {
-        final isStop = cancelToken?.cancelError?.error == kHermesTurnStopped;
-        if (isStop && submitting && !stopFailed.isCompleted) {
-          stopFailed.complete();
-        }
+        stop.unheard();
+      } finally {
+        unanswered.cancel();
       }
     }
 
@@ -937,7 +937,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       eventsBeforePromptAcknowledgement.clear();
       if (freshSession) _freshSessionIds.remove(storedId);
       if (canonical) _retireCanonicalMutations(binding.runtimeId);
-      submitting = true;
+      stop.isSent = true;
       final submitted = await submitPrompt();
       // A typed stop phrase ended the session's voice chat: nothing was
       // admitted, so no turn runs and none is waited for.
@@ -966,13 +966,13 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       // Sent, with no answer that refuses it: whatever is found out below
       // without finding the prompt does not say that Hermes hasn't got it.
       final unsure =
-          submitting &&
+          stop.isSent &&
           !(error is HermesDesktopRpcException && !error.deliveryAmbiguous);
       // Only a lost `prompt.submit` is sent again: a slash edit that lost
       // its answer must not reach the agent as a prompt. Its kept request
       // makes repeating the command apply it once.
       if (canonical &&
-          submitting &&
+          stop.isSent &&
           error is HermesDesktopRpcException &&
           error.deliveryAmbiguous) {
         try {

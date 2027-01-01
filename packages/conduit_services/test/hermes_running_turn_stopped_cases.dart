@@ -133,6 +133,29 @@ void _stoppedHereCases(
     check(last().error).isNull();
   });
 
+  test('asked for here, stopped without a word from Hermes, it is there whole as '
+      'that is known, though the turn was over before', () async {
+    final (scope, tells) = await asksHere();
+    final answered = Completer<Object?>();
+    now().gateway.answers['prompt.cancel'] = (_) => answered.future;
+    await now().turns.stop(_chat);
+    ChatMessage last() => scope.read(chatMessagesProvider).last;
+    runs(const []);
+    now().rows.add(row(14, 'assistant', 'Bell 1 rings. Bell 2 rings.'));
+    tells(11, 'session.info', {'running': false, 'pending': <Object?>[]});
+    // Asked on the same connection, it is answered after that.
+    await now().desktop().pendingDecisionsForSession('another');
+    check(last().content).equals('Bell 1 rings.');
+
+    answered.complete(const FakeRpcRefusal(5000, 'busy'));
+    await asksNoMore();
+    check((await shown()).skip(2)).deepEquals([
+      ('user', 'Ring the bells.', false),
+      ('assistant', 'Bell 1 rings. Bell 2 rings.', false),
+    ]);
+    check(last().error).isNull();
+  });
+
   test('asked for here, stopped with its end not known, and then undone on another '
       'device, it goes here too', () async {
     final (scope, tells) = await asksHere();
