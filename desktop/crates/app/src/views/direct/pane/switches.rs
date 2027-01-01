@@ -1,12 +1,22 @@
 //! A connection's switch.
 
-use conduit_protocol::{DirectEnable, NoticeLevel, methods};
+use conduit_daemon::RpcError;
+use conduit_protocol::{DirectEnable, ErrorCode, NoticeLevel, methods};
 use gpui_kit::{AsyncWindowContext, Context, WeakEntity, Window};
 
 use super::{DirectPane, Writes};
-use crate::l10n::ActiveL10n as _;
+use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::accounts::InSession;
 use crate::views::direct::form::save_error;
+use crate::views::words;
+
+/// Why a switch went back. Nobody typed an address here to check.
+fn switch_error(e: &RpcError, l10n: &L10n) -> String {
+    match e.code {
+        ErrorCode::Unsupported | ErrorCode::Conflict => save_error(e, l10n),
+        _ => words::failed_or_not_reached(e, l10n.direct_connection_save_failed(), l10n),
+    }
+}
 
 impl DirectPane {
     /// Turns connection `id` on or off: shown at once, and as it was again where that
@@ -76,7 +86,7 @@ impl DirectPane {
                 {
                     let _ = cx.update(|_, cx| {
                         if asked_in.lasts(cx) {
-                            let text = save_error(&e, cx.l10n());
+                            let text = switch_error(&e, cx.l10n());
                             toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
                         }
                     });
