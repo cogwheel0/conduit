@@ -139,6 +139,20 @@ fn hermes_chats_start_from_what_is_stored_for_the_connection(cx: &mut TestAppCon
     }
 }
 
+/// What is written for a new chat stays as it is: it can go to any model.
+#[gpui_kit::test]
+fn a_new_chats_words_stay_over_a_sign_out(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    keep_drafts(&daemon);
+    connected(&stores, vcx);
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    wait_past_saves(vcx);
+    type_in("Half a thought", &pane, vcx);
+    connected_as("run:2", &stores, vcx);
+    wait_past_saves(vcx);
+    assert_eq!(shown(&pane, vcx).0, "Half a thought");
+}
+
 /// The connection changes while the draft of the chat just opened is read: what
 /// was in its box before comes back with the next read.
 #[gpui_kit::test]

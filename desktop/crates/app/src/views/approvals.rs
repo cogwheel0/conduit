@@ -42,6 +42,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
+use crate::stores::hermes_admin::follow::tell;
 use crate::stores::ui_requests::{
     Answer, Card, InputKind, LibreChatDecision, LibreChatQuestion, LibreChatTool, PauseProblem,
     Place, UiRequestsEvent, UiRequestsStore, allow, card, deny, edited_arguments_valid,
@@ -121,7 +122,7 @@ impl ApprovalsView {
                 this.allow(cx);
             }
         };
-        let toasts = stores.toasts.clone();
+        let of = stores.clone();
         let subscriptions = vec![
             cx.observe(&stores.ui_requests, |_, _, cx| cx.notify()),
             // A request that is one chat's alone shows with that chat.
@@ -142,11 +143,11 @@ impl ApprovalsView {
             ),
             // Sent too late: Hermes had its answer from elsewhere, or gave up.
             cx.subscribe(&stores.ui_requests, move |this, _, e, cx| {
-                if !this.quick_ask && matches!(e, UiRequestsEvent::HermesSettledElsewhere) {
+                if let (false, UiRequestsEvent::HermesSettledElsewhere(opened)) =
+                    (this.quick_ask, e)
+                {
                     let text = cx.l10n().hermes_clarify_already_settled();
-                    toasts.update(cx, |t, cx| {
-                        t.show(conduit_protocol::NoticeLevel::Info, text, cx)
-                    });
+                    tell(&of, opened, conduit_protocol::NoticeLevel::Info, text, cx);
                 }
             }),
         ];
@@ -518,9 +519,10 @@ impl ApprovalsView {
         if self.waiting(request_id, cx).is_none() {
             return;
         }
-        self.stores
-            .ui_requests
-            .update(cx, |u, cx| u.answer_hermes(request_id, answers, value, cx));
+        let opened = self.stores.hermes_admin.read(cx).opened();
+        (self.stores.ui_requests).update(cx, |u, cx| {
+            u.answer_hermes(request_id, answers, value, opened, cx)
+        });
         cx.notify();
     }
 
