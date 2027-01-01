@@ -384,3 +384,55 @@ fn a_message_left_for_another_area_does_not_go(cx: &mut TestAppContext) {
         assert_eq!(text, "Any herons?", "{what}");
     }
 }
+
+/// Changed while the servers are asked and then left, no message is held any more: that
+/// no model came isn't said over the other area either.
+#[gpui_kit::test]
+fn a_changed_message_that_is_left_says_nothing(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    write(&pane, "Any herons?", vcx);
+    let held = daemon.hold::<methods::ModelsRefresh>();
+    press_send(&pane, vcx);
+    write(&pane, "Any herons? Or egrets", vcx);
+    vcx.run_until_parked();
+    stores.navigation.update(vcx, |n, cx| {
+        n.open_item(crate::stores::navigation::AreaItem::AllNotes, cx)
+    });
+    vcx.run_until_parked();
+    held.release();
+    vcx.run_until_parked();
+    assert!(told(&stores, vcx).is_empty(), "{:?}", told(&stores, vcx));
+}
+
+/// A list asked for while the servers are, and that fails or is the old one, is not the
+/// one waited for, though it would come first.
+#[gpui_kit::test]
+fn a_list_asked_for_meanwhile_ends_no_wait(cx: &mut TestAppContext) {
+    for fails in [true, false] {
+        let (daemon, stores, pane, vcx) = without_a_model(cx);
+        write(&pane, "Any herons?", vcx);
+        let refresh = daemon.hold::<methods::ModelsRefresh>();
+        press_send(&pane, vcx);
+        let lists = daemon.hold::<methods::ModelsList>();
+        if fails {
+            daemon.on::<methods::ModelsList>(|_| {
+                Err(conduit_daemon::protocol::error("server.error", "down"))
+            });
+        }
+        let asked = daemon.calls::<methods::ModelsList>().len();
+        lists_change(&pane, vcx);
+        daemon.returns::<methods::ModelsList>(listed(Some("k")));
+        refresh.release();
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ModelsList>().len(), asked + 2);
+        lists.release_one();
+        vcx.run_until_parked();
+        assert!(daemon.calls::<methods::TurnsSend>().is_empty());
+        assert!(told(&stores, vcx).is_empty(), "fails: {fails}");
+        lists.release();
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sent.len(), 1, "fails: {fails}");
+        assert_eq!(sent[0]["text"], "Any herons?");
+    }
+}

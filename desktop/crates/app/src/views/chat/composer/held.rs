@@ -57,8 +57,9 @@ impl ChatComposer {
     /// The chat is left for another area: what is held stays in the field, and doesn't
     /// go behind that.
     pub fn leave(&mut self, cx: &mut Context<Self>) {
+        // Also where its words were changed since: the servers are asked still.
+        self.composer.update(cx, |c, _| c.message_left());
         if self.held.take().is_some() {
-            self.composer.update(cx, |c, _| c.message_left());
             cx.notify();
         }
     }
