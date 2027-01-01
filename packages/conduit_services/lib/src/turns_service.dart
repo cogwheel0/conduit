@@ -105,7 +105,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show kHermesTransport;
+    show kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
