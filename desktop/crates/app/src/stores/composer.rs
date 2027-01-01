@@ -69,7 +69,7 @@ mod owed;
 mod picture_fit;
 mod pins;
 mod same_drafts;
-mod search;
+pub(crate) mod search;
 mod settings;
 mod skills_left_out;
 mod terminal_skills;

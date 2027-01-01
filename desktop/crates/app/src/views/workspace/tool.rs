@@ -23,6 +23,7 @@ use gpui_kit::{
 
 use super::WorkspacePane;
 use super::editor::{self, EditorEvent, Frame, ItemEditor};
+use super::prompt::plain_letters;
 use super::sheets::{SheetField, SheetRun, open_form};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -72,21 +73,20 @@ pub fn id_is_valid(id: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// A tool id from its name, while the id is untouched.
+/// A tool id from its name, while the id is untouched, as the core makes it
+/// (`WorkspaceToolContent.nameToId`). It can't start with a digit: one gets a `_`.
 pub fn id_from_name(name: &str) -> String {
-    let mut id: String = name
-        .trim()
-        .to_lowercase()
-        .split_whitespace()
+    let id = plain_letters(name)
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
-        .join("_")
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-        .collect();
-    if id.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-        id.insert(0, '_');
+        .join("_");
+    let id = id.trim_matches('_');
+    if id.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("_{id}")
+    } else {
+        id.to_string()
     }
-    id
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -827,6 +827,9 @@ impl Render for ToolEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared_cases::{cases, same, str_at, verdict};
+
+    const IDS: &str = "workspace_ids.json";
 
     /// An id typed while the new item was being made gives way to the id it
     /// was made with: the next Save updates that item, never another.
@@ -980,7 +983,15 @@ mod tests {
         assert!(!id_is_valid("2fast"));
         assert!(!id_is_valid("trail-weather"));
         assert!(!id_is_valid(""));
-        assert_eq!(id_from_name("Trail Weather 2"), "trail_weather_2");
-        assert_eq!(id_from_name("3D tools"), "_3d_tools");
+        let results = cases(IDS)
+            .iter()
+            .map(|case| {
+                let fields = case.take(&["typed", "id", "toolId"]);
+                let typed = str_at(fields, "typed").expect("a name");
+                let id = str_at(fields, "toolId").expect("an id").to_string();
+                (case.name.clone(), same(id_from_name(typed), id))
+            })
+            .collect();
+        verdict(IDS, results, &[]);
     }
 }
