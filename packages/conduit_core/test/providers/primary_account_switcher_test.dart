@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
@@ -65,6 +66,25 @@ final class _Auth extends AuthStateManager {
     }
     return true;
   }
+
+  /// A sign-in page has its server.
+  void signsIn() {
+    state = const AsyncData(AuthState(status: AuthStatus.unauthenticated));
+    ref
+      ..invalidate(serverConfigsProvider)
+      ..invalidate(activeServerProvider);
+  }
+
+  @override
+  Future<bool> abandonPendingAccount(
+    String accountId, {
+    required String? thenActivate,
+  }) async =>
+      await storage.removePendingAccount(
+        accountId,
+        thenActivate: thenActivate,
+      ) !=
+      null;
 }
 
 /// Storage whose strict read of the saved servers can be held.
@@ -1117,6 +1137,100 @@ void main() {
     );
   });
 
+  group('the app ended while an account was added, and is started again:', () {
+    /// Adds `added` as the sign-in page does, and ends there.
+    Future<void> endsAdding() async {
+      await storage.selectUnauthenticatedServerConfig(
+        const ServerConfig(
+          id: 'added',
+          name: 'added',
+          url: 'https://added.example.com',
+        ),
+        publish: auth.signsIn,
+      );
+      check(await storage.getEffectiveActiveServerId()).equals('added');
+    }
+
+    Future<void> startsAgain() async {
+      check(container.read(primaryBootRecoveryPendingProvider)).isTrue();
+      await container.read(primaryBootRecoveryProvider.future);
+      check(container.read(primaryBootRecoveryPendingProvider)).isFalse();
+    }
+
+    Future<List<String>> saved() async => [
+      for (final config in await storage.getServerConfigsStrict()) config.id,
+    ];
+
+    for (final backend in [PreferredBackend.owui, PreferredBackend.hermes]) {
+      test('the one signed in before is in use, with ${backend.name} '
+          'preferred', () async {
+        await container.read(preferredBackendProvider.notifier).set(backend);
+        await endsAdding();
+        await startsAgain();
+        check(await storage.getEffectiveActiveServerId()).equals('owui');
+        check(await storage.getAuthTokenStrict()).equals('owui-token');
+        check(await saved()).deepEquals(['owui']);
+        check(container.read(preferredBackendProvider)).equals(backend);
+      });
+    }
+
+    test('LibreChat keeps the chats, and Open WebUI is put away again',
+        () async {
+      await switcher().useLibreChat(libreChatAccount.id);
+      await endsAdding();
+      await startsAgain();
+      check(container.read(primaryAccountProvider)).equals(
+        PrimaryAccountRef(PrimaryAccountKind.libreChat, libreChatAccount.id),
+      );
+      check(storage.isOpenWebUiParked).isTrue();
+      check(await saved()).deepEquals(['owui']);
+      await switcher().useOpenWebUi('owui');
+      check(await storage.getAuthTokenStrict()).equals('owui-token');
+    });
+
+    test('its sign-in goes on where nobody else is signed in', () async {
+      await storage.deleteAuthToken();
+      await endsAdding();
+      await container.read(primaryBootRecoveryProvider.future);
+      check(await storage.getEffectiveActiveServerId()).equals('added');
+    });
+
+    test('one that signed in meanwhile stays', () async {
+      await endsAdding();
+      await storage.saveAuthToken('added-token');
+      await startsAgain();
+      check(await storage.getEffectiveActiveServerId()).equals('added');
+      check(await storage.getAuthTokenStrict()).equals('added-token');
+    });
+
+    test('one added since stays, where the start was not looked at before', () async {
+      // As in the demo, which an account is added from.
+      final added = await switcher().selectUnauthenticatedOpenWebUi(
+        const ServerConfig(
+          id: 'added',
+          name: 'added',
+          url: 'https://added.example.com',
+        ),
+      );
+      check(added).isTrue();
+      check(container.read(authStateManagerProvider).value!.isAuthenticated)
+          .isFalse();
+      await startsAgain();
+      check(await storage.getEffectiveActiveServerId()).equals('added');
+      check(await storage.vaultedServerIds()).contains('owui');
+    });
+
+    test('one that was used before stays, though it is signed out', () async {
+      await endsAdding();
+      await container
+          .read(openWebUiAccountSummariesProvider.notifier)
+          .touch('added');
+      check(container.read(primaryBootRecoveryPendingProvider)).isFalse();
+      await container.read(primaryBootRecoveryProvider.future);
+      check(await storage.getEffectiveActiveServerId()).equals('added');
+    });
+  });
+
   group('routing at startup', () {
     test('waits for a switch cut short to be finished', () async {
       await PrimarySwitchIntent(
@@ -1137,7 +1251,10 @@ void main() {
       check(PrimarySwitchIntent.read()).isNull();
     });
 
-    test('does not wait when nothing was left unsettled', () {
+    test('does not wait when nothing was left unsettled', () async {
+      await container
+          .read(openWebUiAccountSummariesProvider.notifier)
+          .touch('owui');
       check(container.read(primaryBootRecoveryPendingProvider)).isFalse();
       // Nothing to finish, so nothing runs.
       check(container.read(primaryBootRecoveryProvider.exists)).isFalse();
