@@ -522,9 +522,15 @@ void _hermesBegins() {
     });
   }
 
-  // A chat begun here has its connection only with its id. An answer with steps, written
-  // here as one message, is read as several.
-  for (final what in ['begun here', 'in a later step of an answer written here']) {
+  // A chat begun here has its connection only with its id, or later still. An answer with
+  // steps, written here as one message, is read as several.
+  for (final what in [
+    'begun here',
+    'on a connection that came while another page covered it',
+    'in a later step of an answer written here',
+  ]) {
+    final inSteps = what.startsWith('in a later step');
+    final covered = what.contains('covered');
     testWidgets('a reader further up in a Hermes chat $what is where they were', (tester) async {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
       addTearDown(PreferencesStore.debugReset);
@@ -539,7 +545,7 @@ void _hermesBegins() {
         ],
       );
       final active = app.read(activeConversationProvider.notifier);
-      Conversation tides(List<ChatMessage> messages) =>
+      Conversation tides(List<ChatMessage> messages, {bool connected = true}) =>
           markNativeHermesConversation(
             Conversation(
               id: 'local:hermes_tides',
@@ -547,9 +553,9 @@ void _hermesBegins() {
               createdAt: DateTime.utc(2026),
               updatedAt: DateTime.utc(2026),
               messages: messages,
-              metadata: const {
+              metadata: {
                 'hermesSessionId': 'tides',
-                kHermesConnectionIdentityMetadataKey: 'pier',
+                if (connected) kHermesConnectionIdentityMetadataKey: 'pier',
               },
             ),
           );
@@ -566,7 +572,7 @@ void _hermesBegins() {
           app.read(chatMessagesProvider.notifier).setMessages([question, written]);
           await _settle(tester);
         }
-        active.set(tides([question, written]));
+        active.set(tides([question, written], connected: !covered));
         await _settle(tester);
         await tester.drag(
           find.byType(ChatTimelineViewport),
@@ -580,16 +586,32 @@ void _hermesBegins() {
         };
         final place = reading();
         check(place).isNotEmpty();
+        final pages = Navigator.of(tester.element(find.byType(ChatPage)));
+        if (covered) {
+          unawaited(
+            pages.push(
+              MaterialPageRoute<void>(builder: (_) => const Text('Settings')),
+            ),
+          );
+          await _settle(tester);
+          check(find.byType(ChatPage).evaluate()).isEmpty();
+          active.set(tides([question, written]));
+          await _settle(tester);
+        }
         active.set(
           _chat('other').copyWith(
             messages: [said('o', 'assistant', 'Elsewhere.')],
           ),
         );
         await _settle(tester);
+        if (covered) {
+          pages.pop();
+          await _settle(tester);
+        }
         active.set(
           tides([
             question.copyWith(id: 'new-q'),
-            if (what == 'begun here')
+            if (!inSteps)
               written.copyWith(
                 id: 'new-a',
                 metadata: const {kHermesRowIdMeta: 2},

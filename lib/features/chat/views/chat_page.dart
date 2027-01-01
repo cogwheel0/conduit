@@ -667,7 +667,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   ProviderSubscription<ScreenRequest?>? _screenRequestSub;
   ProviderSubscription<bool>? _conversationLoadingSub;
   ProviderSubscription<bool>? _reviewerModeSub;
-  ProviderSubscription<String?>? _conversationIdSub;
+  ProviderSubscription<Conversation?>? _conversationIdSub;
   // Each page has its own view, so a page leaving never takes back the chat
   // of the page that replaced it.
   static int _shownChatViews = 0;
@@ -1046,24 +1046,28 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
       });
     });
-    final conversationIdListenable = activeConversationProvider.select(
-      (conversation) =>
-          conversation == null ? null : conversationScopedId(conversation),
-    );
+    String? idOf(Conversation? chat) =>
+        chat == null ? null : conversationScopedId(chat);
+    _savedPlaces.shown = ref.read(activeConversationProvider);
     _attachModelSub = ref.listenManual(
       selectedModelProvider.select((model) => model?.id),
       (_, _) => _observeAttachOwner(),
       fireImmediately: true,
     );
-    _conversationIdSub = ref.listenManual(conversationIdListenable, (_, next) {
-      _observeAttachOwner();
-      _handleConversationChanged(next);
-      _reportShownChat();
+    _conversationIdSub = ref.listenManual(activeConversationProvider, (old, _) {
+      final id = idOf(ref.read(activeConversationProvider));
+      if (id != idOf(old)) {
+        _observeAttachOwner();
+        _handleConversationChanged(id);
+        _reportShownChat();
+      }
+      // This can change the chat again before the one shown until now is left.
+      final now = ref.read(activeConversationProvider);
+      if (idOf(now) == _lastConversationId) _savedPlaces.shown = now;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _handleConversationChanged(ref.read(conversationIdListenable));
-      }
+      if (!mounted) return;
+      _handleConversationChanged(idOf(ref.read(activeConversationProvider)));
     });
     _authEpochSub = ref.listenManual(openWebUiAuthSessionEpochProvider, (
       previous,
@@ -5232,7 +5236,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     final isLoadingConversation = ref.watch(isLoadingConversationProvider);
     final activeConversation = ref.watch(activeConversationProvider);
-    _savedPlaces.shown = activeConversation;
     final hermesBot = chatHermesBotPresentation(activeConversation);
     final formattedModelName = selectedModel != null
         ? displayNameForModel(selectedModel)

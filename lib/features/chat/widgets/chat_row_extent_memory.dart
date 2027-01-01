@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -43,4 +44,40 @@ class ChatRowExtentMemory {
 
   @visibleForTesting
   void debugClear() => _extents.clear();
+}
+
+/// Rough height of a chat row in a [viewportWidth]-wide transcript. Only the
+/// row's own content feeds in, so the value is O(1) and never changes with
+/// scroll position; it stands in until the row is measured.
+double estimateChatRowExtent({
+  required String text,
+  required double viewportWidth,
+  double textScale = 1,
+  bool isUser = false,
+  int attachmentCount = 0,
+  int imageCount = 0,
+  int followUpCount = 0,
+  bool hasTimeLine = false,
+}) {
+  // ponytail: flat per-kind terms plus body-text lines, as paseo does; code
+  // blocks, tables, and markdown structure are not modelled. Refine only if
+  // the thumb still drifts.
+  // Assistant chrome includes the 16 + 44 pt action row.
+  final chrome = isUser ? 56.0 : 100.0;
+  final lineHeight = 22.0 * textScale;
+  final glyphWidth = 8.0 * textScale;
+  const minCharsPerLine = 20.0;
+  final charsPerLine = math.max(
+    minCharsPerLine,
+    (viewportWidth - 96) / glyphWidth,
+  );
+  final lines = text.isEmpty
+      ? 0
+      : math.max(1, (text.length / charsPerLine).ceil());
+  return chrome +
+      lines * lineHeight +
+      attachmentCount * 72 +
+      imageCount * 220 +
+      followUpCount * 44 * textScale +
+      (hasTimeLine ? 24 + 16 * textScale : 0);
 }
