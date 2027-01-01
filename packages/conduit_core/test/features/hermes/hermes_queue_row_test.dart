@@ -210,6 +210,138 @@ void main() {
     });
   }
 
+  const refused = GatewayRefusal(4009, 'refused', {'reason': 'admission_started'});
+  const edited = 'And at night?';
+  for (final (what, answer, became, outcome, after) in [
+    ('stays so', null, null, HermesQueueOutcome.done, [edited]),
+    (
+      'goes where the message had begun',
+      refused,
+      {'status': 'started'},
+      HermesQueueOutcome.started,
+      <String>[],
+    ),
+    (
+      'goes where it was no longer queued',
+      const GatewayRefusal(4009, 'refused', {'reason': 'not_found'}),
+      null,
+      HermesQueueOutcome.gone,
+      <String>[],
+    ),
+    (
+      'is as it was where Hermes takes no new words',
+      const GatewayRefusal(4009, 'refused', {'reason': 'unsupported_control'}),
+      null,
+      HermesQueueOutcome.unsupported,
+      [_tides],
+    ),
+    (
+      'is as it was where Hermes fails',
+      const GatewayRefusal(5000, 'internal error'),
+      null,
+      HermesQueueOutcome.unknown,
+      [_tides],
+    ),
+  ]) {
+    test('an edited message has its words last at once, over a list that has it '
+        'as it was, and $what', () async {
+      final waits = [_waiting('adm-2', _tides), _waiting('adm-3', 'Thanks', at: 3)];
+      final chat = _Chat()..pending = waits;
+      final usual = chat.gateway.handler!;
+      final goesOn = Completer<void>();
+      chat.gateway.handler = (method, params) => switch (method) {
+        'prompt.replace_queued' =>
+          answer == null
+              ? {'admission_id': 'adm-4', 'status': 'queued'}
+              : throw answer,
+        'prompt.receipt' => {'admission_id': 'adm-2', ...?became},
+        _ => usual(method, params),
+      };
+      await pumpEventQueue();
+      chat.shown.clear();
+      chat.gateway.holds['session.resume'] = goesOn;
+      final held = chat.gateway.holds['prompt.replace_queued'] = Completer<void>();
+      final editing = chat.queue.edit('adm-2', edited);
+      await pumpEventQueue();
+      final turns = chat.app.read(hermesChatQueueProvider('stored-1'))!;
+      if (answer == null) {
+        check(chat.shown).deepEquals(['Thanks, $edited']);
+        check(turns.last.editable).isFalse();
+      }
+      chat.tells(waits, seq: 3);
+      await pumpEventQueue();
+      goesOn.complete();
+      held.complete();
+      check((await editing)!.outcome).equals(outcome);
+      await pumpEventQueue();
+      check(chat.shown.first).equals('Thanks, $edited');
+      check(
+        [
+          for (final turn in chat.app.read(hermesChatQueueProvider('stored-1'))!)
+            if (turn.id != 'adm-3') turn.text,
+        ],
+      ).deepEquals(after);
+      if (answer != null) return;
+
+      // Named by Hermes, it is one row, and can be edited again.
+      final id = chat.gateway.calls('prompt.replace_queued').single['submission_id'];
+      chat.tells([
+        _waiting('adm-3', 'Thanks', at: 3),
+        {..._waiting('adm-4', edited, at: 4), 'input_id': id},
+      ], seq: 4);
+      await pumpEventQueue();
+      final named = chat.app.read(hermesChatQueueProvider('stored-1'))!;
+      check(named.map((turn) => turn.id)).deepEquals(['adm-3', 'adm-4']);
+      check(named.last.editable).isTrue();
+      check(chat.shown).deepEquals(['Thanks, $edited']);
+    });
+  }
+
+  test('an edit saved again that was made the first time shows once', () async {
+    final chat = _Chat()
+      ..pending = [{..._waiting('adm-4', edited), 'input_id': 'edit-1'}];
+    final usual = chat.gateway.handler!;
+    chat.gateway.handler = (method, params) => method == 'prompt.replace_queued'
+        ? {'admission_id': 'adm-4', 'status': 'queued'}
+        : usual(method, params);
+    await pumpEventQueue();
+    chat.shown.clear();
+    await chat.queue.edit('adm-2', edited, submissionId: 'edit-1');
+    await pumpEventQueue();
+    check(chat.shown).isEmpty();
+  });
+
+  test('an edited message is taken out by the id that Hermes gave it', () async {
+    final chat = _Chat()..pending = [_waiting('adm-2', _tides)];
+    final usual = chat.gateway.handler!;
+    chat.gateway.handler = (method, params) => switch (method) {
+      'prompt.replace_queued' => {'admission_id': 'adm-4', 'status': 'queued'},
+      'prompt.cancel' => {
+        'admission_id': 'adm-4',
+        'status': 'terminal',
+        'outcome': 'cancelled',
+      },
+      _ => usual(method, params),
+    };
+    await pumpEventQueue();
+    chat.shown.clear();
+    final held = chat.gateway.holds['prompt.replace_queued'] = Completer<void>();
+    final editing = chat.queue.edit('adm-2', edited);
+    await pumpEventQueue();
+    final removed = chat.queue.remove(
+      chat.app.read(hermesChatQueueProvider('stored-1'))!.single.id,
+    );
+    await pumpEventQueue();
+    check(chat.shown).deepEquals([edited, '']);
+    held.complete();
+    await editing;
+    check(await removed).equals(HermesQueueOutcome.done);
+    check(chat.gateway.calls('prompt.cancel').single['admission_id'])
+        .equals('adm-4');
+    await pumpEventQueue();
+    check(chat.shown).deepEquals([edited, '']);
+  });
+
   for (final (what, refuses, stays) in <(String, void Function(_Chat), bool)>[
     ('goes where Hermes is back without the chat', (it) => it.isGone = true, false),
     (

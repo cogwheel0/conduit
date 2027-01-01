@@ -117,9 +117,14 @@ final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   /// in its chat, with an answer that says so.
   final Set<String> inChat = {};
 
-  /// The turns being taken out, and those that were, by the gateway's id or the
-  /// submission's: none shows, whatever an older list still has.
+  /// The turns being taken out or edited, and those that were, by the gateway's id or
+  /// the submission's: none shows, whatever an older list still has.
   final Set<String> leaving = {};
+
+  void leaves(String turnId) {
+    if (leaving.length >= _kMaxHermesQueueListings) leaving.remove(leaving.first);
+    leaving.add(turnId);
+  }
 
   /// Where the turn that ended last in each session is stored, by runtime id, until the
   /// next one begins.
@@ -788,6 +793,9 @@ extension HermesDesktopQueue on HermesDesktopApiService {
   /// with when its outcome was [HermesQueueOutcome.unknown], and the
   /// gateway answers with the edit it already made rather than making
   /// another. A try whose answer is lost is sent once more under it.
+  ///
+  /// Where the gateway is in reach, [queuedTurnsFor] has it so at once, as a message on
+  /// its way, and as it was again where the gateway refused it or never said.
   Future<HermesQueueEditResult> editQueuedTurn(
     String storedId,
     String turnId,
@@ -795,15 +803,43 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String? submissionId,
   }) async {
     final id = submissionId ?? const Uuid().v4();
-    return _fromHere(
-      storedId,
-      id,
-      () => _editQueued(storedId, turnId, text, id),
-      (result) => const {
-        HermesQueueOutcome.done,
-        HermesQueueOutcome.unknown,
-      }.contains(result.outcome),
-    );
+    final sent = _HermesSentTurn(id, text)..isOut = true;
+    final queue = _queueOf(storedId);
+    final shows = queueIsListed(storedId);
+    if (shows) {
+      // An earlier try can have made it.
+      if (!_listingFor(storedId)!.turns.any((turn) => turn.submissionId == id)) {
+        (_queues.sent[queue] ??= []).add(sent);
+      }
+      _queues.leaves(turnId);
+      _queueChanges.add(queue);
+    }
+    HermesQueueOutcome? outcome;
+    String? admitted;
+    try {
+      final result = await _fromHere(
+        storedId,
+        id,
+        () => _editQueued(storedId, turnId, text, id, (id) => admitted = id),
+        (result) => const {
+          HermesQueueOutcome.done,
+          HermesQueueOutcome.unknown,
+        }.contains(result.outcome),
+      );
+      outcome = result.outcome;
+      return result;
+    } finally {
+      final done = outcome == HermesQueueOutcome.done;
+      sent.admitted.complete(done ? admitted ?? id : null);
+      if (shows && !done) {
+        _forgetSent(queue, (turn) => identical(turn, sent));
+        if (outcome != HermesQueueOutcome.started &&
+            outcome != HermesQueueOutcome.gone) {
+          _queues.leaving.remove(turnId);
+        }
+        if (!_queueChanges.isClosed) _queueChanges.add(queue);
+      }
+    }
   }
 
   Future<HermesQueueEditResult> _editQueued(
@@ -811,6 +847,7 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String turnId,
     String text,
     String id,
+    void Function(String? id) admitted,
   ) async {
     var binding = await _resume(storedId);
     if (!_canonical) {
@@ -818,7 +855,7 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     }
     for (var attempt = 0; ; attempt++) {
       try {
-        await _rpc.request<Object?>(
+        final answer = await _rpc.request<Object?>(
           'prompt.replace_queued',
           params: {
             'session_id': binding.runtimeId,
@@ -828,6 +865,9 @@ extension HermesDesktopQueue on HermesDesktopApiService {
             ..._sessionScope(binding.storedId),
           },
         );
+        if (answer is Map) {
+          admitted(validateHermesOpaqueIdentifier(answer['admission_id']));
+        }
         return (outcome: HermesQueueOutcome.done, submissionId: id);
       } on HermesDesktopRpcException catch (error) {
         if (error.deliveryAmbiguous) {
@@ -867,9 +907,7 @@ extension HermesDesktopQueue on HermesDesktopApiService {
   ) async {
     if (_takeBack(storedId, turnId)) return HermesQueueOutcome.done;
     if (!queueIsListed(storedId)) return _removeAtGateway(storedId, turnId);
-    final leaving = _queues.leaving;
-    if (leaving.length >= _kMaxHermesQueueListings) leaving.remove(leaving.first);
-    leaving.add(turnId);
+    _queues.leaves(turnId);
     _queueChanges.add(_queueOf(storedId));
     var out = false;
     try {
@@ -882,7 +920,7 @@ extension HermesDesktopQueue on HermesDesktopApiService {
       return outcome;
     } finally {
       if (!out) {
-        leaving.remove(turnId);
+        _queues.leaving.remove(turnId);
         if (!_queueChanges.isClosed) _queueChanges.add(_queueOf(storedId));
       }
     }
