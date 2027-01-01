@@ -229,6 +229,14 @@ class ChatTimelineViewportController {
       (_state?._initialPositionResolved ?? false) &&
       _state?._awaitedPlace == null;
 
+  /// Whether it opened at its end, with no message of the place it was to open at.
+  bool get missesPlace => switch (_state) {
+    final state? when state._initialPositionResolved =>
+      state._awaitedPlace != null &&
+          !state._messageIdSet.contains(state._awaitedPlace!.messageId),
+    _ => false,
+  };
+
   double get distanceFromLatest => metrics?.distanceFromLatest ?? 0;
   bool get hasRealContentOverflow => metrics?.hasRealContentOverflow ?? false;
 

@@ -159,10 +159,18 @@ void _hermesBegins() {
 
   // What came below since the chat was left at its end: a little, as the page shows no
   // way to it, or more.
-  for (final (lines, toTop) in [(10, true), (11, false)]) {
+  // Hermes's messages have other ids with each read: then the place it was left at isn't
+  // found, and the chat opens at its end.
+  for (final (lines, toTop, renamed) in [
+    (10, true, 'none'),
+    (11, false, 'none'),
+    (10, true, 'the last'),
+    (11, true, 'all'),
+    (30, true, 'all'),
+  ]) {
     testWidgets('a waiting message in a chat that was left at its end, and has '
-        '${toTop ? 'a little' : 'more'} below now, ${toTop ? 'goes to the top' : 'leaves '
-        'the page'}', (tester) async {
+        '${lines < 11 ? 'a little' : 'more'} below now, ${toTop ? 'goes to the top' : 'leaves '
+        'the page'}${renamed == 'none' ? '' : ', $lines lines, $renamed read anew'}', (tester) async {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
       addTearDown(PreferencesStore.debugReset);
       final gateway = _Gateway();
@@ -208,12 +216,20 @@ void _hermesBegins() {
           ),
         );
         await _settle(tester);
-        await shows([...left, said('q2', 'user', 'markSecondx and tides?')]);
+        await shows([
+          for (final message in left)
+            renamed == 'all' || renamed == 'the last' && message.id == 'a'
+                ? message.copyWith(id: 'new-${message.id}')
+                : message,
+          said('q2', 'user', 'markSecondx and tides?'),
+        ]);
         final list = tester.widget<ChatTimelineViewport>(
           find.byType(ChatTimelineViewport),
         );
         final below = list.controller.liveDistanceFromLatest;
-        check(below).isGreaterThan(12);
+        check(below).which(
+          (it) => renamed == 'all' ? it.equals(0) : it.isGreaterThan(12),
+        );
         check(toLatest().evaluate().length).equals(toTop ? 0 : 1);
 
         final before = _lines(tester);
@@ -240,6 +256,174 @@ void _hermesBegins() {
       }
     });
   }
+
+  // Back in a chat at its end: each way that leads away from there is a reader's.
+  for (final way in ['the status bar', 'a part of an answer', 'a page in an answer']) {
+    testWidgets('a waiting message leaves a reader that $way took from the end', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Future<void> shows(List<ChatMessage> messages) async {
+        active.set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: const {'hermesSessionId': 'tides'},
+            ),
+          ),
+        );
+        await _settle(tester);
+      }
+
+      final left = [
+        messages.first,
+        said(
+          'a',
+          'assistant',
+          [for (var i = 0; i < 40; i++) 'mark${i}x line.'].join('\n\n'),
+        ),
+      ];
+      try {
+        await shows(left);
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        await shows(left);
+        check(toLatest().evaluate()).isEmpty();
+        final list = find.byType(ChatTimelineViewport);
+        switch (way) {
+          case 'the status bar':
+            tester
+                .widget<ChatTimelineViewport>(list)
+                .onNativeScrollToTop()
+                .ignore();
+          case 'a part of an answer':
+            PagePartNotification(
+              tester.getTopLeft(list).dy - 300,
+            ).dispatch(tester.element(find.textContaining('mark39x')));
+          case _:
+            const PageOpenedNotification().dispatch(
+              tester.element(find.textContaining('mark39x')),
+            );
+        }
+        await _settle(tester);
+        final before = _lines(tester);
+        await gateway.service.readQueue('tides');
+        unawaited(gateway.service.queue('tides', next));
+        await _settle(tester);
+        gateway
+          ..info(gateway.queued!, 'queued', running: false)
+          ..event('message.start', const {})
+          ..info(gateway.queued!, 'started', running: true)
+          ..event('message.delta', {'text': _answer(9)});
+        await _settle(tester);
+        final now = _lines(tester);
+        check(before).isNotEmpty();
+        check({for (final line in before.keys) line: now[line]})
+            .deepEquals(before);
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
+  }
+
+  // An older copy of the chat shows first, at its end, and has not the place yet.
+  testWidgets('a waiting message leaves a reader where they were, also where an older '
+      'copy came first', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Future<void> shows(List<ChatMessage> messages) async {
+        active.set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: const {'hermesSessionId': 'tides'},
+            ),
+          ),
+        );
+        await _settle(tester);
+      }
+
+      final left = [
+        messages.first,
+        said(
+          'a',
+          'assistant',
+          [for (var i = 0; i < 40; i++) 'mark${i}x line.'].join('\n\n'),
+        ),
+      ];
+      try {
+        await shows(left);
+        await tester.drag(
+          find.byType(ChatTimelineViewport),
+          const Offset(0, 500),
+        );
+        await _settle(tester);
+        final place = _lines(tester);
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        await shows([left.first]);
+        check(toLatest().evaluate()).isEmpty();
+        await shows(left);
+        check(_lines(tester)).deepEquals(place);
+        check(toLatest().evaluate()).isNotEmpty();
+        final before = _lines(tester);
+        await gateway.service.readQueue('tides');
+        unawaited(gateway.service.queue('tides', next));
+        await _settle(tester);
+        gateway
+          ..info(gateway.queued!, 'queued', running: false)
+          ..event('message.start', const {})
+          ..info(gateway.queued!, 'started', running: true)
+          ..event('message.delta', {'text': _answer(9)});
+        await _settle(tester);
+        final now = _lines(tester);
+        check({for (final line in before.keys) line: now[line]})
+            .deepEquals(before);
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
 
   for (final (what, stops) in [
     ('that refuses the Stop: it goes on, and the page says so', true),
