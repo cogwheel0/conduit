@@ -784,42 +784,6 @@ impl NotePane {
         NOTE_REST.checked_sub(past).filter(|left| !left.is_zero())
     }
 
-    /// Shows the files the stored page gained, as cards at the end, and leaves
-    /// the text shown as it is. Nothing is unsaved here, and nothing is after.
-    fn take_files(&mut self, detail: NoteDetail, cx: &mut Context<Self>) {
-        // A line that shows already stays with its copy; a first one waits, as
-        // the copy can hold the very text shown.
-        if self.copy.shown() {
-            self.copy.named(&detail);
-            cx.notify();
-        }
-        let ids = |ops: &[Value]| -> Vec<String> {
-            Doc::from_ops(ops)
-                .blocks
-                .iter()
-                .filter_map(|b| b.file_link().map(|f| f.id))
-                .collect()
-        };
-        let known = [ids(&self.base_ops), ids(&self.saved_ops)].concat();
-        let gained: Vec<FileLink> = Doc::from_ops(&detail.ops)
-            .blocks
-            .iter()
-            .filter_map(|b| b.file_link())
-            .filter(|f| !known.contains(&f.id))
-            .collect();
-        if gained.is_empty() {
-            return;
-        }
-        self.base_ops = with_files(&self.base_ops, &gained);
-        if let Some(shown) = &mut self.detail {
-            shown.files = detail.files;
-        }
-        self.editor.update(cx, |e, cx| e.append_cards(&gained, cx));
-        self.saved_ops = self.editor.read(cx).ops();
-        self.playable_changed(cx);
-        cx.notify();
-    }
-
     /// Takes in a stored copy that differs (another device's edit, a
     /// recording attached), keeping the caret where it can.
     fn adopt_quietly(&mut self, detail: NoteDetail, cx: &mut Context<Self>) {
