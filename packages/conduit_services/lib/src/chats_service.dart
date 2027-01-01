@@ -2569,8 +2569,7 @@ final class ChatsService {
   }
 
   /// Save, or Save as Copy, on an answer edited in place: the core's
-  /// [editChatAnswer], stored and queued under the chat's lock, and sent behind
-  /// the answer.
+  /// [editChatAnswer], stored under the chat's lock and sent behind the answer.
   /// Refused while the chat is answering. Answers with the chat afterwards.
   Future<ChatDetail?> editAnswer(EditAnswer request) async {
     final account = AccountScope.capture(_container);
