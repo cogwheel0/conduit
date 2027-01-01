@@ -5,8 +5,12 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/providers/account_change_reset.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show apiServiceProvider;
 import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -116,7 +120,9 @@ void main() {
     final picks = container.read(terminalSelectionControllerProvider);
     Future<String?> picked() async {
       await pumpEventQueue();
-      final server = await container.read(terminalSelectedServerProvider.future);
+      final server = await container.read(
+        terminalSelectedServerProvider.future,
+      );
       return server?.selectionId;
     }
 
@@ -139,5 +145,77 @@ void main() {
     service.servers = [pier];
     picks.refreshAvailableServers();
     check(await picked()).equals('pier');
+  });
+
+  group('a direct terminal the settings name, and picks in a row', () {
+    final pier = _box('pier', kind: TerminalServerKind.direct, enabled: true);
+    late _Saves service;
+    late ProviderContainer container;
+    late TerminalSelectionController picks;
+
+    setUp(() {
+      service = _Saves()..servers = [pier, _shed];
+      container = ProviderContainer(
+        overrides: [
+          terminalServiceProvider.overrideWithValue(service),
+          apiServiceProvider.overrideWithValue(null),
+          appSettingsProvider.overrideWithValue(const AppSettings()),
+        ],
+      );
+      container.listen(terminalSelectedServerProvider, (_, _) {});
+      picks = container.read(terminalSelectionControllerProvider);
+    });
+    tearDown(() => container.dispose());
+
+    Future<String?> inForce() async {
+      await pumpEventQueue();
+      final server = await container.read(
+        terminalSelectedServerProvider.future,
+      );
+      return server?.selectionId;
+    }
+
+    test(
+      'is let go of once that was taken, though a later pick is refused',
+      () async {
+        check(await inForce()).equals('pier');
+        final off = picks.select(null);
+        final on = picks.select(_shed).then((_) => false, onError: (_) => true);
+        await pumpEventQueue();
+        service
+          ..servers = [_box('pier', kind: TerminalServerKind.direct), _shed]
+          ..asked[0].complete();
+        await off;
+        check(await inForce()).equals('shed');
+        service.asked[1].completeError(StateError('refused'));
+        check(await on).isTrue();
+        check(await inForce()).isNull();
+      },
+    );
+
+    test('is the next account\'s, whatever is still being saved for the last '
+        'one, and nothing more is saved for that', () async {
+      check(await inForce()).equals('pier');
+      final first = picks.select(_shed);
+      final off = picks.select(null);
+      check(await inForce()).isNull();
+
+      // Another account on the same server, by the same client.
+      resetOpenWebUiAccountState(container);
+      check(await inForce()).equals('pier');
+      service.asked.single.complete();
+      await Future.wait([first, off]);
+      check(await inForce()).equals('pier');
+      check(service.asked).length.equals(1);
+
+      // Nor is what this one picks settled by the last one's.
+      final own = picks.select(null);
+      check(await inForce()).isNull();
+      service
+        ..servers = [_box('pier', kind: TerminalServerKind.direct), _shed]
+        ..asked[1].complete();
+      await own;
+      check(await inForce()).isNull();
+    });
   });
 }

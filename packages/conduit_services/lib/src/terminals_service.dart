@@ -228,7 +228,7 @@ final class TerminalsService {
         ? pickedTerminalServer(
             servers,
             _container.read(selectedTerminalIdProvider),
-            letGo: _container.read(terminalLetGoProvider),
+            letGo: _container.read(terminalPicksProvider),
           )
         : servers.where((server) => server.isNamed(fixed)).firstOrNull;
     return TerminalServers(
@@ -258,11 +258,12 @@ final class TerminalsService {
     final session = _session();
     _service();
     final selection = _container.read(selectedTerminalIdProvider.notifier);
+    var taken = false;
     // Before anything is read: a message sent right after goes with it.
     try {
       await _guard(
         () => _container
-            .read(terminalPicksProvider)
+            .read(terminalPicksProvider.notifier)
             .pick(
               serverId,
               show: selection.set,
@@ -282,18 +283,38 @@ final class TerminalsService {
               },
             ),
       );
+      _requireSession(session);
+      taken = true;
+      return await servers('');
     } on RpcError catch (error) {
       _requireSession(session);
-      // What is picked now, as the window can have shown more than was taken.
-      throw error.copyWith(
-        args: {
-          ...error.args,
-          'selectedId': _container.read(selectedTerminalIdProvider) ?? '',
-        },
-      );
+      // For the window, which shows the pick and can't know: taken, though the list
+      // could not be read, or what is in force instead.
+      final now = taken ? serverId ?? '' : await _inForce();
+      _requireSession(session);
+      throw error.copyWith(args: {...error.args, 'selectedId': ?now});
     }
-    _requireSession(session);
-    return servers('');
+  }
+
+  /// The terminal in force as [servers] says it, or '' for none. Null where nobody
+  /// knows, as the account's settings can't be read.
+  Future<String?> _inForce() async {
+    final picked = _container.read(selectedTerminalIdProvider);
+    if (picked != null) return picked;
+    try {
+      final servers = await _service().getAvailableServers().timeout(
+        const Duration(seconds: 5),
+      );
+      final server = pickedTerminalServer(
+        servers,
+        null,
+        letGo: _container.read(terminalPicksProvider),
+      );
+      return server?.selectionId ?? '';
+    } on Object {
+      final marked = _container.read(terminalPicksProvider.notifier).marked;
+      return marked == null ? null : marked.id ?? '';
+    }
   }
 
   // ---------------------------------------------------------------------------

@@ -14,7 +14,8 @@ pub(super) struct TerminalPick {
     before: Option<Option<String>>,
 }
 
-/// What is picked where a press was refused, if the daemon could say.
+/// What is in force where a press was refused, or the list after it could not be read,
+/// if the daemon could say.
 pub type Refused = Option<Option<String>>;
 
 impl AreasStore {
@@ -27,26 +28,30 @@ impl AreasStore {
         self.terminal_pick.presses
     }
 
-    /// Press `number` was answered, with the servers when it was taken. Refused, what the
-    /// daemon then says is picked shows, unless something was picked since: a list it
-    /// answers while a press is out names the one pressed.
+    /// Press `number` was answered, with the servers when it was taken. Refused, or with
+    /// the list unread, what the daemon then says is in force shows. Only the last press
+    /// counts: the daemon goes by their order, but their answers can come in another, and
+    /// one given while a later press is out names that one.
     pub fn terminal_picked(
         &mut self,
         number: u64,
         answer: Result<TerminalServers, Refused>,
         cx: &mut Context<Self>,
     ) {
-        let last = self.terminal_pick.presses == number;
-        let before = if last {
-            self.terminal_pick.before.take()
-        } else {
-            None
-        };
+        if self.terminal_pick.presses != number {
+            return;
+        }
+        let before = self.terminal_pick.before.take();
         match answer {
             Ok(servers) => self.set_terminals(servers, cx),
             Err(now) => {
                 if let Some(before) = before {
                     self.terminal_selected = now.unwrap_or(before);
+                    // A list asked for since the press can name the one pressed.
+                    let asked = self.fetches.get(&Area::Terminal);
+                    if asked.is_some_and(|read| !read.is_ready()) {
+                        self.read_list(Area::Terminal, cx);
+                    }
                     self.changed(cx);
                 }
             }

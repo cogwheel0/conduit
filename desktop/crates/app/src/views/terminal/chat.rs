@@ -291,7 +291,8 @@ pub fn is_saved_chat(chat: &str) -> bool {
 
 /// Selects `server` for chats (None: no terminal) from `chat` (None: no
 /// chat, or a new one), as the composer's Terminal section toggles it.
-/// Answers the servers as they now stand, or what is picked where it was refused.
+/// Answers the servers as they now stand, or what is in force where it was refused or
+/// they could not be read.
 pub fn select_server(
     rpc: &Rpc,
     server: Option<String>,
@@ -330,7 +331,7 @@ pub fn toggle_terminal(id: String, chat: Option<String>, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
     let began = InSession::now(&stores.accounts, cx);
     let press = (stores.areas).update(cx, |a, cx| a.pick_terminal(next.clone(), cx));
-    let asked = select_server(&rpc, next, chat, cx);
+    let asked = select_server(&rpc, next.clone(), chat, cx);
     cx.spawn(async move |cx| {
         let answer = asked.await;
         cx.update(|cx| match answer {
@@ -342,7 +343,12 @@ pub fn toggle_terminal(id: String, chat: Option<String>, cx: &mut App) {
                 .areas
                 .update(cx, |a, cx| a.terminal_picked(press, Ok(servers), cx)),
             Err(picked) => {
+                // Taken: only the list after it could not be read.
+                let taken = picked.as_ref() == Some(&next);
                 (stores.areas).update(cx, |a, cx| a.terminal_picked(press, Err(picked), cx));
+                if taken {
+                    return;
+                }
                 let text = cx.l10n().desktop_hermes_setting_save_failed(&name);
                 crate::stores::files::say_failed(text, cx)
             }
@@ -356,6 +362,7 @@ mod tests {
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::*;
+    use crate::stores::navigation::Area;
     use crate::stores::rpc::fake::FakeDaemon;
 
     fn terminal(id: &str, name: &str, requires_saved_chat: bool) -> TerminalServerDto {
@@ -833,6 +840,69 @@ mod tests {
         drop(held);
         vcx.run_until_parked();
         assert_eq!(shown(vcx).as_deref(), Some("box"));
+    }
+
+    /// The answers come in any order: once the last pick was refused, neither the one
+    /// before it nor a list asked for meanwhile, which name it, puts it back.
+    #[gpui_kit::test]
+    fn what_a_refused_pick_left_stays_as_older_answers_come_in(cx: &mut TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        let list = |selected: &str| TerminalServers {
+            servers: vec![
+                terminal("box", "Boat shed", false),
+                terminal("pier", "Pier", false),
+            ],
+            selected_id: Some(selected.into()),
+        };
+        let mut refused = conduit_daemon::protocol::error("net.serverError", "no");
+        refused.args.insert("selectedId".into(), "box".into());
+        daemon.once::<methods::TerminalSelect>(Ok(list("pier")));
+        daemon.once::<methods::TerminalSelect>(Err(refused));
+        let picks = daemon.hold::<methods::TerminalSelect>();
+        vcx.update(|_, cx| {
+            toggle_terminal("box".into(), None, cx);
+            toggle_terminal("pier".into(), None, cx);
+        });
+        daemon.once::<methods::TerminalServers>(Ok(list("pier")));
+        daemon.returns::<methods::TerminalServers>(list("box"));
+        let read = daemon.hold_one::<methods::TerminalServers>(0);
+        (stores.areas).update(vcx, |a, cx| a.set_wanted(&[Area::Terminal], cx));
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            (stores.areas).read_with(vcx, |a, _| a.terminal_selected.clone())
+        };
+        assert_eq!(shown(vcx).as_deref(), Some("pier"));
+        picks.release_newest();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx).as_deref(), Some("box"), "after the refusal");
+        read.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx).as_deref(), Some("box"), "after the older list");
+        picks.release_one();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx).as_deref(), Some("box"), "after the first pick");
+    }
+
+    /// A pick that was taken stays, and nothing is said, where only the list after it
+    /// could not be read.
+    #[gpui_kit::test]
+    fn a_pick_taken_stays_though_its_list_is_unread(cx: &mut TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        for (taken, shown) in [("box", Some("box")), ("", None)] {
+            let mut unread = conduit_daemon::protocol::error("net.serverError", "no");
+            unread.args.insert("selectedId".into(), taken.into());
+            daemon.once::<methods::TerminalSelect>(Err(unread));
+            vcx.update(|_, cx| toggle_terminal("box".into(), None, cx));
+            vcx.run_until_parked();
+            (stores.areas).read_with(vcx, |a, _| {
+                assert_eq!(a.terminal_selected.as_deref(), shown);
+            });
+            stores
+                .toasts
+                .read_with(vcx, |t, _| assert!(t.toasts.is_empty()));
+        }
     }
 
     /// The terminal chats use can't be changed: a notice names it.

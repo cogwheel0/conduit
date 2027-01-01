@@ -309,7 +309,7 @@ Future<TerminalServerInfo?> _terminalSelectedServer(Ref ref) async {
   final server = pickedTerminalServer(
     servers,
     selectedTerminalId,
-    letGo: ref.watch(terminalLetGoProvider),
+    letGo: ref.watch(terminalPicksProvider),
   );
   if (server == null || !server.requiresModelContext) return server;
   // The chat's model's own machine: only this terminal follows a change of
@@ -551,26 +551,14 @@ final terminalAutoConnectProvider = Provider<bool>((ref) => true);
 final terminalSelectionControllerProvider =
     Provider<TerminalSelectionController>(TerminalSelectionController.new);
 
-/// The terminal picks of the account in use.
-final terminalPicksProvider = Provider<TerminalPicks>(
-  (ref) => TerminalPicks(ref, ref.watch(terminalServiceProvider)),
+/// The terminal picks of the account in use, and whether none was picked while the
+/// account's settings, as they were read, can still name a direct one.
+final terminalPicksProvider = NotifierProvider<TerminalPicks, bool>(
+  TerminalPicks.new,
 );
 
-/// Whether "none" was picked while the account's settings still name a direct
-/// terminal: until they were read again after the save, that one is not picked.
-final terminalLetGoProvider = NotifierProvider<TerminalLetGo, bool>(
-  TerminalLetGo.new,
-);
-
-class TerminalLetGo extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  void set(bool letGo) => state = letGo;
-}
-
-/// The terminal picked of [servers]: [selectedId]'s, else the one the account's
-/// settings name, unless that was [letGo] of.
+/// The terminal in force, of [servers]: [selectedId]'s, else the one the account's
+/// settings name, unless that is [letGo] of ([terminalPicksProvider]).
 TerminalServerInfo? pickedTerminalServer(
   List<TerminalServerInfo> servers,
   String? selectedId, {
@@ -581,22 +569,22 @@ TerminalServerInfo? pickedTerminalServer(
 
 /// Picks a terminal: shown at once, then marked in the account's settings, where the
 /// web page reads the choice of a direct one.
-final class TerminalPicks {
-  TerminalPicks(this._ref, this._service);
+///
+/// While a pick is out, the last one counts. Once none is, it is what the server took
+/// last: a refused pick is taken back, and the terminals are read anew if any pick was
+/// taken since. All of it ends with the account, as [selectedTerminalIdProvider] does.
+class TerminalPicks extends Notifier<bool> {
+  var _picks = _AccountPicks();
 
-  final Ref _ref;
-  final TerminalService? _service;
+  @override
+  bool build() {
+    _picks = _AccountPicks();
+    return false;
+  }
 
-  int _presses = 0;
-
-  /// Presses the server has not answered yet, and what was picked in
-  /// [_conversation] as it last answered.
-  int _unanswered = 0;
-  String? _saved;
-  Object? _conversation;
-
-  /// The press before this one, until it was answered: they are saved in order.
-  Future<void> _before = Future.value();
+  /// The direct terminal, or none, that the server was last told to mark. Null where
+  /// it was told nothing: the settings say.
+  ({String? id})? get marked => _picks.marked;
 
   /// Has [show] show [picked], or none, then saves what [find] has for it. Refused,
   /// or not found, it shows what the server took last, and this throws: unless
@@ -607,53 +595,74 @@ final class TerminalPicks {
     required void Function(String? selectionId) show,
     required FutureOr<TerminalServerInfo?> Function() find,
   }) async {
-    final service = _service;
-    final conversation = _ref.read(chatPicksSessionProvider.notifier).conversation;
-    if (_unanswered == 0 || !identical(conversation, _conversation)) {
-      _conversation = conversation;
-      _saved = _ref.read(selectedTerminalIdProvider);
+    final picks = _picks;
+    final service = ref.read(terminalServiceProvider);
+    Object chat() => ref.read(chatPicksSessionProvider.notifier).conversation;
+    final conversation = chat();
+    if (picks.out == 0 || !identical(conversation, picks.conversation)) {
+      picks
+        ..conversation = conversation
+        ..taken = ref.read(selectedTerminalIdProvider);
     }
-    final press = ++_presses;
-    final before = _before;
+    final before = picks.last;
     final answered = Completer<void>();
-    _before = answered.future;
-    _ref.read(terminalLetGoProvider.notifier).set(picked == null);
+    picks
+      ..last = answered.future
+      ..out += 1;
+    state = picked == null;
     show(picked);
-    _unanswered++;
-    bool here() => identical(conversation, _conversation);
+    bool current() => ref.mounted && identical(picks, _picks);
     try {
       await before;
       final server = await find();
-      await service?.updateDirectTerminalSelection(
-        server != null && server.isDirect ? server.selectionId : null,
-      );
-      if (here()) _saved = picked;
-      if (_ref.mounted && press == _presses) {
-        _ref
-          ..invalidate(terminalAvailableServersProvider)
-          ..invalidate(terminalSelectedServerProvider)
-          ..read(terminalLetGoProvider.notifier).set(false);
-      }
+      // Never saved for the next account.
+      if (!current()) return;
+      final direct = server != null && server.isDirect
+          ? server.selectionId
+          : null;
+      await service?.updateDirectTerminalSelection(direct);
+      picks
+        ..marked = (id: direct)
+        ..unread = true;
+      if (identical(conversation, picks.conversation)) picks.taken = picked;
     } catch (_) {
-      if (_ref.mounted &&
-          press == _presses &&
-          here() &&
-          identical(
-            _ref.read(chatPicksSessionProvider.notifier).conversation,
-            conversation,
-          ) &&
-          _ref.read(selectedTerminalIdProvider) == picked) {
-        show(_saved);
-      }
-      if (_ref.mounted && press == _presses) {
-        _ref.read(terminalLetGoProvider.notifier).set(false);
+      if (current() &&
+          picks.out == 1 &&
+          identical(conversation, chat()) &&
+          ref.read(selectedTerminalIdProvider) == picked) {
+        show(picks.taken);
       }
       rethrow;
     } finally {
-      _unanswered--;
+      picks.out -= 1;
       answered.complete();
+      if (current() && picks.out == 0) {
+        if (picks.unread) {
+          picks.unread = false;
+          ref.invalidate(terminalAvailableServersProvider);
+        }
+        state = false;
+      }
     }
   }
+}
+
+/// The picks of one account.
+final class _AccountPicks {
+  /// How many the server has not answered yet: they are saved in order.
+  int out = 0;
+
+  /// Done once the last of them was answered.
+  Future<void> last = Future.value();
+
+  /// What was picked in [conversation] as the server last answered.
+  String? taken;
+  Object? conversation;
+
+  ({String? id})? marked;
+
+  /// Whether one was taken since the terminals were read for it.
+  bool unread = false;
 }
 
 class TerminalSelectionController {
@@ -673,7 +682,7 @@ class TerminalSelectionController {
 
     if (refused()) return;
     await ref
-        .read(terminalPicksProvider)
+        .read(terminalPicksProvider.notifier)
         .pick(server?.selectionId, show: _show, find: () => server);
   }
 
