@@ -556,15 +556,17 @@ void main() {
           for (final option in _only(page.last!).options) option.label,
         ];
 
-        check(row()).isNull();
+        check(row()).equals(settingsWordToCome);
         check(_only(page.last!))
           ..has(
             (it) => it.value,
             'value',
           ).equals(SettingsValue.text('model:$chosen'))
-          ..has((it) => it.subtitle, 'subtitle').isNull();
+          ..has((it) => it.options.map((option) => option.id), 'options')
+              .contains('model:$chosen');
         check(labels()).deepEquals([
           automaticModelLabel(_s, openWebUiAccount: account),
+          settingsWordToCome,
           'Writer',
           'Reader',
         ]);

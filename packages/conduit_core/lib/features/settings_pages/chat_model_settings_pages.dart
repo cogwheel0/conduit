@@ -77,7 +77,7 @@ SettingsDiscardPrompt _discardPrompt(CoreStrings strings) =>
 
 /// Settings › Chats › Default Model: the model a new chat starts with, or
 /// none of one's own. [load] is where the models stand. While the one chosen is
-/// [awaited], it is the choice and no word stands for it.
+/// [awaited], it is the choice, as [settingsWordToCome].
 SettingsPage buildDefaultModelPage(
   CoreStrings strings, {
   required AppSettings settings,
@@ -110,7 +110,7 @@ SettingsPage buildDefaultModelPage(
         SettingsRow(
           id: id,
           title: strings.defaultModel,
-          subtitle: awaited && !isThere ? null : description,
+          subtitle: description,
           symbol: SettingsSymbol.wandAndStars,
           kind: SettingsRowKind.dropdown,
           value: SettingsValue.text(
@@ -124,11 +124,14 @@ SettingsPage buildDefaultModelPage(
                 openWebUiAccount: openWebUiAccount,
               ),
             ),
-            // Not there now, it stays the choice.
-            if (!isThere && !awaited)
+            // Not there now, it stays the choice: the iPhone shows the first
+            // option as chosen where none is.
+            if (!isThere)
               SettingsOption(
                 id: '$_modelOptionPrefix$chosen',
-                label: strings.directConnectionUnavailableLabel,
+                label: awaited
+                    ? settingsWordToCome
+                    : strings.directConnectionUnavailableLabel,
               ),
             // A model's name is its server's or provider's, shown as written.
             for (final model in models)

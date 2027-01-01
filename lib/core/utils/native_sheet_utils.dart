@@ -1267,7 +1267,7 @@ String? nativeProfileDetailsSummary(
   return parts.isEmpty ? null : parts.join(' · ');
 }
 
-String? nativeDefaultModelSubtitle(
+String nativeDefaultModelSubtitle(
   AppLocalizations l10n,
   AppSettings settings,
   List<Model> models,

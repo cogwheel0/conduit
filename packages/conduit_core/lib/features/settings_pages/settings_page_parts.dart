@@ -20,6 +20,10 @@ import 'package:conduit_core/services/settings_service.dart';
 
 import 'models/settings_page.dart';
 
+/// Stands where a word is still to come: it takes a line's room, so that nothing
+/// moves as the word comes, and has nothing to read out.
+const settingsWordToCome = '\u00A0';
+
 /// What Default Model is without a model of one's own: the server's choice, and
 /// where there is no Open WebUI account, the app's.
 String automaticModelLabel(
@@ -29,8 +33,9 @@ String automaticModelLabel(
 
 /// What Default Model in [settings] is called. One that [models] lacks, as its
 /// connection is off or its server has it no more, stays chosen and is never
-/// shown as its id. Null while nothing can be said of it ([defaultModelAwaitedProvider]).
-String? defaultModelLabel(
+/// shown as its id. While nothing can be said of it ([defaultModelAwaitedProvider]),
+/// it is [settingsWordToCome].
+String defaultModelLabel(
   CoreStrings strings,
   AppSettings settings, {
   required List<Model> models,
@@ -41,7 +46,7 @@ String? defaultModelLabel(
   '' => automaticModelLabel(strings, openWebUiAccount: openWebUiAccount),
   final chosen =>
     models.where((model) => model.id == chosen).firstOrNull?.name ??
-        (awaited ? null : strings.directConnectionUnavailableLabel),
+        (awaited ? settingsWordToCome : strings.directConnectionUnavailableLabel),
 };
 
 /// Whether the service of the Default Model in Settings has yet to say what it
