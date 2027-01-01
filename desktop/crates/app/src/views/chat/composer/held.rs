@@ -54,6 +54,16 @@ impl ChatComposer {
         }
     }
 
+    /// What [`Self::submit`] sends nothing over, and what a lost connection is for a
+    /// while.
+    fn is_covered(&self, cx: &App) -> bool {
+        self.offline
+            || self.form.is_some()
+            || self.panel.is_some()
+            || self.menu.is_some() && self.menu_len(cx) > 0
+            || self.dictating(cx)
+    }
+
     /// Something changed: the message held goes if its model is there, and is
     /// held no more if it is another by now, or if none came.
     pub(super) fn send_held(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -61,12 +71,13 @@ impl ChatComposer {
         let (text, with) = self.message_now(cx);
         let same = held.text == text && held.with == with;
         let store = self.composer.read(cx);
-        let goes = same && !store.asks_for_model() && self.can_send(cx);
-        // Its model is there, and its files are on their way.
-        let placing = store.next_model().is_some() && store.uploading();
-        if same && !goes && (store.asks_for_model() || placing) {
+        // Its model is there, and its files are on their way, or Send can't be pressed
+        // for a moment.
+        let soon = store.next_model().is_some() && (store.uploading() || self.is_covered(cx));
+        if same && (store.asks_for_model() || soon) {
             return;
         }
+        let goes = same && self.can_send(cx);
         self.held = None;
         cx.notify();
         if goes {

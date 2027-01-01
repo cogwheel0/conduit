@@ -203,3 +203,110 @@ fn a_file_and_the_folder_go_along(cx: &mut TestAppContext) {
     assert_eq!(sent[0]["folderId"], "f1");
     assert_eq!(sent[0]["model"], "k");
 }
+
+/// The list that comes counts the picks made in its chat, which is no change of the
+/// message: after a pick in an earlier new chat, and out of a chat with one.
+#[gpui_kit::test]
+fn a_list_with_other_picks_sends_the_message(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    let listed = |id: Option<&str>, revision| conduit_protocol::ModelList {
+        revision,
+        ..listed(id)
+    };
+    for (at, (was, comes, from_a_chat)) in [(0, 2, false), (3, 0, true), (3, 5, true)]
+        .into_iter()
+        .enumerate()
+    {
+        if from_a_chat {
+            daemon.returns::<methods::ModelsList>(listed(Some("k"), was));
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let down = || Err(conduit_daemon::protocol::error("server.error", "down"));
+            daemon.on::<methods::ModelsList>(move |_| down());
+        } else {
+            daemon.returns::<methods::ModelsList>(listed(None, was));
+        }
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        write(&pane, "Any herons?", vcx);
+        let held = daemon.hold::<methods::ModelsRefresh>();
+        press_send(&pane, vcx);
+        assert_eq!(daemon.calls::<methods::TurnsSend>().len(), at);
+        daemon.returns::<methods::ModelsList>(listed(Some("k"), comes));
+        held.release();
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sent.len(), at + 1, "{was} {comes} {from_a_chat}");
+        assert_eq!(sent[at]["text"], "Any herons?");
+    }
+}
+
+/// Send can't be pressed for a moment as the model comes: the message goes once it can.
+#[gpui_kit::test]
+fn a_held_message_outlasts_what_passes(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Passes {
+        APanel,
+        Offline,
+        ANewDaemon,
+        TheFoldersModel,
+    }
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    daemon.returns::<methods::FoldersDraftModel>(
+        serde_json::from_value(serde_json::json!({"folderId": "f1", "modelIds": []})).unwrap(),
+    );
+    for (at, passes) in [
+        Passes::APanel,
+        Passes::Offline,
+        Passes::ANewDaemon,
+        Passes::TheFoldersModel,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let sent = || daemon.calls::<methods::TurnsSend>().len();
+        daemon.returns::<methods::ModelsList>(listed(None));
+        let folder = daemon.hold::<methods::FoldersDraftModel>();
+        if passes == Passes::TheFoldersModel {
+            // Its model is asked for since the chat was opened, and the list failed.
+            daemon.on::<methods::ModelsList>(|_| {
+                Err(conduit_daemon::protocol::error("server.error", "down"))
+            });
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+        } else {
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        }
+        vcx.run_until_parked();
+        write(&pane, "Any herons?", vcx);
+        let held = daemon.hold::<methods::ModelsRefresh>();
+        press_send(&pane, vcx);
+        daemon.returns::<methods::ModelsList>(listed(Some("k")));
+        let on = |on: bool, vcx: &mut VisualTestContext| {
+            pane.update_in(vcx, |p, window, cx| match passes {
+                Passes::APanel => p.composer.update(cx, |c, cx| match on {
+                    true => c.open_web_page(window, cx),
+                    false => c.close_panel(window, cx),
+                }),
+                Passes::Offline => p.composer.update(cx, |c, cx| {
+                    c.offline = on;
+                    cx.notify()
+                }),
+                Passes::ANewDaemon if on => p.composer_store.update(cx, |c, cx| c.reconnected(cx)),
+                _ => {}
+            });
+            vcx.run_until_parked();
+        };
+        on(true, vcx);
+        held.release();
+        if passes != Passes::ANewDaemon {
+            vcx.run_until_parked();
+            assert_eq!(sent(), at, "{passes:?}, too soon");
+        }
+        on(false, vcx);
+        folder.release();
+        vcx.run_until_parked();
+        assert_eq!(sent(), at + 1, "{passes:?}");
+    }
+}

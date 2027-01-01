@@ -40,7 +40,9 @@ pub struct Composed {
     temporary: bool,
     files: Vec<u64>,
     along: Vec<String>,
-    pick: i64,
+    /// The model somebody chose for it. Not the one the list names: that is what the
+    /// message may be waiting for.
+    chosen: Option<String>,
 }
 
 impl ComposerStore {
@@ -117,10 +119,23 @@ impl ComposerStore {
             .is_some_and(|ask| ask.ticket == self.ticket() && ask.session == self.session)
     }
 
-    /// The list came, or its read failed (`unread`): once the servers have been
-    /// asked, that is the answer.
-    pub(super) fn model_ask_over(&mut self, unread: bool, cx: &mut Context<Self>) {
+    /// A new daemon session: the last one's answer never comes, so this one is asked.
+    pub(super) fn ask_this_daemon(&mut self, cx: &mut Context<Self>) {
+        if let Some(ask) = self.model_ask.take()
+            && ask.ticket == self.ticket()
+        {
+            self.ask_for_model(ask.had_message, cx);
+        }
+    }
+
+    /// The list came, or its read failed: once the servers have been asked, and the
+    /// folder's model is known, that is the answer.
+    pub(super) fn model_ask_over(&mut self, cx: &mut Context<Self>) {
         let here = self.asks_for_model();
+        if here && self.folder_model_out() {
+            return;
+        }
+        let unread = self.list_failed.as_ref() == Some(&self.list_query());
         let Some(ask) = self.model_ask.take_if(|ask| ask.answered) else {
             return;
         };
@@ -152,7 +167,7 @@ impl ComposerStore {
             temporary: self.temporary,
             files: self.attachments.iter().map(|a| a.local_id).collect(),
             along: along.cloned().collect(),
-            pick: self.models.as_ref().map_or(0, |l| l.revision),
+            chosen: self.own_model().map(|own| own.id.clone()),
         }
     }
 

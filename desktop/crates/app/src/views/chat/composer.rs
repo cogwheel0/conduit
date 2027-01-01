@@ -674,6 +674,11 @@ impl ChatComposer {
             this.sync_placeholder(window, cx);
             this.send_held(window, cx);
         }));
+        // A panel closed, or dictation ended.
+        let this = cx.entity();
+        subscriptions.push(cx.observe_in(&this, window, |this, _, window, cx| {
+            this.send_held(window, cx);
+        }));
         let focus = cx.focus_handle();
         subscriptions.extend(keyboard::keyboard_back(
             &focus,
@@ -3225,7 +3230,7 @@ impl ChatComposer {
         cx.notify();
     }
 
-    fn open_web_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_web_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let panel = super::composer_panels::WebPagePanel::new(window, cx);
         self.panel = Some(Panel::WebPage(panel));
         cx.notify();

@@ -1542,6 +1542,7 @@ impl ComposerStore {
         self.read_what_waited(cx);
         self.hold_gateway_files_again();
         self.forget_models();
+        self.ask_this_daemon(cx);
         cx.notify();
         self.refresh_models(cx);
         // An `@` model's verdict asked of the last session is dropped when it
@@ -1607,7 +1608,7 @@ impl ComposerStore {
                             s.look_for_model(cx);
                         }
                         s.model_may_have_come(cx);
-                        s.model_ask_over(false, cx);
+                        s.model_ask_over(cx);
                     }
                     Err(e) => {
                         log::warn!("models.list: {e}");
@@ -1619,7 +1620,7 @@ impl ComposerStore {
                             let reason = e.args.get("reason").cloned();
                             cx.emit(ComposerEvent::ModelsNotRead(e.code.clone(), reason));
                         }
-                        s.model_ask_over(true, cx);
+                        s.model_ask_over(cx);
                     }
                 });
             }),
