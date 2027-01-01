@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
@@ -62,7 +61,11 @@ void main() {
   for (final (what, method, open) in [
     ('a form that Hermes still has open is asked again', 'clarify', true),
     ('a password that Hermes still waits for is asked for again', 'sudo', true),
-    ('a form that Hermes has the answer to is not asked again', 'clarify', false),
+    (
+      'a form that Hermes has the answer to is not asked again',
+      'clarify',
+      false,
+    ),
   ]) {
     test('after the connection was lost, $what', () async {
       final gateway = EditGateway(authority: true);
@@ -125,14 +128,12 @@ void main() {
         metadata: const {'parentId': 'question', 'transport': kHermesTransport},
       );
       app.read(chatMessagesProvider.notifier).setMessages([question, answer]);
-      unawaited(
-        dispatchHermesRunFromChatForTest(
-          app,
-          assistantMessageId: 'answer',
-          assistantSeed: answer,
-          input: question.content,
-          existingMessages: const [],
-        ),
+      final run = dispatchHermesRunFromChatForTest(
+        app,
+        assistantMessageId: 'answer',
+        assistantSeed: answer,
+        input: question.content,
+        existingMessages: const [],
       );
       await aWhile();
       check(gateway.calls('prompt.submit')).length.equals(1);
@@ -175,13 +176,16 @@ void main() {
       gateway.incoming.addError(StateError('gone'));
       await aWhile();
       check(app.read(chatMessagesProvider).last.isStreaming).isTrue();
-      if (!open) {
-        check(card()).isNull();
-        return;
+      if (open) {
+        await answered();
+        await aWhile();
       }
-      await answered();
-      await aWhile();
       check(card()).isNull();
+
+      runs = false;
+      gateway.finishTurn();
+      await run;
+      check(app.read(chatMessagesProvider).last.isStreaming).isFalse();
     });
   }
 }
