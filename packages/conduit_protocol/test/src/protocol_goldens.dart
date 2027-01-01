@@ -9572,6 +9572,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "voiceSilenceDuration": 1500,
   "voiceBargeInEnabled": true,
   "voiceAutoSendFinal": true,
+  "voiceHoldToTalk": true,
   "ttsEngine": "server",
   "ttsVoice": "com.apple.voice.compact.en-US.Samantha",
   "ttsVoiceName": "Samantha",
@@ -13369,11 +13370,39 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.5,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": true,
   "canResume": false,
   "startedAtMs": 1767225600000,
   "noticeCount": 0,
   "standardReason": "standardChosen"
+}''',
+
+  'callStateHeld': r'''
+{
+  "phase": "listening",
+  "call": 2,
+  "mode": "standard",
+  "chatId": "chat-harbour",
+  "transcript": "When does the tide",
+  "reply": "",
+  "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
+  "level": 0.0,
+  "muted": false,
+  "holdToTalk": true,
+  "held": true,
+  "canPause": false,
+  "canResume": false,
+  "notice": "nothingHeard",
+  "noticeCount": 1
+}''',
+
+  'callEndTalking': r'''
+{
+  "end": "discard"
 }''',
 
   'callStateAnsweredByVoice': r'''
@@ -13391,6 +13420,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": true,
   "canResume": false,
   "noticeCount": 0
@@ -13412,6 +13443,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "workRequest": 3,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": true,
   "canResume": false,
   "noticeCount": 0
@@ -13428,6 +13461,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": false,
   "canResume": false,
   "errorKind": "message",
@@ -13447,6 +13482,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": false,
   "canResume": false,
   "errorKind": "message",
@@ -13465,6 +13502,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": false,
   "canResume": false,
   "noticeCount": 0
@@ -13507,7 +13546,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "kind": "listen",
   "listen": 2,
   "continuous": true,
+  "throughPauses": false,
   "modelId": "fake-model"
+}''',
+
+  'callCommandListenThrough': r'''
+{
+  "id": 8,
+  "kind": "listenThrough",
+  "listen": 4,
+  "continuous": false,
+  "throughPauses": true
 }''',
 
   'callCommandAudio': r'''
@@ -13516,6 +13565,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "kind": "audioStart",
   "listen": 0,
   "continuous": false,
+  "throughPauses": false,
   "path": "/calls/call-7"
 }''',
 
@@ -13525,6 +13575,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "kind": "webRtcStart",
   "listen": 0,
   "continuous": false,
+  "throughPauses": false,
   "path": "/calls/call-8"
 }''',
 

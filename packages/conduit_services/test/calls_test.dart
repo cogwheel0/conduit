@@ -117,9 +117,9 @@ void main() {
 
   setUp(() async {
     window = CallWindow(events, calls, speech);
-    await runtime.container
-        .read(appSettingsProvider.notifier)
-        .setVoiceBargeInEnabled(false);
+    final settings = runtime.container.read(appSettingsProvider.notifier);
+    await settings.setVoiceBargeInEnabled(false);
+    await settings.setVoiceHoldToTalk(false);
   });
 
   tearDown(() async {
@@ -702,6 +702,128 @@ void main() {
       expect(provider.requests, hasLength(asked));
     },
   );
+
+  group('a call held to talk', () {
+    setUp(
+      () => runtime.container
+          .read(appSettingsProvider.notifier)
+          .setVoiceHoldToTalk(true),
+    );
+
+    Future<void> atRest() async {
+      await calls.start(CallStart(model: model));
+      await window.until(() => window.last?.phase == CallPhase.muted);
+      expect(window.last!.holdToTalk, isTrue);
+      expect(window.last!.held, isFalse);
+      expect(window.listens, isEmpty);
+    }
+
+    /// Held, and the window listens.
+    Future<int> down() async {
+      await calls.beginTalking();
+      await window.until(() => window.last?.held ?? false);
+      await window.until(() => window.listens.isNotEmpty);
+      await window.until(() => window.last?.phase == CallPhase.listening);
+      expect(window.listens.last.throughPauses, isTrue);
+      return window.listens.last.listen;
+    }
+
+    Iterable<Object?> sent(String said) =>
+        provider.requests.where((messages) => messages.last['content'] == said);
+
+    test('rests muted, listens through pauses, and sends all of it as it is '
+        'let go', () async {
+      await atRest();
+      final listen = await down();
+      calls.report(
+        CallReport(
+          kind: CallReportKind.words,
+          listen: listen,
+          text: 'do the swifts',
+          done: true,
+        ),
+      );
+      await window.until(() => window.last?.transcript == 'do the swifts');
+      expect(window.last!.held, isTrue);
+
+      await calls.endTalking(const CallEndTalking(end: CallHoldEnd.send));
+      await window.until(() => window.finished.contains(listen));
+      window.say(listen, 'come back in May');
+      await window.until(
+        () => sent('do the swifts come back in May').isNotEmpty,
+      );
+      expect(sent('do the swifts'), isEmpty);
+      await window.until(() => window.spoken.isNotEmpty);
+      expect(window.last!.muted, isTrue);
+      expect(window.last!.held, isFalse);
+    });
+
+    test('goes on listening after a tap, and a pause counts again', () async {
+      await atRest();
+      final listen = await down();
+      await calls.endTalking(const CallEndTalking(end: CallHoldEnd.tap));
+      await window.until(
+        () =>
+            window.commands.any((c) => c.kind == CallCommandKind.listenThrough),
+      );
+      final told = window.commands.last;
+      expect((told.listen, told.throughPauses), (listen, false));
+      expect(window.last!.muted, isFalse);
+      expect(window.last!.held, isFalse);
+      window.say(listen, 'where do the terns rest');
+      await window.until(() => sent('where do the terns rest').isNotEmpty);
+    });
+
+    test('says that nothing was heard, and sends nothing', () async {
+      final asked = provider.requests.length;
+      await atRest();
+      final listen = await down();
+      await calls.endTalking(const CallEndTalking(end: CallHoldEnd.send));
+      await window.until(() => window.finished.contains(listen));
+      calls.report(CallReport(kind: CallReportKind.ended, listen: listen));
+      await window.until(() => window.last?.notice == CallNotice.nothingHeard);
+      expect(provider.requests, hasLength(asked));
+    });
+
+    test('throws away what was said when it is let go for that', () async {
+      final asked = provider.requests.length;
+      await atRest();
+      final listen = await down();
+      calls.report(
+        CallReport(
+          kind: CallReportKind.words,
+          listen: listen,
+          text: 'never mind the herons',
+          done: true,
+        ),
+      );
+      await window.until(() => window.last?.transcript.isNotEmpty ?? false);
+      await calls.endTalking(const CallEndTalking(end: CallHoldEnd.discard));
+      await window.until(() => window.last?.phase == CallPhase.muted);
+      expect(
+        window.stopped.contains(listen) || window.finished.contains(listen),
+        isTrue,
+      );
+      calls.report(CallReport(kind: CallReportKind.ended, listen: listen));
+      await pumpEventQueue();
+      expect(provider.requests, hasLength(asked));
+    });
+
+    test('ends with the key down: the window stops, and letting go then does '
+        'nothing', () async {
+      await atRest();
+      final listen = await down();
+      final ended = await calls.end();
+      expect(ended.phase, CallPhase.ended);
+      expect(ended.held, isFalse);
+      expect(window.stopped, contains(listen));
+      final after = await calls.endTalking(
+        const CallEndTalking(end: CallHoldEnd.send),
+      );
+      expect(after.phase, CallPhase.ended);
+      await expectLater(calls.beginTalking(), throwsA(isA<RpcError>()));
+    });
+  });
 
   test('with barge-in the user talks over the answer', () async {
     await runtime.container
