@@ -3038,10 +3038,6 @@
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
   },
-  "workspacePromptHistoryDeleted": "Versión eliminada",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
-  },
   "workspacePromptHistoryDeleteProduction": "No se puede eliminar la versión de producción activa.",
   "@workspacePromptHistoryDeleteProduction": {
     "description": "Error shown when trying to delete the active production version."
@@ -6119,6 +6115,7 @@
   "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto. Algunos vídeos en directo en sus páginas web no funcionan.",
   "toolSignInNotSetUp": "El inicio de sesión de esta herramienta no está bien configurado en el servidor. Consulta a un administrador.",
   "toolSignInMessageSentWithout": "{tool} requiere que inicies sesión, así que tu mensaje se envió sin esa herramienta.",
+  "toolMessageSentWithout": "Tu mensaje se envió sin {tool}.",
   "toolSignInsTitle": "Sesiones de herramientas",
   "toolSignInsDescription": "Herramientas de este servidor en las que iniciaste sesión",
   "toolSignInsNone": "No has iniciado sesión en ninguna herramienta.",

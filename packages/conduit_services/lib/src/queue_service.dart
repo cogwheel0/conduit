@@ -23,9 +23,9 @@ extension TurnsQueue on TurnsService {
   QueueState queueGet(String chatId) {
     final session = _sessionOf(chatId);
     if (session == null || session.scope.isDisposed) {
-      return QueueState(chatId: chatId);
+      return _asTold(QueueState(chatId: chatId));
     }
-    return _queueState(session);
+    return _asTold(_queueState(session));
   }
 
   /// `queue.get`: [queueGet], and of a chat with no scope whether a stored
@@ -40,12 +40,19 @@ extension TurnsQueue on TurnsService {
     final state = queueGet(chatId);
     if (stored == null || hasScope(chatId)) return state;
     final facts = storedReplyFacts(
-      stored.messages,
+      withAnswerServerWrites(
+        _container,
+        chatId,
+        stored.messages,
+        ownerId: stored.userId,
+      ),
       userId: _container.read(currentUserProvider2)?.id,
       ownerId: stored.userId,
       states: _queuedCompletions?.answersOf(chatId) ?? const {},
     );
-    return state.copyWith(answering: facts.answering, stop: facts.stop);
+    return _asTold(
+      state.copyWith(answering: facts.answering, stop: facts.stop),
+    );
   }
 
   /// Done once the copies of queued files that are being made are.
@@ -548,7 +555,7 @@ extension TurnsQueue on TurnsService {
     if (session.scope.isDisposed) {
       return QueueState(chatId: session.chatId ?? '');
     }
-    final state = _queueState(session);
+    final state = _asTold(_queueState(session));
     if (state.drafts.isNotEmpty) {
       session.linger?.cancel();
     } else if (session.lastQueue?.drafts.isNotEmpty ?? false) {

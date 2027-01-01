@@ -906,8 +906,13 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   }) async {
     try {
       _lastReopenedSnapshotAt = clock.now();
+      final wasWritten = _messages.lastOrNull?.isStreaming ?? false;
       final serverConversation = await api.getConversation(owner.chatId);
       if (!_stillOwnsReopenedTail(owner, expectedLocalMessageId)) {
+        return false;
+      }
+      // It ended after this was asked for: that it runs is older.
+      if (streaming == true && wasWritten && !_messages.last.isStreaming) {
         return false;
       }
       final adopted = _reconcileReopenedServerSnapshot(

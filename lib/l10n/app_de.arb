@@ -3043,10 +3043,6 @@
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
   },
-  "workspacePromptHistoryDeleted": "Version gelöscht",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
-  },
   "workspacePromptHistoryDeleteProduction": "Die aktive Produktivversion kann nicht gelöscht werden.",
   "@workspacePromptHistoryDeleteProduction": {
     "description": "Error shown when trying to delete the active production version."
@@ -6119,6 +6115,7 @@
   "tailscaleAlwaysNote": "Conduit verbindet sich mit diesem Server nur über Tailscale. Solange Tailscale nicht verbunden ist, verbindet es sich gar nicht. Manche Live-Videos auf Webseiten von ihm funktionieren nicht.",
   "toolSignInNotSetUp": "Die Anmeldung für dieses Werkzeug ist auf dem Server nicht richtig eingerichtet. Wende dich an einen Administrator.",
   "toolSignInMessageSentWithout": "Für {tool} musst du dich anmelden, deshalb wurde deine Nachricht ohne dieses Werkzeug gesendet.",
+  "toolMessageSentWithout": "Deine Nachricht wurde ohne {tool} gesendet.",
   "toolSignInsTitle": "Werkzeug-Anmeldungen",
   "toolSignInsDescription": "Werkzeuge auf diesem Server, bei denen du dich selbst angemeldet hast",
   "toolSignInsNone": "Du bist bei keinem Werkzeug angemeldet.",

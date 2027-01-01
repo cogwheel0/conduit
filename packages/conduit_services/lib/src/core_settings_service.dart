@@ -176,6 +176,7 @@ final class CoreSettingsService {
       ),
     },
     hermesShowScheduledSessions: settings.hermesShowScheduledSessions,
+    hermesGroupByProject: settings.hermesGroupByProject,
     messageActions: messageActionIds,
     defaultInlineMessageActions: defaultInlineMessageActions,
   );
@@ -334,6 +335,9 @@ final class CoreSettingsService {
     }
     if (patch.hermesShowScheduledSessions case final v?) {
       await n().setHermesShowScheduledSessions(v);
+    }
+    if (patch.hermesGroupByProject case final v?) {
+      await n().setHermesGroupByProject(v);
     }
     _announceIfChanged();
     return get();

@@ -39,7 +39,7 @@ void main() {
     final app = (await device.start(
       overrides: [
         hostChatChangeRefusedProvider.overrideWithValue(
-          (refusal, title) => told.add((refusal, title)),
+          (refusal, _, title) => told.add((refusal, title)),
         ),
       ],
     )).container;

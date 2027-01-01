@@ -215,6 +215,9 @@ abstract class AppSettingsDto with _$AppSettingsDto {
     /// the other Hermes chats (a pinned one always is).
     @Default(true) bool hermesShowScheduledSessions,
 
+    /// The Hermes chats stand under their projects (`HermesSessions.projects`).
+    @Default(false) bool hermesGroupByProject,
+
     /// Every message action, by id, in the order Settings lists them
     /// (core's catalog: `copy`, `tts`, `regenerate`, ...). Not a setting.
     @Default(<String>[]) List<String> messageActions,
@@ -264,6 +267,7 @@ abstract class AppSettingsPatch with _$AppSettingsPatch {
     double? ttsSpeed,
     DirectVoiceProviderDto? directVoiceProvider,
     bool? hermesShowScheduledSessions,
+    bool? hermesGroupByProject,
 
     /// [AppSettingsDto] field names to set back to null.
     @Default(<String>[]) List<String> clear,

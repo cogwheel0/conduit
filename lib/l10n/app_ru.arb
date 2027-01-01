@@ -3051,10 +3051,6 @@
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
   },
-  "workspacePromptHistoryDeleted": "Версия удалена",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
-  },
   "workspacePromptHistoryDeleteProduction": "Текущую рабочую версию нельзя удалить.",
   "@workspacePromptHistoryDeleteProduction": {
     "description": "Error shown when trying to delete the active production version."
@@ -6156,6 +6152,7 @@
   "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе. Некоторые живые видео на его веб-страницах не работают.",
   "toolSignInNotSetUp": "Вход для этого инструмента неправильно настроен на сервере. Обратитесь к администратору.",
   "toolSignInMessageSentWithout": "Для {tool} нужно войти, поэтому сообщение отправлено без этого инструмента.",
+  "toolMessageSentWithout": "Сообщение отправлено без инструмента {tool}.",
   "toolSignInsTitle": "Вход в инструменты",
   "toolSignInsDescription": "Инструменты этого сервера, в которые вы вошли сами",
   "toolSignInsNone": "Вы не вошли ни в один инструмент.",
