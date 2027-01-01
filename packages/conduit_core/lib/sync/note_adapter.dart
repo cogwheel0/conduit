@@ -78,6 +78,9 @@ class NoteAdapter
   /// [NotePullSync.listedIds].
   Set<String> get listedIds => _pull.listedIds;
 
+  /// [NotePullSync.readPinsFurtherDown].
+  Future<void> readPinsFurtherDown() => _pull.readPinsFurtherDown();
+
   /// [NotePullSync.readHeld].
   Future<void> readHeld() => _pull.readHeld();
 

@@ -917,6 +917,13 @@ class FakeOpenWebUiServer {
     return [for (final record in records) _toNoteListItem(record)];
   }
 
+  /// The ids `GET /api/v1/notes/pinned` answers with, in one list
+  /// (`get_pinned_notes_by_user_id`).
+  List<String> getPinnedNoteIds() => [
+    for (final record in _notes.values)
+      if (record.pinned) record.id,
+  ];
+
   /// Mirrors `GET /api/v1/notes/{id}` (`get_note_by_id`): the FULL (untruncated)
   /// `NoteResponse` map; null when missing/deleted.
   Map<String, dynamic>? getNoteById(String id) {
