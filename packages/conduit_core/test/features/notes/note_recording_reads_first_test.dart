@@ -123,11 +123,13 @@ void main() {
   late ProviderContainer container;
   late NoteAttachmentsController controller;
   late Completer<NoteAudioNotice> told;
+  var unsaved = false;
 
   Future<Note> here() async =>
       Note.fromJson(noteRowToServer((await db.notesDao.getNote('note-1'))!));
 
   setUp(() async {
+    unsaved = false;
     root = await Directory.systemTemp.createTemp('conduit-note-take-');
     db = AppDatabase(NativeDatabase.memory());
     await db.into(db.notes).insert(serverToNoteRow(_note('Cone 6', _then)));
@@ -164,6 +166,7 @@ void main() {
       resolvedTitle: () => open.title,
       onNoteUpdated: (note) => open = note,
       onChanged: () {},
+      hasOwnWords: () => unsaved,
       onNotice: told.complete,
     )..start();
   });
@@ -225,6 +228,26 @@ void main() {
       check(await db.select(db.notes).get()).length.equals(1);
     },
   );
+
+  for (final ownWords in [false, true]) {
+    test(
+      'a file taken off ${ownWords ? 'an editor with words of its own reads '
+                'nothing anew' : 'joins what was written there since, too'}',
+      () async {
+        final now = _note('Cone 6\n\nSlow cool', _since);
+        (now['data'] as Map)['files'] = [
+          {'id': 'glaze', 'type': 'file'},
+        ];
+        server.there = now;
+        unsaved = ownWords;
+        check(await controller.removeAttachedFile('glaze')).isNotNull();
+        final (md, files) = await stored();
+        check(md).equals(ownWords ? 'Cone 6' : 'Cone 6\n\nSlow cool');
+        check(files).isEmpty();
+        check(server.reads).equals(ownWords ? 0 : 1);
+      },
+    );
+  }
 
   for (final sent in [false, true]) {
     test('words saved while the server is asked wait for nothing, and stay'

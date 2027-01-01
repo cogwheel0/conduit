@@ -66,6 +66,7 @@ class NoteAttachmentsController {
     required String Function() resolvedTitle,
     required void Function(Note note) onNoteUpdated,
     required void Function() onChanged,
+    bool Function()? hasOwnWords,
     required void Function(NoteAudioNotice notice) onNotice,
     String? Function()? currentPageId,
   }) : _container = container,
@@ -74,6 +75,7 @@ class NoteAttachmentsController {
        _currentNote = currentNote,
        _resolvedTitle = resolvedTitle,
        _onNoteUpdated = onNoteUpdated,
+       _hasOwnWords = hasOwnWords ?? _none,
        _onChanged = onChanged,
        _onNotice = onNotice,
        _currentPageId = currentPageId;
@@ -84,6 +86,11 @@ class NoteAttachmentsController {
   final Note? Function() _currentNote;
   final String Function() _resolvedTitle;
   final void Function(Note note) _onNoteUpdated;
+
+  /// Whether the editor has words that are not stored. They are an edit of the text it
+  /// shows, so the note is not read anew below them.
+  final bool Function() _hasOwnWords;
+  static bool _none() => false;
   final void Function() _onChanged;
   final void Function(NoteAudioNotice notice) _onNotice;
 
@@ -865,6 +872,24 @@ class NoteAttachmentsController {
         ],
     };
     final String target = notePageIdIn(shown, page);
+    bool current() => _isCurrent(api: api, db: db, authEpoch: authEpoch);
+    if (db != null) {
+      final id = await db.notesDao.resolveNoteRemapTarget(note.id);
+      await attachToServersNote(
+        db,
+        _container.read(noteLocksProvider),
+        _container.read(connectivityStatusProvider) ==
+                ConnectivityStatus.offline
+            ? null
+            : api,
+        id,
+        accountId: _container.read(currentUserProvider2)?.id,
+        stillWanted: () => current() && !_hasOwnWords(),
+        // The update below takes the lock itself, and goes by what is stored then.
+        attach: () async {},
+      );
+      if (!current()) return null;
+    }
     final Note? updated = await persistNoteUpdate(
       _container,
       noteId: _noteId,
@@ -885,11 +910,7 @@ class NoteAttachmentsController {
       pageId: target,
       isStillOpen: () => !_disposed,
     );
-    if (updated == null ||
-        !_isCurrent(api: api, db: db, authEpoch: authEpoch)) {
-      return null;
-    }
-    return updated;
+    return updated == null || !current() ? null : updated;
   }
 
   /// Idempotently appends one attachment using the newest local note row.
@@ -974,7 +995,7 @@ class NoteAttachmentsController {
       _container.read(apiServiceProvider),
       resolvedId,
       accountId: accountId,
-      stillWanted: canCommit,
+      stillWanted: () => canCommit() && !_hasOwnWords(),
       attach: attach,
     );
     if (!noteAvailable || !canCommit()) return null;
