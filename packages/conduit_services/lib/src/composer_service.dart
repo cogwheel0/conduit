@@ -116,10 +116,16 @@ final class ComposerService {
     this._container, {
     Future<Conversation> Function(String chatId)? readChat,
     Future<String> Function(String chatId)? modelNow,
+    void Function(String chatId)? terminalKnown,
   }) : _readChat = readChat,
-       _modelNow = modelNow;
+       _modelNow = modelNow,
+       _terminalKnown = terminalKnown;
 
   final ProviderContainer _container;
+
+  /// Called once the terminals are here that the options of a chat couldn't wait for:
+  /// they said that it has none.
+  final void Function(String chatId)? _terminalKnown;
 
   /// The chat a send in it reads (`TurnsService.readChat`): an open
   /// temporary or native Hermes chat included. The core's stored chat when
@@ -684,20 +690,34 @@ final class ComposerService {
   }
 
   /// The account's terminals, as the saved chat [chatId] may use them or a new one;
-  /// null while they can't be read.
-  Future<List<TerminalServerInfo>?> _serversIn(String? chatId) async {
+  /// null while they can't be read. [late] gets them where they come after all.
+  Future<List<TerminalServerInfo>?> _serversIn(
+    String? chatId, {
+    void Function(List<TerminalServerInfo> servers)? late,
+  }) async {
     try {
       if (chatId != null && isSavedTerminalChatScopeId(chatId)) {
         final service = _container.read(terminalServiceProvider);
-        final listed = await service?.getAvailableServers().timeout(
+        List<TerminalServerInfo> forChat(List<TerminalServerInfo> servers) => [
+          for (final server in servers)
+            if (server.isAvailableForChatScope(chatId)) server,
+        ];
+        final reading = service?.getAvailableServers();
+        final listed = await reading?.timeout(
           _folderReadWait,
+          onTimeout: () {
+            reading.then((servers) {
+              if (servers is! HalfReadTerminalServers) {
+                late?.call(forChat(servers));
+              }
+            }).ignore();
+            throw TimeoutException('the terminals are late');
+          },
         );
         // Half a list doesn't say that a machine is gone.
-        return listed is HalfReadTerminalServers
+        return listed == null || listed is HalfReadTerminalServers
             ? null
-            : listed
-                  ?.where((server) => server.isAvailableForChatScope(chatId))
-                  .toList();
+            : forChat(listed);
       }
       // A list that failed is tried again meanwhile: nothing to wait for.
       if (_container.read(terminalAvailableServersProvider).retrying) {
@@ -713,6 +733,47 @@ final class ComposerService {
   }
 
   static const _folderReadWait = Duration(seconds: 3);
+
+  /// The terminals that came too late for the options of a chat, for the question that
+  /// [_terminalKnown] makes the windows ask: a server that is slow every time would be
+  /// late for that one, too, and the windows told again, without an end.
+  final _lateServers =
+      <
+        String,
+        ({
+          AccountScope account,
+          List<TerminalServerInfo> servers,
+          bool taken,
+          Timer ends,
+        })
+      >{};
+
+  void _keepLate(
+    String chatId,
+    AccountScope account,
+    List<TerminalServerInfo> servers, {
+    bool taken = false,
+  }) {
+    _lateServers[chatId]?.ends.cancel();
+    _lateServers[chatId] = (
+      account: account,
+      servers: servers,
+      taken: taken,
+      ends: Timer(
+        taken ? _folderReadWait : const Duration(minutes: 1),
+        () => _lateServers.remove(chatId),
+      ),
+    );
+  }
+
+  /// Those kept for [chatId], once; but every window that shows it asks then, so the
+  /// others have a moment to.
+  List<TerminalServerInfo>? _takeLate(String chatId) {
+    final kept = _lateServers[chatId];
+    if (kept == null || !kept.account.isCurrent) return null;
+    if (!kept.taken) _keepLate(chatId, kept.account, kept.servers, taken: true);
+    return kept.servers;
+  }
 
   /// The machine that the saved chat [chatId] is held to: a coding agent's own,
   /// wherever the chat is, as its turns run there ([terminalIdForModelRequest]), or
@@ -774,9 +835,18 @@ final class ComposerService {
     final own = _saidBy(chat);
     if (own == null) return (id: selectedTerminalIdForChat(_container.read));
     if (own.id == null) return own;
+    final account = AccountScope.capture(_container);
     return terminalAsListed(
       own.id!,
-      await _serversIn(chatId),
+      _takeLate(chatId) ??
+          await _serversIn(
+            chatId,
+            late: (servers) {
+              if (!account.isCurrent) return;
+              _keepLate(chatId, account, servers);
+              _terminalKnown?.call(chatId);
+            },
+          ),
       picked: _container.read(chatTerminalPicksProvider).containsKey(chat.id),
     );
   }

@@ -547,7 +547,8 @@ class ChatTerminalPicks extends Notifier<Map<String, String?>> {
 final chatsHaveTheirOwnTerminalProvider = Provider<bool>((ref) {
   if (!ref.watch(isAuthenticatedProvider2)) return false;
   final api = ref.watch(apiServiceProvider);
-  final config = settledServerAnswer(ref.watch(backendConfigProvider));
+  // Also while it is read again.
+  final config = ref.watch(backendConfigProvider).value;
   return api != null &&
       config != null &&
       config.serverId == api.serverConfig.id &&
