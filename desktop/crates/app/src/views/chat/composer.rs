@@ -291,6 +291,9 @@ pub struct ChatComposer {
     /// It only waits to be sent ([`crate::stores::chat::ChatStore::answer_waits`]):
     /// there is nothing to stop.
     pub waits: bool,
+    /// It is another device's, and only the daemon's word of it is here: Stop shows, and
+    /// what is typed is sent as ever ([`crate::stores::chat::ChatStore::told_of`]).
+    pub told: bool,
     /// No network: Send waits.
     pub offline: bool,
     /// What it says beside Send meanwhile
@@ -702,6 +705,7 @@ impl ChatComposer {
             stop_drawn: false,
             stop_since: None,
             waits: false,
+            told: false,
             follow_ups: true,
             offline: false,
             offline_word: None,

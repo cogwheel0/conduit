@@ -1762,7 +1762,7 @@ fn newest_answer(store: &ChatStore) -> NewestAnswer {
     let Some(&row) = store.rows().last() else {
         return NewestAnswer::Other;
     };
-    if store.is_streaming() {
+    if store.is_streaming() && !store.lacks_question() {
         return NewestAnswer::Writing;
     }
     let Row::Stored(_) = row else {

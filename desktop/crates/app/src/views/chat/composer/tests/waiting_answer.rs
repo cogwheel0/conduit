@@ -35,6 +35,26 @@ fn a_waiting_answer_leaves_send_to_queue_with(cx: &mut TestAppContext) {
     assert_eq!(state(cx).0, RoundButton::Stop);
 }
 
+/// An answer of another device's that is only told of has its Stop, in the place of Send
+/// and of a call; words that are typed keep their Send.
+#[gpui_kit::test]
+fn an_answer_only_told_of_leaves_send_to_words(cx: &mut TestAppContext) {
+    let (view, cx, seen) = composer(cx);
+    view.update(cx, |c, _| {
+        (c.told, c.call_offer, c.call_ready) = (true, true, true)
+    });
+    let button =
+        |cx: &mut gpui_kit::VisualTestContext| view.read_with(cx, |c, cx| c.round_button(cx));
+    assert_eq!(button(cx), RoundButton::Stop);
+    cx.simulate_input("And the south side?");
+    assert_eq!(button(cx), RoundButton::Send);
+    cx.simulate_keystrokes("enter");
+    assert!(matches!(
+        seen.borrow().as_slice(),
+        [ChatComposerEvent::Submit { .. }]
+    ));
+}
+
 const FILES: &str = "only words are queued, once their files are uploaded";
 
 /// The core's shared cases (`chat_page/busy_composer.json`) against what the
