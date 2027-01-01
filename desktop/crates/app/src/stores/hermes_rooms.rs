@@ -24,6 +24,7 @@ use gpui_kit::{App, AsyncApp, Context, Image, Task, WeakEntity};
 
 use super::Stores;
 use super::connection::ConnectionEvent;
+use super::list_retry::Returning;
 use super::navigation::{AreaItem, NavigationEvent, Selection};
 use super::rpc::Rpc;
 use super::session::Route;
@@ -129,10 +130,9 @@ pub struct HermesRoomsStore {
     /// Somebody asked for the read that is out, or for one it replaced.
     bots_asked: bool,
     rooms_asked: bool,
-    /// Each has another read left before its failure is told
-    /// ([`Self::hermes_is_back`]).
-    bots_again: bool,
-    rooms_again: bool,
+    /// What failed is being read as the gateway comes back.
+    bots_returning: Returning,
+    rooms_returning: Returning,
     /// Rooms Mark All as Read is marking: they show as read whatever a list
     /// read meanwhile says, until it answers.
     read_held: HashSet<String>,
@@ -527,8 +527,8 @@ impl HermesRoomsStore {
         self.rooms_out = false;
         self.bots_asked = false;
         self.rooms_asked = false;
-        self.bots_again = false;
-        self.rooms_again = false;
+        self.bots_returning = Returning::No;
+        self.rooms_returning = Returning::No;
     }
 
     /// Another account (or none): everything goes.
@@ -592,27 +592,28 @@ impl HermesRoomsStore {
         }
     }
 
-    /// Another of Hermes's lists was read after it had failed: the gateway is
-    /// back. What failed here meanwhile is read at once, and not told unless it
-    /// fails twice more, as the core's `hermesListsReturningProvider` has it on
-    /// the phones.
+    /// One of Hermes's lists was read after it had failed: the gateway is back.
+    /// What failed here meanwhile is read at once ([`Returning`]).
     pub fn hermes_is_back(&mut self, cx: &mut Context<Self>) {
-        self.bots_again = self.bots_failed.is_some();
-        self.rooms_again = self.rooms_failed.is_some();
-        self.read_failed_lists_again(true, cx);
+        let other = Some(Failure::Other);
+        self.bots_returning.begin(self.bots_failed == other);
+        self.rooms_returning.begin(self.rooms_failed == other);
+        self.read_failed_lists_again(false, cx);
+        self.changed(cx);
     }
 
     /// Whether the bots could not be read. Having listed none before is no
     /// answer to that. Not while somebody waits for the next read; one made
     /// by itself leaves the message on screen.
     pub fn bots_missing(&self) -> bool {
-        self.bots_failed.is_some() && !(self.bots_out && self.bots_asked)
+        self.bots_failed.is_some()
+            && !(self.bots_out && (self.bots_asked || self.bots_returning.quiet()))
     }
 
     /// Whether the rooms could not be read, as [`Self::bots_missing`].
     pub fn rooms_missing(&self) -> bool {
         (self.rooms.as_ref()).map_or(self.rooms_failed.is_some(), |r| r.failed)
-            && !(self.rooms_out && self.rooms_asked)
+            && !(self.rooms_out && (self.rooms_asked || self.rooms_returning.quiet()))
     }
 
     /// Whether one of the two could not be read as the sign-in at Hermes has
@@ -658,10 +659,9 @@ impl HermesRoomsStore {
                             s.bots_failed = Failure::of(&e);
                         }
                     }
-                    let again = std::mem::take(&mut s.bots_again);
-                    if again && s.bots_failed == Some(Failure::Other) {
+                    let failed = s.bots_failed == Some(Failure::Other);
+                    if s.bots_returning.read(failed) {
                         s.read_bots(cx);
-                        s.bots_asked = true;
                     }
                     s.changed(cx);
                 });
@@ -706,10 +706,9 @@ impl HermesRoomsStore {
                             }
                         }
                     }
-                    let again = std::mem::take(&mut s.rooms_again);
-                    if again && s.rooms_failed == Some(Failure::Other) {
+                    let failed = s.rooms_failed == Some(Failure::Other);
+                    if s.rooms_returning.read(failed) {
                         s.read_rooms(cx);
-                        s.rooms_asked = true;
                     }
                     s.changed(cx);
                 });

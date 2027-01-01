@@ -22,9 +22,10 @@ final List<HermesListProvider> hermesTabLists = [
 /// it is back shows in any of them being read after it had failed, and has the
 /// others read at once. One that fails twice more has a fault that lasts.
 ///
-/// Watched where the lists are drawn.
+/// Watched where the lists are drawn. Kept after that: what came back while none
+/// was is known as they are drawn again.
 final hermesListsReturningProvider =
-    NotifierProvider.autoDispose<HermesListsReturning, Set<HermesListProvider>>(
+    NotifierProvider<HermesListsReturning, Set<HermesListProvider>>(
       HermesListsReturning.new,
     );
 
@@ -58,8 +59,13 @@ class HermesListsReturning extends Notifier<Set<HermesListProvider>> {
           list,
     };
     if (failed.isEmpty) return;
-    _another.addAll(failed);
-    state = {...state, ...failed};
+    // An ended sign-in stays told while it is read again.
+    final quiet = {
+      for (final list in failed)
+        if (!hermesSignedOut(container.read(list).error)) list,
+    };
+    _another.addAll(quiet);
+    state = {...state, ...quiet};
     for (final list in failed) {
       if (!container.read(list).isLoading) container.invalidate(list);
     }

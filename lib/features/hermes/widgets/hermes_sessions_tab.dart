@@ -128,6 +128,12 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     final showJobs = hermesJobsOffered(caps);
     final sessionsAsync = ref.watch(hermesSessionsProvider);
     if (OnScreenScope.of(context)) ref.watch(hermesFailedListReadsProvider);
+    // One message is enough where nothing could be read: the chats', once it is told.
+    final tellFailure =
+        !sessionsAsync.hasError ||
+        ref
+            .watch(hermesListsReturningProvider)
+            .contains(hermesSessionsProvider);
 
     // The sidebar tab host has no Material ancestor; provide a transparent one
     // so InkWell / IconButton / CustomizationTile work inside this tab.
@@ -145,10 +151,9 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         if (searching)
           ..._searchSlivers(context, _query)
         else ...[
-          // One message is enough where nothing could be read: the chats'.
-          ..._botSlivers(context, tellFailure: !sessionsAsync.hasError),
+          ..._botSlivers(context, tellFailure: tellFailure),
           HermesRoomsSection(
-            tellFailure: !sessionsAsync.hasError,
+            tellFailure: tellFailure,
             menu: _menuWithoutChats(sessionsAsync),
           ),
           if (showJobs)

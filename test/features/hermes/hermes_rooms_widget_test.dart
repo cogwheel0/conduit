@@ -23,6 +23,7 @@ import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_lists_return.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
@@ -662,7 +663,7 @@ void main() {
       final service = _CreatingGateway().service;
       final failing = <String>{};
       final reads = <String>[];
-      Completer<void>? slow;
+      Completer<void>? slow, slowChats;
       Future<T> read<T extends Object>(String list, T rows) async {
         reads.add(list);
         final fails = failing.contains(list);
@@ -681,7 +682,7 @@ void main() {
             () => _Chats(() async {
               reads.add('sessions');
               final fails = failing.contains('sessions');
-              await slow?.future;
+              await (slowChats ?? slow)?.future;
               return fails;
             }),
           ),
@@ -697,16 +698,18 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      await tester.pumpWidget(
+      Future<void> show(Widget tab) => tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: const MaterialApp(
+          child: MaterialApp(
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: HermesSessionsTab(showBottomNavigationBar: false),
+            home: tab,
           ),
         ),
       );
+      const tab = HermesSessionsTab(showBottomNavigationBar: false);
+      await show(tab);
       Future<void> settle() async {
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pump(const Duration(milliseconds: 100));
@@ -725,12 +728,7 @@ void main() {
         ({'sessions', ...sections}, null, {'sessions', ...sections}),
       ]) {
         failing.addAll(failed);
-        container
-          ..invalidate(hermesSessionsProvider)
-          ..invalidate(hermesArchivedSessionsProvider)
-          ..invalidate(hermesBotsProvider)
-          ..invalidate(hermesRoomCapabilitiesProvider)
-          ..invalidate(hermesRoomsProvider);
+        hermesTabLists.forEach(container.invalidate);
         await settle();
         failing.clear();
         reads.clear();
@@ -747,7 +745,7 @@ void main() {
           await settle();
         }
         expect(reads, unorderedEquals(read));
-        slow!.complete();
+        slow.complete();
         slow = null;
         await settle();
         expect(retry, findsNothing);
@@ -762,11 +760,7 @@ void main() {
       ];
       for (final lasts in [false, true]) {
         failing.addAll(['sessions', ...sections]);
-        container
-          ..invalidate(hermesSessionsProvider)
-          ..invalidate(hermesArchivedSessionsProvider)
-          ..invalidate(hermesBotsProvider)
-          ..invalidate(hermesRoomsProvider);
+        hermesTabLists.forEach(container.invalidate);
         await settle();
         lasts ? failing.remove('sessions') : failing.clear();
         reads.clear();
@@ -779,7 +773,7 @@ void main() {
         for (final key in errors) {
           expect(find.byKey(ValueKey(key)), findsNothing);
         }
-        slow!.complete();
+        slow.complete();
         slow = null;
         await settle();
         for (final key in errors) {
@@ -788,6 +782,36 @@ void main() {
             lasts ? findsOneWidget : findsNothing,
           );
         }
+      }
+
+      // The rooms come back first, and the chats take long: what fails on is told
+      // without them. Back while another tab was shown, nothing is as this one is.
+      failing.addAll(['sessions', ...sections]);
+      for (final shown in [true, false]) {
+        hermesTabLists.forEach(container.invalidate);
+        await settle();
+        if (!shown) await show(const SizedBox());
+        slowChats = shown ? Completer() : null;
+        shown ? failing.remove('rooms') : failing.clear();
+        readFailedHermesListsAgain(container, [
+          shown ? hermesRoomsProvider : hermesSessionsProvider,
+        ]);
+        if (!shown) container.read(hermesSessionsProvider);
+        await settle();
+        slow = shown ? null : Completer();
+        if (!shown) await show(tab);
+        await settle();
+        for (final key in errors) {
+          final told = shown && key == 'hermes-bots-error';
+          expect(
+            find.byKey(ValueKey(key)),
+            told ? findsOneWidget : findsNothing,
+          );
+        }
+        (slowChats ?? slow)!.complete();
+        slowChats = slow = null;
+        await settle();
+        failing.add('rooms');
       }
       failing.clear();
 

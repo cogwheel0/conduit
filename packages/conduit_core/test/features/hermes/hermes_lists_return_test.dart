@@ -32,10 +32,23 @@ class _Lists {
         ),
       ],
     );
-    container.listen(hermesListsReturningProvider, (_, _) {});
-    for (final list in _named.values) {
-      container.listen(list, (_, _) => _note());
+    drawn();
+  }
+
+  final _drawn = <ProviderSubscription<Object?>>[];
+
+  /// The tab draws them from here on.
+  void drawn() => _drawn.addAll([
+    container.listen(hermesListsReturningProvider, (_, _) {}),
+    for (final list in _named.values) container.listen(list, (_, _) => _note()),
+  ]);
+
+  /// Another tab is open, or the sidebar is closed.
+  void left() {
+    for (final one in _drawn) {
+      one.close();
     }
+    _drawn.clear();
   }
 
   static final _named = <String, HermesListProvider>{
@@ -188,6 +201,54 @@ void main() {
         HermesDashboardSignInExpired(401, signedOut: true),
       );
     check(lists.told).deepEquals({'rooms'});
+  });
+
+  inTime('a sign-in that had ended before the gateway came back stays told '
+      'while it is read again', (async, lists) {
+    lists.away(async);
+    lists.again('rooms');
+    async.elapse(Duration.zero);
+    lists.fail(
+      'rooms',
+      async,
+      HermesDashboardSignInExpired(401, signedOut: true),
+    );
+    lists.again('sessions');
+    async.elapse(Duration.zero);
+    lists.answer('sessions', async);
+    check(lists.told).deepEquals({'rooms'});
+    check(lists.out.keys).contains('rooms');
+    lists.answer('rooms', async);
+    check(lists.told).isEmpty();
+  });
+
+  inTime('a gateway that came back while the lists were not drawn has what '
+      'failed read without a word as they are', (async, lists) {
+    lists
+      ..away(async)
+      ..left();
+    async.elapse(const Duration(minutes: 1));
+    // Something else asks for the conversations.
+    lists.again('sessions');
+    final sessions = lists.container.listen(hermesSessionsProvider, (_, _) {});
+    async.elapse(Duration.zero);
+    lists.answer('sessions', async);
+    sessions.close();
+    async.elapse(const Duration(minutes: 1));
+    lists.reads.clear();
+    lists.everTold.clear();
+
+    lists.drawn();
+    check(lists.told).isEmpty();
+    async.elapse(Duration.zero);
+    check(lists.told).isEmpty();
+    check(
+      lists.reads,
+    ).unorderedEquals({..._Lists._named.keys}..remove('sessions'));
+    for (final name in {...lists.out.keys}) {
+      lists.answer(name, async);
+    }
+    check(lists.everTold).isEmpty();
   });
 
   inTime('a list that fails while the others are read is told', (async, lists) {
