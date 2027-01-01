@@ -13,7 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/utils/chat_copying.dart';
+import '../../../shared/utils/chat_action_notices.dart';
 import '../../../shared/utils/ui_utils.dart';
 import 'hermes_session_tile.dart' show openHermesSession;
 
@@ -115,12 +115,20 @@ Future<void> undoLastHermesTurnInChat(BuildContext context) async {
   // the app's providers, not the reply's.
   final report = Navigator.of(context, rootNavigator: true).context;
   final providers = ProviderScope.containerOf(context, listen: false);
+  final sessionId = providers
+      .read(activeConversationProvider)
+      ?.metadata['hermesSessionId'];
+  if (sessionId is! String) return;
+  final ended = startHermesUndo(context, sessionId);
+  if (ended == null) return;
   try {
     final undone = await undoLastHermesTurn(providers);
+    ended();
     if (undone && report.mounted) {
       UiUtils.showMessage(report, l10n.hermesUndoLastTurnDone);
     }
   } catch (error) {
+    ended();
     DebugLogger.error(
       'undo-last-turn-failed',
       scope: 'hermes/sessions',

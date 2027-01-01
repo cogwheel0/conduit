@@ -8,7 +8,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
-import 'package:conduit/shared/utils/chat_copying.dart';
+import 'package:conduit/shared/utils/chat_action_notices.dart';
 import 'package:conduit/shared/utils/server_said_text.dart';
 import 'package:conduit/shared/widgets/measure_size.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
@@ -910,9 +910,6 @@ Future<void> _renameConversation(
   }
 }
 
-/// Chats whose title is being generated: a second tap waits for the first.
-final Set<String> _titlesBeingGenerated = <String>{};
-
 /// Asks the server for a title made from the Open WebUI chat
 /// [conversationId] and saves it straight away, as the Generate button of
 /// Open WebUI 0.13's chat title does.
@@ -925,19 +922,8 @@ Future<void> _generateConversationTitle(
   WidgetRef ref,
   String conversationId,
 ) async {
-  if (!_titlesBeingGenerated.add(conversationId)) return;
-  try {
-    await _generateConversationTitleOnce(context, ref, conversationId);
-  } finally {
-    _titlesBeingGenerated.remove(conversationId);
-  }
-}
-
-Future<void> _generateConversationTitleOnce(
-  BuildContext context,
-  WidgetRef ref,
-  String conversationId,
-) async {
+  final ended = startChatTitle(context, conversationId);
+  if (ended == null) return;
   final l10n = AppLocalizations.of(context)!;
   // The menu can close while the title is written; the app's container
   // outlives it.
@@ -966,6 +952,7 @@ Future<void> _generateConversationTitleOnce(
     message = l10n.generateTitleFailed;
     failure = error;
   }
+  ended();
   if (message == null || !messageContext.mounted) return;
   await _showConversationError(messageContext, message, failure);
 }

@@ -4728,6 +4728,7 @@
   "hermesBranchFromHere": "여기서 분기",
   "hermesBranchFailed": "이 채팅을 분기할 수 없습니다. 다시 시도하세요.",
   "hermesUndoLastTurn": "마지막 주고받은 메시지 취소",
+  "hermesUndoingLastTurn": "취소 중…",
   "hermesUndoLastTurnDone": "마지막으로 주고받은 메시지를 취소했습니다.",
   "hermesUndoLastTurnFailed": "마지막으로 주고받은 메시지를 취소할 수 없습니다. 다시 시도하세요.",
   "hermesArchivedLoadError": "보관된 채팅을 불러올 수 없습니다.",

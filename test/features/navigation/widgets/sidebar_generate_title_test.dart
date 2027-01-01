@@ -292,7 +292,7 @@ void main() {
     expect(api.savedTitles, isEmpty);
   });
 
-  testWidgets('a second tap waits for the first', (tester) async {
+  testWidgets('the title being written is said, and a second tap waits for it', (tester) async {
     final server = chat('server');
     final api = _TitlingApi()..holdTitle = Completer<void>();
 
@@ -310,11 +310,16 @@ void main() {
       server,
     ).actions.singleWhere((action) => action.label == l10n.generateTitle);
     final first = generate.onSelected();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text(l10n.generatingTitle), findsNothing);
     await generate.onSelected();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.generatingTitle), findsOneWidget);
     api.holdTitle!.complete();
     await first;
     await tester.pumpAndSettle();
+    expect(find.text(l10n.generatingTitle), findsNothing);
 
     expect(api.titleRequests, hasLength(1));
     expect(api.savedTitles, hasLength(1));

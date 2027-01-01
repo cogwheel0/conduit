@@ -9421,6 +9421,10 @@
   "@hermesUndoLastTurn": {
     "description": "Hermes reply menu action that removes the last message and its reply from the chat and from the Hermes server."
   },
+  "hermesUndoingLastTurn": "Cofanie…",
+  "@hermesUndoingLastTurn": {
+    "description": "Notice while Hermes undoes the chat's last turn, after Undo Last Turn. hermesUndoLastTurnDone follows it. Use the verb of hermesUndoLastTurn."
+  },
   "hermesUndoLastTurnDone": "Cofnięto ostatnią wymianę.",
   "@hermesUndoLastTurnDone": {
     "description": "Confirmation shown after the last turn of a Hermes chat is undone."

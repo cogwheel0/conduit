@@ -4961,6 +4961,7 @@
   "hermesBranchFromHere": "Vanaf hier vertakken",
   "hermesBranchFailed": "Deze chat kon niet worden vertakt. Probeer het opnieuw.",
   "hermesUndoLastTurn": "Laatste beurt ongedaan maken",
+  "hermesUndoingLastTurn": "Wordt ongedaan gemaakt…",
   "hermesUndoLastTurnDone": "Laatste beurt ongedaan gemaakt.",
   "hermesUndoLastTurnFailed": "De laatste beurt kon niet ongedaan worden gemaakt. Probeer het opnieuw.",
   "hermesArchivedLoadError": "Gearchiveerde chats konden niet worden geladen.",

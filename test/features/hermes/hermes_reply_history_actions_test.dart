@@ -543,6 +543,50 @@ void main() {
     expect(container.read(hermesSessionNavigationEpochProvider), chosen);
   });
 
+  testWidgets('an undo that takes its time is said, and is one', (
+    tester,
+  ) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final hermes = _Hermes();
+    final container = ProviderContainer(
+      overrides: _replyOverrides(hermes.service()),
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _replyApp(_chat[3]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(AssistantMessageWidget));
+    final undoing = find.text(_l10n.hermesUndoingLastTurn);
+
+    final undo = undoLastHermesTurnInChat(context);
+    hermes.holdRead.complete();
+    await _pumpUntil(tester, () => hermes.undoing);
+    await undoLastHermesTurnInChat(context);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(undoing, findsOneWidget);
+
+    hermes.holdUndo.complete();
+    await _pumpUntil(
+      tester,
+      () => find.text(_l10n.hermesUndoLastTurnDone).evaluate().isNotEmpty,
+    );
+    await undo;
+    await tester.pump(const Duration(seconds: 1));
+    expect(undoing, findsNothing);
+    expect(find.text(_l10n.hermesUndoLastTurnDone), findsOneWidget);
+    expect(
+      hermes.methods.where((method) => method == 'session.undo'),
+      hasLength(1),
+    );
+    await _end(tester, container);
+  });
+
   group('an undo whose reply row leaves while Hermes', () {
     testWidgets('undoes it drops the turn from the chat still open', (
       tester,

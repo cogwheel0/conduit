@@ -4962,6 +4962,7 @@
   "hermesBranchFromHere": "Créer une branche ici",
   "hermesBranchFailed": "Impossible de créer une branche de cette conversation. Réessayez.",
   "hermesUndoLastTurn": "Annuler le dernier échange",
+  "hermesUndoingLastTurn": "Annulation…",
   "hermesUndoLastTurnDone": "Dernier échange annulé.",
   "hermesUndoLastTurnFailed": "Impossible d’annuler le dernier échange. Réessayez.",
   "hermesArchivedLoadError": "Impossible de charger les conversations archivées.",

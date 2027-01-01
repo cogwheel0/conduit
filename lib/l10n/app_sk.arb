@@ -7111,6 +7111,7 @@
   "hermesBranchFromHere": "Rozvetviť odtiaľto",
   "hermesBranchFailed": "Z tohto chatu sa nepodarilo vytvoriť vetvu. Skúste to znova.",
   "hermesUndoLastTurn": "Vrátiť poslednú výmenu správ",
+  "hermesUndoingLastTurn": "Vraciam…",
   "hermesUndoLastTurnDone": "Posledná výmena správ bola vrátená.",
   "hermesUndoLastTurnFailed": "Poslednú výmenu správ sa nepodarilo vrátiť. Skúste to znova.",
   "hermesArchivedLoadError": "Archivované chaty sa nepodarilo načítať.",
