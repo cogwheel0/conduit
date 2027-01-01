@@ -11,6 +11,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -33,6 +35,7 @@ ChatRows _copy(
   int updatedAt,
   List<String> messages, {
   Map<String, dynamic>? params,
+  Map<String, dynamic> terminal = const {},
 }) =>
     ChatBlobMapper.blobToRows(
       chatId: 'c1',
@@ -42,6 +45,7 @@ ChatRows _copy(
       blob: {
         'title': 'Birds',
         'params': ?params,
+        ...terminal,
         'history': {
           'currentId': 'm${messages.length - 1}',
           'messages': {
@@ -323,6 +327,81 @@ void main() {
     await pumpEventQueue(times: 100);
     check(effort()).equals('high');
   });
+
+  // The chat's page can open on the copy kept here, from before it was put on
+  // another terminal in the browser.
+  for (final (what, was, now, shown) in [
+    ('another', {'machine_id': 'kiln'}, {'machine_id': 'loom'}, 'loom'),
+    ('one', const <String, String?>{}, {'terminal_id': 'loom'}, 'loom'),
+    ('none', {'machine_id': 'kiln'}, {'machine_id': null}, null),
+    ('nothing', {'machine_id': 'kiln'}, const <String, String?>{}, null),
+  ]) {
+    test('the open chat is on $what that it was put on in the browser, once '
+        'its copy is here, unless one was picked in it', () async {
+      for (final picked in [false, true]) {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await db.chatsDao.mergeServerChat(
+          server: _copy(10, _said, terminal: was),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            ...openWebUiStorageOpenOverrides(database: db),
+            currentUserProvider2.overrideWithValue(
+              const User(
+                id: 'me',
+                username: 'ada',
+                email: 'a@b.c',
+                role: 'user',
+              ),
+            ),
+            apiServiceProvider.overrideWithValue(null),
+            socketServiceProvider.overrideWithValue(null),
+            selectedModelProvider.overrideWithValue(
+              const Model(id: 'model-0', name: 'Model 0'),
+            ),
+            terminalAvailableServersProvider.overrideWith(
+              (ref) async => [
+                for (final id in ['kiln', 'loom', 'quay'])
+                  TerminalServerInfo(
+                    kind: TerminalServerKind.system,
+                    selectionId: id,
+                    systemServerId: id,
+                    baseUrl: Uri.parse('https://terminals.example.test/$id'),
+                  ),
+              ],
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container
+          ..listen(chatMessagesProvider, (_, _) {})
+          ..listen(modelTerminalAutoSelectionProvider, (_, _) {})
+          ..read(activeConversationProvider.notifier).set(
+            withChatStorageProvenance(
+              assembleConversation(
+                (await db.chatsDao.getChat('c1'))!,
+                await db.messagesDao.getForChat('c1'),
+              ),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+        await pumpEventQueue();
+        String? terminal() => container.read(selectedTerminalIdProvider);
+        check(terminal()).equals(was['machine_id']);
+        if (picked) {
+          container.read(selectedTerminalIdProvider.notifier).set('quay');
+        }
+
+        await db.chatsDao.mergeServerChat(
+          server: _copy(20, _said, terminal: now),
+        );
+        await pumpEventQueue(times: 100);
+        check(because: 'picked: $picked', terminal())
+            .equals(picked ? 'quay' : shown);
+      }
+    });
+  }
 
   test('settings saved here while such a copy is read stay, whenever that is',
       () async {
