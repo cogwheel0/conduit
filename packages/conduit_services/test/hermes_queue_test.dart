@@ -235,6 +235,30 @@ void main() {
     });
   });
 
+  test("an edit or a removal while Hermes is out of reach says that it didn't "
+      'answer', () async {
+    final listed = workWhere((work) => work.queueListed);
+    await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
+    await listed;
+    gateway.refuseSockets = true;
+    await gateway.dropSockets();
+
+    final removed = await cards.removeQueued(
+      const HermesQueuedTurnRef(chatId: _chat, turnId: 'adm-2'),
+    );
+    expect(removed.outcome, HermesQueueOutcome.unknown);
+    final edited = await cards.editQueued(
+      const HermesQueuedTurnEdit(
+        chatId: _chat,
+        turnId: 'adm-2',
+        text: 'Evening ferry times',
+        editId: 'edit-1',
+      ),
+    );
+    expect(edited.outcome, HermesQueueOutcome.unknown);
+    expect(edited.editId, 'edit-1');
+  });
+
   test('an edit answered after the connection changed is refused', () async {
     final answer = Completer<Object?>();
     final arrived = Completer<void>();
@@ -308,24 +332,27 @@ void main() {
       await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
       await listed;
 
-      // The gateway goes down: the read the drop starts finds no socket.
-      final hidden = workWhere((work) => !work.queueListed);
+      // The gateway goes down: the read the drop starts finds no socket, and the
+      // queue stays as it was listed.
       gateway.refuseSockets = true;
       await gateway.dropSockets();
-      await hidden;
       await expectLater(
         (current as HermesDesktopApiService).readQueue('stored-2'),
         throwsA(anything),
       );
+      final away = await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
+      expect(away.queueListed, isTrue);
+      expect(away.queue.map((turn) => turn.id), ['adm-2', 'adm-3']);
 
       // Back up: another chat's read opens a socket, and this chat is read.
-      final back = workWhere((work) => work.queueListed);
+      pending.removeWhere((row) => row['admission_id'] == 'adm-3');
+      final back = workWhere((work) => work.queue.length == 1);
       gateway.refuseSockets = false;
       await gateway.onceBack(
         () => (current as HermesDesktopApiService).readQueue('stored-2'),
       );
 
-      expect((await back).queue, hasLength(2));
+      expect((await back).queue.single.id, 'adm-2');
     },
   );
 
