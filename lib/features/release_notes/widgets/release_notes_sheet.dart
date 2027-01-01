@@ -6,9 +6,8 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/conduit_components.dart';
-import '../../navigation/utils/recency_section_label.dart'
-    show capitalizeFirstLetter;
 import '../models/release_note.dart';
+import '../utils/release_point.dart';
 
 const double _releaseFooterHeight = Spacing.xl + TouchTarget.comfortable;
 
@@ -225,27 +224,15 @@ class _ReleaseHeader extends StatelessWidget {
 }
 
 class _ReleaseHighlight {
-  const _ReleaseHighlight({required this.text, this.icon, this.iconAsset});
+  _ReleaseHighlight({required String text, this.icon, this.iconAsset})
+    : _parts = splitReleasePoint(text);
 
-  final String text;
+  final ({String title, String body}) _parts;
   final IconData? icon;
   final String? iconAsset;
 
-  String get title {
-    final separator = text.indexOf(':');
-    return separator == -1 ? text : text.substring(0, separator).trim();
-  }
-
-  String get body {
-    final separator = text.indexOf(':');
-    if (separator == -1) return '';
-    final body = text.substring(separator + 1).trim();
-    // Written on after the colon, it stands by itself here. A name such as
-    // iPhone stays as it is.
-    return RegExp(r'^[a-z]+[A-Z]').hasMatch(body)
-        ? body
-        : capitalizeFirstLetter(body);
-  }
+  String get title => _parts.title;
+  String get body => _parts.body;
 }
 
 class _ReleaseFeatureRow extends StatelessWidget {
