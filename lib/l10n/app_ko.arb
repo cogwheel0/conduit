@@ -4743,6 +4743,8 @@
   "@hermesChangedFiles": {"placeholders": {"count": {"type": "int"}}},
   "hermesChangedFilesMore": "{count, plural, other{파일 {count}개 더 보기}}",
   "@hermesChangedFilesMore": {"placeholders": {"count": {"type": "int"}}},
+  "hermesWantedToShow": "Hermes가 보여주려던 항목",
+  "hermesShownOnItsComputer": "Hermes의 컴퓨터에 있어 여기서는 열 수 없습니다",
   "hermesDiffUnnamedFile": "변경된 파일",
   "hermesDiffLineCounts": "추가된 줄: {added}, 삭제된 줄: {removed}",
   "@hermesDiffLineCounts": {"placeholders": {"added": {"type": "int"}, "removed": {"type": "int"}}},

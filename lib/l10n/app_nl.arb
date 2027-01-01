@@ -4976,6 +4976,8 @@
   "@hermesChangedFiles": {"placeholders": {"count": {"type": "int"}}},
   "hermesChangedFilesMore": "{count, plural, one{Nog 1 bestand} other{Nog {count} bestanden}}",
   "@hermesChangedFilesMore": {"placeholders": {"count": {"type": "int"}}},
+  "hermesWantedToShow": "Hermes wilde laten zien",
+  "hermesShownOnItsComputer": "Op de computer van Hermes, dus hier niet te openen",
   "hermesDiffUnnamedFile": "Gewijzigd bestand",
   "hermesDiffLineCounts": "Regels toegevoegd: {added}, verwijderd: {removed}",
   "@hermesDiffLineCounts": {"placeholders": {"added": {"type": "int"}, "removed": {"type": "int"}}},

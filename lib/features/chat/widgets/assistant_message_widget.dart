@@ -74,6 +74,7 @@ import 'package:conduit/shared/widgets/chat_action_button.dart';
 
 import '../../../shared/widgets/model_avatar.dart';
 import '../../hermes/widgets/hermes_diff_card.dart';
+import '../../hermes/widgets/hermes_shown_lines.dart';
 import '../../hermes/widgets/hermes_error_card.dart';
 import '../../hermes/widgets/hermes_history_actions.dart';
 import '../../../shared/widgets/conduit_components.dart';
@@ -1653,6 +1654,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   message: widget.message,
                   versionIndex: _activeVersionIndex,
                 ),
+                // An earlier version keeps no record of what its tools did.
+                if (!showingVersion)
+                  HermesShownLines(
+                    message: widget.message,
+                    onOpen: (address) => _handleMarkdownLinkTap(address, ''),
+                  ),
 
                 // Display error banner if message or active version has an error
                 if (_getActiveError() != null) ...[

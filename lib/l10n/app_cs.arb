@@ -7126,6 +7126,8 @@
   "@hermesChangedFiles": {"placeholders": {"count": {"type": "int"}}},
   "hermesChangedFilesMore": "{count, plural, one{Ještě 1 soubor} few{Ještě {count} soubory} other{Ještě {count} souborů}}",
   "@hermesChangedFilesMore": {"placeholders": {"count": {"type": "int"}}},
+  "hermesWantedToShow": "Hermes chtěl ukázat",
+  "hermesShownOnItsComputer": "Je to v počítači, kde běží Hermes, takže to tady nejde otevřít",
   "hermesDiffUnnamedFile": "Změněný soubor",
   "hermesDiffLineCounts": "Přidané řádky: {added}, odebrané: {removed}",
   "@hermesDiffLineCounts": {"placeholders": {"added": {"type": "int"}, "removed": {"type": "int"}}},

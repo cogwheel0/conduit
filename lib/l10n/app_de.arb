@@ -4977,6 +4977,8 @@
   "@hermesChangedFiles": {"placeholders": {"count": {"type": "int"}}},
   "hermesChangedFilesMore": "{count, plural, one{1 weitere Datei} other{{count} weitere Dateien}}",
   "@hermesChangedFilesMore": {"placeholders": {"count": {"type": "int"}}},
+  "hermesWantedToShow": "Hermes wollte zeigen",
+  "hermesShownOnItsComputer": "Auf dem Computer von Hermes, lässt sich hier also nicht öffnen",
   "hermesDiffUnnamedFile": "Geänderte Datei",
   "hermesDiffLineCounts": "Zeilen hinzugefügt: {added}, entfernt: {removed}",
   "@hermesDiffLineCounts": {"placeholders": {"added": {"type": "int"}, "removed": {"type": "int"}}},
