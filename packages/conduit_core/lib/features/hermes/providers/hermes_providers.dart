@@ -513,7 +513,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     await _serializeMutation(() async {
       if (state.enabled && !value) {
         await _withRunAdmissionBlocked(() async {
-          await _stopLeft(_profiles.map((it) => it.id));
+          await _stopLeftFirst(_profiles.map((it) => it.id));
           await _cancelActiveRuns();
           await PreferencesStore.putChecked(
             PreferenceKeys.hermesEnabled,
@@ -759,17 +759,20 @@ class HermesConfigController extends Notifier<HermesConfig> {
     return cleared && (signedOut || !requireSignOut);
   }
 
+  /// Not inside a change: that is for [_stopLeftFirst].
+  Future<void> _stopLeft(Iterable<String> connections) =>
+      stopLeftHermesAnswers(ref.container, connections.toList());
+
   /// The first step of a change that takes [connections]' addresses or sign-ins away.
-  Future<void> _stopLeft(Iterable<String> connections) => _StepOfChange.run(
-    () => stopLeftHermesAnswers(ref.container, connections.toList()),
-  );
+  Future<void> _stopLeftFirst(Iterable<String> connections) =>
+      _StepOfChange.run(() => _stopLeft(connections));
 
   Future<void> signOutDesktop() => _serializeMutation(() async {
     await _settledSecrets();
     final connectionId = state.connectionId;
     if (connectionId == null) return;
     await _withRunAdmissionBlocked(() async {
-      await _stopLeft([connectionId]);
+      await _stopLeftFirst([connectionId]);
       await _cancelActiveRuns();
       // An explicit sign-out clears the origin's dashboard cookies even when
       // another saved connection shares the origin: the WebView cookie store
@@ -1319,7 +1322,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     }
 
     if (previousProfile != null && (endpointChanged || identityChanged)) {
-      await _stopLeft([connectionId]);
+      await _stopLeftFirst([connectionId]);
     }
     if (serviceWillRotate) {
       await _withRunAdmissionBlocked(() async {

@@ -186,7 +186,7 @@ extension on HermesConfigController {
       );
 }
 
-/// A step that a change of the connections waits for. What it has to store itself, a
+/// A step inside a change of the connections, which waits for it. What it has to store itself, a
 /// token renewed for a last request, doesn't wait behind that change, which would wait
 /// for it. Everybody else's does, and so does its own once the step is over.
 final class _StepOfChange {

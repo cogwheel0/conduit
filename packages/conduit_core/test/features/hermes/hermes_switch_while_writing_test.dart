@@ -348,6 +348,21 @@ final class _Clients implements PushBackendFactory {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// The stored secrets, with the keys written, and what a write waits for.
+final class _Secrets extends InMemorySecureKeyValueStore {
+  _Secrets(super.seed);
+
+  final written = <String>[];
+  Completer<void>? hold;
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    written.add(key);
+    await hold?.future;
+    await super.write(key: key, value: value);
+  }
+}
+
 /// The other Hermes, which has nothing of the chat.
 final class _Other extends HermesApiService {
   _Other(HermesConfig config) : super(config: config, dio: Dio());
@@ -410,6 +425,7 @@ final class _App {
   final database = AppDatabase(NativeDatabase.memory());
   final device = AppDatabase(NativeDatabase.memory());
   late final ProviderContainer app;
+  late final _Secrets secrets;
 
   HermesConfigController get connections =>
       app.read(hermesConfigProvider.notifier);
@@ -452,7 +468,7 @@ final class _App {
       retry: (_, _) => null,
       overrides: [
         secureStorageProvider.overrideWithValue(
-          InMemorySecureKeyValueStore({
+          secrets = _Secrets({
             for (final id in [_harbour, _pier]) ...{
               'hermes_api_key_v1:$id': 'invented-key',
               'hermes_session_key_v1:$id': 'memory',
@@ -746,6 +762,41 @@ void main() {
     final saved = await it.connections.savedConnectionConfig(_harbour);
     check(saved.desktopCredentials?.nativeTokens?.refreshToken)
         .equals('invented-refresh');
+  });
+
+  fakeTimeTest('a sign-in that is renewed to stop an answer waits for the change under '
+      'way, as the connection is deleted', () async {
+    final it = await _App.answering(_Gateway(authority: true));
+    await it.switchTo(_pier);
+    it.hermes.renewed = HermesDesktopTokenSet(
+      accessToken: 'invented-access',
+      refreshToken: 'invented-refresh',
+      expiresAt: clock.now().add(const Duration(hours: 1)),
+    );
+    final held = it.secrets.hold = Completer<void>();
+    final saved = it.connections.saveConnection(
+      connectionId: _pier,
+      baseUrl: 'https://pier.example',
+      apiKeyChanged: true,
+      apiKey: 'another-invented-key',
+    );
+    await pumpEventQueue();
+    check(it.secrets.written).deepEquals(['hermes_api_key_v1:$_pier']);
+
+    final deleted = it.connections.deleteConnection(_harbour);
+    await pumpEventQueue();
+    check(it.secrets.written).length.equals(1);
+    check(it.hermes.wasStopped).isFalse();
+
+    it.secrets.hold = null;
+    held.complete();
+    await saved;
+    await deleted;
+    check(it.secrets.written).contains('hermes_desktop_credentials_v1:$_harbour');
+    check(it.hermes.wasStopped).isTrue();
+    check(it.connections.connections.map((saved) => saved.id)).deepEquals([_pier]);
+    final pier = await it.connections.savedConnectionConfig(_pier);
+    check(pier.apiKey).equals('another-invented-key');
   });
 
   // Hermes stops a response as its stream is closed, and has no other way to hear it.
