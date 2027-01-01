@@ -218,7 +218,6 @@ mod tests {
                             .unwrap(),
                     )
                 });
-                let held = daemon.hold::<methods::CalendarSave>();
                 let filled = Filled {
                     editor,
                     fields: fields(title),
@@ -226,20 +225,21 @@ mod tests {
                 };
                 vcx.update(|_, cx| send(&stores, filled, cx));
                 vcx.run_until_parked();
-                held
             };
-            let first = save("Seed fair", vcx);
+            let held = daemon.hold::<methods::CalendarSave>();
+            save("Seed fair", vcx);
             let quits = Rc::new(Cell::new(0));
             let counted = quits.clone();
             vcx.update(|_, cx| {
                 sheet::quit_with(cx, Rc::new(move |_| counted.set(counted.get() + 1)))
             });
             vcx.run_until_parked();
-            let second = save("Plant swap", vcx);
-            first.release();
+            save("Plant swap", vcx);
+            assert_eq!(daemon.calls::<methods::CalendarSave>().len(), 2);
+            held.release_one();
             vcx.run_until_parked();
             assert_eq!(quits.get(), 0, "it did not wait for the second");
-            second.release();
+            held.release_one();
             vcx.run_until_parked();
             assert_eq!(quits.get(), usize::from(!refused));
             let form = vcx.update(|_, cx| sheet::current::<EventEditor>(cx));
@@ -363,25 +363,29 @@ mod tests {
         // Opened meanwhile, the event is read again once the change is refused.
         let titled = |title: &str| {
             serde_json::from_value(json!({
-                "item": {"key": "ev", "kind": "event", "title": title, "calendarId": "c"},
+                "item": {
+                    "key": "ev", "kind": "event", "id": "ev", "title": title, "calendarId": "c",
+                    "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+                    "time": {"kind": "range"},
+                },
                 "status": "fresh",
             }))
             .unwrap()
         };
         daemon.once::<methods::CalendarEvent>(Ok(titled("Seed fair")));
-        let opening = daemon.hold::<methods::CalendarEvent>();
+        let reads = daemon.hold::<methods::CalendarEvent>();
         vcx.update(|window, cx| {
             super::super::event_sheet::open(stores.clone(), "ev".into(), window, cx)
         });
         vcx.run_until_parked();
 
         daemon.once::<methods::CalendarEvent>(Ok(titled("Seed swap")));
-        let again = daemon.hold::<methods::CalendarEvent>();
         drop(held);
         vcx.run_until_parked();
-        again.release();
+        assert_eq!(daemon.calls::<methods::CalendarEvent>().len(), 2);
+        reads.release_newest();
         vcx.run_until_parked();
-        opening.release();
+        reads.release();
         vcx.run_until_parked();
         let event = vcx
             .update(|_, cx| sheet::current::<EventSheet>(cx))
