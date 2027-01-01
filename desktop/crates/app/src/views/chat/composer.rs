@@ -256,6 +256,8 @@ mod lit_row;
 mod outside;
 mod picker;
 mod picker_menu;
+#[cfg(target_os = "macos")]
+mod plus_entries;
 mod round_button;
 pub(crate) use given::Given;
 use round_button::RoundButton;
@@ -3005,35 +3007,8 @@ impl ChatComposer {
         cx: &mut Context<Self>,
     ) {
         use crate::shell::continuity_camera::{self as camera, Entry};
-        let mut actions: Vec<ComposerMenu> = vec![];
-        let mut import = false;
-        let entries: Vec<Entry> = rows
-            .into_iter()
-            .map(|row| match row {
-                PlusRow::Item {
-                    label,
-                    disabled,
-                    checked,
-                    action,
-                } => {
-                    let index = (!disabled).then(|| {
-                        actions.push(action);
-                        actions.len() - 1
-                    });
-                    Entry::Item {
-                        label,
-                        disabled,
-                        checked: checked.unwrap_or(false) && !disabled,
-                        action: index,
-                    }
-                }
-                PlusRow::Separator => Entry::Separator,
-                PlusRow::ImportFromDevice => {
-                    import = true;
-                    Entry::ImportFromDevice
-                }
-            })
-            .collect();
+        let (entries, actions) = plus_entries::entries(rows);
+        let import = entries.contains(&Entry::ImportFromDevice);
         let Some(ns_window) = crate::shell::macos::ns_window(window) else {
             return;
         };
@@ -5366,6 +5341,8 @@ mod tests {
     mod code_interpreter;
     mod comparison;
     mod dictation;
+    #[cfg(target_os = "macos")]
+    mod folder_machine;
     mod keyboard;
     mod mcp_content;
     mod menu_keys;
