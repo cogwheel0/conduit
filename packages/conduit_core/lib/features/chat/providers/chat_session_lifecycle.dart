@@ -401,6 +401,7 @@ Future<void> restoreFolderDraftModel(
       return;
     }
 
+    lookups._takeListed(folderId, saved);
     var models = const <Model>[];
     try {
       models = await _modelsWith(ref, saved);
