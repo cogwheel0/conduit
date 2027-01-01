@@ -37,6 +37,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::navigation::{AreaItem, Selection};
+use pane::whose::{asked_under, opens_under};
 
 /// The fills behind Find's matches and behind the current one (as Find in
 /// Chat paints them).
@@ -154,10 +155,10 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
         id: id.to_string(),
         page_id: None,
         newest: true,
-        account_id: stores.accounts.read(cx).active().map(|a| a.id.clone()),
+        account_id: opens_under(stores, cx),
     });
     let stores = stores.clone();
-    let asked_under = stores.accounts.read(cx).scope_key();
+    let asked_under = asked_under(&stores, cx);
     let turn = crate::copy_turn::CopyTurn::begin(cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
@@ -198,7 +199,7 @@ pub fn set_pinned(stores: &Stores, id: &str, pinned: bool, cx: &mut App) {
         pinned,
     });
     let stores = stores.clone();
-    let asked_under = stores.accounts.read(cx).scope_key();
+    let asked_under = asked_under(&stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| match result {
@@ -231,10 +232,10 @@ fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) 
     .destructive();
     let ask = crate::views::sheet::ask_for_account(stores, window, spec, cx);
     let stores = stores.clone();
-    let asked_under = stores.accounts.read(cx).scope_key();
+    let asked_under = asked_under(&stores, cx);
     let note = NoteRef {
         id: id.to_string(),
-        account_id: stores.accounts.read(cx).active().map(|a| a.id.clone()),
+        account_id: opens_under(&stores, cx),
     };
     let id = id.to_string();
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -292,7 +293,7 @@ fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) 
 /// its pane with the caret in its text.
 pub fn new_note(stores: &Stores, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
-    let asked_under = stores.accounts.read(cx).scope_key();
+    let asked_under = asked_under(stores, cx);
     let call = rpc.call::<methods::NotesSave>(&NoteSave {
         id: None,
         title: chrono::Local::now().format("%Y-%m-%d").to_string(),
@@ -303,7 +304,7 @@ pub fn new_note(stores: &Stores, cx: &mut App) {
         base_title: None,
         draft_of: None,
         // Made under the account shown, or refused (a switch in flight).
-        account_id: stores.accounts.read(cx).active().map(|a| a.id.clone()),
+        account_id: opens_under(stores, cx),
     });
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -377,5 +378,81 @@ mod tests {
         vcx.update(|window, cx| run(&stores, "n1", NoteCommand::Delete, window, cx));
         switch_account(&stores, vcx);
         assert!(daemon.calls::<methods::NotesDelete>().is_empty());
+    }
+
+    /// While the accounts are read again, as after conduitd started anew, a note's
+    /// command is the one's that was in charge: it names it, and a note made then opens
+    /// once that one is known to be in charge still, and not for another.
+    #[gpui_kit::test]
+    fn a_command_given_while_the_accounts_are_read_has_its_account(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::two;
+        for stays in [true, false] {
+            let (daemon, stores, vcx) = bench(cx);
+            vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+            daemon.on::<methods::NotesSave>(|_| {
+                Ok(serde_json::json!({"summary": {"id": "new", "title": "", "updatedAtMs": 1}}))
+            });
+            stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            stores.accounts.update(vcx, |a, cx| a.reset(cx));
+            let made = daemon.hold::<methods::NotesSave>();
+            vcx.update(|window, cx| {
+                run(&stores, "n1", NoteCommand::Delete, window, cx);
+                run(&stores, "n1", NoteCommand::Copy, window, cx);
+                new_note(&stores, cx);
+            });
+            vcx.run_until_parked();
+            for (what, calls) in [
+                ("Delete", daemon.calls::<methods::NotesDelete>()),
+                ("Copy", daemon.calls::<methods::NotesGet>()),
+                ("New Note", daemon.calls::<methods::NotesSave>()),
+            ] {
+                assert_eq!(calls.len(), 1, "{what}");
+                assert_eq!(calls[0]["accountId"], "a", "{what}");
+            }
+            if stays {
+                stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            } else {
+                switch_account(&stores, vcx);
+            }
+            drop(made);
+            vcx.run_until_parked();
+            let shown = (stores.navigation).read_with(vcx, |n, _| n.selection().clone());
+            let opened = shown == Selection::Area(AreaItem::Note("new".into()));
+            assert_eq!(opened, stays);
+        }
+    }
+
+    /// A note copied as conduitd ends is on the clipboard once it is read, from the
+    /// next conduitd, while the same account is in charge.
+    #[gpui_kit::test]
+    fn a_copy_goes_on_with_the_next_conduitd(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::two;
+        for stays in [true, false] {
+            let daemon = crate::views::main_window::chat_menu_tests::chats();
+            let (stores, _, vcx) =
+                crate::views::main_window::chat_menu_tests::bench_on_a_chat(&daemon, cx);
+            vcx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+            daemon.on::<methods::NotesGet>(|_| {
+                Ok(serde_json::json!({"note": {
+                    "summary": {"id": "n1", "title": "Tides", "updatedAtMs": 1},
+                    "markdown": "High at six",
+                }}))
+            });
+            stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            let read = daemon.hold::<methods::NotesGet>();
+            vcx.update(|window, cx| run(&stores, "n1", NoteCommand::Copy, window, cx));
+            vcx.run_until_parked();
+            crate::views::sheet::bench::comes_back(&stores, vcx);
+            if stays {
+                stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            } else {
+                switch_account(&stores, vcx);
+            }
+            drop(read);
+            vcx.run_until_parked();
+            let copied = vcx.read_from_clipboard().and_then(|c| c.text());
+            let expected = if stays { "High at six" } else { "before" };
+            assert_eq!(copied.as_deref(), Some(expected), "stays {stays}");
+        }
     }
 }

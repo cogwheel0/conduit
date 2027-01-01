@@ -201,6 +201,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'channelMessages': ChannelMessages.fromJson,
       'channelPost': ChannelPost.fromJson,
       'channelMessageRef': ChannelMessageRef.fromJson,
+      'channelUnsent': ChannelUnsentDto.fromJson,
       'channelMessageEdit': ChannelMessageEdit.fromJson,
       'channelReact': ChannelReact.fromJson,
       'channelPin': ChannelPin.fromJson,
