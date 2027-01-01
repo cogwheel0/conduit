@@ -123,3 +123,62 @@ fn the_open_hermes_chat_marked_unread_shows_it_on_its_selected_row(cx: &mut Test
     vcx.run_until_parked();
     assert_eq!(shows(vcx), (RowMark::None, "Ferry times".to_string()));
 }
+
+/// Ordering: the open Hermes chat is marked twice before Hermes answers, and the first
+/// mark is refused, before or after the second is kept. The second stands. With both
+/// refused it is as it was.
+#[gpui_kit::test]
+fn a_refused_mark_leaves_a_later_one_of_the_open_hermes_chat(cx: &mut TestAppContext) {
+    use crate::views::hermes_sessions::{self, HermesCommand};
+    use conduit_protocol::{HermesSessionRef, HermesSessions, methods};
+    let listed: HermesSessions = serde_json::from_value(serde_json::json!({"sessions": [{
+        "id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times", "unread": true,
+    }]}))
+    .unwrap();
+    let daemon = FakeDaemon::new();
+    let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+    let refused = || {
+        Err(conduit_daemon::protocol::error(
+            "rpc.serverError",
+            "refused",
+        ))
+    };
+    for (first, second_kept, refusal_last, dot) in [
+        (HermesCommand::MarkUnread, true, false, true),
+        (HermesCommand::MarkUnread, true, true, true),
+        (HermesCommand::MarkRead, true, true, true),
+        (HermesCommand::MarkRead, false, false, false),
+    ] {
+        let case = format!("{first:?}, kept {second_kept}, refusal last {refusal_last}");
+        (stores.navigation).update(vcx, |n, cx| n.new_chat(false, cx));
+        (stores.navigation).update(vcx, |n, cx| {
+            n.open_item(AreaItem::HermesSession("s1".into()), cx)
+        });
+        vcx.run_until_parked();
+        daemon.once::<methods::HermesSessionsUpdate>(refused());
+        daemon.once::<methods::HermesSessionsUpdate>(match second_kept {
+            true => Ok(listed.clone()),
+            false => refused(),
+        });
+        let held = daemon.hold::<methods::HermesSessionsUpdate>();
+        for command in [first, HermesCommand::MarkUnread] {
+            let s1 = HermesSessionRef {
+                id: "s1".into(),
+                connection: None,
+            };
+            vcx.update(|window, cx| hermes_sessions::run(&stores, &s1, command, window, cx));
+            vcx.run_until_parked();
+        }
+        let shows = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |s, cx| s.hermes_shows_unread(&listed.sessions[0], cx))
+        };
+        assert!(shows(vcx), "{case}: at the press");
+        if refusal_last {
+            held.release_newest();
+            vcx.run_until_parked();
+        }
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shows(vcx), dot, "{case}");
+    }
+}

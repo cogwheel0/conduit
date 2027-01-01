@@ -39,6 +39,8 @@ use super::session::{Backend, Route};
 
 mod hermes_connection;
 pub use hermes_connection::once_hermes_read;
+mod marks_here;
+use marks_here::MarksHere;
 mod offered;
 mod terminal_pick;
 pub use offered::{go_order, visible_areas, workspace_sections};
@@ -86,7 +88,7 @@ pub struct AreasStore {
     hermes_hidden_known: Vec<HermesSessionDto>,
     /// Hermes sessions marked unread here: their dot shows even while they
     /// are open, until they are opened again.
-    hermes_unread_here: std::collections::HashSet<String>,
+    hermes_unread_here: MarksHere,
     /// Mark All as Read on Hermes's side while it runs (one at a time).
     hermes_mark_all: Option<HermesMarkAll>,
     hermes_marks_asked: u64,
@@ -157,17 +159,23 @@ impl AreasStore {
     /// Session `id` was marked unread here (`true`), or read or opened
     /// again (`false`).
     pub fn hermes_marked_unread_here(&mut self, id: &str, unread: bool) {
-        if unread {
-            self.hermes_unread_here.insert(id.to_string());
-        } else {
-            self.hermes_unread_here.remove(id);
-        }
+        self.hermes_unread_here.set(id, unread);
+    }
+
+    /// Hermes is asked to mark session `id`, which shows so at once. Answers with
+    /// the mark's number, for [`Self::hermes_mark_ended`].
+    pub fn ask_hermes_mark(&mut self, id: &str, unread: bool) -> u64 {
+        self.hermes_unread_here.ask(id, unread)
+    }
+
+    pub fn hermes_mark_ended(&mut self, number: u64, kept: bool) {
+        self.hermes_unread_here.ended(number, kept);
     }
 
     /// Whether session `id` shows its unread dot while open: the gateway
     /// says it is unread, and it was marked so here.
     pub fn hermes_unread_while_open(&self, id: &str) -> bool {
-        self.hermes_unread_here.contains(id)
+        self.hermes_unread_here.shows(id)
     }
 
     /// The Hermes list as an action on a session answered it.
@@ -225,7 +233,7 @@ impl AreasStore {
                 .filter(|s| s.unread == Some(true))
                 .map(|s| s.id.clone())
                 .collect(),
-            unread_here: std::mem::take(&mut self.hermes_unread_here),
+            unread_here: self.hermes_unread_here.take(),
         });
         if let Some(mut sessions) = self.hermes.take() {
             self.hold_marking(&mut sessions);
@@ -259,13 +267,15 @@ impl AreasStore {
                                 .iter()
                                 .filter(|id| still.contains(&id.as_str()))
                             {
-                                s.hermes_unread_here.insert(id.clone());
+                                s.hermes_unread_here.back(id);
                             }
                             s.adopt_hermes(marked.sessions.clone(), cx);
                         }
                         Err(e) => {
                             log::warn!("hermes.markAllRead: {e}");
-                            s.hermes_unread_here.extend(mark.unread_here);
+                            for id in &mark.unread_here {
+                                s.hermes_unread_here.back(id);
+                            }
                             s.refresh(Area::Hermes, cx);
                         }
                     }
@@ -351,7 +361,7 @@ impl AreasStore {
                 self.hermes_asked = false;
                 self.hermes_hidden = None;
                 self.hermes_hidden_known.clear();
-                self.hermes_unread_here.clear();
+                self.hermes_unread_here.take();
             }
             Area::Terminal => {
                 self.terminals = None;

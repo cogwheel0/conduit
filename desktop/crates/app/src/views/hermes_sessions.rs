@@ -264,13 +264,12 @@ fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
     let hid = update.hidden == Some(true);
     let unhid = update.hidden == Some(false);
     let marked = update.unread.map(|unread| (update.id.clone(), unread));
-    let held = (stores.areas.read(cx)).hermes_unread_while_open(&update.id);
-    if let Some((id, unread)) = &marked {
+    let mark = marked.as_ref().map(|(id, unread)| {
         stores.areas.update(cx, |a, cx| {
-            a.hermes_marked_unread_here(id, *unread);
             cx.notify();
-        });
-    }
+            a.ask_hermes_mark(id, *unread)
+        })
+    });
     let call = stores
         .connection
         .read(cx)
@@ -282,6 +281,9 @@ fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
         cx.update(|cx| match result {
             Ok(sessions) => {
                 stores.areas.update(cx, |a, cx| {
+                    if let Some(mark) = mark {
+                        a.hermes_mark_ended(mark, true);
+                    }
                     a.adopt_hermes(sessions, cx);
                     if hid || unhid {
                         a.refresh_hermes_hidden(cx);
@@ -298,12 +300,9 @@ fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
                     Some((_, false)) => cx.l10n().desktop_hermes_mark_all_read_partly(1),
                     _ => cx.l10n().hermes_session_update_failed(),
                 };
-                if let Some((id, unread)) = &marked {
+                if let Some(mark) = mark {
                     stores.areas.update(cx, |a, cx| {
-                        // Not one marked otherwise, or opened, since.
-                        if a.hermes_unread_while_open(id) == *unread {
-                            a.hermes_marked_unread_here(id, held);
-                        }
+                        a.hermes_mark_ended(mark, false);
                         cx.notify();
                     });
                 }
