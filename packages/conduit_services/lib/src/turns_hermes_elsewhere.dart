@@ -447,7 +447,7 @@ extension _HermesElsewhere on TurnsService {
           choice: choice,
         ),
       );
-      if (sent.told == true) return;
+      if (sent.told == HermesDecisionAnswerOutcome.answered) return;
       DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
       heldBack = sent.heldBack;
       // Asked again only for an answer Tailscale held back.

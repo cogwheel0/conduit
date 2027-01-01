@@ -346,8 +346,8 @@ extension OpenChatApprovals on TurnsService {
       until: until,
     );
     if (choice == null || !_appHolds(session, account)) return;
-    ({bool? told, Map<String, String>? heldBack}) sent = (
-      told: false,
+    ({HermesDecisionAnswerOutcome? told, Map<String, String>? heldBack}) sent = (
+      told: null,
       heldBack: null,
     );
     session.appApprovalsAnswering.add(key);
@@ -362,7 +362,7 @@ extension OpenChatApprovals on TurnsService {
       );
     } finally {
       session.appApprovalsAnswering.remove(key);
-      if (sent.told != true) {
+      if (sent.told != HermesDecisionAnswerOutcome.answered) {
         DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
         _askAgain(session, key, until, heldBack: sent.heldBack);
       }

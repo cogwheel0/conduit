@@ -9,6 +9,8 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
 
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show HermesDecisionAnswerOutcome;
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 
 final class HermesDecisionCard extends StatefulWidget {
@@ -22,6 +24,7 @@ final class HermesDecisionCard extends StatefulWidget {
     this.choices = const <String>[],
     this.multiSelect = false,
     this.title,
+    this.onSendAgain,
   });
 
   final HermesDecisionKind kind;
@@ -33,7 +36,11 @@ final class HermesDecisionCard extends StatefulWidget {
   final String? mcpAction;
   final List<String> choices;
   final bool multiSelect;
-  final Future<bool> Function(String value) onSubmit;
+  final Future<HermesDecisionAnswerOutcome> Function(String value) onSubmit;
+
+  /// Sends the last answer again where nothing says whether it arrived; null for
+  /// [onSubmit] with it.
+  final Future<HermesDecisionAnswerOutcome> Function()? onSendAgain;
 
   @override
   State<HermesDecisionCard> createState() => _HermesDecisionCardState();
@@ -43,6 +50,12 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
   final _controller = TextEditingController();
   bool _submitting = false;
   bool _resolved = false;
+
+  /// The answer of which nothing is known.
+  String? _unsure;
+
+  /// The answer on its way as it was chosen or typed.
+  String? _shown;
   final Set<String> _selectedChoices = <String>{};
 
   /// Only an action the card names may be approved: Hermes runs what it
@@ -62,6 +75,9 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
   Future<void> _submit([String? override]) async {
     final value = override ?? _controller.text;
     if (value.trim().isEmpty || _submitting) return;
+    _shown = override == null || widget.kind == HermesDecisionKind.mcpSetup
+        ? value
+        : null;
     await _send(value);
   }
 
@@ -73,16 +89,33 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
     await _send('');
   }
 
-  Future<void> _send(String value) async {
-    setState(() => _submitting = true);
-    final resolved = await widget.onSubmit(value);
+  Future<void> _send(String value, {bool again = false}) async {
+    setState(() {
+      _submitting = true;
+      _unsure = null;
+    });
+    final repeat = widget.onSendAgain;
+    final outcome = await (again && repeat != null
+        ? repeat()
+        : widget.onSubmit(value));
     if (!mounted) return;
+    final resolved = outcome == HermesDecisionAnswerOutcome.answered;
     if (resolved) _controller.clear();
     setState(() {
       _submitting = false;
       _resolved = resolved;
+      if (outcome == HermesDecisionAnswerOutcome.unsure) _unsure = value;
     });
   }
+
+  /// What stands for the answer while the card is folded.
+  String? _answer(AppLocalizations l10n) => switch (widget.kind) {
+    HermesDecisionKind.sudo || HermesDecisionKind.secret => null,
+    HermesDecisionKind.mcpSetup =>
+      _shown == 'approve' ? l10n.hermesSetUp : l10n.hermesNotNow,
+    _ when _selectedChoices.isNotEmpty => _selectedChoices.join(', '),
+    _ => _shown,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -94,6 +127,15 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
       HermesDecisionKind.secret => l10n.hermesSecretTitle,
       HermesDecisionKind.mcpSetup => l10n.hermesMcpSetupTitle,
     };
+    final unsure = _unsure;
+    if (_submitting || unsure != null) {
+      return ComposerPromptAnswered(
+        title: title,
+        answer: _answer(l10n),
+        unsure: unsure != null,
+        onSendAgain: unsure == null ? null : () => _send(unsure, again: true),
+      );
+    }
     return ComposerPromptSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

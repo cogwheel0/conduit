@@ -244,6 +244,9 @@ final class FakeOwuiChats {
   /// as `chatId/messageId`.
   final List<String> resolutions = <String>[];
 
+  /// A call was answered on another device: an answer to it is refused.
+  bool answeredElsewhere = false;
+
   /// Messages deleted with `DELETE /api/v1/chats/{id}/messages/{id}`, as
   /// `chatId/messageId`.
   final List<String> deletedMessages = <String>[];
@@ -1221,6 +1224,11 @@ final class FakeOwuiChats {
         return json(<String, dynamic>{'detail': 'not found'}, 404);
       }
       resolutions.add('$chat/${resolve[2]}');
+      if (answeredElsewhere) {
+        return json(<String, dynamic>{
+          'detail': 'Tool call has already been resolved.',
+        }, 409);
+      }
       final task = 'task-${++_tasks}';
       _running[task] = chat;
       if (!comparesByHand) unawaited(_run(task, chat, resolve[2]!, null));

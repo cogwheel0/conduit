@@ -9,6 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/answer_arrival.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
@@ -371,6 +372,13 @@ void main() {
     );
     return (send: send);
   }
+
+  /// Answers the question of [asked], on the reply shown last.
+  Future<void> answerQuestion(String city) => resolveLibreChatPendingAction(
+    container,
+    visible().last.id, 'act_q',
+    answers: {'call_q': city},
+  );
 
   test('the catalog joins the picker while LibreChat is primary', () async {
     final models = await container.read(modelsProvider.future);
@@ -1134,11 +1142,7 @@ void main() {
       (messages) => '${messages.last.metadata}'.contains('act_2'),
     );
     await check(
-      resolveLibreChatPendingAction(
-        container,
-        visible().last.id, 'act_q',
-        answers: {'call_q': 'Lisbon'},
-      ),
+      answerQuestion('Lisbon'),
     ).throws<StateError>();
     check(fake.requests.where((it) => it.path.endsWith('/resume'))).isEmpty();
   });
@@ -1158,11 +1162,7 @@ void main() {
     await chat.streams.last.close();
     await sleeping.future;
     final reopened = chat.nextStream;
-    await resolveLibreChatPendingAction(
-      container,
-      visible().last.id, 'act_q',
-      answers: {'call_q': 'Lisbon'},
-    );
+    await answerQuestion('Lisbon');
     await reopened;
   });
 
@@ -2349,22 +2349,36 @@ void main() {
       final (:send) = await asked();
       final replyId = visible().last.id;
 
-      final first = resolveLibreChatPendingAction(
-        container,
-        replyId, 'act_q',
-        answers: {'call_q': 'Paris'},
-      );
+      final first = answerQuestion('Paris');
       await _until(() => resumes.isNotEmpty);
       // The chat opened again shows the card again, answered again.
-      final second = resolveLibreChatPendingAction(
-        container,
-        replyId, 'act_q',
-        answers: {'call_q': 'Paris'},
-      );
+      final second = answerQuestion('Paris');
       answered.complete();
       await Future.wait([first, second]);
       check(resumes).length.equals(1);
       check(libreChatPendingActionFor(container, replyId)).isNull();
+      chat.finish('a-srv', 'Paris it is');
+      await send;
+    });
+
+    test('an answer refused for now leaves the question, and one that came too '
+        'late takes it away', () async {
+      Map<String, Object?> says = {
+        'code': 'EVENT_ACTOR_NOT_READY',
+        'error': 'Still finishing',
+      };
+      fake.on(
+        'POST',
+        '/api/agents/chat/resume',
+        (_, _) => FakeLibreChatResponse.json(says, statusCode: 409),
+      );
+      final (:send) = await asked();
+      final id = visible().last.id;
+      await check(answerQuestion('Paris')).throws<LibreChatApiException>();
+      check(libreChatPendingActionFor(container, id)).isNotNull();
+      says = {'error': 'This action was already resolved or has expired'};
+      await check(answerQuestion('Paris')).throws<PromptAlreadySettled>();
+      check(libreChatPendingActionFor(container, id)).isNull();
       chat.finish('a-srv', 'Paris it is');
       await send;
     });
@@ -2376,26 +2390,10 @@ void main() {
         await answered.future;
         return FakeLibreChatResponse.json({'status': 'resumed'});
       });
-      final send = sendMessageWithContainer(container, 'Plan a trip', null);
-      await _until(() => chat.streams.isNotEmpty);
-      final pause = <String, dynamic>{
-        'actionId': 'act_q',
-        'payload': {
-          'type': 'ask_user_question',
-          'question': {'question': 'Which city?'},
-          'tool_call_id': 'call_q',
-        },
-      };
-      chat.emit({'event': 'on_pending_action', 'data': pause});
-      await _until(
-        () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
-      );
+      final (:send) = await asked();
+      final pause = _question['data'];
       final replyId = visible().last.id;
-      final answer = resolveLibreChatPendingAction(
-        container,
-        replyId, 'act_q',
-        answers: {'call_q': 'Paris'},
-      );
+      final answer = answerQuestion('Paris');
 
       // The stream drops while the answer goes out, and its snapshot still
       // has the pause, the server not having taken the answer yet.
@@ -2499,11 +2497,7 @@ void main() {
         return FakeLibreChatResponse.json({'status': 'resumed'});
       });
       final (:send) = await asked();
-      await resolveLibreChatPendingAction(
-        container,
-        visible().last.id, 'act_q',
-        answers: {'call_q': 'Paris'},
-      );
+      await answerQuestion('Paris');
       check(resumes.single['answer']).equals('Paris');
       chat.finish('a-srv', 'Paris it is');
       await send;

@@ -20,6 +20,9 @@ final class HermesPendingApproval {
     required this.runId,
     required this.choices,
     required this.resolving,
+    this.unsure = false,
+    this.given,
+    this.takesOnce = true,
     this.cost,
     this.summary,
     this.kind,
@@ -49,6 +52,17 @@ final class HermesPendingApproval {
   /// A visible card already being answered cannot be answered again.
   final bool resolving;
 
+  /// An answer was sent, and nothing says whether it arrived.
+  final bool unsure;
+
+  /// The answer on its way, or the one of which that isn't known ([unsure]).
+  final String? given;
+
+  /// Whether Hermes takes one answer to this very approval, so that the same one
+  /// can be sent again. Before v0.22.1 its runs API goes by the run alone: an
+  /// answer sent again could be taken for the next approval.
+  final bool takesOnce;
+
   /// The answers the server offers, from `once`, `session`, `always` and
   /// `deny`. Empty means a plain yes or no.
   final List<String> choices;
@@ -70,6 +84,8 @@ final class HermesPendingApproval {
   /// The run that asked, as it was when the approval was read. Null for a
   /// restored approval, which is answered through its gateway session.
   final HermesApprovalRun? _run;
+
+  String get _state => unsure ? 'unsure' : 'pending';
 }
 
 /// The exact run an approval was read from. The answer goes to that run
@@ -123,7 +139,7 @@ _openApproval(ChatMessage message) {
   final approval = metadata[kHermesApprovalMeta];
   if (approval is! Map) return null;
   final state = approval['state'];
-  if (state != null && state != 'pending' && state != 'resolving') return null;
+  if (!hermesApprovalIsOpen(state)) return null;
   final approvalId = approval['approvalId'];
   final runId = approval['runId'];
   if (approvalId is! String ||
@@ -180,6 +196,12 @@ HermesPendingApproval? pendingHermesApprovalOf(
     approvalId: approvalId,
     runId: runId,
     resolving: resolving,
+    unsure: approval['state'] == 'unsure',
+    given: approval['given'] is String ? approval['given'] as String : null,
+    takesOnce:
+        restored ||
+        approval['executionGeneration'] is int ||
+        ref.read(hermesApiServiceProvider) is HermesDesktopApiService,
     summary: shown.summary,
     kind: kind,
     access: switch (approval['access']) {
@@ -246,6 +268,7 @@ ChatMessage? transitionHermesApproval(
   required String approvalId,
   required String expectedState,
   required String nextState,
+  String? given,
 }) {
   final metadata = message.metadata;
   if (message.id != messageId ||
@@ -266,6 +289,7 @@ ChatMessage? transitionHermesApproval(
       kHermesApprovalMeta: {
         ...stored.cast<String, dynamic>(),
         'state': nextState,
+        'given': ?given,
       },
     },
   );
@@ -278,33 +302,50 @@ String hermesApprovalFailureState(String? code) =>
     ? 'settled'
     : 'pending';
 
+/// The state of an approval whose answer ended with [error].
+String _approvalStateAfter(Object error) => switch (error) {
+  HermesDecisionAlreadySettled() => 'settled',
+  _ when answerMayHaveArrived(error) => 'unsure',
+  HermesApiException(:final code) => hermesApprovalFailureState(code),
+  _ => 'pending',
+};
+
+HermesDecisionAnswerOutcome _outcomeOf(String state) => switch (state) {
+  'settled' => HermesDecisionAnswerOutcome.settled,
+  'unsure' => HermesDecisionAnswerOutcome.unsure,
+  _ => HermesDecisionAnswerOutcome.failed,
+};
+
 /// Answers [approval] with [choice] (`once`, `session`, `always` or `deny`)
-/// for the chat open in [ref], and reports whether Hermes took the answer.
+/// for the chat open in [ref], and reports what came of it.
 ///
 /// Only the run read with the approval can receive the answer, even when
 /// a replacement reuses its message or run id. The approval moves from
 /// `pending` to `resolving` while the answer is sent, and then to `approved`
 /// or `denied`. A failed send puts it back to `pending`, unless Hermes said
 /// the prompt is no longer waiting or belongs to an older execution: it is
-/// then `settled`, since offering it again could only fail the same way. A
-/// restored desktop approval is answered through its gateway session.
-Future<bool> resolveHermesApproval(
+/// then `settled`, since offering it again could only fail the same way. One
+/// that may have arrived leaves it `unsure`, until Hermes asks it again, settles
+/// it, or takes the answer sent again. A restored desktop approval is answered
+/// through its gateway session.
+Future<HermesDecisionAnswerOutcome> resolveHermesApproval(
   dynamic ref,
   HermesPendingApproval approval, {
   required String choice,
   bool Function()? isCurrent,
 }) async {
-  if (approval.resolving || isCurrent?.call() == false) return false;
+  const failed = HermesDecisionAnswerOutcome.failed;
+  if (approval.resolving || isCurrent?.call() == false) return failed;
   final approved = choice != 'deny';
   final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
   if (service == null) {
     DebugLogger.warning('approval-no-service', scope: 'chat/hermes_approval');
-    return false;
+    return failed;
   }
   final conversation = ref.read(activeConversationProvider) as Conversation?;
   if (conversation == null ||
       !hermesCardAskedHere(ref, _openChatRow(ref, approval.messageId))) {
-    return false;
+    return failed;
   }
   if (approval.restoredDesktopDecision) {
     return _resolveRestoredHermesDesktopApproval(
@@ -318,7 +359,7 @@ Future<bool> resolveHermesApproval(
   }
 
   final run = approval._run;
-  if (run == null) return false;
+  if (run == null) return failed;
   final generationToken = run.generationToken;
   final registry = ref.read(hermesRunRegistryProvider) as HermesRunRegistry;
   final runKey = hermesRunKeyForConversation(
@@ -338,12 +379,12 @@ Future<bool> resolveHermesApproval(
             generationToken: generationToken,
             runId: approval.runId,
           ))) {
-    return false;
+    return failed;
   }
   final capabilities = (ref.read(
     hermesCapabilitiesProvider,
   ) as AsyncValue<HermesCapabilities>).asData?.value;
-  if (capabilities != null && !capabilities.runApproval) return false;
+  if (capabilities != null && !capabilities.runApproval) return failed;
 
   final messagesNotifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
@@ -361,6 +402,7 @@ Future<bool> resolveHermesApproval(
     final projection = updateProjectionState(
       expectedState: expected,
       nextState: next,
+      given: choice,
     );
     if (projection.found && !projection.changed) return false;
     // A detached composer still settles the retained projection.
@@ -392,6 +434,7 @@ Future<bool> resolveHermesApproval(
           approvalId: approval.approvalId,
           expectedState: expected,
           nextState: next,
+          given: choice,
         );
         visibleChanged = updated != null;
         return updated ?? message;
@@ -400,7 +443,7 @@ Future<bool> resolveHermesApproval(
     return projection.found ? projection.changed : visibleChanged;
   }
 
-  if (!setState('resolving', expected: 'pending')) return false;
+  if (!setState('resolving', expected: approval._state)) return failed;
   // Still this run's, on the connection it runs on, once the session is there.
   bool stillValid() =>
       identical(ref.read(hermesApiServiceProvider), service) &&
@@ -437,19 +480,15 @@ Future<bool> resolveHermesApproval(
       scope: 'chat/hermes_approval',
       data: {'errorType': error.runtimeType.toString()},
     );
-    setState(
-      hermesApprovalFailureState(
-        error is HermesApiException ? error.code : null,
-      ),
-      expected: 'resolving',
-    );
-    return false;
+    final state = _approvalStateAfter(error);
+    setState(state, expected: 'resolving');
+    return _outcomeOf(state);
   }
   setState(approved ? 'approved' : 'denied', expected: 'resolving');
-  return true;
+  return HermesDecisionAnswerOutcome.answered;
 }
 
-Future<bool> _resolveRestoredHermesDesktopApproval(
+Future<HermesDecisionAnswerOutcome> _resolveRestoredHermesDesktopApproval(
   dynamic ref, {
   required HermesBackendService service,
   required bool Function()? isCurrent,
@@ -457,9 +496,10 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
   required HermesPendingApproval approval,
   required String choice,
 }) async {
+  const failed = HermesDecisionAnswerOutcome.failed;
   final storedSessionId = approval.storedSessionId;
   if (service is! HermesDesktopApiService || storedSessionId == null) {
-    return false;
+    return failed;
   }
   final configController =
       ref.read(hermesConfigProvider.notifier) as HermesConfigController;
@@ -475,7 +515,7 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
         storedSessionId: storedSessionId,
       );
 
-  if (admission == null || !ownsDecision()) return false;
+  if (admission == null || !ownsDecision()) return failed;
   final messagesNotifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
   bool update(String expected, String next) {
@@ -491,6 +531,7 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
       metadata[kHermesApprovalMeta] = <String, dynamic>{
         ...stored.cast<String, dynamic>(),
         'state': next,
+        'given': choice,
       };
       changed = true;
       return message.copyWith(metadata: metadata);
@@ -500,7 +541,7 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
 
   // Only the answer that moved it from pending is sent: another one already
   // under way owns it.
-  if (!update('pending', 'resolving')) return false;
+  if (!update(approval._state, 'resolving')) return failed;
   try {
     await service.resolveApprovalChoice(
       approval.runId,
@@ -514,15 +555,16 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
   } on HermesDecisionAnswerWithdrawn {
     // Nothing went out: it can be answered again.
     update('resolving', 'pending');
-    return false;
-  } catch (_) {
-    if (ownsDecision()) update('resolving', 'pending');
-    return false;
+    return failed;
+  } catch (error) {
+    final state = _approvalStateAfter(error);
+    if (ownsDecision()) update('resolving', state);
+    return _outcomeOf(state);
   }
   if (!ownsDecision() ||
       !configController.sessionActionAdmissionIsCurrent(admission)) {
-    return false;
+    return HermesDecisionAnswerOutcome.answered;
   }
   update('resolving', choice == 'deny' ? 'denied' : 'approved');
-  return true;
+  return HermesDecisionAnswerOutcome.answered;
 }

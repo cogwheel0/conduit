@@ -7,6 +7,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -295,6 +297,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(resolved, hasLength(2));
     expect(resolved.last.answers, {'call-q': 'yes'});
+  });
+
+  testWidgets('a decision of which nothing is known stays folded, and only '
+      'the same goes out again', (tester) async {
+    final resolved = await _pump(
+      tester,
+      _approval,
+      failWith: const LibreChatApiException(
+        message: 'No answer.',
+        unanswered: UnansweredRequest.mayHaveArrived,
+      ),
+    );
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deny'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Deny'), findsOneWidget);
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
+    await tester.tap(find.text('Send Again'));
+    await tester.pumpAndSettle();
+    expect(resolved, hasLength(2));
+    expect(
+      resolved.map((it) => it.decisions!['call-b']!.decision),
+      everyElement(LibreChatToolDecision.reject),
+    );
   });
 
   testWidgets('an answer held back by Tailscale says why, not only that it '

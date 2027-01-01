@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/features/chat/services/answer_arrival.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -24,6 +25,14 @@ enum LibreChatPauseStep {
   /// The run's answer could not be sent: the last card is up again, its
   /// answer cleared, to be answered again.
   failed,
+
+  /// The run's answer was sent, and nothing says whether it arrived: the last
+  /// card keeps its answer, and only the same one goes out again
+  /// ([LibreChatPauseController.sendAgain]). LibreChat takes one.
+  unsure,
+
+  /// The pause was over before: answered elsewhere, or expired.
+  settled,
 
   /// The run's answer is going out, or has gone: nothing more is taken.
   busy,
@@ -183,6 +192,7 @@ final class LibreChatPauseController {
   bool _sending = false;
   bool _failed = false;
   bool _sent = false;
+  bool _unsure = false;
 
   /// The run's answer is going out.
   bool get sending => _sending;
@@ -192,6 +202,9 @@ final class LibreChatPauseController {
 
   /// The run's answer went out.
   bool get sent => _sent;
+
+  /// Nothing says whether the run's answer arrived.
+  bool get unsure => _unsure;
 
   /// The arguments an edit typed as [text], when they are a JSON object
   /// (all LibreChat runs a tool with); null otherwise.
@@ -255,7 +268,7 @@ final class LibreChatPauseController {
     LibreChatToolDecisionInput decision,
   ) {
     final card = current;
-    if (_sending || _sent || card is! LibreChatToolCard) {
+    if (_sending || _sent || _unsure || card is! LibreChatToolCard) {
       return Future.value(LibreChatPauseStep.busy);
     }
     if (card.id != cardId || _decisions.containsKey(cardId)) {
@@ -284,7 +297,7 @@ final class LibreChatPauseController {
   /// [answer], as [LibreChatQuestionCard.answerFor] makes it.
   Future<LibreChatPauseStep> answer(String cardId, String answer) {
     final card = current;
-    if (_sending || _sent || card is! LibreChatQuestionCard) {
+    if (_sending || _sent || _unsure || card is! LibreChatQuestionCard) {
       return Future.value(LibreChatPauseStep.busy);
     }
     if (card.id != cardId || _answers.containsKey(cardId)) {
@@ -299,6 +312,32 @@ final class LibreChatPauseController {
     return _send(card.id, answers: Map.of(_answers));
   }
 
+  /// Sends the run's answer again while it is [unsure].
+  Future<LibreChatPauseStep> sendAgain() {
+    final card = current;
+    if (!_unsure || _sending || card == null) {
+      return Future.value(LibreChatPauseStep.busy);
+    }
+    return card is LibreChatToolCard
+        ? _send(card.id, decisions: Map.of(_decisions))
+        : _send(card.id, answers: Map.of(_answers));
+  }
+
+  /// Has the last card answered anew while it is [unsure], as after a failed
+  /// send: for a window that can't send the same answer again.
+  void answerAnew() {
+    final card = current;
+    if (!_unsure || card == null) return;
+    _unsure = false;
+    _takeBack(card.id);
+  }
+
+  void _takeBack(String lastId) {
+    _decisions.remove(lastId);
+    _answers.remove(lastId);
+    _failed = true;
+  }
+
   Future<LibreChatPauseStep> _send(
     String lastId, {
     Map<String, LibreChatToolDecisionInput>? decisions,
@@ -306,19 +345,25 @@ final class LibreChatPauseController {
   }) async {
     _sending = true;
     _failed = false;
+    _unsure = false;
     try {
       await _resolve(decisions: decisions, answers: answers);
       _sent = true;
       return LibreChatPauseStep.sent;
+    } on PromptAlreadySettled {
+      _sent = true;
+      return LibreChatPauseStep.settled;
     } on Object catch (error) {
       DebugLogger.warning(
         'pending-action-answer-failed',
         scope: 'librechat/pause',
         data: {'error': error.runtimeType.toString()},
       );
-      _decisions.remove(lastId);
-      _answers.remove(lastId);
-      _failed = true;
+      if (answerMayHaveArrived(error)) {
+        _unsure = true;
+        return LibreChatPauseStep.unsure;
+      }
+      _takeBack(lastId);
       return LibreChatPauseStep.failed;
     } finally {
       _sending = false;

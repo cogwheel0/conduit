@@ -54,29 +54,54 @@ class _HermesComposerPromptOverlayState
   /// Keeps the card, with what was typed in it, as the reason comes and goes.
   final _card = GlobalKey();
 
-  /// Why the last answer to the prompt [id] was held back: its own key
+  /// Why the last answer to the prompt [id] did not go out: its own key
   /// (`promptKey`), so that no other prompt says it.
   ({String id, String why})? _held;
   int _sent = 0;
 
-  /// Sends an answer to the prompt [id]; [held] when Tailscale kept it here,
-  /// which the card then says.
-  Future<T> _send<T>(
+  /// The prompts with an answer of which nothing is known: sent again, one that
+  /// was settled is that answer's.
+  final _unsure = <String>{};
+
+  /// A prompt that was settled before its answer came takes the card with it.
+  void _sayLate(HermesDecisionAnswerOutcome outcome, {required bool again}) {
+    if (outcome != HermesDecisionAnswerOutcome.settled || again || !mounted) {
+      return;
+    }
+    UiUtils.showMessage(
+      context,
+      AppLocalizations.of(context)!.hermesClarifyAlreadySettled,
+      isError: true,
+    );
+  }
+
+  /// Sends an answer to the prompt [id]. The card says why it did not go out: for
+  /// Tailscale, or, unless the card [says] so itself, as it failed.
+  Future<HermesDecisionAnswerOutcome> _send(
     String id,
-    Future<T> Function() answer, {
-    required T held,
+    Future<HermesDecisionAnswerOutcome> Function() answer, {
+    bool says = true,
   }) async {
     final l10n = AppLocalizations.of(context)!;
     if (_held != null) setState(() => _held = null);
     final sent = ++_sent;
+    // Told late, it must not take the place of a newer answer's.
+    void tell(String why) {
+      if (mounted && sent == _sent) setState(() => _held = (id: id, why: why));
+    }
+
     try {
-      return await refusingAlways(answer);
+      final outcome = await refusingAlways(answer);
+      if (outcome == HermesDecisionAnswerOutcome.unsure) _unsure.add(id);
+      if (outcome == HermesDecisionAnswerOutcome.failed && says) {
+        tell(l10n.libreChatAnswerFailed);
+      }
+      return outcome;
     } catch (error) {
       final why = tailscaleHeldAnswerText(l10n, error);
       if (why == null) rethrow;
-      // Told late, it must not take the place of a newer answer's.
-      if (mounted && sent == _sent) setState(() => _held = (id: id, why: why));
-      return held;
+      tell(why);
+      return HermesDecisionAnswerOutcome.failed;
     }
   }
 
@@ -154,7 +179,7 @@ class _HermesComposerPromptOverlayState
       if (capabilities != null && !capabilities.runApproval) return null;
     }
 
-    void answer(String choice) {
+    Future<void> answer(String choice) async {
       if (!mounted) return;
       // The gateway and chat that displayed a restored prompt still own it.
       if (approval.restoredDesktopDecision &&
@@ -162,24 +187,29 @@ class _HermesComposerPromptOverlayState
               ref.read(activeConversationProvider)?.id != owner?.id)) {
         return;
       }
-      unawaited(
-        _send(
-          approval.promptKey,
-          () => resolveHermesApproval(
-            ref,
-            approval,
-            choice: choice,
-            isCurrent: () => mounted,
-          ),
-          held: false,
+      final outcome = await _send(
+        approval.promptKey,
+        () => resolveHermesApproval(
+          ref,
+          approval,
+          choice: choice,
+          isCurrent: () => mounted,
         ),
       );
+      _sayLate(outcome, again: approval.unsure);
     }
 
     final card = HermesApprovalCard(
       state: approval.resolving
           ? HermesApprovalState.resolving
+          : approval.unsure
+          ? HermesApprovalState.unsure
           : HermesApprovalState.pending,
+      given: approval.given,
+      onSendAgain: switch (approval.given) {
+        final given? when approval.takesOnce => () => answer(given),
+        _ => null,
+      },
       summary: approval.summary,
       kind: approval.kind,
       access: approval.access,
@@ -208,6 +238,7 @@ class _HermesComposerPromptOverlayState
         questions: pending.questions,
         held: _whyHeld(pending.promptKey),
         onSubmit: (answers) async {
+          final again = _unsure.remove(pending.promptKey);
           final outcome = await _send(
             pending.promptKey,
             () => answerHermesDecision(
@@ -217,16 +248,10 @@ class _HermesComposerPromptOverlayState
               answers: answers,
               isCurrent: () => mounted,
             ),
-            held: HermesDecisionAnswerOutcome.failed,
+            says: false,
           );
-          if (outcome == HermesDecisionAnswerOutcome.settled && mounted) {
-            UiUtils.showMessage(
-              context,
-              AppLocalizations.of(context)!.hermesClarifyAlreadySettled,
-              isError: true,
-            );
-          }
-          return outcome == HermesDecisionAnswerOutcome.answered;
+          _sayLate(outcome, again: again);
+          return outcome;
         },
       );
     }
@@ -239,6 +264,7 @@ class _HermesComposerPromptOverlayState
       choices: pending.choices,
       multiSelect: pending.multiSelect,
       onSubmit: (value) async {
+        final again = _unsure.remove(pending.promptKey);
         final outcome = await _send(
           pending.promptKey,
           () => answerHermesDecision(
@@ -248,16 +274,9 @@ class _HermesComposerPromptOverlayState
             value: value,
             isCurrent: () => mounted,
           ),
-          held: HermesDecisionAnswerOutcome.failed,
         );
-        if (outcome == HermesDecisionAnswerOutcome.settled && mounted) {
-          UiUtils.showMessage(
-            context,
-            AppLocalizations.of(context)!.hermesClarifyAlreadySettled,
-            isError: true,
-          );
-        }
-        return outcome == HermesDecisionAnswerOutcome.answered;
+        _sayLate(outcome, again: again);
+        return outcome;
       },
     );
     return _withHeld(pending.promptKey, card);

@@ -813,6 +813,7 @@ typedef HermesApprovalProjectionStateUpdater =
     ({bool found, bool changed, HermesRunKey? key}) Function({
       required String expectedState,
       required String nextState,
+  String? given,
     });
 
 /// Captures a ref-independent compare-and-set closure for one approval.
@@ -832,7 +833,11 @@ captureHermesApprovalProjectionStateUpdater(
   try {
     store = ref.read(_hermesRunProjectionStoreProvider);
   } catch (_) {}
-  return ({required String expectedState, required String nextState}) {
+  return ({
+    required String expectedState,
+    required String nextState,
+    String? given,
+  }) {
     final capturedStore = store;
     if (capturedStore == null) {
       return (found: false, changed: false, key: null);
@@ -845,6 +850,7 @@ captureHermesApprovalProjectionStateUpdater(
         approvalId: approvalId,
         expectedState: expectedState,
         nextState: nextState,
+        given: given,
       );
     } catch (_) {
       // A narrow unit container can dispose its store while the card's async

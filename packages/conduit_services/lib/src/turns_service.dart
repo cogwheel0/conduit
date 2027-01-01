@@ -43,6 +43,8 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
+import 'package:conduit_core/features/chat/services/answer_arrival.dart'
+    show PromptAlreadySettled;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -5289,69 +5291,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return null;
     }
     return findPendingOpenWebUiToolPrompt(messages);
-  }
-
-  /// Answers [pending], a prompt saved in [chatId]'s answer: the server
-  /// resolves the tool call, and the answer goes on where it stopped, as a
-  /// turn of its own (the windows see it stream again).
-  Future<void> resolveStoredPrompt(
-    String chatId,
-    OpenWebUiPendingToolPrompt pending,
-    OpenWebUiToolCallAction action,
-    Map<String, dynamic>? answers,
-  ) async {
-    final account = AccountScope.capture(_container);
-    if (_moved(chatId) case final moved?) chatId = await moved;
-    final session = await _sessionFor(chatId, account: account);
-    _Claim? claim;
-    try {
-      final running = session.turn;
-      if (running != null &&
-          !running.finished &&
-          running.messageId == pending.messageId) {
-        // A coding agent waits on its card inside the turn still running:
-        // the server hands that turn the answer and it goes on, so nothing
-        // new is started and the busy check does not apply.
-        await resolvePersistedOpenWebUiPrompt(
-          _actOn(session),
-          ownerConversationId: session.chatId ?? chatId,
-          pending: pending,
-          action: action,
-          answers: answers,
-          isMounted: () => !session.scope.isDisposed,
-        );
-        return;
-      }
-      claim = await _requireIdle(session);
-      final answer = session.scope.messages
-          .where((m) => m.id == pending.messageId)
-          .lastOrNull;
-      if (answer == null) {
-        throw const RpcError(
-          code: ConduitErrorCodes.notFound,
-          debugMessage: 'the answer that asked is no longer in that chat',
-        );
-      }
-      await _run(
-        session,
-        account: account,
-        refuseIfBusy: true,
-        modelId: answer.model ?? '',
-        userMessageId: null,
-        assistantMessageId: pending.messageId,
-        start: (_) => resolvePersistedOpenWebUiPrompt(
-          session.scope.container,
-          ownerConversationId: session.chatId ?? chatId,
-          pending: pending,
-          action: action,
-          answers: answers,
-          isMounted: () => !session.scope.isDisposed,
-        ),
-      );
-    } finally {
-      claim?.end();
-      _release(session);
-    }
   }
 
   void _showTerminalFile(_ChatSession session, TerminalFileRequest? request) {
