@@ -2311,6 +2311,10 @@
   "@desktopWorkspaceLoadFailed": {
     "description": "Error message shown when the Workspace fails to load. (Desktop copy of the phone's workspaceLoadFailed, translated for the desktop.)"
   },
+  "desktopWorkspaceModelOptionsUnread": "What this model can use couldn’t be loaded.",
+  "@desktopWorkspaceModelOptionsUnread": {
+    "description": "In the model editor: the knowledge, tools, skills, filters and actions to choose from could not be read; Try Again reads them again."
+  },
   "desktopWorkspaceModelActions": "Actions",
   "@desktopWorkspaceModelActions": {
     "description": "Label for the action functions selector. (Desktop copy of the phone's workspaceModelActions, translated for the desktop.)"

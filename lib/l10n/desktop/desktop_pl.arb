@@ -861,6 +861,7 @@
   "desktopNoteAudioPosition": "Pozycja odtwarzania",
   "desktopWorkspaceKnowledgeViewAll": "Wszystkie",
   "desktopWorkspaceLoadFailed": "Nie można wczytać obszaru roboczego.",
+  "desktopWorkspaceModelOptionsUnread": "Nie można wczytać tego, czego może używać ten model.",
   "desktopWorkspaceModelActions": "Akcje",
   "desktopWorkspaceModelActivate": "Aktywuj",
   "desktopWorkspaceModelCapabilities": "Możliwości",

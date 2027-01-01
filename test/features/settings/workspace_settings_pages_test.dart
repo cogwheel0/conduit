@@ -1037,7 +1037,7 @@ void main() {
       );
       await rig.open(_model1);
       final retry = _modelRow('base-retry', _model1Key);
-      check(rig.row(_model1, retry)).isNotNull();
+      check(rig.row(_model1, retry)?.title).equals('Unable to load models.');
       check(rig.row(_model1, _modelRow('base', _model1Key))!.disabled).isTrue();
 
       offline = false;
@@ -1046,6 +1046,22 @@ void main() {
       check(rig.row(_model1, retry)).isNull();
       check(rig.row(_model1, _modelRow('base', _model1Key))!.disabled)
           .isFalse();
+    });
+
+    testWidgets('a base model the account may not use stays the chosen one', (
+      tester,
+    ) async {
+      final rig = await pump(
+        tester,
+        modelDetails: {'model-1': _writableModel()},
+        baseModels: () async => const [
+          WorkspaceRelationshipOption(id: 'base-2', label: 'Two'),
+        ],
+      );
+      await rig.open(_model1);
+      final base = rig.row(_model1, _modelRow('base', _model1Key))!;
+      check(base.value).equals('base-1');
+      check(base.options.map((option) => option.id)).contains('base-1');
     });
 
     testWidgets("an editor kept from another account is not shown to the "

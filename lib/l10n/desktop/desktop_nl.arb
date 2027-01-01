@@ -861,6 +861,7 @@
   "desktopNoteAudioPosition": "Afspeelpositie",
   "desktopWorkspaceKnowledgeViewAll": "Alle",
   "desktopWorkspaceLoadFailed": "De workspace kon niet worden geladen.",
+  "desktopWorkspaceModelOptionsUnread": "Kan niet laden wat dit model kan gebruiken.",
   "desktopWorkspaceModelActions": "Acties",
   "desktopWorkspaceModelActivate": "Activeren",
   "desktopWorkspaceModelCapabilities": "Mogelijkheden",

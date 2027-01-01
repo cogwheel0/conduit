@@ -861,6 +861,7 @@
   "desktopNoteAudioPosition": "Pozice přehrávání",
   "desktopWorkspaceKnowledgeViewAll": "Všechny",
   "desktopWorkspaceLoadFailed": "Pracovní prostor se nepodařilo načíst.",
+  "desktopWorkspaceModelOptionsUnread": "Nepodařilo se načíst, co může tento model používat.",
   "desktopWorkspaceModelActions": "Akce",
   "desktopWorkspaceModelActivate": "Aktivovat",
   "desktopWorkspaceModelCapabilities": "Schopnosti",

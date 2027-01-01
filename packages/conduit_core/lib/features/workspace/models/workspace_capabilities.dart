@@ -67,6 +67,7 @@ class WorkspaceCapabilities {
     this.prompts = WorkspaceSectionCapabilities.none,
     this.skills = WorkspaceSectionCapabilities.none,
     this.tools = WorkspaceSectionCapabilities.none,
+    this.hiddenModels = false,
     this.allowUserGrants = false,
     this.allowGroupGrants = false,
     this.notes = ResourceSharingCapabilities.none,
@@ -79,6 +80,9 @@ class WorkspaceCapabilities {
   final WorkspaceSectionCapabilities prompts;
   final WorkspaceSectionCapabilities skills;
   final WorkspaceSectionCapabilities tools;
+
+  /// Whether a model may be built on a hidden one (`workspace.models_hidden`).
+  final bool hiddenModels;
 
   /// Whether access grants may name individual users
   /// (`access_grants.allow_users`).
@@ -102,6 +106,7 @@ class WorkspaceCapabilities {
     prompts: WorkspaceSectionCapabilities.all,
     skills: WorkspaceSectionCapabilities.all,
     tools: WorkspaceSectionCapabilities.all,
+    hiddenModels: true,
     allowUserGrants: true,
     allowGroupGrants: true,
     notes: ResourceSharingCapabilities.all,
@@ -134,6 +139,7 @@ class WorkspaceCapabilities {
       prompts: section('prompts'),
       skills: section('skills'),
       tools: section('tools'),
+      hiddenModels: workspaceBool(workspace['models_hidden']),
       // Every pinned Open WebUI workspace editor (models, tools, prompts,
       // skills, knowledge) treats a missing grant permission as allowed
       // (`allow_* ?? true`); the server strips what the account may not grant.

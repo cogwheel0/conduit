@@ -861,6 +861,7 @@
   "desktopNoteAudioPosition": "播放位置",
   "desktopWorkspaceKnowledgeViewAll": "全部",
   "desktopWorkspaceLoadFailed": "无法加载工作区。",
+  "desktopWorkspaceModelOptionsUnread": "无法加载此模型可使用的内容。",
   "desktopWorkspaceModelActions": "操作",
   "desktopWorkspaceModelActivate": "启用",
   "desktopWorkspaceModelCapabilities": "能力",
