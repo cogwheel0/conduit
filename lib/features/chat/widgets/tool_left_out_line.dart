@@ -11,16 +11,18 @@ import '../../../l10n/app_localizations.dart';
 import 'streaming_status_widget.dart';
 
 /// An answer's status lines, the server's line for a tool it could not reach
-/// in the app's words while the user is not signed in to that tool. Any
+/// in the app's words where a sign-in was what it wanted ([ToolLinesTold]). Any
 /// other line stays as it is, and what the answer's request left out
 /// ([kAttachmentsLeftOutAction]) stands under them, never cut.
 class AnswerStatusTimeline extends ConsumerWidget {
   const AnswerStatusTimeline({
     super.key,
+    required this.answerId,
     required this.updates,
     required this.isStreaming,
   });
 
+  final String answerId;
   final List<ChatStatusUpdate> updates;
   final bool isStreaming;
 
@@ -52,11 +54,14 @@ class AnswerStatusTimeline extends ConsumerWidget {
     }
     final l10n = AppLocalizations.of(context)!;
     final tools = ref.watch(toolsListProvider).value ?? const <Tool>[];
+    final lines = ref.watch(toolLinesToldProvider);
     final worded = {
       for (final update in updates)
-        if (toolLeftOutForSignIn(update, tools) case final tool?)
+        if (lines.of(answerId, update, tools) case final leftOut?)
           update: update.copyWith(
-            description: l10n.toolSignInMessageSentWithout(tool.name),
+            description: leftOut.wantsSignIn
+                ? l10n.toolSignInMessageSentWithout(leftOut.name)
+                : l10n.toolMessageSentWithout(leftOut.name),
           ),
     };
     return StreamingStatusWidget(

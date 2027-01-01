@@ -1370,6 +1370,7 @@
   },
   "terminalShells": "Shells",
   "terminalShellsNote": "Een shell blijft op de server actief totdat je hem beëindigt, ook als de pagina gesloten is.",
+  "terminalShellsNoteDirect": "Alleen de shells die Conduit op dit apparaat heeft gestart, staan in de lijst.",
   "terminalShellsNone": "Er zijn geen actieve shells voor deze pagina.",
   "terminalShellsOtherChats": "In andere chats",
   "terminalShellAnotherChat": "Een andere chat",
@@ -2752,7 +2753,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "De map kon niet worden gemaakt.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "De map kon niet worden hernoemd.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Map hernoemen",
   "@workspaceKnowledgeRenameFolder": {
@@ -3709,6 +3714,9 @@
   "markdownShowMoreLines": "{count, plural, =1{Toon nog 1 regel} other{Toon nog {count} regels}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Toon minder",
+  "assistantCallEndsAfterAnswer": "Gesprek beëindigen na het antwoord",
+  "assistantCallEndsAfterAnswerAndroid": "Een gesprek dat je met de Android-assistent start, eindigt zodra je antwoord hebt gekregen. Als het antwoord je iets vraagt, gaat het gesprek door.",
+  "assistantCallEndsAfterAnswerSiri": "Een gesprek dat je met Siri of Opdrachten start, eindigt zodra je antwoord hebt gekregen. Als het antwoord je iets vraagt, gaat het gesprek door.",
   "voiceHoldToTalkDescription": "Houd de microfoonknop ingedrukt terwijl je praat. Standaard-gesprekken beginnen gedempt. Kort tikken zet de microfoon nog steeds aan of uit.",
   "voiceCallHoldRelease": "Laat los om te verzenden",
   "voiceHoldRelease": "Laat los om te stoppen",
@@ -6083,6 +6091,7 @@
   "chatShareUnavailableHermes": "Hermes-chats hebben geen links om te delen.",
   "chatShareUnavailableReadOnly": "Deze chat is van iemand anders, dus je kunt hem niet delen.",
   "chatShareUnavailableUnsent": "Deze chat staat nog niet op je server. Je kunt hem delen zodra hij daar staat.",
+  "composerSkillsLeftOut": "Dit model kan geen vaardigheden uit Open WebUI gebruiken, dus deze worden als gewone tekst verzonden: {names}",
   "chatContextNotTaken": "Dit model kan geen notities, kennis of webpagina's gebruiken. Verwijder ze om te verzenden.",
   "visualizationFallbackTitle": "Visualisatie",
   "visualizationDrawingPreview": "Voorbeeld tekenen…",
@@ -6114,6 +6123,7 @@
   "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding. Sommige livevideo’s in webpagina’s van deze server werken niet.",
   "toolSignInNotSetUp": "Het inloggen bij dit hulpmiddel is niet goed ingesteld op de server. Vraag een beheerder om hulp.",
   "toolSignInMessageSentWithout": "Voor {tool} moet je inloggen, dus je bericht is zonder dit hulpmiddel verzonden.",
+  "toolMessageSentWithout": "Je bericht is zonder {tool} verzonden.",
   "toolSignInsTitle": "Aanmeldingen bij hulpmiddelen",
   "toolSignInsDescription": "Hulpmiddelen op deze server waarbij je zelf bent ingelogd",
   "toolSignInsNone": "Je bent bij geen enkel hulpmiddel ingelogd.",

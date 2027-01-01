@@ -36,9 +36,8 @@ class _MessageBubble extends StatelessWidget {
   final VoidCallback? onRetry;
   final String? avatarUrl;
 
-  /// Whether to show the avatar and sender name.
-  /// False for consecutive messages from the same
-  /// sender.
+  /// Whether to show the avatar, the sender's name and the time
+  /// ([channelPostHasHeading]).
   final bool showProfile;
   final String? currentUserId;
   final bool isEditing;
@@ -52,10 +51,6 @@ class _MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
-    final created = message.createdDateTime;
-    final timestamp = created == null
-        ? ''
-        : LocaleDisplayFormatters.compactRelativeTime(context, created);
 
     return ConduitContextMenu(
       actions: contextMenuActions,
@@ -79,7 +74,7 @@ class _MessageBubble extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (showProfile) ...[
-                    _buildHeader(theme, timestamp),
+                    ChannelSenderLine(message),
                     const SizedBox(height: Spacing.xxs),
                   ],
                   if (message.replyToMessage != null)
@@ -290,35 +285,6 @@ class _MessageBubble extends StatelessWidget {
       size: _avatarSize,
       imageUrl: avatarUrl,
       fallbackText: message.userName,
-    );
-  }
-
-  Widget _buildHeader(ConduitThemeExtension theme, String timestamp) {
-    return Row(
-      children: [
-        Flexible(
-          child: Text(
-            messageDisplayName(message),
-            style: AppTypography.bodySmallStyle.copyWith(
-              color: theme.textSecondary,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 0.1,
-            ),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (message.isAppMessage) ...[
-          const SizedBox(width: Spacing.xs),
-          const ChannelAppBadge(),
-        ],
-        const SizedBox(width: Spacing.sm),
-        Text(
-          timestamp,
-          style: AppTypography.labelSmallStyle.copyWith(
-            color: theme.textSecondary,
-          ),
-        ),
-      ],
     );
   }
 }

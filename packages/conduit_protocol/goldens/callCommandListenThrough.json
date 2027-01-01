@@ -1,0 +1,7 @@
+{
+  "id": 8,
+  "kind": "listenThrough",
+  "listen": 4,
+  "continuous": false,
+  "throughPauses": true
+}

@@ -212,6 +212,10 @@ final class FakeOwuiChats {
   /// While set, the list of a chat's tasks is answered once it completes.
   Completer<void>? holdTaskLists;
 
+  /// While set, the next list of a chat's tasks is made as it is asked for, and answered
+  /// once [answer] completes: [asked] does as it is made.
+  ({Completer<void> asked, Completer<void> answer})? lateTaskList;
+
   /// Their answers, which a stop finishes with the words written by then, as
   /// Open WebUI saves a cancelled one before it answers the stop. It says
   /// before that, too, when the chat has no other task.
@@ -322,11 +326,17 @@ final class FakeOwuiChats {
   void _event(
     String chatId,
     String messageId,
-    Map<String, dynamic> data,
-  ) => _push(
+    Map<String, dynamic> data, {
+    String? by,
+  }) => _push(
     '42${jsonEncode(<Object>[
       'events',
-      <String, dynamic>{'chat_id': chatId, 'message_id': messageId, 'data': data},
+      <String, dynamic>{
+        'chat_id': chatId,
+        'message_id': messageId,
+        'data': data,
+        if (by != null) ...{'user_id': by, 'shared': true},
+      },
     ])}',
   );
 
@@ -394,11 +404,12 @@ final class FakeOwuiChats {
 
   /// Says on the socket whether [chatId] has a task running, as Open WebUI's
   /// `chat:active` does when the chat's first task starts and its last ends.
-  void chatActive(String chatId, {required bool active}) =>
+  /// With [by], as the readers of a shared chat hear it of that person.
+  void chatActive(String chatId, {required bool active, String? by}) =>
       _event(chatId, '', <String, dynamic>{
         'type': 'chat:active',
         'data': <String, dynamic>{'active': active},
-      });
+      }, by: by);
 
   var _refusing = false;
 
@@ -1293,12 +1304,16 @@ final class FakeOwuiChats {
       if (taskListsFail) return json(<String, dynamic>{}, 502);
       await holdTaskLists?.future;
       final chat = path.substring('/api/tasks/chat/'.length);
-      return json(<String, dynamic>{
-        'task_ids': <String>[
-          for (final MapEntry(:key, :value) in _running.entries)
-            if (value == chat) key,
-        ],
-      });
+      final tasks = <String>[
+        for (final MapEntry(:key, :value) in _running.entries)
+          if (value == chat) key,
+      ];
+      if (lateTaskList case final late?) {
+        lateTaskList = null;
+        late.asked.complete();
+        await late.answer.future;
+      }
+      return json(<String, dynamic>{'task_ids': tasks});
     }
     if (post && path == '/api/chat/completed') {
       final asked = await body();

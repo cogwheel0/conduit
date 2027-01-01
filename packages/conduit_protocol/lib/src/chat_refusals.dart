@@ -28,6 +28,10 @@ abstract class ChatChangeRefused with _$ChatChangeRefused {
 
     /// The chat's title. Empty when it has none.
     required String title,
+
+    /// The chat, where its own settings weren't taken. Null where they were, as
+    /// its pin, archive, folder or name was refused alone, or its delete.
+    String? settingsOf,
   }) = _ChatChangeRefused;
 
   factory ChatChangeRefused.fromJson(Map<String, dynamic> json) =>

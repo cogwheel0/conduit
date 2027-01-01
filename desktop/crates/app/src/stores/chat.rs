@@ -1650,7 +1650,7 @@ impl ChatStore {
                     self.missing = true;
                     cx.emit(ChatStoreEvent::Missing);
                 }
-                None => {}
+                None => self.question_unread(),
             },
             Err(e) => {
                 log::warn!("chats.get: {e}");

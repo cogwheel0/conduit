@@ -404,7 +404,7 @@ impl Stores {
         });
         cx.background_spawn(read).detach();
         // Of what had failed, somebody waits for these reads.
-        self.look_at_hermes(cx);
+        self.read_hermes_again(cx);
     }
 
     /// The network came back, or the machine woke: every list whose last
@@ -430,12 +430,26 @@ impl Stores {
     /// conversations if they were read a while ago. Nothing else tells that
     /// the gateway is back.
     pub fn look_at_hermes(&self, cx: &mut App) {
+        self.read_hermes(false, cx);
+    }
+
+    /// [`Self::look_at_hermes`] as somebody asks for it (Try Again, Sync Now, signed in).
+    pub fn read_hermes_again(&self, cx: &mut App) {
+        self.read_hermes(true, cx);
+    }
+
+    /// Where the sign-in has ended, the message and its button stay through a read that
+    /// nobody `asked` for: they are what helps, and the read is only a try.
+    fn read_hermes(&self, asked: bool, cx: &mut App) {
         self.areas.update(cx, |a, cx| {
-            a.read_failed_hermes_again(true, cx);
+            let ended = a.hermes_signed_out && a.failed.contains(&Area::Hermes);
+            a.read_failed_hermes_again(asked || !ended, cx);
             a.read_old_hermes_again(cx);
         });
-        self.hermes_rooms
-            .update(cx, |h, cx| h.read_failed_lists_again(true, cx));
+        self.hermes_rooms.update(cx, |h, cx| {
+            let ended = h.signed_out();
+            h.read_failed_lists_again(asked || !ended, cx)
+        });
         self.hermes_admin
             .update(cx, |h, cx| h.read_failed_jobs_again(cx));
     }
@@ -445,7 +459,7 @@ impl Stores {
     pub fn try_area_again(&self, area: Area, hint: AreaHint, cx: &mut App) {
         match (area, hint) {
             // The conversations' message speaks for the bots and rooms.
-            (Area::Hermes, AreaHint::Failed | AreaHint::SignedOut) => self.look_at_hermes(cx),
+            (Area::Hermes, AreaHint::Failed | AreaHint::SignedOut) => self.read_hermes_again(cx),
             (Area::Hermes, AreaHint::BotsFailed | AreaHint::RoomsFailed) => self
                 .hermes_rooms
                 .update(cx, |h, cx| h.read_failed_lists_again(true, cx)),

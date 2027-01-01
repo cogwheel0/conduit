@@ -46,8 +46,8 @@ extension _TurnColumns on TurnsService {
         !(last['type'] == 'message' && last['status'] == 'completed');
   }
 
-  List<MessageBlockDto> _told(List<MessageBlockDto> blocks) =>
-      withToolLines(blocks, () => knownTools(_container));
+  List<MessageBlockDto> _told(String messageId, List<MessageBlockDto> blocks) =>
+      withToolLines(_container, messageId, blocks);
 
   /// The running answers with a line about a tool are told again, as are the
   /// columns beside them that are over: a window keeps those until the last ends.
@@ -81,7 +81,7 @@ extension _TurnColumns on TurnsService {
     chatId: turn.chatId,
     messageId: turn.messageId,
     openWebUiLinks: _openWebUiLinks(session, turn),
-    blocks: _told(_opened(session, turn.chatId, turn.lastBlocks)),
+    blocks: _told(turn.messageId, _opened(session, turn.chatId, turn.lastBlocks)),
     artifacts: turn.lastArtifacts,
     tasks: _tasksOf(session),
   );
@@ -97,7 +97,7 @@ extension _TurnColumns on TurnsService {
       chatId: turn.chatId,
       messageId: id,
       openWebUiLinks: _openWebUiLinks(session, turn, id),
-      blocks: _told(_opened(session, turn.chatId, companion.lastBlocks)),
+      blocks: _told(id, _opened(session, turn.chatId, companion.lastBlocks)),
       artifacts: companion.lastArtifacts,
     );
   }
@@ -300,7 +300,7 @@ extension _TurnColumns on TurnsService {
         !session.scope.isDisposed && session.scope.conversation != null;
     final blocks = end.blocks;
     return blocks?.copyWith(
-      blocks: _told(blocks.blocks),
+      blocks: _told(blocks.messageId, blocks.blocks),
       tasks:
           _tasksOf(session) ??
           (readable && end.hadTasks ? const <ChatTaskDto>[] : null),

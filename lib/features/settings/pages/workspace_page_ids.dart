@@ -209,6 +209,19 @@ String workspaceRelationshipUnread(
   WorkspaceModelRelationshipKind.actions => l10n.workspaceModelActionsUnread,
 };
 
+/// What could not be read, and that a press reads it again.
+NativeSheetItemConfig workspaceRetryRow(
+  AppLocalizations l10n,
+  String id,
+  String title,
+) => NativeSheetItemConfig(
+  id: id,
+  title: title,
+  subtitle: l10n.workspaceRetry,
+  sfSymbol: 'exclamationmark.triangle',
+  showsDisclosure: false,
+);
+
 /// What went wrong, as a row with a warning sign.
 NativeSheetItemConfig workspaceWarning(String id, String title) =>
     workspaceNote(id, title, 'exclamationmark.triangle');

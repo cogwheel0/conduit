@@ -96,6 +96,20 @@ mixin _CalendarApi on _ApiServiceBase {
     required String endIso,
     Iterable<String>? calendarIds,
     required ApiAuthSnapshot authSnapshot,
+  }) async => (await readCalendarEvents(
+    startIso: startIso,
+    endIso: endIso,
+    calendarIds: calendarIds,
+    authSnapshot: authSnapshot,
+  )).items;
+
+  /// [getCalendarEvents], with the server's own time as it answered, where it says.
+  Future<({List<CalendarAgendaItem> items, DateTime? answeredAt})>
+  readCalendarEvents({
+    required String startIso,
+    required String endIso,
+    Iterable<String>? calendarIds,
+    required ApiAuthSnapshot authSnapshot,
   }) async {
     _traceApi('Fetching calendar events');
     final ids = <String>{...?calendarIds}.toList()..sort();
@@ -112,11 +126,20 @@ mixin _CalendarApi on _ApiServiceBase {
     if (body is! List) {
       throw const FormatException('calendar events: expected a list');
     }
-    return List<CalendarAgendaItem>.unmodifiable([
-      for (final entry in body)
-        if (entry is Map)
-          ?CalendarAgendaItem.fromJson(entry.cast<String, dynamic>()),
-    ]);
+    DateTime? answeredAt;
+    try {
+      answeredAt = HttpDate.parse(response.headers.value('date') ?? '');
+    } on Exception {
+      // It doesn't say.
+    }
+    return (
+      items: List<CalendarAgendaItem>.unmodifiable([
+        for (final entry in body)
+          if (entry is Map)
+            ?CalendarAgendaItem.fromJson(entry.cast<String, dynamic>()),
+      ]),
+      answeredAt: answeredAt,
+    );
   }
 
   /// One stored event. This needs read access to its calendar, so an invitation

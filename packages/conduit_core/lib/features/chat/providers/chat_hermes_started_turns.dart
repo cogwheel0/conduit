@@ -3,6 +3,9 @@ part of 'chat_providers.dart';
 /// The turn that Hermes runs already, which the run of this owner only follows.
 final _followed = Expando<HermesStartedTurn>();
 
+/// Whether a run follows the turn.
+final _isFollowed = Expando<bool>();
+
 /// The answers being written, by id, of turns that are followed so, in every chat, and
 /// whether each is to a message queued here. A host tells them as not its own: only a
 /// Stop ends one at Hermes.
@@ -112,7 +115,7 @@ bool _isRefused(dynamic ref) {
 
 /// What [chat] hears of its Hermes: another one in use, and turns that begin there.
 void _followHermes(Ref ref, ChatMessagesNotifier chat) {
-  _followHermesStartedTurns(ref);
+  _followHermesStartedTurns(ref, closedChats: chat.followsOthers);
   ref.listen<HermesBackendService?>(hermesApiServiceProvider, (_, next) {
     // A cold recovery is authorized and routed by the concrete Hermes
     // service that started it. Retire that attempt on every owner change;
@@ -130,38 +133,65 @@ void _followHermes(Ref ref, ChatMessagesNotifier chat) {
 /// Has the open Hermes chat tell of a turn that began without a run here: one that
 /// waited in its queue, or another device's. Its question and answer are in the
 /// chat as if they were sent here, and the answer streams.
-void _followHermesStartedTurns(Ref ref) {
+///
+/// One to a message queued here is followed also while its chat isn't open, as what is
+/// sent is: it can wait for an approval. Its chat has it as it is opened again. That is
+/// for the app's own page ([closedChats]), not for that of one chat in a host.
+void _followHermesStartedTurns(Ref ref, {required bool closedChats}) {
   StreamSubscription<HermesStartedTurn>? turns;
   ref
     ..listen(hermesApiServiceProvider, (_, service) {
       turns?.cancel();
       turns = service is HermesDesktopApiService
           ? service.startedTurns.listen(
-              (started) => _followHermesTurn(ref.container, service, started),
+              (started) {
+                final container = ref.container;
+                if (_followHermesTurn(container, service, started) ||
+                    !closedChats ||
+                    !started.queuedHere) {
+                  return;
+                }
+                // Each page hears of it, and the one that shows its chat goes first.
+                Timer.run(() {
+                  if (_isFollowed[started] != true &&
+                      ref.mounted &&
+                      identical(ref.read(hermesApiServiceProvider), service)) {
+                    _followHermesTurn(container, service, started, away: true);
+                  }
+                });
+              },
             )
           : null;
     }, fireImmediately: true)
     ..onDispose(() => turns?.cancel());
 }
 
-void _followHermesTurn(
+/// Follows [started] where its chat is open, and says whether it is. With [away], where
+/// it isn't: nothing is shown of it then.
+bool _followHermesTurn(
   ProviderContainer ref,
   HermesDesktopApiService service,
-  HermesStartedTurn started,
-) {
-  final chat = ref.read(activeConversationProvider);
-  if (!isNativeHermesConversation(chat)) return;
-  final storedId = chat!.metadata['hermesSessionId'];
-  if (storedId is! String || !service.isSameChat(storedId, started.storedId)) {
-    return;
-  }
-  var existing = ref.read(chatMessagesProvider);
+  HermesStartedTurn started, {
+  bool away = false,
+}) {
+  final active = ref.read(activeConversationProvider);
+  final open = active?.metadata['hermesSessionId'];
+  final isOpen =
+      isNativeHermesConversation(active) &&
+      open is String &&
+      service.isSameChat(open, started.storedId);
+  if (!isOpen && !away) return false;
+  final storedId = isOpen ? open : started.storedId;
+  final chat = isOpen ? active! : _closedHermesChat(ref, service, storedId);
+  var existing = isOpen
+      ? ref.read(chatMessagesProvider)
+      : const <ChatMessage>[];
   final notifier = ref.read(chatMessagesProvider.notifier);
   // The turn before it ran as the chat was opened, and no run here wrote its answer.
   final unwritten = isRestoredHermesDesktopRunningMessage(existing.lastOrNull);
   if (unwritten) {
     // A host that follows it reads the chat for this one, too.
-    if (isHermesRunningAnswer(existing.last)) return;
+    if (isHermesRunningAnswer(existing.last)) return true;
     existing = notifier._messages = hermesMessagesThrough(
       hermesMessagesOnceOver(existing),
       started.before,
@@ -217,8 +247,8 @@ void _followHermesTurn(
   final followed = ref.read(followedHermesAnswersProvider)
     ..[answerId] = started.queuedHere;
   if (!started.queuedHere) notifier.answersAskedHere.follow(answerId);
-  notifier.addMessages([question, answer]);
-  if (started.queuedHere) {
+  if (isOpen) notifier.addMessages([question, answer]);
+  if (isOpen && started.queuedHere) {
     ref
         .read(hermesTurnBegunHereProvider.notifier)
         ._begins(
@@ -235,6 +265,7 @@ void _followHermesTurn(
   _noteHermesRunStart(ref, service, storedId, usesOpenWebUiBackend: false);
   final owner = _HermesConversationOwner.capture(ref, chat);
   _followed[owner] = started;
+  _isFollowed[started] = true;
   final cancelToken = CancelToken();
   // Already running at Hermes, so also before this device follows it. It can be another
   // device's: nothing but a Stop ends it there.
@@ -272,7 +303,27 @@ void _followHermesTurn(
       stops.remove(answerId);
     }),
   );
+  return true;
 }
+
+/// The chat of session [storedId], as opening it makes it.
+Conversation _closedHermesChat(
+  ProviderContainer ref,
+  HermesDesktopApiService service,
+  String storedId,
+) => markNativeHermesConversation(
+  Conversation(
+    id: '$kHermesSessionConversationIdPrefix$storedId',
+    title: hermesKnownSessionTitles(service)[storedId] ?? '',
+    createdAt: DateTime.now(),
+    updatedAt: DateTime.now(),
+    metadata: {
+      'backend': 'hermes',
+      'hermesSessionId': storedId,
+      kHermesConnectionIdentityMetadataKey: ?hermesConnectionIdentityInUse(ref),
+    },
+  ),
+);
 
 /// Puts the answer before question [questionId] there as Hermes has stored it: it was
 /// written while no run here told of it. Where it can't be read, the words so far stay.

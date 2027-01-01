@@ -81,6 +81,7 @@ final class _FailingCall extends VoiceCallLauncher {
     required bool startNewConversation,
     Object? agreed,
     FrontRequest? asked,
+    bool byAssistant = false,
   }) async {
     await fails.future;
     throw StateError('No microphone.');

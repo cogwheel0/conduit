@@ -3,7 +3,6 @@ import 'dart:developer' as developer;
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
-import 'package:conduit/shared/utils/locale_display_formatters.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,6 +46,7 @@ import 'package:conduit_core/features/channels/providers/channel_app_replies.dar
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_drafts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
@@ -60,6 +60,7 @@ import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
 import '../widgets/channel_app_content.dart';
 import '../widgets/channel_composer.dart';
+import '../widgets/channel_sender_line.dart';
 import '../widgets/channel_form_dialog.dart';
 import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
@@ -180,12 +181,46 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     );
   }
 
-  void _setReplyTo(ChannelMessage message) {
+  /// How often the message to answer was chosen, or taken back.
+  int _replyChoices = 0;
+
+  /// Whether a [_replyToMessage] that was kept is still there, while that is asked.
+  Future<bool>? _replyIsThere;
+
+  void _setReplyTo(ChannelMessage message) => _chooseReply(message);
+
+  void _clearReplyTo() => _chooseReply(null);
+
+  void _chooseReply(ChannelMessage? message) {
+    _replyChoices += 1;
+    _replyIsThere = null;
     setState(() => _replyToMessage = message);
+    unawaited(ref.read(channelDraftsProvider).answer(widget.channelId, message));
   }
 
-  void _clearReplyTo() {
-    setState(() => _replyToMessage = null);
+  /// The words kept for the channel answer the message they did. One that is gone by
+  /// now leaves them as an ordinary message.
+  Future<void> _bringReply() async {
+    final (channelId, choices, operation) = (
+      widget.channelId,
+      _replyChoices,
+      _operationGeneration,
+    );
+    bool isOurs() =>
+        mounted &&
+        widget.channelId == channelId &&
+        _replyChoices == choices &&
+        _operationGeneration == operation;
+    final drafts = ref.read(channelDraftsProvider);
+    final kept = await drafts.answered(channelId);
+    if (kept == null || !isOurs()) return;
+    final asked = drafts.stillThere(channelId, kept);
+    _replyIsThere = asked.then((now) => now != null);
+    setState(() => _replyToMessage = kept);
+    final now = await asked;
+    if (!isOurs()) return;
+    _replyIsThere = null;
+    now == null ? _clearReplyTo() : setState(() => _replyToMessage = now);
   }
 
   void _showThreadParent(ChannelMessage message) =>
@@ -207,6 +242,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     void reset() {
       _threadParent = null;
       _replyToMessage = null;
+      _replyIsThere = null;
       _editingMessageId = null;
       _editController.clear();
       _isSending = false;
@@ -228,6 +264,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       final previousThreadParentId = _threadParent?.id;
       final nextChannelId = widget.channelId;
       _clearTransientChannelState(previousChannelId, invalidateThread: false);
+      unawaited(_bringReply());
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (previousThreadParentId != null) {
@@ -259,6 +296,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     _channelOwnerAuthSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     _scrollController.addListener(_onScroll);
     _loadChannel();
+    unawaited(_bringReply());
     if (widget.openThreadId case final parentId?) {
       unawaited(_openThreadOnArrival(parentId));
     }
@@ -276,6 +314,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       _channelReloadScheduled = false;
       if (!mounted) return;
       _clearTransientChannelState(widget.channelId, notify: true);
+      unawaited(_bringReply());
       ref.read(activeChannelProvider.notifier).clear();
       unawaited(_loadChannel());
     });
@@ -377,7 +416,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   Future<bool> _sendMessage(String text) async {
     final content = text.trim();
     if (content.isEmpty || ref.read(apiServiceProvider) == null) return false;
-    _send(content: content, replyTo: _replyToMessage);
+    _send(
+      content: content,
+      replyTo: _replyToMessage,
+      replyToIsThere: _replyIsThere,
+    );
     if (_replyToMessage != null) _clearReplyTo();
     return true;
   }
@@ -386,6 +429,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   void _send({
     required String content,
     ChannelMessage? replyTo,
+    Future<bool>? replyToIsThere,
     String? parentId,
     List<Map<String, dynamic>> files = const [],
   }) {
@@ -395,6 +439,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           widget.channelId,
           content: content,
           replyTo: replyTo,
+          replyToIsThere: replyToIsThere,
           parentId: parentId,
           files: files,
         );
@@ -1370,6 +1415,25 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     ref.listen(isOnlineProvider, (_, online) {
       if (online) _readAgain(read: messagesAsync.isRead && own);
     });
+    Widget list(List<ChannelMessage> messages, {Widget? above}) =>
+        NativeContextMenuViewport(
+          padding: EdgeInsets.only(
+            top:
+                MediaQuery.viewPaddingOf(context).top +
+                conduitAdaptiveToolbarHeightOf(context),
+            bottom: math.max(0, _composerHeight - Spacing.xl),
+          ),
+          child: _buildMessageList(
+            withChannelSends(
+              shownChannelMessages(messages, changes, me),
+              sends.values,
+            ),
+            sends,
+            theme,
+            l10n,
+            above: above,
+          ),
+        );
     // Private app replies last while the channel is on screen, as on the web,
     // including while its messages reload.
     ref.watch(channelAppRepliesProvider(widget.channelId, null));
@@ -1397,24 +1461,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                         loading: const Center(
                           child: AdaptiveProgressIndicator(),
                         ),
-                        failed: (reason) => Center(child: reason),
-                        data: (messages) => NativeContextMenuViewport(
-                          padding: EdgeInsets.only(
-                            top:
-                                MediaQuery.viewPaddingOf(context).top +
-                                conduitAdaptiveToolbarHeightOf(context),
-                            bottom: math.max(0, _composerHeight - Spacing.xl),
-                          ),
-                          child: _buildMessageList(
-                            withChannelSends(
-                              shownChannelMessages(messages, changes, me),
-                              sends.values,
-                            ),
-                            sends,
-                            theme,
-                            l10n,
-                          ),
-                        ),
+                        failed: (reason) => refused || sends.isEmpty
+                            ? Center(child: reason)
+                            : list(const [], above: reason),
+                        data: list,
                       ),
                     ),
                     Positioned(
@@ -1480,12 +1530,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     );
   }
 
+  /// [above] scrolls with the first of the [messages], over it.
   Widget _buildMessageList(
     List<ChannelMessage> messages,
     Map<String, ChannelSend> sends,
     ConduitThemeExtension theme,
-    AppLocalizations? l10n,
-  ) {
+    AppLocalizations? l10n, {
+    Widget? above,
+  }) {
     if (messages.isEmpty) {
       return Center(
         child: Text(
@@ -1529,10 +1581,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             top: barBottom + Spacing.md,
             bottom: Spacing.sm + _composerHeight,
           ),
-          itemCount: messages.length + (_isLoadingMore ? 1 : 0),
+          itemCount:
+              messages.length + (_isLoadingMore || above != null ? 1 : 0),
           findChildIndexCallback: (key) =>
               key is ValueKey<String> ? indexById[key.value] : null,
           itemBuilder: (context, index) {
+            if (above != null && index == messages.length) {
+              return Center(child: above);
+            }
             if (_isLoadingMore && index == messages.length) {
               return const Padding(
                 padding: EdgeInsets.all(Spacing.md),
@@ -1548,21 +1604,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             final message = messages[index];
             final avatarUrl = _resolveAvatarUrl(api, message);
 
-            // Determine the effective sender ID for
-            // grouping consecutive messages (the core's
-            // channelMessageSender).
-            String? senderOf(ChannelMessage m) => channelMessageSender(m);
-
-            // In a reversed list, index+1 is the
-            // message visually above. Show profile
-            // only on the first message of a group.
-            // A private app reply under the message above also starts a group.
-            final prevIndex = index + 1;
-            final showProfile =
-                prevIndex >= messages.length ||
-                (days[index]?.startsDay ?? false) ||
-                senderOf(messages[prevIndex]) != senderOf(message) ||
-                repliesTo(messages[prevIndex]).isNotEmpty;
+            // In a reversed list, index + 1 is the message above.
+            final before = messages.elementAtOrNull(index + 1);
+            final showProfile = channelPostHasHeading(
+              message,
+              above: before,
+              startsDay: days[index]?.startsDay ?? false,
+              appAnswered: before != null && repliesTo(before).isNotEmpty,
+            );
 
             final send = sends[message.id];
             final bubble = _MessageBubble(
