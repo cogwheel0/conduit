@@ -738,18 +738,30 @@ impl NotePane {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
-                if this.page_asked != asked
-                    || this.page_loading
-                    || this.saves_landed != landed
-                    || this.refresh_asked != refresh
+                if this.page_asked != asked || this.page_loading || this.refresh_asked != refresh {
+                    return;
+                }
+                if let Err(e) = &result {
+                    log::warn!("notes.get (refresh): {e}");
+                    // No longer one this account may read. Words stored since are
+                    // the server's to refuse.
+                    if e.code == conduit_protocol::ErrorCode::Unauthorized
+                        && this.saves_landed == landed
+                        && this.saving_rev.is_none()
+                    {
+                        this.read_refused(e.to_string(), cx);
+                    }
+                    return;
+                }
+                if this.saves_landed != landed
                     || this.editor.read(cx).revision() != revision
                     || this.dirty(cx)
                 {
                     return;
                 }
                 let rests = this.rest_left(cx).is_none();
-                match result {
-                    Ok(found) => match found.note {
+                if let Ok(found) = result {
+                    match found.note {
                         // Words that the server refused are the ones shown: said at once.
                         Some(detail) if rests || detail.unsent_draft => {
                             this.adopt_quietly(detail, cx)
@@ -761,14 +773,6 @@ impl NotePane {
                         None => {
                             // Deleted elsewhere, with nothing unsaved here.
                             this.set_load(Load::Missing, cx);
-                            cx.notify();
-                        }
-                    },
-                    Err(e) => {
-                        log::warn!("notes.get (refresh): {e}");
-                        // No longer one this account may read.
-                        if e.code == conduit_protocol::ErrorCode::Unauthorized {
-                            this.set_load(Load::Failed(e.to_string()), cx);
                             cx.notify();
                         }
                     }

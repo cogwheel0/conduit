@@ -152,11 +152,7 @@ impl NotePane {
                 }
             }
             Err(e) if is_refusal(&e, "readOnly") => {
-                self.refused = Some(Refusal::ReadOnly);
-                self.refusal_offered = false;
-                self.editor.update(cx, |e, cx| e.set_read_only(true, cx));
-                self.save = SaveState::Failed;
-                self.save_again = false;
+                self.refuse(Refusal::ReadOnly, cx);
             }
             Err(e) if is_reason(&e, "account") => {
                 // Opened under an account no longer active: the text never
@@ -181,11 +177,7 @@ impl NotePane {
                 self.set_load(Load::Missing, cx);
             }
             Err(e) if is_refusal(&e, "page") => {
-                self.refused = Some(Refusal::PageMissing);
-                self.refusal_offered = false;
-                self.editor.update(cx, |e, cx| e.set_read_only(true, cx));
-                self.save = SaveState::Failed;
-                self.save_again = false;
+                self.refuse(Refusal::PageMissing, cx);
             }
             Err(e) => {
                 log::warn!("notes.save: {e}");
@@ -199,6 +191,29 @@ impl NotePane {
         } else {
             self.settle(cx);
         }
+    }
+
+    /// The words shown can't be saved where they are: what to do with them is offered.
+    fn refuse(&mut self, refusal: Refusal, cx: &mut Context<Self>) {
+        self.refused = Some(refusal);
+        self.refusal_offered = false;
+        self.editor.update(cx, |e, cx| e.set_read_only(true, cx));
+        self.save = SaveState::Failed;
+        self.save_again = false;
+    }
+
+    /// The account may not read the note any more: it closes, unless it holds words
+    /// that are saved nowhere.
+    pub(super) fn read_refused(&mut self, error: String, cx: &mut Context<Self>) {
+        if self.dirty(cx) {
+            self.refuse(Refusal::ReadOnly, cx);
+        } else {
+            self.set_load(Load::Failed(error), cx);
+        }
+        self._debounce = None;
+        self.retrying = false;
+        self.settle(cx);
+        cx.notify();
     }
 
     /// A failed save is tried again after a while (or on the next edit);

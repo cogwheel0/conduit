@@ -35,8 +35,8 @@ impl ConflictCopy {
         if self.shown() {
             self.named(detail);
         } else {
-            let filled = detail.conflict_copy_fill > self.fill.max(self.told);
-            self.holds_shown = apart && (self.holds_shown || filled);
+            // Deleted again, it holds nothing.
+            self.holds_shown = apart && detail.conflict_copy_fill > self.fill.max(self.told);
         }
     }
 
