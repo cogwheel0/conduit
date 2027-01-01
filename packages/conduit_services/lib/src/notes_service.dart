@@ -1123,9 +1123,14 @@ final class NotesService {
     final account = _recordingAccount(noteId, from);
     final recorder = await _recorderFor(noteId);
     _requireRecordingStill(noteId, account, from);
-    final item = recorder.controller.pending
-        .where((p) => p.id == id)
-        .firstOrNull;
+    PendingNoteAudioUpload? kept() =>
+        recorder.controller.pending.where((p) => p.id == id).firstOrNull;
+    if (kept() == null) {
+      // Its account has just come back, or the daemon has: they are read again then.
+      await recorder.controller.loadPending(retryFailed: false);
+      _requireRecordingStill(noteId, account, from);
+    }
+    final item = kept();
     final file = item == null ? null : File(item.localPath);
     if (file == null || !await file.exists()) {
       throw RpcError(
