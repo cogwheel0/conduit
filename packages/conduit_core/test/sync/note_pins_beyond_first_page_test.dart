@@ -2,12 +2,14 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/ports/log_sink.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -22,6 +24,22 @@ final class _Clock implements SyncClock {
   int nowEpochSeconds() => now;
 }
 
+final class _Said implements LogSink {
+  final said = <String>[];
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => said.add(message);
+}
+
 /// Pinning moves no date, and the sync reads no more pages than it needs: it asks for
 /// the pins of the notes further down by themselves.
 void main() {
@@ -31,11 +49,11 @@ void main() {
   late _Clock clock;
   late Future<void> Function() pull;
 
-  void start(int notes) {
+  void start(int notes, {required bool namesPins}) {
     db = AppDatabase(NativeDatabase.memory());
     server = FakeOpenWebUiServer();
     clock = _Clock();
-    client = FakeSyncApiClient(server);
+    client = FakeSyncApiClient(server)..noteListNamesPins = namesPins;
     for (var at = 1; at <= notes; at++) {
       server.seedNote(
         id: 'note-$at',
@@ -87,9 +105,10 @@ void main() {
     String name,
     Future<void> Function() body, {
     int notes = FakeOpenWebUiServer.notePageSize + 10,
+    bool namesPins = true,
   }) => test(name, () {
     onFakeTime(() async {
-      start(notes);
+      start(notes, namesPins: namesPins);
       await pull();
       await body();
     });
@@ -116,9 +135,21 @@ void main() {
     await pull();
     server.togglePinNote('note-1');
     client.failPinnedNotes = true;
+    final log = _Said();
+    DebugLogger.sink = log;
+    addTearDown(() => DebugLogger.sink = const NullLogSink());
     await pull();
     check(await pinned('note-1')).isTrue();
+    check(
+      log.said.where((said) => said.contains(RegExp('pinned-list|note-pull'))),
+    ).single.contains('[sync/notes] pinned-list-failed');
   });
+
+  run('a server whose list names no pins is never asked for them', () async {
+    await pull();
+    check(client.noteListPages).contains(2);
+    check(client.pinnedNoteRequests).equals(0);
+  }, namesPins: false);
 
   run('where one page has every note, nothing more is asked', () async {
     await pull();
