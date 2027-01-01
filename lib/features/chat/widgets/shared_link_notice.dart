@@ -14,7 +14,7 @@ import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show personInChargeProvider;
+    show chatRefusalOwnerProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -57,7 +57,7 @@ class _CloneSharedChatButtonState extends ConsumerState<CloneSharedChatButton> {
     final l10n = AppLocalizations.of(context)!;
     final report = Navigator.of(context, rootNavigator: true).context;
     final session = container.read(openWebUiAuthSessionEpochProvider);
-    final startedFor = container.read(personInChargeProvider);
+    final startedFor = container.read(chatRefusalOwnerProvider);
     final selection = container.read(conversationSelectionProvider).generation;
     String? refusal;
     try {
@@ -102,7 +102,7 @@ class _CloneSharedChatButtonState extends ConsumerState<CloneSharedChatButton> {
     }
     if (refusal == null ||
         !report.mounted ||
-        container.read(personInChargeProvider) != startedFor) {
+        container.read(chatRefusalOwnerProvider) != startedFor) {
       return;
     }
     AdaptiveSnackBar.show(

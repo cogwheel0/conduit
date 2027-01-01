@@ -18,7 +18,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show personInChargeProvider;
+    show chatRefusalOwnerProvider;
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
@@ -363,7 +363,7 @@ void main() {
           conversations: [server],
           apiService: api,
           extraOverrides: [
-            personInChargeProvider.overrideWith((ref) {
+            chatRefusalOwnerProvider.overrideWith((ref) {
               inCharge.addListener(ref.invalidateSelf);
               ref.onDispose(() => inCharge.removeListener(ref.invalidateSelf));
               return inCharge.value;

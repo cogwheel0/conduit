@@ -248,9 +248,9 @@ Future<void> _forkChat(
 ) async {
   final l10n = AppLocalizations.of(context)!;
   final report = Navigator.of(context, rootNavigator: true).context;
-  final startedFor = container.read(personInChargeProvider);
+  final startedFor = container.read(chatRefusalOwnerProvider);
   // What became of it is for that account alone.
-  bool isTheirs() => container.read(personInChargeProvider) == startedFor;
+  bool isTheirs() => container.read(chatRefusalOwnerProvider) == startedFor;
   if (isLibreChatConversation(conversation)) {
     // LibreChat branches the chat on its server and opens the copy, unless
     // the user has moved on (another chat, another account, or a chat still
@@ -267,7 +267,7 @@ Future<void> _forkChat(
       );
       final active = container.read(activeConversationProvider);
       if (!chatCopyMayOpen(
-        sameAccount: container.read(personInChargeProvider) == startedFor,
+        sameAccount: isTheirs(),
         startedSelection: startedSelection,
         currentSelection: container
             .read(conversationSelectionProvider)

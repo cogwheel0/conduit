@@ -7,7 +7,7 @@ import 'package:conduit_core/features/sharing/providers/resource_access_controll
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
-    show personInChargeProvider;
+    show chatRefusalOwnerProvider;
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
@@ -181,6 +181,9 @@ Future<void> _showNativeChatShareSheet({
   // server first whether it has a link made elsewhere, so the sheet offers
   // to update or delete it, and whether this account may make one.
   final askedFor = container.read(activeLibreChatAccountProvider)?.id;
+  // Nobody else gets the link, or is told of it.
+  final openedFor = container.read(chatRefusalOwnerProvider);
+  bool isTheirs() => container.read(chatRefusalOwnerProvider) == openedFor;
   final chat.ChatShareLinkState state;
   try {
     state = await chat.lookUpChatShareLink(container, conversation);
@@ -193,11 +196,12 @@ Future<void> _showNativeChatShareSheet({
   // own server, which can hold a chat with the same id: no sheet.
   final libreChat = isLibreChatConversation(conversation);
   bool sameAccount() =>
-      !libreChat ||
-      !chat.libreChatActionAccountChanged(
-        openedFor: askedFor,
-        active: container.read(activeLibreChatAccountProvider)?.id,
-      );
+      isTheirs() &&
+      (!libreChat ||
+          !chat.libreChatActionAccountChanged(
+            openedFor: askedFor,
+            active: container.read(activeLibreChatAccountProvider)?.id,
+          ));
   if (!sameAccount()) return;
   if (state.unavailable != null) return;
   var linkShareId = state.shareId;
@@ -208,7 +212,7 @@ Future<void> _showNativeChatShareSheet({
   final canPublish = state.canPublish;
 
   void showMessage(String message, {required AdaptiveSnackBarType type}) {
-    if (!context.mounted) return;
+    if (!context.mounted || !isTheirs()) return;
     AdaptiveSnackBar.show(context, message: message, type: type);
   }
 
@@ -250,6 +254,7 @@ Future<void> _showNativeChatShareSheet({
   Future<void> copyLink({required bool announce, bool asIs = false}) async {
     try {
       final url = asIs ? linkAsIs() : await ensureShareUrl();
+      if (!isTheirs()) return;
       await Clipboard.setData(ClipboardData(text: url));
       ConduitHaptics.success();
       if (announce) {
@@ -263,6 +268,7 @@ Future<void> _showNativeChatShareSheet({
   Future<void> shareLink({bool asIs = false}) async {
     try {
       final url = asIs ? linkAsIs() : await ensureShareUrl();
+      if (!isTheirs()) return;
       await SharePlus.instance.share(
         ShareParams(text: url, sharePositionOrigin: shareOriginForContext()),
       );
@@ -279,7 +285,7 @@ Future<void> _showNativeChatShareSheet({
       hasExistingShare = false;
       linkShareId = '';
       unconfirmedShareId = null;
-      ConduitHaptics.success();
+      if (isTheirs()) ConduitHaptics.success();
       showMessage(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
     } catch (error) {
       showMessage(
@@ -358,7 +364,12 @@ Future<void> _showNativeChatShareSheet({
         break;
     }
 
-    if (!reopenAfterLink || !hasExistingShare || !context.mounted) break;
+    if (!reopenAfterLink ||
+        !hasExistingShare ||
+        !context.mounted ||
+        !sameAccount()) {
+      break;
+    }
   }
 }
 
@@ -474,7 +485,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
   /// Whom the sheet was opened for: nobody else gets its link, or is told of it.
   late final Object _openedFor;
 
-  bool get _isTheirs => _container.read(personInChargeProvider) == _openedFor;
+  bool get _isTheirs => _container.read(chatRefusalOwnerProvider) == _openedFor;
 
   @override
   bool get holdsOpen => _changesLink;
@@ -485,7 +496,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
     _app = Navigator.of(context, rootNavigator: true).context;
     _conversationSelectionId = conversationScopedId(widget.conversation);
     _container = ProviderScope.containerOf(context, listen: false);
-    _openedFor = _container.read(personInChargeProvider);
+    _openedFor = _container.read(chatRefusalOwnerProvider);
     _shareId = widget.conversation.shareId;
     // Captured as the share flow opens, before any request or confirmation.
     _audience = _openAudience(ref, widget.conversation);
