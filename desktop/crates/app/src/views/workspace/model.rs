@@ -880,6 +880,8 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
             let _ = this.update(cx, |p, cx| {
                 let l = cx.l10n().clone();
                 match result {
+                    // Another account's workspace by now.
+                    _ if super::active_account(p.stores(), cx) != account => {}
                     Ok(_) => p.load(WorkspaceSection::Models, false, cx),
                     Err(e) => {
                         log::warn!("hide model: {e}");

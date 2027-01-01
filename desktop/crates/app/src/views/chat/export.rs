@@ -109,10 +109,17 @@ pub fn export(chat_id: String, kind: ExportKind, window: &mut Window, cx: &mut A
     };
     let hermes = crate::stores::areas::is_hermes_chat(&chat_id);
     let opened = stores.hermes_admin.read(cx).opened();
+    let asked_under = stores.accounts.read(cx).scope_key();
     let task = (stores.chat_list.read(cx)).export(&kind.request(chat_id), cx);
     window
         .spawn(cx, async move |cx| {
-            let file = match task.await {
+            let file = task.await;
+            // Another account's by now: not told of it, nor asked where to save it.
+            let left = cx.update(|_, cx| stores.accounts.read(cx).is_another(&asked_under));
+            if !hermes && left.unwrap_or(true) {
+                return;
+            }
+            let file = match file {
                 Ok(file) => file,
                 Err(e) => {
                     log::warn!("chats.export: {e}");

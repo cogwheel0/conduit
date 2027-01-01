@@ -99,6 +99,7 @@ fn export(
         });
     let weak = cx.entity().downgrade();
     let hook = hook(cx);
+    let account = super::active_account(pane.stores(), cx);
     window
         .spawn(cx, async move |cx: &mut AsyncWindowContext| {
             let failed = |cx: &mut AsyncWindowContext| {
@@ -107,7 +108,16 @@ fn export(
                     toast(&weak, NoticeLevel::Error, text, cx);
                 });
             };
-            let file = match call.await {
+            let file = call.await;
+            // Another account's workspace by now: not told of it, nor asked where to save it.
+            let same = cx.update(|_, cx| {
+                weak.upgrade()
+                    .is_some_and(|p| super::active_account(p.read(cx).stores(), cx) == account)
+            });
+            if !same.unwrap_or(false) {
+                return;
+            }
+            let file = match file {
                 Ok(file) => file,
                 Err(e) => {
                     log::warn!("workspace.export: {e}");

@@ -617,6 +617,7 @@ impl ProfilePane {
                 current_password: current,
                 new_password: new,
             });
+        let asked = self.stores.accounts.read(cx).scope_key();
         self.busy = true;
         self.password_note = None;
         cx.notify();
@@ -632,18 +633,16 @@ impl ProfilePane {
                             {
                                 input.update(cx, |i, cx| i.set_value("", window, cx));
                             }
-                            let l10n = cx.l10n().clone();
-                            s.stores.toasts.update(cx, |t, cx| {
-                                t.show(
-                                    conduit_protocol::NoticeLevel::Info,
-                                    format!(
-                                        "{} {}",
-                                        l10n.password_updated(),
-                                        l10n.desktop_password_changed_sign_in()
-                                    ),
-                                    cx,
-                                )
-                            });
+                            let (l10n, level) = (cx.l10n(), conduit_protocol::NoticeLevel::Info);
+                            let (done, next) = (
+                                l10n.password_updated(),
+                                l10n.desktop_password_changed_sign_in(),
+                            );
+                            if !s.stores.accounts.read(cx).is_another(&asked) {
+                                (s.stores.toasts).update(cx, |t, cx| {
+                                    t.show(level, format!("{done} {next}"), cx)
+                                });
+                            }
                             None
                         }
                         Ok(PasswordChangeResult { failure: Some(f) }) => Some(match f.as_str() {

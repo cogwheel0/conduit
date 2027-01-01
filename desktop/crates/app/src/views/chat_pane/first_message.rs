@@ -295,12 +295,13 @@ impl ChatPane {
                 chat_id: chat_id.clone(),
                 message_id: None,
             });
+            let asked = self.asked_under(cx);
             cx.spawn(async move |this, cx| {
                 if let Err(e) = call.await {
                     log::warn!("turns.stop (new chat): {e}");
                     let _ = this.update(cx, |this: &mut Self, cx| {
                         let text = cx.l10n().desktop_action_failed();
-                        this.toast(conduit_protocol::NoticeLevel::Warning, text, cx);
+                        this.toast_of(&asked, conduit_protocol::NoticeLevel::Warning, text, cx);
                     });
                 }
             })

@@ -341,7 +341,7 @@ impl ShareSheet {
         self.busy = true;
         self.failure = None;
         cx.notify();
-        let toasts = self.stores.toasts.clone();
+        let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |s: &mut Self, cx| {
@@ -350,8 +350,11 @@ impl ShareSheet {
                     Ok(share) => {
                         s.share = Some(share);
                         s.copied = false;
-                        let text = cx.l10n().shared_link_deleted();
-                        toasts.update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                        if !s.stores.accounts.read(cx).is_another(&asked) {
+                            let text = cx.l10n().shared_link_deleted();
+                            (s.stores.toasts)
+                                .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                        }
                     }
                     Err(e) => {
                         log::warn!("chats.unshare: {e}");
