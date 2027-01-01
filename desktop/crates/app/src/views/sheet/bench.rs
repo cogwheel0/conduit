@@ -45,6 +45,18 @@ pub fn comes_back(stores: &Stores, vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
+/// LibreChat's account `id` in charge. No Open WebUI account is in use beside it.
+pub fn libre_chat(id: &str) -> conduit_protocol::AccountList {
+    conduit_protocol::AccountList {
+        primary: conduit_protocol::PrimaryAccount::LibreChat,
+        active_libre_chat_account_id: Some(id.into()),
+        ..list(vec![
+            account("a", "Avery", false, true),
+            account("b", "Blake", false, true),
+        ])
+    }
+}
+
 /// Settings makes Blake's account the active one.
 pub fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
     stores.accounts.update(vcx, |a, cx| {
@@ -57,6 +69,39 @@ pub fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
         )
     });
     vcx.run_until_parked();
+}
+
+/// What is wrong with the question `ask` puts under the account in charge, with `next`
+/// in charge before its Yes: it is closed by then, and nothing is `sent`. With no
+/// `next` it stays, and its Yes sends one.
+pub fn wrongly_asked(
+    stores: &Stores,
+    next: Option<conduit_protocol::AccountList>,
+    sent: impl Fn() -> usize,
+    vcx: &mut VisualTestContext,
+    ask: impl FnOnce(&mut VisualTestContext),
+) -> Option<String> {
+    use crate::shell::sheet::HeldAnswers;
+
+    vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+    let before = sent();
+    ask(vcx);
+    vcx.run_until_parked();
+    let mut held = vcx.update(|_, cx| std::mem::take(&mut cx.global_mut::<HeldAnswers>().0));
+    assert_eq!(held.len(), 1, "one question is asked");
+    assert_eq!(sent(), before, "sent before it was answered");
+    let yes = held.remove(0);
+    let switched = next.is_some();
+    if let Some(next) = next {
+        stores.accounts.update(vcx, |a, cx| a.adopt(next, cx));
+        vcx.run_until_parked();
+    }
+    let closed = yes.is_canceled();
+    let _ = yes.send(true);
+    vcx.run_until_parked();
+    let sent = sent() - before;
+    (closed != switched || sent != usize::from(!switched))
+        .then(|| format!("switched {switched}: closed {closed}, {sent} sent"))
 }
 
 /// Hermes with `active` of its connections in use.

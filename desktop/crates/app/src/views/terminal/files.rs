@@ -30,7 +30,7 @@ use gpui_kit::{
 
 use crate::actions::StopGenerating;
 use crate::l10n::ActiveL10n as _;
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::accounts::InSession;
 use crate::views::status::EndRoom;
@@ -715,7 +715,7 @@ impl FilesView {
             l.cancel(),
         )
         .destructive();
-        let answer = present_sheet(window, spec, cx);
+        let answer = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         let began = InSession::now(&self.stores.accounts, cx);
         let place = self.place();
         cx.spawn(async move |this, cx| {

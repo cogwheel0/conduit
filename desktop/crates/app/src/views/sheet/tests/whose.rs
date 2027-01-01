@@ -1,23 +1,19 @@
 //! Whose a question is that is asked while the accounts are read again.
 
-use conduit_protocol::{AccountList, PrimaryAccount, methods};
+use conduit_protocol::methods;
 use futures::FutureExt as _;
 
 use super::*;
 use crate::shell::sheet::{AutoAnswer, SheetSpec};
 use crate::stores::accounts::tests::{other, two};
 use crate::views::notes::{NoteCommand, run};
+use crate::views::sheet::bench::libre_chat;
 
 /// Asked while the accounts are read again, as after conduitd started anew, a question
 /// stays up once the same account is known to be in charge, and its Yes counts. With
 /// another in charge it is a No.
 #[gpui_kit::test]
 fn a_question_asked_while_the_accounts_are_read_is_its_accounts(cx: &mut gpui_kit::TestAppContext) {
-    let libre_chat = |id: &str| AccountList {
-        primary: PrimaryAccount::LibreChat,
-        active_libre_chat_account_id: Some(id.into()),
-        ..two()
-    };
     for (what, before, after, counts) in [
         ("the same account", two(), two(), true),
         ("another account", two(), other(), false),

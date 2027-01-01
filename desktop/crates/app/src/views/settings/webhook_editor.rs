@@ -55,6 +55,7 @@ pub enum Action {
 const DELIVERIES: [&str; 2] = ["away", "always"];
 
 pub struct WebhookEditorSheet {
+    _account: gpui_kit::Subscription,
     stores: Stores,
     owner: String,
     catalog: Vec<WebhookEventDto>,
@@ -117,6 +118,7 @@ impl WebhookEditorSheet {
             url.update(cx, |s, cx| s.focus(window, cx));
         }
         Self {
+            _account: sheet::close_with_account(&stores, cx),
             stores,
             owner,
             catalog,
@@ -374,7 +376,7 @@ impl WebhookEditorSheet {
             l10n.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = sheet::ask_for_account(&self.stores, window, spec, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if !ask.await {
                 return;
@@ -877,5 +879,40 @@ mod tests {
         settle(vcx);
         assert!(!up(vcx), "Discard left the sheet open");
         assert_eq!(after.get(), 1, "Discard after the failed save did not quit");
+    }
+
+    /// The question before a destination is deleted is one account's.
+    #[gpui_kit::test]
+    fn a_destination_is_deleted_for_the_account_that_was_asked(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::methods::WebhooksDelete;
+
+        use crate::stores::accounts::tests::other;
+        use crate::views::sheet::bench::wrongly_asked;
+        let mut wrong = vec![];
+        for next in [None, Some(other())] {
+            let (daemon, stores, vcx) = bench(cx);
+            let target = serde_json::from_value(serde_json::json!({"id": "garden"})).unwrap();
+            let sheet = vcx
+                .update(|window, cx| {
+                    WebhookEditorSheet::open(
+                        stores.clone(),
+                        "w1".into(),
+                        vec![],
+                        Some(target),
+                        Rc::new(|_, _: &mut App| {}),
+                        window,
+                        cx,
+                    )
+                })
+                .expect("the editor opens");
+            vcx.run_until_parked();
+            let sent = || daemon.calls::<WebhooksDelete>().len();
+            wrong.extend(wrongly_asked(&stores, next, sent, vcx, |vcx| {
+                sheet.update_in(vcx, |s, window, cx| s.delete(window, cx))
+            }));
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

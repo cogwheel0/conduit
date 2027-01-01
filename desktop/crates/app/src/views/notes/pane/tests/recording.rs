@@ -1389,3 +1389,37 @@ fn the_message_is_the_shown_notes(cx: &mut gpui_kit::TestAppContext) {
     });
     assert_eq!(said(&stores, vcx), [refused]);
 }
+
+/// The question before a file or a recording is taken off a note closes as another
+/// account takes charge.
+#[gpui_kit::test]
+fn what_is_taken_off_a_note_is_asked_of_one_account(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::other;
+    use crate::views::sheet::bench::wrongly_asked;
+    let mut wrong = vec![];
+    for file in [true, false] {
+        for next in [None, Some(other())] {
+            let (daemon, stores, area, vcx) = bench::open(cx);
+            daemon.on::<methods::NotesSave>(|_| {
+                Ok(serde_json::to_value(bench::detail("n1", "main", "kept")).unwrap())
+            });
+            let pane = bench::pane(&area, vcx);
+            let sent = || {
+                daemon.calls::<methods::NotesDetach>().len()
+                    + daemon.calls::<methods::NotesRemoveRecording>().len()
+            };
+            let found = wrongly_asked(&stores, next, sent, vcx, |vcx| {
+                let link = FileLink {
+                    id: "f1".into(),
+                    name: "tide.wav".into(),
+                };
+                pane.update_in(vcx, |p, window, cx| match file {
+                    true => p.confirm_remove(link, window, cx),
+                    false => p.remove_recording("r1".into(), window, cx),
+                })
+            });
+            wrong.extend(found.map(|w| format!("file {file}, {w}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

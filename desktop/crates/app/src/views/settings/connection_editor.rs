@@ -98,6 +98,7 @@ struct Fingerprint {
 }
 
 pub struct ConnectionEditorSheet {
+    _account: gpui_kit::Subscription,
     stores: Stores,
     owner: String,
     pub kind: PersonalKind,
@@ -245,6 +246,7 @@ impl ConnectionEditorSheet {
             .detach();
         name.update(cx, |s, cx| s.focus(window, cx));
         let mut this = Self {
+            _account: sheet::close_with_account(&stores, cx),
             stores,
             owner,
             kind,
@@ -709,7 +711,7 @@ impl ConnectionEditorSheet {
             l10n.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = sheet::ask_for_account(&self.stores, window, spec, cx);
         let owner = self.owner.clone();
         let kind = self.kind;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {

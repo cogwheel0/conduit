@@ -399,12 +399,18 @@ fn delete_is_answered_in_the_session_it_was_asked_in(cx: &mut gpui_kit::TestAppC
         vcx.run_until_parked();
         if switched {
             stores.accounts.update(vcx, |a, cx| a.adopt(other(), cx));
+            vcx.run_until_parked();
         }
         let asked = vcx.update(|_, cx| {
             let held = cx.default_global::<crate::shell::sheet::HeldAnswers>();
             held.0.remove(0)
         });
-        asked.send(true).unwrap();
+        assert_eq!(
+            asked.is_canceled(),
+            switched,
+            "closed, switched: {switched}"
+        );
+        let _ = asked.send(true);
         vcx.run_until_parked();
         let deleted = daemon.calls::<methods::TerminalFileAction>().len() - before;
         assert_eq!(deleted, usize::from(!switched), "switched: {switched}");

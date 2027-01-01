@@ -22,7 +22,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::chat_list::ChatsDeleted;
 use crate::views::forms;
@@ -389,9 +389,9 @@ impl DataControlsPane {
             l10n.chat_data_controls_export_action(),
             l10n.cancel(),
         );
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         let name = format!("chat-export-{}.json", chrono::Utc::now().timestamp_millis());
-        let confirmed_for = self.account(cx);
+        let confirmed_for = self.stores.accounts.read(cx).scope_key();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -406,7 +406,7 @@ impl DataControlsPane {
                     return;
                 };
                 let _ = this.update_in(cx, |s, window, cx| {
-                    if s.account(cx) == confirmed_for {
+                    if !s.stores.accounts.read(cx).is_another(&confirmed_for) {
                         s.export_to(path, window, cx);
                     }
                 });
@@ -486,7 +486,7 @@ impl DataControlsPane {
         };
         let rpc = self.rpc(cx);
         let preview = rpc.call::<methods::DataPreviewImport>(&request);
-        let confirmed_for = self.account(cx);
+        let confirmed_for = self.stores.accounts.read(cx).scope_key();
         self.busy = true;
         self.outcome = None;
         cx.notify();
@@ -507,7 +507,9 @@ impl DataControlsPane {
                                 l10n.chat_data_controls_import_action(),
                                 l10n.cancel(),
                             );
-                            Some(present_sheet(window, spec, cx))
+                            Some(crate::views::sheet::ask_for_account(
+                                &s.stores, window, spec, cx,
+                            ))
                         }
                         Ok(p) => {
                             s.busy = false;
@@ -535,7 +537,7 @@ impl DataControlsPane {
                 // Another account by now: nothing goes into it.
                 let same = this
                     .update(cx, |s, cx| {
-                        let same = s.account(cx) == confirmed_for;
+                        let same = !s.stores.accounts.read(cx).is_another(&confirmed_for);
                         if !confirmed || !same {
                             s.busy = false;
                             cx.notify();
@@ -632,9 +634,8 @@ impl DataControlsPane {
                 .destructive()
             }
         };
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         let rpc = self.rpc(cx);
-        let confirmed_for = self.account(cx);
         let stores = self.stores.clone();
         let scope = stores.accounts.read(cx).scope_key();
         cx.spawn_in(
@@ -643,19 +644,12 @@ impl DataControlsPane {
                 if !ask.await {
                     return;
                 }
-                // Confirmed for one account, never run on another.
-                let same = this
-                    .update(cx, |s, cx| {
-                        let same = s.account(cx) == confirmed_for;
-                        if same {
-                            s.busy = true;
-                            s.outcome = None;
-                            cx.notify();
-                        }
-                        same
-                    })
-                    .unwrap_or(false);
-                if !same {
+                let begun = this.update(cx, |s, cx| {
+                    s.busy = true;
+                    s.outcome = None;
+                    cx.notify();
+                });
+                if begun.is_err() {
                     return;
                 }
                 let result = match action {
@@ -1305,5 +1299,47 @@ mod tests {
         view.update_in(vcx, |p, window, cx| p.bulk(Bulk::Delete, window, cx));
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::DataDeleteAll>().len(), 1);
+    }
+
+    /// The question before all chats are archived or deleted, or a file is read in,
+    /// is one account's, of LibreChat's too.
+    #[gpui_kit::test]
+    fn all_chats_are_asked_about_for_one_account(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{other, two};
+        use crate::views::sheet::bench::{bench, libre_chat, wrongly_asked};
+        let mut wrong = vec![];
+        for what in ["archive", "delete", "import"] {
+            for (first, next) in [
+                (two(), None),
+                (two(), Some(other())),
+                (libre_chat("l"), None),
+                (libre_chat("l"), Some(libre_chat("m"))),
+            ] {
+                let (daemon, stores, vcx) = bench(cx);
+                daemon.returns::<methods::DataSummary>(summary());
+                daemon.on::<methods::DataPreviewImport>(|_| {
+                    Ok(serde_json::json!({"count": 2, "messages": 5}))
+                });
+                stores.accounts.update(vcx, |a, cx| a.adopt(first, cx));
+                let s = stores.clone();
+                let pane =
+                    vcx.update(|window, cx| cx.new(|cx| DataControlsPane::new(s, window, cx)));
+                vcx.run_until_parked();
+                let sent = || {
+                    daemon.calls::<methods::DataArchiveAll>().len()
+                        + daemon.calls::<methods::DataDeleteAll>().len()
+                        + daemon.calls::<methods::DataImport>().len()
+                };
+                let found = wrongly_asked(&stores, next, sent, vcx, |vcx| {
+                    pane.update_in(vcx, |p, window, cx| match what {
+                        "archive" => p.bulk(Bulk::Archive, window, cx),
+                        "delete" => p.bulk(Bulk::Delete, window, cx),
+                        _ => p.import_from("/tmp/chats.json".into(), window, cx),
+                    })
+                });
+                wrong.extend(found.map(|w| format!("{what}, {w}")));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

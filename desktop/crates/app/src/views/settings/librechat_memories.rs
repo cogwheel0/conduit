@@ -27,7 +27,8 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
+use crate::stores::Stores;
 use crate::stores::leaving::Leaving;
 use crate::stores::pressed::Pressed;
 use crate::stores::rpc::{Rpc, was_written};
@@ -54,6 +55,7 @@ pub struct LibreChatMemoryEditor {
 
 /// The LibreChat half of the Personalization pane.
 pub struct LibreChatMemoriesView {
+    stores: Stores,
     rpc: Rpc,
     pub memories: Option<LibreChatMemories>,
     pub key: Entity<InputState>,
@@ -73,7 +75,8 @@ pub struct LibreChatMemoriesView {
 }
 
 impl LibreChatMemoriesView {
-    pub fn new(rpc: Rpc, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let rpc = stores.connection.read(cx).rpc();
         let l10n = cx.l10n().clone();
         let key = forms::input(l10n.libre_chat_memory_key_hint(), false, window, cx);
         let value = cx.new(|cx| {
@@ -83,6 +86,7 @@ impl LibreChatMemoriesView {
         });
         cx.observe(&value, |_, _, cx| cx.notify()).detach();
         let mut this = Self {
+            stores,
             rpc,
             memories: None,
             key,
@@ -293,7 +297,7 @@ impl LibreChatMemoriesView {
             l10n.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -600,7 +604,7 @@ impl Render for LibreChatMemoriesView {
 
 /// Whether `app`'s session shows LibreChat's memories: a LibreChat account
 /// in charge whose role may read them.
-pub fn shown(stores: &crate::stores::Stores, cx: &App) -> bool {
+pub fn shown(stores: &Stores, cx: &App) -> bool {
     stores
         .session
         .read(cx)
@@ -617,6 +621,11 @@ mod tests {
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    fn stores_of(daemon: &FakeDaemon, cx: &mut TestAppContext) -> Stores {
+        let scratch = crate::temp_dir_kept_for_test();
+        cx.update(|cx| Stores::for_test(daemon.rpc(), &scratch, cx))
+    }
+
     #[gpui_kit::test]
     fn memories_that_could_not_be_read_say_so_and_are_read_again(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -625,9 +634,9 @@ mod tests {
         )));
         daemon.returns::<methods::LibrechatMemoriesList>(LibreChatMemories::default());
         cx.update(crate::views::test_globals);
-        let rpc = daemon.rpc();
+        let stores = stores_of(&daemon, cx);
         let (view, vcx) =
-            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(stores, window, cx));
         vcx.run_until_parked();
         let retry = vcx
             .debug_bounds("librechat-memories-retry")
@@ -648,9 +657,9 @@ mod tests {
         written.args.insert("written".into(), "true".into());
         daemon.once::<methods::LibrechatMemoriesSave>(Err(written));
         cx.update(crate::views::test_globals);
-        let rpc = daemon.rpc();
+        let stores = stores_of(&daemon, cx);
         let (view, vcx) =
-            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(stores, window, cx));
         vcx.run_until_parked();
         view.update_in(vcx, |v, window, cx| {
             v.open_editor(None, window, cx);
@@ -681,9 +690,9 @@ mod tests {
         daemon.returns::<methods::LibrechatMemoriesList>(list(true));
         daemon.returns::<methods::LibrechatMemoriesSetEnabled>(list(false));
         cx.update(crate::views::test_globals);
-        let rpc = daemon.rpc();
+        let stores = stores_of(&daemon, cx);
         let (view, vcx) =
-            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(stores, window, cx));
         vcx.run_until_parked();
         let shown = |vcx: &mut gpui_kit::VisualTestContext| {
             view.read_with(vcx, |v, _| v.memories.as_ref().map(|m| m.enabled))
@@ -739,9 +748,9 @@ mod tests {
         daemon.returns::<methods::LibrechatMemoriesList>(LibreChatMemories::default());
         daemon.returns::<methods::LibrechatMemoriesSave>(LibreChatMemories::default());
         cx.update(crate::views::test_globals);
-        let rpc = daemon.rpc();
+        let stores = stores_of(&daemon, cx);
         let (view, vcx) =
-            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(stores, window, cx));
         vcx.run_until_parked();
         let held = daemon.hold::<methods::LibrechatMemoriesSave>();
         view.update_in(vcx, |v, window, cx| {
@@ -870,9 +879,9 @@ mod tests {
         daemon.once::<methods::LibrechatMemoriesDelete>(Err(error));
         daemon.once::<methods::LibrechatMemoriesDelete>(Ok(list(&["work"])));
         cx.update(crate::views::test_globals);
-        let rpc = daemon.rpc();
+        let stores = stores_of(&daemon, cx);
         let (view, vcx) =
-            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(stores, window, cx));
         vcx.run_until_parked();
         let shown = |vcx: &mut gpui_kit::VisualTestContext| {
             view.read_with(vcx, |v, _| {
@@ -901,5 +910,33 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(shown(vcx), "work");
         view.read_with(vcx, |v, _| assert!(v.not_deleted.is_none()));
+    }
+
+    /// The question before a memory is deleted is one account's: LibreChat's next one
+    /// can have a memory of the same name.
+    #[gpui_kit::test]
+    fn a_memory_is_deleted_for_the_account_that_was_asked(cx: &mut TestAppContext) {
+        use crate::views::sheet::bench::{bench, libre_chat, wrongly_asked};
+        let mut wrong = vec![];
+        for next in [None, Some(libre_chat("m"))] {
+            let (daemon, stores, vcx) = bench(cx);
+            daemon.on::<methods::LibrechatMemoriesList>(|_| {
+                Ok(serde_json::json!({"enabled": true, "memories": [
+                    {"key": "trail_notes", "value": "Ridge loop"},
+                ]}))
+            });
+            (stores.accounts).update(vcx, |a, cx| a.adopt(libre_chat("l"), cx));
+            let s = stores.clone();
+            let view =
+                vcx.update(|window, cx| cx.new(|cx| LibreChatMemoriesView::new(s, window, cx)));
+            vcx.run_until_parked();
+            let sent = || daemon.calls::<methods::LibrechatMemoriesDelete>().len();
+            wrong.extend(wrongly_asked(&stores, next, sent, vcx, |vcx| {
+                view.update_in(vcx, |v, window, cx| {
+                    v.delete("trail_notes".into(), window, cx)
+                })
+            }));
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

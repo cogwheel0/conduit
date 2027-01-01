@@ -23,7 +23,7 @@ use gpui_kit::{
 use super::pane::TerminalPane;
 use super::viewer::SESSION_ENDED;
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::accounts::InSession;
 use crate::views::dates;
@@ -183,7 +183,7 @@ impl ShellsSheet {
             l.cancel(),
         )
         .destructive();
-        let answer = present_sheet(window, spec, cx);
+        let answer = sheet::ask_for_account(&self.stores, window, spec, cx);
         let (stores, began) = (self.stores.clone(), self.began.clone());
         let asked = TerminalShellRef {
             handle: self.handle.clone(),

@@ -700,32 +700,6 @@ fn after_saves(cx: &mut App, then: Rc<dyn Fn(&mut App)>) {
     .detach();
 }
 
-/// Closes the sheet whose body `cx` is once another account is active (a
-/// switch in Settings, which has its own window): what it shows and would
-/// save belongs to the account it opened for, never to the next one. Edits
-/// go with it, and nothing it was to reopen ([`after_dismiss`]) opens.
-pub fn close_with_account<V: 'static>(
-    stores: &crate::stores::Stores,
-    cx: &mut Context<V>,
-) -> Subscription {
-    let opened = stores.accounts.read(cx).active().map(|a| a.id.clone());
-    cx.observe(&stores.accounts, move |_, accounts, cx| {
-        // A list being read again (a reconnect) names nobody: no change.
-        let Some(now) = accounts.read(cx).active().map(|a| a.id.clone()) else {
-            return;
-        };
-        if Some(&now) == opened.as_ref() {
-            return;
-        }
-        if current::<V>(cx).is_some_and(|body| body == cx.entity()) {
-            // Closed for the switch, not by the user: nothing reopens, and
-            // a Quit waiting on it is dropped.
-            cx.default_global::<OpenSheet>().after = None;
-            end_sheet(cx, Ending::ClosedForIt);
-        }
-    })
-}
-
 /// Asks `spec` for the account active now, for an action that changes the
 /// server: the question closes (answers no) when another account signs in,
 /// and answers no if one has by the time it is answered, so what it
@@ -1043,6 +1017,7 @@ impl<V: SheetBody> Render for SheetHost<V> {
 
 #[cfg(test)]
 mod tests {
+    mod closes;
     mod modal;
     mod whose;
 
@@ -1479,10 +1454,12 @@ mod tests {
 mod answers;
 mod on_their_way;
 mod scroll;
+mod with_account;
 
 pub(crate) use answers::{answer_place, asked, field_place, field_refused, show_answers};
 pub use on_their_way::{hold_quit, holds_quit, make_way, quit_waits};
 pub use scroll::{reveal, scroll_to};
+pub use with_account::{close_with_account, close_with_open_web_ui};
 
 /// A main window with stores for sheet tests, an account signed in.
 #[cfg(test)]

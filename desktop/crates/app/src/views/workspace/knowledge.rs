@@ -39,7 +39,7 @@ use super::editor::{self, EditorEvent, Frame, ItemEditor};
 use super::sheets::{SheetField, SheetRun, open_form};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
@@ -680,7 +680,7 @@ impl KnowledgeEditor {
                     l.cancel(),
                 )
                 .destructive();
-                let ask = present_sheet(window, spec, cx);
+                let ask = sheet::ask_for_account(&self.stores, window, spec, cx);
                 let request = action(
                     if delete {
                         WorkspaceFileOp::Delete
@@ -758,7 +758,7 @@ impl KnowledgeEditor {
                     l.cancel(),
                 )
                 .destructive();
-                let ask = present_sheet(window, spec, cx);
+                let ask = sheet::ask_for_account(&self.stores, window, spec, cx);
                 let request = WorkspaceDirectoryAction {
                     knowledge_id: id,
                     op: WorkspaceDirectoryOp::Delete,
@@ -795,7 +795,7 @@ impl KnowledgeEditor {
             l.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = sheet::ask_for_account(&self.stores, window, spec, cx);
         let rpc = self.rpc.clone();
         let handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -1899,5 +1899,58 @@ mod tests {
         assert_eq!(parse_limit("0"), None);
         assert_eq!(parse_limit("2.5"), None);
         assert_eq!(parse_limit("lots"), None);
+    }
+
+    /// What is taken out of a knowledge base is asked of one account.
+    #[gpui_kit::test]
+    fn a_bases_files_are_deleted_for_the_account_that_was_asked(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::accounts::tests::other;
+        use crate::views::sheet::bench::wrongly_asked;
+        use crate::views::workspace::editor::bench;
+        let mut wrong = vec![];
+        for what in ["remove", "delete", "folder", "reset"] {
+            for next in [None, Some(other())] {
+                let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+                daemon.returns::<methods::WorkspaceGet>(bench::detail(
+                    WorkspaceKind::Knowledge,
+                    serde_json::json!({"id": "k1", "name": "Trail notes", "description": "",
+                                       "fileCount": 1, "external": false}),
+                ));
+                daemon.on::<methods::WorkspaceFiles>(|_| {
+                    Ok(serde_json::json!({
+                        "knowledgeId": "k1", "directoryId": "", "total": 1,
+                        "directories": [{"id": "d1", "name": "Passes"}],
+                        "files": [{"id": "f1", "filename": "ridge.pdf"}],
+                    }))
+                });
+                let editor = vcx.update(|window, cx| {
+                    cx.new(|cx| {
+                        KnowledgeEditor::new(
+                            stores.clone(),
+                            WeakEntity::new_invalid(),
+                            Some("k1".into()),
+                            bench::manage(),
+                            window,
+                            cx,
+                        )
+                    })
+                });
+                vcx.run_until_parked();
+                let sent = || {
+                    daemon.calls::<methods::WorkspaceFileAction>().len()
+                        + daemon.calls::<methods::WorkspaceDirectoryAction>().len()
+                        + daemon.calls::<methods::WorkspaceKnowledgeReset>().len()
+                };
+                let found = wrongly_asked(&stores, next, sent, vcx, |vcx| {
+                    editor.update_in(vcx, |e, window, cx| match what {
+                        "folder" => e.directory_command("delete", "d1", window, cx),
+                        "reset" => e.reset(window, cx),
+                        op => e.file_command(op, "f1", window, cx),
+                    })
+                });
+                wrong.extend(found.map(|w| format!("{what}, {w}")));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

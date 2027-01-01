@@ -2,7 +2,7 @@
 
 use gpui_kit::{TestAppContext, VisualTestContext, px, size};
 
-use super::{bench, draw_sheet, methods, open, sheet};
+use super::{bench, draw_sheet, entry, methods, open, sheet};
 use crate::views::sheet::bench::{drawn, in_view, scrolled};
 
 /// What Save was refused for is in view in a window too low for the form, on every
@@ -81,4 +81,23 @@ fn each_refusal_is_heard(cx: &mut TestAppContext) {
         assert_eq!(heard(vcx), 2, "the second {field} refusal was not heard");
         vcx.update(|_, cx| sheet::dismiss(cx));
     }
+}
+
+/// The question before a connection is deleted is one account's.
+#[gpui_kit::test]
+fn a_connection_is_deleted_for_the_account_that_was_asked(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::accounts::tests::other;
+    use crate::views::sheet::bench::wrongly_asked;
+    let mut wrong = vec![];
+    for next in [None, Some(other())] {
+        let (daemon, stores, vcx) = bench(cx);
+        let sheet = open(&stores, Some(entry(true, true)), vcx);
+        let sent = || daemon.calls::<methods::IntegrationsSave>().len();
+        wrong.extend(wrongly_asked(&stores, next, sent, vcx, |vcx| {
+            sheet.update_in(vcx, |s, window, cx| s.delete(window, cx))
+        }));
+        vcx.update(|_, cx| sheet::dismiss(cx));
+        vcx.run_until_parked();
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
