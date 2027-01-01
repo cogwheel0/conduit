@@ -17,34 +17,69 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
       _notificationChoiceOf[scopedPreferenceWriteKey(key)] =
           ++_notificationChoices;
 
+  /// Shows [next] while it is [saved].
+  Future<void> _show(AppSettings next, Future<void> saved) {
+    state = next;
+    return _kept(saved);
+  }
+
+  Future<void> _showAll(AppSettings next) =>
+      _show(next, SettingsService.saveSettings(next));
+
+  /// Waits for what is being [saved]. Where the device refuses it, the settings
+  /// are again what is stored, and this throws.
+  Future<void> _kept(Future<void> saved) async {
+    try {
+      await saved;
+    } catch (_) {
+      if (ref.mounted && PreferencesStore.isReady) {
+        state = SettingsService._loadSettingsSync(
+          ref.read(appSettingsHostDefaultsProvider),
+        );
+      }
+      rethrow;
+    }
+  }
+
   Future<void> setNotificationsEnabled(bool value) async {
     _notificationChosen(SettingsService._notificationsEnabledKey);
-    state = state.copyWith(notificationsEnabled: value);
-    await SettingsService.setNotificationsEnabled(value);
+    await _show(
+      state.copyWith(notificationsEnabled: value),
+      SettingsService.setNotificationsEnabled(value),
+    );
   }
 
   /// The switch of what belongs to this device and no account
   /// ([deviceNotificationsEnabled]).
   Future<void> setDeviceNotificationsEnabled(bool value) async {
-    final written = PreferencesStore.put(
+    final written = PreferencesStore.putOrKeep(
       SettingsService._notificationsEnabledKey,
       value,
     );
     // None of the settings changed, but who goes by them goes by this as well.
     ref.notifyListeners();
-    await written;
+    try {
+      await written;
+    } catch (_) {
+      if (ref.mounted) ref.notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> setNotificationSound(bool value) async {
     _notificationChosen(SettingsService._notificationSoundKey);
-    state = state.copyWith(notificationSound: value);
-    await SettingsService.setNotificationSound(value);
+    await _show(
+      state.copyWith(notificationSound: value),
+      SettingsService.setNotificationSound(value),
+    );
   }
 
   Future<void> setNotificationSoundAlways(bool value) async {
     _notificationChosen(SettingsService._notificationSoundAlwaysKey);
-    state = state.copyWith(notificationSoundAlways: value);
-    await SettingsService.setNotificationSoundAlways(value);
+    await _show(
+      state.copyWith(notificationSoundAlways: value),
+      SettingsService.setNotificationSoundAlways(value),
+    );
   }
 
   /// Applies the three server-synced notification prefs fetched from Open WebUI

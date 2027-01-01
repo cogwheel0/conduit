@@ -4797,7 +4797,7 @@ class OptimizedStorageService {
   }
 
   Future<void> setThemeMode(String mode) async {
-    await PreferencesStore.put(_themeModeKey, mode);
+    await PreferencesStore.putOrKeep(_themeModeKey, mode);
   }
 
   String? getThemePaletteId() {
@@ -4805,7 +4805,7 @@ class OptimizedStorageService {
   }
 
   Future<void> setThemePaletteId(String paletteId) async {
-    await PreferencesStore.put(_themePaletteKey, paletteId);
+    await PreferencesStore.putOrKeep(_themePaletteKey, paletteId);
   }
 
   String? getLocaleCode() {
@@ -4814,9 +4814,9 @@ class OptimizedStorageService {
 
   Future<void> setLocaleCode(String? code) async {
     if (code == null || code.isEmpty) {
-      await PreferencesStore.remove(_localeCodeKey);
+      await PreferencesStore.putOrKeep(_localeCodeKey, null);
     } else {
-      await PreferencesStore.put(_localeCodeKey, code);
+      await PreferencesStore.putOrKeep(_localeCodeKey, code);
     }
   }
 

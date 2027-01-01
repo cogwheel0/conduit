@@ -64,7 +64,7 @@ final class SettingsService {
       _container.invalidate(settingsThemeProvider);
     }
     if (patch.uiFontSize case final size?) {
-      await PreferencesStore.put(
+      await PreferencesStore.putOrKeep(
         _uiFontSizeKey,
         size.clamp(kMinUiFontSize, kMaxUiFontSize),
       );

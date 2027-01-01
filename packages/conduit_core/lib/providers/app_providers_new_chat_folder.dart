@@ -29,9 +29,13 @@ class NewChatFolderChoice extends Notifier<String?> {
   Future<void> choose(String? folderId) async {
     final key = scopedPreferenceWriteKey(PreferenceKeys.newChatFolder);
     state = folderId;
-    if (folderId == null) return PreferencesStore.remove(key);
-    _followId();
-    await PreferencesStore.put(key, folderId);
+    if (folderId != null) _followId();
+    try {
+      await PreferencesStore.putOrKeep(key, folderId);
+    } catch (_) {
+      if (ref.mounted) ref.invalidateSelf();
+      rethrow;
+    }
   }
 
   /// A folder made offline gets another id from the server.
