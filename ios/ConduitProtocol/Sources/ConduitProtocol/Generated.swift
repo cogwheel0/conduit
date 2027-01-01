@@ -11189,19 +11189,27 @@ public struct ChannelMessages: Codable, Equatable, Sendable {
   /// A thread's newest page: the message it hangs off, which can be older
   /// than the channel's page. Null when it could not be read.
   public var parent: ChannelMessageDto?
+  /// With the newest page: what was written here and wasn't sent, in the
+  /// order written. Nothing of it goes out by itself. `channels.post` with the
+  /// same words, files and place sends one once more, and asks the server for
+  /// it first; `channels.dropUnsent` lets go of it. One the server turns out to
+  /// have is told as removed.
+  public var unsent: [ChannelUnsentDto]
 
   public init(
     channelId: String,
     parentId: String? = nil,
     messages: [ChannelMessageDto] = [],
     hasOlder: Bool = false,
-    parent: ChannelMessageDto? = nil
+    parent: ChannelMessageDto? = nil,
+    unsent: [ChannelUnsentDto] = []
   ) {
     self.channelId = channelId
     self.parentId = parentId
     self.messages = messages
     self.hasOlder = hasOlder
     self.parent = parent
+    self.unsent = unsent
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -11210,6 +11218,7 @@ public struct ChannelMessages: Codable, Equatable, Sendable {
     case messages
     case hasOlder
     case parent
+    case unsent
   }
 
   public init(from decoder: Decoder) throws {
@@ -11219,6 +11228,7 @@ public struct ChannelMessages: Codable, Equatable, Sendable {
     self.messages = try container.decodeIfPresent([ChannelMessageDto].self, forKey: .messages) ?? []
     self.hasOlder = try container.decodeIfPresent(Bool.self, forKey: .hasOlder) ?? false
     self.parent = try container.decodeIfPresent(ChannelMessageDto.self, forKey: .parent)
+    self.unsent = try container.decodeIfPresent([ChannelUnsentDto].self, forKey: .unsent) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -11228,6 +11238,41 @@ public struct ChannelMessages: Codable, Equatable, Sendable {
     try container.encode(self.messages, forKey: .messages)
     try container.encode(self.hasOlder, forKey: .hasOlder)
     try container.encodeIfPresent(self.parent, forKey: .parent)
+    try container.encode(self.unsent, forKey: .unsent)
+  }
+}
+
+/// A message that wasn't sent, kept on the device until it is or is let go of.
+public struct ChannelUnsentDto: Codable, Equatable, Sendable {
+  /// As it is shown. Its id is this device's.
+  public var message: ChannelMessageDto
+  /// The server's time of the newest message there was as it was written: it
+  /// stands behind that. 0 where there was none, and null where none was known.
+  public var afterMs: Int?
+
+  public init(
+    message: ChannelMessageDto,
+    afterMs: Int? = nil
+  ) {
+    self.message = message
+    self.afterMs = afterMs
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case message
+    case afterMs
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.message = try container.decode(ChannelMessageDto.self, forKey: .message)
+    self.afterMs = try container.decodeIfPresent(Int.self, forKey: .afterMs)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.message, forKey: .message)
+    try container.encodeIfPresent(self.afterMs, forKey: .afterMs)
   }
 }
 
@@ -13799,37 +13844,38 @@ public struct ChatChangeRefused: Codable, Equatable, Sendable {
   public var refusal: ChatRefusalKind
   /// The chat's title. Empty when it has none.
   public var title: String
-  /// The chat. Null from a host that did not say it yet.
-  public var chatId: String?
+  /// The chat, where its own settings weren't taken. Null where they were, as
+  /// its pin, archive, folder or name was refused alone, or its delete.
+  public var settingsOf: String?
 
   public init(
     refusal: ChatRefusalKind,
     title: String,
-    chatId: String? = nil
+    settingsOf: String? = nil
   ) {
     self.refusal = refusal
     self.title = title
-    self.chatId = chatId
+    self.settingsOf = settingsOf
   }
 
   private enum CodingKeys: String, CodingKey {
     case refusal
     case title
-    case chatId
+    case settingsOf
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.refusal = try container.decode(ChatRefusalKind.self, forKey: .refusal)
     self.title = try container.decode(String.self, forKey: .title)
-    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
+    self.settingsOf = try container.decodeIfPresent(String.self, forKey: .settingsOf)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.refusal, forKey: .refusal)
     try container.encode(self.title, forKey: .title)
-    try container.encodeIfPresent(self.chatId, forKey: .chatId)
+    try container.encodeIfPresent(self.settingsOf, forKey: .settingsOf)
   }
 }
 
@@ -36272,6 +36318,9 @@ public struct ModelList: Codable, Equatable, Sendable {
   /// the chat is on a saved Hermes connection that is not the one in use,
   /// whose agent has the same id. A message there asks whether to switch.
   public var selectedName: String?
+  /// The account's own models couldn't be read, and no other service offers
+  /// one: trying again may help, choosing can't.
+  public var accountUnread: Bool
   /// The picker's first list, as mobile's: the pinned models, or with
   /// none pinned the first few, the default and the selected one.
   public var featuredIds: [String]
@@ -36312,6 +36361,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     showImageGenerationModel: Bool = false,
     selectedId: String? = nil,
     selectedName: String? = nil,
+    accountUnread: Bool = false,
     featuredIds: [String] = [],
     moreSections: [ModelSection] = [],
     canPin: Bool = false,
@@ -36325,6 +36375,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.showImageGenerationModel = showImageGenerationModel
     self.selectedId = selectedId
     self.selectedName = selectedName
+    self.accountUnread = accountUnread
     self.featuredIds = featuredIds
     self.moreSections = moreSections
     self.canPin = canPin
@@ -36340,6 +36391,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     case showImageGenerationModel
     case selectedId
     case selectedName
+    case accountUnread
     case featuredIds
     case moreSections
     case canPin
@@ -36356,6 +36408,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.showImageGenerationModel = try container.decodeIfPresent(Bool.self, forKey: .showImageGenerationModel) ?? false
     self.selectedId = try container.decodeIfPresent(String.self, forKey: .selectedId)
     self.selectedName = try container.decodeIfPresent(String.self, forKey: .selectedName)
+    self.accountUnread = try container.decodeIfPresent(Bool.self, forKey: .accountUnread) ?? false
     self.featuredIds = try container.decodeIfPresent([String].self, forKey: .featuredIds) ?? []
     self.moreSections = try container.decodeIfPresent([ModelSection].self, forKey: .moreSections) ?? []
     self.canPin = try container.decodeIfPresent(Bool.self, forKey: .canPin) ?? false
@@ -36372,6 +36425,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     try container.encode(self.showImageGenerationModel, forKey: .showImageGenerationModel)
     try container.encodeIfPresent(self.selectedId, forKey: .selectedId)
     try container.encodeIfPresent(self.selectedName, forKey: .selectedName)
+    try container.encode(self.accountUnread, forKey: .accountUnread)
     try container.encode(self.featuredIds, forKey: .featuredIds)
     try container.encode(self.moreSections, forKey: .moreSections)
     try container.encode(self.canPin, forKey: .canPin)
@@ -36546,31 +36600,39 @@ public struct ModelSection: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
-/// answer waits for no list: `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
+/// message without a model. `models.changed` tells what the reading brought.
 public struct RefreshModels: Codable, Equatable, Sendable {
   /// The person asked for it (Sync Now): read now, not only once the list is
   /// a minute old, as for a picker that opens.
   public var asked: Bool
+  /// Answered once the lists are read and the default is worked out, or can't
+  /// be, five seconds later at most; otherwise at once.
+  public var wait: Bool
 
   public init(
-    asked: Bool = false
+    asked: Bool = false,
+    wait: Bool = false
   ) {
     self.asked = asked
+    self.wait = wait
   }
 
   private enum CodingKeys: String, CodingKey {
     case asked
+    case wait
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.asked = try container.decodeIfPresent(Bool.self, forKey: .asked) ?? false
+    self.wait = try container.decodeIfPresent(Bool.self, forKey: .wait) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.asked, forKey: .asked)
+    try container.encode(self.wait, forKey: .wait)
   }
 }
 
@@ -57065,6 +57127,15 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChannelMessageDto
   }
 
+  /// Lets go of a message of `channels.messages`' `unsent`.
+  ///
+  /// `channels.dropUnsent`: ChannelMessageRef -> OkResult.
+  public enum ChannelsDropUnsent: ConduitMethod {
+    public static let name = "channels.dropUnsent"
+    public typealias Params = ConduitProtocol.ChannelMessageRef
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// `channels.editMessage`: ChannelMessageEdit -> ChannelMessageDto.
   public enum ChannelsEditMessage: ConduitMethod {
     public static let name = "channels.editMessage"
@@ -59069,6 +59140,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "channels.leave", params: "ChannelRef", result: "ChannelList"),
   MethodSpec(name: "channels.messages", params: "ChannelMessagesQuery", result: "ChannelMessages"),
   MethodSpec(name: "channels.post", params: "ChannelPost", result: "ChannelMessageDto"),
+  MethodSpec(name: "channels.dropUnsent", params: "ChannelMessageRef", result: "OkResult"),
   MethodSpec(name: "channels.editMessage", params: "ChannelMessageEdit", result: "ChannelMessageDto"),
   MethodSpec(name: "channels.deleteMessage", params: "ChannelMessageRef", result: "OkResult"),
   MethodSpec(name: "channels.react", params: "ChannelReact", result: "OkResult"),
@@ -60228,6 +60300,7 @@ public enum Conformance {
     "ChannelSummary",
     "ChannelTyping",
     "ChannelTypingUsers",
+    "ChannelUnsentDto",
     "ChannelUser",
     "ChatAbilities",
     "ChatChangeRefused",
@@ -61134,6 +61207,7 @@ public enum Conformance {
     case "ChannelSummary": return try json.roundTrip(ChannelSummary.self)
     case "ChannelTyping": return try json.roundTrip(ChannelTyping.self)
     case "ChannelTypingUsers": return try json.roundTrip(ChannelTypingUsers.self)
+    case "ChannelUnsentDto": return try json.roundTrip(ChannelUnsentDto.self)
     case "ChannelUser": return try json.roundTrip(ChannelUser.self)
     case "ChatAbilities": return try json.roundTrip(ChatAbilities.self)
     case "ChatChangeRefused": return try json.roundTrip(ChatChangeRefused.self)
@@ -62039,7 +62113,7 @@ let wireEntries: [UInt64] = [
   0x6888bc1a25b4, // dto ChannelMessageDto
   0x6ec1b9e03883, // dto ChannelMessageEdit
   0xd84f636ce5ee, // dto ChannelMessageRef
-  0xe231b69473c8, // dto ChannelMessages
+  0x8b7ac78098ee, // dto ChannelMessages
   0x7ba84b742c65, // dto ChannelMessagesChanged
   0x05a82657761b, // dto ChannelMessagesQuery
   0x20e0853491ec, // dto ChannelMute
@@ -62053,9 +62127,10 @@ let wireEntries: [UInt64] = [
   0x1d780a833473, // dto ChannelSummary
   0xab22fc01d0c4, // dto ChannelTyping
   0xc8864559b582, // dto ChannelTypingUsers
+  0xc13380fd65bc, // dto ChannelUnsentDto
   0x8219208b22be, // dto ChannelUser
   0x243ba0b41570, // dto ChatAbilities
-  0x027cc72743f3, // dto ChatChangeRefused
+  0x751d3f83ff63, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
   0xc04c4715e8de, // dto ChatDataSummary
@@ -62438,7 +62513,7 @@ let wireEntries: [UInt64] = [
   0xaa6b02eb6b77, // dto ModelControlList
   0x83baa1ad5411, // dto ModelControlOptionDto
   0x112b733f99fb, // dto ModelControlsQuery
-  0xf57515986c85, // dto ModelList
+  0xc95bda277bc2, // dto ModelList
   0x8e46d4b33e78, // dto ModelListQuery
   0x375f552aa9db, // dto ModelOptionsDto
   0x069e880c2533, // dto ModelOptionsQuery
@@ -62526,7 +62601,7 @@ let wireEntries: [UInt64] = [
   0x77a0d4a9c73c, // dto RecordingStarted
   0x0440612bc335, // dto RecordingTarget
   0x576750058bb8, // dto RecordingTranscribe
-  0x15b55aa3d42c, // dto RefreshModels
+  0x430d73deee75, // dto RefreshModels
   0x090d4b83494e, // dto RegenerateTurn
   0xfdef94f13920, // dto ReleaseNoteBullet
   0x9dee014747c9, // dto ReleaseNoteDto
@@ -63059,6 +63134,7 @@ let wireEntries: [UInt64] = [
   0xc10817ae2dd0, // method channels.appAction
   0x65b11a213306, // method channels.delete
   0xd921204a5e02, // method channels.deleteMessage
+  0xf24e71fee71b, // method channels.dropUnsent
   0xb709368cf2d0, // method channels.editMessage
   0x0e3902dc18ea, // method channels.focus
   0x610c974e4416, // method channels.leave
@@ -63730,6 +63806,7 @@ let wireEntries: [UInt64] = [
   0x852b1601bb6d, // name ConduitMethods.channelsAppAction
   0x57e3322df0c4, // name ConduitMethods.channelsDelete
   0xef84b77f8451, // name ConduitMethods.channelsDeleteMessage
+  0xaeb8cb04b36b, // name ConduitMethods.channelsDropUnsent
   0x55ba16530d32, // name ConduitMethods.channelsEditMessage
   0xaad2aa477573, // name ConduitMethods.channelsFocus
   0x6956978abcd8, // name ConduitMethods.channelsLeave

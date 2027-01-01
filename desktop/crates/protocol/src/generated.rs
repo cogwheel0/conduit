@@ -5013,6 +5013,25 @@ pub struct ChannelMessages {
     /// than the channel's page. Null when it could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ChannelMessageDto>,
+    /// With the newest page: what was written here and wasn't sent, in the
+    /// order written. Nothing of it goes out by itself. `channels.post` with the
+    /// same words, files and place sends one once more, and asks the server for
+    /// it first; `channels.dropUnsent` lets go of it. One the server turns out to
+    /// have is told as removed.
+    #[serde(default)]
+    pub unsent: Vec<ChannelUnsentDto>,
+}
+
+/// A message that wasn't sent, kept on the device until it is or is let go of.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelUnsentDto {
+    /// As it is shown. Its id is this device's.
+    pub message: ChannelMessageDto,
+    /// The server's time of the newest message there was as it was written: it
+    /// stands behind that. 0 where there was none, and null where none was known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_ms: Option<i64>,
 }
 
 /// Params for `channels.post`.
@@ -5973,9 +5992,10 @@ pub struct ChatChangeRefused {
     pub refusal: ChatRefusalKind,
     /// The chat's title. Empty when it has none.
     pub title: String,
-    /// The chat. Null from a host that did not say it yet.
+    /// The chat, where its own settings weren't taken. Null where they were, as
+    /// its pin, archive, folder or name was refused alone, or its delete.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chat_id: Option<String>,
+    pub settings_of: Option<String>,
 }
 
 /// What a chat's More menu offers for its own settings (Open WebUI only).
@@ -15307,6 +15327,10 @@ pub struct ModelList {
     /// whose agent has the same id. A message there asks whether to switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_name: Option<String>,
+    /// The account's own models couldn't be read, and no other service offers
+    /// one: trying again may help, choosing can't.
+    #[serde(default)]
+    pub account_unread: bool,
     /// The picker's first list, as mobile's: the pinned models, or with
     /// none pinned the first few, the default and the selected one.
     #[serde(default)]
@@ -15410,8 +15434,8 @@ pub struct ModelSection {
     pub ids: Vec<String>,
 }
 
-/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
-/// answer waits for no list: `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
+/// message without a model. `models.changed` tells what the reading brought.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshModels {
@@ -15419,6 +15443,10 @@ pub struct RefreshModels {
     /// a minute old, as for a picker that opens.
     #[serde(default)]
     pub asked: bool,
+    /// Answered once the lists are read and the default is worked out, or can't
+    /// be, five seconds later at most; otherwise at once.
+    #[serde(default)]
+    pub wait: bool,
 }
 
 /// Params for `models.setPinned`.
@@ -27458,6 +27486,18 @@ pub mod methods {
         type Result = super::ChannelMessageDto;
     }
 
+    /// Lets go of a message of `channels.messages`' `unsent`.
+    ///
+    /// `channels.dropUnsent`: ChannelMessageRef -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChannelsDropUnsent;
+
+    impl RpcMethod for ChannelsDropUnsent {
+        const NAME: &'static str = "channels.dropUnsent";
+        type Params = super::ChannelMessageRef;
+        type Result = super::OkResult;
+    }
+
     /// `channels.editMessage`: ChannelMessageEdit -> ChannelMessageDto.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct ChannelsEditMessage;
@@ -31493,6 +31533,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("ChannelMessageDto"),
     },
     MethodSpec {
+        name: "channels.dropUnsent",
+        params: Some("ChannelMessageRef"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "channels.editMessage",
         params: Some("ChannelMessageEdit"),
         result: Some("ChannelMessageDto"),
@@ -33661,6 +33706,7 @@ pub mod conformance {
         "ChannelSummary",
         "ChannelTyping",
         "ChannelTypingUsers",
+        "ChannelUnsentDto",
         "ChannelUser",
         "ChatAbilities",
         "ChatChangeRefused",
@@ -34581,6 +34627,7 @@ pub mod conformance {
             "ChannelSummary" => roundtrip::<super::ChannelSummary>(json),
             "ChannelTyping" => roundtrip::<super::ChannelTyping>(json),
             "ChannelTypingUsers" => roundtrip::<super::ChannelTypingUsers>(json),
+            "ChannelUnsentDto" => roundtrip::<super::ChannelUnsentDto>(json),
             "ChannelUser" => roundtrip::<super::ChannelUser>(json),
             "ChatAbilities" => roundtrip::<super::ChatAbilities>(json),
             "ChatChangeRefused" => roundtrip::<super::ChatChangeRefused>(json),
@@ -35496,7 +35543,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6888bc1a25b4, // dto ChannelMessageDto
     0x6ec1b9e03883, // dto ChannelMessageEdit
     0xd84f636ce5ee, // dto ChannelMessageRef
-    0xe231b69473c8, // dto ChannelMessages
+    0x8b7ac78098ee, // dto ChannelMessages
     0x7ba84b742c65, // dto ChannelMessagesChanged
     0x05a82657761b, // dto ChannelMessagesQuery
     0x20e0853491ec, // dto ChannelMute
@@ -35510,9 +35557,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1d780a833473, // dto ChannelSummary
     0xab22fc01d0c4, // dto ChannelTyping
     0xc8864559b582, // dto ChannelTypingUsers
+    0xc13380fd65bc, // dto ChannelUnsentDto
     0x8219208b22be, // dto ChannelUser
     0x243ba0b41570, // dto ChatAbilities
-    0x027cc72743f3, // dto ChatChangeRefused
+    0x751d3f83ff63, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
     0xc04c4715e8de, // dto ChatDataSummary
@@ -35895,7 +35943,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaa6b02eb6b77, // dto ModelControlList
     0x83baa1ad5411, // dto ModelControlOptionDto
     0x112b733f99fb, // dto ModelControlsQuery
-    0xf57515986c85, // dto ModelList
+    0xc95bda277bc2, // dto ModelList
     0x8e46d4b33e78, // dto ModelListQuery
     0x375f552aa9db, // dto ModelOptionsDto
     0x069e880c2533, // dto ModelOptionsQuery
@@ -35983,7 +36031,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x77a0d4a9c73c, // dto RecordingStarted
     0x0440612bc335, // dto RecordingTarget
     0x576750058bb8, // dto RecordingTranscribe
-    0x15b55aa3d42c, // dto RefreshModels
+    0x430d73deee75, // dto RefreshModels
     0x090d4b83494e, // dto RegenerateTurn
     0xfdef94f13920, // dto ReleaseNoteBullet
     0x9dee014747c9, // dto ReleaseNoteDto
@@ -36516,6 +36564,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc10817ae2dd0, // method channels.appAction
     0x65b11a213306, // method channels.delete
     0xd921204a5e02, // method channels.deleteMessage
+    0xf24e71fee71b, // method channels.dropUnsent
     0xb709368cf2d0, // method channels.editMessage
     0x0e3902dc18ea, // method channels.focus
     0x610c974e4416, // method channels.leave
@@ -37187,6 +37236,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x852b1601bb6d, // name ConduitMethods.channelsAppAction
     0x57e3322df0c4, // name ConduitMethods.channelsDelete
     0xef84b77f8451, // name ConduitMethods.channelsDeleteMessage
+    0xaeb8cb04b36b, // name ConduitMethods.channelsDropUnsent
     0x55ba16530d32, // name ConduitMethods.channelsEditMessage
     0xaad2aa477573, // name ConduitMethods.channelsFocus
     0x6956978abcd8, // name ConduitMethods.channelsLeave

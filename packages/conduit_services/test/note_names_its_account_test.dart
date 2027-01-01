@@ -70,7 +70,6 @@ void main() {
   late NotesService notes;
   late Directory dir;
   late _Holder holder;
-  final session = Object();
 
   setUp(() async {
     final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
@@ -132,7 +131,11 @@ void main() {
         primaryAccountProvider.overrideWith(
           (ref) => PrimaryAccountRef(PrimaryAccountKind.openWebUi, active()),
         ),
-        openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
+        // Another one with each account, as the app signs out in between.
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) {
+          ref.watch(currentUserProvider2.select((user) => user?.id));
+          return Object();
+        }),
         workspaceCapabilitiesProvider.overrideWith(
           (ref) async => throw StateError('offline'),
         ),

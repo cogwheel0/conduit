@@ -146,17 +146,10 @@ fn an_answer_is_saved_unless_the_account_has_temporary_chats_alone(cx: &mut Test
     }
 }
 
-/// Where Hermes is comes, or changes, once the composer has settled: Send goes by it.
-#[gpui_kit::test]
-fn send_waits_by_where_the_agent_is_now(cx: &mut TestAppContext) {
+/// The background service answers.
+pub(super) fn connect(stores: &Stores, vcx: &mut VisualTestContext) {
     use conduit_daemon::rpc::{ConnectionState, Handshake};
 
-    let (_daemon, stores, view, vcx, _temp) = bench(cx);
-    let store = view.read_with(vcx, |v, _| v.composer_store.clone());
-    let agent = serde_json::json!({"id": "hermes:agent:fern", "name": "Fern"});
-    store.update(vcx, |c, cx| {
-        c.set_mention(serde_json::from_value(agent).ok(), cx)
-    });
     stores.connection.update(vcx, |c, cx| {
         c.rpc = ConnectionState::Connected(Handshake {
             protocol_version: "1.0.0".into(),
@@ -170,6 +163,18 @@ fn send_waits_by_where_the_agent_is_now(cx: &mut TestAppContext) {
         cx.notify();
     });
     vcx.run_until_parked();
+}
+
+/// Where Hermes is comes, or changes, once the composer has settled: Send goes by it.
+#[gpui_kit::test]
+fn send_waits_by_where_the_agent_is_now(cx: &mut TestAppContext) {
+    let (_daemon, stores, view, vcx, _temp) = bench(cx);
+    let store = view.read_with(vcx, |v, _| v.composer_store.clone());
+    let agent = serde_json::json!({"id": "hermes:agent:fern", "name": "Fern"});
+    store.update(vcx, |c, cx| {
+        c.set_mention(serde_json::from_value(agent).ok(), cx)
+    });
+    connect(&stores, vcx);
     let offline =
         |vcx: &mut VisualTestContext| view.read_with(vcx, |v, cx| v.composer.read(cx).offline);
     assert!(!offline(vcx), "the premise: nothing else holds Send back");

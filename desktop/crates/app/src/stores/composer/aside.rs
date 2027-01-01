@@ -461,7 +461,7 @@ impl ComposerStore {
     }
 
     /// Files and Send wait for what the model shown now takes.
-    fn ask_shown_models_options(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn ask_shown_models_options(&mut self, cx: &mut Context<Self>) {
         // Pending: asked for the model that has gone, whose answer is dropped.
         if self.route_pending || !self.options_answered() {
             self.refresh_options(cx);

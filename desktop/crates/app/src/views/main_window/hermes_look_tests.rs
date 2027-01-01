@@ -424,7 +424,7 @@ fn no_hermes_message_shows_while_its_lists_are_read_again(cx: &mut TestAppContex
     let list_failed_archived = list.clone();
     daemon.returns::<methods::HermesSessions>(conduit_protocol::HermesSessions {
         archived_failed: false,
-        ..list
+        ..list.clone()
     });
     daemon.returns::<methods::HermesRoomsList>(
         serde_json::from_value(json!({"available": true, "failed": true, "rooms": []})).unwrap(),
@@ -538,6 +538,48 @@ fn no_hermes_message_shows_while_its_lists_are_read_again(cx: &mut TestAppContex
         assert_eq!(hints(vcx), [], "sync: {sync}");
         drop(held);
         vcx.run_until_parked();
+    }
+
+    // The gateway is back, as the first of the lists read by itself shows: what
+    // the others said of the outage goes, and they are read at once. Rooms that
+    // can't be read after it either are told.
+    vcx.update(|_, cx| crate::stores::list_retry::wire_in(&stores, |_| true, cx));
+    for (rooms_first, lasts) in [(false, false), (true, false), (false, true)] {
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.once::<methods::HermesRoomsList>(Err(unreachable()));
+        by_itself(vcx);
+        assert_eq!(hints(vcx), [AreaHint::Failed]);
+        daemon.returns::<methods::HermesSessions>(conduit_protocol::HermesSessions {
+            archived_failed: false,
+            ..list.clone()
+        });
+        daemon.returns::<methods::HermesRoomsList>(
+            serde_json::from_value(json!({"available": true, "failed": lasts, "rooms": []}))
+                .unwrap(),
+        );
+        let before = daemon.calls::<methods::HermesRoomsList>().len();
+        if rooms_first {
+            let held = daemon.hold::<methods::HermesSessions>();
+            stores.hermes_rooms.update(vcx, |h, cx| h.refresh(cx));
+            assert_eq!(hints(vcx), []);
+            drop(held);
+        } else {
+            let held = (
+                daemon.hold::<methods::HermesBotsList>(),
+                daemon.hold::<methods::HermesRoomsList>(),
+            );
+            stores
+                .areas
+                .update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
+            assert_eq!(hints(vcx), []);
+            drop(held);
+        }
+        match lasts {
+            true => assert_eq!(hints(vcx), [AreaHint::RoomsFailed]),
+            false => assert_eq!(hints(vcx), []),
+        }
+        let read = daemon.calls::<methods::HermesRoomsList>().len() - before;
+        assert_eq!(read, if lasts { 2 } else { 1 });
     }
 }
 
