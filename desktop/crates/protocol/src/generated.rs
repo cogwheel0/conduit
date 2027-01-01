@@ -15736,13 +15736,16 @@ pub struct NotePageDto {
 }
 
 /// Params for `notes.get` and `notes.discardDraft`: the note, and the page (by
-/// default the main page). `accountId`: as in `NoteRef`.
+/// default the main page). `accountId`: as in `NoteRef`. With `newest` `notes.get`
+/// asks the server before it takes the note stored here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteOpen {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    #[serde(default)]
+    pub newest: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
 }
@@ -35859,7 +35862,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9c6e3bc238e4, // dto NoteDetail
     0xf411f8b057d0, // dto NoteFile
     0x2da4772929c8, // dto NoteList
-    0xa626f3d0f16a, // dto NoteOpen
+    0x4b5c8ba30674, // dto NoteOpen
     0x63507e5d4803, // dto NotePageDto
     0x8289b9fcb4a9, // dto NotePin
     0x3b4558ffda3a, // dto NoteQuery

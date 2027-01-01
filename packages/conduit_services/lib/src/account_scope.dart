@@ -200,13 +200,16 @@ final class AccountScope {
 
   /// Whether the account in charge is still the one the request began
   /// under, with nothing changed in between.
-  bool get isCurrent {
-    final now = AccountScope.capture(_container);
-    return now.primary == primary &&
-        identical(now._session, _session) &&
-        now.preferenceAccount == preferenceAccount &&
-        now._switches == _switches;
-  }
+  bool get isCurrent => AccountScope.capture(_container).stay == stay;
+
+  /// This stay of the account in charge, as a key: another one once it was
+  /// away, or has another session.
+  Object get stay => (
+    primary,
+    _session,
+    preferenceAccount,
+    _switches,
+  );
 
   /// Refuses with `auth.sessionExpired`, `reason: account`, once another
   /// account is in charge than the one the request began under. [what]

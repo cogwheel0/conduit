@@ -55,6 +55,7 @@
   "desktopNoteEnhancing": "Wird verbessert …",
   "desktopNoteGeneratingTitle": "Titel wird erstellt …",
   "desktopNoteLoadFailed": "Diese Notiz konnte nicht geöffnet werden.",
+  "desktopNoteShownInCopy": "Der hier gezeigte Text ist in einer Konfliktkopie. Die Notiz selbst hat die andere Version.",
   "desktopNoteCopyKept": "Diese Notiz wurde an zwei Stellen geändert. Die andere Version ist in einer Konfliktkopie.",
   "desktopNoteOpenCopy": "Kopie öffnen",
   "desktopNoteUnsavedTitle": "Änderungen an „{title}“ behalten?",

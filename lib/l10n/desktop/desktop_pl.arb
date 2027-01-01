@@ -55,6 +55,7 @@
   "desktopNoteEnhancing": "Ulepszanie…",
   "desktopNoteGeneratingTitle": "Generowanie tytułu…",
   "desktopNoteLoadFailed": "Nie udało się otworzyć tej notatki.",
+  "desktopNoteShownInCopy": "Tekst widoczny tutaj jest w kopii konfliktowej. Sama notatka ma drugą wersję.",
   "desktopNoteCopyKept": "Ta notatka została zmieniona w dwóch miejscach. Druga wersja jest w kopii konfliktowej.",
   "desktopNoteOpenCopy": "Otwórz kopię",
   "desktopNoteUnsavedTitle": "Zachować zmiany w „{title}”?",

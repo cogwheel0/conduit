@@ -55,6 +55,7 @@
   "desktopNoteEnhancing": "正在增强…",
   "desktopNoteGeneratingTitle": "正在生成标题…",
   "desktopNoteLoadFailed": "无法打开此笔记。",
+  "desktopNoteShownInCopy": "此处显示的文本保存在冲突副本中。笔记本身是另一个版本。",
   "desktopNoteCopyKept": "此笔记在两处被更改。另一个版本保存在冲突副本中。",
   "desktopNoteOpenCopy": "打开副本",
   "desktopNoteUnsavedTitle": "保留对“{title}”的更改？",
