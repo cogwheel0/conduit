@@ -18837,25 +18837,34 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
 /// `context.search` and `files.list`.
 public struct ComposerSearch: Codable, Equatable, Sendable {
   public var query: String
+  /// For `skills.search`: asks for the skills on this chat's Open Terminal
+  /// alone, each marked [SkillSummary.onTerminal]. A search without it lists
+  /// the server's.
+  public var onTerminalOf: ComposerOptionsQuery?
 
   public init(
-    query: String = ""
+    query: String = "",
+    onTerminalOf: ComposerOptionsQuery? = nil
   ) {
     self.query = query
+    self.onTerminalOf = onTerminalOf
   }
 
   private enum CodingKeys: String, CodingKey {
     case query
+    case onTerminalOf
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.onTerminalOf = try container.decodeIfPresent(ComposerOptionsQuery.self, forKey: .onTerminalOf)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.query, forKey: .query)
+    try container.encodeIfPresent(self.onTerminalOf, forKey: .onTerminalOf)
   }
 }
 
@@ -18933,21 +18942,26 @@ public struct SkillSummary: Codable, Equatable, Sendable {
   public var id: String
   public var name: String
   public var description: String?
+  /// It is on the chat's Open Terminal, not on the server.
+  public var onTerminal: Bool
 
   public init(
     id: String,
     name: String,
-    description: String? = nil
+    description: String? = nil,
+    onTerminal: Bool = false
   ) {
     self.id = id
     self.name = name
     self.description = description
+    self.onTerminal = onTerminal
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case name
     case description
+    case onTerminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -18955,6 +18969,7 @@ public struct SkillSummary: Codable, Equatable, Sendable {
     self.id = try container.decode(String.self, forKey: .id)
     self.name = try container.decode(String.self, forKey: .name)
     self.description = try container.decodeIfPresent(String.self, forKey: .description)
+    self.onTerminal = try container.decodeIfPresent(Bool.self, forKey: .onTerminal) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18962,6 +18977,7 @@ public struct SkillSummary: Codable, Equatable, Sendable {
     try container.encode(self.id, forKey: .id)
     try container.encode(self.name, forKey: .name)
     try container.encodeIfPresent(self.description, forKey: .description)
+    try container.encode(self.onTerminal, forKey: .onTerminal)
   }
 }
 
@@ -61999,7 +62015,7 @@ let wireEntries: [UInt64] = [
   0xa0ae96eac036, // dto ComposerMentionDto
   0x9ca38fe65eeb, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
-  0x2e0edad6f705, // dto ComposerSearch
+  0xdd7e81171b16, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
   0x826e51b18265, // dto ComputerHandleRef
   0x4c40743d4861, // dto ComputerOpen
@@ -62482,7 +62498,7 @@ let wireEntries: [UInt64] = [
   0x01687655ad35, // dto SignInHttpsRequest
   0xaf1a29b777fa, // dto SignOutAll
   0x2292161bdeae, // dto SkillList
-  0x51b3c5867d86, // dto SkillSummary
+  0xeceec1785798, // dto SkillSummary
   0x292b657a0d61, // dto SpeechCommand
   0x1b482879ca31, // dto SpeechPreview
   0xaeaef44f5af9, // dto SpeechProgress
