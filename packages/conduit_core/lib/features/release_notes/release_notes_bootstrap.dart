@@ -21,12 +21,20 @@ Future<void> captureReleaseNotesInstallProvenance() async {
   if (PreferencesStore.containsKey(PreferenceKeys.lastSeenReleaseVersion)) {
     return;
   }
-  if (_usedWithoutRecord()) {
+  if (!PreferencesStore.containsKey(
+    PreferenceKeys.releaseNotesUnrecordedUseChecked,
+  )) {
+    if (_usedWithoutRecord()) {
+      await PreferencesStore.put(
+        PreferenceKeys.lastSeenReleaseVersion,
+        releaseNotesUnrecordedBaselineVersion,
+      );
+      return;
+    }
     await PreferencesStore.put(
-      PreferenceKeys.lastSeenReleaseVersion,
-      releaseNotesUnrecordedBaselineVersion,
+      PreferenceKeys.releaseNotesUnrecordedUseChecked,
+      true,
     );
-    return;
   }
   if (PreferencesStore.containsKey(
     PreferenceKeys.releaseNotesExistingInstallAtBootstrap,
@@ -53,9 +61,9 @@ String? releaseNotesPreviousVersionForEvaluation(String? lastSeenVersion) {
       : null;
 }
 
-/// Whether LibreChat or an Apple model is in charge as the app starts, with no
-/// version recorded. This version records its own as soon as one can be used,
-/// so an older one was. An Apple model is Direct without a saved connection.
+/// Whether LibreChat or an Apple model is in charge. At the first start that
+/// looks, only an older version can have put it there. An Apple model is Direct
+/// without a saved connection.
 bool _usedWithoutRecord() =>
     switch (PreferencesStore.getString(PreferenceKeys.preferredBackend)) {
       'libreChat' => true,

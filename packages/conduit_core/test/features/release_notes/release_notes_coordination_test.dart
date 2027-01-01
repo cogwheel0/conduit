@@ -44,6 +44,7 @@ void main() {
       bool directConfigured = false,
       String? recorded,
     }) async {
+      PreferencesStore.debugOverride(store = InMemoryKeyValueStore());
       await store.setBool(
         PreferenceKeys.releaseNotesExistingInstallAtBootstrap,
         false,
@@ -96,11 +97,17 @@ void main() {
       ).isNull();
     });
 
-    test('a fresh installation stays one after its first start', () async {
-      await captureReleaseNotesInstallProvenance();
-      check(readReleaseNotesLastSeenVersion()).isNull();
-      await captureReleaseNotesInstallProvenance();
-      check(readReleaseNotesLastSeenVersion()).isNull();
+    test('a fresh installation stays one, also when it is closed before the '
+        'backend it chose can be used', () async {
+      for (final backend in [PreferredBackend.libreChat, PreferredBackend.direct]) {
+        PreferencesStore.debugOverride(store = InMemoryKeyValueStore());
+        await captureReleaseNotesInstallProvenance();
+        check(readReleaseNotesLastSeenVersion()).isNull();
+        await store.setString(PreferenceKeys.preferredBackend, backend.name);
+        await captureReleaseNotesInstallProvenance();
+        check(because: backend.name, readReleaseNotesLastSeenVersion())
+            .isNull();
+      }
     });
   });
 

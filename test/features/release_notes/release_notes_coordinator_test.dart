@@ -1,16 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
-import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
-import 'package:conduit_core/features/hermes/models/hermes_config.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-import 'package:conduit_core/providers/primary_account_providers.dart';
+import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import 'package:conduit/features/release_notes/data/release_notes_repository.dart';
 import 'package:conduit/features/release_notes/models/release_note.dart';
 import 'package:conduit_core/features/release_notes/release_notes_bootstrap.dart';
@@ -145,144 +141,34 @@ void main() {
     );
   });
 
-  // What 4.4.0 leaves behind for each. It recorded no version for LibreChat
-  // nor for an Apple model.
-  final direct = DirectConnectionProfile(
-    id: 'pier',
-    name: 'Pier',
-    adapterKey: 'ollama',
-    baseUrl: 'http://pier.example:11434',
-  );
-  const hermes = HermesConfig(
-    enabled: true,
-    baseUrl: 'https://hermes.example/v1',
-    apiKey: 'key',
-  );
-  const signedIn = AuthNavigationState.authenticated;
-  const needsLogin = AuthNavigationState.needsLogin;
-  for (final (name, stored, ready) in [
-    (
-      'Open WebUI',
-      {PreferenceKeys.lastSeenReleaseVersion: '4.4.0'},
-      <Override>[],
-    ),
-    (
-      'LibreChat',
-      {PreferenceKeys.preferredBackend: PreferredBackend.libreChat.name},
-      [libreChatAuthNavigationStateProvider.overrideWithValue(signedIn)],
-    ),
-    (
-      'Direct',
-      {
-        PreferenceKeys.lastSeenReleaseVersion: '4.4.0',
-        PreferenceKeys.preferredBackend: PreferredBackend.direct.name,
-        PreferenceKeys.directConnectionsConfigured: true,
-      },
-      [
-        effectiveDirectConnectionProfilesProvider.overrideWithValue(
-          AsyncData([direct]),
-        ),
-      ],
-    ),
-    (
-      'an Apple model',
-      {PreferenceKeys.preferredBackend: PreferredBackend.direct.name},
-      [
-        effectiveDirectConnectionProfilesProvider.overrideWithValue(
-          AsyncData([DirectConnectionProfile.appleOnDevice()]),
-        ),
-      ],
-    ),
-    (
-      'Hermes',
-      {
-        PreferenceKeys.lastSeenReleaseVersion: '4.4.0',
-        PreferenceKeys.preferredBackend: PreferredBackend.hermes.name,
-        PreferenceKeys.hermesEnabled: true,
-      },
-      [hermesConfigProvider.overrideWithBuild((_, _) => hermes)],
-    ),
-  ]) {
-    testWidgets('an update is told with $name alone', (tester) async {
-      SharedPreferences.setMockInitialValues({
-        PreferenceKeys.releaseNotesExistingInstallAtBootstrap: false,
-        ...stored,
-      });
-      PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
-      await captureReleaseNotesInstallProvenance();
-
-      await tester.pumpWidget(
-        _app(
-          authState: name == 'Open WebUI' ? signedIn : needsLogin,
-          packageVersion: '4.5.0',
-          showBanner: true,
-          overrides: ready,
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-
-      expect(find.text("What's New in 4.5.0"), findsOneWidget);
-      expect(
-        PreferencesStore.getString(PreferenceKeys.lastSeenReleaseVersion),
-        '4.5.0',
-      );
-    });
-
-    testWidgets('a fresh installation with $name is told nothing', (
-      tester,
-    ) async {
-      await captureReleaseNotesInstallProvenance();
-      // Set up after the start.
-      for (final MapEntry(:key, :value) in stored.entries) {
-        if (key == PreferenceKeys.lastSeenReleaseVersion) continue;
-        await PreferencesStore.put(key, value);
-      }
-
-      await tester.pumpWidget(
-        _app(
-          authState: name == 'Open WebUI' ? signedIn : needsLogin,
-          packageVersion: '4.5.0',
-          showBanner: true,
-          overrides: ready,
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-
-      expect(find.byKey(releaseNotesBannerKey), findsNothing);
-      expect(
-        PreferencesStore.getString(PreferenceKeys.lastSeenReleaseVersion),
-        '4.5.0',
-      );
-    });
-  }
-
-  testWidgets('LibreChat waits for its own sign-in', (tester) async {
+  testWidgets('shows once the backend in charge can be used', (tester) async {
     SharedPreferences.setMockInitialValues({
       PreferenceKeys.lastSeenReleaseVersion: '3.3.1',
-      PreferenceKeys.preferredBackend: PreferredBackend.libreChat.name,
     });
     PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+    final ready = NotifierProvider<_Ready, bool>(_Ready.new);
 
     await tester.pumpWidget(
       _app(
         showBanner: true,
         overrides: [
-          libreChatAuthNavigationStateProvider.overrideWithValue(
-            AuthNavigationState.needsLogin,
-          ),
+          chatEntryReadyProvider.overrideWith((ref) => ref.watch(ready)),
         ],
       ),
     );
+    await tester.pump(const Duration(milliseconds: 100));
+    check(find.byKey(releaseNotesBannerKey).evaluate()).isEmpty();
+    check(PreferencesStore.getString(PreferenceKeys.lastSeenReleaseVersion))
+        .equals('3.3.1');
+
+    ProviderScope.containerOf(tester.element(find.text('Home')))
+        .read(ready.notifier)
+        .becomes(true);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-
-    expect(find.byKey(releaseNotesBannerKey), findsNothing);
-    expect(
-      PreferencesStore.getString(PreferenceKeys.lastSeenReleaseVersion),
-      '3.3.1',
-    );
+    check(find.text("What's New in 3.3.2").evaluate()).length.equals(1);
+    check(PreferencesStore.getString(PreferenceKeys.lastSeenReleaseVersion))
+        .equals('3.3.2');
   });
 
   testWidgets('does not show before the user is authenticated', (tester) async {
@@ -519,14 +405,6 @@ class _FakeNotesBundle extends CachingAssetBundle {
         ],
       },
       {
-        'version': '4.5.0',
-        'title': 'Conduit 4.5',
-        'intro': 'Welcome to Conduit 4.5.',
-        'bullets': [
-          {'text': 'For every backend'},
-        ],
-      },
-      {
         'version': '4.0.1',
         'title': 'Conduit 4.0',
         'intro': 'Welcome to Conduit 4.0.',
@@ -566,6 +444,13 @@ class _FakeNotesBundle extends CachingAssetBundle {
     }
     throw FlutterError('missing asset: $key');
   }
+}
+
+class _Ready extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void becomes(bool value) => state = value;
 }
 
 class _DeferredReleaseNotesRepository extends ReleaseNotesRepository {
