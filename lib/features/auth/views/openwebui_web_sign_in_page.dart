@@ -368,7 +368,9 @@ class _OpenWebUiWebSignInPageState
         // a script or a redirect taking the whole window) leaves the sign-in
         // nowhere to go: it ends, with Retry. A frame inside the page is
         // only stopped; images, scripts and requests are not navigations.
-        if (action.isForMainFrame) {
+        // A page that shows and asks for another app stays.
+        if (action.isForMainFrame &&
+            (_loading || !leadsToAnotherApp(action.request.url))) {
           _manager.cancelOpenWebUiWebSignIn(
             callbackPrefix: started.callbackPrefix,
           );

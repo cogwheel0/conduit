@@ -23,6 +23,7 @@ import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../auth/utils/sign_in_windows.dart';
+import '../../auth/utils/web_view_load_failure.dart';
 
 /// Signs in to a LibreChat server through one of its single sign-on
 /// providers in a web view. Pops with the session's cookies, or null when it
@@ -141,11 +142,12 @@ class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
     InAppWebViewController controller,
     NavigationAction action,
   ) async {
+    final url = action.request.url;
+    if (leadsToAnotherApp(url)) return NavigationActionPolicy.CANCEL;
     final stopped = await _gate?.stops(action, (why) {
       if (!_finishing) stop(why);
     });
     if (stopped != false || !mounted) return NavigationActionPolicy.CANCEL;
-    final url = action.request.url;
     if (url == null || _finishing) return NavigationActionPolicy.ALLOW;
     switch (libreChatSsoNavigation(url, serverOrigins: _origins)) {
       case LibreChatSsoNavigation.allow:
@@ -268,8 +270,11 @@ class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
                   onLoadStop: (_, _) {
                     if (mounted) setState(() => _loading = false);
                   },
-                  onReceivedError: (_, request, _) {
-                    if (!(request.isForMainFrame ?? false)) return;
+                  onReceivedError: (_, request, error) {
+                    if (webViewLoadInterrupted(request, error) && mounted) {
+                      return setState(() => _loading = false);
+                    }
+                    if (!webViewLoadFailed(request, error)) return;
                     if (!_gate!.serversUnread(at: request.url)) {
                       return _close(null);
                     }

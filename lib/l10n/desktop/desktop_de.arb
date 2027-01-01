@@ -319,6 +319,7 @@
   "desktopSigningIn": "Anmeldung läuft…",
   "desktopSsoFailed": "Die Einmalanmeldung hat nicht funktioniert. Versuche es erneut.",
   "desktopWebSignInNotFinished": "Die Anmeldung wurde nicht abgeschlossen. Versuche es noch einmal.",
+  "desktopSignInPageNotLoaded": "Die Anmeldeseite konnte nicht geladen werden. Prüfe deine Verbindung und die Adresse des Servers und versuche es noch einmal.",
   "desktopPastedTokenRetired": "Dieser Server nimmt keine eingefügten Tokens mehr an. Wähle eine andere Anmeldemethode.",
   "desktopUseDifferentServer": "Anderen Server wählen",
   "desktopWrongCredentials": "E-Mail oder Passwort stimmen nicht. Versuche es erneut.",
