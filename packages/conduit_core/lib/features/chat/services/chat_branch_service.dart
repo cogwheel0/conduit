@@ -438,6 +438,7 @@ final class ChatBranchService {
         final current = (await database.chatsDao.getChat(
           chatId,
         ))?.currentMessageId;
+        _requireOwner();
         if (!stands(
           chatId: chatId,
           current: current,

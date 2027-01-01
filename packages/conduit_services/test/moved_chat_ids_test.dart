@@ -27,6 +27,7 @@ import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/scripted_openai.dart';
 import 'support/step_clock.dart';
+import 'support/watched_locks.dart';
 import 'support/window.dart';
 
 /// A chat made here goes by a `local:` id until the server stores it, then
@@ -48,6 +49,7 @@ void main() {
   late List<EventEnvelope> heard;
   late _MoveLookups moves;
   late _DrainGate outbox;
+  late WatchedLocks locks;
   late ScriptedOpenAi provider;
   late StepClock clock;
   Future<void> Function()? beforeBranchCheck;
@@ -63,10 +65,12 @@ void main() {
     // Nothing made here reaches the server until a test lets it: the outbox
     // drains only past this gate ([reachServer]), never on its own.
     outbox = _DrainGate();
+    locks = WatchedLocks();
     runtime = await startTestCore(
       temporary,
       interceptDatabase: (_) => moves,
       outboxDrainGate: outbox.wait,
+      overrides: [chatLocksProvider.overrideWithValue(locks)],
     );
     addTearDown(runtime.dispose);
     // Open before the runtime goes, so nothing it waits for stays held.
@@ -683,9 +687,8 @@ void main() {
     // The copy waits for the chat's lock, and behind it the choice, which looked
     // at the chat before.
     final locked = Completer<void>();
-    final lock = runtime.container
-        .read(chatLocksProvider)
-        .runExclusive(now, () => locked.future);
+    final lock = locks.runExclusive(now, () => locked.future);
+    final copyWaits = locks.asked(now);
     final copying = chats.editAnswer(
       EditAnswer(
         chatId: now,
@@ -694,12 +697,13 @@ void main() {
         asCopy: true,
       ),
     );
-    await pumpEventQueue(times: 200);
+    await copyWaits;
+    final choiceWaits = locks.asked(now);
     owui.chats
       ..holdChatReads = null
       ..dropHeldChats = true;
     behind.read.complete();
-    await pumpEventQueue(times: 200);
+    await choiceWaits;
     locked.complete();
     await lock;
     await copying;

@@ -2036,22 +2036,8 @@ final class ChatsService {
       }
     }
 
-    late final _BranchChoice choice;
-    await select(({
-      required chatId,
-      required current,
-      required messageIds,
-      required leafId,
-    }) {
-      choice = _lastChosen[chatId] = _BranchChoice(leafId, messageIds);
-      return true;
-    });
-    if (!account.isCurrent) return null;
-    _inBackground(
-      _drain().then(
-        (_) => _confirmBranch(request.chatId, choice, select, account),
-      ),
-    );
+    final choice = await _chooseBranch(select);
+    _inBackground(_confirmBranch(request.chatId, choice, select, account));
     // The choice stands. An account in charge since is told nothing of it,
     // and the chat is not read under it.
     if (!account.isCurrent) return null;
@@ -2064,7 +2050,8 @@ final class ChatsService {
     return get(chatId);
   }
 
-  /// The last choice made here in each chat. One without a server id takes none.
+  /// The last choice made here in each chat, until its check is over
+  /// ([_confirmBranch]). One without a server id takes none.
   final Map<String, _BranchChoice> _lastChosen = <String, _BranchChoice>{};
 
   final Set<Future<void>> _background = <Future<void>>{};

@@ -22,6 +22,49 @@ extension _ChatsServiceOnServer on ChatsService {
     }
   }
 
+  /// Makes a choice with [select] and records it as its chat's last one, under
+  /// the lock it is written in.
+  Future<_BranchChoice> _chooseBranch(
+    Future<void> Function(ChatBranchStands stands) select,
+  ) async {
+    _BranchChoice? choice;
+    try {
+      await select(({
+        required chatId,
+        required current,
+        required messageIds,
+        required leafId,
+      }) {
+        choice = _lastChosen[chatId] = _BranchChoice(leafId, messageIds);
+        return true;
+      });
+      return choice!;
+    } on Object {
+      _forgetChoice(choice);
+      rethrow;
+    }
+  }
+
+  void _forgetChoice(_BranchChoice? choice) =>
+      _lastChosen.removeWhere((_, last) => identical(last, choice));
+
+  /// Sends [choice] and sees that it stays ([_checkBranch]). Its record goes
+  /// with the end of that, unless a newer choice took its place.
+  Future<void> _confirmBranch(
+    String chatId,
+    _BranchChoice choice,
+    Future<void> Function(ChatBranchStands stands) select,
+    AccountScope account,
+  ) async {
+    try {
+      if (!account.isCurrent) return;
+      await _drain();
+      await _checkBranch(chatId, choice, select, account);
+    } finally {
+      _forgetChoice(choice);
+    }
+  }
+
   /// Makes sure the server kept [choice] as [chatId]'s current message.
   ///
   /// Open WebUI finishes writing an answer a moment after its stream ends,
@@ -35,7 +78,7 @@ extension _ChatsServiceOnServer on ChatsService {
   ///
   /// Asked of the account that chose ([account]) only: once another is in
   /// charge, the server is not asked through its client.
-  Future<void> _confirmBranch(
+  Future<void> _checkBranch(
     String chatId,
     _BranchChoice choice,
     Future<void> Function(ChatBranchStands stands) select,
