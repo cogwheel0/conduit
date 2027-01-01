@@ -13,6 +13,8 @@ pub(super) struct Recording {
     pub page: String,
     /// The one it was made under; none where none was known.
     pub account: Option<String>,
+    /// How often it was refused as another account's with its own in charge.
+    pub refusals: u32,
 }
 
 impl NotePane {
@@ -125,6 +127,7 @@ impl NotePane {
                         path: path.clone(),
                         page: page.clone(),
                         account: account.clone(),
+                        refusals: 0,
                     };
                     this.keep_recording(recording, cx)
                 }
@@ -205,13 +208,13 @@ impl NotePane {
     }
 
     /// Whether the account `recording` was made under isn't known to be in charge:
-    /// another one is, or the accounts are being read. The request names no account.
+    /// another one is, or the accounts are being read.
     fn waits(&self, recording: &Recording, cx: &App) -> bool {
         let account = &recording.account;
         account.is_some() && self.stores.accounts.read(cx).known_scope().as_ref() != Some(account)
     }
 
-    pub(super) fn keep_recording(&mut self, recording: Recording, cx: &mut Context<Self>) {
+    pub(super) fn keep_recording(&mut self, mut recording: Recording, cx: &mut Context<Self>) {
         if self.discarded {
             return;
         }
@@ -226,6 +229,7 @@ impl NotePane {
                 note_id: self.id.clone(),
                 path: recording.path.to_string_lossy().to_string(),
                 page_id: Some(recording.page.clone()),
+                account_id: recording.account.clone(),
             });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
@@ -240,6 +244,9 @@ impl NotePane {
                     // empty, where the account changed and back meanwhile.
                     Ok(_) => {
                         this.refresh_recordings(cx);
+                        if recording.refusals > 1 {
+                            this.unsay_microphone(cx);
+                        }
                         this.toast(NoticeLevel::Info, l.audio_recording_saved(), cx);
                     }
                     // Not lost: handed over again once its account is back, or
@@ -247,6 +254,11 @@ impl NotePane {
                     Err(e) if is_reason(&e, "account") && recording.account.is_some() => {
                         log::warn!("notes.addRecording: {e}");
                         let back = !this.waits(&recording, cx);
+                        recording.refusals += u32::from(back);
+                        // The first can be from a switch away and back.
+                        if back && recording.refusals == 2 {
+                            this.tell_microphone(l.desktop_recording_save_failed(), None, cx);
+                        }
                         this.recordings_held.push(recording);
                         if back {
                             this.retry_later(cx);
@@ -355,6 +367,7 @@ impl NotePane {
     pub(super) fn refresh_recordings(&mut self, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::NotesRecordings>(&NoteRef {
             id: self.id.clone(),
+            account_id: self.opened_under.clone(),
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
@@ -377,6 +390,7 @@ impl NotePane {
             .call::<methods::NotesRetryRecording>(&NoteRecordingRef {
                 note_id: self.id.clone(),
                 id,
+                account_id: self.opened_under.clone(),
             });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Ok(list) = call.await {
@@ -405,14 +419,16 @@ impl NotePane {
         .destructive();
         let ask = present_sheet(window, spec, cx);
         let rpc = self.rpc.clone();
-        let note_id = self.id.clone();
+        let recording = NoteRecordingRef {
+            note_id: self.id.clone(),
+            id,
+            account_id: self.opened_under.clone(),
+        };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if !ask.await {
                 return;
             }
-            let result = rpc
-                .call::<methods::NotesRemoveRecording>(&NoteRecordingRef { note_id, id })
-                .await;
+            let result = rpc.call::<methods::NotesRemoveRecording>(&recording).await;
             let _ = this.update(cx, |this, cx| {
                 if let Ok(list) = result {
                     this.adopt_recordings(list.recordings, cx);
