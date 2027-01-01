@@ -34,6 +34,7 @@ class _Base implements HttpClientAdapter {
   /// Reads of a folder wait here, once set; what they bring is of their start.
   Completer<void>? reading;
   bool unreadable = false;
+  int pageSize = 30;
   int reads = 0;
   int _now = 100;
 
@@ -60,9 +61,11 @@ class _Base implements HttpClientAdapter {
     if (path.endsWith('/kb-1/files')) {
       reads++;
       final folder = '${options.queryParameters['directory_id'] ?? ''}';
-      final body = _listing(folder);
+      final page = int.parse('${options.queryParameters['page'] ?? 1}');
+      final away = unreadable;
+      final body = _listing(folder, page);
       await reading?.future;
-      return unreadable ? _json({'detail': 'down'}, 500) : _json(body);
+      return away ? _json({'detail': 'down'}, 500) : _json(body);
     }
     final data = options.data is Map ? options.data as Map : const {};
     final folder = RegExp('/dirs/([^/]+)/').firstMatch(path)?.group(1);
@@ -115,13 +118,13 @@ class _Base implements HttpClientAdapter {
     }, status);
   }
 
-  Map<String, Object> _listing(String folder) {
+  Map<String, Object> _listing(String folder, int page) {
     final here = files.entries.where((f) => f.value.folder == folder).toList()
       ..sort((a, b) => b.value.at.compareTo(a.value.at));
     return {
       'total': here.length,
       'items': [
-        for (final file in here)
+        for (final file in here.skip((page - 1) * pageSize).take(pageSize))
           {
             'id': file.key,
             'filename': file.value.name,
@@ -173,9 +176,9 @@ final class _Rig {
 /// Whom the session is of; a test changes it to switch accounts.
 String _token = 'token';
 
-Future<_Rig> _open() async {
+Future<_Rig> _open({int pageSize = 30}) async {
   _token = 'token';
-  final base = _Base();
+  final base = _Base()..pageSize = pageSize;
   final api = ApiService(serverConfig: _server, workerManager: WorkerManager())
     ..dio.httpClientAdapter = base;
   api.dio.interceptors.clear();
@@ -461,6 +464,110 @@ void main() {
     await rig.base.answer(0);
     check(await made).isNull();
     check(rig.shown.isBusy).isFalse();
+  });
+
+  test('more files wait for the list they go behind', () async {
+    for (final afterChange in [false, true]) {
+      final rig = await _open(pageSize: 2);
+      final change = afterChange
+          ? _end(rig.files.rename('f1', 'way.txt'))
+          : null;
+      await pumpEventQueue();
+      rig.base.files['f0'] = (name: 'new.txt', folder: '', at: 200);
+      final reading = rig.base.reading = Completer<void>();
+      final again = afterChange ? rig.base.answer(0) : rig.files.refresh();
+      await pumpEventQueue();
+      final more = rig.files.loadMore();
+      check(rig.shown.isLoadingMore).isTrue();
+      await pumpEventQueue();
+      rig.base.reading = null;
+      reading.complete();
+      await (again, more).wait;
+      await change;
+      check([for (final file in rig.shown.files) file.id])
+          .deepEquals(['f0', 'f1', 'f2', 'f3']);
+      check(rig.shown.hasMore).isFalse();
+      check(rig.shown.isLoadingMore).isFalse();
+    }
+  });
+
+  test('more files asked for before a change are left out', () async {
+    final rig = await _open(pageSize: 2);
+    final removed = _end(rig.files.detach('f1', deleteUnderlying: false));
+    await pumpEventQueue();
+    final reading = rig.base.reading = Completer<void>();
+    final more = rig.files.loadMore();
+    await pumpEventQueue();
+    await rig.base.answer(0);
+    // The folder can't be read after it.
+    rig.base
+      ..reading = null
+      ..unreadable = true;
+    reading.complete();
+    await more;
+    check(await removed).isNull();
+    check([for (final file in rig.shown.files) file.id]).deepEquals(['f2']);
+    check(rig.shown.total).equals(2);
+    check(rig.shown.isLoadingMore).isFalse();
+
+    rig.base.unreadable = false;
+    await rig.files.loadMore();
+    check([for (final file in rig.shown.files) file.id])
+        .deepEquals(['f2', 'f3']);
+    check(rig.shown.hasMore).isFalse();
+  });
+
+  test('a file is moved with the name its server gave it', () async {
+    for (final refused in [false, true]) {
+      final rig = await _open();
+      final renamed = _end(rig.files.rename('f2', 'kit.md'));
+      final moved = _end(rig.files.move('f2', 'd1'));
+      await pumpEventQueue();
+      await rig.base.answer(0, status: refused ? 400 : 200);
+      await renamed;
+      await rig.files.openDirectory('d1');
+      check(rig.base.held).length.equals(2);
+      check(rig.names)
+          .unorderedEquals([refused ? 'gear.md' : 'kit.md', 'peak.txt']);
+      await rig.base.answer(1);
+      check(await moved).isNull();
+    }
+  });
+
+  test('a refused name is not kept in the folder opened meanwhile', () async {
+    final rig = await _open();
+    final renamed = _end(rig.files.rename('f2', 'kit.md'));
+    final moved = _end(rig.files.move('f2', 'd1'));
+    await rig.files.openDirectory('d1');
+    check(rig.names).contains('kit.md');
+    await rig.base.answer(0, status: 400);
+    check(await renamed).isA<DioException>();
+    check(rig.names).deepEquals(['peak.txt']);
+    await rig.base.answer(1);
+    check(await moved).isNull();
+    check(rig.names).deepEquals(['gear.md', 'peak.txt']);
+  });
+
+  test('another account waits for no read of the last one', () async {
+    final rig = await _open();
+    final reading = rig.base.reading = Completer<void>();
+    final old = _end(rig.files.refresh());
+    await pumpEventQueue();
+    rig.base.reading = null;
+    _token = 'another';
+    rig.container.invalidate(authTokenProvider3);
+    rig.container.invalidate(_files);
+    await rig.container.read(_files.future);
+    var ended = false;
+    final renamed = _end(rig.files.rename('f2', 'kit.md'))
+        .whenComplete(() => ended = true);
+    await pumpEventQueue();
+    await rig.base.answer(0);
+    check(ended).isTrue();
+    check(await renamed).isNull();
+    reading.complete();
+    await old;
+    check(rig.names).contains('kit.md');
   });
 
   test('another account is asked and shown nothing of it', () async {

@@ -242,9 +242,7 @@ final class _Files extends WorkspaceKnowledgeFiles {
 /// open.
 final class _FilesServer implements HttpClientAdapter {
   String name = 'route.txt';
-  Completer<void>? list;
   bool away = false;
-  Completer<void>? rename;
 
   @override
   Future<ResponseBody> fetch(
@@ -256,7 +254,6 @@ final class _FilesServer implements HttpClientAdapter {
     if (options.path.endsWith('/files/pending')) {
       body = const <Object>[];
     } else if (options.path.endsWith('/files')) {
-      await list?.future;
       if (away) throw const SocketException('offline');
       body = {
         'total': 1,
@@ -264,9 +261,6 @@ final class _FilesServer implements HttpClientAdapter {
           {'id': 'file-1', 'filename': name},
         ],
       };
-    } else if (options.path.endsWith('/rename')) {
-      await rename?.future;
-      name = '${(options.data as Map)['filename']}';
     }
     return ResponseBody.fromString(
       jsonEncode(body),

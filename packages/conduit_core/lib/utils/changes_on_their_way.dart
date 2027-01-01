@@ -35,6 +35,11 @@ class ChangesOnTheirWay<T, C extends ChangeOnItsWay<T>> {
   /// was read last.
   T? last(Object place) => _read?.place == place ? _read?.listed : null;
 
+  /// Whether a change was made since what is known of [place] was asked for: the rest
+  /// of its list doesn't go on from there.
+  bool outdated(Object place) =>
+      _made.any((made) => made.change.concerns(place));
+
   /// What [place] shows, now that its server lists [listed], for request [asked].
   T read(Object place, T listed, int asked) {
     _made.removeWhere((made) => made.change.concerns(place) && made.at < asked);

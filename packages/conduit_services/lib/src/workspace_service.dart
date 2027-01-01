@@ -1269,9 +1269,18 @@ final class WorkspaceService {
         );
       case WorkspaceDirectoryOp.delete:
         if (directoryId == null) throw _invalid('delete needs a folder');
+        // The folder open stays, unless it goes: then the one it was in is opened.
+        final open = _container
+            .read(workspaceKnowledgeFilesProvider(action.knowledgeId))
+            .asData
+            ?.value;
+        final goes =
+            open != null &&
+            (open.directoryId == directoryId ||
+                open.breadcrumbs.any((folder) => folder.id == directoryId));
         return _knowledgeFiles(
           action.knowledgeId,
-          null,
+          goes ? action.parentId : null,
           (n) => n.deleteDirectory(directoryId),
         );
     }

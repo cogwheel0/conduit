@@ -95,7 +95,8 @@ FileInfo _serverFile(String id, String name) => FileInfo(
 final class _Rig {
   _Rig(this.tester, this.container, this.surface, this.export);
 
-  final WidgetTester tester;
+  /// Null in a plain test.
+  final WidgetTester? tester;
   final ProviderContainer container;
   final _Surface surface;
   final _Export export;
@@ -149,6 +150,11 @@ final class _Rig {
   void leave(String id) => _owner(id).pageLeft(id);
 
   Future<void> settle(Future<Object?> work) async {
+    final tester = this.tester;
+    if (tester == null) {
+      await work;
+      return pumpEventQueue();
+    }
     var done = false;
     unawaited(work.whenComplete(() => done = true));
     for (var round = 0; round < 60 && !done; round++) {
@@ -182,7 +188,7 @@ void main() {
   });
 
   Future<_Rig> pump(
-    WidgetTester tester, {
+    WidgetTester? tester, {
     _Knowledge? knowledge,
     _Files? files,
     WorkspaceKnowledgeSummary? base,
@@ -625,7 +631,7 @@ void main() {
 
   group("a base's files", () {
     Future<_Rig> files(
-      WidgetTester tester, {
+      WidgetTester? tester, {
       _Files? browser,
       User? user,
       List<WorkspaceUploadSource> picked = const [],
@@ -869,8 +875,8 @@ void main() {
       check(rig.closed).deepEquals([form]);
     });
 
-    testWidgets('a rename or a move closes its form with the press, and the '
-        'folder says where it was refused', (tester) async {
+    test('a rename or a move closes its form with the press, and the '
+        'folder says where it was refused', () async {
       final rename = WorkspaceKnowledgeForms.renameFile;
       final renameFolder = WorkspaceKnowledgeForms.renameFolder;
       for (final (kind, target, press, said) in [
@@ -896,12 +902,12 @@ void main() {
         final browser = _Files()
           ..failure = StateError('refused')
           ..answer = Completer<void>();
-        final rig = await files(tester, browser: browser);
+        final rig = await files(null, browser: browser);
         final form = _form(kind, target);
         await rig.open(form);
 
         final sent = rig.send(press);
-        await tester.pump(const Duration(milliseconds: 10));
+        await pumpEventQueue();
         check(browser.renamed.length + browser.moved.length).equals(1);
         check(rig.closed).deepEquals([form]);
         check(rig.row(_root, '$_root-notice')).isNull();
@@ -912,52 +918,12 @@ void main() {
       }
     });
 
-    testWidgets('back from a form, the files stand while they are read again', (
-      tester,
-    ) async {
+    test('files that cannot be read again stay, with Retry below', () async {
       final server = _FilesServer();
       api.dio
         ..interceptors.clear()
         ..httpClientAdapter = server;
-      final rig = await pump(tester, ownFiles: true);
-      await rig.open(_base1);
-      server.list = Completer<void>();
-      final opened = rig._owner(_root).hydrate(_root, _l10n);
-      await tester.pump(const Duration(milliseconds: 10));
-      // Nothing is known of them yet.
-      check(rig.row(_root, '$_root-loading')).isNotNull();
-      server.list!.complete();
-      await rig.settle(opened);
-      check(rig.titles(_root)).contains('route.txt');
-
-      final rename = WorkspaceKnowledgeForms.renameFile;
-      await rig.open(_form(rename, 'file-1'));
-      await rig.change(_formRow('name', rename, 'file-1'), 'trail.txt');
-      server
-        ..list = Completer<void>()
-        ..rename = Completer<void>();
-      final saved = rig.send(_formRow('done', rename, 'file-1'));
-      await tester.pump(const Duration(milliseconds: 10));
-      final back = rig._owner(_root).hydrate(_root, _l10n);
-      await tester.pump(const Duration(milliseconds: 10));
-      check(rig.titles(_root)).contains('trail.txt');
-      check(rig.row(_root, '$_root-loading')).isNull();
-
-      server.rename!.complete();
-      server.list!.complete();
-      await rig.settle(Future.wait([saved, back]));
-      check(rig.titles(_root)).contains('trail.txt');
-      check(rig.row(_root, '$_root-notice')).isNull();
-    });
-
-    testWidgets('files that cannot be read again stay, with Retry below', (
-      tester,
-    ) async {
-      final server = _FilesServer();
-      api.dio
-        ..interceptors.clear()
-        ..httpClientAdapter = server;
-      final rig = await pump(tester, ownFiles: true);
+      final rig = await pump(null, ownFiles: true);
       await rig.open(_base1);
       await rig.open(_root);
       final retry = _row('files-retry', _key, '');

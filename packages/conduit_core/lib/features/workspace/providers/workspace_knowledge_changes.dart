@@ -37,13 +37,14 @@ final class _KnowledgeChange
     });
   }
 
-  /// [file] into folder [to], empty for the root.
+  /// What [moved] answers into folder [to], empty for the root.
   factory _KnowledgeChange.moveFile(
     String id,
-    WorkspaceKnowledgeFile? file,
+    WorkspaceKnowledgeFile? Function() moved,
     String to,
   ) => _KnowledgeChange({id, if (to.isNotEmpty) to}, (shown) {
     if (shown.directoryId != to) return _without(shown, id);
+    final file = moved();
     if (file == null || shown.files.any((other) => other.id == id)) {
       return shown;
     }

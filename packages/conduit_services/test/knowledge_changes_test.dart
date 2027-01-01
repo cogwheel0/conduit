@@ -145,4 +145,22 @@ void main() {
       }
     },
   );
+
+  test('the folder open is deleted from the one it was in', () async {
+    final base = _Base();
+    final workspace = await _open(base);
+    await workspace.files(
+      const WorkspaceFilesQuery(knowledgeId: 'k1', directoryId: 'd1'),
+    );
+    final answer = await workspace.directoryAction(
+      const WorkspaceDirectoryAction(
+        knowledgeId: 'k1',
+        op: WorkspaceDirectoryOp.delete,
+        directoryId: 'd1',
+        parentId: 'd0',
+        name: '',
+      ),
+    );
+    check(answer.directoryId).equals('d0');
+  });
 }

@@ -147,8 +147,8 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   int _asked = 0;
   int _askedFiles = 0;
 
-  /// The read of a folder the user waits for.
-  Future<void>? _opening;
+  /// The read of a folder on its way, the newest.
+  Future<void>? _reading;
 
   final _changes =
       ChangesOnTheirWay<WorkspaceKnowledgeBrowserState, _KnowledgeChange>();
@@ -159,7 +159,10 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   @override
   Future<WorkspaceKnowledgeBrowserState> build(String knowledgeId) async {
     final session = WorkspaceSessionIdentity.watch(ref);
-    if (!(_changesOf?.isCurrent(ref) ?? true)) _changes.forget();
+    if (!(_changesOf?.isCurrent(ref) ?? true)) {
+      _changes.forget();
+      _reading = null;
+    }
     _changesOf = session;
     final asked = _askedFiles = ++_asked;
     final page = await session.api.getWorkspaceKnowledgeFiles(
@@ -214,14 +217,22 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   Future<void> refresh() =>
       _fetch(directoryId: _current.directoryId, append: false);
 
-  Future<void> loadMore() =>
-      _fetch(directoryId: _current.directoryId, append: true);
+  /// The next page goes behind the list as the server has it: a read on its way is
+  /// waited for, and a list from before a change is read again first.
+  Future<void> loadMore() async {
+    if (_current.isLoadingMore || !_current.hasMore) return;
+    final session = WorkspaceSessionIdentity.read(ref);
+    final folder = _current.directoryId;
+    state = AsyncData(_current.copyWith(isLoadingMore: true));
+    while (_reading != null || _changes.outdated(folder)) {
+      await (_reading ?? refresh());
+      if (!session.isCurrent(ref) || _current.directoryId != folder) return;
+    }
+    if (_current.hasMore) await _fetch(directoryId: folder, append: true);
+  }
 
   Future<void> _fetch({required String directoryId, required bool append}) {
     final current = _current;
-    if (append && (current.isLoadingMore || !current.hasMore)) {
-      return Future.value();
-    }
     // What is known of the folder stays up while it is read again.
     final known = _changes.last(directoryId);
     final shown = known == null
@@ -235,19 +246,31 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
         clearError: true,
       ),
     );
-    final read = _read(directoryId: directoryId, append: append);
-    late final Future<void> opening;
-    opening = read.then((_) {}, onError: (Object _) {}).whenComplete(() {
-      if (identical(_opening, opening)) _opening = null;
-    });
-    _opening = opening;
-    return read;
+    return _read(directoryId: directoryId, append: append);
   }
 
   Future<void> _read({
     required String directoryId,
     bool append = false,
     bool quiet = false,
+  }) {
+    final read = _readPage(
+      directoryId: directoryId,
+      append: append,
+      quiet: quiet,
+    );
+    late final Future<void> reading;
+    reading = read.then((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(_reading, reading)) _reading = null;
+    });
+    _reading = reading;
+    return read;
+  }
+
+  Future<void> _readPage({
+    required String directoryId,
+    required bool append,
+    required bool quiet,
   }) async {
     final current = _current;
     final asked = _askedFiles = ++_asked;
@@ -263,6 +286,11 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
           ? current.pending
           : await _loadPending(session.api);
       if (asked != _askedFiles || !session.isCurrent(ref)) return;
+      if (append && _changes.outdated(directoryId)) {
+        // That change reads the folder again.
+        state = AsyncData(_current.copyWith(isLoadingMore: false));
+        return;
+      }
       final before = _changes.last(directoryId) ?? current;
       final shown = _changes.read(
         directoryId,
@@ -698,14 +726,19 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   /// Moves a file to [directoryId] (empty string / null = root).
   Future<void> move(String fileId, String? directoryId) {
     final target = directoryId ?? '';
-    final file = _current.files.where((file) => file.id == fileId).firstOrNull;
+    WorkspaceKnowledgeFile? of(WorkspaceKnowledgeBrowserState listed) =>
+        listed.files.where((file) => file.id == fileId).firstOrNull;
+    var file = of(_current);
     return _change(
-      _KnowledgeChange.moveFile(fileId, file, target),
+      _KnowledgeChange.moveFile(fileId, () => file, target),
       (api) => api.moveWorkspaceKnowledgeFile(
         knowledgeId,
         fileId,
         directoryId: target.isEmpty ? null : target,
       ),
+      // Not with a name that was refused. Where it isn't listed any more, the folder
+      // shows it once it is read again.
+      refusedBefore: () => file = of(settled),
     );
   }
 
@@ -809,18 +842,24 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
 
   /// Shows [change] at once and [send]s it, after those before it that are of the same
   /// file or folder. Refused, or without an answer, it is taken off what is shown and
-  /// its error thrown; the others stay.
+  /// its error thrown; the others stay. [refusedBefore] is told where one of those it
+  /// waited for failed.
   Future<void> _change(
     _KnowledgeChange change,
-    Future<void> Function(ApiService api) send,
-  ) async {
+    Future<void> Function(ApiService api) send, {
+    void Function()? refusedBefore,
+  }) async {
     final session = WorkspaceSessionIdentity.read(ref);
     final inTurn = _changes.begin(change);
     _show();
     var made = false;
     try {
-      await inTurn;
+      final allMade = await inTurn;
       session.ensureCurrent(ref);
+      if (!allMade && refusedBefore != null) {
+        refusedBefore();
+        _show();
+      }
       await send(session.api);
       made = true;
     } finally {
@@ -844,10 +883,10 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   }
 
   /// Reads the folder open again after a change, which shows already, whether or not it
-  /// can be read now. What the user opens goes first.
+  /// can be read now. A read on its way goes first.
   Future<void> _readQuietly(WorkspaceSessionIdentity session) async {
-    while (_opening != null) {
-      await _opening;
+    while (_reading != null) {
+      await _reading;
     }
     if (!session.isCurrent(ref)) return;
     await _read(directoryId: _current.directoryId, quiet: true);
