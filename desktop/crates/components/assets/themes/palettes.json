@@ -444,9 +444,9 @@
           "tooltipForeground": "#D2C4DEFF"
         },
         "accessible": {
-          "destructive": "#9B8C8FFF"
+          "destructive": "#CF7583FF"
         },
-        "destructiveFill": "#7F7275FF"
+        "destructiveFill": "#A9606BFF"
       }
     },
     {

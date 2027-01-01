@@ -414,12 +414,7 @@ fn field_with(
                     .text_size(px(m.small))
                     .line_height(relative(1.35))
                     .text_color(if error.is_some() {
-                        conduit_components::theme::legible_text(
-                            r.danger,
-                            r.text,
-                            conduit_components::views::kit::grouped_tones(&t).1,
-                            4.5,
-                        )
+                        r.danger
                     } else {
                         r.text_subtle
                     })
@@ -456,6 +451,29 @@ pub fn part_error(
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
     let message = message.into();
+    part_error_heard(id, message.clone(), message, attempt, cx)
+}
+
+/// [`part_error`] whose words say nothing of the `part`: heard with its name.
+pub fn part_error_named(
+    id: impl Into<ElementId>,
+    part: &str,
+    message: impl Into<SharedString>,
+    attempt: u64,
+    cx: &App,
+) -> gpui_kit::Stateful<Div> {
+    let message = message.into();
+    let heard = format!("{part}, {message}").into();
+    part_error_heard(id, message, heard, attempt, cx)
+}
+
+fn part_error_heard(
+    id: impl Into<ElementId>,
+    message: SharedString,
+    heard: SharedString,
+    attempt: u64,
+    cx: &App,
+) -> gpui_kit::Stateful<Div> {
     let place = (attempt > 0)
         .then(|| crate::views::sheet::answer_place("answer-place", message.clone(), attempt));
     div()
@@ -466,8 +484,8 @@ pub fn part_error(
         .role(Role::Alert)
         .text_size(px(cx.conduit().metrics.small))
         .text_color(cx.conduit().roles.danger)
-        .says(message.clone())
-        .child(live_text("live", Some(message), Priority::High).attempt(attempt))
+        .says(message)
+        .child(live_text("live", Some(heard), Priority::High).attempt(attempt))
 }
 
 /// A form-level error that stands there from the start: no answer to anything.

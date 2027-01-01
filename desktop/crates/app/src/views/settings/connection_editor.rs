@@ -19,7 +19,6 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::announce::{Priority, Says as _, live_text};
 use conduit_components::views::kit::{Button, Segment, Segmented, Switch, setting_row};
 use conduit_components::views::settings::form_section;
 use conduit_daemon::RpcError;
@@ -971,23 +970,8 @@ impl ConnectionEditorSheet {
                     .child(Textarea::new(&self.spec).disabled(locked))
                     .when_some(self.issues.spec.clone(), |d, e| {
                         d.child(
-                            div()
-                                .id("connection-spec-issue")
-                                .debug_selector(|| "connection-spec-issue".into())
-                                .relative()
-                                .child(sheet::answer_place(
-                                    "answer-place",
-                                    e.clone().into(),
-                                    self.issues_answer,
-                                ))
-                                .role(Role::Alert)
-                                .text_size(px(t.metrics.small))
-                                .text_color(t.roles.danger)
-                                .says(e.clone())
-                                .child(
-                                    live_text("live", Some(e.into()), Priority::High)
-                                        .attempt(self.issues_answer),
-                                ),
+                            forms::part_error("connection-spec-issue", e, self.issues_answer, cx)
+                                .debug_selector(|| "connection-spec-issue".into()),
                         )
                     })
                     .into_any_element(),
