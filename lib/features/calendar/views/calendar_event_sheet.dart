@@ -147,10 +147,25 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     if (!state.canReply) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _error = null);
+    final (calendar, owner) = (_notifier, widget.owner);
+    final notices = ref.read(uiRequestPortProvider);
     final refused = await _replies.follow(
-      _notifier.respond(state.shown, status, owner: widget.owner),
+      calendar.respond(state.shown, status, owner: owner),
     );
-    if (!mounted) return;
+    if (!mounted) {
+      if (refused == null || !calendar.isCurrentOwner(owner)) return;
+      notices.notify(
+        UiNoticeLevel.error,
+        calendarRefusedText(
+          l10n,
+          l10n.calendarRsvpRefused,
+          state.shown,
+          refused,
+        ),
+        whileMeant: () => calendar.isCurrentOwner(owner),
+      );
+      return;
+    }
     setState(() {
       if (refused != null) {
         _error = calendarErrorText(

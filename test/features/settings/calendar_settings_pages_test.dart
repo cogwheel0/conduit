@@ -12,6 +12,7 @@ import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart'
     show sidebarOverlayDismissRequestProvider;
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/calendar/calendar_event_actions.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
@@ -114,6 +115,16 @@ final class _HeldSurface extends SettingsSurface {
   final asked = <({String title, List<String> answers})>[];
   String? answer;
   final opened = <String>[];
+
+  /// What was said where Settings is, or over the app once it closed.
+  final said = <String>[];
+
+  @override
+  Future<void> say(
+    AppLocalizations l10n,
+    String message, {
+    bool isError = false,
+  }) async => said.add(message);
 
   @override
   Future<String?> ask({
@@ -460,6 +471,22 @@ void main() {
 
       expect(rig.wire.stored('ev-mine'), isNull);
       expect(rig.closed, contains(page));
+    });
+
+    testWidgets('from a month that is out of date, Edit and Delete are '
+        'offered', (tester) async {
+      final rig = await _open(tester);
+      rig.wire.failAgenda = true;
+      await rig.open(calendarMonthPageId);
+      expect(rig.titles(calendarMonthPageId), contains(_l10n.calendarStale));
+      final page = eventPage(rig);
+
+      await rig.open(page);
+
+      expect(
+        rig.titles(page),
+        containsAll([_l10n.calendarEventEdit, _l10n.calendarEventDelete]),
+      );
     });
 
     testWidgets("shows the event's own record once read, not the agenda's "
@@ -810,6 +837,60 @@ void main() {
         isEmpty,
       );
     });
+
+    for (final (what, left) in <(String, void Function(_Rig, String))>[
+      ('its page was left', (rig, page) => rig.module.pageLeft(page)),
+      ('Settings closed', (rig, _) => rig.module.settingsClosed()),
+      ('another account took over', (rig, _) => rig.session.switchAccount()),
+    ]) {
+      final told = what != 'another account took over';
+      testWidgets('a refused answer and a refused delete are '
+          '${told ? 'told by name' : 'not told'} once $what', (tester) async {
+        for (final answers in [true, false]) {
+          late _HeldSurface surface;
+          final rig = await _open(
+            tester,
+            surface: (ref) => surface = _HeldSurface(ref),
+            configureWire: (wire) => wire.events = [
+              eventJson(
+                'ev-team',
+                answers ? 'cal-ro' : 'cal-mine',
+                title: 'Town Hall',
+                owner: answers ? 'user-9' : 'user-1',
+                startAt: _laterToday,
+                endAt: _laterToday + 3600000000000,
+                attendees: [if (answers) attendeeJson('ev-team', 'user-1')],
+              ),
+            ],
+          );
+          final page = eventPage(rig);
+          await rig.open(page);
+          final hold = rig.wire.holdWrites = Completer<void>();
+          final action = answers ? 'rsvp' : 'delete';
+          await rig.change(
+            rig
+                .rows(page)
+                .singleWhere((r) => r.id.startsWith('calendar.event.$action:'))
+                .id,
+            answers ? 'accepted' : true,
+          );
+
+          left(rig, page);
+          rig.wire.rejectWrites = (status: 403, detail: 'no');
+          hold.complete();
+          await rig._settle(Future<void>.value());
+
+          final name = answers
+              ? _l10n.calendarRsvpRefused('Town Hall')
+              : _l10n.deleteRefused('Town Hall');
+          expect(
+            surface.said,
+            told ? [contains(name)] : isEmpty,
+            reason: action,
+          );
+        }
+      });
+    }
 
     testWidgets('an invitation the agenda had not read yet takes an answer', (
       tester,
@@ -1306,6 +1387,39 @@ void main() {
       );
     },
   );
+
+  test('an event with no calendar read says that it could not be loaded, and '
+      'nothing of that while the event is read', () {
+    Iterable<String> titles(CalendarEventDetail detail) {
+      final built = buildCalendarEventPage(
+        _l10n,
+        (locale: 'en', use24Hour: false),
+        const FixedCalendarZone(),
+        CalendarEventState(
+          event: CalendarEventModel.tryFromJson(
+            eventJson('ev-mine', 'cal-mine'),
+          )!,
+          data: null,
+          detail: detail,
+        ),
+      );
+      return built.page.sections
+          .expand((section) => section.items)
+          .map((row) => row.title);
+    }
+
+    expect(
+      titles(CalendarEventDetail.fresh),
+      allOf(
+        contains('Could not load the calendar.'),
+        isNot(contains(_l10n.calendarEventReadOnlyNotInvited)),
+      ),
+    );
+    expect(
+      titles(CalendarEventDetail.loading),
+      isNot(contains('Could not load the calendar.')),
+    );
+  });
 
   test('a month calendar sends days as yyyy-MM-dd', () {
     expect(calendarDayFromKey('2026-02-30'), isNull);

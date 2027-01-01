@@ -3215,6 +3215,7 @@
     "description": "Button label to delete a channel"
   },
   "channelLeaveRefused": "Conduit nemohol opustiť „{channel}“. Skúste to znova.",
+  "deleteRefused": "Conduit nemohol odstrániť „{name}“. Skúste to znova.",
   "channelDeleteRefused": "Conduit nemohol odstrániť „{channel}“. Skúste to znova.",
   "channelEdit": "Upraviť kanál",
   "@channelEdit": {
@@ -6401,6 +6402,7 @@
   "calendarRsvpDeclined": "Nezúčastním sa",
   "calendarRsvpPending": "Zatiaľ bez odpovede",
   "calendarRsvpFailed": "Vašu odpoveď sa nepodarilo odoslať.",
+  "calendarRsvpRefused": "Conduit nemohol odoslať vašu odpoveď na „{name}“. Skúste to znova.",
   "calendarEventEdit": "Upraviť",
   "calendarEventEditSeries": "Upraviť sériu",
   "calendarEventDelete": "Odstrániť",

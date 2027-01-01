@@ -4098,6 +4098,15 @@
       }
     }
   },
+  "deleteRefused": "Conduit couldn't delete “{name}”. Try again.",
+  "@deleteRefused": {
+    "description": "Notice when the server did not delete something that was already taken off its list, such as a scheduled task or a prompt; it is in the list again.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "channelDeleteRefused": "Conduit couldn't delete “{channel}”. Try again.",
   "@channelDeleteRefused": {
     "description": "Notice when the server did not delete a channel that was already taken off the list; the channel is in the list again.",
@@ -9197,6 +9206,13 @@
   "@calendarRsvpPending": {"description": "Shown when an invited person has not answered yet."},
   "calendarRsvpFailed": "Could not send your response.",
   "@calendarRsvpFailed": {"description": "Shown when answering an invitation fails."},
+  "calendarRsvpRefused": "Conduit couldn't send your answer to “{name}”. Try again.",
+  "@calendarRsvpRefused": {
+    "description": "Notice when the server did not take the answer to an invitation, once the event is no longer shown.",
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "calendarEventEdit": "Edit",
   "@calendarEventEdit": {"description": "Button that edits an event."},
   "calendarEventEditSeries": "Edit Series",
