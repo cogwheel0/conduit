@@ -495,6 +495,7 @@ class WorkspaceKnowledge extends _$WorkspaceKnowledge
     await refresh();
   }
 
+  @override
   Future<void> refresh() => _fetch(append: false);
   Future<void> loadMore() => _fetch(append: true);
 
