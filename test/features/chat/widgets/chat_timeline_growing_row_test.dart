@@ -59,6 +59,7 @@ Future<ScrollPosition> _openRows(
   bool turnEnded = false,
   List<String>? messageIds,
   int ownerGeneration = 1,
+  WordsAtTop? words,
 }) async {
   tester.view
     ..physicalSize = const Size(411, 914)
@@ -74,6 +75,7 @@ Future<ScrollPosition> _openRows(
           ownerGeneration: ownerGeneration,
           messageIds: ids,
           initialAnchor: place,
+          initialWords: words,
           restsAtEnd: restsAtEnd,
           turnEnded: turnEnded,
           topContentInset: 60,
@@ -514,6 +516,35 @@ void main() {
       ]),
     ).equals(0);
   });
+
+  // The distance leads to the first step; what is found further on is laid out as far as
+  // the first one no longer is from there.
+  for (final step in [4, 6, 7]) {
+    testWidgets('a chat opens at the words found in step $step, far from where the distance '
+        'leads', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(home: Align(child: Text('step $step', key: const ValueKey(0)))),
+      );
+      final words = HeldLine.of(
+        tester.renderObject(find.byKey(const ValueKey(0))),
+        from: 0,
+      )!.apart;
+      await _openRows(
+        tester,
+        30,
+        (index) => index == 0
+            ? _short(index)
+            : SizedBox(height: 300, child: Text('step $index')),
+        place: ChatScrollAnchor(
+          messageId: 'message-1',
+          offsetWithinMessage: -20,
+          continuesIn: [for (var i = 2; i < 30; i++) 'message-$i'],
+        ),
+        words: (words: words, offset: -20),
+      );
+      check(_onScreen(tester)['step $step']).isNotNull().isCloseTo(40, 1);
+    });
+  }
 
   testWidgets('a chat left far up opens there after a longer one was at its end', (
     tester,
