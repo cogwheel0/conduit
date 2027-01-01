@@ -19,7 +19,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/chat_copying.dart';
-import '../../../shared/utils/not_reached_message.dart';
+import '../../../shared/utils/server_said_text.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
 
 /// Whether the stored graph may hold other versions of [message], so that
@@ -59,9 +59,25 @@ String chatBranchFailureMessage(
     case ChatBranchFailure.forkUnsupported:
       return l10n.chatForkUnsupported;
     case ChatBranchFailure.forkFailed:
-      return failedOrNotReached(l10n, error, l10n.chatForkFailed);
+      return chatActionFailed(l10n, error, l10n.chatForkFailed);
   }
 }
+
+/// [chatBranchFailureMessage] for a copy of a whole shared chat, which is no branch.
+String sharedChatCopyFailureMessage(
+  AppLocalizations l10n,
+  ChatBranchException error,
+) => switch (error.reason) {
+  ChatBranchFailure.forkForbidden => l10n.chatDuplicateForbidden,
+  ChatBranchFailure.offline => l10n.unableToConnectServer,
+  ChatBranchFailure.forkFailed ||
+  ChatBranchFailure.forkUnsupported => chatActionFailed(
+    l10n,
+    error,
+    l10n.hermesContinueInCopyFailed,
+  ),
+  _ => chatBranchFailureMessage(l10n, error),
+};
 
 /// The chat, account and credentials a branch action was opened for, and what
 /// is needed to report its outcome, captured in one synchronous step.
@@ -266,7 +282,7 @@ Future<void> _forkChat(
         if (!report.mounted) return;
         AdaptiveSnackBar.show(
           report,
-          message: l10n.libreChatCopyFailed,
+          message: l10n.hermesContinueInCopyFailed,
           type: AdaptiveSnackBarType.error,
         );
         return;
@@ -287,7 +303,11 @@ Future<void> _forkChat(
       if (!report.mounted) return;
       AdaptiveSnackBar.show(
         report,
-        message: failedOrNotReached(l10n, error, l10n.libreChatCopyFailed),
+        message: chatActionFailed(
+          l10n,
+          error,
+          l10n.hermesContinueInCopyFailed,
+        ),
         type: AdaptiveSnackBarType.error,
       );
     }

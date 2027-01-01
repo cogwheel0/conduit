@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
@@ -15,6 +16,7 @@ import 'package:conduit_core/providers/answering_chats.dart'
     show answeringChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
@@ -290,6 +292,15 @@ void main() {
     final duplicate = menuOf(tester, server).actions.singleWhere(
       (action) => action.label == l10n.libreChatDuplicateChat,
     );
+    final refused = DioException(
+      requestOptions: RequestOptions(),
+      response: Response<List<int>>(
+        requestOptions: RequestOptions(),
+        statusCode: 400,
+        data: utf8.encode('{"detail": "No copies here."}'),
+      ),
+    );
+    keepServerSaid(refused, (raw) => serverSaidIn(raw, name: 'Harbour'));
     for (final (error, said) in [
       (
         DioException.connectionError(
@@ -298,7 +309,22 @@ void main() {
         ),
         l10n.unableToConnectServer,
       ),
-      (StateError('refused'), l10n.libreChatCopyFailed),
+      (StateError('refused'), l10n.hermesContinueInCopyFailed),
+      (
+        DioException(
+          requestOptions: RequestOptions(),
+          response: Response<void>(
+            requestOptions: RequestOptions(),
+            statusCode: 403,
+          ),
+        ),
+        l10n.chatDuplicateForbidden,
+      ),
+      (
+        refused,
+        '${l10n.hermesContinueInCopyFailed}\n'
+            '${l10n.answerErrorServerSays('Harbour', 'No copies here.')}',
+      ),
     ]) {
       api.cloneFails = error;
       final duplicating = duplicate.onSelected();

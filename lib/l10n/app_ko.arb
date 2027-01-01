@@ -3865,6 +3865,7 @@
   "chatBranchMessageMissing": "해당 버전은 더 이상 사용할 수 없습니다.",
   "chatForkOffline": "이 채팅을 분기하려면 온라인 상태여야 합니다.",
   "chatForkForbidden": "이 계정으로는 채팅을 분기할 수 없습니다.",
+  "chatDuplicateForbidden": "이 계정으로는 채팅을 복제할 수 없습니다.",
   "chatForkSourceMissing": "서버에 더 이상 이 채팅이 없습니다.",
   "chatForkUnsupported": "이 서버에서는 채팅을 분기할 수 없습니다.",
   "chatForkFailed": "이 채팅을 분기하지 못했습니다. 다시 시도하세요.",

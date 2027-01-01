@@ -15,7 +15,7 @@ import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatShareSheetRow, chatShareSheetRows;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
-import 'package:conduit/shared/utils/not_reached_message.dart';
+import 'package:conduit/shared/utils/server_said_text.dart';
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -146,7 +146,7 @@ Future<void> showChatShareSheet({
 String _notShared(AppLocalizations l10n, Object error) =>
     error is chat.ChatShareForbiddenException
     ? l10n.libraryAccessAccountCantShare
-    : failedOrNotReached(l10n, error, l10n.chatShareFailed);
+    : chatActionFailed(l10n, error, l10n.chatShareFailed);
 
 /// Why a chat without a link offers nothing: the account may not make one, or
 /// its server could not say. Null while it is being asked.
@@ -281,7 +281,7 @@ Future<void> _showNativeChatShareSheet({
       showMessage(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
     } catch (error) {
       showMessage(
-        failedOrNotReached(l10n, error, l10n.deleteSharedLinkFailed),
+        chatActionFailed(l10n, error, l10n.deleteSharedLinkFailed),
         type: AdaptiveSnackBarType.error,
       );
     }
@@ -614,7 +614,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
       _showSnack(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
     } catch (error) {
       _showSnack(
-        failedOrNotReached(l10n, error, l10n.deleteSharedLinkFailed),
+        chatActionFailed(l10n, error, l10n.deleteSharedLinkFailed),
         type: AdaptiveSnackBarType.error,
       );
     } finally {

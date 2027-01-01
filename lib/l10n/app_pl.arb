@@ -7957,6 +7957,7 @@
   "chatBranchMessageMissing": "Ta wersja nie jest już dostępna.",
   "chatForkOffline": "Połącz się z internetem, aby rozgałęzić ten czat.",
   "chatForkForbidden": "Twoje konto nie może rozgałęziać czatów.",
+  "chatDuplicateForbidden": "Twoje konto nie może duplikować czatów.",
   "chatForkSourceMissing": "Serwer nie ma już tego czatu.",
   "chatForkUnsupported": "Ten serwer nie może rozgałęziać czatów.",
   "chatForkFailed": "Nie udało się rozgałęzić tego czatu. Spróbuj ponownie.",

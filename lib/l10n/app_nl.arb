@@ -4098,6 +4098,7 @@
   "chatBranchMessageMissing": "Die versie is niet meer beschikbaar.",
   "chatForkOffline": "Ga online om deze chat te vertakken.",
   "chatForkForbidden": "Je account kan geen chats vertakken.",
+  "chatDuplicateForbidden": "Je account kan geen chats dupliceren.",
   "chatForkSourceMissing": "De server heeft deze chat niet meer.",
   "chatForkUnsupported": "Deze server kan geen chats vertakken.",
   "chatForkFailed": "Kon deze chat niet vertakken. Probeer het opnieuw.",

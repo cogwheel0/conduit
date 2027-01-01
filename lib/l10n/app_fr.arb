@@ -4099,6 +4099,7 @@
   "chatBranchMessageMissing": "Cette version n'est plus disponible.",
   "chatForkOffline": "Connectez-vous à Internet pour créer une branche de ce chat.",
   "chatForkForbidden": "Votre compte ne peut pas créer de branches de chats.",
+  "chatDuplicateForbidden": "Votre compte ne peut pas dupliquer de discussions.",
   "chatForkSourceMissing": "Le serveur n'a plus ce chat.",
   "chatForkUnsupported": "Ce serveur ne peut pas créer de branches de chats.",
   "chatForkFailed": "Impossible de créer une branche de ce chat. Réessayez.",

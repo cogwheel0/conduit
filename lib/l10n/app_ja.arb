@@ -5942,6 +5942,7 @@
   "chatBranchMessageMissing": "そのバージョンは利用できなくなりました。",
   "chatForkOffline": "このチャットを分岐するにはオンラインにしてください。",
   "chatForkForbidden": "このアカウントではチャットを分岐できません。",
+  "chatDuplicateForbidden": "このアカウントではチャットを複製できません。",
   "chatForkSourceMissing": "サーバーにこのチャットがなくなりました。",
   "chatForkUnsupported": "このサーバーではチャットを分岐できません。",
   "chatForkFailed": "このチャットを分岐できませんでした。もう一度お試しください。",

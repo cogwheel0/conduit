@@ -8816,6 +8816,10 @@
   "@chatForkForbidden": {
     "description": "Shown when the server refuses to fork a chat because the account may not import chats."
   },
+  "chatDuplicateForbidden": "Your account can't duplicate chats.",
+  "@chatDuplicateForbidden": {
+    "description": "Shown when the server refuses to copy a chat (Duplicate Chat, or Clone Chat on a shared chat) because the account may not import chats."
+  },
   "chatForkSourceMissing": "The server no longer has this chat.",
   "@chatForkSourceMissing": {
     "description": "Shown when the server no longer has the chat that was to be forked."

@@ -4206,7 +4206,9 @@ impl ChatPane {
                     }
                     Err(e) => {
                         log::warn!("chats.compact: {e}");
-                        (NoticeLevel::Warning, l10n.hermes_context_compact_failed())
+                        let failed = l10n.hermes_context_compact_failed();
+                        let words = crate::views::words::failed_or_not_reached(&e, failed, &l10n);
+                        (NoticeLevel::Warning, words)
                     }
                 };
                 this.toast(level, words, cx);

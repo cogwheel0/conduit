@@ -324,9 +324,21 @@ pub fn clone(
     .detach();
 }
 
+/// A copy of a whole chat is no branch: only what is true of both is said as of one.
 fn clone_failure_text(e: &conduit_daemon::RpcError, l10n: &L10n) -> String {
     use crate::stores::chat::{ChatAction, copy_refusal};
-    crate::views::chat_pane::failure_text(ChatAction::Fork, copy_refusal(e), l10n)
+    match copy_refusal(e) {
+        Some("forkForbidden") => l10n.chat_duplicate_forbidden(),
+        Some("offline") => l10n.desktop_couldnt_reach_server(),
+        None | Some("forkFailed" | "forkUnsupported") => {
+            crate::views::words::failed_or_not_reached(
+                e,
+                l10n.hermes_continue_in_copy_failed(),
+                l10n,
+            )
+        }
+        reason => crate::views::chat_pane::failure_text(ChatAction::Fork, reason, l10n),
+    }
 }
 
 fn toast(stores: &Stores, text: String, cx: &mut App) {
@@ -353,8 +365,26 @@ mod tests {
                 "forkFailed",
                 l10n.desktop_couldnt_reach_server(),
             ),
-            ("net.serverError", "forkFailed", l10n.chat_fork_failed()),
-            ("net.offline", "offline", l10n.chat_fork_offline()),
+            (
+                "net.serverError",
+                "forkFailed",
+                l10n.hermes_continue_in_copy_failed(),
+            ),
+            (
+                "net.offline",
+                "offline",
+                l10n.desktop_couldnt_reach_server(),
+            ),
+            (
+                "rpc.unauthorized",
+                "forkForbidden",
+                l10n.chat_duplicate_forbidden(),
+            ),
+            (
+                "resource.notFound",
+                "forkSourceMissing",
+                l10n.chat_fork_source_missing(),
+            ),
         ] {
             let mut e = conduit_daemon::protocol::error(code, "x");
             e.args.insert("reason".into(), reason.into());

@@ -6248,6 +6248,7 @@
   "chatBranchMessageMissing": "Táto verzia už nie je dostupná.",
   "chatForkOffline": "Na rozvetvenie tohto chatu sa pripojte k internetu.",
   "chatForkForbidden": "Váš účet nemôže rozvetvovať chaty.",
+  "chatDuplicateForbidden": "Váš účet nemôže duplikovať chaty.",
   "chatForkSourceMissing": "Server už tento chat nemá.",
   "chatForkUnsupported": "Tento server nemôže rozvetvovať chaty.",
   "chatForkFailed": "Chat sa nepodarilo rozvetviť. Skúste to znova.",

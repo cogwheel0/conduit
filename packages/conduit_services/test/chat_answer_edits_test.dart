@@ -618,6 +618,42 @@ void main() {
     expect(detail?.summary.title, 'Clone of Glaze test');
   });
 
+  test('what the server refused of a chat comes with what it said, as plain '
+      'text of a sensible length', () async {
+    await signIn();
+    await answeredChat();
+    final actions = <String, Future<Object?> Function()>{
+      'Duplicate': () => chats.clone(chatId),
+      'Branch': () =>
+          chats.fork(const ForkChat(chatId: chatId, messageId: 'glaze-a')),
+      'Share': () => chats.share(const ShareChat(id: chatId, publish: true)),
+    };
+    Future<Map<String, (String, String?, int?)>> refusals() async => {
+      for (final MapEntry(key: name, value: act) in actions.entries)
+        name: await act().then(
+          (_) => ('done', null, null),
+          onError: (Object error) => error is RpcError
+              ? (error.code, error.args['name'], error.args['detail']?.length)
+              : ('$error', null, null),
+        ),
+    };
+    const said = 'The copy is not allowed here.';
+    owui.chats.actionRefusal = {'detail': said};
+    expect(await refusals(), {
+      for (final name in actions.keys)
+        name: (ConduitErrorCodes.serverError, 'Studio', said.length),
+    });
+    owui.chats.actionRefusal = {'detail': 'word ' * 900};
+    for (final (_, _, length) in (await refusals()).values) {
+      expect(length, inInclusiveRange(1, 512));
+    }
+    // Nothing that helps a person.
+    owui.chats.actionRefusal = const {};
+    for (final (_, name, length) in (await refusals()).values) {
+      expect((name, length), (null, null));
+    }
+  });
+
   test('Duplicate is refused while the chat answers, as the app reports '
       'it', () async {
     await signIn();
