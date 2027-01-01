@@ -787,7 +787,7 @@ async fn folder_settings(
     let m = model.to_string();
     in_sheet::<FolderSettingsSheet, _>(cx, move |s, w, cx| {
         s.type_prompt("Answer only about bread.", w, cx);
-        s.set_icon(Some("books".into()), cx);
+        s.set_icon(Some("books".into()), w, cx);
         s.on_choice(
             &SettingsChoice {
                 menu: "folder-add-model".into(),
