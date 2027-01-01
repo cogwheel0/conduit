@@ -280,6 +280,23 @@ void main() {
     );
   }
 
+  testWidgets('a chip needs no Material around it', (tester) async {
+    var selected = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: AdaptiveChip.choice(
+            label: const Text('Mine'),
+            selected: selected,
+            onSelected: (value) => selected = value,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Mine'));
+    expect(selected, isTrue);
+  });
+
   testWidgets(
     'Android chips keep selection, disabled state and separate deletion',
     (tester) async {

@@ -30,6 +30,9 @@ final class _ChatSession {
   /// here still ([withHermesRunningAnswer]), for as long as Hermes has it.
   final Map<String, HermesTurnPlace> hermesTurns = {};
 
+  /// Hears what becomes of the answer that was stopped last.
+  ProviderSubscription<Object?>? lateFailure;
+
   /// Reads the one that is followed now again.
   void Function()? hermesReads;
 
@@ -126,6 +129,9 @@ final class _ChatSession {
 
   /// Those Tailscale held an answer back for, and why.
   final Map<String, Map<String, String>> appApprovalsHeldBack = {};
+
+  /// Those an answer did not arrive for.
+  final Set<String> appApprovalsFailed = <String>{};
 
   /// Completes once a window's own Hermes approval gives way to the next.
   Completer<void>? hermesApprovalGone;

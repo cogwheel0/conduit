@@ -4,7 +4,7 @@ import 'package:conduit_core/features/chat/composer/sent_messages.dart'
 import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, ValueNotifier, kIsWeb, visibleForTesting;
+    show kIsWeb, listEquals, TargetPlatform, ValueNotifier, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -78,6 +78,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import '../../librechat/widgets/librechat_composer_support.dart';
 
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_mcp_content_insertion.dart'
     as core
     show directMcpInsertionFitsComposer;
@@ -157,6 +158,7 @@ import 'personal_valves_sheet.dart';
 import 'model_suggestion_overlay.dart';
 import 'prompt_suggestion_overlay.dart';
 import 'retry_notice.dart';
+import 'not_sent_notice.dart' show whileChatShown;
 import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
@@ -545,7 +547,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       listening: () => _startingVoice || _isRecording || _isTranscribing,
       // The native chat page waits for the chat the composer holds, which
       // a bind between two empty drafts would not tell as a text change.
-      onBound: _tellNativePageDraft,
+      onBound: () {
+        _tellNativePageDraft();
+        _tellSkillsLeftOut();
+      },
       onFailure: (loading, retry) {
         if (!mounted || _isDeactivated) return;
         final l10n = AppLocalizations.of(context)!;
@@ -2120,6 +2125,34 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return model != null && isLibreChatModel(model);
   }
 
+  /// The model was changed from one that takes skills, and it isn't said yet which
+  /// of those in the box the one it goes to now can't use.
+  bool _skillsUntold = false;
+
+  /// Says it once the box holds what is written to that model: a Hermes connection's
+  /// new chat has words of its own.
+  void _tellSkillsLeftOut() {
+    if (!_skillsUntold || !mounted || _isDeactivated) return;
+    if (_draftBinding?.isLoading ?? false) return;
+    _skillsUntold = false;
+    final names = skillsLeftOut(_controller.mentions, _model(ref.read));
+    if (names.isEmpty) return;
+    final chatShown = whileChatShown(context);
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!
+          .composerSkillsLeftOut(names.join(', ')),
+      // Its turn can come after the model was changed back, or a skill removed.
+      whileMeant: () =>
+          chatShown() &&
+          mounted &&
+          listEquals(
+            skillsLeftOut(_controller.mentions, _model(ref.read)),
+            names,
+          ),
+    );
+  }
+
   bool get _openWebUiSkillsAvailable =>
       composerSkillsAvailable(ref.read, _model(ref.read));
 
@@ -3508,6 +3541,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       imageGenerationEnabled: imageGenerationEnabled,
       availableTools: availableTools,
       selectedToolIds: selectedToolIds,
+      restingTools: restingComposerTools(l10n, read ?? ref.read),
       availableFilters: availableFilters,
       selectedFilterIds: selectedFilterIds,
       connections: connections,
@@ -3582,7 +3616,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       imageGenerationAvailable: r(imageGenerationAvailableProvider),
       imageGenerationEnabled: r(imageGenerationEnabledProvider),
       availableTools: availableTools,
-      selectedToolIds: r(selectedToolIdsProvider),
+      selectedToolIds: r(toolIdsInUseProvider),
       availableFilters: _model(r)?.filters ?? const <ToggleFilter>[],
       selectedFilterIds: r(selectedFilterIdsProvider),
       connections: connections,
@@ -3635,7 +3669,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     List<IosKeyboardAttachmentActionConfig> nativeActions,
   ) async {
     ConduitHaptics.selectionClick();
-    askDirectMcpServersAgain(ProviderScope.containerOf(context, listen: false));
+    final model = _model(ref.read);
+    if (!_isNativeAttachmentPanelVisible &&
+        !_isFallbackAttachmentPanelVisible &&
+        model != null &&
+        hasReservedDirectIdentity(model)) {
+      askDirectMcpServersAgain(ProviderScope.containerOf(context, listen: false));
+    }
 
     if (!kIsWeb && Platform.isIOS && nativeActions.isNotEmpty) {
       // These actions were built by the latest build, for its account.
@@ -3913,6 +3953,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       imageGenerationEnabledProvider,
       codeInterpreterOfferProvider,
       selectedToolIdsProvider,
+      toolIdsInUseProvider,
       selectedFilterIdsProvider,
       toolsListProvider,
       hermesCapabilitiesProvider,
@@ -3923,6 +3964,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     ref.listen<Model?>(selectedModelProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
+      if (mentionsGoAsMarkup(previous)) {
+        _skillsUntold = true;
+        // By then the box was asked for the words of its next draft, if any.
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _tellSkillsLeftOut());
+      }
       // A LibreChat model takes no `@` mention: a model list already open
       // closes.
       if (_currentPromptCommand.startsWith('@') && !_modelMentionsAvailable) {
@@ -4055,7 +4102,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       data: (v) => v,
       orElse: () => false,
     );
-    final selectedToolIds = ref.watch(selectedToolIdsProvider);
+    final selectedToolIds = ref.watch(toolIdsInUseProvider);
     final selectedFilterIds = ref.watch(selectedFilterIdsProvider);
 
     // Get filters from the selected model for quick pills

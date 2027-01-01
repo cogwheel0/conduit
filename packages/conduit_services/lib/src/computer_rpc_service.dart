@@ -79,7 +79,7 @@ final class ComputerRpcService {
   ComputerRpcService(
     this._container, {
     Future<String> Function(String? chatId)? modelFor,
-    Future<({String? id, bool unread})> Function(String chatId)? fixedMachineOf,
+    Future<({String? id, bool unread, bool own})> Function(String chatId)? fixedMachineOf,
     TerminalsService? terminals,
   }) : _modelFor = modelFor,
        _fixedMachineOf = fixedMachineOf,
@@ -98,7 +98,7 @@ final class ComputerRpcService {
 
   final ProviderContainer _container;
   final Future<String> Function(String? chatId)? _modelFor;
-  final Future<({String? id, bool unread})> Function(String chatId)?
+  final Future<({String? id, bool unread, bool own})> Function(String chatId)?
   _fixedMachineOf;
   final TerminalsService? _terminals;
   late final ProviderSubscription<Object?> _accountWatch;
@@ -175,6 +175,7 @@ final class ComputerRpcService {
     final held = await _fixedMachineOf?.call(scope);
     if (held?.unread ?? false) return null;
     final fixed = held?.id;
+    if (fixed == null && (held?.own ?? false)) return null;
     final selected = fixed ?? _container.read(selectedTerminalIdProvider);
     if (selected == null) return null;
     final terminal = _container.read(terminalServiceProvider);

@@ -139,9 +139,10 @@ void main() {
     final requests = <String>[];
     owui.onRequest = (request) {
       if (request == 'GET /last') return last.complete();
-      // The live connection tries again by itself, at any time.
-      if (request.contains('/ws/')) return;
-      requests.add(request);
+      // What else the app reads meanwhile is no look.
+      if (request == 'GET /api/config' || request == 'GET /health') {
+        requests.add(request);
+      }
       if (request != 'GET /health' || asked.isCompleted) return;
       owui
         ..gatewayStatus = null
@@ -249,6 +250,36 @@ void main() {
     owui.chats.startServer();
     final asked = status();
     check(await asked).equals(ServerReachability.reachable);
+  });
+
+  test(
+    'without a network after the server was gone, it is asked again',
+    () async {
+      owui.chats.stopServer();
+      await coreLooks();
+      heard.clear();
+      runtime.reportNetwork(online: false);
+      await pumpEventQueue();
+      check(heard).length.equals(1);
+      owui.chats.startServer();
+      check(await status()).equals(ServerReachability.reachable);
+    },
+  );
+
+  test('a window is told that the server is gone also where that comes out as '
+      'the network is back', () async {
+    owui.chats.stopServer();
+    runtime.reportNetwork(online: false);
+    await pumpEventQueue();
+    check(runtime.container.read(isOnlineProvider)).isFalse();
+    // Away for longer than what it answered last counts for.
+    ConnectivityService.debugResetTrafficSignals();
+    heard.clear();
+    runtime.reportNetwork(online: true);
+    await pumpEventQueue();
+    await coreLooks();
+    check(heard).length.equals(1);
+    check(await status()).equals(ServerReachability.unreachable);
   });
 
   test('a page that answers in the server\'s place is still told apart from '

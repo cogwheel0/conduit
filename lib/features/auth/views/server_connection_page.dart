@@ -1942,26 +1942,21 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
                   ),
                 ),
                 const SizedBox(height: Spacing.md),
-                Row(
+                ConduitButtonRow.equal(
                   children: [
-                    Expanded(
-                      child: ConduitButton(
-                        text: l10n.mutualTlsSelectCertificate,
-                        onPressed: _pickMtlsCertificateChain,
-                        isSecondary: true,
-                        isCompact: true,
-                        isFullWidth: true,
-                      ),
+                    ConduitButton(
+                      text: l10n.mutualTlsSelectCertificate,
+                      onPressed: _pickMtlsCertificateChain,
+                      isSecondary: true,
+                      isCompact: true,
+                      isFullWidth: true,
                     ),
-                    const SizedBox(width: Spacing.sm),
-                    Expanded(
-                      child: ConduitButton(
-                        text: l10n.mutualTlsSelectPrivateKey,
-                        onPressed: _pickMtlsPrivateKey,
-                        isSecondary: true,
-                        isCompact: true,
-                        isFullWidth: true,
-                      ),
+                    ConduitButton(
+                      text: l10n.mutualTlsSelectPrivateKey,
+                      onPressed: _pickMtlsPrivateKey,
+                      isSecondary: true,
+                      isCompact: true,
+                      isFullWidth: true,
                     ),
                   ],
                 ),

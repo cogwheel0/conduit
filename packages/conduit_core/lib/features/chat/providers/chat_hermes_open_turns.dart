@@ -601,13 +601,17 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
       final service = ref.read(hermesApiServiceProvider);
       asks.keepOnly(service, database);
       final inUse = _hermesConnectionInUse(ref);
-      for (final kept in open) {
+      Future<void> lookAt(
+        ({String chatId, String answerId, Map<String, dynamic> turn}) kept,
+      ) async {
         final turn = _openHermesTurnFrom(kept.turn);
         if (turn == null ||
             turn.connection != inUse &&
                 _nativeHermesOwner(ref, turn.connection) == null) {
           // Nobody is left to ask: the words so far stay, with their note.
-          if (turn != null) {
+          final chatId = await _resolveDurableChatOwner(database, kept.chatId);
+          if (!ref.mounted) return;
+          if (turn != null && chatId != null) {
             await _storeHermesEnd(
               ref,
               database: database,
@@ -624,19 +628,16 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
             kept.answerId,
           );
           if (!ref.mounted) return;
-          asks.drop(
-            await _resolveDurableChatOwner(database, kept.chatId) ?? kept.chatId,
-            kept.answerId,
-          );
-          continue;
+          asks.drop(chatId ?? kept.chatId, kept.answerId);
+          return;
         }
-        if (service == null || turn.connection != inUse) continue;
+        if (service == null || turn.connection != inUse) return;
         final chatId = await _resolveDurableChatOwner(database, kept.chatId);
         if (!ref.mounted) return;
         if (ref
             .read(_hermesRunProjectionStoreProvider)
             .writes(kept.answerId, chat: {kept.chatId, ?chatId})) {
-          continue;
+          return;
         }
         unawaited(
           asks
@@ -664,6 +665,20 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
                 );
               }),
         );
+      }
+
+      // One that fails is looked at again the next time, and holds up no other.
+      for (final kept in open) {
+        try {
+          await lookAt(kept);
+        } catch (error) {
+          DebugLogger.warning(
+            'open-turn-not-looked-at',
+            scope: 'hermes/transport',
+            data: {'errorType': error.runtimeType.toString()},
+          );
+        }
+        if (!ref.mounted) return;
       }
     } catch (error) {
       DebugLogger.warning(
@@ -756,7 +771,8 @@ Future<void> _stopStoredHermesTurn(
       checkpoint,
     );
     unawaited(
-      _interruptHermesTurn(service, turn, question).catchError(failed),
+      _interruptHermesTurn(service, turn, question)
+          .then<void>((_) {}, onError: failed),
     );
     if (database == null) return;
     await _storeHermesEnd(
@@ -782,8 +798,8 @@ Future<void> _stopStoredHermesTurn(
 }
 
 /// A gateway stops whatever runs in a session. So only while the last question
-/// there is this one, without its answer.
-Future<void> _interruptHermesTurn(
+/// there is this one, without its answer. Whether it was.
+Future<bool> _interruptHermesTurn(
   HermesBackendService service,
   _OpenHermesTurn turn,
   ChatMessage? question,
@@ -793,16 +809,18 @@ Future<void> _interruptHermesTurn(
       service is! HermesSessionTurns ||
       question == null ||
       after == null) {
-    return;
+    return false;
   }
   final rows = await _hermesRowsNow(service, turn);
   final asked = hermesQuestionAt(rows, question: question, after: after);
   // Another client may have asked since, the same words too.
-  if (asked >= 0 &&
-      asked == rows.lastIndexWhere((message) => message.role == 'user') &&
-      hermesAnswerHeard(rows, question: question, after: after) == null) {
-    await (service as HermesSessionTurns).interrupt(turn.session);
+  if (asked < 0 ||
+      asked != rows.lastIndexWhere((message) => message.role == 'user') ||
+      hermesAnswerHeard(rows, question: question, after: after) != null) {
+    return false;
   }
+  await (service as HermesSessionTurns).interrupt(turn.session);
+  return true;
 }
 
 /// The run id of the newest Hermes `/v1/runs` answer when that answer ended

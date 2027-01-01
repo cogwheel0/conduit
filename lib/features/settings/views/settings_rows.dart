@@ -369,7 +369,7 @@ class SettingsRow extends StatelessWidget {
       // A statement, said whole, as the native sheet says it.
       titleMaxLines: isWhole ? null : 12,
       subtitle: item.subtitle,
-      subtitleMaxLines: 12,
+      subtitleMaxLines: null,
       destructive: item.destructive,
       hapticType: null,
       // The choice in use, as iOS marks it: a row with nothing to do.
@@ -672,6 +672,31 @@ class _SettingsTextRowState extends State<_SettingsTextRow> {
     super.dispose();
   }
 
+  /// Whether the field says the row's title as its name. One with a button in it
+  /// can't be one element, and keeps the title before it.
+  bool get _namesField =>
+      widget.item.title.isNotEmpty &&
+      widget.item.kind != NativeSheetItemKind.secureTextField &&
+      PlatformUiCapabilities.namesTextFields;
+
+  Widget _named(Widget field) {
+    if (!_namesField) return field;
+    final title = widget.item.title;
+    return MergeSemantics(
+      child: ListenableBuilder(
+        listenable: _controller,
+        builder: (_, field) => Semantics(
+          // An empty one shows its title as the hint, which is read, too.
+          label: _controller.text.isEmpty && widget.item.placeholder == null
+              ? null
+              : title,
+          child: field,
+        ),
+        child: field,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -703,91 +728,97 @@ class _SettingsTextRowState extends State<_SettingsTextRow> {
           if (item.title.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: Spacing.xs),
-              child: Text(
-                item.title,
-                style: AppTypography.bodySmallStyle.copyWith(
-                  color: theme.textSecondary,
+              // The field says it, where Android lets one have a name.
+              child: ExcludeSemantics(
+                excluding: _namesField,
+                child: Text(
+                  item.title,
+                  style: AppTypography.bodySmallStyle.copyWith(
+                    color: theme.textSecondary,
+                  ),
                 ),
               ),
             ),
-          AdaptiveTextField(
-            controller: _controller,
-            placeholder: item.placeholder ?? item.title,
-            obscureText: secure && _obscured,
-            // Code is typed as is.
-            autocorrect: !code && !secure && keyboard == null,
-            enableSuggestions: !code && !secure && keyboard == null,
-            // Quotes and dashes stay as typed in code, as on the native sheet.
-            smartDashesType: code ? SmartDashesType.disabled : null,
-            smartQuotesType: code ? SmartQuotesType.disabled : null,
-            // The account's own password is AutoFill's to fill and save;
-            // any other secret (a key, a token) is kept out of it, and an
-            // ordinary field is left for the platform to judge.
-            autofillHints: switch (item.passwordRole) {
-              NativeSheetPasswordRole.current => const [AutofillHints.password],
-              NativeSheetPasswordRole.newPassword => const [
-                AutofillHints.newPassword,
-              ],
-              null when secure => null,
-              null => const <String>[],
-            },
-            readOnly: code && item.disabled,
-            style: code
-                ? CodeSyntaxTheme.monospace(
-                    AppTypography.bodyMediumStyle.copyWith(
-                      fontSize: CodeSyntaxTheme.fontSize,
-                      height:
-                          CodeSyntaxTheme.lineHeight / CodeSyntaxTheme.fontSize,
-                      color: theme.textPrimary,
-                    ),
-                    Theme.of(context).platform,
-                  )
-                : null,
-            minLines: code
-                ? codeLines
-                : multiline
-                ? 3
-                : 1,
-            maxLines: code
-                ? null
-                : multiline
-                ? 12
-                : 1,
-            keyboardType: multiline
-                ? TextInputType.multiline
-                : switch (keyboard) {
-                    NativeSheetKeyboard.url => TextInputType.url,
-                    NativeSheetKeyboard.email => TextInputType.emailAddress,
-                    NativeSheetKeyboard.number => TextInputType.number,
-                    NativeSheetKeyboard.decimal =>
-                      const TextInputType.numberWithOptions(
-                        signed: true,
-                        decimal: true,
+          _named(
+            AdaptiveTextField(
+              controller: _controller,
+              placeholder: item.placeholder ?? item.title,
+              obscureText: secure && _obscured,
+              // Code is typed as is.
+              autocorrect: !code && !secure && keyboard == null,
+              enableSuggestions: !code && !secure && keyboard == null,
+              // Quotes and dashes stay as typed in code, as on the native sheet.
+              smartDashesType: code ? SmartDashesType.disabled : null,
+              smartQuotesType: code ? SmartQuotesType.disabled : null,
+              // The account's own password is AutoFill's to fill and save;
+              // any other secret (a key, a token) is kept out of it, and an
+              // ordinary field is left for the platform to judge.
+              autofillHints: switch (item.passwordRole) {
+                NativeSheetPasswordRole.current => const [AutofillHints.password],
+                NativeSheetPasswordRole.newPassword => const [
+                  AutofillHints.newPassword,
+                ],
+                null when secure => null,
+                null => const <String>[],
+              },
+              readOnly: code && item.disabled,
+              style: code
+                  ? CodeSyntaxTheme.monospace(
+                      AppTypography.bodyMediumStyle.copyWith(
+                        fontSize: CodeSyntaxTheme.fontSize,
+                        height:
+                            CodeSyntaxTheme.lineHeight / CodeSyntaxTheme.fontSize,
+                        color: theme.textPrimary,
                       ),
-                    NativeSheetKeyboard.emoji || null => null,
-                  },
-            textInputAction: multiline
-                ? TextInputAction.newline
-                : TextInputAction.done,
-            suffixIcon: secure
-                ? Semantics(
-                    button: true,
-                    label: _obscured ? l10n.showPassword : l10n.hidePassword,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _obscured = !_obscured),
-                      child: Icon(
-                        _obscured
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off,
-                        color: theme.iconSecondary,
-                        size: IconSize.medium,
+                      Theme.of(context).platform,
+                    )
+                  : null,
+              minLines: code
+                  ? codeLines
+                  : multiline
+                  ? 3
+                  : 1,
+              maxLines: code
+                  ? null
+                  : multiline
+                  ? 12
+                  : 1,
+              keyboardType: multiline
+                  ? TextInputType.multiline
+                  : switch (keyboard) {
+                      NativeSheetKeyboard.url => TextInputType.url,
+                      NativeSheetKeyboard.email => TextInputType.emailAddress,
+                      NativeSheetKeyboard.number => TextInputType.number,
+                      NativeSheetKeyboard.decimal =>
+                        const TextInputType.numberWithOptions(
+                          signed: true,
+                          decimal: true,
+                        ),
+                      NativeSheetKeyboard.emoji || null => null,
+                    },
+              textInputAction: multiline
+                  ? TextInputAction.newline
+                  : TextInputAction.done,
+              suffixIcon: secure
+                  ? Semantics(
+                      button: true,
+                      label: _obscured ? l10n.showPassword : l10n.hidePassword,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _obscured = !_obscured),
+                        child: Icon(
+                          _obscured
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off,
+                          color: theme.iconSecondary,
+                          size: IconSize.medium,
+                        ),
                       ),
-                    ),
-                  )
-                : null,
-            onChanged: widget.onChanged,
-            onSubmitted: multiline ? null : (_) => widget.onSubmitted?.call(),
+                    )
+                  : null,
+              onChanged: widget.onChanged,
+              onSubmitted: multiline ? null : (_) => widget.onSubmitted?.call(),
+            ),
           ),
           if (item.subtitle != null && item.subtitle!.isNotEmpty)
             Padding(

@@ -9,6 +9,8 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show HermesSessionSummary;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show hermesChatDrafts;
+import 'package:conduit_core/models/chat_message.dart' show ChatMessage;
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -21,11 +23,14 @@ import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_hermes_gateway.dart';
 import 'support/window.dart';
+
+part 'hermes_running_turn_stopped_cases.dart';
 
 const _chat = 'local:hermes_stored-1';
 
@@ -40,6 +45,7 @@ void main() {
   late HermesCardsService cards;
   late Future<void> Function() quit;
   late HermesService hermes;
+  late ProviderContainer core;
   late HermesDesktopApiService Function() desktop;
 
   /// Once this device has given what it keeps of the chat, as it does for each read.
@@ -90,6 +96,21 @@ void main() {
 
   void frame(String type, [Map<String, Object?> payload = const {}]) =>
       gateway.event('stored-1', type, payload);
+
+  /// An event of the running turn, numbered as a gateway numbers a session's.
+  Map<String, Object?> numbered(
+    int seq,
+    String type, [
+    Map<String, Object?> payload = const {},
+  ]) => {
+    'type': type,
+    'session_id': 'stored-1',
+    'payload': payload,
+    'admission_id': 'adm-1',
+    'execution_generation': 2,
+    'replay_epoch': 'epoch-1',
+    'seq': seq,
+  };
 
   Iterable<String> sent(Set<String> methods) => [
     for (final (method, _) in gateway.calls)
@@ -251,7 +272,7 @@ void main() {
       'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
     };
     events = EventBus();
-    final container = runtime.container;
+    final container = core = runtime.container;
     desktop = () =>
         container.read(hermesApiServiceProvider)! as HermesDesktopApiService;
     readsKept = () {
@@ -382,6 +403,15 @@ void main() {
 
   test('asks a question, which is answered here', () async {
     begins(waits: [question]);
+    gateway.answers['session.events.since'] = (_) => {
+      'epoch': 'epoch-1',
+      'truncated': false,
+      'events': [numbered(3, 'message.start')],
+    };
+    gateway.answers['clarify.respond'] = (_) {
+      prompts.clear();
+      return const {'status': 'ok'};
+    };
     await open();
     final card = UiRequest.fromJson(
       (await event(ConduitEvents.uiRequest)).payload,
@@ -400,7 +430,85 @@ void main() {
     );
     check(gateway.paramsOf('clarify.respond').single['answer'])
         .equals('The old one');
+
+    // Words come while the chat is read again: they are drawn on what was read before.
+    final reads = Completer<void>();
+    final held = Completer<void>();
+    asRead = () {
+      reads.complete();
+      return held.future;
+    };
+    frame('session.info', {'running': true, 'pending': pending});
+    await reads.future;
+    gateway.frame(numbered(8, 'message.delta', {'text': 'It is tidy.'}));
+    await event(
+      ConduitEvents.turnBlocks,
+      (it) => '${it['blocks']}'.contains('It is tidy.'),
+    );
+    held.complete();
+    await asksNoMore();
+    check(of(ConduitEvents.uiRequest)).length.equals(1);
   });
+
+  for (final arrives in [false, true]) {
+    test('a form whose answer goes out as the connection is lost is '
+        '${arrives ? 'done where Hermes has it' : 'asked again where Hermes has it not'}',
+        () async {
+      var listed = <Map<String, Object?>>[
+        {
+          'id': 'srq-1',
+          'method': 'clarify',
+          'params': {
+            'session_id': 'stored-1',
+            'questions': [
+              {'qid': 'q0', 'question': 'Which list?'},
+            ],
+          },
+        },
+      ];
+      final resumes = gateway.answers['session.resume']!;
+      gateway.answers['session.resume'] = (params) => {
+        ...resumes(params)! as Map<String, Object?>,
+        'open_requests': listed,
+      };
+      begins();
+      await open();
+      Future<String> answered(int shown) async {
+        await event(
+          ConduitEvents.uiRequest,
+          (_) => of(ConduitEvents.uiRequest).length >= shown,
+        );
+        final card = UiRequest.fromJson(
+          of(ConduitEvents.uiRequest).last.payload,
+        );
+        check(card.messageCode).equals('hermes.clarify');
+        final given = cards.answer(
+          HermesDecisionAnswer(
+            requestId: card.requestId,
+            answers: const [
+              HermesClarifyAnswer(questionId: 'q0', answer: 'The old one'),
+            ],
+          ),
+        );
+        if (arrives) listed = [];
+        await given;
+        await event(
+          ConduitEvents.uiSettled,
+          (it) => it['requestId'] == card.requestId,
+        );
+        return card.requestId;
+      }
+
+      final first = await answered(1);
+      await gateway.dropSockets();
+      if (arrives) {
+        await asksNoMore();
+        check(of(ConduitEvents.uiRequest)).length.equals(1);
+        return;
+      }
+      check(await answered(2)).not((it) => it.equals(first));
+    });
+  }
 
   test('is stopped at Hermes by Stop, once', () async {
     begins(waits: [approval]);
@@ -723,21 +831,6 @@ void main() {
     }
   }
 
-  /// An event of the running turn, numbered as a gateway numbers a session's.
-  Map<String, Object?> numbered(
-    int seq,
-    String type, [
-    Map<String, Object?> payload = const {},
-  ]) => {
-    'type': type,
-    'session_id': 'stored-1',
-    'payload': payload,
-    'admission_id': 'adm-1',
-    'execution_generation': 2,
-    'replay_epoch': 'epoch-1',
-    'seq': seq,
-  };
-
   /// Once the window is told that the turn says [words].
   Future<void> says(String words) => event(
     ConduitEvents.turnBlocks,
@@ -877,6 +970,69 @@ void main() {
         ('assistant', 'The list is tidy.', false),
       ]);
       check(of(ConduitEvents.turnStarted)).length.equals(1);
+      check(turns.isRunning(_chat)).isFalse();
+      check(stops()).isEmpty();
+    });
+  }
+
+  for (final here in [true, false]) {
+    test('of a message that waited in a chat left since '
+        '${here ? 'has its card, which is answered here' : 'asks nothing here, sent '
+              'by another device'}', () async {
+      final frames = <Map<String, Object?>>[];
+      gateway.answers['session.events.since'] = (_) => {
+        'epoch': 'epoch-1',
+        'truncated': false,
+        'events': [...frames],
+      };
+      void tells(String type, [Map<String, Object?> payload = const {}]) {
+        frames.add(numbered(frames.length + 8, type, payload));
+        gateway.frame(frames.last);
+      }
+
+      await open();
+      if (here) await desktop().queue('stored-1', 'Tidy the boat shed list.');
+      final waiting = {
+        ...startedRow('adm-1', 'Tidy the boat shed list.'),
+        if (here)
+          'input_id': gateway.paramsOf('prompt.submit').single['submission_id'],
+      };
+      pending = [
+        {...waiting, 'status': 'queued'},
+      ];
+      tells('session.info', {'running': false, 'pending': pending});
+      await asksNoMore();
+      subscribeWindow(events, turns, 'window', const []);
+      cards.forgetWindow('window');
+      await asksNoMore();
+
+      tells('message.start');
+      running = true;
+      pending = [waiting];
+      tells('session.info', {'running': true, 'pending': pending});
+      prompts.add(approval);
+      tells('approval.request', approval);
+      if (!here) {
+        await asksNoMore();
+        check(of(ConduitEvents.uiRequest)).isEmpty();
+        return;
+      }
+      final card = UiRequest.fromJson(
+        (await event(ConduitEvents.uiRequest)).payload,
+      );
+      check(card.messageCode).equals('hermes.approval');
+      check(card.detail['chatId']).equals(_chat);
+      final answered = asked('approval.respond');
+      requests.respond(UiResponse(requestId: card.requestId, choice: 'once'));
+      await answered;
+      check(gateway.paramsOf('approval.respond').single['prompt_id'])
+          .equals('prompt-1');
+      prompts.clear();
+      running = false;
+      pending = [];
+      tells('message.complete', {'text': 'The list is tidy.'});
+      tells('session.info', {'running': false, 'pending': <Object?>[]});
+      await asksNoMore();
       check(turns.isRunning(_chat)).isFalse();
       check(stops()).isEmpty();
     });
@@ -1101,6 +1257,33 @@ void main() {
       check(seen).deepEquals([if (first != null) 'Bell 1 rings. Bell 3 rings.']);
     });
   }
+
+  _stoppedHereCases(
+    () => (
+      gateway: gateway,
+      events: events,
+      turns: turns,
+      chats: chats,
+      core: core,
+      desktop: desktop,
+      rows: rows,
+      told: told,
+      arrivals: arrivals,
+    ),
+    runs: (now) {
+      running = now.isNotEmpty;
+      pending = now;
+    },
+    event: event,
+    asked: asked,
+    shown: shown,
+    asksNoMore: asksNoMore,
+    open: open,
+    says: says,
+    numbered: numbered,
+    startedRow: startedRow,
+    row: row,
+  );
 
   test('begun in the open chat, its chat stays as it is where Hermes is switched off '
       'before the missed words are read', () async {

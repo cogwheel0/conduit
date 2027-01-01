@@ -61,6 +61,8 @@ class MentionTextEditingController extends TextEditingController
     notifyListeners();
   }
 
+  List<ComposerMention> get mentions => _mentions.mentions;
+
   /// Converts display text to the OpenWebUI wire format.
   ///
   /// Replaces each tracked mention span (e.g. `@GPT-4`)

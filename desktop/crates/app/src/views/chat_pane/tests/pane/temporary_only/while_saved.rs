@@ -138,6 +138,46 @@ fn a_chat_left_while_it_is_saved_keeps_its_words(cx: &mut TestAppContext) {
     }
 }
 
+/// Save Chat says that the server is at it, and is one: pressed again meanwhile, it
+/// neither asks again nor lets go of the words in the box.
+#[gpui_kit::test]
+fn a_chat_is_said_to_be_saved_and_is_saved_once(cx: &mut TestAppContext) {
+    for saves in [true, false] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let made = saving(&daemon, &stores, &pane, "And the north bed?", saves, vcx);
+        let offered =
+            |vcx: &mut VisualTestContext| pane.read_with(vcx, |p, cx| p.can_save_temporary(cx));
+        let said = |vcx: &mut VisualTestContext| -> Vec<String> {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            vcx.run_until_parked();
+            let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+            toasts.into_iter().map(|t| t.message).collect()
+        };
+        assert!(!offered(vcx));
+        pane.update_in(vcx, |p, window, cx| p.save_temporary(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsSaveTemporary>().len(), 1);
+        let words = vcx.update(|_, cx| cx.l10n().desktop_saving());
+        assert_eq!(said(vcx), std::slice::from_ref(&words));
+        if !saves {
+            made.release();
+            vcx.run_until_parked();
+            assert!(!said(vcx).contains(&words));
+            assert!(offered(vcx), "it can be tried again");
+            continue;
+        }
+        stores.navigation.update(vcx, |n, cx| n.open("c2", cx));
+        vcx.run_until_parked();
+        made.release();
+        vcx.run_until_parked();
+        wait_past_saves(vcx);
+        let saved = ("server-1".to_string(), "And the north bed?".to_string());
+        assert_eq!(stored(&daemon), [saved]);
+        assert!(!said(vcx).contains(&words));
+    }
+}
+
 /// Not saved, the chat is a temporary one still: its words are stored nowhere.
 #[gpui_kit::test]
 fn a_chat_left_while_its_save_fails_stores_nothing(cx: &mut TestAppContext) {

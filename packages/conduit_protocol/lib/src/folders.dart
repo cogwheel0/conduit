@@ -184,7 +184,8 @@ abstract class FolderUpdate with _$FolderUpdate {
     required String id,
     String? name,
 
-    /// An empty alias clears the icon.
+    /// An alias of [FolderSettings.iconChoices], or any one emoji, which is
+    /// saved as Open WebUI's own picker saves it. An empty one clears the icon.
     String? icon,
     String? systemPrompt,
     List<String>? modelIds,

@@ -9572,6 +9572,10 @@ public enum CallNotice: Codable, Hashable, Sendable {
   case transcriptionFailed
   case replyIncomplete
   case transcriptNotSaved
+  /// The call was held to talk, and no words were heard.
+  case nothingHeard
+  /// It was held as long as it can be: what was said by then went.
+  case holdTooLong
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -9580,6 +9584,8 @@ public enum CallNotice: Codable, Hashable, Sendable {
     case "transcriptionFailed": self = .transcriptionFailed
     case "replyIncomplete": self = .replyIncomplete
     case "transcriptNotSaved": self = .transcriptNotSaved
+    case "nothingHeard": self = .nothingHeard
+    case "holdTooLong": self = .holdTooLong
     default: self = .unknown(rawValue)
     }
   }
@@ -9590,6 +9596,53 @@ public enum CallNotice: Codable, Hashable, Sendable {
     case .transcriptionFailed: return "transcriptionFailed"
     case .replyIncomplete: return "replyIncomplete"
     case .transcriptNotSaved: return "transcriptNotSaved"
+    case .nothingHeard: return "nothingHeard"
+    case .holdTooLong: return "holdTooLong"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// What the end of a press on the microphone, by its button or its key, means:
+/// the core's `HoldToTalkEnd`, by the cases of its `hold_to_talk.json`.
+public enum CallHoldEnd: Codable, Hashable, Sendable {
+  /// A tap: the call mutes, or listens on.
+  case tap
+  /// What was said goes.
+  case send
+  /// What was said is thrown away.
+  case discard
+  /// As [discard], too short to have been a hold: all is as before.
+  case undo
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "tap": self = .tap
+    case "send": self = .send
+    case "discard": self = .discard
+    case "undo": self = .undo
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .tap: return "tap"
+    case .send: return "send"
+    case .discard: return "discard"
+    case .undo: return "undo"
     case .unknown(let raw): return raw
     }
   }
@@ -9749,6 +9802,11 @@ public struct CallState: Codable, Equatable, Sendable {
   /// it speaks (realtime).
   public var level: Double
   public var muted: Bool
+  /// Whether the call rests muted and listens while it is held
+  /// (`calls.beginTalking`), and whether it is [held] now: letting go still
+  /// decides something.
+  public var holdToTalk: Bool
+  public var held: Bool
   public var canPause: Bool
   public var canResume: Bool
   /// When the call started, in milliseconds since the epoch.
@@ -9782,6 +9840,8 @@ public struct CallState: Codable, Equatable, Sendable {
     workRequest: Int? = nil,
     level: Double = 0.0,
     muted: Bool = false,
+    holdToTalk: Bool = false,
+    held: Bool = false,
     canPause: Bool = false,
     canResume: Bool = false,
     startedAtMs: Int? = nil,
@@ -9806,6 +9866,8 @@ public struct CallState: Codable, Equatable, Sendable {
     self.workRequest = workRequest
     self.level = level
     self.muted = muted
+    self.holdToTalk = holdToTalk
+    self.held = held
     self.canPause = canPause
     self.canResume = canResume
     self.startedAtMs = startedAtMs
@@ -9832,6 +9894,8 @@ public struct CallState: Codable, Equatable, Sendable {
     case workRequest
     case level
     case muted
+    case holdToTalk
+    case held
     case canPause
     case canResume
     case startedAtMs
@@ -9859,6 +9923,8 @@ public struct CallState: Codable, Equatable, Sendable {
     self.workRequest = try container.decodeIfPresent(Int.self, forKey: .workRequest)
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
+    self.holdToTalk = try container.decodeIfPresent(Bool.self, forKey: .holdToTalk) ?? false
+    self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
     self.canPause = try container.decodeIfPresent(Bool.self, forKey: .canPause) ?? false
     self.canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
     self.startedAtMs = try container.decodeIfPresent(Int.self, forKey: .startedAtMs)
@@ -9886,6 +9952,8 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.workRequest, forKey: .workRequest)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
+    try container.encode(self.holdToTalk, forKey: .holdToTalk)
+    try container.encode(self.held, forKey: .held)
     try container.encode(self.canPause, forKey: .canPause)
     try container.encode(self.canResume, forKey: .canResume)
     try container.encodeIfPresent(self.startedAtMs, forKey: .startedAtMs)
@@ -9921,6 +9989,31 @@ public struct CallStopWork: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.request, forKey: .request)
+  }
+}
+
+/// Params for `calls.endTalking`.
+public struct CallEndTalking: Codable, Equatable, Sendable {
+  public var end: CallHoldEnd
+
+  public init(
+    end: CallHoldEnd
+  ) {
+    self.end = end
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case end
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.end = try container.decode(CallHoldEnd.self, forKey: .end)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.end, forKey: .end)
   }
 }
 
@@ -9991,6 +10084,10 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
   /// Stop listen [CallCommand.listen] at a mute, and still report the words
   /// said in it, then its end. Another listen may begin before they come.
   case finishListen
+  /// From now on [CallCommand.throughPauses] says whether a pause ends an
+  /// utterance of listen [CallCommand.listen]. Once it does again, a pause is
+  /// counted from there.
+  case listenThrough
   /// Open the realtime audio: the microphone and the speaker on one
   /// echo-cancelled engine, over `WS` [CallCommand.path]. Answered once
   /// the audio runs, or with why it cannot.
@@ -10011,6 +10108,7 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
     case "listen": self = .listen
     case "stopListen": self = .stopListen
     case "finishListen": self = .finishListen
+    case "listenThrough": self = .listenThrough
     case "audioStart": self = .audioStart
     case "audioStop": self = .audioStop
     case "webRtcStart": self = .webRtcStart
@@ -10025,6 +10123,7 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
     case .listen: return "listen"
     case .stopListen: return "stopListen"
     case .finishListen: return "finishListen"
+    case .listenThrough: return "listenThrough"
     case .audioStart: return "audioStart"
     case .audioStop: return "audioStop"
     case .webRtcStart: return "webRtcStart"
@@ -10050,6 +10149,10 @@ public struct CallCommand: Codable, Equatable, Sendable {
   /// late reports are told apart.
   public var listen: Int
   public var continuous: Bool
+  /// With [CallCommandKind.listen] and [CallCommandKind.listenThrough]: no
+  /// pause, and no wait for the first word, ends an utterance, as the call is
+  /// held to talk. It goes on until the listen is stopped or finished.
+  public var throughPauses: Bool
   /// The model whose backend transcribes (server speech).
   public var modelId: String?
   /// The realtime audio's (or WebRTC peer's) WebSocket path on the daemon.
@@ -10060,6 +10163,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     kind: CallCommandKind,
     listen: Int = 0,
     continuous: Bool = false,
+    throughPauses: Bool = false,
     modelId: String? = nil,
     path: String? = nil
   ) {
@@ -10067,6 +10171,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     self.kind = kind
     self.listen = listen
     self.continuous = continuous
+    self.throughPauses = throughPauses
     self.modelId = modelId
     self.path = path
   }
@@ -10076,6 +10181,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     case kind
     case listen
     case continuous
+    case throughPauses
     case modelId
     case path
   }
@@ -10086,6 +10192,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     self.kind = try container.decode(CallCommandKind.self, forKey: .kind)
     self.listen = try container.decodeIfPresent(Int.self, forKey: .listen) ?? 0
     self.continuous = try container.decodeIfPresent(Bool.self, forKey: .continuous) ?? false
+    self.throughPauses = try container.decodeIfPresent(Bool.self, forKey: .throughPauses) ?? false
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.path = try container.decodeIfPresent(String.self, forKey: .path)
   }
@@ -10096,6 +10203,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.listen, forKey: .listen)
     try container.encode(self.continuous, forKey: .continuous)
+    try container.encode(self.throughPauses, forKey: .throughPauses)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encodeIfPresent(self.path, forKey: .path)
   }
@@ -18267,6 +18375,11 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// chat's folder holds every chat in it to (Open WebUI 0.13.5). Null where a
   /// terminal can be chosen, as in a new chat in which an agent was only picked.
   public var folderTerminal: FolderTerminal?
+  /// The terminal the saved chat is on where each chat has its own (Open WebUI
+  /// 0.13.4 and later): the Terminal section ticks it, and `terminal.select` from
+  /// the chat changes that chat's alone. Null where `terminal.servers` says it
+  /// for all: in a new chat, on an older server, and under [folderTerminal].
+  public var chatTerminal: ChatTerminal?
 
   public init(
     placeholderName: String? = nil,
@@ -18300,7 +18413,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     agentChat: Bool = false,
     ownEffortControl: Bool = false,
     chatInFolder: Bool = false,
-    folderTerminal: FolderTerminal? = nil
+    folderTerminal: FolderTerminal? = nil,
+    chatTerminal: ChatTerminal? = nil
   ) {
     self.placeholderName = placeholderName
     self.webSearch = webSearch
@@ -18334,6 +18448,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.ownEffortControl = ownEffortControl
     self.chatInFolder = chatInFolder
     self.folderTerminal = folderTerminal
+    self.chatTerminal = chatTerminal
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -18369,6 +18484,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case ownEffortControl
     case chatInFolder
     case folderTerminal
+    case chatTerminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -18405,6 +18521,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
     self.chatInFolder = try container.decodeIfPresent(Bool.self, forKey: .chatInFolder) ?? false
     self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
+    self.chatTerminal = try container.decodeIfPresent(ChatTerminal.self, forKey: .chatTerminal)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18441,6 +18558,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
     try container.encode(self.chatInFolder, forKey: .chatInFolder)
     try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
+    try container.encodeIfPresent(self.chatTerminal, forKey: .chatTerminal)
   }
 }
 
@@ -18580,6 +18698,33 @@ public struct ComparisonFeaturesDto: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.webSearch, forKey: .webSearch)
     try container.encode(self.images, forKey: .images)
+  }
+}
+
+/// The terminal a chat is on ([ComposerOptions.chatTerminal]).
+public struct ChatTerminal: Codable, Equatable, Sendable {
+  /// As `terminal.select` names it; null for none, and for one that the account
+  /// can't use or that is gone: its turns name none then.
+  public var id: String?
+
+  public init(
+    id: String? = nil
+  ) {
+    self.id = id
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decodeIfPresent(String.self, forKey: .id)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.id, forKey: .id)
   }
 }
 
@@ -23191,7 +23336,8 @@ public struct FolderSettings: Codable, Equatable, Sendable {
 public struct FolderUpdate: Codable, Equatable, Sendable {
   public var id: String
   public var name: String?
-  /// An empty alias clears the icon.
+  /// An alias of [FolderSettings.iconChoices], or any one emoji, which is
+  /// saved as Open WebUI's own picker saves it. An empty one clears the icon.
   public var icon: String?
   public var systemPrompt: String?
   public var modelIds: [String]?
@@ -43170,6 +43316,9 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
   /// Auto-Send in the chats that are not an Open WebUI account's
   /// (`ComposerOptions.accountAutoSend`).
   public var voiceAutoSendFinal: Bool
+  /// Hold the microphone, or its key, to talk: in Standard calls, from their
+  /// start on, and in dictation.
+  public var voiceHoldToTalk: Bool
   public var ttsEngine: String
   /// The device voice, by identifier and name.
   public var ttsVoice: String?
@@ -43213,6 +43362,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     voiceSilenceDuration: Int = 2000,
     voiceBargeInEnabled: Bool = false,
     voiceAutoSendFinal: Bool = false,
+    voiceHoldToTalk: Bool = false,
     ttsEngine: String = "device",
     ttsVoice: String? = nil,
     ttsVoiceName: String? = nil,
@@ -43246,6 +43396,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.voiceSilenceDuration = voiceSilenceDuration
     self.voiceBargeInEnabled = voiceBargeInEnabled
     self.voiceAutoSendFinal = voiceAutoSendFinal
+    self.voiceHoldToTalk = voiceHoldToTalk
     self.ttsEngine = ttsEngine
     self.ttsVoice = ttsVoice
     self.ttsVoiceName = ttsVoiceName
@@ -43281,6 +43432,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     case voiceSilenceDuration
     case voiceBargeInEnabled
     case voiceAutoSendFinal
+    case voiceHoldToTalk
     case ttsEngine
     case ttsVoice
     case ttsVoiceName
@@ -43317,6 +43469,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.voiceSilenceDuration = try container.decodeIfPresent(Int.self, forKey: .voiceSilenceDuration) ?? 2000
     self.voiceBargeInEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceBargeInEnabled) ?? false
     self.voiceAutoSendFinal = try container.decodeIfPresent(Bool.self, forKey: .voiceAutoSendFinal) ?? false
+    self.voiceHoldToTalk = try container.decodeIfPresent(Bool.self, forKey: .voiceHoldToTalk) ?? false
     self.ttsEngine = try container.decodeIfPresent(String.self, forKey: .ttsEngine) ?? "device"
     self.ttsVoice = try container.decodeIfPresent(String.self, forKey: .ttsVoice)
     self.ttsVoiceName = try container.decodeIfPresent(String.self, forKey: .ttsVoiceName)
@@ -43353,6 +43506,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     try container.encode(self.voiceSilenceDuration, forKey: .voiceSilenceDuration)
     try container.encode(self.voiceBargeInEnabled, forKey: .voiceBargeInEnabled)
     try container.encode(self.voiceAutoSendFinal, forKey: .voiceAutoSendFinal)
+    try container.encode(self.voiceHoldToTalk, forKey: .voiceHoldToTalk)
     try container.encode(self.ttsEngine, forKey: .ttsEngine)
     try container.encodeIfPresent(self.ttsVoice, forKey: .ttsVoice)
     try container.encodeIfPresent(self.ttsVoiceName, forKey: .ttsVoiceName)
@@ -43393,6 +43547,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
   public var voiceSilenceDuration: Int?
   public var voiceBargeInEnabled: Bool?
   public var voiceAutoSendFinal: Bool?
+  public var voiceHoldToTalk: Bool?
   public var ttsEngine: String?
   public var ttsVoice: String?
   public var ttsVoiceName: String?
@@ -43427,6 +43582,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     voiceSilenceDuration: Int? = nil,
     voiceBargeInEnabled: Bool? = nil,
     voiceAutoSendFinal: Bool? = nil,
+    voiceHoldToTalk: Bool? = nil,
     ttsEngine: String? = nil,
     ttsVoice: String? = nil,
     ttsVoiceName: String? = nil,
@@ -43459,6 +43615,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.voiceSilenceDuration = voiceSilenceDuration
     self.voiceBargeInEnabled = voiceBargeInEnabled
     self.voiceAutoSendFinal = voiceAutoSendFinal
+    self.voiceHoldToTalk = voiceHoldToTalk
     self.ttsEngine = ttsEngine
     self.ttsVoice = ttsVoice
     self.ttsVoiceName = ttsVoiceName
@@ -43493,6 +43650,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     case voiceSilenceDuration
     case voiceBargeInEnabled
     case voiceAutoSendFinal
+    case voiceHoldToTalk
     case ttsEngine
     case ttsVoice
     case ttsVoiceName
@@ -43528,6 +43686,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.voiceSilenceDuration = try container.decodeIfPresent(Int.self, forKey: .voiceSilenceDuration)
     self.voiceBargeInEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceBargeInEnabled)
     self.voiceAutoSendFinal = try container.decodeIfPresent(Bool.self, forKey: .voiceAutoSendFinal)
+    self.voiceHoldToTalk = try container.decodeIfPresent(Bool.self, forKey: .voiceHoldToTalk)
     self.ttsEngine = try container.decodeIfPresent(String.self, forKey: .ttsEngine)
     self.ttsVoice = try container.decodeIfPresent(String.self, forKey: .ttsVoice)
     self.ttsVoiceName = try container.decodeIfPresent(String.self, forKey: .ttsVoiceName)
@@ -43563,6 +43722,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.voiceSilenceDuration, forKey: .voiceSilenceDuration)
     try container.encodeIfPresent(self.voiceBargeInEnabled, forKey: .voiceBargeInEnabled)
     try container.encodeIfPresent(self.voiceAutoSendFinal, forKey: .voiceAutoSendFinal)
+    try container.encodeIfPresent(self.voiceHoldToTalk, forKey: .voiceHoldToTalk)
     try container.encodeIfPresent(self.ttsEngine, forKey: .ttsEngine)
     try container.encodeIfPresent(self.ttsVoice, forKey: .ttsVoice)
     try container.encodeIfPresent(self.ttsVoiceName, forKey: .ttsVoiceName)
@@ -47318,7 +47478,8 @@ public struct TerminalServers: Codable, Equatable, Sendable {
 public struct TerminalSelect: Codable, Equatable, Sendable {
   public var serverId: String?
   /// The chat it is selected from, empty for none: a server that needs a
-  /// saved chat is selected from a saved one only.
+  /// saved chat is selected from a saved one only. Where each chat has its own
+  /// (`ComposerOptions.chatTerminal`), a saved one's is that chat's alone.
   public var scopeId: String
 
   public init(
@@ -47449,8 +47610,8 @@ public struct TerminalAttached: Codable, Equatable, Sendable {
   /// Whether the server says it has a terminal at all.
   public var supported: Bool
   /// Whether `terminal.shells` can tell which shells of the page run: not
-  /// for a direct terminal, whose key several people may use, nor for a
-  /// server that may list everyone's.
+  /// for a server that may list everyone's. Of a direct terminal, whose key
+  /// several people may use, those that Conduit began on this device.
   public var listsShells: Bool
   /// What the terminal's listening ports open in.
   public var portsOpenIn: TerminalPortsOpen
@@ -56517,6 +56678,23 @@ public enum Methods {
     public typealias Result = ConduitProtocol.CallState
   }
 
+  /// Holds a call to talk: it listens until `calls.endTalking`, which says what
+  /// becomes of what was said. An end of no hold does nothing.
+  ///
+  /// `calls.beginTalking`: no params -> CallState.
+  public enum CallsBeginTalking: ConduitMethod {
+    public static let name = "calls.beginTalking"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.CallState
+  }
+
+  /// `calls.endTalking`: CallEndTalking -> CallState.
+  public enum CallsEndTalking: ConduitMethod {
+    public static let name = "calls.endTalking"
+    public typealias Params = ConduitProtocol.CallEndTalking
+    public typealias Result = ConduitProtocol.CallState
+  }
+
   /// Stops the answer being said; the request a realtime call waits for.
   ///
   /// `calls.skip`: no params -> CallState.
@@ -59161,6 +59339,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "calls.pause", params: nil, result: "CallState"),
   MethodSpec(name: "calls.resume", params: nil, result: "CallState"),
   MethodSpec(name: "calls.mute", params: nil, result: "CallState"),
+  MethodSpec(name: "calls.beginTalking", params: nil, result: "CallState"),
+  MethodSpec(name: "calls.endTalking", params: "CallEndTalking", result: "CallState"),
   MethodSpec(name: "calls.skip", params: nil, result: "CallState"),
   MethodSpec(name: "calls.stopWork", params: "CallStopWork", result: "CallState"),
   MethodSpec(name: "calls.report", params: "CallReport", result: "OkResult"),
@@ -60350,6 +60530,7 @@ public enum Conformance {
     "CalendarVisibility",
     "CalendarWallTime",
     "CallCommand",
+    "CallEndTalking",
     "CallReport",
     "CallStart",
     "CallState",
@@ -60445,6 +60626,7 @@ public enum Conformance {
     "ChatSystemPrompt",
     "ChatTagEdit",
     "ChatTaskDto",
+    "ChatTerminal",
     "ChatTree",
     "ChatTreeNode",
     "ChatUsageDto",
@@ -61258,6 +61440,7 @@ public enum Conformance {
     case "CalendarVisibility": return try json.roundTrip(CalendarVisibility.self)
     case "CalendarWallTime": return try json.roundTrip(CalendarWallTime.self)
     case "CallCommand": return try json.roundTrip(CallCommand.self)
+    case "CallEndTalking": return try json.roundTrip(CallEndTalking.self)
     case "CallReport": return try json.roundTrip(CallReport.self)
     case "CallStart": return try json.roundTrip(CallStart.self)
     case "CallState": return try json.roundTrip(CallState.self)
@@ -61353,6 +61536,7 @@ public enum Conformance {
     case "ChatSystemPrompt": return try json.roundTrip(ChatSystemPrompt.self)
     case "ChatTagEdit": return try json.roundTrip(ChatTagEdit.self)
     case "ChatTaskDto": return try json.roundTrip(ChatTaskDto.self)
+    case "ChatTerminal": return try json.roundTrip(ChatTerminal.self)
     case "ChatTree": return try json.roundTrip(ChatTree.self)
     case "ChatTreeNode": return try json.roundTrip(ChatTreeNode.self)
     case "ChatUsageDto": return try json.roundTrip(ChatUsageDto.self)
@@ -62115,8 +62299,8 @@ let wireEntries: [UInt64] = [
   0x486ad13619ca, // dto ApiKeyValue
   0xf41f2ea12733, // dto AppPreferences
   0x485ab71f134b, // dto AppPreferencesPatch
-  0xd6ec304b7988, // dto AppSettingsDto
-  0xa017d915a07c, // dto AppSettingsPatch
+  0xb23c03583894, // dto AppSettingsDto
+  0x9fec5e354eb2, // dto AppSettingsPatch
   0xf74809891234, // dto AppleCommand
   0x76b21f34c943, // dto AppleEngineStatus
   0x53b9a323467e, // dto AppleGeneration
@@ -62178,10 +62362,11 @@ let wireEntries: [UInt64] = [
   0x01e1e0684552, // dto CalendarRsvpEdit
   0x53cb5cdc23a3, // dto CalendarVisibility
   0x69a839b4dc60, // dto CalendarWallTime
-  0xc947d7b3c0e4, // dto CallCommand
+  0x2ed64359f384, // dto CallCommand
+  0xae02b424fded, // dto CallEndTalking
   0x15224416dc82, // dto CallReport
   0xc7f9cf7ac020, // dto CallStart
-  0x5347c96dd772, // dto CallState
+  0xba344d484eb5, // dto CallState
   0x7ba30e87b971, // dto CallStopWork
   0x6229e530c27d, // dto CancelledResult
   0xfebde00ef634, // dto Capabilities
@@ -62274,6 +62459,7 @@ let wireEntries: [UInt64] = [
   0x2bf6fecc4cb7, // dto ChatSystemPrompt
   0x3661b9d7d6f5, // dto ChatTagEdit
   0x5a753d68e806, // dto ChatTaskDto
+  0x24ef0cba887e, // dto ChatTerminal
   0x19878f0e3214, // dto ChatTree
   0xbc03ff00ca72, // dto ChatTreeNode
   0x79a7edbafc5d, // dto ChatUsageDto
@@ -62285,7 +62471,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x9ca38fe65eeb, // dto ComposerOptions
+  0x685987307ac5, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0xdd7e81171b16, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
@@ -62958,11 +63144,12 @@ let wireEntries: [UInt64] = [
   0xd28f4463ed6b, // enum ArtifactKindDto
   0x5c72bdde179b, // enum AuthPhase
   0xce3a0128714d, // enum BulkChatAction
-  0x6a4daabd1943, // enum CallCommandKind
+  0xc7c0f7c2b326, // enum CallCommandKind
   0xef9224decb8f, // enum CallErrorKind
+  0xef80df58b120, // enum CallHoldEnd
   0x508852bfe8db, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
-  0xa863fa3520e9, // enum CallNotice
+  0xb2e0fca84843, // enum CallNotice
   0xe968ddb4b5f9, // enum CallPhase
   0x6a7c3121bbc1, // enum CallRefusal
   0x305b1581fdb7, // enum CallReportKind
@@ -63221,7 +63408,9 @@ let wireEntries: [UInt64] = [
   0x758e75064222, // method calendar.respond
   0xc4fcb37fcaec, // method calendar.save
   0xb66df6808caa, // method calendar.setVisible
+  0x22915199c180, // method calls.beginTalking
   0x785f7b612163, // method calls.end
+  0x1b5ccf86a4a7, // method calls.endTalking
   0xbc8b1f19ff5d, // method calls.get
   0x8d3dd71f318b, // method calls.mute
   0x77d1b193a481, // method calls.pause
@@ -63891,7 +64080,9 @@ let wireEntries: [UInt64] = [
   0xddef2ca2758c, // name ConduitMethods.calendarRespond
   0xdd0319485978, // name ConduitMethods.calendarSave
   0x51c9d159e0c1, // name ConduitMethods.calendarSetVisible
+  0x8a4e5850a600, // name ConduitMethods.callsBeginTalking
   0xe96d992edb51, // name ConduitMethods.callsEnd
+  0x48c1bc9c539b, // name ConduitMethods.callsEndTalking
   0xe7299ae4947e, // name ConduitMethods.callsGet
   0x9a03343ea60c, // name ConduitMethods.callsMute
   0x9ea7f96cedd6, // name ConduitMethods.callsPause
@@ -64418,6 +64609,12 @@ let wireEntries: [UInt64] = [
   0xbeb3dac644b6, // name IntentAskOutcome.failed
   0xb53647d62c58, // name IntentAskOutcome.queued
   0x43b3f0c597f0, // name IntentAskOutcome.timedOut
+  0x11afae84bb16, // name RpcErrorArgs.unconfirmed
+  0x68f9acddfed2, // name UiRequestDetail.again
+  0x9e7dfcf0d11e, // name UiRequestDetail.failed
+  0x5d31616fa665, // name UiRequestDetail.given
+  0xa0b0ac67ca9e, // name UiRequestDetail.unconfirmed
+  0x80e3e9417972, // name UiRequestDetail.wait
   0x85dd712cf49d, // route ConduitHttpRoutes.file
   0x6d710ac88ef6, // route ConduitHttpRoutes.modelImage
   0x9c4dce51b940, // route ConduitHttpRoutes.recording

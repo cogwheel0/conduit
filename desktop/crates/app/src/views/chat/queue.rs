@@ -549,7 +549,12 @@ pub fn hermes_queue_panel(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    let detached = editing.filter(|e| !queue.iter().any(|q| q.id == e.turn_id));
+    let one_open = editing.is_some();
+    let listed = |e: &&HermesQueueEditing| queue.iter().any(|q| q.id == e.turn_id);
+    // Saved, it stands in the list with its new words already: its editor is back only
+    // if that fails.
+    let editing = editing.filter(|e| !e.saving || listed(e));
+    let detached = editing.filter(|e| !listed(e));
     if queue.is_empty() && detached.is_none() {
         return None;
     }
@@ -656,7 +661,7 @@ pub fn hermes_queue_panel(
                     .size(26., 13.)
                     .tooltip(l10n.edit())
                     // One edit at a time: another row's would set it aside.
-                    .disabled(editing.is_some())
+                    .disabled(one_open)
                     .on_click(Rc::new(move |_, window, cx| {
                         let _ =
                             edit.update(cx, |p, cx| p.edit_hermes_queued(&id, &text, window, cx));
@@ -863,6 +868,10 @@ mod tests {
     fn nodes_of(cx: &mut TestAppContext, shown: QueueShown, width: f32) -> Vec<Node> {
         cx.update(crate::views::test_globals);
         let (_, vcx) = cx.add_window_view(|_, _| Card(shown));
+        accessible(vcx, width)
+    }
+
+    fn accessible(vcx: &mut VisualTestContext, width: f32) -> Vec<Node> {
         vcx.simulate_resize(size(px(width), px(480.)));
         vcx.update(|window, _| window.simulate_a11y_activation());
         let read = |vcx: &mut VisualTestContext| {
@@ -874,6 +883,63 @@ mod tests {
         };
         read(vcx);
         read(vcx).map(|t| parse(&t)).unwrap_or_default()
+    }
+
+    struct HermesCard(Vec<HermesQueuedTurnDto>, HermesQueueEditing);
+
+    impl Render for HermesCard {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let (t, pane) = (cx.conduit().clone(), WeakEntity::new_invalid());
+            div().size_full().children(hermes_queue_panel(
+                &self.0,
+                Some(&self.1),
+                pane,
+                &t,
+                window,
+                cx,
+            ))
+        }
+    }
+
+    /// A saved edit of a Hermes chat's queue stands in the list with its new words, not in
+    /// its editor as well. That is there while the list has it as it was, and again once
+    /// the save failed.
+    #[gpui_kit::test]
+    fn a_saved_hermes_edit_shows_once(cx: &mut TestAppContext) {
+        cx.update(crate::views::test_globals);
+        for (saving, listed, shows) in [
+            (true, "edit-1", false),
+            (true, "adm-2", true),
+            (false, "edit-1", true),
+        ] {
+            let turns = serde_json::from_value(serde_json::json!([
+                {"id": listed, "text": "Evening ferry times"},
+                {"id": "adm-3", "text": "And the parking", "editable": true},
+            ]))
+            .unwrap();
+            let (_, vcx) = cx.add_window_view(|window, cx| {
+                HermesCard(
+                    turns,
+                    HermesQueueEditing {
+                        turn_id: "adm-2".into(),
+                        input: cx.new(|cx| InputState::new(window, cx)),
+                        connection: None,
+                        opened: Opened::default(),
+                        edit_id: None,
+                        edit_text: None,
+                        saving,
+                    },
+                )
+            });
+            let nodes = accessible(vcx, 720.);
+            let l10n = vcx.update(|_, cx| cx.l10n().clone());
+            let button =
+                |label: &str| (nodes.iter()).find(|n| n.role == "Button" && n.label == label);
+            let what = format!("saving: {saving}, listed: {listed}");
+            assert_eq!(button(&l10n.save()).is_some(), shows, "{what}");
+            let edit = button(&l10n.edit()).expect("Edit on the other message");
+            assert!(!edit.clicks, "two edits at a time, {what}");
+        }
     }
 
     /// VoiceOver hears why a held queue waits, not only how many wait.

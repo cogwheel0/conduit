@@ -379,6 +379,28 @@ void main() {
 
       expect(session.wire.writes.single.method, 'DELETE');
     });
+
+    testWidgets('one that is not deleted after all is in the list again, and said '
+        'by name', (tester) async {
+      final session = await _open(tester);
+      await session.openPage(_ops);
+      final answer = session.wire.holdWrites = Completer<void>();
+      session.wire.rejectWrites = 'Still in use.';
+      bool listed() =>
+          session.rows(webhookListPageId).any((row) => row.id == _ops);
+
+      await session.change(webhookRowId('delete', _ops), true);
+      expect(session.closed, [_ops]);
+      await session.openPage(webhookListPageId);
+      expect(listed(), isFalse);
+      expect(session.said, isEmpty);
+
+      answer.complete();
+      await session._settle(session.surface.spoke.future);
+      expect(listed(), isTrue);
+      expect(session.said.single, contains(_l10n.deleteRefused('ops')));
+      expect(session.said.single, contains('Still in use.'));
+    });
   });
 
   group('account switch', () {
@@ -423,6 +445,25 @@ Map<String, dynamic> _target({
   'config': {'url_masked': 'https://hooks.example.com/...cret'},
 };
 
+final class _Surface extends SettingsSurface {
+  _Surface(super.ref);
+
+  final said = <String>[];
+  final spoke = Completer<void>();
+
+  @override
+  Future<void> say(
+    AppLocalizations l10n,
+    String message, {
+    bool isError = false,
+    bool foreignWords = false,
+    bool Function()? whileMeant,
+  }) async {
+    said.add(message);
+    if (!spoke.isCompleted) spoke.complete();
+  }
+}
+
 /// The webhook pages of a signed-in account whose server speaks through
 /// [wire], on the real ApiService and auth interceptor.
 final class _Session {
@@ -438,6 +479,10 @@ final class _Session {
       .read(settingsPageModulesProvider)
       .whereType<WebhookSettingsPages>()
       .single;
+
+  _Surface get surface => container.read(settingsSurfaceProvider) as _Surface;
+
+  List<String> get said => surface.said;
 
   /// Pages asked to close, in order.
   List<String> get closed => [
@@ -512,6 +557,7 @@ Future<_Session> _open(
       appSettingsProvider.overrideWith(
         () => _Settings(const AppSettings(advancedFeaturesEnabled: true)),
       ),
+      settingsSurfaceProvider.overrideWith(_Surface.new),
       apiServiceProvider.overrideWithValue(api),
       optimizedStorageServiceProvider.overrideWithValue(_Storage()),
       currentUserProvider2.overrideWithValue(

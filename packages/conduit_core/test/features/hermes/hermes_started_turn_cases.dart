@@ -146,6 +146,144 @@ void _startedTurnCases(
     });
   }
 
+  for (final here in [true, false]) {
+    test('${here ? 'queued here' : 'of another device'} in a chat that was left since '
+        '${here ? 'tells what it waits for, and goes on as the chat is opened again' : 'tells nothing'}',
+        () async {
+      open(_NativeHermesChat.new);
+      await service().readQueue('local-1');
+      var input = 'theirs';
+      if (here) {
+        await service().queue('local-1', 'When does the ferry go?');
+        input = gateway().calls('prompt.submit').single['submission_id'] as String;
+      }
+      final row = _pendingRow(
+        'adm-1',
+        2,
+        text: 'When does the ferry go?',
+        inputId: input,
+      );
+      await waits(row);
+      final chat = app.read(activeConversationProvider)!;
+      final other = markNativeHermesConversation(
+        chat.copyWith(
+          id: 'local:hermes_other-1',
+          metadata: const {'hermesSessionId': 'other-1'},
+        ),
+      );
+      app.read(activeConversationProvider.notifier).set(other);
+      await _settle();
+      final told = <WaitingPromptChange>[];
+      final changes = app.read(waitingPromptChangesProvider).stream.listen(told.add);
+      addTearDown(changes.cancel);
+
+      turn('message.start', 'adm-1');
+      info([{...row, 'status': 'started'}], running: true, admission: 'adm-1');
+      turn('message.delta', 'adm-1', {'text': 'At '});
+      turn('approval.request', 'adm-1', {
+        'kind': 'approval',
+        'prompt_id': 'prompt-a',
+        'execution_generation': 2,
+        'command': 'cat ferries.txt',
+      });
+      await _settle();
+      await pumpEventQueue();
+      check([
+        for (final it in told.whereType<WaitingPromptOpened>())
+          (it.scope, it.chatId),
+      ]).deepEquals([
+        if (here) (NotificationScope.hermes('harbour'), 'local-1'),
+      ]);
+      check(shown()).isEmpty();
+      if (!here) return;
+
+      // As Hermes has it by then. The same was asked before.
+      ChatMessage stored(int row, String role, String content) => ChatMessage(
+        id: 'row-$row',
+        role: role,
+        content: content,
+        timestamp: DateTime.utc(2030),
+        metadata: {kHermesRowIdMeta: row},
+      );
+      const before = [
+        ('user', 'When does the ferry go?', false),
+        ('assistant', 'Before.', false),
+      ];
+      app.read(activeConversationProvider.notifier).set(
+        markNativeHermesConversation(
+          chat.copyWith(
+            messages: [
+              stored(25, 'user', 'When does the ferry go?'),
+              stored(26, 'assistant', 'Before.'),
+              stored(27, 'user', 'When does the ferry go?'),
+            ],
+          ),
+        ),
+      );
+      await _settle();
+      check(shown()).deepEquals([
+        ...before,
+        ('user', 'When does the ferry go?', false),
+        ('assistant', 'At ', true),
+      ]);
+      check(
+        pendingHermesApprovalOf(app, app.read(chatMessagesProvider).last)?.approvalId,
+      ).equals('prompt-a');
+      turn('approval.settled', 'adm-1', {'prompt_id': 'prompt-a', 'choice': 'once'});
+      turn('message.delta', 'adm-1', {'text': 'nine.'});
+      ends('adm-1', input);
+      await _settle();
+      await pumpEventQueue();
+      check(shown()).deepEquals([
+        ...before,
+        ('user', 'When does the ferry go?', false),
+        ('assistant', 'At nine.', false),
+      ]);
+      check(gateway().calls('prompt.cancel')).isEmpty();
+      check(gateway().calls('session.interrupt')).isEmpty();
+    });
+  }
+
+  for (final (hears, says) in <(String, Object? Function()?)>[
+    ('refuses the Stop', () => throw const _Refusal(-32000, 'busy')),
+    (
+      'is out of reach',
+      () {
+        scheduleMicrotask(
+          () => gateway().incoming.addError(StateError('dropped')),
+        );
+        return _Authority.silent;
+      },
+    ),
+    ('stops', null),
+  ]) {
+    test('sent from here ends at the press, and says '
+        '${says == null ? 'nothing' : 'that its end is not known'} where Hermes '
+        '$hears', () async {
+      open(_NativeHermesChat.new);
+      await service().readQueue('local-1');
+      durableSend(app, 'When does the ferry go?', null).ignore();
+      await _settle();
+      await pumpEventQueue();
+      turn('message.start', 'adm-1');
+      turn('message.delta', 'adm-1', {'text': 'At '});
+      await _settle();
+      if (says != null) {
+        gateway().handler = (method, params) => method == 'prompt.cancel'
+            ? says()
+            : gateway().defaults(method, params);
+      }
+      await app.read(stopGenerationSettledProvider)();
+      check(shown().last).equals(('assistant', 'At ', false));
+      await _settle();
+      await pumpEventQueue();
+      check(gateway().calls('prompt.cancel')).isNotEmpty();
+      check(app.read(chatMessagesProvider).last.error?.turnMayHaveRun ?? false)
+          .equals(says != null);
+      check(app.read(hermesStopsRefusedProvider)).equals(0);
+    });
+  }
+
   test('that began by itself is stopped by Stop', () async {
     open(_NativeHermesChat.new);
     await service().readQueue('local-1');

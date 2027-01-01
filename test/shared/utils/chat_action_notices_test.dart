@@ -134,6 +134,12 @@ void main() {
       _en.generatingTitle,
       switchAccount,
     ),
+    (
+      'a temporary chat being saved goes with its account',
+      startChatSave,
+      _en.saving,
+      switchAccount,
+    ),
   ]) {
     testWidgets('what is said of $what, and holds back none of the '
         'next one\'s', (tester) async {

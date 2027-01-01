@@ -227,6 +227,7 @@ List<IosKeyboardAttachmentActionConfig> buildIosKeyboardAttachmentActions({
   required bool imageGenerationEnabled,
   required List<Tool> availableTools,
   required List<String> selectedToolIds,
+  Map<String, String> restingTools = const {},
   required List<ToggleFilter> availableFilters,
   required List<String> selectedFilterIds,
   ComposerPersonalConnections connections = ComposerPersonalConnections.none,
@@ -247,6 +248,7 @@ List<IosKeyboardAttachmentActionConfig> buildIosKeyboardAttachmentActions({
     imageGenerationEnabled: imageGenerationEnabled,
     availableTools: hermesMode ? const <Tool>[] : availableTools,
     selectedToolIds: selectedToolIds,
+    restingTools: restingTools,
     availableFilters: hermesMode || directMode
         ? const <ToggleFilter>[]
         : availableFilters,

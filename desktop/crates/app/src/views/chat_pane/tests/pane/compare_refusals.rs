@@ -416,6 +416,51 @@ fn what_became_of_a_chat_is_told_to_its_own_account_alone(cx: &mut TestAppContex
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// That the chat is being compacted is said until the answer, whatever that is:
+/// one notice then, of what came of it.
+#[gpui_kit::test]
+fn compacting_is_said_until_its_answer(cx: &mut TestAppContext) {
+    let l10n = crate::l10n::L10n::new("en");
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.on::<methods::ChatsGet>(|_| {
+        Ok(serde_json::json!({"chat": {
+            "summary": {"id": "c1", "title": "Pond liner sizes", "updatedAtMs": 1},
+            "abilities": {"compact": true}
+        }}))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let done = conduit_protocol::ChatCompacted {
+        compacted: true,
+        skipped: None,
+        chat: None,
+    };
+    for (answer, want) in [
+        (Ok(done), l10n.hermes_context_compacted()),
+        (
+            Err(refusal("net.serverError", &[])),
+            l10n.hermes_context_compact_failed(),
+        ),
+    ] {
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        daemon.once::<methods::ChatsCompact>(answer);
+        let held = daemon.hold::<methods::ChatsCompact>();
+        pane.update_in(vcx, |p, window, cx| p.compact_chat(window, cx));
+        let said = |ms: u64, vcx: &mut gpui_kit::VisualTestContext| -> Vec<String> {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(ms));
+            vcx.run_until_parked();
+            let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+            toasts.into_iter().map(|t| t.message).collect()
+        };
+        // Longer than a notice's own time: the server takes as long as it does.
+        said(1000, vcx);
+        assert_eq!(said(20_000, vcx), [l10n.desktop_compact_running()]);
+        held.release();
+        assert_eq!(said(0, vcx), [want]);
+    }
+}
+
 /// The chat's model is gone: a send and a regenerate say so in the phone's
 /// words, and the draft stays.
 #[gpui_kit::test]
@@ -579,4 +624,80 @@ fn a_chat_with_no_models_left_says_that_its_model_is_gone(cx: &mut TestAppContex
         t.toasts.drain(..).map(|t| t.message).collect::<Vec<_>>()
     });
     assert_eq!(said, vec![l10n.chat_backend_model_unavailable()]);
+}
+
+/// A branch made of a chat, or a note made of an answer or of the words typed, is its own
+/// account's: once another one is in charge it opens nothing there, and says nothing.
+#[gpui_kit::test]
+fn what_was_made_of_a_chat_is_told_to_its_own_account_alone(cx: &mut TestAppContext) {
+    use crate::views::chat::actions::{RowCommand, RowContext, run};
+    let mut wrong = vec![];
+    for (made, refused) in [
+        ("branch", false),
+        ("answer", false),
+        ("answer", true),
+        ("words", false),
+    ] {
+        for switched in [false, true] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::ChatsFork>(|_| Ok(serde_json::json!({"chatId": "branched"})));
+            daemon.on::<methods::NotesSave>(move |_| {
+                if refused {
+                    return Err(refusal("net.serverError", &[]));
+                }
+                Ok(serde_json::json!({"summary": {"id": "n1", "title": "", "updatedAtMs": 1}}))
+            });
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            let (branch, note) = (
+                daemon.hold::<methods::ChatsFork>(),
+                daemon.hold::<methods::NotesSave>(),
+            );
+            match made {
+                "branch" => {
+                    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+                    let ctx = RowContext {
+                        store: store.downgrade(),
+                        pane: Some(pane.downgrade()),
+                        quick_ask: None,
+                        key: "a1".into(),
+                        target: "a1".into(),
+                        parts: vec![],
+                        mergeable: vec![],
+                        position: gpui_kit::Point::default(),
+                    };
+                    vcx.update(|window, cx| run(ctx, RowCommand::Fork, window, cx));
+                }
+                "answer" => {
+                    pane.update(vcx, |p, cx| p.save_answer_as_note("Sow thinly.".into(), cx));
+                }
+                _ => pane.update_in(vcx, |p, window, cx| {
+                    p.save_as_note("Glaze ratios".into(), window, cx)
+                }),
+            }
+            vcx.run_until_parked();
+            let calls = daemon.calls::<methods::ChatsFork>().len()
+                + daemon.calls::<methods::NotesSave>().len();
+            assert_eq!(calls, 1, "{made}: not asked");
+            if switched {
+                super::first_message::switch_account(&stores, vcx);
+                stores.navigation.update(vcx, |n, cx| n.reset(cx));
+                vcx.run_until_parked();
+            }
+            stores.toasts.update(vcx, |t, _| t.toasts.clear());
+            branch.release();
+            note.release();
+            vcx.run_until_parked();
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            let opened =
+                (stores.navigation).read_with(vcx, |n, _| n.selected_chat() == Some("branched"));
+            let here = !switched;
+            if told != usize::from(here) || opened != (here && made == "branch") {
+                wrong.push(format!(
+                    "{made}, refused {refused}, switched {switched}: {told} told, opened {opened}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

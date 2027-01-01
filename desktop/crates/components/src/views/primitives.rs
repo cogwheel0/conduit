@@ -1364,6 +1364,18 @@ pub fn heading_face(
     count: Option<SharedString>,
     t: &ConduitTheme,
 ) -> Div {
+    heading_face_led(None, label, turn, count, t)
+}
+
+/// [`heading_face`] with `lead` between its chevron and its label: a Hermes
+/// project's colour.
+pub fn heading_face_led(
+    lead: Option<AnyElement>,
+    label: SharedString,
+    turn: Option<f32>,
+    count: Option<SharedString>,
+    t: &ConduitTheme,
+) -> Div {
     let r = t.roles;
     let m = t.metrics;
     let comfortable = m.section > 12.;
@@ -1390,6 +1402,7 @@ pub fn heading_face(
                 ))),
             )
         })
+        .children(lead)
         .child(
             div()
                 .min_w_0()

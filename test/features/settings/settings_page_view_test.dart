@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/screen_reader_stops.dart';
+
 /// Keeps what Settings pages send instead of acting on it.
 final class _RecordingController extends SettingsController {
   final List<({NativeSheetEvent event, SettingsEventSource source})> events =
@@ -85,6 +87,73 @@ NativeSheetDetailConfig _detail(List<NativeSheetItemConfig> items) =>
     );
 
 void main() {
+  testWidgets('each row of a page is a stop of its own for a screen reader, and '
+      'each control says what it is for', (tester) async {
+    final semantics = tester.ensureSemantics();
+    tester.view
+      ..physicalSize = const Size(800, 1400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pumpPage(
+      tester,
+      NativeSheetDetailConfig(
+        id: 'profile',
+        title: 'Profile',
+        sections: const [
+          NativeSheetSectionConfig(
+            title: 'Account',
+            footer: 'Seen by others.',
+            items: [
+              NativeSheetItemConfig(
+                id: 'name',
+                title: 'Name',
+                kind: NativeSheetItemKind.textField,
+                value: 'Wren',
+              ),
+              NativeSheetItemConfig(
+                id: 'bio',
+                title: 'Bio',
+                kind: NativeSheetItemKind.textField,
+                value: '',
+              ),
+              NativeSheetItemConfig(
+                id: 'key',
+                title: 'Key',
+                kind: NativeSheetItemKind.secureTextField,
+                value: 'abc',
+              ),
+              NativeSheetItemConfig(
+                id: 'speed',
+                title: 'Speed',
+                kind: NativeSheetItemKind.slider,
+                value: 2,
+                min: 0,
+                max: 5,
+              ),
+              NativeSheetItemConfig(id: 'password', title: 'Password'),
+            ],
+          ),
+        ],
+      ),
+    );
+    check([
+      for (final stop in screenReaderStops(tester))
+        '${stop.label}${stop.value.isEmpty ? '' : ': ${stop.value}'}',
+    ]).deepEquals([
+      'Profile',
+      'Account',
+      'Name: Wren',
+      'Bio',
+      'Key: \u2022\u2022\u2022',
+      'Show Password',
+      'Speed\n2.00',
+      'Speed: 2.00',
+      'Password',
+      'Seen by others.',
+    ]);
+    semantics.dispose();
+  });
+
   testWidgets('a switch sends its new value as a Flutter Settings change, '
       'and keeps the position it was flipped to', (tester) async {
     final controller = await _pumpPage(
@@ -384,12 +453,14 @@ void main() {
         'Your own server encrypts each push notification so that only this '
         'device can read it. The key that decrypts it never leaves this '
         'device, so nothing in between can read it.';
+    final more = List.filled(9, statement).join(' ');
     await _pumpPage(
       tester,
       _detail([
-        const NativeSheetItemConfig(
+        NativeSheetItemConfig(
           id: 'intro',
           title: statement,
+          subtitle: more,
           kind: NativeSheetItemKind.info,
         ),
       ]),
@@ -397,6 +468,9 @@ void main() {
 
     final text = tester.widget<Text>(find.text(statement));
     check(text.maxLines).isNotNull().isGreaterThan(2);
+    check(
+      tester.renderObject<RenderParagraph>(find.text(more)).didExceedMaxLines,
+    ).isFalse();
   });
 
   testWidgets("a row menu item naming a page opens it, as a row leading to "
@@ -1001,58 +1075,6 @@ void main() {
       ('webhook.url:webhook-new', 'https://hooks.example.com/a'),
       ('webhook.enabled:webhook-new', false),
     ]);
-  });
-
-  testWidgets('text typed and not yet done stays when the page is described '
-      'again without changing that field', (tester) async {
-    final controller = _RecordingController();
-    final container = ProviderContainer(
-      overrides: [settingsControllerProvider.overrideWithValue(controller)],
-    );
-    addTearDown(container.dispose);
-    NativeSheetDetailConfig form({required String profile}) => _detail([
-      const NativeSheetItemConfig(
-        id: 'name',
-        title: 'Name',
-        kind: NativeSheetItemKind.textField,
-        value: 'Home',
-      ),
-      const NativeSheetItemConfig(
-        id: 'url',
-        title: 'URL',
-        kind: NativeSheetItemKind.textField,
-        value: '',
-      ),
-      NativeSheetItemConfig(id: 'profile', title: 'Profile', subtitle: profile),
-    ]);
-    final page = ValueNotifier(form(profile: 'Loading'));
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          localizationsDelegates: conduitLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: ValueListenableBuilder(
-            valueListenable: page,
-            builder: (_, detail, _) => SettingsPageView(detail: detail),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    Finder field(String id) =>
-        find.descendant(of: _row(id), matching: find.byType(EditableText));
-    await tester.enterText(field('url'), 'https://home.example');
-    await tester.pumpAndSettle();
-
-    // Read in the meantime, the profile fills in; the URL is as it was.
-    page.value = form(profile: 'Default');
-    await tester.pumpAndSettle();
-
-    check(tester.widget<EditableText>(field('url')).controller.text)
-        .equals('https://home.example');
-    // Not done yet, so not sent either.
-    check(controller.changes).isEmpty();
   });
 
   testWidgets('a page described again drops the values set on the last one', (

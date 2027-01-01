@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show SocketException;
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
@@ -30,6 +33,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:share_plus/share_plus.dart';
+
+part 'workspace_knowledge_settings_pages_fakes.dart';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -87,311 +92,11 @@ FileInfo _serverFile(String id, String name) => FileInfo(
   updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
 );
 
-final class _Knowledge extends WorkspaceKnowledge {
-  _Knowledge([this.items = const []]);
-
-  final List<WorkspaceKnowledgeSummary> items;
-  final created = <WorkspaceKnowledgeForm>[];
-  final updated = <WorkspaceKnowledgeForm>[];
-  final resetIds = <String>[];
-  final deleted = <String>[];
-  final views = <String>[];
-  final sources = <String>[];
-  final accessSaves = <List<WorkspaceAccessGrantInput>>[];
-  Completer<void>? saveGate;
-
-  /// What the server keeps of an access list sent: by default all of it, as
-  /// Open WebUI does for grants the account may give.
-  List<WorkspaceAccessGrantInput> Function(
-    List<WorkspaceAccessGrantInput> grants,
-  )
-  keepAccess = (grants) => grants;
-
-  @override
-  Future<WorkspaceKnowledgeDetail> updateAccess(
-    String id,
-    List<WorkspaceAccessGrantInput> grants,
-  ) async {
-    accessSaves.add(grants);
-    return WorkspaceKnowledgeDetail(
-      summary: _summary(
-        accessGrants: [
-          for (final grant in keepAccess(grants))
-            WorkspaceAccessGrant(
-              principalType: grant.principalType,
-              principalId: grant.principalId,
-              permission: grant.permission,
-            ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Future<WorkspaceCollectionState<WorkspaceKnowledgeSummary>> build() async =>
-      WorkspaceCollectionState(items: items, total: items.length);
-
-  @override
-  Future<WorkspaceKnowledgeDetail> create(WorkspaceKnowledgeForm form) async {
-    created.add(form);
-    await saveGate?.future;
-    // As Open WebUI answers a create: without what the account may do.
-    return WorkspaceKnowledgeDetail(
-      summary: WorkspaceKnowledgeSummary(
-        id: 'kb-new',
-        name: form.name,
-        userId: 'owner',
-      ),
-    );
-  }
-
-  @override
-  Future<WorkspaceKnowledgeDetail> updateItem(
-    String id,
-    WorkspaceKnowledgeForm form,
-  ) async {
-    updated.add(form);
-    return WorkspaceKnowledgeDetail(summary: _summary());
-  }
-
-  @override
-  Future<WorkspaceKnowledgeDetail> reset(
-    String id, {
-    bool includeDirectories = true,
-  }) async {
-    resetIds.add(id);
-    return WorkspaceKnowledgeDetail(summary: _summary());
-  }
-
-  @override
-  Future<void> delete(String id) async => deleted.add(id);
-
-  @override
-  Future<List<int>> export(String id) async => [1, 2, 3];
-
-  @override
-  Future<void> setView(String view) async => views.add(view);
-
-  @override
-  Future<void> setSource(String source) async => sources.add(source);
-
-  @override
-  Future<void> refresh() async {}
-}
-
-/// A base's files: [folders] and [files] at the top level, and the
-/// contents of each folder by id.
-final class _Files extends WorkspaceKnowledgeFiles {
-  _Files({
-    this.folders = const [_folder],
-    this.files = const [_file],
-    this.inside = const {},
-    this.more = false,
-  });
-
-  /// Whether the server holds more files than the first page.
-  final bool more;
-  int loadedMore = 0;
-
-  /// Thrown by the first read while set.
-  Object? buildError;
-
-  final List<WorkspaceKnowledgeDirectory> folders;
-  final List<WorkspaceKnowledgeFile> files;
-  final Map<String, List<WorkspaceKnowledgeFile>> inside;
-  final opened = <String>[];
-  final uploaded = <List<String>>[];
-  final detached = <(String, bool)>[];
-  final made = <String>[];
-
-  /// The folder the browser was in as each folder was made.
-  final madeIn = <String>[];
-  final reindexed = <String>[];
-  final renamed = <(String, String)>[];
-  final moved = <(String, String?)>[];
-  final attached = <String>[];
-  final texts = <(String, String)>[];
-  Object? failure;
-
-  WorkspaceKnowledgeBrowserState _at(String directoryId) {
-    final listed = directoryId.isEmpty
-        ? files
-        : inside[directoryId] ?? const <WorkspaceKnowledgeFile>[];
-    return WorkspaceKnowledgeBrowserState(
-      directoryId: directoryId,
-      directories: directoryId.isEmpty ? folders : const [],
-      files: listed,
-      breadcrumbs: directoryId.isEmpty ? const [] : const [_folder],
-      total: more ? listed.length + 1 : listed.length,
-    );
-  }
-
-  @override
-  Future<WorkspaceKnowledgeBrowserState> build(String knowledgeId) async {
-    final error = buildError;
-    if (error != null) throw error;
-    return _at('');
-  }
-
-  @override
-  Object? moreFailure;
-
-  @override
-  Future<void> loadMore() async {
-    loadedMore++;
-    if (moreFailure case final failure?) throw failure;
-  }
-
-  @override
-  Future<void> openDirectory(String directoryId) async {
-    opened.add(directoryId);
-    final error = openError;
-    if (error != null) {
-      // As the provider keeps the last folder's entries on a failed read.
-      state = AsyncData(
-        state.requireValue.copyWith(directoryId: directoryId, error: error),
-      );
-      throw error;
-    }
-    state = AsyncData(_at(directoryId));
-  }
-
-  /// Thrown by [openDirectory] while set.
-  Object? openError;
-
-  void _maybeFail() {
-    final error = failure;
-    if (error != null) throw error;
-  }
-
-  @override
-  Future<void> uploadMany(List<WorkspaceUploadSource> picked) async {
-    _maybeFail();
-    uploaded.add([for (final file in picked) file.name]);
-  }
-
-  @override
-  Future<void> detach(String fileId, {required bool deleteUnderlying}) async =>
-      detached.add((fileId, deleteUnderlying));
-
-  @override
-  Future<void> createDirectory(String name) async {
-    _maybeFail();
-    made.add(name);
-    madeIn.add(state.value?.directoryId ?? '');
-  }
-
-  @override
-  Future<void> reindex(String fileId) async => reindexed.add(fileId);
-
-  @override
-  Future<void> rename(String fileId, String filename) async =>
-      renamed.add((fileId, filename));
-
-  @override
-  Future<void> move(String fileId, String? directoryId) async =>
-      moved.add((fileId, directoryId));
-
-  @override
-  Future<void> attachExisting(String fileId) async {
-    _maybeFail();
-    attached.add(fileId);
-  }
-
-  @override
-  Future<void> addTextFile(String filename, String content) async {
-    _maybeFail();
-    texts.add((filename, content));
-  }
-
-  @override
-  Future<void> refresh() async {}
-
-  @override
-  Future<void> refreshPending() async {}
-}
-
-/// Who is signed in, when a test switches to another account.
-final class _SignedIn extends Notifier<User?> {
-  @override
-  User? build() => null;
-
-  void use(User user) => state = user;
-}
-
-final _signedInProvider = NotifierProvider<_SignedIn, User?>(_SignedIn.new);
-
-final class _UserFiles extends UserFiles {
-  _UserFiles(this.files, [this.error]);
-
-  final List<FileInfo> files;
-
-  /// What a read throws, while it says.
-  final Object? Function()? error;
-
-  @override
-  Future<List<FileInfo>> build() async {
-    // Another account's files cannot be read here.
-    if (ref.watch(currentUserProvider2)?.id == 'user-2') {
-      throw StateError('offline');
-    }
-    final failure = error?.call();
-    if (failure != null) throw failure;
-    return files;
-  }
-}
-
-/// Settings as the pages see it: each question is answered with [answer].
-final class _Surface extends SettingsSurface {
-  _Surface(super.ref);
-
-  final asked = <List<String>>[];
-  String? answer;
-
-  /// Holds each page update, when a test sets it.
-  Completer<void>? gate;
-
-  @override
-  Future<bool> applyDetail(
-    NativeSheetDetailConfig detail, {
-    List<NativeSheetDetailConfig> detailSheets = const [],
-  }) async {
-    final applied = await super.applyDetail(detail, detailSheets: detailSheets);
-    await gate?.future;
-    return applied;
-  }
-
-  @override
-  Future<String?> ask({
-    required String title,
-    String? message,
-    required List<NativeSheetAlertAction> actions,
-  }) async {
-    asked.add([for (final action in actions) action.id]);
-    return answer;
-  }
-}
-
-final class _Export extends WorkspaceExportController {
-  final shared = <String>[];
-
-  @override
-  Future<ShareResult> shareBytes({
-    required String filename,
-    required List<int> bytes,
-    String? mimeType,
-    String? subject,
-    Rect? sharePositionOrigin,
-  }) async {
-    shared.add(filename);
-    return const ShareResult('ok', ShareResultStatus.success);
-  }
-}
-
 final class _Rig {
   _Rig(this.tester, this.container, this.surface, this.export);
 
-  final WidgetTester tester;
+  /// Null in a plain test.
+  final WidgetTester? tester;
   final ProviderContainer container;
   final _Surface surface;
   final _Export export;
@@ -445,6 +150,11 @@ final class _Rig {
   void leave(String id) => _owner(id).pageLeft(id);
 
   Future<void> settle(Future<Object?> work) async {
+    final tester = this.tester;
+    if (tester == null) {
+      await work;
+      return pumpEventQueue();
+    }
     var done = false;
     unawaited(work.whenComplete(() => done = true));
     for (var round = 0; round < 60 && !done; round++) {
@@ -478,7 +188,7 @@ void main() {
   });
 
   Future<_Rig> pump(
-    WidgetTester tester, {
+    WidgetTester? tester, {
     _Knowledge? knowledge,
     _Files? files,
     WorkspaceKnowledgeSummary? base,
@@ -491,6 +201,7 @@ void main() {
     Duration? again,
     bool newBaseReadable = true,
     WorkspacePrincipalDirectory? directory,
+    bool ownFiles = false,
   }) async {
     late final _Surface surface;
     final export = _Export();
@@ -521,8 +232,9 @@ void main() {
                 )
               : throw StateError('offline'),
         ),
-        workspaceKnowledgeFilesProvider('kb-1')
-            .overrideWith(() => files ?? _Files()),
+        if (!ownFiles)
+          workspaceKnowledgeFilesProvider('kb-1')
+              .overrideWith(() => files ?? _Files()),
         workspaceKnowledgeFilesProvider('kb-new')
             .overrideWith(() => _Files(folders: const [], files: const [])),
         userFilesProvider.overrideWith(
@@ -604,6 +316,9 @@ void main() {
 
       await rig.change(_row('name'), 'Trail Notes');
       await rig.change(_row('description'), 'Hiking guides');
+      // Handed over together, each is drawn.
+      check(rig.row(_newBase, _row('description'))!.value)
+          .equals('Hiking guides');
       await rig.change(_row('save'));
 
       check(knowledge.created.single.name).equals('Trail Notes');
@@ -919,7 +634,7 @@ void main() {
 
   group("a base's files", () {
     Future<_Rig> files(
-      WidgetTester tester, {
+      WidgetTester? tester, {
       _Files? browser,
       User? user,
       List<WorkspaceUploadSource> picked = const [],
@@ -1163,6 +878,81 @@ void main() {
       check(rig.closed).deepEquals([form]);
     });
 
+    test('a rename or a move closes its form with the press, and the '
+        'folder says where it was refused', () async {
+      final rename = WorkspaceKnowledgeForms.renameFile;
+      final renameFolder = WorkspaceKnowledgeForms.renameFolder;
+      for (final (kind, target, press, said) in [
+        (
+          rename,
+          'file-1',
+          _formRow('done', rename, 'file-1'),
+          _l10n.workspaceKnowledgeFileRenameFailed,
+        ),
+        (
+          renameFolder,
+          'dir-1',
+          _formRow('done', renameFolder, 'dir-1'),
+          _l10n.workspaceKnowledgeFolderRenameFailed,
+        ),
+        (
+          WorkspaceKnowledgeForms.move,
+          'file-1',
+          _row('move-to', _key, 'file-1|dir-1'),
+          _l10n.workspaceKnowledgeFileMoveFailed,
+        ),
+      ]) {
+        final browser = _Files()
+          ..failure = StateError('refused')
+          ..answer = Completer<void>();
+        final rig = await files(null, browser: browser);
+        final form = _form(kind, target);
+        await rig.open(form);
+
+        final sent = rig.send(press);
+        await pumpEventQueue();
+        check(browser.renamed.length + browser.moved.length).equals(1);
+        check(rig.closed).deepEquals([form]);
+        check(rig.row(_root, '$_root-notice')).isNull();
+
+        browser.answer!.complete();
+        await rig.settle(sent);
+        check(rig.row(_root, '$_root-notice')!.title).equals(said);
+      }
+    });
+
+    test('files that cannot be read again stay, with Retry below', () async {
+      final server = _FilesServer();
+      api.dio
+        ..interceptors.clear()
+        ..httpClientAdapter = server;
+      final rig = await pump(null, ownFiles: true);
+      await rig.open(_base1);
+      await rig.open(_root);
+      final retry = _row('files-retry', _key, '');
+      check(rig.row(_root, retry)).isNull();
+
+      server.away = true;
+      await rig.open(_root);
+      check(rig.titles(_root).take(2))
+          .deepEquals(['route.txt', _l10n.workspaceKnowledgeFilesLoadFailed]);
+      check(rig.row(_root, retry)).isNotNull();
+
+      // Nothing is known of another folder.
+      final maps = workspaceKnowledgeFolderPageId(_key, 'dir-1');
+      await rig.open(maps);
+      check(rig.titles(maps))
+          .deepEquals([_l10n.workspaceKnowledgeFilesLoadFailed]);
+
+      await rig.open(_root);
+      server
+        ..away = false
+        ..name = 'trail.txt';
+      await rig.change(retry);
+      check(rig.titles(_root)).contains('trail.txt');
+      check(rig.row(_root, retry)).isNull();
+    });
+
     testWidgets("adds a text file, and attaches one of the account's", (
       tester,
     ) async {
@@ -1182,6 +972,11 @@ void main() {
         _formRow('content', WorkspaceKnowledgeForms.text, ''),
         'Bring water.',
       );
+      check(
+        rig
+            .row(text, _formRow('content', WorkspaceKnowledgeForms.text, ''))!
+            .value,
+      ).isA<String>().isNotEmpty();
       final done = _formRow('done', WorkspaceKnowledgeForms.text, '');
       browser.failure = _sentOnToHttps();
       await rig.change(done);

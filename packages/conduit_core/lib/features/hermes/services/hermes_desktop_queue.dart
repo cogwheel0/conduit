@@ -71,7 +71,7 @@ final class _HermesQueueListing {
 /// its submission id until the gateway has named it. It can't be edited before
 /// that: an editor would lose its row to the gateway's.
 final class _HermesSentTurn {
-  _HermesSentTurn(String submissionId, String text)
+  _HermesSentTurn(String submissionId, String text, {this.editOf})
     : turn = HermesQueuedTurn(
         id: submissionId,
         text: text,
@@ -80,8 +80,12 @@ final class _HermesSentTurn {
 
   final HermesQueuedTurn turn;
 
-  /// The gateway's id for it; null when it was not taken.
-  final Completer<String?> admitted = Completer<String?>();
+  /// The queued turn that it is an edit of.
+  final String? editOf;
+
+  /// How its way ended: with the gateway's id for it, or none where it was not taken.
+  /// Not [known] where the answer was lost, or named none.
+  final Completer<({bool known, String? id})> admitted = Completer();
 
   /// Taken out of the queue before it went to the gateway.
   final Completer<void> takenBack = Completer<void>();
@@ -117,9 +121,14 @@ final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   /// in its chat, with an answer that says so.
   final Set<String> inChat = {};
 
-  /// The turns being taken out, and those that were, by the gateway's id or the
-  /// submission's: none shows, whatever an older list still has.
+  /// The turns being taken out or edited, and those that were, by the gateway's id or
+  /// the submission's: none shows, whatever an older list still has.
   final Set<String> leaving = {};
+
+  void leaves(String turnId) {
+    if (leaving.length >= _kMaxHermesQueueListings) leaving.remove(leaving.first);
+    leaving.add(turnId);
+  }
 
   /// Where the turn that ended last in each session is stored, by runtime id, until the
   /// next one begins.
@@ -183,6 +192,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     String text, {
     required Future<void> Function() ready,
     required Future<String?> Function(bool Function() goesOut) submit,
+    required bool Function() canHaveArrived,
   }) async {
     final queue = _queueOf(sessionId);
     if (!queueIsListed(queue)) {
@@ -199,11 +209,11 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
           ? null
           : await submit(() => sent.isOut = !sent.takenBack.isCompleted);
       if (sent.takenBack.isCompleted) return false;
-      sent.admitted.complete(id ?? submissionId);
+      sent.admitted.complete((known: id != null, id: id));
       return true;
     } on Object {
       if (sent.takenBack.isCompleted) return false;
-      sent.admitted.complete(null);
+      sent.admitted.complete((known: !canHaveArrived(), id: null));
       _forgetSent(queue, (turn) => identical(turn, sent));
       if (!_queueChanges.isClosed) _queueChanges.add(queue);
       rethrow;
@@ -214,7 +224,9 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     // Sent again under the same submission id after a lost answer, the
     // prompt is still queued once.
     final submissionId = const Uuid().v4();
+    var unsure = false;
     await _fromHere(storedId, submissionId, () => _whileSent(storedId, submissionId, text,
+        canHaveArrived: () => unsure,
         ready: () => _behindQuestions(storedId), submit: (goesOut) async {
       final binding = await _resume(storedId);
       if (!goesOut()) return null;
@@ -242,7 +254,15 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         return await submit(binding);
       } on HermesDesktopRpcException catch (error) {
         if (!error.deliveryAmbiguous) rethrow;
-        return submit((await _resumeSnapshot(storedId, refresh: true)).binding);
+        unsure = true;
+        final again = (await _resumeSnapshot(storedId, refresh: true)).binding;
+        try {
+          return await submit(again);
+        } on HermesDesktopRpcException catch (error) {
+          // Had it the first one, it would have answered with that.
+          unsure = error.deliveryAmbiguous;
+          rethrow;
+        }
       }
     }), (went) => went);
   }
@@ -314,19 +334,38 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         .firstOrNull;
     if (sent == null) return false;
     sent.takenBack.complete();
-    sent.admitted.complete(null);
+    sent.admitted.complete((known: true, id: null));
     _forgetSent(queue, (turn) => identical(turn, sent));
     _queueChanges.add(queue);
     return true;
   }
 
-  /// The gateway's id for the shown turn [turnId], waited for while it is on
-  /// its way; null when it was not taken.
-  Future<String?> _admittedId(String storedId, String turnId) async {
-    final sent = _queues.sent[_queueOf(storedId)]
-        ?.where((sent) => sent.turn.id == turnId)
-        .firstOrNull;
-    return sent == null ? turnId : await sent.admitted.future;
+  /// The message on its way that the queue shows as [turnId].
+  _HermesSentTurn? _sentAs(String storedId, String turnId) =>
+      _queues.sent[_queueOf(storedId)]
+          ?.where((sent) => sent.turn.id == turnId)
+          .firstOrNull;
+
+  /// The gateway's id for what [sent] came to, once its way has ended: its own, or that
+  /// of the turn it was to edit, where that stands as it was. Not [known] where the
+  /// gateway couldn't be asked, or lists neither.
+  Future<({bool known, String? id})> _wentAs(
+    String storedId,
+    _HermesSentTurn sent,
+  ) async {
+    final end = await sent.admitted.future;
+    if (end.known) return (known: true, id: end.id ?? sent.editOf);
+    try {
+      await _resumeSnapshot(storedId, refresh: true);
+    } on Object {
+      return (known: false, id: null);
+    }
+    final listing = _listingFor(storedId);
+    final turns = [...?listing?.turns, ?listing?.own];
+    final turn =
+        turns.where((turn) => turn.submissionId == sent.turn.id).firstOrNull ??
+        turns.where((turn) => turn.id == sent.editOf).firstOrNull;
+    return (known: turn != null, id: turn?.id);
   }
 
   /// How far session [runtimeId]'s events have come on this socket: their domain (the
@@ -788,6 +827,9 @@ extension HermesDesktopQueue on HermesDesktopApiService {
   /// with when its outcome was [HermesQueueOutcome.unknown], and the
   /// gateway answers with the edit it already made rather than making
   /// another. A try whose answer is lost is sent once more under it.
+  ///
+  /// Where the gateway is in reach, [queuedTurnsFor] has it so at once, as a message on
+  /// its way, and as it was again where the gateway refused it or never said.
   Future<HermesQueueEditResult> editQueuedTurn(
     String storedId,
     String turnId,
@@ -795,15 +837,58 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String? submissionId,
   }) async {
     final id = submissionId ?? const Uuid().v4();
-    return _fromHere(
-      storedId,
-      id,
-      () => _editQueued(storedId, turnId, text, id),
-      (result) => const {
-        HermesQueueOutcome.done,
-        HermesQueueOutcome.unknown,
-      }.contains(result.outcome),
-    );
+    final sent = _HermesSentTurn(id, text, editOf: turnId)..isOut = true;
+    // Deleted before, where nobody knew whether it was made.
+    _queues.leaving.remove(id);
+    final queue = _queueOf(storedId);
+    final shows = queueIsListed(storedId);
+    if (shows) {
+      // An earlier try can have made it.
+      if (!_listingFor(storedId)!.turns.any((turn) => turn.submissionId == id)) {
+        (_queues.sent[queue] ??= []).add(sent);
+      }
+      _queues.leaves(turnId);
+      _queueChanges.add(queue);
+    }
+    // Deleted meanwhile: what becomes of it is that one's to tell.
+    HermesQueueEditResult? dropped() => _queues.leaving.contains(id)
+        ? (outcome: HermesQueueOutcome.done, submissionId: id)
+        : null;
+    HermesQueueOutcome? outcome;
+    String? admitted;
+    try {
+      final result = await _fromHere(
+        storedId,
+        id,
+        () => _editQueued(storedId, turnId, text, id, (id) => admitted = id),
+        (result) => const {
+          HermesQueueOutcome.done,
+          HermesQueueOutcome.unknown,
+        }.contains(result.outcome),
+      );
+      outcome = result.outcome;
+      return dropped() ?? result;
+    } on Object {
+      if (dropped() case final result?) return result;
+      rethrow;
+    } finally {
+      final done = outcome == HermesQueueOutcome.done;
+      sent.admitted.complete((
+        known: done
+            ? admitted != null
+            : outcome != null && outcome != HermesQueueOutcome.unknown,
+        id: admitted,
+      ));
+      if (shows && !done) {
+        _forgetSent(queue, (turn) => identical(turn, sent));
+        if (outcome != HermesQueueOutcome.started &&
+            outcome != HermesQueueOutcome.gone &&
+            !_queues.leaving.contains(id)) {
+          _queues.leaving.remove(turnId);
+        }
+        if (!_queueChanges.isClosed) _queueChanges.add(queue);
+      }
+    }
   }
 
   Future<HermesQueueEditResult> _editQueued(
@@ -811,6 +896,7 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String turnId,
     String text,
     String id,
+    void Function(String? id) admitted,
   ) async {
     var binding = await _resume(storedId);
     if (!_canonical) {
@@ -818,7 +904,7 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     }
     for (var attempt = 0; ; attempt++) {
       try {
-        await _rpc.request<Object?>(
+        final answer = await _rpc.request<Object?>(
           'prompt.replace_queued',
           params: {
             'session_id': binding.runtimeId,
@@ -828,6 +914,9 @@ extension HermesDesktopQueue on HermesDesktopApiService {
             ..._sessionScope(binding.storedId),
           },
         );
+        if (answer is Map) {
+          admitted(validateHermesOpaqueIdentifier(answer['admission_id']));
+        }
         return (outcome: HermesQueueOutcome.done, submissionId: id);
       } on HermesDesktopRpcException catch (error) {
         if (error.deliveryAmbiguous) {
@@ -866,14 +955,13 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String turnId,
   ) async {
     if (_takeBack(storedId, turnId)) return HermesQueueOutcome.done;
-    if (!queueIsListed(storedId)) return _removeAtGateway(storedId, turnId);
-    final leaving = _queues.leaving;
-    if (leaving.length >= _kMaxHermesQueueListings) leaving.remove(leaving.first);
-    leaving.add(turnId);
+    final sent = _sentAs(storedId, turnId);
+    if (!queueIsListed(storedId)) return _removeAtGateway(storedId, turnId, sent);
+    _queues.leaves(turnId);
     _queueChanges.add(_queueOf(storedId));
     var out = false;
     try {
-      final outcome = await _removeAtGateway(storedId, turnId);
+      final outcome = await _removeAtGateway(storedId, turnId, sent);
       out = const {
         HermesQueueOutcome.done,
         HermesQueueOutcome.started,
@@ -882,7 +970,9 @@ extension HermesDesktopQueue on HermesDesktopApiService {
       return outcome;
     } finally {
       if (!out) {
-        leaving.remove(turnId);
+        _queues.leaving
+          ..remove(turnId)
+          ..remove(sent?.editOf);
         if (!_queueChanges.isClosed) _queueChanges.add(_queueOf(storedId));
       }
     }
@@ -891,10 +981,14 @@ extension HermesDesktopQueue on HermesDesktopApiService {
   Future<HermesQueueOutcome> _removeAtGateway(
     String storedId,
     String turnId,
+    _HermesSentTurn? sent,
   ) async {
-    final admitted = await _admittedId(storedId, turnId);
-    if (admitted == null) return HermesQueueOutcome.gone;
-    turnId = admitted;
+    if (sent != null) {
+      final (:known, :id) = await _wentAs(storedId, sent);
+      if (!known) return HermesQueueOutcome.unknown;
+      if (id == null) return HermesQueueOutcome.gone;
+      turnId = id;
+    }
     var binding = await _resume(storedId);
     if (!_canonical) return HermesQueueOutcome.unsupported;
     for (var attempt = 0; ; attempt++) {

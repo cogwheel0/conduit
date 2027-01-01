@@ -22,6 +22,7 @@ void main() {
     addTearDown(fixture.close);
     var away = true;
     final asked = <String>[];
+    Completer<void>? answers;
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
@@ -30,6 +31,7 @@ void main() {
           for (final server in servers) {
             asked.add(server.id);
             if (server.id == 'slow') await Completer<void>().future;
+            if (server.id == 'gone') await answers?.future;
             if (server.id == 'gone' && away) throw const SocketException('gone');
           }
           return DirectMcpToolSession.open([
@@ -80,10 +82,55 @@ void main() {
 
     away = false;
     asked.clear();
+    answers = Completer<void>();
     askDirectMcpServersAgain(container);
+    await pumpEventQueue();
+    // The menu is opened again before it has answered.
+    askDirectMcpServersAgain(container);
+    await pumpEventQueue();
+    answers.complete();
     await listed((tools) => tools['local_mcp:gone']!.specs.isNotEmpty);
     expect(asked, ['gone']);
   });
+
+  for (final (what, away, answer) in <(String, bool, void Function(HttpRequest)?)>[
+    ('nobody listens', true, null),
+    ('it asks for a sign-in', false, (request) {
+      request.response.statusCode = 401;
+      unawaited(request.response.close());
+    }),
+    ('it has a fault', false, (request) {
+      request.response.statusCode = 500;
+      unawaited(request.response.close());
+    }),
+  ]) {
+    test('a server is called out of reach only where it is: $what', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final endpoint = 'http://127.0.0.1:${server.port}/mcp';
+      answer == null ? await server.close(force: true) : server.listen(answer);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container
+          .read(directMcpServersProvider.notifier)
+          .upsert(DirectMcpServer(id: 'one', name: 'One', endpoint: endpoint));
+      final told = Completer<Tool>();
+      container.listen(directMcpToolsProvider, (_, next) {
+        final tool = next.value?.firstOrNull;
+        if (tool != null &&
+            !told.isCompleted &&
+            (directMcpToolIsAway(tool) || directMcpToolIsUnlisted(tool))) {
+          told.complete(tool);
+        }
+      }, fireImmediately: true);
+      expect(directMcpToolIsAway(await told.future), away);
+    });
+  }
 
   test('lists tools from a Streamable HTTP server', () async {
     final fixture = await _McpFixture.start();

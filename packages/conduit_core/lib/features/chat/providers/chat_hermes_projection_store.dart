@@ -144,8 +144,20 @@ final class _HermesRunProjection {
 
   /// Notes the row that the started [turn] comes after.
   Future<HermesResponseStream> started(
-    Future<HermesResponseStream> turn,
-  ) async {
+    Future<HermesResponseStream> turn, {
+    required CancelToken stop,
+    required void Function() onStopFailed,
+  }) async {
+    // Before it has begun, too: its prompt can be on its way as it is stopped.
+    unawaited(
+      hermesStopUnheard(stop).then((_) {
+        try {
+          onStopFailed();
+        } catch (_) {
+          // Its chat is closed by now: nobody is left to tell.
+        }
+      }),
+    );
     final stream = await turn;
     unawaited(
       stream.newestRowBefore?.then((row) {
@@ -268,6 +280,12 @@ bool _writesHermesAnswer(Ref ref, String chatId, String answerId) => ref
     .writes(answerId, chat: {chatId});
 
 final class _HermesRunProjectionStore {
+  /// The turns in chats of Hermes's own that were left at a gateway since the start, by
+  /// their connections and sessions, with what they answer. Nothing of them is kept:
+  /// Hermes has the chat.
+  final leftAtGateways =
+      <(String, String), ({_OpenHermesTurn turn, ChatMessage? question})>{};
+
   _HermesRunProjectionStore({
     this.maxRetainedProjections = _maxRetainedHermesProjections,
     this.maxRetainedBytes = _maxRetainedHermesProjectionBytes,

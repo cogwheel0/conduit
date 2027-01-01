@@ -58,9 +58,11 @@ class HermesRoomsSection extends ConsumerWidget {
     final roomsAsync = ref.watch(hermesRoomsProvider);
     if (OnScreenScope.of(context)) ref.watch(hermesRoomsOnScreenProvider);
     final names = ref.watch(hermesRoomNamesProvider);
+    final leaving = ref.watch(hermesRoomsLeavingProvider);
     final rooms = [
-      for (final room in hermesStillRead(service, roomsAsync) ?? const [])
-        hermesRoomNamed(room, names),
+      for (final HermesRoom room
+          in hermesStillRead(service, roomsAsync) ?? const [])
+        if (!leaving.contains(room.id)) hermesRoomNamed(room, names),
     ];
     final bots =
         hermesStillRead(service, ref.watch(hermesBotsProvider)) ??
@@ -101,7 +103,7 @@ class HermesRoomsSection extends ConsumerWidget {
                   ? roomsAsync.error
                   : capabilitiesAsync.error ?? roomsAsync.error,
               message: AppLocalizations.of(context)!.hermesRoomsLoadError,
-              onRetry: () => readFailedHermesListsAgain(
+              onRetry: () => askForFailedHermesLists(
                 ProviderScope.containerOf(context),
                 [hermesRoomCapabilitiesProvider, hermesRoomsProvider],
               ),

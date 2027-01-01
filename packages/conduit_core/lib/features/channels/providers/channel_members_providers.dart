@@ -424,6 +424,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
       return;
     }
     final generation = ++_generation;
+    _lacksOne = false;
     state = ChannelMembersState(
       phase: ChannelMembersPhase.loading,
       query: query,
@@ -573,6 +574,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
       return ChannelMemberMutationResult.ownerChanged;
     }
     if (_leaving.isOut(userId)) return ChannelMemberMutationResult.busy;
+    final query = state.query;
     var result = ChannelMemberMutationResult.failed;
     try {
       await _leaving.press(
@@ -580,7 +582,10 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
         shows: () {
           if (!ref.mounted || state.phase != ChannelMembersPhase.ready) return;
           final before = state.members;
-          final members = _leaving.left(_leaving.back(userId, before));
+          // Another search may not find them.
+          final members = _leaving.left(
+            state.query == query ? _leaving.back(userId, before) : before,
+          );
           final total = state.total;
           state = state.copyWith(
             members: List.unmodifiable(members),
@@ -605,13 +610,23 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
         },
       );
     } on StateError {
-      // [result] says why.
+      // [result] says why. A search they were left out of may be theirs after all.
+      if (_ownerIsCurrent &&
+          state.phase == ChannelMembersPhase.ready &&
+          state.query != query) {
+        unawaited(_readAgain(lacksOne: true));
+      }
     }
     return result;
   }
 
-  /// Reads the pages shown once more, which stay until the answer is there.
-  Future<void> _readAgain() async {
+  /// The list may lack somebody, until it is read.
+  var _lacksOne = false;
+
+  /// Reads the pages shown once more, which stay until the answer is there. Where they
+  /// may lack somebody and it doesn't come, that is a list to try again.
+  Future<void> _readAgain({bool lacksOne = false}) async {
+    _lacksOne |= lacksOne;
     final generation = ++_generation;
     final pages = state.nextPage - 1;
     if (state.phase != ChannelMembersPhase.ready) {
@@ -632,6 +647,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
         hasMore = _hasMore(members.length, members.length - held, total);
       }
       final shown = _leaving.left(members);
+      _lacksOne = false;
       state = state.copyWith(
         members: shown,
         total: total - (members.length - shown.length),
@@ -641,6 +657,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
     } catch (error, stackTrace) {
       if (!_mayApply(generation)) return;
       _logFailure('reload', error, stackTrace);
+      if (_lacksOne) state = state.copyWith(phase: ChannelMembersPhase.failed);
     }
   }
 

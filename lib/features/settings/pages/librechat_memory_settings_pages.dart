@@ -7,6 +7,7 @@ import 'package:conduit_core/features/librechat/models/librechat_capabilities.da
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_memories_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/providers/refused_drafts.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -232,6 +233,14 @@ NativeSheetDetailConfig buildLibreChatMemoryPage(
   );
 }
 
+/// What was typed for the memory [original], or for one that is added, and why it was
+/// refused.
+typedef _Unsaved = ({
+  String? original,
+  ({String key, String value}) draft,
+  String reason,
+});
+
 /// The LibreChat account's memories: the page listing them, each memory's
 /// page, and the page adding one. Every change goes to the account the list
 /// was opened for, and is read back from its server.
@@ -247,6 +256,14 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
   LibreChatCapabilities? _capabilities;
   final Map<String, ({String key, String value})> _drafts = {};
   final Map<String, String> _notices = {};
+
+  /// What was typed on a page and refused once that had closed, with the reason:
+  /// the page has it again when it is opened next, or the one that adds a memory where
+  /// this one is gone by then.
+  var _unsaved = _nothingUnsaved();
+  String? _unsavedOf;
+
+  static RefusedDrafts<String, _Unsaved> _nothingUnsaved() => RefusedDrafts();
   String? _listNotice;
 
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
@@ -299,6 +316,20 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
       return;
     }
     final memory = _memory(detailId);
+    if (_sameAccount && !_drafts.containsKey(detailId)) {
+      bool isThisPages(_Unsaved unsaved) {
+        final original = unsaved.original;
+        final page = original == null ? null : _memoryPageId(original);
+        return page == detailId ||
+            detailId == libreChatMemoryNewPageId &&
+                (page == null || _memory(page) == null);
+      }
+
+      if (_unsaved.take(isThisPages) case final unsaved?) {
+        _drafts[detailId] = unsaved.draft;
+        _notices[detailId] = unsaved.reason;
+      }
+    }
     final draft = _drafts.putIfAbsent(
       detailId,
       () => (key: memory?.key ?? '', value: memory?.value ?? ''),
@@ -315,6 +346,10 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
         _ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
         ? _ref.read(activeLibreChatAccountProvider)?.id
         : null;
+    if (_unsavedOf != _accountId) {
+      _unsaved = _nothingUnsaved();
+      _unsavedOf = _accountId;
+    }
     await _applyList(l10n);
     if (session != _session || !_sameAccount) return;
     LibreChatMemoryState? state;
@@ -504,72 +539,71 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
       await _applyPage(l10n, pageId, memory, draft);
       return;
     }
+    // Under a key that is taken it is another thing than the memory that has it.
+    final shown = _ref.read(libreChatMemoriesProvider).value?.memories;
+    final keep = shown?.canSave(edit) ?? false
+        ? _unsaved.ask(edit.originalKey ?? edit.key, becomes: edit.key)
+        : _unsaved.ask(edit.originalKey ?? '+${edit.key}');
     // An empty value goes to the server too, which says whether it takes it.
-    await _act(l10n, pageId, memory, draft, () async {
-      await _memories.save(
-        originalKey: edit.originalKey,
-        key: edit.key,
-        value: edit.value,
-      );
-    });
+    unawaited(
+      _sent(
+        l10n,
+        pageId,
+        _memories.save(
+          originalKey: edit.originalKey,
+          key: edit.key,
+          value: edit.value,
+        ),
+        keep,
+        otherwise: l10n.artifactSaveFailed,
+        typed: (original: edit.originalKey, draft: draft),
+      ),
+    );
   }
 
   /// The memory and its page are gone at once; refused, it is in the list again.
-  Future<void> _delete(AppLocalizations l10n, String pageId, String key) async {
+  Future<void> _delete(AppLocalizations l10n, String pageId, String key) =>
+      _sent(
+        l10n,
+        pageId,
+        _memories.delete(key),
+        _unsaved.ask(key),
+        otherwise: l10n.deleteRefused(key),
+      );
+
+  /// Closes the page while the change it asked for is [sent]. Refused, the list is
+  /// as it was, the reason is told, and what was [typed] is on the page again.
+  Future<void> _sent(
+    AppLocalizations l10n,
+    String pageId,
+    Future<void> sent,
+    bool Function(_Unsaved unsaved) keep, {
+    required String otherwise,
+    ({String? original, ({String key, String value}) draft})? typed,
+  }) async {
     final account = _accountId;
-    final sent = _memories.delete(key)..ignore();
+    // The list may have been opened for another account since.
+    bool stillIn() => _sameAccount && _accountId == account;
+    sent.ignore();
     _drafts.remove(pageId);
     _notices.remove(pageId);
     await _surface.closeDetail(pageId);
     try {
       await sent;
     } catch (error) {
-      // The list may have been opened for another account since.
-      if (!_sameAccount || _accountId != account) return;
-      await _applyList(l10n);
-      await _surface.say(
+      if (!stillIn()) return;
+      final reason = libreChatRefusalSentence(
         l10n,
-        libreChatRefusalSentence(
-          l10n,
-          l10n.deleteRefused(key),
-          error,
-          aMessage: false,
-        ),
-        isError: true,
-      );
-    }
-  }
-
-  /// Runs [action] for the account the list was read for, then goes back
-  /// to the list. A refusal stays on the page, with the server's reason.
-  Future<void> _act(
-    AppLocalizations l10n,
-    String pageId,
-    LibreChatMemory? memory,
-    ({String key, String value}) draft,
-    Future<void> Function() action,
-  ) async {
-    // Back on the list, and the page opened again, before it was answered:
-    // the answer is not the new visit's to show or close.
-    final session = _session;
-    try {
-      await action();
-    } catch (error) {
-      if (session != _session || !_sameAccount) return;
-      _notices[pageId] = libreChatRefusalSentence(
-        l10n,
-        l10n.artifactSaveFailed,
+        otherwise,
         error,
         aMessage: false,
       );
-      await _applyPage(l10n, pageId, memory, draft);
-      return;
+      if (typed case (:final original, :final draft)) {
+        keep((original: original, draft: draft, reason: reason));
+      }
+      await _applyList(l10n);
+      await _surface.say(l10n, reason, isError: true, whileMeant: stillIn);
     }
-    if (session != _session || !_sameAccount) return;
-    _drafts.remove(pageId);
-    _notices.remove(pageId);
-    // The list reads the memories again as it appears.
-    await _surface.closeDetail(pageId);
   }
 
   /// Reads the memories again after a failed read, then the list.

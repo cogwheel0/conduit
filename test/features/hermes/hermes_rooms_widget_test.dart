@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/hermes/views/hermes_room_page.dart';
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
@@ -43,6 +44,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+part 'hermes_room_info_cases.dart';
 
 const _bots = [
   HermesBot(name: 'research', title: 'Research'),
@@ -230,24 +233,54 @@ class _FakeRoom extends HermesRoomController {
   /// What Tailscale holds an answer back with, when set.
   TailscaleRouteRefused? refusal;
 
+  Completer<void>? saveGate;
+  Completer<void>? disbandGate;
+
+  void _hold(HermesRoomContext? context, [Object? refused]) {
+    final now = state.snapshot!;
+    final typed = state.context!;
+    state = state.copyWith(
+      snapshot: HermesRoomState(
+        room: now.room,
+        context: context,
+        driver: now.driver,
+      ),
+      unsaved: () => refused == null ? null : (context: typed, error: refused),
+    );
+  }
+
   @override
   Future<HermesRoomContext> saveContext(HermesRoomContext context) async {
     saved.add(context);
+    final before = state.context;
+    _hold(context);
+    try {
+      await saveGate?.future;
+    } catch (error) {
+      _hold(before, error);
+      rethrow;
+    }
     return context;
   }
 
   @override
-  Future<void> disband() async => disbanded++;
+  Future<void> disband() async {
+    disbanded++;
+    await disbandGate?.future;
+  }
 }
 
 Widget _app({required List overrides, required Widget home}) => ProviderScope(
   overrides: [...overrides],
   child: MaterialApp(
+    navigatorKey: NavigationService.navigatorKey,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     home: home,
   ),
 );
+
+const _archived = [HermesSessionSummary(id: 'a1', title: 'Tides', archived: true)];
 
 final class _Chats extends HermesSessionsController {
   _Chats(this.gone);
@@ -687,7 +720,7 @@ void main() {
             }),
           ),
           hermesArchivedSessionsProvider.overrideWith(
-            (ref) => read('archived', const []),
+            (ref) => read('archived', [..._archived]),
           ),
           hermesBotsProvider.overrideWith((ref) => read('bots', [..._bots])),
           hermesRoomCapabilitiesProvider.overrideWith(
@@ -784,8 +817,8 @@ void main() {
         }
       }
 
-      // The rooms come back first, and the chats take long: what fails on is told
-      // without them. Back while another tab was shown, nothing is as this one is.
+      // The rooms come back first, and the chats take long: what fails on is told.
+      // Back while another tab was shown, nothing is as this one is.
       failing.addAll(['sessions', ...sections]);
       for (final shown in [true, false]) {
         hermesTabLists.forEach(container.invalidate);
@@ -802,17 +835,25 @@ void main() {
         if (!shown) await show(tab);
         await settle();
         for (final key in errors) {
-          final told = shown && key == 'hermes-bots-error';
-          expect(
-            find.byKey(ValueKey(key)),
-            told ? findsOneWidget : findsNothing,
-          );
+          final told = shown && key != 'hermes-rooms-error';
+          expect(find.byKey(ValueKey(key)), told ? findsOne : findsNothing);
         }
         (slowChats ?? slow)!.complete();
         slowChats = slow = null;
         await settle();
         failing.add('rooms');
       }
+
+      // The gateway goes, and the chats are the last to fail: one message tells of it.
+      failing.addAll(['sessions', ...sections]);
+      slowChats = Completer();
+      hermesTabLists.forEach(container.invalidate);
+      await settle();
+      expect(find.text('Retry'), findsNothing);
+      slowChats.complete();
+      await settle();
+      expect(find.text('Retry'), findsOne);
+      slowChats = null;
       failing.clear();
 
       // A pull reads them all.
@@ -1290,98 +1331,7 @@ void main() {
       await unmount(tester);
     });
 
-    HermesRoomView settingsView() => HermesRoomView(
-      loaded: true,
-      snapshot: HermesRoomState(
-        room: _room,
-        context: const HermesRoomContext(
-          purpose: 'Plan the week',
-          routing: HermesRoomRouting.everyone,
-        ),
-        driver: const HermesRoomDriverStatus(
-          routingModes: {
-            HermesRoomRouting.everyone,
-            HermesRoomRouting.lead,
-            HermesRoomRouting.auto,
-          },
-        ),
-      ),
-    );
-
-    testWidgets('room info saves purpose, notes and a lead', (tester) async {
-      await pumpRoom(tester, settingsView());
-
-      await tester.tap(find.byKey(const ValueKey('hermes-room-title')));
-      await tester.pumpAndSettle();
-      expect(find.text('Plan the week'), findsWidgets);
-      ConduitButton save() => tester.widget<ConduitButton>(
-        find.byKey(const ValueKey('hermes-room-save')),
-      );
-      check(save().onPressed).isNull();
-
-      // 251 two-code-point emoji (251 graphemes, 502 code points) truncate to
-      // Hermes' 500-code-point limit so Save stays enabled.
-      const heart = '\u2764\uFE0F';
-      final purposeField = find.byKey(const ValueKey('hermes-room-purpose'));
-      await tester.enterText(purposeField, heart * 251);
-      await tester.pump();
-      final enteredPurpose = tester
-          .widget<AdaptiveTextField>(purposeField)
-          .controller!
-          .text;
-      check(enteredPurpose).equals(heart * 250);
-      check(enteredPurpose.runes.length)
-          .equals(kMaxHermesRoomPurposeCharacters);
-      check(save().onPressed).isNotNull();
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        await _composePastLimit(
-          tester,
-          purposeField,
-          kMaxHermesRoomPurposeCharacters,
-        );
-      }
-      await tester.enterText(purposeField, 'Plan the week');
-      await tester.pump();
-
-      await tester.enterText(
-        find.byKey(const ValueKey('hermes-room-notes')),
-        'Keep it short',
-      );
-      await tester.tap(find.text('Lead Bot'));
-      await tester.pump();
-      await _scrollTo(tester, 'hermes-room-member-scout');
-      await tester.tap(find.byKey(const ValueKey('hermes-room-member-scout')));
-      await tester.pump();
-      await _scrollTo(tester, 'hermes-room-save');
-      await tester.tap(find.byKey(const ValueKey('hermes-room-save')));
-      await tester.pump();
-
-      final saved = room.saved.single;
-      check(saved.purpose).equals('Plan the week');
-      check(saved.notes).equals('Keep it short');
-      check(saved.routing).equals(HermesRoomRouting.lead);
-      check(saved.leadMemberId).equals('scout');
-
-      await unmount(tester);
-    });
-
-    testWidgets('disbanding asks first', (tester) async {
-      await pumpRoom(tester, settingsView());
-
-      await tester.tap(find.byKey(const ValueKey('hermes-room-title')));
-      await tester.pumpAndSettle();
-      await _scrollTo(tester, 'hermes-room-disband');
-      await tester.tap(find.byKey(const ValueKey('hermes-room-disband')));
-      await tester.pumpAndSettle();
-      check(room.disbanded).equals(0);
-      expect(find.text('Disband “Daily standup”?'), findsOneWidget);
-
-      await tester.tap(find.text('Disband Room').last);
-      await tester.pumpAndSettle();
-      check(room.disbanded).equals(1);
-
-      await unmount(tester);
-    });
+    _roomInfoTests(pumpRoom, () => room, unmount);
 
     testWidgets('two bots of one name each show who wrote', (tester) async {
       Map<String, Object?> seat(String id) => {

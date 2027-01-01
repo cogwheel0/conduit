@@ -91,10 +91,12 @@ TerminalAgentScope? _agentScopeOn(
 /// than watched: for a host that lists models for a chat it does not hold
 /// as the active one (the desktop daemon answers for any window's chat).
 /// The terminal list is awaited for up to [timeout]; one that cannot be
-/// read in that time offers none.
+/// read in that time offers none. [terminal] is the one [conversation] was put on,
+/// where that says it, in place of the one selected.
 Future<TerminalAgentScope?> terminalAgentScopeFor(
   dynamic ref,
   Conversation? conversation, {
+  ({String? id})? terminal,
   bool temporary = false,
   Duration timeout = const Duration(seconds: 3),
 }) async {
@@ -102,7 +104,11 @@ Future<TerminalAgentScope?> terminalAgentScopeFor(
   if (ref.read(openWebUiAccountAvailableProvider) != true) return null;
   if (ref.read(terminalAgentsSupportedProvider) != true) return null;
   if (temporary) return null;
-  final terminalId = (ref.read(selectedTerminalIdProvider) as String?)?.trim();
+  final terminalId =
+      (terminal != null
+              ? terminal.id
+              : ref.read(selectedTerminalIdProvider) as String?)
+          ?.trim();
   if (terminalId == null || terminalId.isEmpty) return null;
   final chat = _agentChatOf(conversation);
   if (chat != null && !chat.eligible) return null;

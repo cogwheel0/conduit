@@ -160,7 +160,7 @@ fn left(cx: &mut App) {
     }
     let on_screen = on_screen(cx);
     let mut questions = std::mem::take(&mut cx.default_global::<WaitingQuestions>().0);
-    let routes = questions.left(|id| today(id, cx), |chat| on_screen.shows(chat));
+    let routes = questions.left(|id| today(id, cx), |chat| on_screen.shows_waiting(chat));
     let generation = questions.generation();
     cx.default_global::<WaitingQuestions>().0 = questions;
     for (request_id, chat_id, raised_for) in routes {
@@ -222,7 +222,7 @@ fn route(
             // Seen while the core was asked, under its id of today: nothing to
             // show, while it is.
             let screen = on_screen(cx);
-            let seen = in_charge && screen.shows(&today(&chat_id, cx));
+            let seen = in_charge && screen.shows_waiting(&today(&chat_id, cx));
             // The window its banner was for has gone since, or the user has, to
             // another app: asked again.
             let missed = asked.foreground
@@ -284,6 +284,8 @@ pub(crate) fn settled(request_id: &str, cx: &mut App) {
     {
         withdraw(&identifier, cx);
     }
+    // The card on screen is another question's now.
+    seen_changed(cx);
 }
 
 /// Another daemon session took over: no `ui.settled` comes for the last
@@ -319,7 +321,7 @@ pub(crate) fn still_due(identifier: &str, raised_for: &Option<String>, cx: &mut 
         return false;
     }
     let seen = notify::waiting_chat_of(identifier)
-        .is_some_and(|chat| on_screen(cx).shows(&today(chat, cx)));
+        .is_some_and(|chat| on_screen(cx).shows_waiting(&today(chat, cx)));
     if seen {
         withdraw(identifier, cx);
         cx.default_global::<WaitingQuestions>()

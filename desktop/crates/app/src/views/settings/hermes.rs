@@ -36,6 +36,7 @@ use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::app_settings::AppSettingsStore;
 use crate::stores::hermes_admin::mcp_catalog::McpCatalogOffer;
 use crate::stores::hermes_admin::{self, Loaded, follow::tell};
 
@@ -706,16 +707,33 @@ fn schedules_section(stores: &Stores, l: &L10n, cx: &mut App) -> AnyElement {
 /// Show: one the daemon refuses is said, and the switch keeps the value the
 /// daemon kept.
 pub fn set_show_scheduled_runs(stores: &Stores, on: bool, cx: &mut App) {
+    let patch = AppSettingsPatch {
+        hermes_show_scheduled_sessions: Some(on),
+        ..Default::default()
+    };
+    save_list_switch(stores, patch, |s| &mut s.scheduled_runs_writes, cx);
+}
+
+/// Turns Group by Project on or off, as [`set_show_scheduled_runs`] does.
+pub fn set_group_by_project(stores: &Stores, on: bool, cx: &mut App) {
+    let patch = AppSettingsPatch {
+        hermes_group_by_project: Some(on),
+        ..Default::default()
+    };
+    save_list_switch(stores, patch, |s| &mut s.group_by_project_writes, cx);
+}
+
+/// Saves `patch`, one switch's; `writes` counts the changes of that switch.
+fn save_list_switch(
+    stores: &Stores,
+    patch: AppSettingsPatch,
+    writes: fn(&mut AppSettingsStore) -> &mut u64,
+    cx: &mut App,
+) {
     let (write, answer) = stores.app_settings.update(cx, |s, cx| {
-        s.scheduled_runs_writes += 1;
-        let answer = s.save(
-            AppSettingsPatch {
-                hermes_show_scheduled_sessions: Some(on),
-                ..Default::default()
-            },
-            cx,
-        );
-        (s.scheduled_runs_writes, answer)
+        *writes(s) += 1;
+        let write = *writes(s);
+        (write, s.save(patch, cx))
     });
     let settings = stores.app_settings.downgrade();
     let toasts = stores.toasts.downgrade();
@@ -725,7 +743,7 @@ pub fn set_show_scheduled_runs(stores: &Stores, on: bool, cx: &mut App) {
         }
         // A newer change of the setting says its own outcome.
         let newest = settings
-            .read_with(cx, |s, _| s.scheduled_runs_writes == write)
+            .update(cx, |s, _| *writes(s) == write)
             .unwrap_or(false);
         if newest {
             let _ = toasts.update(cx, |t, cx| {
@@ -739,7 +757,7 @@ pub fn set_show_scheduled_runs(stores: &Stores, on: bool, cx: &mut App) {
 
 /// Conversations: Show Scheduled Runs, as on a phone (each run of a
 /// scheduled agent starts its own chat; off, they leave the Hermes list,
-/// pinned ones kept).
+/// pinned ones kept); and Group by Project, for a gateway that can.
 fn conversations_section(stores: &Stores, l: &L10n, cx: &mut App) -> AnyElement {
     let on = stores
         .app_settings
@@ -747,27 +765,65 @@ fn conversations_section(stores: &Stores, l: &L10n, cx: &mut App) -> AnyElement 
         .settings()
         .hermes_show_scheduled_sessions;
     let stores_click = stores.clone();
+    let note = l.hermes_show_scheduled_runs_description();
     let switch = Switch::new(
         "hermes-show-scheduled-runs",
         l.hermes_show_scheduled_runs(),
         on,
     )
+    .description(note.clone())
     .on_click(Rc::new(move |_, _, cx| {
         set_show_scheduled_runs(&stores_click, !on, cx);
     }));
+    let projects = group_by_project_row(stores, l, cx);
     settings_section(
         l.hermes_conversations_title(),
-        Some(l.hermes_show_scheduled_runs_description().into()),
+        None,
         vec![
             settings_row(
                 Some(IconName::Eye),
                 l.hermes_show_scheduled_runs(),
-                None,
+                Some(note.into()),
                 switch,
                 cx,
             )
             .into_any_element(),
+            projects,
         ],
+        cx,
+    )
+    .into_any_element()
+}
+
+/// Group by Project: off limits, and why, where the connection can't say which
+/// project a conversation is in.
+fn group_by_project_row(stores: &Stores, l: &L10n, cx: &mut App) -> AnyElement {
+    let on = stores
+        .app_settings
+        .read(cx)
+        .settings()
+        .hermes_group_by_project;
+    let hermes = stores.areas.read(cx).hermes.as_ref();
+    let can = hermes.is_none_or(|h| h.can_group_by_project);
+    let note = if !can {
+        l.hermes_group_by_project_needs_gateway()
+    } else if hermes.is_some_and(|h| h.projects_too_old) {
+        l.hermes_projects_too_old()
+    } else {
+        l.hermes_group_by_project_description()
+    };
+    let stores = stores.clone();
+    let switch = Switch::new("hermes-group-by-project", l.hermes_group_by_project(), on)
+        .description(note.clone())
+        .disabled(!can)
+        .on_click(Rc::new(move |_, _, cx| {
+            set_group_by_project(&stores, !on, cx);
+        }));
+    settings_row(
+        Some(IconName::Folder),
+        l.hermes_group_by_project(),
+        Some(note.into()),
+        switch,
         cx,
     )
     .into_any_element()

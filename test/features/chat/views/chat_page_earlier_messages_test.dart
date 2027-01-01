@@ -65,6 +65,7 @@ const _chatId = 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
 final class _Server implements HttpClientAdapter {
   final asked = <List<Object?>>[];
   bool savesChats = false;
+  Completer<void>? holdSave;
 
   /// Whether it fails at the account's settings, which a yes waits for.
   bool failsSettings = false;
@@ -121,6 +122,7 @@ final class _Server implements HttpClientAdapter {
       }
       body = const {'ui': <String, dynamic>{}};
     }
+    if (options.path == '/api/v1/chats/new') await holdSave?.future;
     final refused = options.path == '/api/v1/chats/new' && !savesChats;
     return ResponseBody.fromString(
       jsonEncode(body),
@@ -916,8 +918,18 @@ void main() {
       await tester.enterText(field, 'Half a thought');
       await settle(tester);
 
+      final held = server.holdSave = Completer<void>();
       await tester.tap(find.bySemanticsLabel(en.saveChat));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text(en.saving), findsNothing);
       await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(en.saving), findsOneWidget);
+      held.complete();
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(find.text(en.saving), findsNothing);
 
       expect(chat(), saved ? 'server-chat' : _chatId);
       expect(typed(tester), 'Half a thought');

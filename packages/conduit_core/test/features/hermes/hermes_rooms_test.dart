@@ -20,6 +20,8 @@ import 'package:test/test.dart';
 
 import '../../support/socket_gateway.dart';
 
+part 'hermes_room_disband_cases.dart';
+
 /// [value] as Hermes's socket sends it: Python's `json.dumps` with its
 /// default separators, `", "` and `": "`.
 String _spacedJson(Object? value) => switch (value) {
@@ -1238,6 +1240,8 @@ void main() {
       var stored = <String, Object?>{'purpose': 'Old', 'notes': ''};
       Completer<void>? hold;
       var failState = false;
+      var refuses = false;
+      var saving = Completer<void>()..complete();
       final gateway = SocketGateway((method, params) {
         switch (method) {
           case 'groups.state':
@@ -1256,8 +1260,15 @@ void main() {
               'rooms': [_roomJson()],
             };
           case 'groups.context':
-            stored = {'purpose': params['purpose'], 'notes': params['notes']};
-            return {'context': stored};
+            return saving.future.then((_) {
+              if (refuses) {
+                return {
+                  'error': {'code': 5000, 'message': 'not now'},
+                };
+              }
+              stored = {'purpose': params['purpose'], 'notes': params['notes']};
+              return {'context': stored};
+            });
         }
         return null;
       });
@@ -1287,7 +1298,40 @@ void main() {
       );
       check(saved.purpose).equals('Newer');
       check(sub.read().context!.purpose).equals('Newer');
+      failState = false;
+
+      // It shows at once, over a read, and no longer once it is refused. What was
+      // typed is there for the sheet.
+      saving = Completer<void>();
+      refuses = true;
+      final refused = check(
+        room.saveContext(const HermesRoomContext(purpose: 'Newest')),
+      ).throws<Object>();
+      check(sub.read().context!.purpose).equals('Newest');
+      await room.refresh();
+      check(sub.read().context!.purpose).equals('Newest');
+      saving.complete();
+      await refused;
+      check(sub.read().context!.purpose).equals('Newer');
+      check(sub.read().unsaved?.context.purpose).equals('Newest');
+
+      // The older of two is refused, and the newer taken: nothing is left to type on.
+      saving = Completer<void>();
+      refuses = true;
+      final older = check(
+        room.saveContext(const HermesRoomContext(purpose: 'Older')),
+      ).throws<Object>();
+      check(sub.read().unsaved).isNull();
+      final newer = room.saveContext(const HermesRoomContext(purpose: 'Last'));
+      saving.complete();
+      await older;
+      refuses = false;
+      check((await newer).purpose).equals('Last');
+      check(sub.read().context!.purpose).equals('Last');
+      check(sub.read().unsaved).isNull();
     });
+
+    _disbandTests(containerFor);
 
     test('a failed capabilities read is not a gateway without rooms', () async {
       var code = 5000;

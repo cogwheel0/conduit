@@ -561,6 +561,10 @@ impl ChatComposer {
                 }
                 // Dictation follows the draft and its model.
                 this.sync_dictation_target(cx);
+                if let Some(takes) = store.read(cx).takes_skills() {
+                    let left_out = if takes { vec![] } else { this.mentions(cx) };
+                    store.update(cx, |s, cx| s.say_skills_left_out(left_out, cx));
+                }
                 let offered = store.read(cx).context_offered();
                 if std::mem::replace(&mut this.context_offered, offered) != offered
                     && offered
@@ -2675,13 +2679,9 @@ impl ChatComposer {
         }
     }
 
-    /// The saved chat this composer writes in: None for a new or
-    /// temporary chat, and for Quick Ask, which keeps no draft.
+    /// The chat this composer writes in, Quick Ask's too: None for a new one.
     fn saved_chat(&self, cx: &App) -> Option<String> {
-        self.composer
-            .read(cx)
-            .draft_key()
-            .and_then(|k| k.chat_id.clone())
+        self.composer.read(cx).chat_id()
     }
 
     /// The + menu's rows, in order (see [`Self::show_plus_menu`]).
@@ -2851,7 +2851,8 @@ impl ChatComposer {
                 ComposerMenu::MessagePair,
             );
         }
-        // Only an Open WebUI turn gets a terminal.
+        // Only an Open WebUI turn gets a terminal: the chat's own, where each has one,
+        // else the one chosen for all.
         let chat = self.saved_chat(cx);
         let (device_terminals, terminals): (Vec<_>, Vec<_>) = cx
             .try_global::<crate::AppState>()
@@ -2860,7 +2861,10 @@ impl ChatComposer {
             .map(|areas| {
                 crate::views::terminal::chat::offered(
                     areas.terminals.as_deref().unwrap_or_default(),
-                    areas.terminal_selected.as_deref(),
+                    match &options.chat_terminal {
+                        Some(own) => own.id.as_deref(),
+                        None => areas.terminal_selected.as_deref(),
+                    },
                     chat.as_deref(),
                 )
             })
@@ -3147,7 +3151,20 @@ impl ChatComposer {
             ComposerMenu::Filter(id) => composer.update(cx, |c, cx| c.toggle_filter(id, cx)),
             ComposerMenu::Terminal(id) => {
                 let chat = self.saved_chat(cx);
-                crate::views::terminal::chat::toggle_terminal(id.clone(), chat, cx)
+                let own = (composer.read(cx).answered_options())
+                    .and_then(|options| options.chat_terminal.clone());
+                match (chat, own) {
+                    (Some(chat), Some(own)) => crate::views::terminal::chat::toggle_chats_own(
+                        id.clone(),
+                        chat,
+                        own.id,
+                        composer,
+                        cx,
+                    ),
+                    (chat, _) => {
+                        crate::views::terminal::chat::toggle_terminal(id.clone(), chat, cx)
+                    }
+                }
             }
             ComposerMenu::Heading => {}
         }
@@ -5354,6 +5371,7 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 
 #[cfg(test)]
 mod tests {
+    mod chat_terminal;
     mod code_interpreter;
     mod comparison;
     mod dictation;

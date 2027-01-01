@@ -68,6 +68,11 @@ pub enum ComposerEvent {
     /// stays out of the next message, whose model takes none
     /// ([`ComposerStore::context_left_out`]): Send waits for its removal.
     ContextLeftOut { names: Vec<String> },
+    /// Skills picked that the message's model can't use: their names go as text.
+    SkillsLeftOut { names: Vec<String> },
+    /// The model can use them again, or none is left: what
+    /// [`Self::SkillsLeftOut`] said goes too.
+    SkillsBack,
     /// The context left out goes with the message again, or is gone: what
     /// [`Self::ContextLeftOut`] said goes too.
     ContextBack,
@@ -120,4 +125,19 @@ pub enum ComposerEvent {
     DraftBack(String, Vec<ComposerMentionDto>),
     /// A file, a knowledge base or a page was removed by hand.
     ItemRemoved,
+}
+
+impl ComposerEvent {
+    /// It says nothing itself: what was said of the same thing goes.
+    pub fn takes_back(&self) -> bool {
+        matches!(
+            self,
+            Self::FileGone { .. }
+                | Self::ContextBack
+                | Self::SkillsBack
+                | Self::ModelChosen
+                | Self::ApprovalModeChangeBegun
+                | Self::ToolSignInBegun
+        )
+    }
 }

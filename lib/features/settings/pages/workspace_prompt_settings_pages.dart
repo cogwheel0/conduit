@@ -985,36 +985,33 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
     }
     if (field == 'active') unawaited(_toggleActive(l10n, editor));
     if (!editor.ready || editor.busy) return true;
+    // Each text is drawn: several handed over at once wait their turn, and the
+    // page drawn for one still says of the others what it said before.
     switch (field) {
       case 'name' when value is String && !editor.readOnly:
-        final wasDirty = editor.dirty;
         editor
           ..name = value
           ..dirty = true;
         // A new prompt's command follows its name until it is typed.
         if (editor.isCreate && !editor.commandTyped) {
           editor.command = WorkspacePromptCommand.slugify(value);
-          await _applyEditor(l10n, editor, withPages: false);
-        } else if (!wasDirty) {
-          await _applyEditor(l10n, editor, withPages: false);
         }
+        await _applyEditor(l10n, editor, withPages: false);
       case 'command' when value is String && !editor.readOnly:
         editor
           ..command = value
           ..commandTyped = true
           ..commandError = false
           ..dirty = true;
-        // Drawn anew: the page can show the command its name made.
         await _applyEditor(l10n, editor, withPages: false);
       case 'content' || 'commit' when value is String && !editor.readOnly:
-        final wasDirty = editor.dirty;
         if (field == 'content') {
           editor.content = value;
         } else {
           editor.commit = value;
         }
         editor.dirty = true;
-        if (!wasDirty) await _applyEditor(l10n, editor, withPages: false);
+        await _applyEditor(l10n, editor, withPages: false);
       case 'production' when value is bool && !editor.readOnly:
         editor
           ..isProduction = value
@@ -1353,10 +1350,15 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
     final summary = editor.summary;
     final entry = _entry(editor, versionId);
     if (summary == null || entry == null || !editor.writeAccess) return;
+    // Marked at once. The rest of the editor waits: what it saves starts from the
+    // version that is live.
+    final before = editor.versionId;
     editor
       ..busy = true
+      ..versionId = versionId
       ..versionFailure = null;
     await _applyVersion(l10n, editor, entry);
+    if (_current(editor)) await _applyHistory(l10n, editor);
     // Checked with no await before the request: another account may have
     // signed in while the page was drawn busy.
     if (!_current(editor)) return;
@@ -1390,6 +1392,7 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
       editor.comparisons.clear();
       _say(editor, l10n.workspacePromptHistoryProductionSet, error: false);
     } else {
+      editor.versionId = before;
       _say(editor, l10n.workspacePromptSaveFailed);
       editor.versionFailure = (
         versionId: versionId,

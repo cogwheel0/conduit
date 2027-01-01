@@ -3862,6 +3862,10 @@
   "@terminalShellsNote": {
     "description": "Under the list of running shells: they go on without their page."
   },
+  "terminalShellsNoteDirect": "Only the shells that Conduit started on this device are listed.",
+  "@terminalShellsNoteDirect": {
+    "description": "Under the list of running shells of a terminal that several people may use with one key, before terminalShellsNote: shells begun elsewhere or by others are not in it."
+  },
   "terminalShellsNone": "No shells are running for this page.",
   "@terminalShellsNone": {
     "description": "Shown in the list of a terminal page's shells when none of them runs. Other pages may have some."
@@ -6133,7 +6137,9 @@
   "workspaceKnowledgeFolderName": "Folder Name",
   "@workspaceKnowledgeFolderName": {"description":"Label for the folder name field."},
   "workspaceKnowledgeFolderCreateFailed": "The folder could not be created.",
-  "@workspaceKnowledgeFolderCreateFailed": {"description":"Error when creating or renaming a knowledge base folder fails."},
+  "@workspaceKnowledgeFolderCreateFailed": {"description":"Error when creating a knowledge base folder fails."},
+  "workspaceKnowledgeFolderRenameFailed": "The folder could not be renamed.",
+  "@workspaceKnowledgeFolderRenameFailed": {"description":"Error when renaming a knowledge base folder fails."},
   "workspaceKnowledgeRenameFolder": "Rename Folder",
   "@workspaceKnowledgeRenameFolder": {"description":"Action to rename a knowledge base directory."},
   "workspaceKnowledgeDeleteFolder": "Delete Folder",
@@ -8384,7 +8390,7 @@
   "directMcpTestSucceeded": "{count, plural, =1{Connected — 1 tool found.} other{Connected — {count} tools found.}}",
   "@directMcpTestSucceeded": {"description":"Successful MCP connection test result with the listed tool count.","placeholders":{"count":{"type":"int"}}},
   "directMcpTestFailed": "Could not list tools from this MCP server.",
-  "@directMcpTestFailed": {"description":"Error shown when an MCP connection test fails."},
+  "@directMcpTestFailed": {"description":"Error shown when an MCP connection test fails. Also the line under an MCP server in the chat's + menu that was reached but whose tools can't be used."},
   "directMcpSaveFailed": "Could not save this MCP server.",
   "@directMcpSaveFailed": {"description":"Error shown when an MCP server cannot be saved."},
   "directMcpLoadFailed": "Could not load MCP servers from secure storage.",
@@ -8885,6 +8891,15 @@
   "codeInterpreterTerminalOn": "Turn off the terminal first",
   "@codeInterpreterTerminalOn": {
     "description": "Why the code interpreter can't be turned on in the composer's + menu: a terminal is on, which the model uses instead. Short, as it has one line. Use the words of chatCompareNeedsMessage."
+  },
+  "offWhileFeatureOn": "Off while {feature} is on",
+  "@offWhileFeatureOn": {
+    "description": "Line under an MCP server in the composer's + menu that was turned on, while a feature is on that can't go with it. It is on again once that is off. {feature} is the feature's own row: webSearch or imageGeneration. Short, as it has one line.",
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
   },
   "codeInterpreterUnavailable": "Not available for this server, account, or model.",
   "@codeInterpreterUnavailable": {
@@ -13765,6 +13780,26 @@
   "@hermesShowScheduledRunsAction": {
     "description": "Button on the row that says scheduled runs are hidden from the Hermes chat list; turns Show Scheduled Runs back on."
   },
+  "hermesGroupByProject": "Group by Project",
+  "@hermesGroupByProject": {
+    "description": "Switch in the menu over the Hermes chat list, and in Hermes settings, that lists the chats under the Hermes project they belong to. A Hermes project is a named workspace of one or more folders."
+  },
+  "hermesGroupByProjectDescription": "Your Hermes chats stand under the project they belong to.",
+  "@hermesGroupByProjectDescription": {
+    "description": "Explains the Group by Project switch in Hermes settings."
+  },
+  "hermesGroupByProjectNeedsGateway": "Needs a Desktop Gateway connection.",
+  "@hermesGroupByProjectNeedsGateway": {
+    "description": "Shown in Hermes settings beside Group by Project, which can't be switched on, when the connection in use is not a Desktop Gateway. Keep 'Desktop Gateway' untranslated."
+  },
+  "hermesNoProject": "No Project",
+  "@hermesNoProject": {
+    "description": "Heading in the Hermes chat list, grouped by project, over the chats that belong to none."
+  },
+  "hermesProjectsTooOld": "Update Hermes to group chats by project.",
+  "@hermesProjectsTooOld": {
+    "description": "Quiet line in the Hermes chat list, which Group by Project was switched on for: the Hermes server is too old to say which project a chat belongs to."
+  },
   "voiceCallLibreChatUnavailable": "Voice calls aren't available in LibreChat chats.",
   "@voiceCallLibreChatUnavailable": {
     "description": "Shown when the voice call button is used in a LibreChat chat, which has no voice calls."
@@ -14300,6 +14335,87 @@
   "artifactLeft": "This page tried to go to another address, which it can't do here. Open it in a browser for that.",
   "@artifactLeft": {
     "description": "Shown under a page (an artifact a model made) after a script of it tried to go to another address. The page starts again."
+  },
+  "sidebarLibraryTab": "Library",
+  "@sidebarLibraryTab": {
+    "description": "Tab title for the Notes tab where the account has artifacts (pages a model made), too. Open WebUI's own word for the two together."
+  },
+  "artifacts": "Artifacts",
+  "@artifacts": {
+    "description": "The sidebar's row below Notes, its page and the Go menu's item: the pages a model made with Open WebUI, which the server keeps. Open WebUI's own name for them."
+  },
+  "artifactsSearch": "Search artifacts",
+  "@artifactsSearch": {
+    "description": "Artifacts: the placeholder of the field that searches the titles."
+  },
+  "artifactsAll": "All",
+  "@artifactsAll": {
+    "description": "Artifacts: the first choice of what the list shows: one's own and those shared with one."
+  },
+  "artifactsMine": "Mine",
+  "@artifactsMine": {
+    "description": "Artifacts: the choice that shows one's own only."
+  },
+  "artifactsShared": "Shared with Me",
+  "@artifactsShared": {
+    "description": "Artifacts: the choice that shows other people's that are shared with one."
+  },
+  "artifactsEmpty": "No Artifacts Yet",
+  "@artifactsEmpty": {
+    "description": "Artifacts: in place of the list when there are none."
+  },
+  "artifactsEmptyHint": "When a model makes a page for you in a chat, such as a tracker or a game, your server keeps it, and it's listed here.",
+  "@artifactsEmptyHint": {
+    "description": "Artifacts: under desktopArtifactsEmpty, how one comes to be there."
+  },
+  "artifactsNoMatch": "No artifacts match.",
+  "@artifactsNoMatch": {
+    "description": "Artifacts: in place of the list when no title matches the search, or none is of the kind chosen."
+  },
+  "artifactsShowAll": "Show All Artifacts",
+  "@artifactsShowAll": {
+    "description": "Artifacts: the button under desktopArtifactsNoMatch that ends the search and shows all."
+  },
+  "artifactsLoadFailed": "Your artifacts couldn't be loaded.",
+  "@artifactsLoadFailed": {
+    "description": "Artifacts: the list couldn't be read, with Try Again."
+  },
+  "artifactsOffline": "Your artifacts are kept on your server, which can't be reached right now.",
+  "@artifactsOffline": {
+    "description": "Artifacts: the list couldn't be read as the server can't be reached, with Try Again."
+  },
+  "artifactsSignedOut": "Sign in again to see your artifacts.",
+  "@artifactsSignedOut": {
+    "description": "Artifacts: the list couldn't be read as the session ended."
+  },
+  "artifactsNotAllowed": "This account isn't allowed to use artifacts on this server.",
+  "@artifactsNotAllowed": {
+    "description": "Artifacts: the server has them switched off, or doesn't let the account use them."
+  },
+  "artifactDeleteTitle": "Delete “{title}”?",
+  "@artifactDeleteTitle": {
+    "description": "Artifacts: the question before one's own is deleted.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "artifactDeleteMessage": "It's deleted for everyone it's shared with, along with everything saved in it. This can't be undone.",
+  "@artifactDeleteMessage": {
+    "description": "Artifacts: under desktopArtifactDeleteTitle. What the page saved goes too."
+  },
+  "artifactNotDeleted": "The artifact wasn't deleted.",
+  "@artifactNotDeleted": {
+    "description": "Artifacts: a notice when the server refused to delete one."
+  },
+  "artifactDeleteOffline": "Your server can't be reached, so the artifact may not have been deleted.",
+  "@artifactDeleteOffline": {
+    "description": "Artifacts: a notice when the server couldn't be reached while one was being deleted: it may be gone all the same."
+  },
+  "artifactOpen": "Open",
+  "@artifactOpen": {
+    "description": "Artifacts: a row's menu item that opens its page here."
   },
   "artifactUntitled": "Untitled page",
   "@artifactUntitled": {
@@ -14952,6 +15068,15 @@
   "chatShareUnavailableUnsent": "This chat isn't on your server yet. You can share it once it is.",
   "@chatShareUnavailableUnsent": {
     "description": "Said in place of the share options when Share Chat is asked for a chat started offline that waits on the device until its Open WebUI server has made it. No link can exist before that."
+  },
+  "composerSkillsLeftOut": "This model can't use skills from Open WebUI, so these are sent as plain text: {names}",
+  "@composerSkillsLeftOut": {
+    "description": "Notice at the message box when a skill was picked with $ and the model is then changed to one that can't use it (a Hermes, LibreChat, Direct or Apple model). The message can be sent, but the skill does nothing. {names} is the list of the skills' names, joined with commas. 'Open WebUI' is a product name; keep it.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
   },
   "chatContextNotTaken": "This model can't use notes, knowledge or web pages. Remove them to send.",
   "@chatContextNotTaken": {

@@ -60,7 +60,8 @@ abstract class TerminalSelect with _$TerminalSelect {
     String? serverId,
 
     /// The chat it is selected from, empty for none: a server that needs a
-    /// saved chat is selected from a saved one only.
+    /// saved chat is selected from a saved one only. Where each chat has its own
+    /// (`ComposerOptions.chatTerminal`), a saved one's is that chat's alone.
     @Default('') String scopeId,
   }) = _TerminalSelect;
 
@@ -120,8 +121,8 @@ abstract class TerminalAttached with _$TerminalAttached {
     @Default(true) bool supported,
 
     /// Whether `terminal.shells` can tell which shells of the page run: not
-    /// for a direct terminal, whose key several people may use, nor for a
-    /// server that may list everyone's.
+    /// for a server that may list everyone's. Of a direct terminal, whose key
+    /// several people may use, those that Conduit began on this device.
     @Default(false) bool listsShells,
 
     /// What the terminal's listening ports open in.
