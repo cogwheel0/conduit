@@ -23178,7 +23178,8 @@ public struct FolderSettings: Codable, Equatable, Sendable {
 public struct FolderUpdate: Codable, Equatable, Sendable {
   public var id: String
   public var name: String?
-  /// An empty alias clears the icon.
+  /// An alias of [FolderSettings.iconChoices], or any one emoji, which is
+  /// saved as Open WebUI's own picker saves it. An empty one clears the icon.
   public var icon: String?
   public var systemPrompt: String?
   public var modelIds: [String]?

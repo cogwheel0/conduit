@@ -10088,7 +10088,8 @@ pub struct FolderUpdate {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// An empty alias clears the icon.
+    /// An alias of `FolderSettings.iconChoices`, or any one emoji, which is
+    /// saved as Open WebUI's own picker saves it. An empty one clears the icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
