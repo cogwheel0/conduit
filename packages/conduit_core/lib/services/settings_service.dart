@@ -1441,6 +1441,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     // Model and chat defaults belong to the active Open WebUI account, so a
     // settled switch reloads them. Device-wide settings read the same values.
     ref.watch(activePersonProvider);
+    _out.clear();
     final hostDefaults = ref.watch(appSettingsHostDefaultsProvider);
     if (PreferencesStore.isReady) {
       return SettingsService._loadSettingsSync(hostDefaults);
@@ -1473,28 +1474,28 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
 
   Future<void> setReduceMotion(bool value) async {
     await _show(
-      state.copyWith(reduceMotion: value),
+      (s) => s.copyWith(reduceMotion: value),
       SettingsService.setReduceMotion(value),
     );
   }
 
   Future<void> setAnimationSpeed(double value) async {
     await _show(
-      state.copyWith(animationSpeed: value),
+      (s) => s.copyWith(animationSpeed: value),
       SettingsService.setAnimationSpeed(value),
     );
   }
 
   Future<void> setDisableHapticsWhileStreaming(bool value) async {
     await _show(
-      state.copyWith(disableHapticsWhileStreaming: value),
+      (s) => s.copyWith(disableHapticsWhileStreaming: value),
       SettingsService.setDisableHapticsWhileStreaming(value),
     );
   }
 
   Future<void> setCitationShowTitles(bool value) async {
     await _show(
-      state.copyWith(citationShowTitles: value),
+      (s) => s.copyWith(citationShowTitles: value),
       SettingsService._putPreference(
         PreferenceKeys.citationShowTitles,
         value,
@@ -1506,7 +1507,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     if (!await _awaitHydration()) return;
     // Bulk saves may contain an older snapshot of this appearance setting.
     await _show(
-      state.copyWith(citationBackground: value),
+      (s) => s.copyWith(citationBackground: value),
       SettingsService._putPreference(
         PreferenceKeys.citationBackground,
         value,
@@ -1519,7 +1520,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     // value would replace the choice.
     if (!await _awaitHydration()) return;
     await _show(
-      state.copyWith(notificationChannelMentionsOnly: value),
+      (s) => s.copyWith(notificationChannelMentionsOnly: value),
       SettingsService.setNotificationChannelMentionsOnly(value),
     );
   }
@@ -1527,7 +1528,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setNotificationCalendarEnabled(bool value) async {
     if (!await _awaitHydration()) return;
     await _show(
-      state.copyWith(notificationCalendarEnabled: value),
+      (s) => s.copyWith(notificationCalendarEnabled: value),
       SettingsService.setNotificationCalendarEnabled(value),
     );
   }
@@ -1535,7 +1536,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setComputerEnabled(bool value) async {
     if (!await _awaitHydration()) return;
     await _show(
-      state.copyWith(computerEnabled: value),
+      (s) => s.copyWith(computerEnabled: value),
       SettingsService._putPreference(PreferenceKeys.computerEnabled, value),
     );
   }
@@ -1543,7 +1544,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setShowComposerNotesButton(bool value) async {
     if (!await _awaitHydration()) return;
     await _show(
-      state.copyWith(showComposerNotesButton: value),
+      (s) => s.copyWith(showComposerNotesButton: value),
       SettingsService._putPreference(
         PreferenceKeys.showComposerNotesButton,
         value,
@@ -1554,7 +1555,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setShowModelNameInComposer(bool value) async {
     if (!await _awaitHydration()) return;
     await _show(
-      state.copyWith(showModelNameInComposer: value),
+      (s) => s.copyWith(showModelNameInComposer: value),
       SettingsService._putPreference(
         PreferenceKeys.showModelNameInComposer,
         value,
@@ -1567,9 +1568,13 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   /// throws and leaves it as it is.
   Future<void> setHermesShowScheduledSessions(bool value) async {
     if (!await _awaitHydration()) return;
-    await PreferencesStore.putOrKeep(
-      scopedPreferenceWriteKey(PreferenceKeys.hermesShowScheduledSessions),
-      value,
+    final was = state.hermesShowScheduledSessions;
+    await _kept(
+      PreferencesStore.putOrKeep(
+        scopedPreferenceWriteKey(PreferenceKeys.hermesShowScheduledSessions),
+        value,
+      ),
+      (s) => s.copyWith(hermesShowScheduledSessions: was),
     );
     state = state.copyWith(hermesShowScheduledSessions: value);
   }
@@ -1577,16 +1582,20 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   /// Saved first, then shown; one that was not saved does not count later either.
   Future<void> setHermesGroupByProject(bool value) async {
     if (!await _awaitHydration()) return;
-    await PreferencesStore.putOrKeep(
-      scopedPreferenceWriteKey(PreferenceKeys.hermesGroupByProject),
-      value,
+    final was = state.hermesGroupByProject;
+    await _kept(
+      PreferencesStore.putOrKeep(
+        scopedPreferenceWriteKey(PreferenceKeys.hermesGroupByProject),
+        value,
+      ),
+      (s) => s.copyWith(hermesGroupByProject: was),
     );
     state = state.copyWith(hermesGroupByProject: value);
   }
 
   Future<void> setHighContrast(bool value) async {
     await _show(
-      state.copyWith(highContrast: value),
+      (s) => s.copyWith(highContrast: value),
       SettingsService.setHighContrast(value),
     );
   }
@@ -1594,21 +1603,21 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setSlidingSidebarEnabled(bool value) async {
     if (!await _awaitHydration()) return;
     await _show(
-      state.copyWith(slidingSidebarEnabled: value),
+      (s) => s.copyWith(slidingSidebarEnabled: value),
       SettingsService.setSlidingSidebarEnabled(value),
     );
   }
 
   Future<void> setDarkMode(bool value) async {
     await _show(
-      state.copyWith(darkMode: value),
+      (s) => s.copyWith(darkMode: value),
       SettingsService.setDarkMode(value),
     );
   }
 
   Future<void> setDefaultModel(String? modelId) async {
     await _show(
-      state.copyWith(defaultModel: modelId),
+      (s) => s.copyWith(defaultModel: modelId),
       SettingsService.setDefaultModel(modelId),
     );
   }
@@ -1622,7 +1631,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     final normalized = modelId?.trim();
     final value = normalized == null || normalized.isEmpty ? null : normalized;
     await _show(
-      state.copyWith(openRouterImageGenerationModel: value),
+      (s) => s.copyWith(openRouterImageGenerationModel: value),
       SettingsService.setOpenRouterImageGenerationModel(value),
     );
   }
@@ -1630,27 +1639,31 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setVoiceLocaleId(String? localeId) async {
     final normalized = SettingsService.normalizeVoiceLocaleId(localeId);
     await _show(
-      state.copyWith(voiceLocaleId: normalized),
+      (s) => s.copyWith(voiceLocaleId: normalized),
       SettingsService.setVoiceLocaleId(normalized),
     );
   }
 
   Future<void> setVoiceHoldToTalk(bool value) async {
     await _show(
-      state.copyWith(voiceHoldToTalk: value),
+      (s) => s.copyWith(voiceHoldToTalk: value),
       SettingsService.setVoiceHoldToTalk(value),
     );
   }
 
   Future<void> setAssistantCallEndsAfterAnswer(bool value) async {
     await _show(
-      state.copyWith(assistantCallEndsAfterAnswer: value),
+      (s) => s.copyWith(assistantCallEndsAfterAnswer: value),
       SettingsService.setAssistantCallEndsAfterAnswer(value),
     );
   }
 
   Future<void> setVoiceAutoSendFinal(bool value) async {
-    await SettingsService.setVoiceAutoSendFinal(value);
+    final was = state.voiceAutoSendFinal;
+    await _kept(
+      SettingsService.setVoiceAutoSendFinal(value),
+      (s) => s.copyWith(voiceAutoSendFinal: was),
+    );
     if (ref.mounted) state = state.copyWith(voiceAutoSendFinal: value);
   }
 
@@ -1662,10 +1675,10 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     if (sanitized != 'polling' && sanitized != 'ws') {
       sanitized = 'polling';
     }
-    if (state.socketTransportMode != sanitized) {
-      state = state.copyWith(socketTransportMode: sanitized);
-    }
-    await _kept(SettingsService.setSocketTransportMode(sanitized));
+    await _show(
+      (s) => s.copyWith(socketTransportMode: sanitized),
+      SettingsService.setSocketTransportMode(sanitized),
+    );
   }
 
   Future<void> setInlineMessageActions(List<String>? actions) async {
@@ -1673,7 +1686,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     if (!ref.mounted) return;
     final saved = actions == null ? null : List<String>.unmodifiable(actions.toSet());
     await _show(
-      state.copyWith(inlineMessageActions: saved),
+      (s) => s.copyWith(inlineMessageActions: saved),
       SettingsService._putOrRemove(
         PreferenceKeys.inlineMessageActions,
         saved,
@@ -1695,21 +1708,21 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     // Accept arbitrary server tool IDs plus built-ins
     // Platform-specific limits are enforced in the UI layer
     await _show(
-      state.copyWith(quickPills: pills),
+      (s) => s.copyWith(quickPills: pills),
       SettingsService.setQuickPills(pills),
     );
   }
 
   Future<void> setChatWebSearchEnabled(bool value) async {
     await _show(
-      state.copyWith(chatWebSearchEnabled: value),
+      (s) => s.copyWith(chatWebSearchEnabled: value),
       SettingsService.setChatWebSearchEnabled(value),
     );
   }
 
   Future<void> setChatImageGenerationEnabled(bool value) async {
     await _show(
-      state.copyWith(chatImageGenerationEnabled: value),
+      (s) => s.copyWith(chatImageGenerationEnabled: value),
       SettingsService.setChatImageGenerationEnabled(value),
     );
   }
@@ -1726,7 +1739,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setWebSearchEngine(WebSearchEngineChoice value) async {
     if (!await _awaitHydration()) return;
     await _show(
-      state.copyWith(webSearchEngine: value),
+      (s) => s.copyWith(webSearchEngine: value),
       SettingsService._putPreference(
         PreferenceKeys.webSearchEngine,
         value.name,
@@ -1737,7 +1750,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setWebSearchSafeSearch(SafeSearch value) async {
     if (!await _awaitHydration()) return;
     await _show(
-      state.copyWith(webSearchSafeSearch: value),
+      (s) => s.copyWith(webSearchSafeSearch: value),
       SettingsService._putPreference(
         PreferenceKeys.webSearchSafeSearch,
         value.name,
@@ -1751,7 +1764,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     if (!await _awaitHydration()) return;
     final value = code == kWebSearchRegionAuto ? null : code;
     await _show(
-      state.copyWith(webSearchRegion: value),
+      (s) => s.copyWith(webSearchRegion: value),
       SettingsService._putOrRemove(PreferenceKeys.webSearchRegion, value),
     );
   }
@@ -1762,7 +1775,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   ) async {
     if (!await _awaitHydration()) return;
     await _show(
-      state.copyWith(directVoiceProvider: value),
+      (s) => s.copyWith(directVoiceProvider: value),
       SettingsService._putOrRemove(
         PreferenceKeys.directVoiceProvider,
         value == null ? null : jsonEncode(value.toJson()),
@@ -1772,14 +1785,14 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
 
   Future<void> setSendOnEnter(bool value) async {
     await _show(
-      state.copyWith(sendOnEnter: value),
+      (s) => s.copyWith(sendOnEnter: value),
       SettingsService.setSendOnEnter(value),
     );
   }
 
   Future<void> setTemporaryChatByDefault(bool value) async {
     await _show(
-      state.copyWith(temporaryChatByDefault: value),
+      (s) => s.copyWith(temporaryChatByDefault: value),
       SettingsService.setTemporaryChatByDefault(value),
     );
   }
@@ -1791,7 +1804,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
       if (!ref.mounted) return;
     }
     await _show(
-      state.copyWith(advancedFeaturesEnabled: value),
+      (s) => s.copyWith(advancedFeaturesEnabled: value),
       SettingsService.setAdvancedFeaturesEnabled(value),
     );
   }
@@ -1799,7 +1812,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setPinnedModels(List<String> modelIds) async {
     final sanitized = SettingsService.sanitizePinnedModels(modelIds);
     await _show(
-      state.copyWith(pinnedModels: sanitized),
+      (s) => s.copyWith(pinnedModels: sanitized),
       SettingsService.setPinnedModels(sanitized),
     );
   }
@@ -1816,7 +1829,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
         : SettingsService.sanitizePinnedModels([...current, trimmed]);
 
     await _show(
-      state.copyWith(pinnedModels: updated),
+      (s) => s.copyWith(pinnedModels: updated),
       SettingsService.setPinnedModels(updated),
     );
   }
@@ -1825,14 +1838,14 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     if (state.sttPreference == preference) {
       return;
     }
-    await _showAll(state.copyWith(sttPreference: preference));
+    await _showAll((s) => s.copyWith(sttPreference: preference));
   }
 
   Future<void> setVoiceCallMode(VoiceCallMode mode) async {
     // Only this key: a whole snapshot could put back an older value of
     // another setting saved meanwhile.
     await _show(
-      state.copyWith(voiceCallMode: mode),
+      (s) => s.copyWith(voiceCallMode: mode),
       SettingsService._putPreference(
         PreferenceKeys.voiceCallMode,
         mode.name,
@@ -1841,7 +1854,7 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   }
 
   Future<void> setVoiceBargeInEnabled(bool value) async {
-    await _showAll(state.copyWith(voiceBargeInEnabled: value));
+    await _showAll((s) => s.copyWith(voiceBargeInEnabled: value));
   }
 
   Future<void> setSttLanguageCode(String? languageCode) async {
@@ -1849,60 +1862,60 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     if (state.sttLanguageCode == normalized) {
       return;
     }
-    await _showAll(state.copyWith(sttLanguageCode: normalized));
+    await _showAll((s) => s.copyWith(sttLanguageCode: normalized));
   }
 
   Future<void> setTtsVoice(String? voice) async {
-    await _showAll(state.copyWith(ttsVoice: voice));
+    await _showAll((s) => s.copyWith(ttsVoice: voice));
   }
 
   Future<void> setTtsVoiceName(String? name) async {
-    await _showAll(state.copyWith(ttsVoiceName: name));
+    await _showAll((s) => s.copyWith(ttsVoiceName: name));
   }
 
   Future<void> setTtsDeviceVoiceSelection(String? id, String? name) async {
-    await _showAll(state.copyWith(ttsVoice: id, ttsVoiceName: name));
+    await _showAll((s) => s.copyWith(ttsVoice: id, ttsVoiceName: name));
   }
 
   Future<void> setTtsSpeed(double speed) async {
-    await _showAll(state.copyWith(ttsSpeed: speed));
+    await _showAll((s) => s.copyWith(ttsSpeed: speed));
   }
 
   Future<void> setTtsPitch(double pitch) async {
-    await _showAll(state.copyWith(ttsPitch: pitch));
+    await _showAll((s) => s.copyWith(ttsPitch: pitch));
   }
 
   Future<void> setTtsVolume(double volume) async {
-    await _showAll(state.copyWith(ttsVolume: volume));
+    await _showAll((s) => s.copyWith(ttsVolume: volume));
   }
 
   Future<void> setTtsEngine(TtsEngine engine) async {
-    await _showAll(state.copyWith(ttsEngine: engine));
+    await _showAll((s) => s.copyWith(ttsEngine: engine));
   }
 
   Future<void> setTtsEngineSelection(TtsEngine engine) async {
     await _showAll(
-      engine == TtsEngine.server
-        ? state.copyWith(ttsEngine: engine, ttsVoice: null, ttsVoiceName: null)
-        : state.copyWith(ttsEngine: engine),
+      (s) => engine == TtsEngine.server
+        ? s.copyWith(ttsEngine: engine, ttsVoice: null, ttsVoiceName: null)
+        : s.copyWith(ttsEngine: engine),
     );
   }
 
   Future<void> setTtsServerVoiceName(String? name) async {
-    await _showAll(state.copyWith(ttsServerVoiceName: name));
+    await _showAll((s) => s.copyWith(ttsServerVoiceName: name));
   }
 
   Future<void> setTtsServerVoiceId(String? id) async {
-    await _showAll(state.copyWith(ttsServerVoiceId: id));
+    await _showAll((s) => s.copyWith(ttsServerVoiceId: id));
   }
 
   Future<void> setTtsServerVoiceSelection(String? id, String? name) async {
-    await _showAll(state.copyWith(ttsServerVoiceId: id, ttsServerVoiceName: name));
+    await _showAll((s) => s.copyWith(ttsServerVoiceId: id, ttsServerVoiceName: name));
   }
 
   Future<void> setVoiceSilenceDuration(int milliseconds) async {
     await _show(
-      state.copyWith(voiceSilenceDuration: milliseconds),
+      (s) => s.copyWith(voiceSilenceDuration: milliseconds),
       SettingsService.setVoiceSilenceDuration(milliseconds),
     );
   }
@@ -1914,12 +1927,12 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
       return;
     }
     await _show(
-      state.copyWith(androidAssistantTrigger: trigger),
+      (s) => s.copyWith(androidAssistantTrigger: trigger),
       SettingsService.setAndroidAssistantTrigger(trigger),
     );
   }
 
-  Future<void> resetToDefaults() => _kept(_resetToDefaults());
+  Future<void> resetToDefaults() => _kept(_resetToDefaults(), (s) => s);
 
   Future<void> _resetToDefaults() async {
     await SettingsService._putOrRemove(PreferenceKeys.citationBackground, null);

@@ -42,7 +42,16 @@ class NewChatFolderChoice extends Notifier<String?> {
   void _followId() {
     _ids ??= ref.read(syncEngineProvider.notifier).remapEvents.listen((event) {
       if (event.entityKind == 'folder' && event.fromId == state) {
-        unawaited(choose(event.toId));
+        unawaited(
+          choose(event.toId).catchError((Object error) {
+            // The old id goes on being read as the new one in this run.
+            DebugLogger.warning(
+              'new-chat-folder-not-followed',
+              scope: 'folders/new-chats',
+              data: {'errorType': error.runtimeType.toString()},
+            );
+          }),
+        );
       }
     });
   }

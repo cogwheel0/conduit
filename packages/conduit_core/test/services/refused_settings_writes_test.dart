@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -5,10 +6,12 @@ import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.d
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
+import 'package:conduit_core/features/push/services/push_plugin_auto_update.dart';
 import 'package:conduit_core/features/web_search/models/web_search_preferences.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_ddgs/conduit_ddgs.dart' show SafeSearch;
 import 'package:riverpod/misc.dart' show ProviderListenable;
@@ -128,25 +131,37 @@ typedef _Read = T Function<T>(ProviderListenable<T> provider);
 final class _Device extends InMemoryKeyValueStore {
   bool refuses = false;
 
-  Future<bool> _answer(Future<bool> stored) async => await stored && !refuses;
+  /// The one setting it refuses, whatever becomes of the others.
+  String? refused;
+
+  /// The setting it takes its time for, and until when.
+  (String, Completer<void>)? slow;
+
+  Future<bool> _answer(String key, Future<bool> stored) async {
+    final no = refuses || key == refused;
+    if (slow case (final held, final until) when key == held) {
+      await until.future;
+    }
+    return await stored && !no;
+  }
 
   @override
   Future<bool> setBool(String key, bool value) =>
-      _answer(super.setBool(key, value));
+      _answer(key, super.setBool(key, value));
   @override
   Future<bool> setInt(String key, int value) =>
-      _answer(super.setInt(key, value));
+      _answer(key, super.setInt(key, value));
   @override
   Future<bool> setDouble(String key, double value) =>
-      _answer(super.setDouble(key, value));
+      _answer(key, super.setDouble(key, value));
   @override
   Future<bool> setString(String key, String value) =>
-      _answer(super.setString(key, value));
+      _answer(key, super.setString(key, value));
   @override
   Future<bool> setStringList(String key, List<String> value) =>
-      _answer(super.setStringList(key, value));
+      _answer(key, super.setStringList(key, value));
   @override
-  Future<bool> remove(String key) => _answer(super.remove(key));
+  Future<bool> remove(String key) => _answer(key, super.remove(key));
 }
 
 void main() {
@@ -234,5 +249,83 @@ void main() {
     await PreferencesStore.putOrKeep('speed', 3);
     await refused;
     check(PreferencesStore.getInt('speed')).equals(3);
+  });
+
+  test('one that is refused takes back none still on its way', () async {
+    AppSettings shown() => container.read(appSettingsProvider);
+    final settings = container.read(appSettingsProvider.notifier);
+    final held = Completer<void>();
+    device
+      ..slow = (PreferenceKeys.reduceMotion, held)
+      ..refused = PreferenceKeys.highContrast;
+    // Saves every setting, one after the other, and is at the first.
+    final speed = settings.setTtsSpeed(2);
+    await pumpEventQueue();
+    await check(settings.setHighContrast(true)).throws<StateError>();
+    check(shown()).equals(const AppSettings(ttsSpeed: 2));
+    device.refused = null;
+    held.complete();
+    await speed;
+    check(shown()).equals(const AppSettings(ttsSpeed: 2));
+    check(await SettingsService.loadSettings()).equals(shown());
+  });
+
+  test('one that is refused, and stored with all the others since, shows as it '
+      'is stored', () async {
+    AppSettings shown() => container.read(appSettingsProvider);
+    final settings = container.read(appSettingsProvider.notifier);
+    final held = Completer<void>();
+    device
+      ..slow = (PreferenceKeys.highContrast, held)
+      ..refused = PreferenceKeys.highContrast;
+    final refused = settings.setHighContrast(true);
+    device
+      ..slow = null
+      ..refused = null;
+    // Saves every setting, as it is shown.
+    final speed = settings.setTtsSpeed(2);
+    held.complete();
+    await check(refused).throws<StateError>();
+    await speed;
+    check(shown().ttsSpeed).equals(2);
+    check(shown()).equals(await SettingsService.loadSettings());
+  });
+
+  test('the push plugins are updated only on a yes that is stored', () async {
+    bool automatic() => container.read(pushPluginUpdatesProvider).automatic;
+    final updates = container.read(pushPluginUpdatesProvider.notifier);
+    await updates.setAutomatic(false);
+    device.refuses = true;
+    final asked = updates.setAutomatic(true);
+    check(automatic()).isFalse();
+    await check(asked).throws<StateError>();
+    check(automatic()).isFalse();
+
+    device.refuses = false;
+    await updates.setAutomatic(true);
+    check(automatic()).isTrue();
+    // A no holds at once; where it can't be kept, the switch says so.
+    device.refuses = true;
+    final no = updates.setAutomatic(false);
+    check(automatic()).isFalse();
+    await check(no).throws<StateError>();
+    check(automatic()).isTrue();
+  });
+
+  test('a pin that is refused without an account is shown no more', () async {
+    final pinning = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        activeServerProvider.overrideWith((ref) => null),
+      ],
+    );
+    addTearDown(pinning.dispose);
+    final pins = pinning.read(personalizationSettingsProvider.notifier);
+    await pins.togglePinnedModel('oak');
+    device.refuses = true;
+    await check(pins.togglePinnedModel('elm')).throws<StateError>();
+    check(pinning.read(effectivePinnedModelIdsProvider)).deepEquals(['oak']);
+    check(pinning.read(personalizationSettingsProvider).value!.pinnedModelIds)
+        .deepEquals(['oak']);
   });
 }
