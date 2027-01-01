@@ -46,9 +46,10 @@ mod tests {
     use crate::stores::rpc::fake::FakeDaemon;
 
     type Pick = fn(&mut DirectPane, &mut Window, &mut Context<DirectPane>);
+    type Says = fn(&L10n) -> String;
 
     /// Each setting of the page, and what it says where it isn't saved.
-    const PICKS: [(Pick, fn(&L10n) -> String); 6] = [
+    const PICKS: [(Pick, Says); 6] = [
         (
             |p, w, cx| p.choose(MENU_IMAGES, "4", w, cx),
             |l| l.direct_images_per_request_save_failed(),
@@ -172,7 +173,7 @@ mod tests {
             held.release();
             cx.run_until_parked();
             let all = [first, told(&stores, cx)].concat();
-            assert_eq!(all, [setting.clone()], "{case}");
+            assert_eq!(all, std::slice::from_ref(&setting), "{case}");
         }
     }
 }
