@@ -98,7 +98,7 @@ void main() {
           const User(
             id: 'ada',
             username: 'ada',
-            email: 'ada@e.com',
+            email: 'ada@example.com',
             role: 'user',
           ),
         ),
