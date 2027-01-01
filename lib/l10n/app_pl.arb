@@ -7711,6 +7711,12 @@
   "@markdownShowLess": {
     "description": "Action that collapses an expanded Markdown code block."
   },
+  "assistantCallEndsAfterAnswer": "Kończ połączenie po odpowiedzi",
+  "@assistantCallEndsAfterAnswer": {"description": "Settings › Voice: a switch. A call begun by the Android assistant, Siri or a Shortcut ends by itself after one answer."},
+  "assistantCallEndsAfterAnswerAndroid": "Połączenie rozpoczęte asystentem Androida kończy się, gdy otrzymasz odpowiedź. Jeśli odpowiedź zawiera pytanie do Ciebie na końcu, połączenie trwa dalej.",
+  "@assistantCallEndsAfterAnswerAndroid": {"description": "Explains assistantCallEndsAfterAnswer on Android."},
+  "assistantCallEndsAfterAnswerSiri": "Połączenie rozpoczęte przez Siri lub Skróty kończy się, gdy otrzymasz odpowiedź. Jeśli odpowiedź zawiera pytanie do Ciebie na końcu, połączenie trwa dalej.",
+  "@assistantCallEndsAfterAnswerSiri": {"description": "Explains assistantCallEndsAfterAnswer on iPhone and iPad. Siri and Shortcuts are Apple's names."},
   "voiceHoldToTalkDescription": "Przytrzymaj przycisk mikrofonu, gdy mówisz. Połączenia typu Standardowe zaczynają się wyciszone. Krótkie dotknięcie nadal włącza i wyłącza mikrofon.",
   "voiceCallHoldRelease": "Puść, aby wysłać",
   "voiceHoldRelease": "Puść, aby zakończyć",

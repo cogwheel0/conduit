@@ -50,6 +50,7 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_audio.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
+import 'package:conduit_core/features/chat/voice_mode/asks_back.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/services/answer_error_words.dart';
@@ -67,6 +68,7 @@ export 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 
 part 'chat_voice_call_microphone.dart';
 part 'chat_voice_hold.dart';
+part 'chat_voice_one_answer.dart';
 
 final class _ChatVoiceModeStartCancelled implements Exception {
   const _ChatVoiceModeStartCancelled();
@@ -295,6 +297,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   bool _assistantFinalized = false;
   bool _iosAudioSessionManagedExternally = false;
   bool _markedCallConnected = false;
+  _OneAnswer? _oneAnswer;
 
   /// The realtime voice of a call that has one; the turn-by-turn input and
   /// speech are then unused.
@@ -507,6 +510,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
     /// A Standard call begins muted, and listens while the button is held.
     bool holdToTalk = false,
+
+    /// The call ends by itself once it has answered ([_OneAnswer]).
+    bool oneAnswer = false,
   }) async {
     final stopGenerationAtRequest = _stopRequestGeneration;
     // The chat the call is for, as the user asked for it: the open one, or
@@ -616,6 +622,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             return;
           }
           _resetRuntime(firstTurn: agreed);
+          _oneAnswer = oneAnswer ? _OneAnswer() : null;
           _account?.close();
           _account = account;
           keepsAccount = true;
@@ -1017,6 +1024,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
       return;
     }
+    _followOneAnswer(realtime, token);
     final speaking = realtime.assistantSpeaking && !realtime.held;
     final level = speaking
         ? realtime.outputLevel
@@ -1555,6 +1563,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           }
         case TtsCancelled():
           break;
+        case TtsError(:final message) when _oneAnswer != null && _awaitingAssistant:
+          _inBackground(_fail(message, token), 'speech-failed');
         case TtsError(:final message):
           state = state.copyWith(
             errorMessage: message,
@@ -2118,6 +2128,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (!_isCurrent(token) || !_awaitingAssistant) {
       return;
     }
+    if (_endedWithAnswer(heard: playedOut)) return;
 
     _awaitingAssistant = false;
     _speech?.drop();
@@ -2289,6 +2300,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     required int ownershipToken,
   }) async {
     _leaveTalk();
+    _oneAnswer?.leave();
     final heldSharedAudio = _holdsSharedAudio;
     final input = _voiceInput;
     final tts = _textToSpeech;
@@ -2537,17 +2549,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _activeAssistantSpeechChunkIndex = -1;
     _finishedReplyChunks = const <String>[];
     _finishedReplyAt = null;
-  }
-
-  /// The last two chunks played: the reply's last two once it [playedOut],
-  /// or up to the one that was playing when it stopped.
-  List<String> _spokenChunks({required bool playedOut}) {
-    final chunks = _assistantSpeechChunks;
-    final index = _activeAssistantSpeechChunkIndex;
-    final end = playedOut || index < 0 || index >= chunks.length
-        ? chunks.length
-        : index + 1;
-    return chunks.sublist(0, end);
   }
 
   void _replaceSocketBackgroundLease(SocketService? socket) {

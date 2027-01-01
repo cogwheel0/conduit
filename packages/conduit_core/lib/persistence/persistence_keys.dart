@@ -29,6 +29,8 @@ final class PreferenceKeys {
       'openrouter_image_generation_model_v1';
   static const String voiceLocaleId = 'voice_locale_id';
   static const String voiceHoldToTalk = 'voice_hold_to_talk';
+  static const String assistantCallEndsAfterAnswer =
+      'assistant_call_ends_after_answer';
   static const String voiceAutoSendFinal = 'voice_auto_send_final';
   static const String readFinishedAnswers = 'read_finished_answers_v1';
   static const String voiceBargeInEnabled = 'voice_barge_in_enabled';
