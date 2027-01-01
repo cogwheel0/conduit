@@ -46,13 +46,17 @@ final _setDefaultProvider = Provider<_SetDefault?>((ref) {
           ? (backend: PreferredBackend.hermes, unread: true)
           : null;
     }
-    final models = lists && id != kHermesDefaultModelId
-        ? ref.watch(hermesDesktopModelsProvider)
+    if (!lists || id == kHermesDefaultModelId) {
+      return (backend: PreferredBackend.hermes, unread: false);
+    }
+    final listed = ref.watch(hermesDesktopModelsProvider);
+    if (_offeredByGateway(listed).any((model) => model.id == id)) {
+      return (backend: PreferredBackend.hermes, unread: false);
+    }
+    // Only a list that was read says that the gateway has it no more.
+    return listed.asData == null
+        ? (backend: PreferredBackend.hermes, unread: true)
         : null;
-    return (
-      backend: PreferredBackend.hermes,
-      unread: models != null && models.isLoading && !models.hasValue,
-    );
   }
   final profileId = DirectModelId.decode(id)?.profileId;
   if (profileId == null) return null;
@@ -65,10 +69,28 @@ final _setDefaultProvider = Provider<_SetDefault?>((ref) {
   final isOn =
       profiles.isLoading ||
       (profiles.value?.any((p) => p.id == profileId && p.isUsable) ?? false);
-  return isOn && (read == null || read.errorsByProfile.containsKey(profileId))
+  // What is known while others are still asked can lack the whole connection: the
+  // list kept on the device, or the one from before it was turned on.
+  final asking = discovery.isLoading || (read?.isRefreshing ?? false);
+  final unread =
+      read == null ||
+      read.errorsByProfile.containsKey(profileId) ||
+      asking &&
+          !read.models.any(
+            (model) => DirectModelId.decode(model.id)?.profileId == profileId,
+          );
+  return isOn && unread
       ? (backend: PreferredBackend.direct, unread: true)
       : null;
 });
+
+/// The models [listed] says the gateway offers: what it said last where it can't
+/// be asked now, and nothing while another one is asked for the first time.
+List<Model> _offeredByGateway(AsyncValue<List<Model>> listed) =>
+    (listed.hasError && !listed.isLoading
+        ? listed.value
+        : listed.asData?.value) ??
+    const [];
 
 /// [_setDefaultProvider] where [id] is that default: a model picked by hand, and
 /// the chat that is open, go by their own.
@@ -122,7 +144,7 @@ Model? hermesModelForNewChat(ChatModelRead read, {Model? current}) {
     models: [
       agent,
       if (id != kHermesDefaultModelId)
-        ...?read(hermesDesktopModelsProvider).value,
+        ..._offeredByGateway(read(hermesDesktopModelsProvider)),
     ],
     current: current,
     preferredBackend: PreferredBackend.hermes,

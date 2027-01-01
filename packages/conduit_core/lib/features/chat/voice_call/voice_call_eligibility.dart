@@ -599,6 +599,8 @@ Future<bool> _restorePreferredDeviceDirectModel(
   await cancellation.wait(Future<void>.delayed(Duration.zero));
   cancellation.throwIfRequested();
   if (ref.read(selectedModelProvider) != null ||
+      ref.read(appSettingsProvider).defaultModel != configuredId ||
+      defaultModelUnread(ref.read) ||
       ref.read(newChatBackendProvider) != PreferredBackend.direct ||
       ref.read(directModelRegistryProvider).resolve(selected)?.source !=
           DirectModelSource.device) {
