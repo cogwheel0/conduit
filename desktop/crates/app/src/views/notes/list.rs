@@ -478,16 +478,32 @@ impl NotesList {
         };
         let rows = rows(&notes, &self.closed, searching);
         if rows != self.rows {
-            // The row at the top stays there (a reveal still waiting wins).
+            // At the very top the list stays there, and shows what comes in above.
+            // Further down the first row in sight that is still there stays where it
+            // is (a reveal still waiting wins).
             let top = self.list.logical_scroll_top();
+            let scrolled = top.item_ix > 0 || top.offset_in_item > px(0.);
             let kept = self
                 .rows
-                .get(top.item_ix)
-                .and_then(|was| rows.iter().position(|r| r.same_row(was)));
+                .iter()
+                .enumerate()
+                .skip(if scrolled {
+                    top.item_ix
+                } else {
+                    self.rows.len()
+                })
+                .find_map(|(ix, was)| {
+                    let item_ix = rows.iter().position(|r| r.same_row(was))?;
+                    let within = ix == top.item_ix;
+                    Some(gpui_kit::ListOffset {
+                        item_ix,
+                        offset_in_item: if within { top.offset_in_item } else { px(0.) },
+                    })
+                });
             self.rows = rows;
             self.list.reset(self.rows.len());
-            if let Some(item_ix) = kept {
-                self.list.scroll_to(gpui_kit::ListOffset { item_ix, ..top });
+            if let Some(kept) = kept {
+                self.list.scroll_to(kept);
             }
             self.revision += 1;
             self.apply_reveal(true);
@@ -1267,6 +1283,59 @@ mod tests {
             "Beans along the fence"
         );
         assert_eq!(without_title("Beans", "Garden plan"), "Beans");
+    }
+
+    /// Notes made elsewhere come in above: seen where the list stands at its very top,
+    /// and further down without moving the row that is read, or the next one where that
+    /// is gone.
+    #[gpui_kit::test]
+    fn new_notes_show_at_the_top_and_move_nothing_further_down(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let has = |ids: &[&str], vcx: &mut gpui_kit::VisualTestContext| {
+            let today = |id: &&str| id.starts_with('t');
+            let notes = ids.iter().map(|id| match today(id) {
+                true => note(id, NoteSection::Today, false),
+                false => note(id, NoteSection::Older, false),
+            });
+            let notes = notes.collect();
+            stores.areas.update(vcx, |a, cx| {
+                a.notes = Some(notes);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        has(&["a", "b", "c", "d"], vcx);
+        let list = vcx.update(|window, cx| cx.new(|cx| NotesList::new(stores.clone(), window, cx)));
+        let at = |vcx: &mut gpui_kit::VisualTestContext| {
+            list.read_with(vcx, |s, _| {
+                let top = s.list.logical_scroll_top();
+                let id = match &s.rows[top.item_ix] {
+                    Row::Note(n) => n.id.clone(),
+                    Row::Heading { .. } => "heading".into(),
+                };
+                (top.item_ix, id, top.offset_in_item)
+            })
+        };
+        // The first of the day, with its heading, and a further one.
+        has(&["t1", "a", "b", "c", "d"], vcx);
+        assert_eq!(at(vcx), (0, "heading".into(), px(0.)));
+        has(&["t2", "t1", "a", "b", "c", "d"], vcx);
+        assert_eq!(at(vcx), (0, "heading".into(), px(0.)));
+
+        let to = list.read_with(vcx, |s, _| {
+            let b = |r: &Row| matches!(r, Row::Note(n) if n.id == "b");
+            s.rows.iter().position(b).unwrap()
+        });
+        list.read_with(vcx, |s, _| {
+            s.list.scroll_to(gpui_kit::ListOffset {
+                item_ix: to,
+                offset_in_item: px(7.),
+            })
+        });
+        has(&["t3", "t2", "t1", "a", "b", "c", "d"], vcx);
+        assert_eq!(at(vcx), (to + 1, "b".into(), px(7.)));
+        has(&["t3", "t2", "t1", "a", "c", "d"], vcx);
+        assert_eq!(at(vcx), (to + 1, "c".into(), px(0.)));
     }
 
     /// A search that fails isn't one that found nothing; Try Again asks once
