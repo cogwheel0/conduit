@@ -95,6 +95,11 @@ impl NotePane {
                     });
                 }
                 self.end_run();
+                if let Some((error, page)) = self.refused_in_run.take()
+                    && page == self.page_asked
+                {
+                    self.read_refused(error, cx);
+                }
                 if let Some(notice) = self.dictation.read(cx).notice.clone() {
                     self.say_notice(&notice, cx);
                 }
@@ -172,7 +177,7 @@ impl NotePane {
     }
 
     /// Dictation and recordings say one thing at a time.
-    fn say_microphone(
+    pub(super) fn say_microphone(
         &mut self,
         text: String,
         action: Option<(String, Retry)>,
@@ -202,9 +207,17 @@ impl NotePane {
 
     /// Another start, or the note left: what was said no longer holds.
     pub(super) fn unsay_microphone(&mut self, cx: &mut Context<Self>) {
+        self.refusal_told = None;
         self.stores
             .toasts
             .update(cx, |t, cx| t.dismiss_about(&self.microphone, cx));
+    }
+
+    /// `recording` is saved: the notice that it wasn't goes, and no other one.
+    fn unsay_refusal(&mut self, recording: &Recording, cx: &mut Context<Self>) {
+        if self.refusal_told.as_ref() == Some(&recording.path) {
+            self.unsay_microphone(cx);
+        }
     }
 
     /// Whether the account `recording` was made under isn't known to be in charge:
@@ -239,14 +252,13 @@ impl NotePane {
                     _ if this.discarded => {}
                     Ok(_) if this.waits(&recording, cx) => {
                         this.recordings_unread = recording.account.clone();
+                        this.unsay_refusal(&recording, cx);
                     }
                     // Its list can be from before the recording was stored, or
                     // empty, where the account changed and back meanwhile.
                     Ok(_) => {
                         this.refresh_recordings(cx);
-                        if recording.refusals > 1 {
-                            this.unsay_microphone(cx);
-                        }
+                        this.unsay_refusal(&recording, cx);
                         this.toast(NoticeLevel::Info, l.audio_recording_saved(), cx);
                     }
                     // Not lost: handed over again once its account is back, or
@@ -258,6 +270,7 @@ impl NotePane {
                         // The first can be from a switch away and back.
                         if back && recording.refusals == 2 {
                             this.tell_microphone(l.desktop_recording_save_failed(), None, cx);
+                            this.refusal_told = Some(recording.path.clone());
                         }
                         this.recordings_held.push(recording);
                         if back {

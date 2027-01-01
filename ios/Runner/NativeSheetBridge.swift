@@ -195,7 +195,7 @@ private struct NativeSheetItem {
     let passwordRole: String?
     /// What else the row can do: a long press lists them, and a swipe offers
     /// them where the page is not reordering. Each is sent as its own id.
-    let rowActions: [NativeSheetRowAction]
+    var rowActions: [NativeSheetRowAction]
     /// The colour the row's symbol is drawn in, in place of the page's tint.
     let symbolColor: UIColor?
 
@@ -333,8 +333,10 @@ private struct NativeSheetRowAction {
             "id": id,
             "title": label,
             "destructive": destructive,
+            "accent": !destructive,
             "showsDisclosure": false,
         ]
+        payload["sfSymbol"] = sfSymbol
         payload["confirmMessage"] = confirmMessage
         return NativeSheetItem(payload)
     }
@@ -878,15 +880,17 @@ private struct NativeSheetDetail {
     /// The row that says the announcement, shown over the page's lower edge.
     private(set) var notice: NativeSheetItem?
 
-    /// Has the notice as the page's first row, where it can be scrolled.
+    /// Has the notice as the page's first row, where it can be scrolled, and what it
+    /// offers as the rows below it.
     mutating func putNoticeInRows() {
-        guard let notice else { return }
+        guard var notice else { return }
+        let actions = notice.rowActions.compactMap(\.asItem)
+        notice.rowActions = []
+        let rows = [notice] + actions
         if sections.isEmpty {
-            items.insert(notice, at: 0)
+            items.insert(contentsOf: rows, at: 0)
         } else {
-            sections.insert(
-                NativeSheetSection(title: nil, footer: nil, items: [notice]), at: 0
-            )
+            sections.insert(NativeSheetSection(title: nil, footer: nil, items: rows), at: 0)
         }
         self.notice = nil
     }
@@ -6621,6 +6625,17 @@ private extension UIView {
     }
 }
 
+/// Stands for a [NativeSheetNoticeCard] below the last row, where VoiceOver finds it.
+private final class NativeSheetNoticeRoom: UIView {
+    var onActivate: (() -> Void)?
+
+    override func accessibilityActivate() -> Bool {
+        guard let onActivate else { return false }
+        onActivate()
+        return true
+    }
+}
+
 private final class NativeDetailTableViewController: UITableViewController, NativeSheetLeaveGuarding {
     private var detail: NativeSheetDetail
     private let canNavigate: (NativeSheetItem) -> Bool
@@ -6680,7 +6695,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     /// The room below the rows for the card, for its height so far: it stays once
     /// the card has gone, or a list at its end would move. VoiceOver finds the
     /// words here, below the last row.
-    private let noticeRoom = UIView()
+    private let noticeRoom = NativeSheetNoticeRoom()
     /// What the page last said aloud. As it opens that is nothing: a reason it
     /// still has from its last visit is read out once it describes itself.
     private var announced: String?
@@ -6692,13 +6707,26 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
 
     private func showNotice() {
         let notice = detail.notice
+        let action = notice?.rowActions.first
+        let act: (() -> Void)? = action.map { action in
+            { [weak self] in
+                guard let self, !self.detail.busy else { return }
+                NativeSheetHaptics.selection()
+                self.performRowAction(action)
+            }
+        }
         noticeCard.show(
-            notice?.title, isProblem: notice?.sfSymbol == "exclamationmark.triangle"
+            notice?.title, isProblem: notice?.sfSymbol == "exclamationmark.triangle",
+            action: action?.label, onAction: act
         )
         noticeCard.isAccessibilityElement = false
         noticeCard.accessibilityElementsHidden = true
         noticeRoom.isAccessibilityElement = notice != nil
-        noticeRoom.accessibilityLabel = notice?.title
+        noticeRoom.accessibilityLabel = [notice?.title, action?.label]
+            .compactMap { $0 }.joined(separator: ". ")
+        noticeRoom.accessibilityTraits = action == nil ? .none : .button
+        noticeRoom.accessibilityUserInputLabels = action.map { [$0.label] }
+        noticeRoom.onActivate = act
         guard isViewLoaded else { return }
         if noticeCard.superview == nil { tableView.addSubview(noticeCard) }
         placeNotice()
@@ -6726,12 +6754,15 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
                 // Added rather than drawn anew: a field keeps its keyboard.
                 self.tableView.performBatchUpdates {
                     let groups = self.tableSections.count
+                    let rows = 1 + (self.detail.notice?.rowActions.count ?? 0)
                     self.tallNotice = self.detail.notice?.title
                     self.detail.putNoticeInRows()
                     if self.tableSections.count > groups {
                         self.tableView.insertSections([0], with: .none)
                     } else {
-                        self.tableView.insertRows(at: [[0, 0]], with: .none)
+                        self.tableView.insertRows(
+                            at: (0..<rows).map { [0, $0] }, with: .none
+                        )
                     }
                 }
                 self.showNotice()

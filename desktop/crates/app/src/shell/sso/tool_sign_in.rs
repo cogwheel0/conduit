@@ -55,6 +55,7 @@ impl From<super::NoPage> for PageEnd {
     fn from(why: super::NoPage) -> Self {
         match why {
             super::NoPage::ServersUnread => Self::ServersUnread,
+            super::NoPage::NotLoaded => Self::Failed("its page was not loaded".into()),
             super::NoPage::Rule(why) => Self::Failed(why),
         }
     }

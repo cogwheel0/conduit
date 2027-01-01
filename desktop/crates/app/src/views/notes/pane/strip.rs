@@ -86,6 +86,7 @@ impl NotePane {
         let source = AudioSource::Waiting {
             note_id: self.id.clone(),
             id: id.to_string(),
+            account: self.opened_under.clone(),
         };
         let key = format!("waiting:{id}");
         let account = self.active_account(cx);
@@ -439,6 +440,7 @@ impl NotePane {
         let (words, chars) = self.editor.read(cx).doc.counts();
         let status = match (self.save, self.refused) {
             (_, Some(_)) => l.desktop_note_not_saved(),
+            (SaveState::Saved, _) if self.copy.holds_shown => l.desktop_note_shown_in_copy(),
             (SaveState::Saved, _) => l.desktop_note_saved(),
             (SaveState::Edited, _) => l.desktop_note_edited(),
             (SaveState::Saving, _) => l.desktop_saving(),
@@ -490,6 +492,7 @@ impl NotePane {
                 d.child(
                     div()
                         .id("note-save-status")
+                        .min_w_0()
                         .aria_label(SharedString::from(status.clone()))
                         .child(status),
                 )

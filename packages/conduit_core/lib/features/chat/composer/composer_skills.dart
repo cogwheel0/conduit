@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show ComposerAvailabilityRead;
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show terminalIdForModelRequest;
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
@@ -25,17 +28,22 @@ final _labelEnds = RegExp(r'[|>\s]+');
 bool isTerminalSkill(WorkspaceSkillSummary skill) =>
     _terminalSkillId.hasMatch(skill.id);
 
-/// The skills that match [query] on the machine of the terminal chosen for the
-/// chat, which the server offers its model. None where no terminal is chosen,
-/// and none, without a word, where it doesn't answer: as Open WebUI's own page.
+/// The skills that match [query] on the machine that the chat's turns run on,
+/// which the server offers its model. None where they run on none, and none,
+/// without a word, where it doesn't answer: as Open WebUI's own page.
+/// [machine] finds the terminal of a chat that isn't the one [read] is for.
 Future<List<WorkspaceSkillSummary>> searchTerminalSkills(
   ComposerAvailabilityRead read, {
   required String query,
+  Future<SkillsMachine?> Function()? machine,
 }) async {
   if (!read(terminalSkillsSupportedProvider)) return const [];
-  if (read(selectedTerminalIdProvider) == null) return const [];
   try {
-    return await _terminalSkills(read, query).timeout(_terminalWait);
+    return await _terminalSkills(
+      read,
+      query,
+      machine ?? () => _machineOfChat(read),
+    ).timeout(_terminalWait);
   } catch (error) {
     DebugLogger.warning(
       'terminal-skills-failed',
@@ -46,18 +54,39 @@ Future<List<WorkspaceSkillSummary>> searchTerminalSkills(
   }
 }
 
+/// A chat's terminal, and the chat's own session on it.
+typedef SkillsMachine = ({TerminalServerInfo server, String scope});
+
+Future<SkillsMachine?> _machineOfChat(ComposerAvailabilityRead read) async {
+  final scope = read(terminalSessionScopeIdProvider);
+  final model = read(selectedModelProvider);
+  final chosen = terminalIdForModelRequest(
+    model,
+    selectedTerminalId: read(selectedTerminalIdProvider),
+  );
+  if (chosen == null) return null;
+  // The one that the turns name, or none: no other stands in for one that is gone.
+  final server = (await read(terminalAvailableServersProvider.future))
+      .where((server) => server.isNamed(chosen))
+      .firstOrNull
+      ?.forModel(model?.id);
+  return server == null || server.needsModel
+      ? null
+      : (server: server, scope: scope);
+}
+
 Future<List<WorkspaceSkillSummary>> _terminalSkills(
   ComposerAvailabilityRead read,
   String query,
+  Future<SkillsMachine?> Function() machine,
 ) async {
   final service = read(terminalServiceProvider);
-  final scope = read(terminalSessionScopeIdProvider);
-  final server = await read(terminalSelectedServerProvider.future);
-  if (service == null || server == null) return const [];
+  final on = await machine();
+  if (service == null || on == null) return const [];
   final response = await service.requestComputer(
-    server,
+    on.server,
     'skills',
-    sessionScopeId: scope,
+    sessionScopeId: on.scope,
   );
   if (response.data is! List) return const [];
   final wanted = query.trim().toLowerCase();

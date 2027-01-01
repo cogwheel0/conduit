@@ -8,6 +8,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -47,6 +48,11 @@ class _Web implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+final class _NoModel extends SelectedModel {
+  @override
+  Model? build() => null;
+}
+
 final class _Chosen extends SelectedTerminalId {
   _Chosen(this.id);
   final String? id;
@@ -55,11 +61,11 @@ final class _Chosen extends SelectedTerminalId {
   String? build() => id;
 }
 
-final _quay = TerminalServerInfo(
+TerminalServerInfo _terminal(String id) => TerminalServerInfo(
   kind: TerminalServerKind.system,
-  selectionId: 'quay',
-  baseUrl: Uri.parse('https://harbour.example/api/v1/terminals/quay'),
-  systemServerId: 'quay',
+  selectionId: id,
+  baseUrl: Uri.parse('https://harbour.example/api/v1/terminals/$id'),
+  systemServerId: id,
 );
 
 void main() {
@@ -104,13 +110,14 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(api),
+        selectedModelProvider.overrideWith(_NoModel.new),
         terminalServiceProvider.overrideWithValue(TerminalService(api)),
         terminalSkillsSupportedProvider.overrideWithValue(supported),
         terminalSessionScopeIdProvider.overrideWithValue('chat-1'),
         selectedTerminalIdProvider.overrideWith(() => _Chosen(terminal)),
-        terminalSelectedServerProvider.overrideWith((ref) async {
+        terminalAvailableServersProvider.overrideWith((ref) async {
           lookedForMachines = true;
-          return terminal == null ? null : _quay;
+          return [_terminal('quay'), _terminal('loom')];
         }),
       ],
     );
@@ -208,6 +215,61 @@ void main() {
     web.terminal.complete(const <Object>[]);
     await check(found.toList()).throws<DioException>();
   });
+
+  test('a model whose terminal is switched off has no machine\'s', () async {
+    final (found, container) = search('');
+    container
+        .read(selectedModelProvider.notifier)
+        .set(
+          const Model(
+            id: 'quiet',
+            name: 'Quiet',
+            metadata: {
+              'info': {
+                'meta': {
+                  'capabilities': {'terminal': false},
+                },
+              },
+            },
+          ),
+        );
+    web.server.complete(ofServer);
+    web.terminal.complete(ofTerminal);
+    check(await found.toList()).deepEquals([
+      ['tide-tables|Tide Tables'],
+    ]);
+  });
+
+  for (final chosen in ['quay', null]) {
+    test('a coding agent\'s are those of its own machine, with $chosen chosen '
+        'for chats', () async {
+      final (found, container) = search('', terminal: chosen);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(const Model(id: 'agent:loom:claude-code:tide', name: 'Tide'));
+      web.server.complete(const {'items': <Object>[], 'total': 0});
+      web.terminal.complete(ofTerminal.take(1).toList());
+      check(await found.toList()).deepEquals([
+        ['terminal:deploy%20it|Deploy it'],
+      ]);
+      check(web.asked.last.uri.path).equals('/api/v1/terminals/loom/skills');
+    });
+  }
+
+  test(
+    'of a chosen terminal that is gone, another\'s are not listed',
+    () async {
+      // The one that stands in for it is there to be asked.
+      final (found, _) = search('', terminal: 'gone');
+      web.server.complete(ofServer);
+      web.terminal.complete(ofTerminal);
+      check(await found.toList()).deepEquals([
+        ['tide-tables|Tide Tables'],
+      ]);
+      check(lookedForMachines).isTrue();
+      check(web.asked).length.equals(1);
+    },
+  );
 
   for (final (what, terminal, supported) in [
     ('without a terminal', null, true),

@@ -7943,6 +7943,7 @@
   "serverTakesHttpsOnly": "このサーバーは https のアドレスでのみメッセージを受け付けます。「設定 › アカウント › アドレス」でアドレスを変更してください。",
   "tailscaleAlwaysNotInBuild": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。",
   "tailscaleAlwaysNoRoute": "このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。",
+  "tailscaleNotAllowed": "Conduit は、tailnet 経由でこのサーバーに接続することを許可されていません。tailnet のアクセスルールを確認してください。",
   "savedServersUnread": "保存済みサーバーの一覧を読み取れなかったため、Conduit は接続できません。Conduit を再起動するか、このサーバーの「Tailscale ルーティング」を「直接接続のみ」に設定してください。",
   "webPageServersUnread": "保存済みサーバーの一覧を読み取れなかったため、このページを表示できません。Conduit を再起動してください。",
   "tailscaleAlwaysNotSavedNotConnected": "変更されていません。「常に使用」には Tailscale が必要ですが、Tailscale が接続されていません。",

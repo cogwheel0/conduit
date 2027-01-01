@@ -6100,6 +6100,7 @@
   "serverTakesHttpsOnly": "此服务器只在其 https 地址接收消息。请在“设置 › 账户 › 地址”中更改其地址。",
   "tailscaleAlwaysNotInBuild": "此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。",
   "tailscaleAlwaysNoRoute": "此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。",
+  "tailscaleNotAllowed": "Conduit 无权通过你的 tailnet 访问此服务器。请检查 tailnet 的访问规则。",
   "savedServersUnread": "Conduit 无法连接，因为无法读取已保存的服务器列表：请重启 Conduit，或将此服务器的“Tailscale 路由”设为“仅直连”。",
   "webPageServersUnread": "无法显示此页面，因为 Conduit 无法读取已保存的服务器列表。请重启 Conduit。",
   "tailscaleAlwaysNotSavedNotConnected": "未更改：“始终使用”需要 Tailscale，但 Tailscale 未连接。",

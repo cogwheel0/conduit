@@ -64,7 +64,7 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
 import 'package:conduit_core/features/chat/providers/openwebui_ran_out_questions.dart';
 import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
-    show ChatBranchException, ChatBranchFailure;
+    show ChatBranchException, ChatBranchFailure, ChatBranchStands;
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     show serverWrittenRows;
@@ -1983,9 +1983,9 @@ final class ChatsService {
   /// The core's own branch switch, as a phone's version pager and version
   /// list make it: the newest reply down from there becomes the chat's
   /// current message, stored and queued for the server under the chat's lock,
-  /// then sent. With [ChatCurrent.alternativeTo] the message must be another
-  /// answer to the same message in the same role (Continue from This
-  /// Response). Refused while the chat is answering.
+  /// and sent behind the answer. With [ChatCurrent.alternativeTo] the message
+  /// must be another answer to the same message in the same role (Continue from
+  /// This Response). Refused while the chat is answering.
   Future<ChatDetail?> setCurrent(ChatCurrent request) async {
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
@@ -2015,7 +2015,7 @@ final class ChatsService {
     _refuseWhileAnswering(request.chatId);
     _refuseWhileAnswering(loadedAs);
     var conversation = await _loadFor(account, loadedAs);
-    Future<String> select() async {
+    Future<void> select(ChatBranchStands stands) async {
       // Made again after a drain, which moves a chat made here to its
       // server id: the chat as it goes now.
       final chatId = await _current(request.chatId);
@@ -2024,23 +2024,20 @@ final class ChatsService {
         conversation = await _loadFor(account, chatId);
       }
       try {
-        return (await selectChatBranch(
+        await selectChatBranch(
           _container,
           conversation: conversation,
           messageId: request.messageId,
           alternativeTo: request.alternativeTo,
-        )).leafId;
+          stands: stands,
+        );
       } on ChatBranchException catch (error) {
         throw branchError(error);
       }
     }
 
-    final leaf = await select();
-    // Sent now, so the server's copy (and another device) has it before the
-    // window reads the chat again.
-    await _drain();
-    // The drain stores a chat made here, which moves it to its server id.
-    await _confirmBranch(request.chatId, leaf, select, account);
+    final choice = await _chooseBranch(select);
+    _inBackground(_confirmBranch(request.chatId, choice, select, account));
     // The choice stands. An account in charge since is told nothing of it,
     // and the chat is not read under it.
     if (!account.isCurrent) return null;
@@ -2053,16 +2050,41 @@ final class ChatsService {
     return get(chatId);
   }
 
+  /// The last choice made here in each chat, until its check is over
+  /// ([_confirmBranch]). One without a server id takes none.
+  final Map<String, _BranchChoice> _lastChosen = <String, _BranchChoice>{};
+
+  final Set<Future<void>> _background = <Future<void>>{};
+
+  void _inBackground(Future<void> work) {
+    late final Future<void> over;
+    over = work
+        .catchError((Object error) {
+          DebugLogger.error(
+            'background-send-failed',
+            scope: 'daemon/chats',
+            error: error,
+          );
+        })
+        .whenComplete(() => _background.remove(over));
+    _background.add(over);
+  }
+
+  /// Once what the changes answered so far still send and check is over.
+  Future<void> sent() => Future.wait([..._background]);
+
   /// Sends what this account has queued for the server, for at most a few
   /// seconds; a slow server gets it with the next sync.
   Future<void> _drain() async {
     final database = _container.read(appDatabaseProvider);
     if (database == null) return;
     try {
-      await _container
-          .read(syncEngineProvider.notifier)
-          .drainNowForDatabase(database)
-          .timeout(const Duration(seconds: 5));
+      await Future.any<void>([
+        _container
+            .read(syncEngineProvider.notifier)
+            .drainNowForDatabase(database),
+        _pause(const Duration(seconds: 5)),
+      ]);
     } on Object catch (error) {
       DebugLogger.error('drain-failed', scope: 'daemon/chats', error: error);
     }
@@ -2534,7 +2556,7 @@ final class ChatsService {
   }
 
   /// Save, or Save as Copy, on an answer edited in place: the core's
-  /// [editChatAnswer], stored and queued under the chat's lock, then sent.
+  /// [editChatAnswer], stored under the chat's lock and sent behind the answer.
   /// Refused while the chat is answering. Answers with the chat afterwards.
   Future<ChatDetail?> editAnswer(EditAnswer request) async {
     final account = AccountScope.capture(_container);
@@ -2590,7 +2612,7 @@ final class ChatsService {
   }
 
   /// Runs [change] on the stored copy of [chatId] once no answer runs in it,
-  /// sends what it queued, and answers with the chat afterwards: for
+  /// and answers with the chat afterwards; the core sends what it queued. For
   /// [account], which asked, only (refused once another is in charge, and
   /// answered with no chat when one took charge after the change landed).
   Future<ChatDetail?> _changeStoredTurns(
@@ -2611,7 +2633,6 @@ final class ChatsService {
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }
-    await _drain();
     if (!account.isCurrent) return null;
     turns?.forgetIdle(chatId);
     _container.invalidate(loadConversationProvider(chatId));

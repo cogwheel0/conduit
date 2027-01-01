@@ -86,6 +86,11 @@ enum ServerAddressProblem {
   /// Not tried: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+
+  /// The server's device turned this one away on the tailnet: its access rules
+  /// don't let it in there, or that device lets nobody in.
+  tailscaleNotAllowed,
+
   /// Not tried: a list of saved servers could not be read.
   savedServersUnread,
 

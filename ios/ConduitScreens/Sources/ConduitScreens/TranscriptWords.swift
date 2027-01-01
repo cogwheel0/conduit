@@ -291,6 +291,7 @@ public struct TranscriptWords {
     case "tailscaleAlwaysNotConnected": return strings.tailscaleAlwaysNotConnected
     case "tailscaleAlwaysNotInBuild": return strings.tailscaleAlwaysNotInBuild
     case "tailscaleAlwaysNoRoute": return strings.tailscaleAlwaysNoRoute
+    case "tailscaleNotAllowed": return strings.tailscaleNotAllowed
     case "savedServersUnread": return strings.savedServersUnread
     case "tetherInterrupted": return strings.tetherRelayInterrupted
     case "tetherUnavailable": return strings.tetherRelayUnavailable

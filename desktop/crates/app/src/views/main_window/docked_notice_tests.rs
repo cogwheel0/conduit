@@ -139,6 +139,13 @@ fn a_channels_controls_at_the_top_are_free_of_the_notice(cx: &mut TestAppContext
             pane.update(cx, |p, cx| p.open_thread("m3".into(), window, cx));
         });
         drawn(&view, vcx);
+        // Over the channel's own column, not over who began the thread.
+        let (notice, page) = (at("banner", vcx).unwrap(), at("area-page", vcx).unwrap());
+        let thread = page.right() - px(crate::views::channels::THREAD_WIDTH);
+        assert!(
+            notice.left() >= page.left() && notice.right() <= thread,
+            "{window}: {notice:?}, the thread from {thread:?}"
+        );
         free("channel-thread-close-button", vcx);
         assert!(
             at("channel-thread-close-button", vcx).is_none(),
@@ -168,6 +175,8 @@ fn a_group_chat_stays_where_it_is_under_the_notice(cx: &mut TestAppContext) {
         );
         let (stores, view, vcx) = on(&daemon, AreaItem::HermesRoom("r1".into()), cx);
         (stores.hermes_rooms).update(vcx, |h, cx| h.show(Some("r1"), cx));
+        // Hermes answers without the account's server: only a network that has gone is said.
+        (stores.connection).update(vcx, |c, cx| c.set_online(false, cx));
         drawn(&view, vcx);
         moves_nothing(&format!("{messages} messages"), 1, (&stores, &view, vcx));
     }

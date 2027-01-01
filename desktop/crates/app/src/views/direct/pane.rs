@@ -26,6 +26,7 @@ mod history;
 #[cfg(test)]
 mod late_group_tests;
 mod not_loaded;
+mod switches;
 
 use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
@@ -37,7 +38,7 @@ use conduit_components::views::kit::{Button, ClickHandler, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppleAvailability, AppleModelKind, AppleModelStatus, AppleModels, AppleUnavailableReason,
-    DirectConnectionList, DirectConnectionSummary, DirectContextLimit, DirectEnable, DirectHistory,
+    DirectConnectionList, DirectConnectionSummary, DirectContextLimit, DirectHistory,
     DirectImagesPerRequest, DirectKind, DirectOptions, Event, McpAuth, McpEnable, McpServerList,
     McpServerSummary, NoParams, WebSearchSettings, WebSearchSettingsPatch, methods,
 };
@@ -52,6 +53,7 @@ use super::mcp::McpServerSheet;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::pressed::Pressed;
 use crate::views::forms;
 use crate::views::model_logo;
 use crate::views::settings::controls::{self, Choice};
@@ -68,6 +70,14 @@ pub const MENU_REGION: &str = "web-search-region";
 const CONTEXT_ROWS: usize = 5;
 const CONTEXT_VISIBLE: f32 = 6.5;
 const REGION_AUTO: &str = "auto";
+
+/// How often a switch was sent or answered: a list asked for before the latest may
+/// hold what it was before that.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Writes {
+    history: u64,
+    enabled: u64,
+}
 
 pub struct DirectPane {
     stores: Stores,
@@ -86,9 +96,8 @@ pub struct DirectPane {
     history_confirmed: Option<bool>,
     /// History switches sent and not yet answered.
     history_out: u32,
-    /// Goes up as a history switch is sent and as it is answered: a list
-    /// asked for before the latest may hold the setting from before it.
-    history_writes: u64,
+    writes: Writes,
+    enabled_pressed: Pressed,
     /// Apple Intelligence on this Mac, once asked; and whether it is being
     /// asked (again) now. An ask that failed reads as unknown, which keeps
     /// Check Again on screen.
@@ -113,7 +122,8 @@ impl DirectPane {
             reloading: false,
             history_confirmed: None,
             history_out: 0,
-            history_writes: 0,
+            writes: Writes::default(),
+            enabled_pressed: Pressed::default(),
             apple: None,
             apple_checking: false,
             apple_ask: 0,
@@ -157,7 +167,7 @@ impl DirectPane {
         let apple = cfg!(target_os = "macos").then(|| rpc.call::<methods::AppleStatus>(&NoParams));
         let ask = self.ask_apple(apple.is_some());
         self.reloading = true;
-        let asked = self.history_writes;
+        let asked = self.writes;
         // Each answer lands on its own: a slow one (Apple's, or the models
         // of every connection) holds back none of the others.
         self.land(list, window, cx, move |s, list, _| {
@@ -301,7 +311,7 @@ impl DirectPane {
             )
             .detach();
         }
-        let asked = self.history_writes;
+        let asked = self.writes;
         // The list lands on its own (Connections waits for it), not behind
         // the MCP servers' read.
         cx.spawn(
@@ -367,7 +377,8 @@ impl DirectPane {
             self.history_confirmed = self.list.as_ref().map(|l| l.local_history);
         }
         self.history_out += 1;
-        self.history_writes += 1;
+        self.writes.history += 1;
+        let asked = self.writes;
         if let Some(l) = self.list.as_mut() {
             l.local_history = !sync;
         }
@@ -378,9 +389,15 @@ impl DirectPane {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     s.history_out = s.history_out.saturating_sub(1);
-                    s.history_writes += 1;
+                    s.writes.history += 1;
                     match result {
-                        Ok(l) => s.adopt_list(l, s.history_writes),
+                        Ok(l) => s.adopt_list(
+                            l,
+                            Writes {
+                                history: s.writes.history,
+                                ..asked
+                            },
+                        ),
                         Err(e) => {
                             // Where chats go is what the daemon says: the
                             // setting it last confirmed once no other switch
@@ -396,35 +413,6 @@ impl DirectPane {
                             }
                             s.refresh_quietly(cx);
                         }
-                    }
-                    cx.notify();
-                });
-            },
-        )
-        .detach();
-    }
-
-    pub fn set_enabled(
-        &mut self,
-        id: String,
-        on: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let call = self
-            .rpc(cx)
-            .call::<methods::DirectSetEnabled>(&DirectEnable { id, enabled: on });
-        let asked = self.history_writes;
-        let session = self.stores.session.clone();
-        cx.spawn_in(
-            window,
-            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                let result = call.await;
-                session.update(cx, |s, cx| s.refresh(cx));
-                let _ = this.update(cx, |s, cx| {
-                    match result {
-                        Ok(l) => s.adopt_list(l, asked),
-                        Err(e) => log::warn!("direct.setEnabled: {e}"),
                     }
                     cx.notify();
                 });

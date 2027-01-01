@@ -41,6 +41,7 @@ void main() {
       ),
       (ChatBackendNotReady.tailscaleNotInBuild, kTailscaleNotInBuildMessage),
       (ChatBackendNotReady.tailscaleNoRoute, kTailscaleNoRouteMessage),
+      (ChatBackendNotReady.tailscaleNotAllowed, kTailscaleNotAllowedMessage),
       (ChatBackendNotReady.savedServersUnread, kSavedServersUnreadMessage),
     ]) {
       check(
@@ -75,6 +76,7 @@ void main() {
         (TailscaleRefusalReason.off, kTailscaleNotConnectedMessage),
         (TailscaleRefusalReason.notInBuild, kTailscaleNotInBuildMessage),
         (TailscaleRefusalReason.noRoute, kTailscaleNoRouteMessage),
+        (TailscaleRefusalReason.notAllowed, kTailscaleNotAllowedMessage),
       ]) {
         final refusal = TailscaleRouteRefused(reason, always: true);
         final error = wrap(refused(refusal));

@@ -8,10 +8,12 @@
 use gpui_kit::Div;
 
 use super::*;
+use crate::views::channels::THREAD_WIDTH;
 use crate::views::status::{
     Docked, EndRoom, at_the_end, in_layout, offline_banner, over_messages, reconnect_banner,
     server_version_banner,
 };
+use crate::views::talks_to::TalksTo;
 
 /// It is in one of them at most.
 #[derive(Default)]
@@ -23,6 +25,11 @@ pub(super) struct Banners {
 }
 
 impl MainWindow {
+    fn page_misses_its_server(&self, cx: &App) -> bool {
+        let composer = self.chat_pane.read(cx).composer_store.read(cx);
+        TalksTo::of_page(&self.stores, composer, cx).misses(&self.stores, cx)
+    }
+
     /// Not beside the offline notice, which says why: it comes once that has gone, if the
     /// calendar was not read again by then.
     fn stale_agenda(&self, cx: &App) -> Option<Div> {
@@ -50,8 +57,8 @@ impl MainWindow {
                 Some(reconnect_banner(l.desktop_core_connecting().into(), cx))
             }
             // Opened from what the daemon stored, with the server out of
-            // reach: say so, as the phone does, until it answers again.
-            _ if shows_main && self.stores.session.read(cx).server_unreachable(cx) => {
+            // reach: say so until it answers again, where the page needs it.
+            _ if shows_main && self.page_misses_its_server(cx) => {
                 Some(offline_banner(l.desktop_offline().into(), cx))
             }
             // A server newer than this app knows; after an update, What's
@@ -65,6 +72,9 @@ impl MainWindow {
         let area = self.area_pane.read(cx);
         let (item, end) = (area.item(cx), area.free_end(cx));
         let messages = matches!(item, Some(AreaItem::Channel(_) | AreaItem::HermesRoom(_)));
+        // A thread open beside a channel has a column of its own.
+        let thread = matches!(item, Some(AreaItem::Channel(_)))
+            && (area.channel.as_ref()).is_some_and(|c| c.read(cx).thread.is_some());
         let stays_on_page = shows_main
             && matches!(status, Status::Connected)
             && !self.shows_chat(cx)
@@ -85,7 +95,7 @@ impl MainWindow {
         }
         cx.set_global(Docked(docked));
         banners.over_window = match shows_main && messages {
-            true => banner.map(|b| over_messages(b, cx)),
+            true => banner.map(|b| over_messages(b, cx).when(thread, |d| d.pr(px(THREAD_WIDTH)))),
             false => banner,
         };
         if self.end_room != item {

@@ -30,7 +30,12 @@ pub enum AudioSource {
     /// A file on the active account's server.
     File { server_id: String, file_id: String },
     /// One of a note's recordings still waiting to upload.
-    Waiting { note_id: String, id: String },
+    Waiting {
+        note_id: String,
+        id: String,
+        /// The one the note was opened under.
+        account: Option<String>,
+    },
 }
 
 /// What the player for one recording shows.
@@ -197,9 +202,11 @@ impl NoteAudio {
                         AudioSource::File { server_id, file_id } => {
                             http.file(server_id, file_id).await
                         }
-                        AudioSource::Waiting { note_id, id } => {
-                            http.note_recording(note_id, id).await
-                        }
+                        AudioSource::Waiting {
+                            note_id,
+                            id,
+                            account,
+                        } => http.note_recording(note_id, id, account.as_deref()).await,
                     };
                     let _ = tx.send(result.map(|f| f.bytes.to_vec()).map_err(|e| e.to_string()));
                 });
