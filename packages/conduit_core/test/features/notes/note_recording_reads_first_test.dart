@@ -229,6 +229,28 @@ void main() {
     },
   );
 
+  for (final (what, change) in [
+    ('a recording', (NoteAttachmentsController _) => records()),
+    (
+      'a file taken off',
+      (NoteAttachmentsController controller) =>
+          controller.removeAttachedFile('glaze'),
+    ),
+  ]) {
+    test('$what leaves the title that somebody else gave the note', () async {
+      final now = _note('Cone 6', _since)..['title'] = 'Kiln log, March';
+      (now['data'] as Map)['files'] = [
+        {'id': 'glaze', 'type': 'file'},
+      ];
+      server.there = now;
+      await change(controller);
+      final row = (await db.notesDao.getNote('note-1'))!;
+      check(row.title).equals('Kiln log, March');
+      check(row.dirtyTitle).isFalse();
+      check(row.dirtyData).isTrue();
+    });
+  }
+
   for (final ownWords in [false, true]) {
     test(
       'a file taken off ${ownWords ? 'an editor with words of its own reads '

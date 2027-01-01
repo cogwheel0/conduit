@@ -112,7 +112,8 @@ void main() {
           .insert(serverToNoteRow(_note('Cone 6', 1713786305000000000)));
       final session = Object();
       final server = _Server()
-        ..there = _note('Cone 6\n\nSlow cool', 1713786399000000000);
+        ..there = (_note('Cone 6\n\nSlow cool', 1713786399000000000)
+          ..['title'] = 'Kiln log, March');
       final container = ProviderContainer(
         overrides: [
           openWebUiAccountStorageIsolationProvider.overrideWith(_Ready.new),
@@ -145,6 +146,7 @@ void main() {
       final shown = await change(notes);
       expect(shown.markdown, 'Cone 6\n\nSlow cool');
       expect(shown.files.map((file) => file.id), files);
+      expect(shown.summary.title, 'Kiln log, March');
 
       // As the sender looks at the server's note before it sends.
       await db.notesDao.mergeServerNote(
@@ -153,6 +155,7 @@ void main() {
       );
       final row = (await db.select(db.notes).get()).single;
       expect(row.dirtyData, isTrue);
+      expect((row.title, row.dirtyTitle), ('Kiln log, March', false));
     });
   }
 }

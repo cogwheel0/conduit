@@ -229,14 +229,19 @@ void main() {
 
   /// It is taken, and in the note.
   Future<void> isTaken(WidgetTester tester, {bool saves = true}) async {
+    var taken = false;
+    final row = db.select(db.notes)..where((note) => note.id.equals(_tides));
+    final rows = row.watchSingleOrNull().listen(
+      (note) => taken |= note?.data.contains('take-1') ?? false,
+    );
     api.takes.complete();
-    for (var i = 0; i < 400; i++) {
-      final row = await db.notesDao.getNote(_tides);
-      if (row!.data.contains('take-1')) break;
-      // Each file access ends outside of the test's own time.
+    // Each file access ends outside of the test's own time.
+    for (var i = 0; i < 400 && !taken; i++) {
       await tester.runAsync(pumpEventQueue);
       await tester.pump();
     }
+    unawaited(rows.cancel());
+    expect(taken, isTrue, reason: 'the recording never came into the note');
     if (saves) await settle(tester);
   }
 
@@ -302,4 +307,36 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 5));
   });
+
+  for (final ownWords in [false, true]) {
+    testWidgets('a file taken off goes with the card that the open page gained '
+        'of it${ownWords ? ', and words not stored yet stay' : ''}', (
+      tester,
+    ) async {
+      api.files = [
+        {'id': 'chart', 'type': 'file', 'name': 'chart.pdf'},
+      ];
+      await records(tester);
+      final l10n = await open(tester);
+      api.isWritten('High at six\n\n[chart.pdf](/api/v1/files/chart/content)');
+      await isTaken(tester);
+      final card = find.byKey(const ValueKey('note-file-card-chart'));
+      expect(card, findsOneWidget);
+      // The page looks whether there is something to save, as after any change.
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      if (ownWords) editor(tester).replaceText(0, 0, 'Spring: ');
+      await tester.tap(find.byIcon(Icons.cancel_rounded).first);
+      await settle(tester);
+      await tester.tap(find.text(l10n.delete).last);
+      await settle(tester);
+      expect(card, findsNothing);
+      expect(shown(tester), '${ownWords ? 'Spring: ' : ''}High at six');
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(await stored(), ['${ownWords ? 'Spring: ' : ''}High at six']);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
 }

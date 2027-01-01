@@ -25,6 +25,8 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'note_not_read.dart';
+
 const _user = User(
   id: 'user-1',
   username: 'user',
@@ -58,7 +60,7 @@ class _OnlineConnectivity extends ConnectivityStatusNotifier {
   void goOffline() => state = ConnectivityStatus.offline;
 }
 
-class _UploadApi extends ApiService {
+class _UploadApi extends ApiService with NoteNotRead {
   _UploadApi()
     : super(
         serverConfig: const ServerConfig(
@@ -90,12 +92,10 @@ class _UploadApi extends ApiService {
     CancelToken? cancelToken,
     ApiAuthSnapshot? authSnapshot,
   }) async {
-    final entered = uploadEntered;
+    uploadEntered?.complete();
     uploadEntered = null;
-    entered?.complete();
     await holdUpload?.future;
-    final error = uploadError;
-    if (error != null) throw error;
+    if (uploadError case final error?) throw error;
     uploads.add((path: filePath, name: fileName, contentType: contentType));
     markers.add(metadata?['conduit_upload_id']);
     return 'server-file-${nextId++}';
@@ -358,7 +358,7 @@ void main() {
   });
 
   tearDown(() async {
-    controller.dispose();
+    await controller.close();
     container.dispose();
     await db.close();
     if (await root.exists()) await root.delete(recursive: true);

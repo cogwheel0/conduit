@@ -896,7 +896,9 @@ class NoteAttachmentsController {
       writeId: note.id,
       api: api,
       db: db,
-      title: _resolvedTitle(),
+      // The stored one stays, which somebody else can have changed: a title typed
+      // here is the editor's to save.
+      title: db == null ? _resolvedTitle() : null,
       authEpoch: authEpoch,
       // Only the stored row decides on the durable path: a list read from a
       // stale copy must not be merged into a note that is paged by now.

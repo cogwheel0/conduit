@@ -18,7 +18,9 @@ extension _NoteStoredWords on _NoteEditorPageState {
     final text = _pageMarkdown(note);
     if (_hasOwnWords ||
         !noteEditorHasPage(note, _pageId) ||
-        note.title == known.title && _onlyGainsFiles(known.text ?? '', text)) {
+        note.title == known.title &&
+            _keepsFilesShown(text) &&
+            _onlyGainsFiles(known.text ?? '', text)) {
       _takeStoredNote(note);
       _showFileLinksOf(note);
       return;
@@ -46,6 +48,14 @@ extension _NoteStoredWords on _NoteEditorPageState {
       ..cancel();
     _linkBase = text;
     _updateWordCount();
+  }
+
+  /// Whether [text] has each file that the page shows, those it gained since it was
+  /// given its text among them.
+  bool _keepsFilesShown(String text) {
+    final has = {for (final link in noteFileLinksInMarkdown(text)) link.id};
+    return noteFileLinksInMarkdown(_contentMarkdown)
+        .every((link) => has.contains(link.id));
   }
 
   bool _onlyGainsFiles(String known, String text) {
