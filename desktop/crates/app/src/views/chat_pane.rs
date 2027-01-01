@@ -1398,27 +1398,40 @@ impl ChatPane {
             && self.saves(cx)
             && self.chat.as_ref().is_some_and(|c| {
                 let s = c.store.read(cx);
-                s.is_temporary() && !s.messages().is_empty() && !s.is_streaming()
+                s.is_temporary()
+                    && !s.messages().is_empty()
+                    && !s.is_streaming()
+                    && !self.composer_store.read(cx).is_saving(s.chat_id())
             })
     }
 
     /// Save Chat: the open temporary chat becomes a stored one, and stays
-    /// open under its new id. A chat opened meanwhile stays instead.
+    /// open under its new id. A chat opened meanwhile stays instead. All of it goes to
+    /// the server, which can take its time.
     pub fn save_temporary(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = &self.chat else {
             return;
         };
         let from = chat.store.read(cx).chat_id().to_string();
+        let toasts = self.stores.toasts.clone();
+        let (about, text) = (format!("save:{from}"), cx.l10n().desktop_saving());
+        let saving = toasts.update(cx, |t, cx| t.start(&about, Whose::Account, text, cx));
+        let Some(saving) = saving else {
+            return;
+        };
         let task = chat.store.update(cx, |s, cx| s.save_temporary(cx));
         let asked = self.asked_under(cx);
         let words = self.composer.read(cx).text(cx);
         self.composer_store
             .update(cx, |c, _| c.saving(&from, &words));
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let saved = task.await;
+            toasts.update(cx, |t, cx| t.done(saving, cx));
             let _ = this.update(cx, |p, cx| {
                 let Some(saved) = saved else {
                     p.composer_store.update(cx, |c, cx| c.not_saved(&from, cx));
+                    cx.notify();
                     return;
                 };
                 let shown = p.chat.as_ref().map(|c| c.store.read(cx).chat_id());

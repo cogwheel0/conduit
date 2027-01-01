@@ -7,6 +7,7 @@ import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
@@ -77,6 +78,18 @@ class NoteAdapter
 
   /// [NotePullSync.listedIds].
   Set<String> get listedIds => _pull.listedIds;
+
+  /// Has each new note that the server refused sent again with the next drain, now that
+  /// it gives the notes: it refuses all of them (403) while they are switched off for
+  /// everyone. Once only, by [asked], as it can have refused the note itself.
+  Future<void> sendRefusedAgain(
+    Expando<Set<int>> asked,
+    SyncClock clock,
+  ) => _push.requeueRefusedCreates(
+    asked,
+    clock.nowEpochSeconds(),
+    notesAreOff: _pull.notesAreOff,
+  );
 
   /// [NotePullSync.readPinsFurtherDown].
   Future<void> readPinsFurtherDown() => _pull.readPinsFurtherDown();

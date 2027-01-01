@@ -275,8 +275,9 @@ impl ChatPane {
         cx.notify();
     }
 
-    /// Sends the shown chat's edit to the gateway. The editor stays, and
-    /// cannot be saved again, until the gateway answers.
+    /// Sends the shown chat's edit to the gateway. The queue has it at once where the
+    /// gateway is in reach, in the editor's place; else the editor stays, and cannot be
+    /// saved again, until the gateway answers.
     pub fn save_hermes_queue_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((chat_id, hermes)) = self.hermes_shown(cx) else {
             return;
@@ -311,6 +312,7 @@ impl ChatPane {
             edit.connection.clone(),
         );
         let input = edit.input.entity_id();
+        self.focus_composer(window, cx);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
@@ -374,11 +376,9 @@ impl ChatPane {
                     self.hermes_queue_edits.remove(chat_id);
                     // Shown (an answer for a chat not on screen moves nothing
                     // the user is doing in the one that is).
-                    if shown {
-                        if typed != saved {
-                            self.composer
-                                .update(cx, |c, cx| c.restore(&typed, window, cx));
-                        }
+                    if shown && typed != saved {
+                        self.composer
+                            .update(cx, |c, cx| c.restore(&typed, window, cx));
                         self.focus_composer(window, cx);
                     }
                 }
