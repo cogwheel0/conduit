@@ -5,11 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit_core/persistence/preferences_store.dart';
 
-import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
-
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import '../../l10n/app_localizations.dart';
 import 'data/release_notes_repository.dart';
@@ -55,9 +53,8 @@ class _ReleaseNotesCoordinatorState
 
   @override
   Widget build(BuildContext context) {
-    final authState = ref.watch(authNavigationStateProvider);
-    final preferredBackend = ref.watch(preferredBackendProvider);
-    if (canPresentReleaseNotes(authState, preferredBackend)) {
+    // Whatever kind of backend is in charge: once chat can be used.
+    if (ref.watch(chatEntryReadyProvider)) {
       _scheduleAttempt();
     }
     return widget.child;
@@ -81,12 +78,7 @@ class _ReleaseNotesCoordinatorState
       if (!mounted || !PreferencesStore.isReady) {
         return;
       }
-      if (!canPresentReleaseNotes(
-        ref.read(authNavigationStateProvider),
-        ref.read(preferredBackendProvider),
-      )) {
-        return;
-      }
+      if (!ref.read(chatEntryReadyProvider)) return;
 
       final packageInfo = await ref.read(packageInfoProvider.future);
       if (!mounted) {
