@@ -542,6 +542,41 @@ fn a_dictation_ends_before_a_note_that_may_not_be_read_closes(cx: &mut TestAppCo
     }
 }
 
+/// A change that comes while somebody dictates, or whose text does, waits for the end of
+/// that, also where no word was heard.
+#[gpui_kit::test]
+fn a_change_during_a_dictation_shows_after_it(cx: &mut TestAppContext) {
+    for asked_before in [true, false] {
+        let (daemon, _stores, area, vcx) = bench::open(cx);
+        let pane = bench::pane(&area, vcx);
+        let stored = Stored::of(&daemon);
+        stored.0.lock().unwrap().ops = text_ops(WEB);
+        let read = asked_before.then(|| {
+            let read = daemon.hold::<methods::NotesGet>();
+            pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+            read
+        });
+        pane.update(vcx, |p, cx| {
+            p.run = Some(DictationRun {
+                anchor: 0,
+                len: 0,
+                started: false,
+                revision: p.editor.read(cx).revision(),
+            });
+            p.changed_elsewhere(cx);
+        });
+        drop(read);
+        vcx.run_until_parked();
+        assert_eq!(bench::text(&pane, vcx), "Ridge at dawn");
+        let dictation = pane.read_with(vcx, |p, _| p.dictation.clone());
+        dictation.update(vcx, |_, cx| {
+            cx.emit(DictationEvent::Ended { restore: true })
+        });
+        vcx.run_until_parked();
+        assert_eq!(bench::text(&pane, vcx), WEB, "asked before: {asked_before}");
+    }
+}
+
 /// Words that were stored before the server could refuse them, and the page
 /// read again without the right to edit: what to do with them is offered at
 /// once, and again each time the note is open.

@@ -116,9 +116,7 @@ impl NotePane {
         }
         self.enhancing = None;
         self.ai = None;
-        let editable = self.editable();
-        self.editor
-            .update(cx, |e, cx| e.set_read_only(!editable, cx));
+        self.lock_as_needed(cx);
         // What came meanwhile.
         self.changed_elsewhere(cx);
         cx.notify();
@@ -134,11 +132,18 @@ impl NotePane {
         cx: &mut Context<Self>,
     ) {
         self.ai = None;
+        // First: locked, the text takes no card of a file that came meanwhile.
+        self.lock_as_needed(cx);
         self.take_stored(stored, since, cx);
         // Written in meanwhile: what was left out comes after the rest.
         if self.rest_left(cx).is_some() {
             self.changed_elsewhere(cx);
         }
+        // The right to edit can have gone.
+        self.lock_as_needed(cx);
+    }
+
+    fn lock_as_needed(&mut self, cx: &mut Context<Self>) {
         let editable = self.editable();
         self.editor
             .update(cx, |e, cx| e.set_read_only(!editable, cx));

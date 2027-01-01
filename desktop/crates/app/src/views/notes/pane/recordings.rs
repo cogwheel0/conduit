@@ -106,6 +106,9 @@ impl NotePane {
                 // A note left while dictating goes once the words are in.
                 if self.leaving {
                     self.save_now(cx);
+                } else {
+                    // What the run kept out.
+                    self.changed_elsewhere(cx);
                 }
             }
         }

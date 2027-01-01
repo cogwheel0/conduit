@@ -233,6 +233,47 @@ fn words_that_come_during_the_rest_are_kept_from_the_model(cx: &mut TestAppConte
     assert_eq!(note.saves().len(), 1);
 }
 
+/// Ordering: a file is attached on another device while a note just written in is being
+/// enhanced, then a word is typed before the page has rested. The card is shown, and the
+/// save doesn't take the file out.
+#[gpui_kit::test]
+fn a_file_attached_elsewhere_while_the_model_works_is_kept(cx: &mut TestAppContext) {
+    let mut note = Shared::open(cx);
+    let write = |note: &mut Shared, words: &str| {
+        note.pane.update(note.vcx, |p, cx| {
+            p.editor.update(cx, |e, cx| e.insert_text(words, cx))
+        });
+        note.wait(SAVE_DELAY);
+    };
+    write(&mut note, "Cairn. ");
+    let model = note.asks(AiAction::Enhance);
+    note.store(|note| {
+        let link = "/api/v1/files/f1/content";
+        note.ops.extend([
+            serde_json::json!({ "insert": "tide.wav", "attributes": { "link": link } }),
+            serde_json::json!({ "insert": "\n" }),
+        ]);
+        note.markdown = format!("{}\n\n[tide.wav]({link})", note.markdown);
+    });
+    note.says_changed();
+    note.lets_go(model);
+    let cards = |note: &mut Shared| {
+        let cards = |p: &NotePane, cx: &App| p.editor.read(cx).cards().len();
+        note.pane.read_with(note.vcx, cards)
+    };
+    assert_eq!(cards(&mut note), 1);
+    assert!(note.can_be_typed_in());
+
+    write(&mut note, "Moss. ");
+    let saved = note.saves().pop().unwrap();
+    let text = saved["ops"].to_string();
+    assert!(text.contains("Moss. "), "{text}");
+    assert!(
+        text.contains("/api/v1/files/f1/content"),
+        "taken out: {text}"
+    );
+}
+
 /// Ordering: a title or an enhancement is asked for, the server says that the note may
 /// not be edited, or not read, any more, then the model answers. Nothing of it is put
 /// in, and that it failed is said.
