@@ -52,7 +52,6 @@ import 'draft_items_service.dart';
 import 'draft_mentions.dart';
 import 'hermes_service.dart';
 import 'hermes_words.dart' show KeptWords;
-import 'models_service.dart' show newChatsDefault;
 import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
@@ -366,7 +365,7 @@ final class DraftsService {
     final listed = _container.read(modelsProvider).value ?? const [];
     final usual =
         (_windowsPickModels
-                ? newChatsDefault(_container, listed)
+                ? newChatsDefault(_container.read, listed)
                 : null) ??
         _container.read(selectedModelProvider);
     final id = request.model ?? usual?.id;

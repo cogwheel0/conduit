@@ -2,11 +2,13 @@ part of 'app_providers.dart';
 
 /// Helper function to select cached model based on settings and available models.
 /// Used by both chat page and defaultModel provider to ensure consistent behavior.
-/// Returns a cached model if available, otherwise returns null.
+/// Returns a cached model if available, otherwise returns null. Where
+/// [desiredModelId] is not among them that is the first one, but for [onlyDesired].
 Future<Model?> selectCachedModel(
   OptimizedStorageService storage,
-  String? desiredModelId,
-) async {
+  String? desiredModelId, {
+  bool onlyDesired = false,
+}) async {
   try {
     final cachedModels = sanitizeRemoteHermesModels(
       sanitizeRemoteDirectModels(await storage.getLocalModels()),
@@ -26,7 +28,7 @@ Future<Model?> selectCachedModel(
       }
     }
 
-    return match ?? cachedModels.first;
+    return match ?? (onlyDesired ? null : cachedModels.first);
   } catch (error, stackTrace) {
     DebugLogger.error(
       'cache-select-failed',

@@ -16,8 +16,6 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 
-import 'package:conduit_core/services/settings_service.dart';
-
 import '../../../core/utils/model_icon_utils.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
@@ -264,16 +262,6 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
           if (!widget.models.any((model) => model.id == agent.id)) agent,
     ];
     final pinnedModelIds = ref.watch(effectivePinnedModelIdsProvider);
-    final hasOpenWebUiAccount = ref.watch(openWebUiAccountAvailableProvider);
-    final localDefaultModelId = ref.watch(appSettingsProvider).defaultModel;
-    final defaultModelId = hasOpenWebUiAccount
-        ? ref
-                  .watch(personalizationSettingsProvider)
-                  .asData
-                  ?.value
-                  .defaultModelId ??
-              localDefaultModelId
-        : localDefaultModelId;
     final chatModelId = ref.watch(selectedModelProvider)?.id;
     final markedModelId = widget.onPick != null
         ? widget.selectedModelId
@@ -289,7 +277,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
     final layout = buildModelSelectorLayout(
       models: models,
       pinnedModelIds: pinnedModelIds,
-      defaultModelId: defaultModelId,
+      defaultModelId: newChatsDefault(ref.watch, models)?.id,
       selectedModelId: markedModelId,
       sectionOf: sectionOf,
       // An agent leads the list only when pinned or selected, so a short

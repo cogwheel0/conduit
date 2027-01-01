@@ -12,7 +12,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show isLocallyMintedDirectModel;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
-    show isHermesModel;
+    show isHermesModel, kHermesModelIdPrefix;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -133,9 +133,16 @@ Future<NewChatStart> _startNewChat(
   if (sliding) {
     ref.read(conversationSelectionProvider.notifier).cancel();
   }
-  // Known already, it is there at once; the server is asked behind it.
+  // It starts at once on the usual model, which the server can still say later. Only
+  // where that is a Hermes agent's, which this history starts none on, is another one
+  // looked for first.
   final known = knownDefaultModel(ref.read);
-  final waits = known == null || isHermesModel(known);
+  final waits = known == null
+      ? (ref.read(appSettingsProvider).defaultModel ?? '').startsWith(
+              kHermesModelIdPrefix,
+            ) ||
+            ref.read(preferredBackendProvider) == PreferredBackend.hermes
+      : isHermesModel(known);
   if (sliding && waits && ref.read(openWebUiAccountAvailableProvider)) {
     final epoch = ref.read(openWebUiAuthSessionEpochProvider);
     final api = ref.read(apiServiceProvider);
@@ -206,12 +213,7 @@ Future<NewChatStart> _startNewChat(
             fallback;
       }
     }
-    final current = ref.read(selectedModelProvider);
-    model ??=
-        candidates
-            .where((candidate) => candidate.id == current?.id)
-            .firstOrNull ??
-        candidates.firstOrNull;
+    model ??= candidates.firstOrNull;
     if (model == null && usable.isNotEmpty) {
       // Only Direct models are on offer: the default decides, and the chat
       // asks for a model where there is none.

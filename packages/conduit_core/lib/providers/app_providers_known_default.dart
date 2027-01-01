@@ -225,6 +225,22 @@ Model? knownDefaultModel(ChatModelRead read) {
   };
 }
 
+/// The Default Model somebody set, which New Chat starts on, as far as it is among
+/// [listed]: the one of Conduit's settings, else the one of the account's. The pickers
+/// have the same one at hand in their first list.
+Model? newChatsDefault(ChatModelRead read, List<Model> listed) {
+  Model? offered(String? id) => id == null || id.isEmpty
+      ? null
+      : read(directModelRegistryProvider)
+                .resolveOpenWebUiWireModel(listed, id) ??
+            listed
+                .where((model) => model.id == id && !model.isHidden)
+                .firstOrNull;
+  final own = offered(read(appSettingsProvider).defaultModel);
+  if (own != null || !read(openWebUiAccountAvailableProvider)) return own;
+  return offered(read(personalizationSettingsProvider).value?.defaultModelId);
+}
+
 /// The model that the app gave the new chat on show, as nobody picked one.
 final class _GivenModel {
   Object? _conversation;
