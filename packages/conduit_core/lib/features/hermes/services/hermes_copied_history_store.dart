@@ -57,10 +57,14 @@ final class HermesCopiedHistoryStore {
   /// Saves [messages] as the earlier messages of copy [sessionId], replacing
   /// any it had, and returns what was kept: the newest messages that fit.
   /// Nothing is stored for a connection identity that has been forgotten.
+  ///
+  /// With [isAhead], for a session that its server may still refuse, no other copy
+  /// goes for it until [dropOldest], or the next save.
   Future<List<Map<String, dynamic>>> save({
     required String connectionIdentity,
     required String sessionId,
     required List<Map<String, dynamic>> messages,
+    bool isAhead = false,
   }) async {
     final key = _key(connectionIdentity, sessionId);
     if (key == null) return List.unmodifiable(messages);
@@ -78,10 +82,7 @@ final class HermesCopiedHistoryStore {
         bounded.json,
         updatedAt: _clock().millisecondsSinceEpoch,
       );
-      final keys = await dao.keysWithPrefix(keyPrefix);
-      if (keys.length > maxCopies) {
-        await dao.deleteKeys(keys.sublist(maxCopies));
-      }
+      if (!isAhead) await _dropOldest();
     });
     if (bounded.messages.length < messages.length) {
       DebugLogger.info(
@@ -94,6 +95,17 @@ final class HermesCopiedHistoryStore {
       );
     }
     return bounded.messages;
+  }
+
+  /// Drops the copies opened longest ago, of more than [maxCopies].
+  Future<void> dropOldest() => _serialize(_dropOldest);
+
+  Future<void> _dropOldest() async {
+    final dao = _database.appCacheDao;
+    final keys = await dao.keysWithPrefix(keyPrefix);
+    if (keys.length > maxCopies) {
+      await dao.deleteKeys(keys.sublist(maxCopies));
+    }
   }
 
   /// The earlier messages saved for copy [sessionId], or null when it has
