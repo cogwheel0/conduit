@@ -384,10 +384,16 @@ class AdaptiveButton extends StatelessWidget {
   }
 
   Widget _buildCupertino(BuildContext context) {
-    final primary = color ?? Theme.of(context).colorScheme.primary;
+    final colorScheme = Theme.of(context).colorScheme;
+    final primary = color ?? colorScheme.primary;
     final resolvedRadius = borderRadius ?? BorderRadius.circular(8);
     final foreground = switch (style) {
-      AdaptiveButtonStyle.filled => textColor ?? CupertinoColors.white,
+      // The theme's own fill can be nearly white in the dark.
+      AdaptiveButtonStyle.filled =>
+        textColor ??
+            (primary == colorScheme.primary
+                ? colorScheme.onPrimary
+                : CupertinoColors.white),
       AdaptiveButtonStyle.gray =>
         textColor ?? CupertinoColors.label.resolveFrom(context),
       _ =>
