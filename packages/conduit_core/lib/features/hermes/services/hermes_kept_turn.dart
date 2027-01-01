@@ -11,6 +11,7 @@ final class HermesKeptTurn {
   const HermesKeptTurn({
     required this.answer,
     required this.finished,
+    this.hasHoles = false,
     this.rows = const <int>{},
     this.question,
     this.after = 0,
@@ -21,6 +22,10 @@ final class HermesKeptTurn {
 
   final ChatMessage answer;
   final bool finished;
+
+  /// Words of it did not come here: what is stored is the answer, once it is there to
+  /// its end.
+  final bool hasHoles;
 
   /// The rows Hermes stored the turn in, as its receipt names them; empty
   /// before the turn ends, and from a Hermes that names none.
@@ -263,7 +268,7 @@ bool _canBeAsked(ChatMessage message, HermesKeptTurn turn, int after) {
 /// its question is the last one there, and has no answer to its end. A session can
 /// still count as running for a while after that one is stored.
 bool _runsStill(List<ChatMessage> messages, HermesKeptTurn turn) {
-  if (!_isUnheard(turn) ||
+  if (!_brokeOff(turn) ||
       !isRestoredHermesDesktopRunningMessage(messages.lastOrNull)) {
     return false;
   }
@@ -294,8 +299,12 @@ HermesKeptTurn _running(HermesKeptTurn turn) => HermesKeptTurn(
 );
 
 /// Whether [turn] broke off here, without its end being heard.
-bool _isUnheard(HermesKeptTurn turn) =>
+bool _brokeOff(HermesKeptTurn turn) =>
     turn.finished && (turn.answer.error?.turnMayHaveRun ?? false);
+
+/// Whether more of [turn], which is over here, can be stored than was heard.
+bool _isUnheard(HermesKeptTurn turn) =>
+    turn.finished && turn.hasHoles || _brokeOff(turn);
 
 /// Where [messages] have a question that can be the one of [turn]. The first only,
 /// where it is known what was there before.
@@ -329,7 +338,7 @@ List<int>? _unheardEnd(List<ChatMessage> messages, HermesKeptTurn turn) {
       _answerAround(messages, index + 1, turn),
   ].where((held) {
     final rows = [for (final index in held) messages[index]];
-    return known || !shown || _goesOnFrom(turn.answer, rows);
+    return known || !shown || turn.hasHoles || _goesOnFrom(turn.answer, rows);
   }).toList();
   if (answers.length != 1) return null;
   final ended = _hasEnd([for (final index in answers.single) messages[index]]);

@@ -7,6 +7,10 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show HermesSessionSummary;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesApiServiceProvider;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDesktopApiService, HermesDesktopQueue;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show kHermesCanonicalGatewayProtocol;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
@@ -32,6 +36,7 @@ void main() {
   late HermesCardsService cards;
   late Future<void> Function() quit;
   late HermesService hermes;
+  late HermesDesktopApiService Function() desktop;
   late bool running;
   late List<Map<String, Object?>> rows;
   late List<Map<String, Object?>> prompts;
@@ -85,11 +90,12 @@ void main() {
   ];
 
   /// Once the gateway was asked [method]: nothing tells the window of that.
-  Future<void> asked(String method) async {
+  Future<void> asked(String method, {bool answers = false}) async {
     final heard = Completer<void>();
-    gateway.answers[method] = (_) {
+    final then = answers ? gateway.answers[method] : null;
+    gateway.answers[method] = (params) {
       if (!heard.isCompleted) heard.complete();
-      return const <String, Object?>{'status': 'ok'};
+      return then?.call(params) ?? const <String, Object?>{'status': 'ok'};
     };
     await heard.future;
   }
@@ -230,6 +236,8 @@ void main() {
     };
     events = EventBus();
     final container = runtime.container;
+    desktop = () =>
+        container.read(hermesApiServiceProvider)! as HermesDesktopApiService;
     requests = UiRequestsService(events);
     runtime.window.uiRequests.attach(requests);
     hermes = HermesService(container, events: events);
@@ -710,6 +718,12 @@ void main() {
     'seq': seq,
   };
 
+  /// Once the window is told that the turn says [words].
+  Future<void> says(String words) => event(
+    ConduitEvents.turnBlocks,
+    (it) => '${it['blocks']}'.contains('markdown: $words'),
+  );
+
   for (final (what, kept) in [
     ('since the turn began', true),
     ('from its next step on, where Hermes no longer has its start', false),
@@ -893,6 +907,141 @@ void main() {
       await shows('${first}Three boats are in.');
     },
   );
+
+  /// Another device's turn begins in the chat, which is open and idle: its words come
+  /// from [kept] on, which is what Hermes gives again.
+  Future<List<Map<String, Object?>>> beginsInTheOpenChat() async {
+    final kept = <Map<String, Object?>>[];
+    gateway.answers['session.events.since'] = (params) => {
+      'epoch': 'epoch-1',
+      'truncated': false,
+      'events': [
+        for (final event in kept)
+          if ((event['seq']! as int) > (params['last_seen'] as int)) event,
+      ],
+    };
+    await open();
+    await asksNoMore();
+    final turn = startedRow('adm-1', 'Ring the bells.');
+    gateway.frame(
+      numbered(8, 'session.info', {
+        'running': false,
+        'pending': [
+          {...turn, 'status': 'queued'},
+        ],
+      }),
+    );
+    running = true;
+    pending = [turn];
+    rows.add(row(13, 'user', 'Ring the bells.'));
+    for (final event in [
+      numbered(9, 'message.start'),
+      numbered(10, 'session.info', {'running': true, 'pending': pending}),
+      numbered(11, 'message.delta', {'text': 'Bell 1 rings.'}),
+    ]) {
+      kept.add({...event, 'admission_id': 'adm-1'});
+      gateway.frame(kept.last);
+    }
+    await event(ConduitEvents.turnStarted);
+    await says('Bell 1 rings.');
+    return kept;
+  }
+
+  for (final away in [true, false]) {
+    test('begun in the open chat, it goes on where '
+        '${away ? 'Hermes is away as Stop is pressed' : 'Hermes refuses the Stop'}',
+        () async {
+      final kept = await beginsInTheOpenChat();
+      if (away) {
+        gateway.refuseSockets = true;
+        await gateway.dropSockets();
+      } else {
+        for (final method in ['prompt.cancel', 'session.interrupt']) {
+          gateway.answers[method] = (_) => const FakeRpcRefusal(5000, 'busy');
+        }
+      }
+      await check(turns.stop(_chat)).throws<RpcError>();
+      check(turns.isRunning(_chat)).isTrue();
+      check(of(ConduitEvents.turnFinished)).isEmpty();
+      check((await shown()).last.$3).isTrue();
+
+      // Said while nobody heard it, where Hermes is away.
+      kept.add({
+        ...numbered(12, 'message.delta', {'text': ' Bell 2 rings.'}),
+        'admission_id': 'adm-1',
+      });
+      if (away) {
+        gateway.refuseSockets = false;
+        await desktop().readQueue('stored-1');
+        kept.add({
+          ...numbered(13, 'message.delta', {'text': ' Bell 3 rings.'}),
+          'admission_id': 'adm-1',
+        });
+      }
+      gateway.frame(kept.last);
+      final words = 'Bell 1 rings. Bell 2 rings.${away ? ' Bell 3 rings.' : ''}';
+      await says(words);
+      final stopped = asked('prompt.cancel');
+      await turns.stop(_chat);
+      await stopped;
+      await event(ConduitEvents.turnFinished);
+      await asksNoMore();
+      check((await shown()).last).equals(('assistant', words, false));
+      check((await turns.readChat(_chat)).messages.last.content).equals(words);
+      if (!away) check(sent({'prompt.cancel'})).length.equals(2);
+    });
+  }
+
+  // Hermes no longer has what was said meanwhile, but stores the answer whole.
+  for (final (atEnd, stops) in [(false, false), (true, false), (false, true)]) {
+    test('begun in the open chat, it is whole after ${stops ? 'a Stop' : 'its end'} '
+        'where words were missed ${atEnd ? 'at its end' : 'in its middle'}',
+        () async {
+      await beginsInTheOpenChat();
+      gateway.answers['session.events.since'] = (_) => {
+        'epoch': 'epoch-1',
+        'truncated': true,
+        'events': const <Object?>[],
+      };
+      gateway.answers['prompt.receipt'] = (_) => {
+        'admission_id': 'adm-1',
+        'status': running ? 'started' : 'terminal',
+      };
+      const whole = 'Bell 1 rings. Bell 2 rings. Bell 3 rings.';
+      void over() {
+        running = false;
+        pending = [];
+        rows.add(row(14, 'assistant', whole));
+      }
+
+      if (atEnd) over();
+      final again = asked('session.events.since', answers: true);
+      await gateway.dropSockets();
+      await again;
+      if (!atEnd) {
+        await asksNoMore();
+        gateway.frame({
+          ...numbered(30, 'message.delta', {'text': ' Bell 3 rings.'}),
+          'admission_id': 'adm-1',
+        });
+        await says('Bell 1 rings. Bell 3 rings.');
+        over();
+        if (stops) await turns.stop(_chat);
+        for (final event in [
+          numbered(31, 'message.complete'),
+          numbered(32, 'session.info', {'running': false, 'pending': pending}),
+        ]) {
+          gateway.frame({...event, 'admission_id': 'adm-1'});
+        }
+      }
+      await event(ConduitEvents.turnFinished);
+      await asksNoMore();
+      check((await shown()).skip(2)).deepEquals([
+        ('user', 'Ring the bells.', false),
+        ('assistant', whole, false),
+      ]);
+    });
+  }
 
   for (final (what, followed) in [
     ('a turn that was there', false),

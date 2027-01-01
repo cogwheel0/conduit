@@ -169,6 +169,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // since live events moved [lastSeq] past the gap.
     // Nor are another device's files told here.
     var unrecoveredGap = follows != null && !follows.queuedHere;
+    // From where words are missing, until they are back or given up. What came since is
+    // held till then, over every try: told before, it would hide the hole.
+    ({int? seq, String? epoch, bool hadGap})? missing;
+    var wordsMissed = false;
     // The socket dropped again while a reconciliation ran: another follows.
     var droppedAgain = false;
     final eventsBeforePromptAcknowledgement = Queue<HermesDesktopEvent>();
@@ -220,6 +224,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           held.removeFirst();
           heldOverflowed = true;
         }
+        reach.heard();
         return;
       }
       if (!promptAcknowledged) {
@@ -500,19 +505,25 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     void reconcileAfterDisconnect() {
       disconnectReconciliationRunning = true;
       droppedAgain = false;
-      final replayFrom = lastSeq;
       // A session authority numbers each session's events in an epoch of its own.
-      final epochBefore = canonical ? seqDomain?.$2 : replayEpoch;
+      // A gap left by an earlier drop stays open whatever this pass recovers.
+      if (missing == null) controller.add(const HermesWordsMissed(missed: true));
+      final (seq: replayFrom, epoch: epochBefore, hadGap: gapBefore) =
+          missing ??= (
+            seq: lastSeq,
+            epoch: canonical ? seqDomain?.$2 : replayEpoch,
+            hadGap: unrecoveredGap,
+          );
       final replayable =
           replayFrom != null &&
           epochBefore != null &&
           seqDomain == (activeRuntimeId, epochBefore);
-      // Open until what the socket missed comes back; a gap left by an
-      // earlier drop stays open whatever this pass recovers.
-      final gapBefore = unrecoveredGap;
+      // Open until what the socket missed comes back.
       unrecoveredGap = true;
-      heldOverflowed = false;
-      if (replayable) heldForReplay = Queue<HermesDesktopEvent>();
+      if (replayable && heldForReplay == null) {
+        heldForReplay = Queue<HermesDesktopEvent>();
+        heldOverflowed = false;
+      }
       void releaseHeld() {
         final held = heldForReplay;
         heldForReplay = null;
@@ -529,6 +540,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         try {
           final reconciled = await _resumeSnapshot(storedId, refresh: true);
           if (terminal) return;
+          var isWhole = false;
           final epochNow = _replayEpochOf(_rpc.readyPayload);
           if (replayable &&
               (canonical || epochNow == epochBefore) &&
@@ -539,8 +551,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
               after: replayFrom,
               epoch: epochBefore,
             );
+            // Asked again on the next socket.
+            if (missed == null && droppedAgain) return;
             if (missed != null) {
-              if (!heldOverflowed) unrecoveredGap = gapBefore;
+              isWhole = !heldOverflowed;
+              if (isWhole) unrecoveredGap = gapBefore;
               for (final event in missed) {
                 if (terminal) break;
                 handleEvent(event, replayed: true);
@@ -549,6 +564,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           }
           replayEpoch = epochNow;
           if (heldOverflowed) unrecoveredGap = true;
+          if (!isWhole) wordsMissed = true;
+          missing = null;
+          if (!wordsMissed) controller.add(const HermesWordsMissed(missed: false));
           releaseHeld();
           if (terminal) return;
           binding = reconciled.binding;
@@ -609,7 +627,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           finish(authoritativeIdle: !sessionRunning);
           if (!unrecoveredGap) _emitTranscriptChange(storedId);
         } catch (error) {
-          releaseHeld();
           if (hermesOutOfReach(error)) {
             unreached = error;
             droppedAgain = true;
@@ -768,7 +785,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             .where((event) => event.admissionId != admissionId)
             .forEach(_eventBuffer.add);
       }
-      if (follows.socket != _rpc.socketGeneration) reconcileAfterDisconnect();
+      if (!terminal && follows.socket != _rpc.socketGeneration) {
+        reconcileAfterDisconnect();
+      }
       return response();
     }
     if (truncateBeforeRowId != null) {

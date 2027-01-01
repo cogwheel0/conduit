@@ -61,6 +61,35 @@ extension _HermesElsewhere on TurnsService {
     }
   }
 
+  /// Reads session [id] again once a turn of [session] is over, where words of it were
+  /// said while Hermes was out of reach: it stores them, in a moment at the latest.
+  Future<void> _fillHermesHoles(_ChatSession session, String id) async {
+    final service = _container.read(hermesApiServiceProvider);
+    bool wanted() =>
+        !_disposed &&
+        !session.scope.isDisposed &&
+        !TurnsService._busy(session) &&
+        identical(_container.read(hermesApiServiceProvider), service) &&
+        hermesAnswersHaveHoles(session.scope.container);
+    for (var tries = 1; tries <= 4 && wanted(); tries++) {
+      try {
+        final rows = await _hermes?.transcript(id, reload: true);
+        if (rows == null || !wanted()) return;
+        session.scope.container
+            .read(chatMessagesProvider.notifier)
+            .setMessages(_withHermesTurns(session, id, rows));
+        _announce(hermesChatId(id));
+      } on Object catch (error) {
+        DebugLogger.warning(
+          'missed-words-not-read',
+          scope: 'daemon/turns',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+      if (wanted()) await _pause(Duration(seconds: 1 << tries));
+    }
+  }
+
   /// What [read] gives, asked for again a few times where it fails: nothing else would
   /// come to have it read. Not where [while_] no longer holds.
   Future<T> _untilRead<T>(
@@ -78,15 +107,31 @@ extension _HermesElsewhere on TurnsService {
     }
   }
 
+  /// Whether [answer] is to a turn that something else began, which is followed here.
+  bool _isHermesElsewhere(ChatMessage answer) =>
+      isRestoredHermesDesktopRunningMessage(answer) ||
+      _container.read(followedHermesAnswersProvider).containsKey(answer.id);
+
   /// Stops [turn], which something else began. Where Hermes refuses, it goes on.
   Future<void> _stopHermesSession(_ChatSession session, _Turn turn) async {
     final stopped = await session.scope.container.read(
       stopGenerationSettledProvider,
     )();
-    if (stopped || turn.finished || session.scope.isDisposed) return;
+    if (stopped) {
+      // Hermes can say for a moment that it runs.
+      final service = _container.read(hermesApiServiceProvider);
+      if ((service, hermesSessionOf(turn.chatId))
+          case (final HermesDesktopApiService service, final id?)) {
+        session.hermesTurnStopped =
+            service.runningTurnFor(id)?.id ?? session.hermesTurnStopped;
+      }
+      return;
+    }
+    if (turn.finished || session.scope.isDisposed) return;
     turn.stopped = false;
     // What came meanwhile was left unread.
     session.hermesReads?.call();
+    _project(session);
     throw const RpcError(
       code: ConduitErrorCodes.connectionFailed,
       retryable: true,

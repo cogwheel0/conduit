@@ -75,6 +75,7 @@ final class _HermesRunProjection {
 
   /// What finds the turn in a transcript ([HermesKeptTurn]).
   Set<int> turnRowIds = const <int>{};
+  bool hasHoles = false;
   ChatMessage? question;
   int lastRowBefore = 0;
   int askedSinceRow = 0;
@@ -123,6 +124,7 @@ final class _HermesRunProjection {
       HermesKeptTurn(
         answer: message,
         finished: finalized,
+        hasHoles: hasHoles,
         rows: turnRowIds,
         question: finalized && takenOff ? null : question,
         after: lastRowBefore,
@@ -219,6 +221,23 @@ final class _HermesProjectionPersistenceContext {
   /// that missing lookup as an unmanaged test database and issue SQL against a
   /// closing executor.
   final bool databaseRequiresLifetimeLease;
+}
+
+/// Whether one of the answers that [container]'s chat shows lacks words that Hermes
+/// stores: nobody has read them there yet.
+bool hermesAnswersHaveHoles(ProviderContainer container) {
+  final shown = {
+    for (final message in container.read(chatMessagesProvider)) message.id,
+  };
+  return container
+      .read(_hermesRunProjectionStoreProvider)
+      ._finalized
+      .any(
+        (projection) =>
+            projection.hasHoles &&
+            !projection.recoveryDelivered &&
+            shown.contains(projection.message.id),
+      );
 }
 
 /// Whether answer [answerId] of chat [chatId] is being written here.
