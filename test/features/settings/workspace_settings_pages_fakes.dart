@@ -21,6 +21,31 @@ WorkspaceModelSummary _writableModel({bool active = true}) =>
       meta: const {'description': 'Answers about orbits'},
     );
 
+WorkspacePromptSummary _prompt({
+  bool writeAccess = true,
+  List<String> tags = const ['travel'],
+  String? versionId = 'v2',
+  String content = 'List what to pack for {{destination}}.',
+  bool isActive = true,
+}) => WorkspacePromptSummary(
+  isActive: isActive,
+  id: 'prompt-1',
+  command: 'packing-list',
+  name: 'Packing List',
+  content: content,
+  userId: 'user-1',
+  tags: tags,
+  versionId: versionId,
+  writeAccess: writeAccess,
+  accessGrants: const [
+    WorkspaceAccessGrant(
+      principalType: WorkspacePrincipalType.group,
+      principalId: 'group-1',
+      permission: WorkspaceGrantPermission.read,
+    ),
+  ],
+);
+
 final class _Models extends WorkspaceModels {
   /// Holds the answers to a switch, when a test sets it.
   AskedSides? switching;

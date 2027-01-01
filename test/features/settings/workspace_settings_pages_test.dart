@@ -62,31 +62,6 @@ List<WorkspaceAccessGrantInput> _withoutEveryone(
     if (grant.principalId != '*') grant,
 ];
 
-WorkspacePromptSummary _prompt({
-  bool writeAccess = true,
-  List<String> tags = const ['travel'],
-  String? versionId = 'v2',
-  String content = 'List what to pack for {{destination}}.',
-  bool isActive = true,
-}) => WorkspacePromptSummary(
-  isActive: isActive,
-  id: 'prompt-1',
-  command: 'packing-list',
-  name: 'Packing List',
-  content: content,
-  userId: 'user-1',
-  tags: tags,
-  versionId: versionId,
-  writeAccess: writeAccess,
-  accessGrants: const [
-    WorkspaceAccessGrant(
-      principalType: WorkspacePrincipalType.group,
-      principalId: 'group-1',
-      permission: WorkspaceGrantPermission.read,
-    ),
-  ],
-);
-
 final class _Tools extends WorkspaceTools {
   @override
   Future<WorkspaceCollectionState<WorkspaceToolSummary>> build() async =>
