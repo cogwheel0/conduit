@@ -20,14 +20,6 @@ impl Transcript {
         Spot::Elsewhere
     }
 
-    /// Whether the messages have the keyboard and no control among them, as after a
-    /// click on one.
-    pub fn rests_on_messages(&self, window: &Window, cx: &App) -> bool {
-        self.focus.is_focused(window)
-            || (self.rows.values().filter_map(|row| row.row_focus(cx)))
-                .any(|row| row.is_focused(window))
-    }
-
     /// Whether row `ix` was drawn last frame (so its controls were Tab
     /// stops): GPUI's list draws only the rows on screen.
     pub(super) fn on_screen(&self, ix: usize) -> bool {

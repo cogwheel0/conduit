@@ -2,10 +2,12 @@
 
 use gpui_kit::base::Root;
 use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::Paste;
 use gpui_kit::{App, Context, Subscription, Window};
 
 use super::{MainWindow, Page};
 use crate::stores::navigation::Selection;
+use crate::views::notes::list::SelectNext;
 
 /// What had the keyboard is gone, as a field that closed: with it nowhere, actions start at
 /// no element under the window's own, past its handlers, and the menus read as unavailable.
@@ -40,11 +42,16 @@ pub(super) fn settles_when_lost(window: &mut Window, cx: &mut Context<MainWindow
 }
 
 impl MainWindow {
-    /// Nothing in the window has the keyboard that Space is for.
+    /// Whether Space is free to talk: the keyboard is nowhere that takes text or a press.
+    /// Words that can only be selected are no such place, as an answer's, nor is what
+    /// merely holds other things.
     pub(super) fn space_talks(&self, window: &Window, cx: &App) -> bool {
-        let chat = self.chat_pane.read(cx).chat.as_ref();
-        self.focus.is_focused(window)
-            || chat.is_some_and(|c| c.transcript.read(cx).rests_on_messages(window, cx))
+        // Fields, buttons, lists and the terminal.
+        let control = window.focused(cx).is_some_and(|on| on.tab_stop);
+        // A note's text, and the list of notes, aren't always Tab stops.
+        let text = window.is_action_available(&Paste, cx);
+        let list = window.is_action_available(&SelectNext, cx);
+        !(control || text || list)
     }
 
     /// Takes the keyboard back from the window itself, or from nothing drawn: to the chat's

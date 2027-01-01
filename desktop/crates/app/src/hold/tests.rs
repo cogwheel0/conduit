@@ -2,8 +2,8 @@ use std::cell::Cell;
 
 use conduit_protocol::{CallState, methods};
 use gpui_kit::{
-    Entity, KeyBinding, KeyDownEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,
-    point, px,
+    Entity, KeyBinding, KeyDownEvent, Keystroke, Modifiers, MouseDownEvent, MouseUpEvent,
+    TestAppContext, VisualTestContext, point, px,
 };
 use serde_json::{Value, json};
 
@@ -73,7 +73,8 @@ fn with_a_call(
             "summary": {"id": "chat-a", "title": "Tide tables", "updatedAtMs": 2},
             "messages": [
                 {"id": "u1", "role": "user", "content": "When is low tide?", "timestampMs": 1},
-                {"id": "a1", "role": "assistant", "content": "At noon.", "timestampMs": 2},
+                {"id": "a1", "role": "assistant", "content": "At noon.", "timestampMs": 2,
+                 "blocks": [{"kind": "text", "markdown": "At noon."}]},
             ],
         }}))
     });
@@ -484,27 +485,108 @@ fn a_key_that_isnt_down_is_let_go(cx: &mut TestAppContext) {
     IS_DOWN.set(None);
 }
 
-/// Space talks after a click in the call's strip or on a message, which take the
-/// keyboard from the window itself.
+/// Space talks wherever a click in the chat leaves the keyboard: in the call's strip, on a
+/// question, on the words of an answer, one of them selected or not. On a button it is the
+/// button's.
 #[gpui_kit::test]
 fn space_talks_after_a_click_in_the_chat(cx: &mut TestAppContext) {
-    for clicked in ["call-strip", "question-bubble-u1"] {
+    use conduit_components::views::focus::KeyboardAccess;
+    for (clicked, clicks, then_tab) in [
+        ("call-strip", 1, false),
+        ("question-bubble-u1", 1, false),
+        ("answer-text-a1", 1, false),
+        ("answer-text-a1", 2, false),
+        ("answer-text-a1", 1, true),
+    ] {
+        let what = format!("{clicked}, clicks: {clicks}, then Tab: {then_tab}");
         let (daemon, _, view, vcx) = with_a_call(cx);
-        // The keyboard moves in a window in front alone.
-        vcx.update(|window, _| window.activate_window());
+        vcx.update(|window, cx| {
+            cx.set_global(KeyboardAccess { all_controls: true });
+            // The keyboard moves in a window in front alone.
+            window.activate_window();
+        });
         redraw(vcx);
         let at = vcx.debug_bounds(clicked).expect(clicked);
-        let words = point(at.left() + px(12.), at.top() + px(12.));
-        vcx.simulate_click(words, Modifiers::default());
+        let position = point(at.left() + px(8.), at.top() + px(8.));
+        for click_count in 1..=clicks {
+            vcx.simulate_event(MouseDownEvent {
+                position,
+                button: MouseButton::Left,
+                modifiers: Modifiers::default(),
+                click_count,
+                first_mouse: false,
+            });
+            vcx.simulate_event(MouseUpEvent {
+                position,
+                button: MouseButton::Left,
+                modifiers: Modifiers::default(),
+                click_count,
+            });
+        }
         redraw(vcx);
-        let moved = view.update_in(vcx, |v, window, cx| {
-            !gpui_kit::Focusable::focus_handle(v, cx).is_focused(window)
+        let words = vcx.update(|window, _| {
+            let innermost = window.context_stack().pop();
+            innermost.is_some_and(|c| c.contains("TextView"))
         });
-        assert_eq!(moved, clicked != "call-strip", "{clicked}");
+        assert_eq!(words, clicked == "answer-text-a1", "{what}");
+        let selected = view.read_with(vcx, |v, cx| {
+            let chat = v.chat_pane.read(cx).chat.as_ref().expect("an open chat");
+            chat.transcript.read(cx).selected_reply_text(cx)
+        });
+        assert_eq!(selected.is_some(), clicks == 2, "{what}: {selected:?}");
+        if then_tab {
+            vcx.update(|window, cx| window.focus_next(cx));
+            redraw(vcx);
+            let button = vcx.update(|window, cx| window.focused(cx).is_some_and(|f| f.tab_stop));
+            assert!(button, "{what}");
+        }
         key("space", false, vcx);
         let begun = daemon.calls::<methods::CallsBeginTalking>().len();
-        assert_eq!(begun, 1, "{clicked}");
+        assert_eq!(begun, usize::from(!then_tab), "{what}");
         vcx.update(|_, cx| space_up(cx));
+    }
+}
+
+/// Nor does Space talk from a note's text or the list of notes, which aren't always Tab
+/// stops.
+#[gpui_kit::test]
+fn space_is_a_notes_own(cx: &mut TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    use crate::views::notes::pane::tests::bench::detail;
+    let (daemon, stores, view, vcx) = with_a_call(cx);
+    daemon.on::<methods::NotesGet>(|_| Ok(json!({"note": detail("n1", "main", "Ridge at dawn")})));
+    stores.session.update(vcx, |s, cx| {
+        let mut caps = s.system_capabilities.clone().unwrap_or_default();
+        caps.notes = true;
+        s.system_capabilities = Some(caps);
+        cx.notify();
+    });
+    vcx.update(|window, _| window.activate_window());
+    for (item, text) in [
+        (AreaItem::AllNotes, false),
+        (AreaItem::Note("n1".into()), true),
+    ] {
+        stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
+        redraw(vcx);
+        let notes = view.read_with(vcx, |v, cx| v.area_pane.read(cx).notes.clone());
+        notes.update_in(vcx, |a, window, cx| match a.note_pane().cloned() {
+            Some(pane) if text => pane.update(cx, |p, cx| p.focus_text(window, cx)),
+            _ => {
+                let list = gpui_kit::Focusable::focus_handle(a.list.read(cx), cx);
+                window.focus(&list, cx);
+            }
+        });
+        redraw(vcx);
+        // The list as without Full Keyboard Access: no Tab stop either.
+        let takes = vcx.update(|window, cx| {
+            let on = window.focused(cx).expect("somewhere");
+            let innermost = window.context_stack().pop().expect("a context");
+            (innermost.contains("NotesList"), on.tab_stop)
+        });
+        assert_eq!(takes, (!text, false), "text: {text}");
+        key("space", false, vcx);
+        let begun = daemon.calls::<methods::CallsBeginTalking>().len();
+        assert_eq!(begun, 0, "text: {text}");
     }
 }
 
