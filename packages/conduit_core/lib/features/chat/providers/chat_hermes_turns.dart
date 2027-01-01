@@ -2232,8 +2232,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
     onRunStarting?.call();
     // A Desktop gateway keeps the session's history itself.
     if (responseStartsNewChain && !isDesktop) noteLeftOut(responseHistory);
+    final source = _hermesSource(ref);
     await dispatchHermesTurn(
-      source: _hermesSource(ref),
+      source: source,
       // The Desktop gateway's connects and opens the session; its prompt is
       // sent under its stream.
       startThrows: _followed[owner] != null
@@ -2264,7 +2265,9 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           cancelToken: turnCancelToken,
         ),
         _ => throw StateError('Hermes turn transport is unavailable.'),
-      }).whenComplete(onAsked),
+      }, onStopFailed: () => reportTerminalCleanupError(
+        answerErrorFor(AnswerErrorCode.hermesUnsure, source),
+      )).whenComplete(onAsked),
       sensitiveValues: hermesSentSecrets(service),
       recoverResponse: _hermesRecoverer(ref, service, owner),
       reach: _hermesReachWait(ref, owner),

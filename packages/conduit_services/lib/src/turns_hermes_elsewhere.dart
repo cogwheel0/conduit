@@ -23,21 +23,35 @@ extension _HermesElsewhere on TurnsService {
         : null;
   }
 
-  /// Whether the page of [chatId] still ends in an answer that was left at its Hermes, as
-  /// another connection came into use, and that one is in use again: the page has only
-  /// the beginning. Another Hermes can have a session of the same id.
+  /// Whether the page of [chatId] still ends in an answer that its Hermes can have gone
+  /// on with, and that one is in use: it was left there, as another connection came into
+  /// use, or stopped while that couldn't be told. The page has only the beginning.
+  /// Another Hermes can have a session of the same id.
   bool _endsInLeftAnswer(String chatId) {
     final session = _sessionOf(chatId);
     final id = hermesSessionOf(chatId);
     if (session == null || id == null || session.scope.isDisposed) return false;
     final answer = session.scope.messages.lastOrNull;
-    return answer?.metadata?[kMessageServerUnfinishedMetadataKey] == true &&
+    return (answer?.metadata?[kMessageServerUnfinishedMetadataKey] == true ||
+            answer?.error?.turnMayHaveRun == true) &&
         (answer?.metadata?[kHermesConnectionIdentityMetadataKey] ??
                 TurnsService._hermesConnectionOf(
                   session.scope.conversation,
                   id,
                 )) ==
             _hermes?.connection.identity;
+  }
+
+  /// Whether [shown], a page, ends in an answer that Hermes may not have finished, and
+  /// [rows], its copy, don't have that to its end. It may not even have the question.
+  static bool _mayLack(List<ChatMessage> rows, List<ChatMessage> shown) {
+    if (shown.lastOrNull?.error?.turnMayHaveRun != true) return false;
+    final asked = shown.where((message) => message.role == 'user');
+    final has = rows.where((message) => message.role == 'user');
+    return asked.isEmpty ||
+        has.length < asked.length ||
+        !hermesSameQuestion(has.last, asked.last) ||
+        !hermesRowsEndInWords(rows);
   }
 
   /// Reads session [id] again after an undo elsewhere, or for an answer that was left
@@ -62,6 +76,7 @@ extension _HermesElsewhere on TurnsService {
         return;
       }
       final session = _sessionOf(chatId);
+      if (session != null && _mayLack(rows, session.scope.messages)) return;
       if (session != null &&
           !session.root &&
           !session.scope.isDisposed &&
@@ -133,6 +148,25 @@ extension _HermesElsewhere on TurnsService {
         if (!while_()) rethrow;
       }
     }
+  }
+
+  /// Has the windows read the chat again where answer [id], which is stopped here, gets
+  /// its failure only once its turn is over: Hermes can take a while to refuse a Stop.
+  void _hearLateFailure(_ChatSession session, String id) {
+    if (session.scope.isDisposed) return;
+    session.lateFailure?.close();
+    session.lateFailure = session.scope.container.listen<Object?>(
+      chatMessagesProvider.select(
+        (messages) =>
+            messages.where((message) => message.id == id).firstOrNull?.error,
+      ),
+      (_, error) {
+        final chatId = session.chatId;
+        if (error != null && chatId != null && !TurnsService._busy(session)) {
+          _announce(chatId);
+        }
+      },
+    );
   }
 
   /// Whether [answer] is to a turn that something else began, which is followed here.

@@ -101,11 +101,13 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
     show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
-    show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage;
+    show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage, hermesSameQuestion;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart'
+    show hermesRowsEndInWords;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         FolderMachine,
@@ -3115,6 +3117,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_answerOf(session, turn) case final it? when _isHermesElsewhere(it)) {
       await _stopHermesSession(session, turn);
     } else if (turn.clientOwned) {
+      _hearLateFailure(session, turn.messageId);
       await _stopClientRun(session, turn);
     } else {
       await _stopInScope(session);

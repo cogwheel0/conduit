@@ -144,9 +144,19 @@ final class _HermesRunProjection {
 
   /// Notes the row that the started [turn] comes after.
   Future<HermesResponseStream> started(
-    Future<HermesResponseStream> turn,
-  ) async {
+    Future<HermesResponseStream> turn, {
+    required void Function() onStopFailed,
+  }) async {
     final stream = await turn;
+    unawaited(
+      stream.stopFailed?.then((_) {
+        try {
+          onStopFailed();
+        } catch (_) {
+          // Its chat is closed by now: nobody is left to tell.
+        }
+      }),
+    );
     unawaited(
       stream.newestRowBefore?.then((row) {
         sentAfterRow = row;

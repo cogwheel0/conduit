@@ -109,6 +109,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     var promptAcknowledged = follows != null;
     var promptUnsure = false;
     var transcriptCut = false;
+    final stopFailed = Completer<void>();
     HermesResponseStream response() => HermesResponseStream(
       events: controller.stream,
       sessionId: storedId,
@@ -116,6 +117,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       promptUnsure: () => promptUnsure && !promptAcknowledged,
       transcriptCut: () => transcriptCut,
       newestRowBefore: newestRow,
+      stopFailed: stopFailed.future,
     );
     // Set once the gateway shows this turn running. Until then an idle
     // `session.info` is left over from before the prompt (session setup, a
@@ -703,7 +705,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             },
           );
         }
-      } catch (_) {}
+      } catch (_) {
+        final isStop = cancelToken?.cancelError?.error == kHermesTurnStopped;
+        if (isStop && !stopFailed.isCompleted) stopFailed.complete();
+      }
     }
 
     // A session authority cuts the transcript as an edit of its own, before

@@ -14,6 +14,7 @@ final class HermesResponseStream {
     this.promptUnsure,
     this.transcriptCut,
     this.newestRowBefore,
+    this.stopFailed,
   });
 
   final Stream<HermesRunEvent> events;
@@ -35,6 +36,9 @@ final class HermesResponseStream {
   /// names is another turn's, also one that this device never read. Null where
   /// Hermes can't say.
   final Future<int?>? newestRowBefore;
+
+  /// Completes once Hermes refused a Stop, or didn't hear it: the turn can go on there.
+  final Future<void>? stopFailed;
 }
 
 final class HermesDesktopSessionOptions {

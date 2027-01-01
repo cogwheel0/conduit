@@ -9,6 +9,8 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show HermesSessionSummary;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show hermesChatDrafts;
+import 'package:conduit_core/models/chat_message.dart' show ChatMessage;
+import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -21,11 +23,14 @@ import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_hermes_gateway.dart';
 import 'support/window.dart';
+
+part 'hermes_running_turn_stopped_cases.dart';
 
 const _chat = 'local:hermes_stored-1';
 
@@ -40,6 +45,7 @@ void main() {
   late HermesCardsService cards;
   late Future<void> Function() quit;
   late HermesService hermes;
+  late ProviderContainer core;
   late HermesDesktopApiService Function() desktop;
 
   /// Once this device has given what it keeps of the chat, as it does for each read.
@@ -251,7 +257,7 @@ void main() {
       'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
     };
     events = EventBus();
-    final container = runtime.container;
+    final container = core = runtime.container;
     desktop = () =>
         container.read(hermesApiServiceProvider)! as HermesDesktopApiService;
     readsKept = () {
@@ -1164,6 +1170,33 @@ void main() {
       check(seen).deepEquals([if (first != null) 'Bell 1 rings. Bell 3 rings.']);
     });
   }
+
+  _stoppedHereCases(
+    () => (
+      gateway: gateway,
+      events: events,
+      turns: turns,
+      chats: chats,
+      core: core,
+      desktop: desktop,
+      rows: rows,
+      told: told,
+      arrivals: arrivals,
+    ),
+    runs: (now) {
+      running = now.isNotEmpty;
+      pending = now;
+    },
+    event: event,
+    asked: asked,
+    shown: shown,
+    asksNoMore: asksNoMore,
+    open: open,
+    says: says,
+    numbered: numbered,
+    startedRow: startedRow,
+    row: row,
+  );
 
   test('begun in the open chat, its chat stays as it is where Hermes is switched off '
       'before the missed words are read', () async {
