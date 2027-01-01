@@ -432,7 +432,7 @@ void main() {
       reads.complete();
       return held.future;
     };
-    frame('clarify.settled', {'prompt_id': 'prompt-1'});
+    frame('session.info', {'running': true, 'pending': pending});
     await reads.future;
     gateway.frame(numbered(8, 'message.delta', {'text': 'It is tidy.'}));
     await event(
