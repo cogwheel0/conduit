@@ -68,6 +68,7 @@ class ActiveChatIds extends _$ActiveChatIds {
   @override
   Set<String> build() {
     ref.onDispose(_startedAgain.close);
+    ref.onDispose(_idle.close);
     return const <String>{};
   }
 
@@ -112,6 +113,27 @@ class ActiveChatIds extends _$ActiveChatIds {
     final again = state.contains(chatId);
     setActive(chatId);
     if (again && !_startedAgain.isClosed) _startedAgain.add(chatId);
+  }
+
+  final _idle = StreamController<String>.broadcast(sync: true);
+
+  /// Each chat the server says runs nothing, or no answer, any more; never one
+  /// that only lost its mark, as all do when another account comes into use.
+  ///
+  /// It can say so twice of an answer: its list names a chat only until the
+  /// answer is finished ([endedHere] goes by that), and the event comes once the
+  /// follow-ups and the title are made too, which can take far longer.
+  Stream<String> get idle => _idle.stream;
+
+  /// The server says that nothing runs in [chatId] any more.
+  void ended(String chatId) {
+    setInactive(chatId);
+    if (!_idle.isClosed) _idle.add(chatId);
+  }
+
+  /// [ended], for an answer to a question asked at [token].
+  void endedIfUnchanged(String chatId, int? token) {
+    if (_activationToken[chatId] == token) ended(chatId);
   }
 
   /// Mark a chat as active (background task running).
@@ -185,8 +207,10 @@ class ActiveChatIds extends _$ActiveChatIds {
     }
     if (since == null) _changedAt.clear();
     _endedHere.retainAll(next);
+    final ended = since == null ? const <String>{} : state.difference(next);
     state = next;
     _keepOnlyTasks(next.contains);
+    if (!_idle.isClosed) ended.forEach(_idle.add);
   }
 }
 
@@ -563,7 +587,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
         }
         if (!ref.mounted || !identical(timer, _askAgain)) return;
         if (!identical(api, ref.read(apiServiceProvider))) break;
-        if (runs == false) chats.setInactiveIfUnchanged(id, token);
+        if (runs == false) chats.endedIfUnchanged(id, token);
         runs == null ? failed = true : answered = true;
         if (!reached) {
           // Nor would it answer about the others.
@@ -598,7 +622,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       return false;
     }
     for (final MapEntry(key: id, value: token) in tokens.entries) {
-      if (!running.contains(id)) chats.setInactiveIfUnchanged(id, token);
+      if (!running.contains(id)) chats.endedIfUnchanged(id, token);
     }
     return true;
   }
@@ -621,7 +645,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     if (active) {
       notifier.started(chatId);
     } else {
-      notifier.setInactive(chatId);
+      notifier.ended(chatId);
       final idle = _untilIdle[chatId];
       if (idle != null && !idle.isCompleted) idle.complete();
     }

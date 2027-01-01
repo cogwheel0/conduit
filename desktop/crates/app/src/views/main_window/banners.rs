@@ -1,8 +1,9 @@
 //! The window's banner, and where it lies. One that stays (the server out of reach, a
-//! server newer than the app, a proxy's sign-in, What's New) floats over the lower edge of
-//! an area's page: over none of its controls, and nothing moves for it. In an editor that has
-//! its Save there, it stands on that. Over a terminal's console, over a chat, a channel and
-//! a group chat, and while the connection is made again, it floats under the toolbar.
+//! server newer than the app, a proxy's sign-in, a calendar that may be out of date, What's
+//! New) floats over the lower edge of an area's page: over none of its controls, and nothing
+//! moves for it. In an editor that has its Save there, it stands on that. Over a terminal's
+//! console, over a chat, a channel and a group chat, and while the connection is made again,
+//! it floats under the toolbar.
 
 use gpui_kit::Div;
 
@@ -22,6 +23,15 @@ pub(super) struct Banners {
 }
 
 impl MainWindow {
+    /// Not beside the offline notice, which says why: it comes once that has gone, if the
+    /// calendar was not read again by then.
+    fn stale_agenda(&self, cx: &App) -> Option<Div> {
+        let shown = self.area_pane.read(cx).item(cx) == Some(AreaItem::Calendar);
+        (shown && !self.shows_chat(cx))
+            .then(|| crate::views::calendar::stale::banner(&self.stores.calendar, cx))
+            .flatten()
+    }
+
     /// Before the page is drawn: it leaves room at its end.
     pub(super) fn banners(
         &mut self,
@@ -47,6 +57,7 @@ impl MainWindow {
             // A server newer than this app knows; after an update, What's
             // New. Each until it is put away.
             _ if shows_main => proxy_sign_in_again::banner(&self.proxy, cx)
+                .or_else(|| self.stale_agenda(cx))
                 .or_else(|| server_version_banner(&self.stores.session, cx))
                 .or_else(|| crate::views::release_notes::banner(window, cx)),
             _ => None,

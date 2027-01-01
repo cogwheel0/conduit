@@ -453,6 +453,33 @@ final class _OpenConnection {
   final Map<String, int> offers = {};
 }
 
+/// What comes of the turn of [admissionId], until it is taken or the turn is over.
+final class HermesHeldEvents {
+  HermesHeldEvents(this.admissionId);
+
+  static const _most = 4096;
+
+  final String admissionId;
+  final _held = Queue<HermesDesktopEvent>();
+
+  /// Whether it still takes any.
+  bool open = true;
+
+  void add(HermesDesktopEvent event) {
+    if (!open || event.admissionId != admissionId) return;
+    _held.addLast(event);
+    if (_held.length > _most) _held.removeFirst();
+    open = event.type != 'session.info' || event.payload['running'] != false;
+  }
+
+  List<HermesDesktopEvent> take() {
+    open = false;
+    final held = _held.toList(growable: false);
+    _held.clear();
+    return held;
+  }
+}
+
 final class HermesDesktopEventBuffer {
   HermesDesktopEventBuffer({
     this.maximumPerSession = 4096,

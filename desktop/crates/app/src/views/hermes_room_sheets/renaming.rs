@@ -5,6 +5,7 @@
 use conduit_protocol::NoticeLevel;
 
 use super::*;
+use crate::stores::hermes_admin::follow::unless_left;
 use crate::stores::hermes_rooms::RoomKey;
 use crate::stores::rpc::Rpc;
 use crate::stores::toasts::Retry;
@@ -74,15 +75,20 @@ fn send(stores: Stores, rpc: Rpc, before: String, rename: HermesRoomRename, cx: 
     let asked_in = rooms.read(cx).generation();
     // The same after a reconnect, which the generation isn't.
     let of = rooms.read(cx).room_key(&rename.room_id);
+    let opened = stores.hermes_admin.read(cx).opened();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = rpc.call::<methods::HermesRoomsRename>(&rename).await;
         cx.update(|cx| match result {
             Ok(room) => rooms.update(cx, |h, cx| h.patch_listed(room, asked_in, cx)),
             Err(e) => {
                 log::warn!("hermes.rooms.rename: {e}");
-                if rooms.read(cx).room_key(&rename.room_id) == of {
-                    offer_again(stores, before, rename.name, of, cx);
-                }
+                let again = stores.clone();
+                let say = move |cx: &mut App| {
+                    if rooms.read(cx).room_key(&rename.room_id) == of {
+                        offer_again(again, before, rename.name, of, cx);
+                    }
+                };
+                unless_left(&stores, &opened, say, cx);
             }
         });
     })
@@ -240,5 +246,44 @@ mod tests {
             vcx.update(|_, cx| sheet::dismiss(cx));
             vcx.run_until_parked();
         }
+    }
+
+    /// A name refused, and settings saved, are told under the room's own connection.
+    #[gpui_kit::test]
+    fn what_room_info_sent_is_told_under_its_own_connection(cx: &mut TestAppContext) {
+        use crate::views::sheet::bench::{LEAVING, bench, wrongly_told};
+        let mut wrong = vec![];
+        for (field, leaving) in ["name", "purpose"]
+            .iter()
+            .flat_map(|f| LEAVING.map(|l| (f, l)))
+        {
+            let (daemon, stores, vcx) = bench(cx);
+            daemon.returns::<methods::HermesRoomsWatch>(room());
+            daemon.returns::<methods::HermesRoomsSaveContext>(Default::default());
+            let found = wrongly_told(&daemon, &stores, leaving, vcx, |vcx| {
+                stores.hermes_rooms.update(vcx, |h, cx| {
+                    h.show(Some("r1"), cx);
+                    h.on_event(&Event::HermesRoomsChanged(room()), cx);
+                });
+                vcx.update(|window, cx| open_info(stores.clone(), "r1", true, window, cx));
+                vcx.run_until_parked();
+                let answer = match *field {
+                    "name" => daemon.hold::<methods::HermesRoomsRename>(),
+                    _ => daemon.hold::<methods::HermesRoomsSaveContext>(),
+                };
+                let info = open(vcx).expect("Room Info");
+                info.update_in(vcx, |s, window, cx| {
+                    s.type_into(field, "Seed swap", window, cx);
+                    s.save(window, cx);
+                });
+                vcx.run_until_parked();
+                answer
+            });
+            let sent = daemon.calls::<methods::HermesRoomsRename>().len()
+                + daemon.calls::<methods::HermesRoomsSaveContext>().len();
+            assert_eq!(sent, 1, "{field}");
+            wrong.extend(found.map(|found| format!("{field}, {found}")));
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

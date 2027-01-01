@@ -79,6 +79,7 @@ part 'hermes_desktop_gateway_model.dart';
 part 'hermes_desktop_gateway_settings.dart';
 part 'hermes_desktop_gateway_tasks.dart';
 part 'hermes_desktop_live_runtime.dart';
+part 'hermes_desktop_live_words.dart';
 part 'hermes_desktop_queue.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
@@ -957,9 +958,8 @@ final class HermesDesktopApiService
   /// Asks the open chat of [storedId] to read its transcript again.
   void refreshTranscript(String storedId) => _emitTranscriptChange(storedId);
 
-  /// Asks the open chat of [storedId] to read its transcript again after a
-  /// change that shortened it (an undo the chat did not see): the read is
-  /// taken as it is, not refused as an incomplete one.
+  /// [refreshTranscript] after a change that shortened it (an undo the chat did
+  /// not see): the read is taken as it is, not refused as an incomplete one.
   void refreshShortenedTranscript(String storedId) {
     _lastTranscripts.remove(storedId);
     _shortenedTranscripts.add(storedId);

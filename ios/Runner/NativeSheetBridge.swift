@@ -158,7 +158,7 @@ private struct NativeSheetItem {
     let actionValue: Any?
     let url: URL?
     let kind: String
-    let value: Any?
+    var value: Any?
     let placeholder: String?
     let options: [NativeSheetOption]
     let filterAllLabel: String?
@@ -2367,6 +2367,9 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
             onSelect: { [weak self, weak navigation] optionId in
                 guard let self else { return }
                 self.handleCurrentSheetControlChanged(item, value: optionId)
+                if self.activeSheetMode == .resultSheet {
+                    self.activeDetailTableController?.showPick(optionId, for: item.id)
+                }
                 navigation?.popViewController(animated: true)
             },
             onClose: { [weak navigation] in
@@ -6631,9 +6634,10 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     private let onClose: () -> Void
     private var pendingTextValues: [String: String] = [:]
     private var committedTextValues: [String: String] = [:]
-    /// Choices made in tiles and menu rows since Dart last sent the page. A
-    /// choice such as Dark re-themes the sheet, which reloads its rows before
-    /// any new rows arrive, and a speed is not sent back at all, so the rows
+    /// Choices made in tiles and menu rows, and on a result sheet in a list of
+    /// options, since Dart last sent the page. A choice such as Dark re-themes
+    /// the sheet, which reloads its rows before any new rows arrive, and a
+    /// speed or a result sheet's choice is not sent back at all, so the rows
     /// draw this rather than the value they came with.
     private var chosenOptionValues: [String: String] = [:]
     /// Dates and times set in their pickers since Dart last sent the page. A
@@ -7761,7 +7765,21 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     }
 
     private func item(at indexPath: IndexPath) -> NativeSheetItem {
-        tableSections[indexPath.section].items[indexPath.row]
+        var item = tableSections[indexPath.section].items[indexPath.row]
+        if item.kind == "searchablePicker", let chosen = chosenOptionValues[item.id] {
+            item.value = chosen
+        }
+        return item
+    }
+
+    /// Row [itemId] says [optionId], picked in its list, and so does the list
+    /// when it is opened again.
+    fileprivate func showPick(_ optionId: String, for itemId: String) {
+        chosenOptionValues[itemId] = optionId
+        for (section, rows) in tableSections.enumerated() {
+            guard let row = rows.items.firstIndex(where: { $0.id == itemId }) else { continue }
+            tableView.reloadRows(at: [IndexPath(row: row, section: section)], with: .none)
+        }
     }
 
     /// Resets reused accessories and keeps toggles available while reorder handles are visible.

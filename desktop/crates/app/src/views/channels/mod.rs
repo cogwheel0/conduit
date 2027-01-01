@@ -26,6 +26,7 @@ pub mod link;
 pub mod members;
 pub mod model;
 pub mod timeline;
+mod typing;
 pub mod unsent;
 pub mod words;
 
@@ -837,23 +838,6 @@ impl ChannelPane {
 
     // ── Drawing ─────────────────────────────────────────────────────────
 
-    fn typing_line(&self, l: &L10n, t: &ConduitTheme, cx: &App) -> Option<AnyElement> {
-        let text = model::typing_text(&self.store.read(cx).typing, l)?;
-        Some(
-            div()
-                .id("channel-typing")
-                .role(Role::Status)
-                .aria_label(SharedString::from(text.clone()))
-                .px(px(4.))
-                .pb(px(4.))
-                .text_size(px(t.metrics.caption))
-                .italic()
-                .text_color(t.roles.text_subtle)
-                .child(SharedString::from(text))
-                .into_any_element(),
-        )
-    }
-
     fn reply_bar(&self, l: &L10n, t: &ConduitTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let store = self.store.read(cx);
         let id = store.replying_to.clone()?;
@@ -1097,9 +1081,8 @@ impl Render for ChannelPane {
                 .into_any_element();
         }
         let can_post = self.summary(cx).is_none_or(|c| c.can_post);
-        let mut extras = vec![];
-        extras.extend(self.typing_line(&l, &t, cx));
-        extras.extend(self.reply_bar(&l, &t, cx));
+        let extras = self.reply_bar(&l, &t, cx).into_iter().collect();
+        let typing = self.typing_line(&l, &t, cx);
         let main = div()
             .flex_1()
             .min_w_0()
@@ -1107,7 +1090,11 @@ impl Render for ChannelPane {
             .flex()
             .flex_col()
             .child(self.timeline.clone())
-            .child(self.composer_dock(&self.composer, extras, can_post, cx));
+            .child(
+                (div().relative().flex_none().w_full())
+                    .child(self.composer_dock(&self.composer, extras, can_post, cx))
+                    .children(typing),
+            );
         let thread = self
             .thread
             .clone()

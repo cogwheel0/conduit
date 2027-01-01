@@ -21,7 +21,7 @@ pub mod event_sheet;
 pub mod format;
 mod make_default;
 pub mod new_calendar;
-mod stale;
+pub mod stale;
 
 use std::rc::Rc;
 
@@ -53,15 +53,12 @@ use crate::views::status::EndRoom;
 pub const CALENDARS_WIDTH: f32 = 224.;
 const DAY_HEIGHT: f32 = 34.;
 const ITEM_HEIGHT: f32 = 50.;
-const NOTICE_HEIGHT: f32 = 44.;
 /// The agenda's width as the virtual list measures rows (it stretches).
 const AGENDA_WIDTH: f32 = 640.;
 
 /// One row of the agenda as drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AgendaRow {
-    /// The agenda may be out of date.
-    Stale,
     Day(usize),
     /// An item under day `.0`, at `.1` among its items.
     Item(usize, usize),
@@ -70,9 +67,6 @@ pub enum AgendaRow {
 /// The agenda's rows, in order.
 pub fn agenda_rows(agenda: &CalendarAgenda) -> Vec<AgendaRow> {
     let mut rows = vec![];
-    if agenda.stale {
-        rows.push(AgendaRow::Stale);
-    }
     for (d, day) in agenda.days.iter().enumerate() {
         rows.push(AgendaRow::Day(d));
         for i in 0..day.items.len() {
@@ -715,7 +709,6 @@ impl CalendarPane {
         let rows = agenda_rows(&agenda);
         range
             .map(|i| match rows.get(i) {
-                Some(AgendaRow::Stale) => self.stale_row(cx),
                 Some(AgendaRow::Day(d)) => self.day_row(&agenda, *d, cx),
                 Some(AgendaRow::Item(d, n)) => {
                     let item = agenda.days[*d].items[*n].clone();
@@ -970,7 +963,7 @@ impl CalendarPane {
             };
             return message(text, Some(("calendar-retry", l.desktop_try_again(), true)));
         }
-        if agenda.days.is_empty() && !agenda.stale {
+        if agenda.days.is_empty() {
             return message(
                 l.calendar_empty(),
                 agenda
@@ -1001,7 +994,6 @@ impl CalendarPane {
 
 fn height_of(row: &AgendaRow) -> f32 {
     match row {
-        AgendaRow::Stale => NOTICE_HEIGHT,
         AgendaRow::Day(_) => DAY_HEIGHT,
         AgendaRow::Item(..) => ITEM_HEIGHT,
     }
@@ -1160,7 +1152,7 @@ mod tests {
     use super::*;
     use conduit_protocol::{CalendarAgendaDay, CalendarRowTimeDto, CalendarWallTime};
 
-    fn item(key: &str) -> CalendarItemDto {
+    pub(super) fn item(key: &str) -> CalendarItemDto {
         CalendarItemDto {
             key: key.into(),
             kind: "event".into(),
@@ -1210,14 +1202,12 @@ mod tests {
             items,
         };
         let agenda = CalendarAgenda {
-            stale: true,
             days: vec![day(vec![item("a"), item("b")]), day(vec![item("c")])],
             ..Default::default()
         };
         assert_eq!(
             agenda_rows(&agenda),
             [
-                AgendaRow::Stale,
                 AgendaRow::Day(0),
                 AgendaRow::Item(0, 0),
                 AgendaRow::Item(0, 1),

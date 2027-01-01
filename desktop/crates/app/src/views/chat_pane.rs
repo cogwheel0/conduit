@@ -57,6 +57,7 @@ use crate::stores::composer::{
     is_hermes_agent_id,
 };
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::hermes_admin::follow::unless_left;
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
@@ -2907,6 +2908,7 @@ impl ChatPane {
                 chat_id,
                 focus: (!focus.is_empty()).then_some(focus),
             });
+        let opened = self.stores.hermes_admin.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             if result.is_err() {
@@ -2933,7 +2935,11 @@ impl ChatPane {
                 } else {
                     NoticeLevel::Info
                 };
-                this.toast(level, lines.join(" "), cx);
+                let toasts = this.stores.toasts.clone();
+                let say = move |cx: &mut App| {
+                    toasts.update(cx, |t, cx| t.show(level, lines.join(" "), cx))
+                };
+                unless_left(&this.stores, &opened, say, cx);
             });
         })
         .detach();
@@ -6199,7 +6205,7 @@ pub fn failure_text(action: ChatAction, reason: Option<&str>, l10n: &crate::l10n
         (ChatAction::Send, Some("hermesTemporaryChat")) => l10n.hermes_temporary_chat_off(),
         (ChatAction::Send, Some("temporaryChatNotAllowed")) => l10n.temporary_chat_not_allowed(),
         (ChatAction::Rate, _) => l10n.desktop_rating_not_saved(),
-        (ChatAction::StopAnswer, _) => l10n.chat_stop_response_failed(),
+        (ChatAction::Stop | ChatAction::StopAnswer, _) => l10n.chat_stop_response_failed(),
         (ChatAction::Branch | ChatAction::Fork, Some("responseRunning" | "forkConflict")) => {
             l10n.chat_branch_wait_for_response()
         }
