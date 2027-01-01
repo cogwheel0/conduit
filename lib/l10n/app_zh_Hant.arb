@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shell",
   "terminalShellsNote": "即使頁面已關閉，Shell 仍會在伺服器上持續執行，直到你將其結束。",
+  "terminalShellsNoteDirect": "僅列出 Conduit 在此裝置上啟動的 Shell。",
   "terminalShellsNone": "此頁面沒有正在執行的 Shell。",
   "terminalShellsOtherChats": "其他聊天中",
   "terminalShellAnotherChat": "另一個聊天",
@@ -2753,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "無法建立資料夾。",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "無法重新命名資料夾。",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "重新命名資料夾",
   "@workspaceKnowledgeRenameFolder": {
@@ -5942,6 +5947,25 @@
   "artifactNoChanges": "在此處所做的變更不會儲存，頁面也無法使用你的工具。如需這些功能，請在瀏覽器中開啟。",
   "artifactMissingFiles": "此頁面的部分檔案無法在此處載入，因此部分內容可能缺漏。",
   "artifactLeft": "此頁面嘗試前往其他網址，但在此處無法這麼做。如需前往，請在瀏覽器中開啟。",
+  "sidebarLibraryTab": "資料庫",
+  "artifacts": "成品",
+  "artifactsSearch": "搜尋成品",
+  "artifactsAll": "全部",
+  "artifactsMine": "我的",
+  "artifactsShared": "與我分享",
+  "artifactsEmpty": "還沒有成品",
+  "artifactsEmptyHint": "當模型在聊天中為你製作頁面（例如紀錄表或遊戲）時，伺服器會保存它，並在這裡列出。",
+  "artifactsNoMatch": "沒有符合的成品。",
+  "artifactsShowAll": "顯示所有成品",
+  "artifactsLoadFailed": "無法載入你的成品。",
+  "artifactsOffline": "你的成品儲存在你的伺服器上，但目前無法連線至該伺服器。",
+  "artifactsSignedOut": "請重新登入以查看你的成品。",
+  "artifactsNotAllowed": "此帳號無權在此伺服器上使用成品。",
+  "artifactDeleteTitle": "要刪除「{title}」嗎？",
+  "artifactDeleteMessage": "它會從所有分享對象那裡一併刪除，其中儲存的所有內容也會刪除。此動作無法復原。",
+  "artifactNotDeleted": "成品未被刪除。",
+  "artifactDeleteOffline": "無法連線至你的伺服器，成品可能未被刪除。",
+  "artifactOpen": "開啟",
   "artifactUntitled": "無標題頁面",
   "artifactOffline": "此頁面儲存在你的伺服器上，但目前無法連線至該伺服器。",
   "artifactSignedOut": "請重新登入以開啟此頁面。",

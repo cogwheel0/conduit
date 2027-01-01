@@ -1,6 +1,7 @@
 import 'package:conduit/features/chat/widgets/model_selector_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/platform/touch_exploration.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/model_list_tile.dart';
@@ -21,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/screen_reader_stops.dart';
 import '../../../support/temporary_folder.dart';
 
 class _NoActive extends ActiveConversationNotifier {
@@ -157,6 +159,40 @@ void main() {
       tester.getSemantics(title),
       isSemantics(hasExpandedState: true, isExpanded: false),
     );
+    semantics.dispose();
+  });
+
+  testWidgets('a screen reader hears the page\'s title as a heading and each '
+      'model as a button, and its next page brings the next models', (tester) async {
+    touchExploration.value = true;
+    addTearDown(() => touchExploration.value = null);
+    final semantics = tester.ensureSemantics();
+    final models = [
+      for (var i = 0; i < 60; i++)
+        Model(
+          id: 'm$i',
+          name: 'Wren $i',
+          isMultimodal: true,
+          metadata: const {
+            'tags': ['Kit Direct'],
+          },
+        ),
+    ];
+    await openMoreModels(tester, models: models, shown: 'Wren 5');
+
+    final words = [
+      for (final stop in screenReaderStops(tester))
+        if (stop.label.isNotEmpty) stop,
+    ];
+    final title = words.firstWhere((stop) => stop.label == 'More Models');
+    expect(title.flagsCollection.isHeader, isTrue);
+    final at = words.indexWhere((stop) => stop.label.contains('Wren 5'));
+    final row = words[at];
+    expect(row.label, startsWith('Wren 5'));
+    expect(row.label, endsWith('Kit Direct, Multimodal'));
+    expect(words[at + 1].label, startsWith('Wren 6'));
+    expect(row.flagsCollection.isButton, isTrue);
+    expect(await screenReaderNextPage(tester), greaterThan(0));
     semantics.dispose();
   });
 

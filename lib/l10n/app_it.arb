@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shell",
   "terminalShellsNote": "Una shell resta in esecuzione sul server finché non la termini, anche quando la sua pagina è chiusa.",
+  "terminalShellsNoteDirect": "Sono elencate solo le shell avviate da Conduit su questo dispositivo.",
   "terminalShellsNone": "Nessuna shell in esecuzione per questa pagina.",
   "terminalShellsOtherChats": "In altre chat",
   "terminalShellAnotherChat": "Un’altra chat",
@@ -2753,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Impossibile creare la cartella.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Impossibile rinominare la cartella.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Rinomina cartella",
   "@workspaceKnowledgeRenameFolder": {
@@ -5942,6 +5947,25 @@
   "artifactNoChanges": "Le modifiche fatte qui non vengono salvate e la pagina non può usare i tuoi strumenti. Per farlo, aprila in un browser.",
   "artifactMissingFiles": "Non è stato possibile caricare qui alcuni file di questa pagina, quindi alcune parti potrebbero mancare.",
   "artifactLeft": "Questa pagina ha provato ad andare a un altro indirizzo, cosa che qui non è possibile. Per farlo, aprila in un browser.",
+  "sidebarLibraryTab": "Libreria",
+  "artifacts": "Artefatti",
+  "artifactsSearch": "Cerca artefatti",
+  "artifactsAll": "Tutti",
+  "artifactsMine": "I miei",
+  "artifactsShared": "Condivisi con me",
+  "artifactsEmpty": "Ancora nessun artefatto",
+  "artifactsEmptyHint": "Quando un modello crea una pagina per te in una chat, come un registro o un gioco, il tuo server la conserva e la trovi qui.",
+  "artifactsNoMatch": "Nessun artefatto corrisponde.",
+  "artifactsShowAll": "Mostra tutti gli artefatti",
+  "artifactsLoadFailed": "Impossibile caricare i tuoi artefatti.",
+  "artifactsOffline": "I tuoi artefatti si trovano sul tuo server, che al momento non è raggiungibile.",
+  "artifactsSignedOut": "Accedi di nuovo per vedere i tuoi artefatti.",
+  "artifactsNotAllowed": "Questo account non può usare gli artefatti su questo server.",
+  "artifactDeleteTitle": "Eliminare “{title}”?",
+  "artifactDeleteMessage": "Viene eliminato per tutte le persone con cui è condiviso, insieme a tutto ciò che vi è salvato. L'operazione non può essere annullata.",
+  "artifactNotDeleted": "L'artefatto non è stato eliminato.",
+  "artifactDeleteOffline": "Il tuo server non è raggiungibile, quindi l'artefatto potrebbe non essere stato eliminato.",
+  "artifactOpen": "Apri",
   "artifactUntitled": "Pagina senza titolo",
   "artifactOffline": "Questa pagina si trova sul tuo server, che al momento non è raggiungibile.",
   "artifactSignedOut": "Accedi di nuovo per aprire questa pagina.",

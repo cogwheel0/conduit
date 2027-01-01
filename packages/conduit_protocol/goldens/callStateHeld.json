@@ -1,0 +1,19 @@
+{
+  "phase": "listening",
+  "call": 2,
+  "mode": "standard",
+  "chatId": "chat-harbour",
+  "transcript": "When does the tide",
+  "reply": "",
+  "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
+  "level": 0.0,
+  "muted": false,
+  "holdToTalk": true,
+  "held": true,
+  "canPause": false,
+  "canResume": false,
+  "notice": "nothingHeard",
+  "noticeCount": 1
+}

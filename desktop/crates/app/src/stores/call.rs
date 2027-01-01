@@ -497,6 +497,8 @@ impl CallStore {
                 CallNotice::TranscriptionFailed => l10n.voice_call_notice_transcription_failed(),
                 CallNotice::ReplyIncomplete => l10n.voice_call_notice_reply_incomplete(),
                 CallNotice::TranscriptNotSaved => l10n.voice_call_notice_transcript_not_saved(),
+                CallNotice::NothingHeard => l10n.voice_call_notice_nothing_heard(),
+                CallNotice::HoldTooLong => l10n.voice_call_notice_hold_too_long(),
                 CallNotice::Unknown => String::new(),
             };
             if !text.is_empty()
@@ -635,8 +637,9 @@ impl CallStore {
                 // is not kept when it lands.
                 self.end_peer(path.map_or(PeerOwner::Any, PeerOwner::Path));
             }
-            // A newer daemon's: nothing this window can do.
-            CallCommandKind::Unknown => {}
+            // This window has no Hold to Talk yet, or a newer daemon's: nothing it
+            // can do.
+            CallCommandKind::ListenThrough | CallCommandKind::Unknown => {}
         }
     }
 
