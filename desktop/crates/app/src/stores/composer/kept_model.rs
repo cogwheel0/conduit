@@ -190,7 +190,10 @@ impl ComposerStore {
     pub(super) fn untold_pick_ends(&mut self, text: &str) {
         let items =
             !self.attachments.is_empty() || !self.knowledge.is_empty() || !self.context.is_empty();
-        if text.trim().is_empty()
+        // Not read, what is stored in it may be words.
+        let known = self.draft_reading.is_none() && !self.draft_unknown;
+        if known
+            && text.trim().is_empty()
             && !items
             && let Some(place) = self.place()
         {
@@ -221,7 +224,15 @@ impl ComposerStore {
         let words_for = own.map(|record| record.words_for.clone());
         self.kept_models
             .change(Place::Page, words_for.unwrap_or_default());
-        self.kept_models.change(place, WordsFor::Nobody);
+        self.kept_models.change(place.clone(), WordsFor::Nobody);
+        self.begun_moves(place, Place::Page);
+    }
+
+    fn begun_moves(&mut self, from: Place, to: Place) {
+        let begun = &mut self.kept_models.begun;
+        if let Some(model) = begun.remove(&from) {
+            begun.insert(to, model);
+        }
     }
 
     /// The temporary chat shown is one no longer: it has the draft `key`, and the
@@ -232,6 +243,7 @@ impl ComposerStore {
             let record = (self.kept_models).change(Place::Draft(key.clone()), WordsFor::Model(own));
             record.saved = Saved::Due;
         }
+        self.begun_moves(Place::Page, Place::Draft(key.clone()));
     }
 
     // ── What the box holds ─────────────────────────────────────────────
@@ -251,7 +263,7 @@ impl ComposerStore {
     }
 
     /// The box holds `text`.
-    pub(super) fn box_says(&mut self, text: &str) {
+    pub(super) fn box_says(&mut self, text: &str, cx: &mut Context<Self>) {
         let words = !text.trim().is_empty();
         if words {
             self.box_fills();
@@ -259,6 +271,16 @@ impl ComposerStore {
         self.box_has_words = words;
         if words {
             self.box_sent = None;
+        }
+        self.box_emptied(cx);
+    }
+
+    /// Something left the box. With the last of it the model that it was begun under
+    /// gives way, and the one shown then is asked what it takes.
+    pub(super) fn box_emptied(&mut self, cx: &mut Context<Self>) {
+        let begun = (self.place()).is_some_and(|place| self.kept_models.begun.contains_key(&place));
+        if begun && !self.box_holds() && self.models_settled() {
+            self.ask_shown_models_options(cx);
         }
     }
 
@@ -337,6 +359,10 @@ impl ComposerStore {
     }
 
     pub(super) fn begin_once_shown(&mut self) {
+        // A pick that is still out can be refused, and it is for that one again.
+        if self.own_model().is_some() && self.selecting.is_some() {
+            return;
+        }
         if self.box_holds() && self.begun_under().is_none() {
             self.begin_under_shown();
         }

@@ -1293,3 +1293,127 @@ fn a_begun_chat_keeps_its_model_while_another_is_open(cx: &mut TestAppContext) {
         assert_eq!(disk.of("new").1, "", "nobody picked one");
     }
 }
+
+/// Nothing that only passes by changes the model of what was begun: a pick that is
+/// refused, a look at New Chat before its draft is read, a while as a temporary chat.
+#[gpui_kit::test]
+fn a_begun_chat_keeps_its_model_through(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Through {
+        ARefusedPick,
+        ALookBeforeTheRead,
+        Temporary,
+    }
+    for through in [
+        Through::ARefusedPick,
+        Through::ALookBeforeTheRead,
+        Through::Temporary,
+    ] {
+        let disk = Disk::default();
+        let (daemon, store) = disk.run(&["first", "later", "last"], cx);
+        write(&store, "When is it", cx);
+        disk.offer(&daemon, &["later", "first", "last"]);
+        let listed = |cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| s.refresh_models(cx));
+            cx.run_until_parked();
+        };
+        listed(cx);
+        assert_eq!(shown(&store, cx).as_deref(), Some("first"));
+        let mut then = "first";
+        match through {
+            Through::ARefusedPick => {
+                daemon.on::<methods::ModelsSelect>(|_| {
+                    Err(RpcError::new(conduit_protocol::ErrorCode::Timeout))
+                });
+                let held = daemon.hold::<methods::ModelsSelect>();
+                pick(&store, "last", cx);
+                listed(cx);
+                assert_eq!(shown(&store, cx).as_deref(), Some("last"));
+                held.release();
+                cx.run_until_parked();
+            }
+            Through::ALookBeforeTheRead => {
+                go_to(&store, "a", "When is it", cx);
+                let read = daemon.hold::<methods::DraftsGet>();
+                new_chat(&store, None, "", cx);
+                go_to(&store, "b", "", cx);
+                read.release();
+                new_chat(&store, None, "", cx);
+            }
+            Through::Temporary => {
+                // Written anew there, under the one shown by then.
+                store.update(cx, |s, cx| {
+                    s.ask_temporary(true);
+                    s.set_temporary(true, cx)
+                });
+                cx.run_until_parked();
+                write(&store, "", cx);
+                then = "later";
+                // Another new chat's place: the model that went along ends with it.
+                let place = crate::stores::navigation::NewChatPlace {
+                    id: 2,
+                    usually: true,
+                    ..Default::default()
+                };
+                store.update(cx, |s, cx| s.file_new_chat(place, cx));
+                assert_eq!(shown(&store, cx).as_deref(), Some(then));
+                write(&store, "How deep", cx);
+                store.update(cx, |s, cx| {
+                    s.ask_temporary(false);
+                    s.set_temporary(false, cx)
+                });
+                cx.run_until_parked();
+            }
+        }
+        listed(cx);
+        assert_eq!(shown(&store, cx).as_deref(), Some(then), "{through:?}");
+    }
+}
+
+/// With the last of what was in the box, the model it was begun under gives way, and the
+/// daemon is asked what the one shown then takes: a file added next waits for that.
+#[gpui_kit::test]
+fn an_emptied_box_asks_what_the_model_shown_takes(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy, Debug)]
+    enum Was {
+        Knowledge,
+        Context,
+        Words,
+        WordsTyped,
+    }
+    for was in [Was::Knowledge, Was::Context, Was::Words, Was::WordsTyped] {
+        let disk = Disk::default();
+        let (daemon, store) = disk.run(&["first", "later"], cx);
+        let says = |text: &str, cx: &mut TestAppContext| match was {
+            Was::WordsTyped => {
+                store.update(cx, |s, cx| s.draft_changed(text, vec![], cx));
+                cx.executor().advance_clock(Duration::from_millis(500));
+                cx.run_until_parked();
+            }
+            _ => write(&store, text, cx),
+        };
+        match was {
+            Was::Knowledge => store.update(cx, |s, cx| {
+                let item = json!({"id": "tides", "name": "Tides"});
+                s.add_knowledge(serde_json::from_value(item).unwrap(), cx)
+            }),
+            Was::Context => store.update(cx, |s, cx| {
+                let item = json!({"id": "pond", "kind": "note", "name": "Pond"});
+                s.add_context(serde_json::from_value(item).unwrap(), cx)
+            }),
+            Was::Words | Was::WordsTyped => says("When is it", cx),
+        }
+        disk.offer(&daemon, &["later", "first"]);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx).as_deref(), Some("first"), "{was:?}");
+        match was {
+            Was::Knowledge => store.update(cx, |s, cx| s.remove_knowledge("tides", cx)),
+            Was::Context => store.update(cx, |s, cx| s.remove_context("pond", cx)),
+            Was::Words | Was::WordsTyped => says("", cx),
+        }
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx).as_deref(), Some("later"), "{was:?}");
+        assert!(store.read_with(cx, |s, _| s.options_answered()), "{was:?}");
+    }
+}

@@ -502,7 +502,7 @@ impl ComposerStore {
     /// The box holds `text`, and may be gone before typing has stopped long
     /// enough ([`Self::draft_changed`]): it is saved now.
     pub fn save_typed(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.box_says(text);
+        self.box_says(text, cx);
         if self.from_outside() {
             self.save_outside(text, cx);
             return;
@@ -516,6 +516,7 @@ impl ComposerStore {
             self._draft = None;
             self.save_now(&key, words.clone(), cx);
             self.draft_saved = words;
+            self.box_emptied(cx);
         }
     }
 
