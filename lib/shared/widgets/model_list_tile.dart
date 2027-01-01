@@ -199,7 +199,10 @@ class ModelListTile extends StatelessWidget {
         ),
       );
     } else {
-      leading = ModelAvatar(size: 32, imageUrl: iconUrl, label: displayName);
+      // Its letter is the name's first, which the row says.
+      leading = ExcludeSemantics(
+        child: ModelAvatar(size: 32, imageUrl: iconUrl, label: displayName),
+      );
     }
 
     final isMultimodal = modelIsMarkedMultimodal(model);
@@ -212,125 +215,128 @@ class ModelListTile extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Spacing.xxs),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          ConduitHaptics.selectionClick();
-          onTap();
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: borderRadius,
-          ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.sm,
-            vertical: Spacing.xs,
-          ),
-          child: Row(
-            children: [
-              leading,
-              const SizedBox(width: Spacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      isAutoSelect ? l10n.autoSelect : displayName,
-                      style: AppTypography.bodyLargeStyle.copyWith(
-                        fontSize: 16,
-                        height: 1.35,
-                        color: theme.textPrimary,
-                        fontWeight: FontWeight.w400,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (!isAutoSelect && subtitle != null) ...[
+      child: Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            ConduitHaptics.selectionClick();
+            onTap();
+          },
+          child: Container(
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: borderRadius,
+            ),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Spacing.sm,
+              vertical: Spacing.xs,
+            ),
+            child: Row(
+              children: [
+                leading,
+                const SizedBox(width: Spacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        subtitle,
-                        style: AppTypography.labelSmallStyle.copyWith(
-                          color: theme.textSecondary,
+                        isAutoSelect ? l10n.autoSelect : displayName,
+                        style: AppTypography.bodyLargeStyle.copyWith(
+                          fontSize: 16,
+                          height: 1.35,
+                          color: theme.textPrimary,
+                          fontWeight: FontWeight.w400,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                    ],
-                    if (isAutoSelect) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        l10n.autoSelectDescription,
-                        style: AppTypography.labelSmallStyle.copyWith(
-                          color: theme.textSecondary,
+                      if (!isAutoSelect && subtitle != null) ...[
+                        Text(
+                          subtitle,
+                          style: AppTypography.labelSmallStyle.copyWith(
+                            color: theme.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ] else if (hasMetadataRow) ...[
-                      const SizedBox(height: 2),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 22),
-                        child: HorizontalOverflowFade(
-                          child: HorizontalScrollGestureBoundary(
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              physics: const ClampingScrollPhysics(),
-                              child: Row(
-                                children: [
-                                  if (isLoaded) const ModelLoadedChip(),
-                                  for (final tag in modelTags)
-                                    ModelTagChip(label: tag),
-                                  if (isMultimodal)
-                                    ModelCapabilityChip(
-                                      icon: Platform.isIOS
-                                          ? CupertinoIcons.photo
-                                          : Icons.image,
-                                      label: l10n.modelCapabilityMultimodal,
-                                    ),
-                                  if (modelSupportsReasoning(model))
-                                    ModelCapabilityChip(
-                                      icon: Platform.isIOS
-                                          ? CupertinoIcons.lightbulb
-                                          : Icons.psychology_alt,
-                                      label: l10n.modelCapabilityReasoning,
-                                    ),
-                                ],
+                      ],
+                      if (isAutoSelect) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          l10n.autoSelectDescription,
+                          style: AppTypography.labelSmallStyle.copyWith(
+                            color: theme.textSecondary,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ] else if (hasMetadataRow) ...[
+                        const SizedBox(height: 2),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 22),
+                          child: HorizontalOverflowFade(
+                            child: HorizontalScrollGestureBoundary(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                physics: const ClampingScrollPhysics(),
+                                child: Row(
+                                  children: [
+                                    if (isLoaded) const ModelLoadedChip(),
+                                    for (final tag in modelTags)
+                                      ModelTagChip(label: tag),
+                                    if (isMultimodal)
+                                      ModelCapabilityChip(
+                                        icon: Platform.isIOS
+                                            ? CupertinoIcons.photo
+                                            : Icons.image,
+                                        label: l10n.modelCapabilityMultimodal,
+                                      ),
+                                    if (modelSupportsReasoning(model))
+                                      ModelCapabilityChip(
+                                        icon: Platform.isIOS
+                                            ? CupertinoIcons.lightbulb
+                                            : Icons.psychology_alt,
+                                        label: l10n.modelCapabilityReasoning,
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
-                ),
-              ),
-              if (trailing != null) ...[
-                const SizedBox(width: Spacing.xxs),
-                trailing!,
-              ],
-              if (isPinned && !isAutoSelect) ...[
-                const SizedBox(width: Spacing.xs),
-                Icon(
-                  Platform.isIOS
-                      ? CupertinoIcons.pin_fill
-                      : Icons.push_pin_rounded,
-                  color: theme.textSecondary,
-                  size: IconSize.small,
-                ),
-              ],
-              if (isSelected) ...[
-                const SizedBox(width: Spacing.xs),
-                Semantics(
-                  selected: true,
-                  child: Icon(
-                    Platform.isIOS ? CupertinoIcons.check_mark : Icons.check,
-                    color: theme.accentText,
-                    size: IconSize.medium,
                   ),
                 ),
+                if (trailing != null) ...[
+                  const SizedBox(width: Spacing.xxs),
+                  trailing!,
+                ],
+                if (isPinned && !isAutoSelect) ...[
+                  const SizedBox(width: Spacing.xs),
+                  Icon(
+                    Platform.isIOS
+                        ? CupertinoIcons.pin_fill
+                        : Icons.push_pin_rounded,
+                    color: theme.textSecondary,
+                    size: IconSize.small,
+                  ),
+                ],
+                if (isSelected) ...[
+                  const SizedBox(width: Spacing.xs),
+                  Semantics(
+                    selected: true,
+                    child: Icon(
+                      Platform.isIOS ? CupertinoIcons.check_mark : Icons.check,
+                      color: theme.accentText,
+                      size: IconSize.medium,
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

@@ -115,6 +115,7 @@ class InsetGroupedSection extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
             child: Semantics(
+              container: true,
               header: true,
               child: Text(
                 title!,
@@ -135,10 +136,13 @@ class InsetGroupedSection extends StatelessWidget {
           const SizedBox(height: Spacing.xs),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
-            child: Text(
-              description!,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textTertiary,
+            child: Semantics(
+              container: true,
+              child: Text(
+                description!,
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: theme.textTertiary,
+                ),
               ),
             ),
           ),
@@ -173,10 +177,13 @@ class InsetGroupedSection extends StatelessWidget {
           const SizedBox(height: Spacing.xs),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
-            child: Text(
-              footer!,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textTertiary,
+            child: Semantics(
+              container: true,
+              child: Text(
+                footer!,
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: theme.textTertiary,
+                ),
               ),
             ),
           ),
@@ -222,7 +229,9 @@ class InsetGroupedList extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (var index = 0; index < children.length; index++) ...[
-            children[index],
+            // Else the loose words of every row, and the title, are one element
+            // of a screen reader, laid over all that can be pressed.
+            Semantics(container: true, child: children[index]),
             if (index != children.length - 1)
               if (cupertino)
                 InsetGroupedSeparator(indent: dividerIndent)
