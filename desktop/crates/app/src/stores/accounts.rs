@@ -293,7 +293,7 @@ type BeforeChange = Rc<dyn Fn(&mut App) -> Vec<BoxFuture<'static, Result<(), Rpc
 /// How long a change waits for that.
 const STORED_FIRST: Duration = Duration::from_secs(2);
 
-type SessionOf = (Option<String>, bool, Option<String>);
+pub type SessionOf = (Option<String>, bool, Option<String>);
 
 /// The account session something began in. It ends with it, and does not come
 /// back with the same account.

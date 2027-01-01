@@ -30,9 +30,12 @@ pub struct ChatRow {
     /// user's chat in a shared folder).
     pub note: Option<SharedString>,
     /// Something arrived since it was read, or it was marked unread: a dot
-    /// in the status column, as the phone's unread column has (never on the
-    /// open chat). VoiceOver hears `unread_spoken` after the title.
+    /// in the status column, as the phone's unread column has (on a selected
+    /// row only with `unread_selected`). VoiceOver hears `unread_spoken`
+    /// after the title.
     pub unread: bool,
+    /// The dot shows on a selected row too.
+    pub unread_selected: bool,
     pub unread_spoken: Option<SharedString>,
     /// It waits for the user's answer: a hand in the status column, as the
     /// phone's, on the open chat too and while an answer runs. VoiceOver
@@ -45,6 +48,11 @@ pub struct ChatRow {
 }
 
 impl ChatRow {
+    /// Whether the row shows its unread mark, `selected` or not.
+    pub fn shows_unread(&self, selected: bool) -> bool {
+        self.unread && (!selected || self.unread_selected)
+    }
+
     pub fn new(
         id: impl Into<SharedString>,
         title: impl Into<SharedString>,

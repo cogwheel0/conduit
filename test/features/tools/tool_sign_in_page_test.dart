@@ -455,6 +455,25 @@ void main() {
     expect(find.text(l10n.webPageServersUnread), findsOneWidget);
   });
 
+  testWidgets('says so when the page itself leads to an address it doesn\'t '
+      'load, not when a frame does', (tester) async {
+    await switchOn(tester);
+    const here = 'http://127.0.0.1:8191/authorize';
+    check(
+      await navigate(here, mainFrame: false),
+    ).equals(NavigationActionPolicy.CANCEL);
+    await settle(tester);
+    expect(find.byType(InAppWebView), findsOneWidget);
+
+    check(await navigate(here)).equals(NavigationActionPolicy.CANCEL);
+    await settle(tester);
+    expect(find.byType(InAppWebView), findsNothing);
+    expect(find.text(l10n.browserSignInErrorNetwork), findsOneWidget);
+    await tester.tap(find.text(l10n.retry));
+    await settle(tester);
+    expect(find.byType(InAppWebView), findsOneWidget);
+  });
+
   testWidgets('it keeps the page it shows when that asks for another app', (
     tester,
   ) async {

@@ -1,6 +1,9 @@
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/features/push/services/openwebui_push_backend.dart'
     show kConduitPushFunctionId;
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
@@ -62,12 +65,22 @@ final workspaceFunctionsProvider = FutureProvider<List<WorkspaceFunctionRef>>((
       .toList(growable: false);
 });
 
-/// Base models the user can compose a custom model from (the raw connection /
-/// pipeline models exposed at `/models/base`).
+/// Base models the user can compose a custom model from: for an admin the raw
+/// connection / pipeline models exposed at `/models/base`, for everybody else
+/// those of the models they may use, as on Open WebUI's web page.
 final workspaceBaseModelsProvider =
     FutureProvider<List<WorkspaceRelationshipOption>>((ref) async {
       final session = WorkspaceSessionIdentity.watch(ref);
-      final models = await session.api.getWorkspaceBaseModels();
+      final admin = ref.watch(
+        currentUserProvider2.select((user) => user?.role == 'admin'),
+      );
+      final models = admin
+          ? await session.api.getWorkspaceBaseModels()
+          : await session.api.getUsableBaseModels(
+              includeHidden: (await ref.watch(
+                workspaceCapabilitiesProvider.future,
+              )).hiddenModels,
+            );
       session.ensureCurrent(ref);
       final seen = <String>{};
       final options = <WorkspaceRelationshipOption>[];

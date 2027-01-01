@@ -51,6 +51,7 @@ import 'event_bus.dart';
 import 'settled.dart';
 
 part 'notes_service_behind.dart';
+part 'notes_service_recorder.dart';
 
 /// Implements `notes.*` over the core's note providers.
 ///
@@ -1188,9 +1189,14 @@ final class NotesService {
     final account = _recordingAccount(noteId, from);
     final recorder = await _recorderFor(noteId);
     _requireRecordingStill(noteId, account, from);
-    final item = recorder.controller.pending
-        .where((p) => p.id == id)
-        .firstOrNull;
+    PendingNoteAudioUpload? kept() =>
+        recorder.controller.pending.where((p) => p.id == id).firstOrNull;
+    if (kept() == null) {
+      // Its account has just come back, or the daemon has: they are read again then.
+      await recorder.controller.loadPending(retryFailed: false);
+      _requireRecordingStill(noteId, account, from);
+    }
+    final item = kept();
     final file = item == null ? null : File(item.localPath);
     if (file == null || !await file.exists()) {
       throw RpcError(
@@ -1479,22 +1485,3 @@ final class NotesService {
 typedef _Under = (String?, int);
 
 typedef _Access = ({String? accountId, bool sharing});
-
-/// A note's recordings controller and the note it works on.
-final class _NoteRecorder {
-  _NoteRecorder(this.controller, this.noteId);
-
-  final NoteAttachmentsController controller;
-
-  /// The note it is kept under in `_recorders`: the recovered note's id
-  /// once a deleted note's draft was kept as a new one.
-  String noteId;
-  Note? note;
-  NoteAudioNotice? lastNotice;
-
-  /// The server's client they were last listed over.
-  Object? listedOver;
-
-  /// The list as last announced with `notes.changed`.
-  NoteRecordings? announced;
-}

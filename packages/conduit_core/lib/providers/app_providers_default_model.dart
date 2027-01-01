@@ -80,6 +80,7 @@ Future<Model?> defaultModel(Ref ref) async {
   ref.watch(reviewerModeProvider);
   ref.watch(modelsProvider);
   ref.watch(appSettingsProvider.select((settings) => settings.defaultModel));
+  ref.watch(_setDefaultProvider);
   return resolved;
 }
 
@@ -261,41 +262,32 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         ? null
         : currentSelected;
     final configuredDefaultId = _accountlessDefaultModelId(ref, current);
+    _SetDefault? setDefault() =>
+        _setDefault(ref.container.read, configuredDefaultId);
+    final backend = setDefault()?.backend ?? preferredBackend;
     final Model? standalone;
     // Read again: the active connection may have changed during the auth wait,
     // and the synthetic model carries its name.
     final hermesAtSelection = ref.read(hermesConfigProvider);
-    if (preferredBackend == PreferredBackend.hermes) {
-      standalone = hermesAtSelection.isUsable
-          ? (current != null && isHermesModel(current)
-                ? current
-                : hermesSyntheticModel(name: hermesAtSelection.name))
-          : null;
-    } else if (preferredBackend == PreferredBackend.direct) {
+    if (backend == PreferredBackend.hermes) {
+      standalone = hermesModelForNewChat(ref.container.read, current: current);
+    } else if (backend == PreferredBackend.direct) {
       final discovery = await ref.read(directModelDiscoveryProvider.future);
       if (!ref.mounted) return null;
       final reviewerRedirect = reviewerRedirectAfterAwait();
       if (reviewerRedirect != null) return await reviewerRedirect;
       final registry = ref.read(directModelRegistryProvider);
-      standalone = accountlessSelection(
-        models: discovery.models.where(
-          (model) => registry.resolve(model) != null,
-        ),
-        current: current,
-        preferredBackend: preferredBackend,
-        preferredModelId: configuredDefaultId,
+      standalone = _accountlessChoice(
+        ref,
+        discovery.models.where((model) => registry.resolve(model) != null),
+        current,
       );
     } else {
       final models = await ref.read(modelsProvider.future);
       if (!ref.mounted) return null;
       final reviewerRedirect = reviewerRedirectAfterAwait();
       if (reviewerRedirect != null) return await reviewerRedirect;
-      standalone = accountlessSelection(
-        models: models,
-        current: current,
-        preferredBackend: preferredBackend,
-        preferredModelId: configuredDefaultId,
-      );
+      standalone = _accountlessChoice(ref, models, current);
     }
     // Provider initialization may not synchronously mutate another provider.
     // The remote/default paths already cross an async boundary; keep the
@@ -307,7 +299,8 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     final latestSelected = ref.read(selectedModelProvider);
     final latestAuth = ref.read(_modelAuthReadinessProvider);
     final preferenceIsCurrent =
-        ref.read(preferredBackendProvider) == preferredBackend;
+        ref.read(preferredBackendProvider) == preferredBackend &&
+        (setDefault()?.backend ?? preferredBackend) == backend;
     final authStillAllowsAccountless = _shouldUseAccountlessModelSelection(
       isAuthenticated: latestAuth.authenticated,
       isAuthLoading: latestAuth.loading,
@@ -317,7 +310,9 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     );
     final latestHermes = ref.read(hermesConfigProvider);
     final hermesSnapshotIsCurrent =
-        preferredBackend != PreferredBackend.hermes || latestHermes.isUsable;
+        backend != PreferredBackend.hermes ||
+        standalone == null ||
+        latestHermes.isUsable;
     final directBindingIsCurrent =
         standalone == null ||
         !isLocallyMintedDirectModel(standalone) ||
@@ -332,7 +327,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     }
     // Without a Hermes selection, SelectedModel has nothing to follow a
     // switch or rename with; saving now would keep the old name.
-    if (preferredBackend == PreferredBackend.hermes &&
+    if (backend == PreferredBackend.hermes &&
         (latestHermes.connectionId != hermesAtSelection.connectionId ||
             latestHermes.name != hermesAtSelection.name)) {
       return _resolveDefaultModel(ref);
@@ -786,12 +781,14 @@ String? accountlessDefaultModelId({
 
 /// Resolve a preferred id, then rebind the current id, then take the
 /// backend's first available model. Only locally minted entries qualify
-/// for LibreChat, Hermes and Direct.
+/// for LibreChat, Hermes and Direct. While the preferred one is [unread],
+/// nothing takes its place.
 Model? accountlessSelection({
   required Iterable<Model> models,
   required Model? current,
   required PreferredBackend preferredBackend,
   String? preferredModelId,
+  bool unread = false,
 }) {
   final available = models.toList(growable: false);
 
@@ -804,7 +801,7 @@ Model? accountlessSelection({
                   _matchesPreferredBackend(model, preferredBackend),
             )
             .firstOrNull;
-  if (preferredMatch != null) return preferredMatch;
+  if (preferredMatch != null || unread) return preferredMatch;
 
   final currentMatch = current == null
       ? null
@@ -1095,7 +1092,8 @@ Model? automaticModelAmong(
   };
 }
 
-/// [automaticModelAmong] for the account and backend in use now.
+/// [automaticModelAmong] for the account and backend in use now. Without an
+/// account, none while the Default Model in Settings can't be used yet.
 Model? automaticModel(
   T Function<T>(ProviderListenable<T> provider) read,
   Iterable<Model> models,
@@ -1104,12 +1102,14 @@ Model? automaticModel(
   final libreChat =
       read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
   if (!libreChat && read(reviewerModeProvider)) return models.first;
+  final openWebUi = !libreChat && _openWebUiAccountInUse(read);
+  if (!openWebUi && defaultModelUnread(read)) return null;
   return automaticModelAmong(
     models,
     preferred: libreChat
         ? PreferredBackend.libreChat
         : read(preferredBackendProvider),
-    openWebUiAccount: !libreChat && _openWebUiAccountInUse(read),
+    openWebUiAccount: openWebUi,
     openWebUiHasNone: read(modelsProvider.notifier).openWebUiHasNone,
   );
 }

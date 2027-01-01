@@ -438,12 +438,48 @@ mixin _ModelsApi on _ApiServiceBase {
         .toList(growable: false);
   }
 
-  /// Base models available to compose custom workspace models from. Open WebUI
+  /// Base models an admin composes custom workspace models from. Open WebUI
   /// serves these at `/api/v1/models/base` (the raw connections/pipelines,
-  /// distinct from the user-facing `/models/list`).
+  /// distinct from the user-facing `/models/list`), and refuses it with a 401
+  /// to everybody else: see [getUsableBaseModels].
   Future<List<WorkspaceModelSummary>> getWorkspaceBaseModels() async {
     final response = await _dio.get('/api/v1/models/base');
     return workspaceJsonList(response.data)
+        .map(WorkspaceModelSummary.fromJson)
+        .toList(growable: false);
+  }
+
+  /// Base models for an account that is no admin: of the models it may use,
+  /// those the model editor of Open WebUI's web page offers. The hidden ones
+  /// only with [includeHidden], the right `workspace.models_hidden`.
+  Future<List<WorkspaceModelSummary>> getUsableBaseModels({
+    required bool includeHidden,
+  }) async {
+    final response = await _dio.get('/api/models');
+    final rawModels = _rawModelList(response.data);
+    if (rawModels == null) {
+      throw const AnswerUnreadable('The answer holds no model list.');
+    }
+    bool offered(Map<String, dynamic> model) =>
+        !workspaceBool(model['preset']) &&
+        // Arena models until 0.13, routers since; an agent's machine.
+        !const {
+          'arena',
+          'router',
+          'machine',
+          'terminal',
+        }.contains(model['owned_by']) &&
+        // Of the user's own connections, which no shared model can use.
+        !workspaceBool(model['direct']) &&
+        model['owner_id'] == null &&
+        (includeHidden ||
+            !workspaceBool(
+              workspaceJsonMap(
+                workspaceJsonMap(model['info'])['meta'],
+              )['hidden'],
+            ));
+    return workspaceJsonList(rawModels)
+        .where(offered)
         .map(WorkspaceModelSummary.fromJson)
         .toList(growable: false);
   }

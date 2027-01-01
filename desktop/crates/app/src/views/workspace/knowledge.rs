@@ -6,6 +6,7 @@
 //! deleted. Reset… empties the base; failed files can be cleared away. A
 //! connected (external) base is read-only, as on the phone.
 
+mod server_file;
 mod upload;
 
 use std::path::PathBuf;
@@ -26,10 +27,11 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, ElementId, Entity, EventEmitter, ExternalPaths, FontWeight,
-    MouseButton, MouseDownEvent, PathPromptOptions, Role, SharedString, Subscription, Task,
-    WeakEntity, Window, div, px,
+    MouseButton, MouseDownEvent, PathPromptOptions, Role, ScrollHandle, SharedString, Subscription,
+    Task, WeakEntity, Window, div, px,
 };
 
+pub use self::server_file::ServerFileSheet;
 use self::upload::{FileUpload, daemon_file_upload};
 use super::WorkspacePane;
 use super::editor::{self, EditorEvent, Frame, ItemEditor};
@@ -42,8 +44,7 @@ use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
 use crate::views::not_loaded;
-use crate::views::server_files::{ServerFilesEvent, ServerFilesPicker};
-use crate::views::sheet::{self, SheetBody};
+use crate::views::sheet;
 
 /// A file's size as Finder writes it ("12 KB", "3.4 MB").
 pub fn size_text(bytes: i64) -> String {
@@ -98,6 +99,9 @@ pub struct KnowledgeEditor {
     pub busy: Option<String>,
     saving: bool,
     submitted: bool,
+    /// Counts the Saves refused for what is missing or wrong: each comes into view.
+    refusals: u64,
+    scroll: ScrollHandle,
     failure: Option<String>,
     listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
     files_failure: Option<String>,
@@ -162,6 +166,8 @@ impl KnowledgeEditor {
             busy: None,
             saving: false,
             submitted: false,
+            refusals: 0,
+            scroll: ScrollHandle::new(),
             failure: None,
             listed: Default::default(),
             files_failure: None,
@@ -1420,6 +1426,7 @@ impl ItemEditor for KnowledgeEditor {
             return;
         };
         if form.name.is_empty() {
+            self.refusals += 1;
             cx.notify();
             return;
         }
@@ -1498,6 +1505,8 @@ impl ItemEditor for KnowledgeEditor {
 
 impl Render for KnowledgeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
+        let attempt = self.refusals;
         let l = cx.l10n().clone();
         let writable = self.writable();
         let form = self.form(cx);
@@ -1513,11 +1522,15 @@ impl Render for KnowledgeEditor {
         body.push(
             forms::form_group(
                 vec![
-                    forms::field(
+                    forms::field_answered(
                         l.desktop_workspace_knowledge_name(),
                         &self.name,
                         None,
-                        name_error,
+                        forms::Answer {
+                            error: name_error,
+                            attempt,
+                        },
+                        false,
                         window,
                         cx,
                     )
@@ -1615,7 +1628,7 @@ impl Render for KnowledgeEditor {
                 unread: self.unread().cloned(),
                 listed: self.listed.clone(),
                 failure: self.failure.clone(),
-                scroll: None,
+                scroll: Some(self.scroll.clone()),
             },
             self.pane.clone(),
             body,
@@ -1623,94 +1636,6 @@ impl Render for KnowledgeEditor {
             Rc::new(|v: &mut Self, window, cx| v.save(window, cx)),
             cx,
         )
-    }
-}
-
-/// Attach Server File…'s sheet: the user's files on the server, to pick
-/// one (the composer's Server Files picker), with Cancel.
-pub struct ServerFileSheet {
-    pub picker: Entity<ServerFilesPicker>,
-    editor: WeakEntity<KnowledgeEditor>,
-    _subscription: Subscription,
-    /// Another account signs in: the sheet, and the last account's files
-    /// listed in it, go.
-    _account: Subscription,
-}
-
-impl ServerFileSheet {
-    fn new(
-        stores: &Stores,
-        rpc: Rpc,
-        editor: WeakEntity<KnowledgeEditor>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let picker = cx.new(|cx| ServerFilesPicker::new(rpc, window, cx));
-        let subscription = cx.subscribe_in(&picker, window, |this, _, e, window, cx| match e {
-            ServerFilesEvent::Picked(file) => this.pick(file.clone(), cx),
-            ServerFilesEvent::Dismissed => this.cancel(window, cx),
-        });
-        Self {
-            picker,
-            editor,
-            _subscription: subscription,
-            _account: sheet::close_with_account(stores, cx),
-        }
-    }
-
-    /// Attaches `file` to the knowledge base and closes the sheet.
-    pub fn pick(&mut self, file: ServerFile, cx: &mut Context<Self>) {
-        let _ = self
-            .editor
-            .update(cx, |e, cx| e.attach_server_file(file, cx));
-        sheet::dismiss(cx);
-    }
-}
-
-impl SheetBody for ServerFileSheet {
-    fn cancel(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        sheet::dismiss(cx);
-    }
-
-    fn label(&self, cx: &App) -> SharedString {
-        cx.l10n().composer_attach_server_files().into()
-    }
-
-    fn footer(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let l = cx.l10n().clone();
-        let cancel = cx.entity().downgrade();
-        Some(
-            forms::form_buttons(vec![
-                Button::new("server-file-cancel", l.cancel())
-                    .on_click(Rc::new(move |_, window, cx| {
-                        let _ = cancel.update(cx, |v, cx| v.cancel(window, cx));
-                    }))
-                    .into_any_element(),
-            ])
-            .into_any_element(),
-        )
-    }
-}
-
-impl Render for ServerFileSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = cx.conduit().clone();
-        let l = cx.l10n().clone();
-        div()
-            .id("knowledge-server-file-sheet")
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
-            .child(
-                div()
-                    .id("sheet-title")
-                    .role(Role::Heading)
-                    .text_size(px(t.metrics.body + 2.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(l.composer_attach_server_files()),
-            )
-            .child(self.picker.clone())
     }
 }
 

@@ -2920,27 +2920,9 @@ impl SidebarView {
         let item = AreaItem::HermesSession(session.id.clone());
         let id = area_item_id(&item);
         let title = hermes_title(session, &l);
-        let (time, spoken) = session
-            .updated_at_ms
-            .map(|ms| dates::stamp(ms, now, &l))
-            .unwrap_or_default();
         let key = KeyRow::Item(item.clone());
-        let row = ChatRow {
-            id: id.clone().into(),
-            title: title.clone().into(),
-            time: time.into(),
-            time_spoken: spoken.into(),
-            pinned: session.pinned,
-            streaming: session.running,
-            working: session.running,
-            reduce_motion: cx.reduce_motion(),
-            status: Some(l.desktop_chat_running().into()),
-            unread: self.hermes_shows_unread(session, cx),
-            unread_spoken: Some(l.desktop_unread().into()),
-            pinned_spoken: Some(l.pinned().into()),
-            ..Default::default()
-        };
-        let hovered = self.hovered.as_deref() == Some(id.as_str());
+        let (row, state) = self.hermes_row_model(session, now, cx);
+        let hovered = state.hovered;
         let field = self.name_field_for(&NameTarget::HermesSession(session.id.clone()), t, cx);
         let actions = if hovered && field.is_none() {
             let quoted = format!("\u{201c}{title}\u{201d}");
@@ -2966,13 +2948,6 @@ impl SidebarView {
         } else {
             vec![]
         };
-        let state = RowState {
-            selected: self.is_selection(&key),
-            hovered,
-            context: self.context_target.as_deref() == Some(id.as_str()),
-            keyboard: self.list_focused,
-            ..Default::default()
-        };
         let menu_id = session.id.clone();
         chat_row(&row, state, None, actions, field, t)
             .when(self.is_cursor(&key), |d| d.aria_active_descendant())
@@ -2989,6 +2964,45 @@ impl SidebarView {
                 }),
             )
             .into_any_element()
+    }
+
+    /// A Hermes session as its row shows it, and how the row stands.
+    fn hermes_row_model(
+        &self,
+        session: &HermesSessionDto,
+        now: &DateTime<Local>,
+        cx: &App,
+    ) -> (ChatRow, RowState) {
+        let l = cx.l10n();
+        let item = AreaItem::HermesSession(session.id.clone());
+        let id = area_item_id(&item);
+        let (time, spoken) = (session.updated_at_ms)
+            .map(|ms| dates::stamp(ms, now, l))
+            .unwrap_or_default();
+        let row = ChatRow {
+            id: id.clone().into(),
+            title: hermes_title(session, l).into(),
+            time: time.into(),
+            time_spoken: spoken.into(),
+            pinned: session.pinned,
+            streaming: session.running,
+            working: session.running,
+            reduce_motion: cx.reduce_motion(),
+            status: Some(l.desktop_chat_running().into()),
+            unread: self.hermes_shows_unread(session, cx),
+            unread_selected: true,
+            unread_spoken: Some(l.desktop_unread().into()),
+            pinned_spoken: Some(l.pinned().into()),
+            ..Default::default()
+        };
+        let state = RowState {
+            selected: self.is_selection(&KeyRow::Item(item)),
+            hovered: self.hovered.as_deref() == Some(id.as_str()),
+            context: self.context_target.as_deref() == Some(id.as_str()),
+            keyboard: self.list_focused,
+            ..Default::default()
+        };
+        (row, state)
     }
 
     /// Opens a Hermes session's item; one marked unread here shows as read
@@ -4032,6 +4046,7 @@ impl SidebarView {
             // nothing else (the server refuses every change to it).
             note: chat.read_only.then(|| l.read_only().into()),
             unread: self.shows_unread(chat, cx),
+            unread_selected: false,
             unread_spoken: Some(l.desktop_unread().into()),
             waiting: self.chat_waits(chat, cx),
             waiting_spoken: Some(l.hermes_room_needs_you().into()),
@@ -5811,15 +5826,15 @@ impl SidebarView {
         });
         let navigation = self.stores.navigation.clone();
         let list = self.stores.chat_list.clone();
-        // The copy is the account's the command was given under: once
-        // another one is in charge, it is not opened in its window.
+        // The copy is the account's the command was given under: once another one
+        // is in charge, it is not opened in its window, nor a failure told there.
         let accounts = self.stores.accounts.clone();
         let scope = accounts.read(cx).scope_key();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = call.await;
             toasts.update(cx, |t, cx| t.done(copying, cx));
             let _ = this.update(cx, |s, cx| match result {
-                Ok(_) if accounts.read(cx).is_another(&scope) => {}
+                _ if accounts.read(cx).is_another(&scope) => {}
                 Ok(copy) => {
                     list.update(cx, |l, cx| l.refresh(cx));
                     navigation.update(cx, |n, cx| n.open(copy.chat_id, cx));
