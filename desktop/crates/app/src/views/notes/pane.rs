@@ -261,6 +261,8 @@ pub struct NotePane {
     retrying: bool,
     /// Recordings sent to conduitd (`notes.addRecording`) not answered yet.
     recordings_out: u32,
+    /// The recording whose refusal the microphone's notice tells of.
+    refusal_told: Option<std::path::PathBuf>,
     /// Recordings held until their own account is active.
     recordings_held: Vec<recordings::Recording>,
     /// The account a recording was stored for while another was active: the
@@ -437,6 +439,7 @@ impl NotePane {
             quit_waiters: vec![],
             retrying: false,
             recordings_out: 0,
+            refusal_told: None,
             recordings_held: vec![],
             recordings_unread: None,
             discarded: false,
@@ -595,7 +598,7 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: self.id.clone(),
             page_id: page,
-            account_id: None,
+            account_id: self.opened_under.clone(),
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
@@ -723,7 +726,7 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: self.id.clone(),
             page_id: Some(self.page_id.clone()),
-            account_id: None,
+            account_id: self.opened_under.clone(),
         });
         let revision = self.editor.read(cx).revision();
         let asked = self.page_asked;
