@@ -396,3 +396,22 @@ extension ModelsOfTurns on ModelsService {
         await modelFor(send._fromChat, temporary: send._isTemporary);
   }
 }
+
+/// One chat's pick, and the revision it was written at.
+final class _Pick {
+  _Pick(this.model, this.revision, {this.idOnly = false});
+
+  /// Null once the pick is gone (New Chat's, taken by its first send): the
+  /// record stays for its revision.
+  final core.Model? model;
+  final int revision;
+
+  /// Whether [model] is known by its id alone (a coding agent a first send
+  /// named), not as a terminal offered it: it has none of its controls.
+  final bool idOnly;
+
+  /// Set once [model], New Chat's coding agent, was found gone
+  /// ([ModelsService._checkNewChat]): a send that took this pick before then
+  /// ran without it, and leaves it to no chat.
+  bool gone = false;
+}

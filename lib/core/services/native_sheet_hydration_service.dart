@@ -1268,9 +1268,6 @@ class NativeSheetHydrationService {
             models: models,
             selectedModelId: appSettings.openRouterImageGenerationModel,
           );
-      final defaultModelSubtitle =
-          resolveNativeSheetModelName(models, appSettings.defaultModel) ??
-          l10n.autoSelectDescription;
 
       await _applyNativeDetail(
         NativeSheetDetailConfig(
@@ -1280,7 +1277,12 @@ class NativeSheetHydrationService {
             NativeSheetItemConfig(
               id: 'default-model',
               title: l10n.defaultModel,
-              subtitle: defaultModelSubtitle,
+              subtitle: nativeDefaultModelSubtitle(
+                l10n,
+                appSettings,
+                models,
+                _ref.read,
+              ),
               sfSymbol: 'wand.and.stars',
             ),
             ?openRouterImageGenerationModelItem,
@@ -1315,7 +1317,6 @@ class NativeSheetHydrationService {
             l10n: l10n,
             id: 'default-model',
             title: l10n.defaultModel,
-            subtitle: l10n.autoSelectDescription,
           ),
           if (openRouterImageGenerationModelItem != null)
             buildNativeLoadingDetail(

@@ -4392,6 +4392,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     notReached: <String>['user'],
   ),
   'modelListFeatured': const ModelList(
+    defaultUnread: true,
     models: <ModelSummary>[
       ModelSummary(id: 'fake-model', name: 'Kestrel 8B', pinned: true),
     ],

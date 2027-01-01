@@ -37,16 +37,6 @@ const _newChatFolderId = 'new-chat-folder';
 /// The option of [_newChatFolderId] for none.
 const _noFolderId = '';
 
-/// The name [models] gives [modelId]; the id itself for a model no longer
-/// listed, and null for none chosen.
-String? _modelName(List<Model> models, String? modelId) {
-  if (modelId == null || modelId.isEmpty) return null;
-  for (final model in models) {
-    if (model.id == modelId) return model.name;
-  }
-  return modelId;
-}
-
 bool showImageGenerationModel(Iterable<Model> models) => models.any(
   (model) =>
       model.capabilities?['openrouter'] == true &&
@@ -64,6 +54,7 @@ SettingsPage buildChatsPage(
   required AppSettings settings,
   required SettingsLoad load,
   required bool openWebUiAccount,
+  bool defaultModelAwaited = false,
   TemporaryChatDefault temporaryDefault = TemporaryChatDefault.free,
   List<Model> models = const <Model>[],
   List<Tool> tools = const <Tool>[],
@@ -249,8 +240,13 @@ SettingsPage buildChatsPage(
           SettingsRow(
             id: settingsDefaultModelPageId,
             title: strings.defaultModel,
-            subtitle:
-                _modelName(models, settings.defaultModel) ?? strings.autoSelect,
+            subtitle: defaultModelLabel(
+              strings,
+              settings,
+              models: models,
+              openWebUiAccount: openWebUiAccount,
+              awaited: defaultModelAwaited,
+            ),
             symbol: SettingsSymbol.wandAndStars,
             opens: settingsDefaultModelPageId,
           ),
@@ -514,12 +510,16 @@ SettingsPage? chatsSettingsPage(
       return buildChatsPage(
         strings,
         platform: client.platform,
-        settings: ref.watch(appSettingsProvider),
+        settings: settingsWithListedDefault(
+          ref,
+          models.value ?? const <Model>[],
+        ),
         // The models first, then the tools, as they are waited for.
         load: modelsLoad == SettingsLoad.ready
             ? settingsLoadOf(tools)
             : modelsLoad,
         openWebUiAccount: openWebUiAccount,
+        defaultModelAwaited: ref.watch(defaultModelAwaitedProvider),
         temporaryDefault: temporaryChatDefaultOf(ref.watch),
         folders: ref.watch(foldersAvailableProvider)
             ? ref.watch(foldersProvider).value ?? const <Folder>[]

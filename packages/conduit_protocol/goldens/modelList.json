@@ -38,6 +38,7 @@
   "featuredIds": [],
   "moreSections": [],
   "canPin": false,
+  "defaultUnread": false,
   "agents": [],
   "agentNames": {},
   "revision": 0

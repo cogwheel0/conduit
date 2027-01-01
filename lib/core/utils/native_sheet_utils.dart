@@ -1,7 +1,11 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, Uint8List, defaultTargetPlatform, immutable;
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
 import 'package:conduit_core/features/release_notes/models/release_note.dart';
+import 'package:conduit_core/features/settings_pages/settings_page_parts.dart'
+    show defaultModelAwaitedProvider, defaultModelLabel;
+import 'package:conduit_core/l10n/core_strings.dart' show CoreStrings;
 
 import '../../l10n/app_localizations.dart';
 import '../../shared/utils/locale_display_formatters.dart';
@@ -27,7 +31,7 @@ import '../services/native_sheet_bridge.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
 import 'package:conduit_core/providers/app_providers.dart'
-    show OpenWebUiAccountEntry;
+    show OpenWebUiAccountEntry, openWebUiAccountAvailableProvider;
 
 import '../../features/hermes/widgets/hermes_connection_switcher.dart'
     show hermesConnectionSummary;
@@ -1263,13 +1267,18 @@ String? nativeProfileDetailsSummary(
   return parts.isEmpty ? null : parts.join(' · ');
 }
 
-String? resolveNativeSheetModelName(List<Model> models, String? modelId) {
-  if (modelId == null || modelId.isEmpty) return null;
-  for (final model in models) {
-    if (model.id == modelId) return model.name;
-  }
-  return modelId;
-}
+String? nativeDefaultModelSubtitle(
+  AppLocalizations l10n,
+  AppSettings settings,
+  List<Model> models,
+  T Function<T>(ProviderListenable<T> provider) read,
+) => defaultModelLabel(
+  CoreStrings.of(l10n.localeName),
+  settings,
+  models: models,
+  openWebUiAccount: read(openWebUiAccountAvailableProvider),
+  awaited: read(defaultModelAwaitedProvider),
+);
 
 String nativeSheetPreviewText(AppLocalizations l10n, String? value) {
   if (value == null || value.trim().isEmpty) return l10n.notSet;

@@ -8,9 +8,68 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directModelRegistryProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show DirectModelId;
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show kHermesModelIdPrefix;
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart';
 
 import 'models/settings_page.dart';
+
+/// What Default Model is without a model of one's own: the server's choice, and
+/// where there is no Open WebUI account, the app's.
+String automaticModelLabel(
+  CoreStrings strings, {
+  required bool openWebUiAccount,
+}) => openWebUiAccount ? strings.autoSelect : strings.ollamaThinkingAutomatic;
+
+/// What Default Model in [settings] is called. One that [models] lacks, as its
+/// connection is off or its server has it no more, stays chosen and is never
+/// shown as its id. Null while nothing can be said of it ([defaultModelAwaitedProvider]).
+String? defaultModelLabel(
+  CoreStrings strings,
+  AppSettings settings, {
+  required List<Model> models,
+  required bool openWebUiAccount,
+  required bool awaited,
+}) => switch (settings.defaultModel) {
+  null ||
+  '' => automaticModelLabel(strings, openWebUiAccount: openWebUiAccount),
+  final chosen =>
+    models.where((model) => model.id == chosen).firstOrNull?.name ??
+        (awaited ? null : strings.directConnectionUnavailableLabel),
+};
+
+/// Whether the service of the Default Model in Settings has yet to say what it
+/// offers: a list without the model says nothing of it then.
+final defaultModelAwaitedProvider = Provider<bool>((ref) {
+  // What the account's server has said is told with its list alone.
+  ref.watch(modelsProvider);
+  final chosen = ref.watch(
+    appSettingsProvider.select((settings) => settings.defaultModel ?? ''),
+  );
+  if (chosen.isEmpty) return false;
+  final ofAccount =
+      !chosen.startsWith(kHermesModelIdPrefix) &&
+      DirectModelId.decode(chosen) == null;
+  return ofAccount
+      ? accountModelsUnread(ref.watch)
+      : chosenServiceUnread(ref.watch);
+});
+
+/// The settings, with Default Model as [models] has it where it was saved by the id
+/// Open WebUI knows it by.
+AppSettings settingsWithListedDefault(Ref ref, List<Model> models) {
+  final settings = ref.watch(appSettingsProvider);
+  final listed = ref
+      .watch(directModelRegistryProvider)
+      .resolveOpenWebUiWireModel(models, settings.defaultModel ?? '');
+  return listed == null ? settings : settings.copyWith(defaultModel: listed.id);
+}
 
 /// Where what a page waits on from the server stands.
 enum SettingsLoad {

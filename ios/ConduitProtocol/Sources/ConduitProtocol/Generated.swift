@@ -36278,6 +36278,10 @@ public struct ModelList: Codable, Equatable, Sendable {
   public var canPin: Bool
   /// The account's default model (Settings › Personalization).
   public var defaultId: String?
+  /// The service of the Default Model in Settings has yet to say what it
+  /// offers: that [models] lacks the model doesn't mean it is gone.
+  /// `models.changed` comes as that ends.
+  public var defaultUnread: Bool
   /// The selected terminal's coding agents, listed after the account's
   /// models under "Coding Agents" (core's `terminalAgentModelsProvider`):
   /// only the server's own terminals offer them, only in a saved chat
@@ -36313,6 +36317,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     moreSections: [ModelSection] = [],
     canPin: Bool = false,
     defaultId: String? = nil,
+    defaultUnread: Bool = false,
     agents: [ModelSummary] = [],
     agentNames: [String: String] = [:],
     chatAgent: String? = nil,
@@ -36327,6 +36332,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.moreSections = moreSections
     self.canPin = canPin
     self.defaultId = defaultId
+    self.defaultUnread = defaultUnread
     self.agents = agents
     self.agentNames = agentNames
     self.chatAgent = chatAgent
@@ -36343,6 +36349,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     case moreSections
     case canPin
     case defaultId
+    case defaultUnread
     case agents
     case agentNames
     case chatAgent
@@ -36360,6 +36367,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.moreSections = try container.decodeIfPresent([ModelSection].self, forKey: .moreSections) ?? []
     self.canPin = try container.decodeIfPresent(Bool.self, forKey: .canPin) ?? false
     self.defaultId = try container.decodeIfPresent(String.self, forKey: .defaultId)
+    self.defaultUnread = try container.decodeIfPresent(Bool.self, forKey: .defaultUnread) ?? false
     self.agents = try container.decodeIfPresent([ModelSummary].self, forKey: .agents) ?? []
     self.agentNames = try container.decodeIfPresent([String: String].self, forKey: .agentNames) ?? [:]
     self.chatAgent = try container.decodeIfPresent(String.self, forKey: .chatAgent)
@@ -36377,6 +36385,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     try container.encode(self.moreSections, forKey: .moreSections)
     try container.encode(self.canPin, forKey: .canPin)
     try container.encodeIfPresent(self.defaultId, forKey: .defaultId)
+    try container.encode(self.defaultUnread, forKey: .defaultUnread)
     try container.encode(self.agents, forKey: .agents)
     try container.encode(self.agentNames, forKey: .agentNames)
     try container.encodeIfPresent(self.chatAgent, forKey: .chatAgent)
@@ -62447,7 +62456,7 @@ let wireEntries: [UInt64] = [
   0xaa6b02eb6b77, // dto ModelControlList
   0x83baa1ad5411, // dto ModelControlOptionDto
   0x112b733f99fb, // dto ModelControlsQuery
-  0xc95bda277bc2, // dto ModelList
+  0x7254a24f3012, // dto ModelList
   0x8e46d4b33e78, // dto ModelListQuery
   0x375f552aa9db, // dto ModelOptionsDto
   0x069e880c2533, // dto ModelOptionsQuery

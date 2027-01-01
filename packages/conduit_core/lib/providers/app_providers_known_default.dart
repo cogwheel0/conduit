@@ -28,13 +28,18 @@ void _noteKeptDefault(ChatModelRead read, Model? kept) {
 /// an Open WebUI account is in use, whose server has a default of its own.
 typedef _SetDefault = ({PreferredBackend backend, bool unread});
 
-final _setDefaultProvider = Provider<_SetDefault?>((ref) {
+final _setDefaultProvider = Provider<_SetDefault?>(
+  (ref) => _openWebUiDefaults(ref) ? null : ref.watch(_chosenServiceProvider),
+);
+
+/// The same with any account: what Settings says of the Default Model.
+final _chosenServiceProvider = Provider<_SetDefault?>((ref) {
   final id = ref.watch(
     appSettingsProvider.select((settings) => settings.defaultModel ?? ''),
   );
   final profileId = DirectModelId.decode(id)?.profileId;
   final isHermes = id.startsWith(kHermesModelIdPrefix);
-  if (!isHermes && profileId == null || _openWebUiDefaults(ref)) return null;
+  if (!isHermes && profileId == null) return null;
   if (isHermes) {
     final (:enabled, :usable, :lists) = ref.watch(
       hermesConfigProvider.select(
@@ -158,6 +163,11 @@ final newChatBackendProvider = Provider<PreferredBackend>(
 /// Whether the Default Model in Settings can't be used yet.
 bool defaultModelUnread(ChatModelRead read) =>
     read(_setDefaultProvider)?.unread ?? false;
+
+/// Whether the Direct or Hermes connection of the Default Model in Settings is on
+/// and hasn't said yet what it offers, with an account as without one.
+bool chosenServiceUnread(ChatModelRead read) =>
+    read(_chosenServiceProvider)?.unread ?? false;
 
 /// The Hermes model that new chats start on: the Default Model in Settings while
 /// the gateway offers it, else [current], else the connection's agent. Null while

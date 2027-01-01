@@ -70,6 +70,8 @@ import 'package:conduit_core/features/settings_pages/chats_settings_pages.dart'
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
     show HalfReadTerminalServers, TerminalServerInfo;
+import 'package:conduit_core/features/settings_pages/settings_page_parts.dart'
+    show defaultModelAwaitedProvider;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         terminalAvailableServersProvider,
@@ -497,6 +499,7 @@ final class ModelsService {
         hermesConfigProvider.select((it) => (it.enabled, it.connectionId)),
         (_, _) => _announce(),
       ),
+      _container.listen(defaultModelAwaitedProvider, (_, _) => _announce()),
       // A Tether device changed what it offers, its models read again.
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
       watchToolSignIns(_container, _announce),
@@ -695,6 +698,7 @@ final class ModelsService {
       agentNames: _agentNames(resolved.conversation ?? conversation),
       chatAgent: _chatAgent(resolved.conversation ?? conversation, pick),
       revision: record?.revision ?? 0,
+      defaultUnread: _container.read(defaultModelAwaitedProvider),
     );
     try {
       return _arranged([...models, ...agents], plain);
@@ -1476,23 +1480,4 @@ final class ModelsService {
     // server no longer offers takes no control.
     return _model(id);
   }
-}
-
-/// One chat's pick, and the revision it was written at.
-final class _Pick {
-  _Pick(this.model, this.revision, {this.idOnly = false});
-
-  /// Null once the pick is gone (New Chat's, taken by its first send): the
-  /// record stays for its revision.
-  final core.Model? model;
-  final int revision;
-
-  /// Whether [model] is known by its id alone (a coding agent a first send
-  /// named), not as a terminal offered it: it has none of its controls.
-  final bool idOnly;
-
-  /// Set once [model], New Chat's coding agent, was found gone
-  /// ([ModelsService._checkNewChat]): a send that took this pick before then
-  /// ran without it, and leaves it to no chat.
-  bool gone = false;
 }

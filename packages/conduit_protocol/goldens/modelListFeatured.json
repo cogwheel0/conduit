@@ -26,6 +26,7 @@
   ],
   "canPin": true,
   "defaultId": "fake-model",
+  "defaultUnread": true,
   "agents": [],
   "agentNames": {},
   "revision": 0
