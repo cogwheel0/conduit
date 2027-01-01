@@ -1559,21 +1559,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             final message = messages[index];
             final avatarUrl = _resolveAvatarUrl(api, message);
 
-            // Determine the effective sender ID for
-            // grouping consecutive messages (the core's
-            // channelMessageSender).
-            String? senderOf(ChannelMessage m) => channelMessageSender(m);
-
-            // In a reversed list, index+1 is the
-            // message visually above. Show profile
-            // only on the first message of a group.
-            // A private app reply under the message above also starts a group.
-            final prevIndex = index + 1;
-            final showProfile =
-                prevIndex >= messages.length ||
-                (days[index]?.startsDay ?? false) ||
-                senderOf(messages[prevIndex]) != senderOf(message) ||
-                repliesTo(messages[prevIndex]).isNotEmpty;
+            // In a reversed list, index + 1 is the message above.
+            final before = messages.elementAtOrNull(index + 1);
+            final showProfile = channelPostHasHeading(
+              message,
+              above: before,
+              startsDay: days[index]?.startsDay ?? false,
+              appAnswered: before != null && repliesTo(before).isNotEmpty,
+            );
 
             final send = sends[message.id];
             final bubble = _MessageBubble(
