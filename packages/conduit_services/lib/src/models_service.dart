@@ -72,7 +72,9 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart'
     show HalfReadTerminalServers, TerminalServerInfo;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
+        chatTerminalPicksProvider,
         terminalAvailableServersProvider,
+        terminalSaidBy,
         terminalServiceProvider,
         terminalSessionScopeIdProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
@@ -470,6 +472,11 @@ final class ModelsService {
         if (previous == next) return;
         _announce();
       }),
+      // A chat's own choice: its agents, and the tick in its windows.
+      _container.listen<Map<String, String?>>(
+        chatTerminalPicksProvider,
+        (previous, next) => _announce(),
+      ),
       // A folder's machine goes by its id until the terminals are read.
       _container.listen<AsyncValue<List<TerminalServerInfo>>>(
         terminalAvailableServersProvider,
@@ -628,7 +635,7 @@ final class ModelsService {
         : await _conversation(chatId, account);
     // A named chat that could not be read is not a new chat: its agents are
     // unknown, so none is offered (an unread chat is never taken for none).
-    final terminal = _container.read(selectedTerminalIdProvider);
+    final terminal = _terminalOf(conversation);
     final found = chatId != null && conversation == null
         ? (agents: const <core.Model>[], asked: false)
         : await _agents(conversation, account, temporary: query.temporary);
@@ -658,7 +665,7 @@ final class ModelsService {
     final pick = record?.model;
     final selected = resolved.shown;
     final selectedId = selected?.id;
-    final found2 = _container.read(selectedTerminalIdProvider) == terminal
+    final found2 = _terminalOf(conversation) == terminal
         ? found.agents
         : const <core.Model>[];
     // The chat's agent stays on offer beside what its terminal lists now.
@@ -1277,47 +1284,6 @@ final class ModelsService {
     _container
         .read(selectedModelProvider.notifier)
         .set(agent, allowHidden: true);
-  }
-
-  /// The coding agents the selected terminal offers [conversation] (null
-  /// for a new chat): none where no agent can answer, or when the terminal
-  /// was not reached in time. [asked] tells whether a terminal was asked at
-  /// all (the chat can have an agent). Asked and answered for [account]
-  /// and for the terminal selected when it was asked: both are checked
-  /// right before the terminal is asked (the core reads the account's API
-  /// then) and when the answer is back, so no caller goes on (to Switch's
-  /// own-terminal lookup, say) for another account, and no list offers one
-  /// terminal's agents beside another's selection.
-  Future<({List<core.Model> agents, bool asked})> _agents(
-    Conversation? conversation,
-    AccountScope account, {
-    bool temporary = false,
-  }) async {
-    const none = (agents: <core.Model>[], asked: false);
-    final terminal = _container.read(selectedTerminalIdProvider);
-    try {
-      final scope = await terminalAgentScopeFor(
-        _container,
-        conversation,
-        temporary: temporary,
-      );
-      account.require('the coding agents are asked for');
-      if (_container.read(selectedTerminalIdProvider) != terminal) return none;
-      if (scope == null) return none;
-      final agents = await terminalAgentModelsIn(_container, scope);
-      account.require('the coding agents are answered');
-      if (_container.read(selectedTerminalIdProvider) != terminal) return none;
-      return (agents: agents, asked: true);
-    } on RpcError {
-      rethrow;
-    } on Object catch (error) {
-      DebugLogger.warning(
-        'agents-unlisted',
-        scope: 'daemon/models',
-        data: <String, Object?>{'error': error.runtimeType.toString()},
-      );
-      return none;
-    }
   }
 
   /// The coding agent [id] as its own terminal offers it to [chatId], or

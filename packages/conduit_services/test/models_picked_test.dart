@@ -4,6 +4,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
@@ -121,6 +122,14 @@ void main() {
           (_, _) => ofTheAccount,
         ),
         openWebUiAccountAvailableProvider.overrideWithValue(true),
+        loadConversationProvider.overrideWith(
+          (ref, id) async => Conversation(
+            id: id,
+            title: 'Tides',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          ),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -148,6 +157,33 @@ void main() {
       model: await models.modelOf(sending, model),
     );
   }
+
+  test('the coding agents in a chat are those of the terminal it was put on, '
+      'and a pick there says that they changed', () async {
+    api = _AgentsApi();
+    container.invalidate(apiServiceProvider);
+    final changed = <String>[];
+    final bus = EventBus()..tap((event, _, _) => changed.add(event));
+    final told = ModelsService(container, events: bus);
+    Future<List<String>> agents(String chat) async => [
+      for (final agent
+          in (await told.list(ModelListQuery(chatId: chat))).agents)
+        agent.id,
+    ];
+    check(await agents('tides')).isEmpty();
+    await pumpEventQueue();
+    changed.clear();
+
+    container.read(chatTerminalPicksProvider.notifier).pick('tides', 'north');
+    check(changed).contains(ConduitEventSpecs.modelsChanged.name);
+    check(await agents('tides')).deepEquals([_agent]);
+    check(await agents('kelp')).isEmpty();
+
+    container.read(selectedTerminalIdProvider.notifier).set('north');
+    container.read(chatTerminalPicksProvider.notifier).pick('tides', null);
+    check(await agents('tides')).isEmpty();
+    check(await agents('kelp')).deepEquals([_agent]);
+  });
 
   /// What still waits for a chat: the next one takes it.
   Future<String?> waiting() async {

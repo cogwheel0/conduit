@@ -1457,8 +1457,9 @@ impl ComposerStore {
     pub fn chats_changed(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
         let open = self.chat_id();
         let bot = self.selected_model().is_some_and(is_hermes_agent);
-        if self.prefs.show_model_name
-            && bot
+        // Its server keeps its terminal, which may have been chosen elsewhere.
+        let terminal = self.options.chat_terminal.is_some();
+        if (self.prefs.show_model_name && bot || terminal)
             && open.is_some()
             && (id.is_none() || id == open.as_deref())
         {
@@ -2177,6 +2178,15 @@ impl ComposerStore {
                 });
             }),
         );
+    }
+
+    /// The open chat is put on terminal `id` (or none), where each has its own: its
+    /// menu ticks it at once. The daemon's answer follows with the options.
+    pub fn put_on_terminal(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if let Some(terminal) = &mut self.options.chat_terminal {
+            terminal.id = id;
+            cx.notify();
+        }
     }
 
     /// LibreChat's switches for the model: `(tool id, which)`.

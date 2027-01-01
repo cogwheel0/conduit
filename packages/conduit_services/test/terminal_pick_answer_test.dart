@@ -140,7 +140,11 @@ void main() {
     final held = TerminalsService(
       container,
       fixedMachineOf: (chatId) async =>
-          (id: chatId == 'chat-harbour' ? 'box' : null, unread: false),
+          (
+            id: chatId == 'chat-harbour' ? 'box' : null,
+            unread: false,
+            own: false,
+          ),
     );
     addTearDown(held.dispose);
     Future<List<String?>> selected() async => [

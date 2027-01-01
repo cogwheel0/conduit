@@ -6191,7 +6191,14 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'composerOptionsFolderTerminalUnusable': const ComposerOptions(
     folderTerminal: FolderTerminal(name: 'Kiln box'),
   ),
+  'composerOptionsChatTerminal': const ComposerOptions(
+    chatTerminal: ChatTerminal(id: 'buildbox'),
+  ),
+  'composerOptionsChatTerminalNone': const ComposerOptions(
+    chatTerminal: ChatTerminal(),
+  ),
   'folderTerminal': const FolderTerminal(id: 'buildbox', name: 'Build box'),
+  'chatTerminal': const ChatTerminal(id: 'buildbox'),
   'automationSummaryAgent': const AutomationSummary(
     id: 'task-agent',
     name: 'Nightly tidy',

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart' show CancelToken, DioException;
-import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -11,6 +11,7 @@ import 'package:conduit_core/network/no_redirect_web_socket.dart';
 
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesOnlyModeProvider;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/machine_id.dart'
     show kChatMachineMetadataKey;
@@ -342,6 +343,7 @@ List<Override> chatSessionScopedTerminalOverrides() => <Override>[
   terminalSessionScopeIdProvider.overrideWith(_terminalSessionScopeId),
   _terminalListLoadsProvider.overrideWith((ref) => ListLoads()),
   terminalAvailableServersProvider.overrideWith(_terminalAvailableServers),
+  chatOwnTerminalProvider.overrideWith(_chatOwnTerminal),
   terminalSelectedServerProvider.overrideWith(_terminalSelectedServer),
   // A file a chat's terminal tool asked to show belongs to that chat.
   terminalDisplayFileProvider.overrideWith(TerminalDisplayFileNotifier.new),
@@ -488,32 +490,87 @@ final chatMachineProvider = Provider<ChatMachine?>(
   ),
 );
 
-/// The terminal that its server keeps with the open chat ([kChatMachineMetadataKey]),
-/// as the web page opens the chat on it. Its `id` is null where the chat was left on
-/// none, and where the account can't use that terminal, or nobody knows yet whether it
-/// can: no other takes its place. Null where the server keeps nothing with the chat.
-final chatOwnTerminalProvider = Provider<({String? id})?>((ref) {
-  final own = ref.watch(
+/// The terminals picked by hand in saved chats (null: none), by the chat's id, where a
+/// host shows several chats at once. Each is that chat's alone, until the account's
+/// session ends.
+final chatTerminalPicksProvider =
+    NotifierProvider<ChatTerminalPicks, Map<String, String?>>(
+      ChatTerminalPicks.new,
+    );
+
+class ChatTerminalPicks extends Notifier<Map<String, String?>> {
+  int _presses = 0;
+  final _last = <String, int>{};
+
+  @override
+  Map<String, String?> build() {
+    ref.watch(openWebUiAuthSessionEpochProvider);
+    _last.clear();
+    return const {};
+  }
+
+  /// At once: a message sent right after goes with it. What this returns takes it
+  /// back where it was refused, unless something was picked there since.
+  void Function() pick(String chatId, String? terminalId) {
+    final had = state.containsKey(chatId);
+    final before = state[chatId];
+    final press = _last[chatId] = ++_presses;
+    state = {...state, chatId: terminalId};
+    return () {
+      if (!ref.mounted || _last[chatId] != press) return;
+      _last.remove(chatId);
+      state = {...state, if (had) chatId: before}
+        ..removeWhere((id, _) => !had && id == chatId);
+    };
+  }
+}
+
+/// The terminal that [chat] itself was put on: the one of [picks] made in it, else the
+/// one its server keeps with it. Its `id` is null for none. Null where neither says
+/// anything.
+({String? id})? terminalSaidBy(Map<String, String?> picks, Conversation? chat) {
+  if (chat == null) return null;
+  if (picks.containsKey(chat.id)) return (id: picks[chat.id]);
+  return switch (chat.metadata[kChatMachineMetadataKey]) {
+    '' => (id: null),
+    final String own => (id: own),
+    _ => null,
+  };
+}
+
+/// [terminalSaidBy] the open chat, as the web page opens it. Its `id` is null, too,
+/// where the account can't use that terminal, or nobody knows yet whether it can: no
+/// other takes its place.
+final chatOwnTerminalProvider = Provider<({String? id})?>(_chatOwnTerminal);
+
+({String? id})? _chatOwnTerminal(Ref ref) => chatOwnTerminal(ref.watch);
+
+/// [chatOwnTerminalProvider]'s answer as it is now.
+({String? id})? chatOwnTerminal(
+  T Function<T>(ProviderListenable<T> provider) read,
+) {
+  final picks = read(chatTerminalPicksProvider);
+  final (own, picked) = read(
     activeConversationProvider.select(
-      (chat) => chat?.metadata[kChatMachineMetadataKey],
+      (chat) => (terminalSaidBy(picks, chat), picks.containsKey(chat?.id)),
     ),
   );
-  if (own is! String) return null;
+  final id = own?.id;
   // No list is read for a chat without one.
-  if (own.isEmpty) return (id: null);
-  final servers = ref.watch(terminalAvailableServersProvider).value;
+  if (id == null) return own;
+  final servers = read(terminalAvailableServersProvider).value;
   final owner = (
-    ref.watch(terminalServiceProvider),
-    ref.watch(terminalSessionScopeIdProvider),
+    read(terminalServiceProvider),
+    read(terminalSessionScopeIdProvider),
   );
-  if (servers == null || _listOwners[servers] != owner) return (id: null);
+  // One just picked was on a list, and a message may go before the next is read.
+  if (servers == null || _listOwners[servers] != owner) {
+    return picked ? own : (id: null);
+  }
   return (
-    id: servers
-        .where((server) => server.isNamed(own))
-        .firstOrNull
-        ?.selectionId,
+    id: servers.where((server) => server.isNamed(id)).firstOrNull?.selectionId,
   );
-});
+}
 
 /// The machine the open chat's folder, or the folder a new chat is started
 /// in, sets for it. The server's folder list carries no folder settings, so
