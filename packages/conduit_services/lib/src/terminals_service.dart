@@ -120,13 +120,16 @@ final class _Handle {
 /// previews.
 final class TerminalsService {
   /// [modelFor] is the model a turn in a chat (null: a new chat) runs with,
-  /// which a terminal made per model is used for.
+  /// which a terminal made per model is used for. [folderMachineOf] is the
+  /// one that a chat's folder holds it to, if any.
   TerminalsService(
     this._container, {
     EventBus? events,
     Future<String> Function(String? chatId)? modelFor,
+    Future<({String? id, bool unread})> Function(String chatId)? folderMachineOf,
   }) : _events = events,
-       _modelFor = modelFor {
+       _modelFor = modelFor,
+       _folderMachineOf = folderMachineOf {
     // A handle, and every preview and watch it opened, belongs to the
     // account it was attached under: a system terminal's base and its token
     // are that account's. When the account changes they go, so an old handle
@@ -144,6 +147,7 @@ final class TerminalsService {
   final ProviderContainer _container;
   final EventBus? _events;
   final Future<String> Function(String? chatId)? _modelFor;
+  final Future<({String? id, bool unread})> Function(String chatId)? _folderMachineOf;
   late final ProviderSubscription<Object?> _accountWatch;
 
   /// From the first `terminal.watch` on.
@@ -209,14 +213,22 @@ final class TerminalsService {
   /// The servers [scopeId]'s chat may use. With none, every one the
   /// account's chats may use: the window offers one that needs a saved chat
   /// only to a saved chat, and never on the page, which opens outside any.
+  /// The one selected is the one the chat uses: its folder's, or else the one
+  /// chosen for chats.
   Future<TerminalServers> servers(String scopeId) async {
     final servers = scopeId.trim().isEmpty
         ? await _windowServers()
         : await _available(scopeId);
-    final selected = resolveSelectedTerminalServerForTest(
-      servers,
-      _container.read(selectedTerminalIdProvider),
-    );
+    final folder = await _folderMachineOf?.call(scopeId.trim());
+    final fixed = folder?.id;
+    final selected = folder?.unread ?? false
+        ? null
+        : fixed == null
+        ? resolveSelectedTerminalServerForTest(
+            servers,
+            _container.read(selectedTerminalIdProvider),
+          )
+        : servers.where((server) => server.isNamed(fixed)).firstOrNull;
     return TerminalServers(
       servers: <TerminalServerDto>[
         for (final server in servers)

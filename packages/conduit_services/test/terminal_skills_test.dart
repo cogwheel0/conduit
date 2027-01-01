@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -32,6 +33,7 @@ final class _Web implements HttpClientAdapter {
   final String own;
   final asked = <RequestOptions>[];
   bool terminalsFail = false;
+  bool ownIsOn = true;
 
   /// The machine skills were asked of, and for which chat.
   List<(String, Object?)> get machines => [
@@ -74,7 +76,7 @@ final class _Web implements HttpClientAdapter {
               'url': own,
               'name': 'Own shell',
               'key': 'k',
-              'enabled': true,
+              'enabled': ownIsOn,
               'config': {'enable': true},
             },
           ],
@@ -110,6 +112,9 @@ final class _Web implements HttpClientAdapter {
       '/api/v1/terminals/loom/skills' => [
         {'id': 'terminal:weave', 'name': 'Weave'},
       ],
+      final path when path.endsWith('/api/config') => {
+        'features': {'desktop': true, 'browser': true},
+      },
       _ => const <String, Object?>{},
     };
     return ResponseBody.fromString(
@@ -190,6 +195,8 @@ void main() {
   late _Web web;
   late ComposerService composer;
   late ProviderContainer container;
+  late TerminalsService terminals;
+  late ComputerRpcService computer;
   late List<String> askedOwn;
 
   setUp(() async {
@@ -229,6 +236,7 @@ void main() {
         terminalSkillsSupportedProvider.overrideWithValue(true),
         modelsProvider.overrideWith(_Models.new),
         selectedModelProvider.overrideWith(_Tide.new),
+        computerEnabledProvider.overrideWithValue(true),
       ],
     );
     addTearDown(container.dispose);
@@ -253,6 +261,16 @@ void main() {
       },
     );
     await container.read(modelsProvider.future);
+    terminals = TerminalsService(
+      container,
+      folderMachineOf: composer.folderMachineOf,
+    );
+    addTearDown(terminals.dispose);
+    computer = ComputerRpcService(
+      container,
+      folderMachineOf: composer.folderMachineOf,
+    );
+    addTearDown(computer.dispose);
   });
 
   test('a search that names no chat lists the server\'s alone', () async {
@@ -432,4 +450,55 @@ void main() {
           .folderTerminal,
     ).equals(const FolderTerminal(id: 'kiln', name: 'kiln'));
   });
+
+  for (final (what, chatId, chosen, machine) in [
+    ('in a folder with a machine for all', 'in-shed', true, 'loom'),
+    ('in a folder with one for each chat', 'in-yard', true, 'kiln'),
+    ('in such a folder, with none chosen', 'in-shed', false, 'loom'),
+    // As before there were folders with machines.
+    ('in no folder', 'chat-1', true, 'quay'),
+    ('in no folder, with none chosen', 'chat-1', false, null),
+    ('in a folder whose machine is gone', 'in-attic', true, 'quay'),
+    ('in such a folder, with none chosen', 'in-attic', false, null),
+    // Its folder may hold it to another.
+    ('that can\'t be read', 'unread', true, null),
+  ]) {
+    test('a file an answer shows and Computer are on the machine of a chat '
+        '$what: $machine', () async {
+      web.ownIsOn = false;
+      if (!chosen) {
+        container.read(selectedTerminalIdProvider.notifier).clear();
+      }
+      check((await terminals.servers(chatId)).selectedId).equals(machine);
+      check(await computer.status(chatId)).equals(
+        ComputerStatus(
+          enabled: true,
+          desktop: machine != null,
+          browser: machine != null,
+        ),
+      );
+      check([
+        for (final it in web.asked)
+          if (it.uri.pathSegments case [
+            _,
+            _,
+            'terminals',
+            final id,
+            'api',
+            'config',
+          ])
+            id,
+      ]).deepEquals([?machine]);
+    });
+  }
+
+  test(
+    'with none chosen, no Computer is offered on one that is switched on',
+    () async {
+      container.read(selectedTerminalIdProvider.notifier).clear();
+      check(await computer.status('chat-1'))
+          .equals(const ComputerStatus(enabled: true));
+      check(askedOwn).isEmpty();
+    },
+  );
 }

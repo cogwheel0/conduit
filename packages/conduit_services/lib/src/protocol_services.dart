@@ -348,7 +348,7 @@ final class ProtocolServices {
     turns
       ..modelNow = models.modelFor
       ..pickedIn = models.pickedIn;
-    _composer = ComposerService(
+    final composer = _composer = ComposerService(
       container,
       readChat: turns.readChat,
       modelNow: models.modelFor,
@@ -390,10 +390,12 @@ final class ProtocolServices {
       container,
       events: events,
       modelFor: models.modelFor,
+      folderMachineOf: composer.folderMachineOf,
     );
     _computer = ComputerRpcService(
       container,
       modelFor: models.modelFor,
+      folderMachineOf: composer.folderMachineOf,
       terminals: _terminals,
     );
     _voice = VoiceService(

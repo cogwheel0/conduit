@@ -627,6 +627,23 @@ final class ComposerService {
 
   static const _folderReadWait = Duration(seconds: 3);
 
+  /// The machine that the folder of the saved chat [chatId] holds it to. Null
+  /// where none does, and where the account can't use it: the terminal chosen
+  /// for chats counts then. A chat that can't be read is `unread`: its folder
+  /// may hold it to a machine, so no other may be taken for it.
+  Future<({String? id, bool unread})> folderMachineOf(String chatId) async {
+    if (!isSavedTerminalChatScopeId(chatId)) return (id: null, unread: false);
+    final account = AccountScope.capture(_container);
+    final read = await _conversation(chatId);
+    if (read.unread) return (id: null, unread: true);
+    final folder = await _folderTerminal(
+      read.chat?.folderId,
+      account,
+      chatId: chatId,
+    );
+    return (id: account.isCurrent ? folder?.id : null, unread: false);
+  }
+
   /// Whether a voice call may start with [model]: the core's admission, as
   /// the phone's launcher reads it. Hermes' secrets load at start; a Hermes
   /// model waits for them (as the launcher does) rather than reading
