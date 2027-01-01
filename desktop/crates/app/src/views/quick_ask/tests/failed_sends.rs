@@ -503,3 +503,101 @@ fn the_demos_exchange_goes_with_the_demo(cx: &mut TestAppContext) {
         view.read_with(vcx, |v, cx| assert_eq!(v.chat_id(cx), None, "{name}"));
     }
 }
+
+/// Hermes's connection in use goes by `name`.
+fn hermes_as(name: &str, stores: &Stores, vcx: &mut VisualTestContext) {
+    let list = serde_json::json!({
+        "enabled": true,
+        "activeId": "a",
+        "connection": name,
+        "connections": [
+            {"id": "a", "name": "Harbour", "baseUrl": "http://127.0.0.1:20401",
+             "mode": "desktop", "active": true},
+        ],
+    });
+    let list = serde_json::from_value(list).unwrap();
+    stores
+        .hermes_admin
+        .update(vcx, |a, cx| a.adopt_connections(list, cx));
+    vcx.run_until_parked();
+}
+
+/// What was written in a Hermes chat goes with the connection it was written under: it
+/// can be a sign-out. Any other chat's stays, and a new chat's.
+#[gpui_kit::test]
+fn what_is_unsent_in_a_hermes_chat_goes_with_its_connection(cx: &mut TestAppContext) {
+    for (chat, stays) in [("local:hermes_s1", false), ("chat-a", true), ("", true)] {
+        let (_daemon, stores, view, vcx, _temp) = bench(cx);
+        hermes_as("run:1", &stores, vcx);
+        view.update_in(vcx, |v, window, cx| {
+            if !chat.is_empty() {
+                v.open_chat(chat.into(), window, cx);
+            }
+            v.composer_store
+                .update(cx, |c, cx| c.adopt_attachments(vec![uploaded("q.txt")], cx));
+            v.composer
+                .update(cx, |c, cx| c.set_text("Which herons?", window, cx));
+        });
+        vcx.run_until_parked();
+        hermes_as("run:2", &stores, vcx);
+        view.read_with(vcx, |v, cx| {
+            let files = v.composer_store.read(cx).attachments.len();
+            let want = if stays { ("Which herons?", 1) } else { ("", 0) };
+            assert_eq!((&*v.composer.read(cx).text(cx), files), want, "{chat}");
+        });
+    }
+}
+
+/// A message to a Hermes chat that is refused once the connection has changed comes back
+/// nowhere: not here, and after New Chat not in its chat's box or draft.
+#[gpui_kit::test]
+fn a_message_refused_after_hermes_changed_comes_back_nowhere(cx: &mut TestAppContext) {
+    use crate::views::main_window::chat_menu_tests as main_window;
+    const CHAT: &str = "local:hermes_s1";
+    for moved_on in [false, true] {
+        let daemon = main_window::chats();
+        keeps_drafts(&daemon);
+        daemon.on::<methods::ModelsList>(|_| {
+            Ok(serde_json::json!({"models": [{"id": "k", "name": "Kestrel"}], "selectedId": "k"}))
+        });
+        daemon.on::<methods::TurnsSend>(|_| {
+            Err(conduit_daemon::protocol::error("rpc.serverError", "no"))
+        });
+        let (stores, main, vcx) = main_window::bench_on_a_chat(&daemon, cx);
+        hermes_as("run:1", &stores, vcx);
+        let view = vcx.update(|window, cx| {
+            let settings = cx.global::<crate::AppState>().settings.clone();
+            cx.new(|cx| QuickAskView::new(stores.clone(), settings, window, cx))
+        });
+        view.update_in(vcx, |v, window, cx| v.open_chat(CHAT.into(), window, cx));
+        vcx.run_until_parked();
+        let held = daemon.hold::<methods::TurnsSend>();
+        view.update_in(vcx, |v, window, cx| {
+            v.send_text("Which herons?".into(), vec![], window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1);
+        if moved_on {
+            view.update_in(vcx, |v, window, cx| v.new_chat(window, cx));
+        }
+        hermes_as("run:2", &stores, vcx);
+        held.release();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, cx| {
+            assert_eq!(v.composer.read(cx).text(cx), "", "{moved_on}")
+        });
+        stores.navigation.update(vcx, |n, cx| n.open(CHAT, cx));
+        vcx.run_until_parked();
+        let pane = main.read_with(vcx, |m, _| m.chat_pane.clone());
+        pane.read_with(vcx, |p, cx| {
+            assert_eq!(p.composer.read(cx).text(cx), "", "{moved_on}")
+        });
+        let saved = daemon.calls::<methods::DraftsSave>();
+        assert!(
+            !saved.iter().any(|p| p["text"] == "Which herons?"),
+            "{moved_on}"
+        );
+    }
+}

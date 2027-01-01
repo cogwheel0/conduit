@@ -163,6 +163,14 @@ impl Lasting {
     pub(super) fn deleted(&mut self, of_it: impl Fn(&DraftKey) -> bool) {
         self.stored.retain(|key, _| !of_it(key));
         self.more.retain(|key, _| !of_it(key));
+        self.refused.retain(|key, _| !of_it(key));
+    }
+
+    /// The daemon can have added to `key`'s draft since it was read.
+    pub(super) fn can_hold_more(&mut self, key: &DraftKey) {
+        if let Some(stored) = self.stored.get(key) {
+            self.more.insert(key.clone(), stored.clone());
+        }
     }
 
     /// `key`'s chat was just made: nothing is stored of it.
@@ -530,7 +538,7 @@ impl ComposerStore {
             account: self.accounts.in_charge.clone(),
             returned: returned.clone(),
         });
-        let scope = self.scope;
+        let (scope, hermes) = (self.scope, self.hermes_of(&key));
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
@@ -538,6 +546,10 @@ impl ComposerStore {
                     return;
                 }
                 s.lasting.saving = false;
+                // It says nothing of what is stored under another connection.
+                if s.hermes_of(&key) != hermes {
+                    return s.store_items(cx);
+                }
                 let key = s.owed.now(&key);
                 let kept = match result {
                     Ok(draft) => draft.stored,

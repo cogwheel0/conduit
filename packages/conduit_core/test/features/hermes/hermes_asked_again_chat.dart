@@ -26,6 +26,9 @@ class _Hermes {
   String? leavesAt;
   bool historyStays = true;
   void Function()? asItLeaves;
+
+  /// The messages in its queue. One that comes while nothing runs is asked at once.
+  final waiting = <String>[];
   String _said = '';
   int _turns = 0;
   int _row = 14;
@@ -68,18 +71,26 @@ class _Hermes {
       case 'prompt.submit':
         if (refusesPrompts) throw const GatewayRefusal(4001, 'refused');
         cut(params['truncate_before_row_id']);
-        running = true;
-        _said = '';
-        _turns++;
-        stored.transcript = [
-          ...stored.transcript,
-          {'id': ++_row, 'role': 'user', 'content': params['text']},
-        ];
+        if (params['queued'] == true && running) {
+          waiting.add('${params['text']}');
+          return {'status': 'queued', 'admission_id': 'adm-waits'};
+        }
+        _asks(params['text']);
         return gateway.authority
             ? {'admission_id': 'adm-$_turns'}
             : {'status': 'streaming'};
     }
     return null;
+  }
+
+  void _asks(Object? text) {
+    running = true;
+    _said = '';
+    _turns++;
+    stored.transcript = [
+      ...stored.transcript,
+      {'id': ++_row, 'role': 'user', 'content': text},
+    ];
   }
 
   void _tell(String type, Map<String, Object?> payload) => gateway.incoming.add(
@@ -129,6 +140,7 @@ class _Hermes {
         },
     });
     _tell('session.info', {'running': false});
+    if (waiting.isNotEmpty) _asks(waiting.removeAt(0));
   }
 
   bool get wasStopped =>
@@ -529,6 +541,17 @@ class _Chat {
     newText: words,
     onTaken: () => taken++,
   );
+
+  Future<void> regenerate() => regenerateHistoricalMessageById(app, 'a2');
+
+  /// Sends [words] behind the answer that is being written.
+  Future<bool> sendsNext(String words) => app
+      .read(hermesBusyTurnControllerProvider)
+      .submit(
+        action: HermesBusyTurnAction.sendNext,
+        text: words,
+        localStreaming: app.read(isChatStreamingProvider),
+      );
 
   List<ChatMessage> get messages => app.read(chatMessagesProvider);
 

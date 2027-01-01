@@ -1101,6 +1101,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "이 에이전트는 {machine}에서 실행됩니다",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "이 폴더에서는 {machine}만 사용할 수 있습니다",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -1235,6 +1245,7 @@
   "channelLeave": "채널 나가기",
   "channelDelete": "채널 삭제",
   "channelLeaveRefused": "“{channel}”에서 나가지 못했습니다. 다시 시도해 주세요.",
+  "deleteRefused": "“{name}”을(를) 삭제하지 못했습니다. 다시 시도해 주세요.",
   "channelDeleteRefused": "“{channel}”을(를) 삭제하지 못했습니다. 다시 시도해 주세요.",
   "channelEdit": "채널 편집",
   "channelDeleteConfirm": "이 채널을 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.",
@@ -2353,10 +2364,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "모델을 삭제했습니다.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "새 지식 베이스",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2380,10 +2387,6 @@
   "workspaceKnowledgeSaveFailed": "지식 베이스를 저장할 수 없습니다.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "지식 베이스를 삭제했습니다.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "지식 베이스 삭제",
   "@workspaceKnowledgeDelete": {
@@ -2719,10 +2722,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "프롬프트를 삭제했습니다",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "프롬프트를 저장했습니다",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -2912,10 +2911,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "스킬을 삭제했습니다",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "스킬 가져오기",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -2956,7 +2951,6 @@
   "workspaceToolContentRequired": "저장하기 전에 Python 소스를 추가하세요.",
   "workspaceToolWarning": "도구는 서버에서 임의의 Python 코드를 실행합니다. 신뢰할 수 있는 출처의 코드만 추가하세요.",
   "workspaceToolSaved": "도구를 저장했습니다",
-  "workspaceToolDeleted": "도구를 삭제했습니다",
   "workspaceToolSaveFailed": "도구를 저장할 수 없습니다.",
   "workspaceToolManageAccess": "접근 권한 관리",
   "workspaceToolClone": "복제",
@@ -2997,6 +2991,9 @@
   "workspaceValveEnabled": "사용",
   "workspaceValveDisabled": "사용 안 함",
   "noteConflictCopyBadge": "충돌 복사본",
+  "noteShownInCopy": "여기에 표시된 내용은 충돌 복사본에 있습니다. 메모 자체에는 다른 버전이 있습니다.",
+  "noteCopyKept": "이 메모가 두 곳에서 변경되었습니다. 다른 버전은 충돌 복사본에 있습니다.",
+  "noteOpenCopy": "복사본 열기",
   "noteConflictCopySuffix": " (충돌 복사본)",
   "notificationChannelDescription": "누군가 채널이나 DM에서 메시지를 보내면 알립니다.",
   "notificationChannelMessagesDescription": "답장, 채널 메시지 및 완료된 응답",
@@ -3525,8 +3522,6 @@
   "hermesJobUpdated": "예약 작업을 업데이트했습니다.",
   "hermesJobDeleteTitle": "작업 삭제",
   "hermesJobDeleteMessage": "이 예약 작업을 삭제할까요? 이 작업은 취소할 수 없습니다.",
-  "hermesJobDeleteFailed": "예약 작업을 삭제할 수 없습니다.",
-  "hermesJobDeleted": "예약 작업을 삭제했습니다.",
   "hermesJobEditorEditTitle": "작업 편집",
   "hermesJobNameHint": "일일 요약",
   "hermesJobPromptLabel": "프롬프트",
@@ -3779,10 +3774,12 @@
   "personalToolSettingsOwnerChanged": "로그인한 계정이 변경되어 아무것도 저장되지 않았습니다. 설정을 다시 열어 계속하세요.",
   "personalToolSettingsInvalid": "서버가 이 값을 받아들이지 않았습니다.",
   "noteReadOnlyNotice": "이 노트는 읽기 전용입니다. 읽을 수는 있지만 변경할 수는 없습니다.",
+  "folderChangeRefused": "서버가 “{folder}” 폴더의 변경을 받아들이지 않아 변경 내용이 서버에 저장되지 않았습니다.",
   "chatChangeRefused": "서버가 “{title}” 채팅의 변경을 받아들이지 않아 변경 내용이 서버에 저장되지 않았습니다.",
   "chatMoveRefused": "서버가 “{title}” 채팅을 이동하지 않았습니다. 채팅이 원래 위치로 돌아갔습니다.",
   "chatDeleteRefused": "서버가 “{title}” 채팅을 삭제하지 않았습니다. 채팅이 목록으로 돌아왔습니다.",
   "chatGoneFromServer": "“{title}” 채팅이 더 이상 서버에 없어 변경 내용이 서버에 저장되지 않았습니다.",
+  "folderChangesRefused": "서버가 여러 폴더의 변경을 받아들이지 않았습니다.",
   "chatChangesRefused": "서버가 여러 채팅의 변경을 받아들이지 않았습니다.",
   "noteDeleteRefused": "“{title}”을(를) 삭제하지 못했습니다. 노트를 편집할 수 있는 사람만 삭제할 수 있습니다.",
   "notePages": "페이지",
@@ -3865,6 +3862,7 @@
   "chatBranchMessageMissing": "해당 버전은 더 이상 사용할 수 없습니다.",
   "chatForkOffline": "이 채팅을 분기하려면 온라인 상태여야 합니다.",
   "chatForkForbidden": "이 계정으로는 채팅을 분기할 수 없습니다.",
+  "chatDuplicateForbidden": "이 계정으로는 채팅을 복제할 수 없습니다.",
   "chatForkSourceMissing": "서버에 더 이상 이 채팅이 없습니다.",
   "chatForkUnsupported": "이 서버에서는 채팅을 분기할 수 없습니다.",
   "chatForkFailed": "이 채팅을 분기하지 못했습니다. 다시 시도하세요.",
@@ -4019,6 +4017,7 @@
   "calendarRsvpDeclined": "불참",
   "calendarRsvpPending": "아직 응답 없음",
   "calendarRsvpFailed": "응답을 보내지 못했습니다.",
+  "calendarRsvpRefused": "“{name}”에 대한 응답을 보내지 못했습니다. 다시 시도해 주세요.",
   "calendarEventEdit": "편집",
   "calendarEventEditSeries": "시리즈 편집",
   "calendarEventDelete": "삭제",
@@ -4671,6 +4670,10 @@
   "libreChatMcpConnect": "LibreChat에서 연결",
   "libreChatApprovalRun": "{tool} 실행을 허용할까요?",
   "libreChatQuestionProgress": "질문 {current}/{total}",
+  "promptAnswerSending": "답변을 보내는 중…",
+  "promptAnswerUnsure": "확인이 돌아오지 않았습니다. 답변이 도착했는지 알 수 없습니다.",
+  "promptAnswerCountsOnce": "같은 답변을 다시 보낼 수 있습니다. 한 번만 반영됩니다.",
+  "promptAnswerSendAgain": "다시 보내기",
   "libreChatAnswerFailed": "답변을 보내지 못했습니다. 다시 시도하세요.",
   "libreChatApprovalRespond": "응답하기",
   "libreChatApprovalArguments": "인수(JSON)",
@@ -4712,6 +4715,7 @@
   "hermesBranchFromHere": "여기서 분기",
   "hermesBranchFailed": "이 채팅을 분기할 수 없습니다. 다시 시도하세요.",
   "hermesUndoLastTurn": "마지막 주고받은 메시지 취소",
+  "hermesUndoingLastTurn": "취소 중…",
   "hermesUndoLastTurnDone": "마지막으로 주고받은 메시지를 취소했습니다.",
   "hermesUndoLastTurnFailed": "마지막으로 주고받은 메시지를 취소할 수 없습니다. 다시 시도하세요.",
   "hermesArchivedLoadError": "보관된 채팅을 불러올 수 없습니다.",

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import '../../../../platform/notice_time.dart';
 import '../../../../platform/touch_exploration.dart';
 import '../../../theme/color_tokens.dart';
 import '../../../theme/theme_extensions.dart';
+import '../../measure_size.dart';
 import 'adaptive_glass_controls.dart';
 import 'platform_ui_capabilities.dart';
 import 'placeholder_caret_gap.dart';
@@ -54,6 +56,9 @@ class AdaptiveSnackBar {
   /// [whileMeant] marks one the user must not miss. It waits until no native
   /// sheet lies over the app, and for those before it, and is dropped if it is
   /// false by then.
+  ///
+  /// [untilDone] marks one that stands while something is under way, until what
+  /// this returns is called: a page's lowest controls don't wait for that under it.
   static ShownNotice show(
     BuildContext context, {
     required String message,
@@ -64,6 +69,7 @@ class AdaptiveSnackBar {
     int? maxLines,
     bool ownFirst = false,
     bool Function()? whileMeant,
+    bool untilDone = false,
   }) {
     if (ownFirst && !message.contains('\n')) maxLines = null;
     // A navigator's own context (kept by callers whose page may be gone by
@@ -142,6 +148,7 @@ class AdaptiveSnackBar {
         VoidCallback? dismiss,
         bool Function()? meant,
         VoidCallback? unmeant,
+        bool onPage = false,
       }) => SnackBar(
         onVisible: () {
           notice.seen = true;
@@ -151,16 +158,22 @@ class AdaptiveSnackBar {
         content: _WhileMeant(
           meant: meant,
           unmeant: unmeant,
-          child: _NoticeText(
-            message,
-            style: status == null ? null : TextStyle(color: status.onBase),
-            maxLines: maxLines,
-            ownFirst: ownFirst,
+          child: _TakesRoom(
+            after: switch (onPage) {
+              true when persist => Duration.zero,
+              true when untilDone => _aMoment,
+              _ => null,
+            },
+            child: _NoticeText(
+              message,
+              style: status == null ? null : TextStyle(color: status.onBase),
+              maxLines: maxLines,
+              ownFirst: ownFirst,
+            ),
           ),
         ),
         duration: time,
         persist: persist,
-        // It covers what is at the bottom until then.
         showCloseIcon: persist,
         closeIconColor: status?.onBase,
         backgroundColor: background,
@@ -213,6 +226,7 @@ class AdaptiveSnackBar {
       var taken = false;
       bar = messenger!.showSnackBar(
         snackBar(
+          onPage: true,
           meant: whileMeant,
           unmeant: () {
             if (!taken) messenger.removeCurrentSnackBar();
@@ -468,6 +482,200 @@ class _WhileMeantState extends State<_WhileMeant> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// How high the notice is that stays at the bottom of each scaffold's page.
+final _roomTaken = Expando<_RoomTaken>();
+
+_RoomTaken _roomTakenIn(ScaffoldState scaffold) =>
+    _roomTaken[scaffold] ??= _RoomTaken();
+
+final class _RoomTaken extends ValueNotifier<double> {
+  _RoomTaken() : super(0);
+
+  Object? _by;
+  Timer? _kept;
+
+  /// Whether a page is there to keep it: [RoomForNotice] says so.
+  bool isFor = false;
+
+  void take(Object by, double height) {
+    _kept?.cancel();
+    _by = by;
+    value = height;
+  }
+
+  /// The room [by] took goes, [after] a while. The next notice can be there before the
+  /// last one is gone.
+  void leave(Object by, {Duration after = Duration.zero}) {
+    if (!isFor || !identical(_by, by)) return;
+    if (after <= Duration.zero) {
+      value = 0;
+    } else {
+      _kept = Timer(after, () => value = 0);
+    }
+  }
+
+  void pageLeft() {
+    isFor = false;
+    _kept?.cancel();
+    _by = null;
+    value = 0;
+  }
+}
+
+/// The body of a scaffold, ending above a notice that stays until it is closed, or
+/// until something is done: it would keep the page's lowest controls, a chat's
+/// message box say, from somebody who can't see why they don't answer.
+class RoomForNotice extends StatefulWidget {
+  const RoomForNotice({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<RoomForNotice> createState() => _RoomForNoticeState();
+}
+
+class _RoomForNoticeState extends State<RoomForNotice> {
+  late final _RoomTaken _room = _roomTakenIn(Scaffold.of(context));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _room.isFor = true;
+  }
+
+  @override
+  void dispose() {
+    _room.pageLeft();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _room,
+    builder: (_, room, child) => AnimatedPadding(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      padding: EdgeInsets.only(bottom: room),
+      child: child,
+    ),
+    child: widget.child,
+  );
+}
+
+/// Keeps the notices of [scaffold] above the keyboard where its page
+/// [makesRoomItself]: the scaffold leaves them behind it then.
+class NoticesAboveKeyboard extends StatelessWidget {
+  const NoticesAboveKeyboard({
+    super.key,
+    required this.makesRoomItself,
+    required this.scaffold,
+  });
+
+  final bool makesRoomItself;
+  final Widget scaffold;
+
+  @override
+  Widget build(BuildContext context) {
+    final raised = makesRoomItself
+        ? max(
+            0.0,
+            MediaQuery.viewInsetsOf(context).bottom -
+                MediaQuery.viewPaddingOf(context).bottom,
+          )
+        : 0.0;
+    return SnackBarTheme(
+      data: Theme.of(context).snackBarTheme.copyWith(
+        insetPadding:
+            _noticeInsets(context) + EdgeInsets.only(bottom: raised),
+      ),
+      child: scaffold,
+    );
+  }
+}
+
+/// A bar's margin where it isn't raised; without one in the theme, Material's.
+EdgeInsets _noticeInsets(BuildContext context) =>
+    Theme.of(context).snackBarTheme.insetPadding ??
+    const EdgeInsets.fromLTRB(15, 5, 15, 10);
+
+/// For how long a notice lies over the page that may go again at once, and how long
+/// the page then keeps the room it made at the least: it moves for none that is there
+/// for a moment only.
+const _aMoment = Duration(seconds: 1);
+
+/// Has the page keep room for the Material bar that [child] is in, once that has been
+/// there for [after]; never without it.
+class _TakesRoom extends StatefulWidget {
+  const _TakesRoom({required this.after, required this.child});
+
+  final Duration? after;
+  final Widget child;
+
+  @override
+  State<_TakesRoom> createState() => _TakesRoomState();
+}
+
+class _TakesRoomState extends State<_TakesRoom> {
+  _RoomTaken? _room;
+  Timer? _wait;
+  DateTime? _since;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.after case final after? when after > Duration.zero) {
+      _wait = Timer(after, () {
+        _wait = null;
+        _measure();
+        _since = clock.now();
+      });
+    }
+  }
+
+  void _measure() {
+    if (!mounted || _wait != null) return;
+    final scaffold = Scaffold.maybeOf(context);
+    // All of the bar with its margin, and at its full height while it comes in.
+    final bar = context
+        .findAncestorStateOfType<State<Dismissible>>()
+        ?.context
+        .size;
+    if (scaffold == null || bar == null) return;
+    final margin = SnackBarTheme.of(context).insetPadding;
+    // The page keeps clear of the keyboard itself.
+    final raised = margin == null
+        ? 0.0
+        : margin.bottom - _noticeInsets(context).bottom;
+    _room = _roomTakenIn(scaffold)
+      ..take(this, max(0, bar.height - raised));
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    final room = _room;
+    if (room != null) {
+      final since = _since;
+      final left = since == null
+          ? Duration.zero
+          : _aMoment - clock.now().difference(since);
+      left > Duration.zero
+          ? room.leave(this, after: left)
+          : WidgetsBinding.instance.addPostFrameCallback(
+              (_) => room.leave(this),
+            );
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.after != null
+      ? MeasureSize(onChange: (_) => _measure(), child: widget.child)
+      : widget.child;
 }
 
 /// [message], cut where [maxLines] end, which count after its first line with

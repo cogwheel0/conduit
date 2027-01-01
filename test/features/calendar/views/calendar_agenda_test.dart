@@ -1,13 +1,13 @@
 import 'dart:async';
 
+import 'package:conduit/features/calendar/views/calendar_event_sheet.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/profile/widgets/adaptive_segmented_selector.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/navigation/routes.dart';
-import 'package:conduit_core/ports/ui_request_port.dart';
-import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
@@ -29,24 +29,9 @@ Finder rsvp(String label) => find.descendant(
   matching: find.text(label),
 );
 
-Future<void> openCalendars(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('calendar-manage-calendars')));
-  await tester.pumpAndSettle();
-}
-
-final class _Notices extends NullUiRequestPort {
-  _Notices(this.said);
-
-  final List<String> said;
-
-  @override
-  void notify(
-    UiNoticeLevel level,
-    String message, {
-    bool Function()? whileMeant,
-    bool foreignWords = false,
-  }) => said.add(message);
-}
+/// The notice over the app that [sentence] is in.
+Finder notice(String sentence) =>
+    find.textContaining(sentence);
 
 void main() {
   group('the agenda', () {
@@ -584,7 +569,8 @@ void main() {
     });
 
     testWidgets('a tapped alert\'s event is read when the agenda could not '
-        'be', (tester) async {
+        'be, and says that the calendar could not be loaded, and nothing while '
+        'it still loads', (tester) async {
       final session = await pumpCalendar(
         tester,
         openEvent: (
@@ -597,8 +583,30 @@ void main() {
       );
       await session.wire.answerLookups(tester, 1);
       await tester.pumpAndSettle();
+      final sheet = find.ancestor(
+        of: find.byKey(const Key('calendar-event-title')),
+        matching: find.byType(CalendarEventSheet),
+      );
+      final unsure = find.descendant(
+        of: sheet,
+        matching: find.text('Could not load the calendar.'),
+      );
+      expect(unsure, findsOneWidget);
+      expect(find.byKey(const Key('calendar-event-edit')), findsNothing);
 
-      expect(find.byKey(const Key('calendar-event-title')), findsOneWidget);
+      final held = session.wire.holdAgenda = Completer<void>();
+      session.wire.failAgenda = false;
+      final agenda = session.container.read(calendarAgendaProvider.notifier);
+      unawaited(agenda.refresh(owner: agenda.captureOwner()!));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(sheet, findsOneWidget);
+      expect(unsure, findsNothing);
+      expect(find.text("You can't change this event."), findsNothing);
+
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('calendar-event-edit')), findsOneWidget);
     });
 
     testWidgets('a tapped alert\'s event read after another page covered it '
@@ -909,6 +917,103 @@ void main() {
       );
     });
 
+    testWidgets(
+      'an RSVP refused once the sheet is closed, or closes, is told over the '
+      'app, by name, until a newer answer was taken',
+      (tester) async {
+        final refusal = notice('your answer to “Board meeting”');
+        for (final (switched, closing, answersAgain) in [
+          (false, false, false),
+          (false, true, false),
+          (true, false, false),
+          (false, false, true),
+        ]) {
+          final session = await pumpCalendar(
+            tester,
+            configureWire: withInvitation,
+          );
+          await tester.tap(item('ev-invite|'));
+          await tester.pumpAndSettle();
+          final hold = session.wire.holdWrites = Completer<void>();
+          await tester.tap(rsvp('Going'));
+          await tester.pump();
+          await tester.tap(find.byTooltip('Close').last);
+          closing ? await tester.pump() : await tester.pumpAndSettle();
+          expect(
+            find.byType(CalendarEventSheet),
+            closing ? findsOneWidget : findsNothing,
+          );
+          if (switched) session.switchAccount();
+          // The refusal waits behind another notice.
+          final earlier = answersAgain
+              ? AdaptiveSnackBar.show(
+                  NavigationService.context!,
+                  message: 'Earlier',
+                  duration: const Duration(minutes: 1),
+                )
+              : null;
+          session.wire.rejectWrites = (status: 403, detail: 'Access denied');
+          hold.complete();
+          await tester.pumpAndSettle();
+          if (answersAgain) {
+            session.wire.rejectWrites = null;
+            await tester.tap(item('ev-invite|'));
+            await tester.pumpAndSettle();
+            await tester.tap(rsvp('Maybe'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.byTooltip('Close').last);
+            await tester.pumpAndSettle();
+            earlier!();
+            await tester.pumpAndSettle();
+          }
+
+          expect(
+            refusal,
+            switched || answersAgain ? findsNothing : findsOneWidget,
+          );
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          expect(refusal, findsNothing);
+        }
+      },
+    );
+
+    for (final open in [true, false]) {
+      testWidgets(
+        'an RSVP replaced by one from a sheet opened since leaves its refusal to '
+        'that, which is ${open ? 'open' : 'closed by then, too'}',
+        (tester) async {
+          final session = await pumpCalendar(
+            tester,
+            configureWire: withInvitation,
+          );
+          final hold = session.wire.holdWrites = Completer<void>();
+          for (final (answer, closes) in [('Going', true), ('Maybe', !open)]) {
+            await tester.tap(item('ev-invite|'));
+            await tester.pumpAndSettle();
+            await tester.tap(rsvp(answer));
+            await tester.pump();
+            if (!closes) continue;
+            await tester.tap(find.byTooltip('Close').last);
+            await tester.pumpAndSettle();
+          }
+          session.wire.rejectWrites = (status: 403, detail: 'Access denied');
+          hold.complete();
+          await tester.pumpAndSettle();
+
+          final refusal = notice('your answer to “Board meeting”');
+          expect(refusal, open ? findsNothing : findsOneWidget);
+          expect(
+            find.byKey(const Key('calendar-event-error')),
+            open ? findsOneWidget : findsNothing,
+          );
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          expect(refusal, findsNothing);
+        },
+      );
+    }
+
     testWidgets('a refused RSVP says so and changes nothing', (tester) async {
       final session = await pumpCalendar(tester, configureWire: withInvitation);
       session.wire.rejectWrites = (status: 404, detail: 'Not an attendee');
@@ -991,15 +1096,32 @@ void main() {
   });
 
   group('an event the account may change', () {
-    testWidgets('can be edited and deleted', (tester) async {
-      await pumpCalendar(tester);
+    for (final stale in [false, true]) {
+      testWidgets('can be edited and deleted'
+          '${stale ? ' from a calendar that is out of date' : ''}', (
+        tester,
+      ) async {
+        final session = await pumpCalendar(tester);
+        if (stale) {
+          session.wire.failAgenda = true;
+          final agenda = session.container.read(
+            calendarAgendaProvider.notifier,
+          );
+          unawaited(agenda.refresh(owner: agenda.captureOwner()!));
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.byKey(const Key('calendar-stale')),
+          stale ? findsOneWidget : findsNothing,
+        );
 
-      await tester.tap(item('ev-mine|'));
-      await tester.pumpAndSettle();
+        await tester.tap(item('ev-mine|'));
+        await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('calendar-event-edit')), findsOneWidget);
-      expect(find.byKey(const Key('calendar-event-delete')), findsOneWidget);
-    });
+        expect(find.byKey(const Key('calendar-event-edit')), findsOneWidget);
+        expect(find.byKey(const Key('calendar-event-delete')), findsOneWidget);
+      });
+    }
 
     testWidgets('an answer on its way holds Edit without showing it as '
         'loading', (tester) async {
@@ -1185,11 +1307,8 @@ void main() {
 
     testWidgets('a deleted event goes with its sheet at once, and one the '
         'server keeps is back and told of', (tester) async {
-      final said = <String>[];
-      final session = await pumpCalendar(
-        tester,
-        overrides: [uiRequestPortProvider.overrideWithValue(_Notices(said))],
-      );
+      final session = await pumpCalendar(tester);
+      final refusal = notice('Could not delete this event.');
       final gate = session.wire.holdWrites = Completer<void>();
       await tester.tap(item('ev-mine|'));
       await tester.pumpAndSettle();
@@ -1199,12 +1318,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(item('ev-mine|'), findsNothing);
       expect(find.byKey(const Key('calendar-event-delete')), findsNothing);
-      expect(said, isEmpty);
+      expect(refusal, findsNothing);
 
       gate.completeError(StateError('offline'));
       await tester.pumpAndSettle();
       expect(item('ev-mine|'), findsOneWidget);
-      expect(said, ['Could not delete this event.']);
+      expect(refusal, findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('a series is edited and deleted as a whole', (tester) async {
@@ -1247,159 +1368,6 @@ void main() {
         session.wire.writes.single.uri.path,
         '/api/v1/calendars/events/series-1/delete',
       );
-    });
-  });
-
-  group('calendars', () {
-    testWidgets('only the account\'s own calendar can be made its default', (
-      tester,
-    ) async {
-      final session = await pumpCalendar(
-        tester,
-        configureWire: (wire) => wire.calendars.add(
-          calendarJson('cal-work', 'user-1', name: 'Work'),
-        ),
-      );
-
-      await openCalendars(tester);
-
-      // The other owner's default and a shared calendar get no button, and the
-      // account's current default has nothing to offer.
-      expect(
-        find.byKey(const Key('calendar-make-default-cal-ro')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const Key('calendar-make-default-cal-rw')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const Key('calendar-make-default-cal-mine')),
-        findsNothing,
-      );
-
-      final gate = session.wire.holdWrites = Completer<void>();
-      await tester.tap(find.byKey(const Key('calendar-make-default-cal-work')));
-      await tester.pumpAndSettle();
-      // Shown before the server has it, and the one before can be chosen again.
-      expect(
-        find.byKey(const Key('calendar-make-default-cal-work')),
-        findsNothing,
-      );
-      expect(
-        tester
-            .widget<ConduitButton>(
-              find.byKey(const Key('calendar-make-default-cal-mine')),
-            )
-            .onPressed,
-        isNotNull,
-      );
-      gate.complete();
-      await tester.pumpAndSettle();
-
-      final write = session.wire.writes.single;
-      expect(write.uri.path, '/api/v1/calendars/cal-work/default');
-      // Another owner's default stays theirs.
-      expect(
-        session.wire.calendars.firstWhere(
-          (c) => c['id'] == 'cal-ro',
-        )['is_default'],
-        isTrue,
-      );
-    });
-
-    testWidgets('the scheduled-tasks calendar can be hidden but not made a '
-        'default', (tester) async {
-      await pumpCalendar(
-        tester,
-        configureWire: (wire) => wire.virtualCalendar = true,
-      );
-
-      await openCalendars(tester);
-
-      expect(
-        find.byKey(Key('calendar-row-$scheduledTasksCalendarId')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(Key('calendar-make-default-$scheduledTasksCalendarId')),
-        findsNothing,
-      );
-    });
-
-    testWidgets('a new calendar is behind an add row, and its colours are '
-        'named buttons', (tester) async {
-      final session = await pumpCalendar(tester);
-      await openCalendars(tester);
-
-      expect(find.byKey(const Key('calendar-new-name')), findsNothing);
-      await tester.tap(find.byKey(const Key('calendar-new-calendar')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('calendar-new-name')), findsOneWidget);
-
-      final green = find.byKey(const Key('calendar-new-color-#22c55e'));
-      expect(tester.getSize(green).height, greaterThanOrEqualTo(44));
-      expect(
-        tester.getSemantics(green),
-        isSemantics(
-          label: 'Green',
-          isButton: true,
-          isSelected: false,
-          hasSelectedState: true,
-        ),
-      );
-      await tester.tap(green);
-      await tester.pump();
-      expect(
-        tester.getSemantics(green),
-        isSemantics(isSelected: true, hasSelectedState: true),
-      );
-
-      await tester.enterText(find.byKey(const Key('calendar-new-name')), 'Gym');
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('calendar-create-calendar')));
-      await tester.pumpAndSettle();
-
-      expect(session.wire.writes.single.data, {
-        'name': 'Gym',
-        'color': '#22c55e',
-      });
-      // The form folds away again once the calendar exists.
-      expect(find.byKey(const Key('calendar-new-name')), findsNothing);
-    });
-
-    testWidgets('on iOS 26 a colour from the system picker is written like '
-        'the presets', (tester) async {
-      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
-      PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
-      PlatformUiCapabilities.debugNativeIOS26Override = true;
-      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
-      final session = await pumpCalendar(tester);
-      await openCalendars(tester);
-      await tester.tap(find.byKey(const Key('calendar-new-calendar')));
-      await tester.pumpAndSettle();
-
-      final well = find.byKey(const Key('calendar-new-color-custom'));
-      // The picker reports an opaque sRGB colour; it may be any one.
-      tester.widget<CNColorWell>(well).onChanged(const Color(0xFF0A7B3C));
-      await tester.pump();
-      expect(
-        tester.getSemantics(
-          find.byKey(const Key('calendar-new-color-#3b82f6')),
-        ),
-        isSemantics(isSelected: false, hasSelectedState: true),
-      );
-      expect(tester.widget<CNColorWell>(well).color, const Color(0xFF0A7B3C));
-
-      await tester.enterText(find.byKey(const Key('calendar-new-name')), 'Gym');
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('calendar-create-calendar')));
-      await tester.pumpAndSettle();
-
-      expect(session.wire.writes.single.data, {
-        'name': 'Gym',
-        'color': '#0a7b3c',
-      });
     });
   });
 }

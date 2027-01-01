@@ -159,7 +159,13 @@ fn a_hermes_answer_held_back_says_why(cx: &mut TestAppContext) {
     .unwrap();
     store.update(cx, |s, cx| {
         s.on_request(request.clone(), cx);
-        s.answer_hermes("s", vec![], Some("synthetic-value".into()), cx);
+        s.answer_hermes(
+            "s",
+            vec![],
+            Some("synthetic-value".into()),
+            Default::default(),
+            cx,
+        );
     });
     cx.run_until_parked();
     let l10n = crate::l10n::L10n::new("en");

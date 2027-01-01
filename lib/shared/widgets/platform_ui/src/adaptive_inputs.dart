@@ -130,7 +130,7 @@ class AdaptiveTextField extends StatelessWidget {
         inputFormatters: inputFormatters,
       );
     }
-    return CupertinoTextField(
+    final field = CupertinoTextField(
       controller: controller,
       focusNode: focusNode,
       placeholder: maybePlaceholderClearOfCaret(
@@ -171,12 +171,53 @@ class AdaptiveTextField extends StatelessWidget {
       padding: padding ?? const EdgeInsets.all(12),
       decoration:
           cupertinoDecoration ??
+          _filledBox(decoration) ??
           BoxDecoration(
             color: CupertinoColors.tertiarySystemBackground.resolveFrom(
               context,
             ),
             borderRadius: BorderRadius.circular(8),
           ),
+    );
+    // With an error or without, so that the field keeps its focus as one comes
+    // and goes.
+    if (decoration == null) return field;
+    final error = decoration!.errorText;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        field,
+        if (error != null)
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)
+                    .merge(decoration!.errorStyle),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The fill and outline of [decoration], where it has both: the system's own fill is
+  /// white on a white page.
+  static BoxDecoration? _filledBox(InputDecoration? decoration) {
+    final border = decoration?.errorText == null
+        ? decoration?.enabledBorder
+        : decoration?.errorBorder;
+    if (decoration?.filled != true || border is! OutlineInputBorder) {
+      return null;
+    }
+    return BoxDecoration(
+      color: decoration!.fillColor,
+      border: Border.fromBorderSide(border.borderSide),
+      borderRadius: border.borderRadius,
     );
   }
 

@@ -2,7 +2,8 @@
 
 use gpui_kit::{App, Bounds, Pixels, ScrollHandle, Window, point, px};
 
-use super::{PADDING, current_window};
+use super::answers::{refresh_after_paint, show_answers, to_show};
+use super::current_window;
 
 /// The sheet window's keyed state that holds its body's scroll.
 const SCROLL_KEY: &str = "sheet-scroll-handle";
@@ -37,7 +38,7 @@ pub fn scroll_to(fraction: f32, cx: &mut App) {
 /// as it fits, and its top before its end. For the paint of what it holds.
 pub fn reveal(part: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     cx.set_global(ScrollRequest(Some(Scroll::Show(part))));
-    window.refresh();
+    refresh_after_paint(window);
 }
 
 /// The body's scroll, with what was asked for from outside a render done.
@@ -50,16 +51,11 @@ pub(super) fn handle(window: &mut Window, cx: &mut App) -> ScrollHandle {
         let max = scroll.max_offset().y;
         let y = match request {
             Scroll::To(fraction) => -max * fraction,
-            Scroll::Show(part) => {
-                let seen = scroll.bounds();
-                let above = part.top() - seen.top();
-                let below = part.bottom() + px(PADDING / 2.) - seen.bottom();
-                let down = below.max(px(0.)).min(above);
-                (scroll.offset().y - down).clamp(-max, px(0.))
-            }
+            Scroll::Show(part) => to_show(part, &scroll),
         };
         scroll.set_offset(point(px(0.), y));
         cx.set_global(ScrollRequest(None));
     }
+    show_answers(&scroll, window, cx);
     scroll
 }

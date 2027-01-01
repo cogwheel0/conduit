@@ -182,9 +182,9 @@ impl NotePane {
         } else if self.copy.shown() {
             let (open, dismiss) = (entity.clone(), entity.clone());
             (
-                l.desktop_note_copy_kept(),
+                l.note_copy_kept(),
                 vec![
-                    Button::new("note-copy-open", l.desktop_note_open_copy())
+                    Button::new("note-copy-open", l.note_open_copy())
                         .on_click(Rc::new(move |_, _, cx| {
                             open.update(cx, |p, cx| p.open_copy(cx)).ok();
                         }))

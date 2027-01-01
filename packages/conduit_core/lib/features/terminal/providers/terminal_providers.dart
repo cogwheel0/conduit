@@ -12,6 +12,7 @@ import 'package:conduit_core/network/no_redirect_web_socket.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesOnlyModeProvider;
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -19,6 +20,7 @@ import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
 
+import '../models/terminal_agent_model.dart' show terminalAgentTerminalId;
 import '../models/terminal_models.dart';
 import '../services/terminal_service.dart';
 
@@ -361,10 +363,6 @@ final class FolderMachine {
   /// per chat or per model (a template's `scope`) is only suggested.
   final bool fixed;
 
-  /// If a required machine is missing, explain the restriction on every row.
-  bool explainsLockOn(TerminalServerInfo server) =>
-      fixed && (selectionId == null || selectionId == server.selectionId);
-
   @override
   bool operator ==(Object other) =>
       other is FolderMachine &&
@@ -403,6 +401,84 @@ FolderMachine? folderMachineFor(
     fixed: !template || (server != null && scope != 'chat' && scope != 'model'),
   );
 }
+
+/// The one machine a chat's turns run on, so that no terminal can be chosen in it:
+/// its coding agent's own, or the one its folder fixes.
+final class ChatMachine {
+  const ChatMachine({
+    required this.selectionId,
+    required this.name,
+    required this.ofAgent,
+  });
+
+  /// The account's terminal for it. Null when the account cannot use it.
+  final String? selectionId;
+
+  /// The machine's listed name, else its id.
+  final String name;
+
+  /// Whether it is the agent's, which the chat's folder does not change.
+  final bool ofAgent;
+
+  /// Where the machine is missing, every row says why none can be chosen.
+  bool explainsLockOn(TerminalServerInfo server) =>
+      selectionId == null || selectionId == server.selectionId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatMachine &&
+      other.selectionId == selectionId &&
+      other.name == name &&
+      other.ofAgent == ofAgent;
+
+  @override
+  int get hashCode => Object.hash(selectionId, name, ofAgent);
+}
+
+/// The machine a chat on [model] in a folder with [folder]'s is held to, judged
+/// against the account's [servers] (null while they are unknown); null where a
+/// terminal can be chosen.
+///
+/// In a new chat ([saved] is false) an agent that was picked holds it to nothing
+/// yet: another terminal chosen there has its own agents.
+ChatMachine? chatMachineFor({
+  required Model? model,
+  required bool saved,
+  required FolderMachine? folder,
+  required List<TerminalServerInfo>? servers,
+}) {
+  final fixed = folder?.fixed ?? false;
+  final agent = terminalAgentTerminalId(model);
+  if (agent != null && (saved || fixed)) {
+    if (servers is HalfReadTerminalServers) servers = null;
+    final server = servers
+        ?.where((s) => s.isSystem && s.selectionId == agent)
+        .firstOrNull;
+    return ChatMachine(
+      selectionId: servers == null ? agent : server?.selectionId,
+      name: server?.displayName ?? agent,
+      ofAgent: true,
+    );
+  }
+  if (folder == null || !fixed) return null;
+  return ChatMachine(
+    selectionId: folder.selectionId,
+    name: folder.name,
+    ofAgent: false,
+  );
+}
+
+/// [chatMachineFor] the open chat, or the new one.
+final chatMachineProvider = Provider<ChatMachine?>(
+  (ref) => chatMachineFor(
+    model: ref.watch(selectedModelProvider),
+    saved: isSavedTerminalChatScopeId(
+      ref.watch(terminalSessionScopeIdProvider),
+    ),
+    folder: ref.watch(chatFolderMachineProvider),
+    servers: ref.watch(terminalAvailableServersProvider).asData?.value,
+  ),
+);
 
 /// The machine the open chat's folder, or the folder a new chat is started
 /// in, sets for it. The server's folder list carries no folder settings, so
@@ -673,12 +749,10 @@ class TerminalSelectionController {
 
   /// Picks [server], or none, as [TerminalPicks.pick] does.
   Future<void> select(TerminalServerInfo? server) async {
-    // The server refuses any other machine for a chat in this folder.
+    // The chat's turns run on no other.
     bool refused() {
-      final folder = ref.read(chatFolderMachineProvider);
-      return folder != null &&
-          folder.fixed &&
-          server?.selectionId != folder.selectionId;
+      final held = ref.read(chatMachineProvider);
+      return held != null && server?.selectionId != held.selectionId;
     }
 
     if (refused()) return;

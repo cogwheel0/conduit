@@ -8,6 +8,7 @@ import 'package:conduit_core/database/daos/server_prints.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/network/unanswered.dart';
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_merger.dart' show MergeOutcome;
 import 'package:conduit_core/sync/pull_sync.dart'
@@ -57,12 +58,15 @@ enum ChatBranchFailure {
 }
 
 final class ChatBranchException implements Exception {
-  const ChatBranchException(this.reason, {this.notReached = false});
+  const ChatBranchException(this.reason, {this.notReached = false, this.said});
 
   final ChatBranchFailure reason;
 
   /// Whether it did not happen because the server was not reached.
   final bool notReached;
+
+  /// What the server said, where no [reason] of the app's own tells it.
+  final ServerSaid? said;
 
   @override
   String toString() => 'ChatBranchException(${reason.name})';
@@ -557,9 +561,11 @@ final class ChatBranchService {
     } on ChatBranchException {
       rethrow;
     } catch (error) {
+      final reason = chatBranchFailureForForkError(error);
       throw ChatBranchException(
-        chatBranchFailureForForkError(error),
+        reason,
         notReached: gotNoAnswer(error),
+        said: reason == ChatBranchFailure.forkFailed ? serverSaid(error) : null,
       );
     }
   }

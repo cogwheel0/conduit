@@ -332,6 +332,7 @@ impl ValvesSheet {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if !self.can_save() {
             return;
         }

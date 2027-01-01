@@ -1329,6 +1329,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "此智能体在 {machine} 上运行",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "此文件夹中只能使用 {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -1463,6 +1473,7 @@
   "channelLeave": "退出频道",
   "channelDelete": "删除频道",
   "channelLeaveRefused": "Conduit 无法退出“{channel}”。请重试。",
+  "deleteRefused": "Conduit 无法删除“{name}”。请重试。",
   "channelDeleteRefused": "Conduit 无法删除“{channel}”。请重试。",
   "channelEdit": "编辑频道",
   "channelDeleteConfirm": "删除此频道？此操作无法撤销。",
@@ -2581,10 +2592,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "模型已删除。",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "新建知识库",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2608,10 +2615,6 @@
   "workspaceKnowledgeSaveFailed": "无法保存知识库。",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "知识库已删除。",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "删除知识库",
   "@workspaceKnowledgeDelete": {
@@ -2947,10 +2950,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "提示词已删除",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "提示词已保存",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3140,10 +3139,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "技能已删除",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "导入技能",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3184,7 +3179,6 @@
   "workspaceToolContentRequired": "保存前请添加 Python 源代码。",
   "workspaceToolWarning": "工具会在服务器上运行任意 Python 代码。请只添加来自可信来源的代码。",
   "workspaceToolSaved": "工具已保存",
-  "workspaceToolDeleted": "工具已删除",
   "workspaceToolSaveFailed": "无法保存工具。",
   "workspaceToolManageAccess": "管理访问权限",
   "workspaceToolClone": "复制",
@@ -3225,6 +3219,9 @@
   "workspaceValveEnabled": "已启用",
   "workspaceValveDisabled": "已停用",
   "noteConflictCopyBadge": "冲突副本",
+  "noteShownInCopy": "此处显示的文本保存在冲突副本中。笔记本身是另一个版本。",
+  "noteCopyKept": "此笔记在两处被更改。另一个版本保存在冲突副本中。",
+  "noteOpenCopy": "打开副本",
   "noteConflictCopySuffix": "（冲突副本）",
   "notificationChannelDescription": "当有人在频道或私信中发送消息时通知。",
   "notificationChannelMessagesDescription": "回复、频道消息和已完成的响应",
@@ -3753,8 +3750,6 @@
   "hermesJobUpdated": "定时任务已更新。",
   "hermesJobDeleteTitle": "删除任务",
   "hermesJobDeleteMessage": "要删除此定时任务吗？此操作无法撤销。",
-  "hermesJobDeleteFailed": "无法删除定时任务。",
-  "hermesJobDeleted": "定时任务已删除。",
   "hermesJobEditorEditTitle": "编辑任务",
   "hermesJobNameHint": "每日摘要",
   "hermesJobPromptLabel": "提示词",
@@ -4013,10 +4008,12 @@
   "personalToolSettingsOwnerChanged": "已登录的账户发生了变化，因此未保存任何内容。请重新打开设置后继续。",
   "personalToolSettingsInvalid": "服务器未接受这些值。",
   "noteReadOnlyNotice": "此笔记为只读。您可以阅读，但无法更改。",
+  "folderChangeRefused": "服务器未接受对文件夹“{folder}”的更改，因此更改未保存到服务器。",
   "chatChangeRefused": "服务器未接受对“{title}”的更改，因此更改未保存到服务器。",
   "chatMoveRefused": "服务器未移动“{title}”。对话已回到原来的位置。",
   "chatDeleteRefused": "服务器未删除“{title}”。对话已回到你的对话列表。",
   "chatGoneFromServer": "“{title}”已不在服务器上，因此更改未保存到服务器。",
+  "folderChangesRefused": "服务器未接受对多个文件夹的更改。",
   "chatChangesRefused": "服务器未接受对多个对话的更改。",
   "noteDeleteRefused": "Conduit 无法删除“{title}”。只有可以编辑该笔记的人才能删除它。",
   "notePages": "页面",
@@ -4099,6 +4096,7 @@
   "chatBranchMessageMissing": "该版本已不可用。",
   "chatForkOffline": "请联网后再为此聊天创建分支。",
   "chatForkForbidden": "你的账户无法为聊天创建分支。",
+  "chatDuplicateForbidden": "你的账户无法复制对话。",
   "chatForkSourceMissing": "服务器上已没有此聊天。",
   "chatForkUnsupported": "此服务器无法为聊天创建分支。",
   "chatForkFailed": "无法为此聊天创建分支，请重试。",
@@ -4253,6 +4251,7 @@
   "calendarRsvpDeclined": "不参加",
   "calendarRsvpPending": "尚未回复",
   "calendarRsvpFailed": "无法发送您的回复。",
+  "calendarRsvpRefused": "Conduit 无法发送您对“{name}”的回复。请重试。",
   "calendarEventEdit": "编辑",
   "calendarEventEditSeries": "编辑系列",
   "calendarEventDelete": "删除",
@@ -4905,6 +4904,10 @@
   "libreChatMcpConnect": "在 LibreChat 中连接",
   "libreChatApprovalRun": "允许运行 {tool} 吗？",
   "libreChatQuestionProgress": "第 {current} 个问题，共 {total} 个",
+  "promptAnswerSending": "正在发送您的回答…",
+  "promptAnswerUnsure": "没有收到确认。您的回答可能已送达，也可能没有。",
+  "promptAnswerCountsOnce": "您可以再次发送同样的回答，它只会计一次。",
+  "promptAnswerSendAgain": "再次发送",
   "libreChatAnswerFailed": "无法发送你的回答，请重试。",
   "libreChatApprovalRespond": "回应",
   "libreChatApprovalArguments": "参数（JSON）",
@@ -4946,6 +4949,7 @@
   "hermesBranchFromHere": "从此处分支",
   "hermesBranchFailed": "无法为此聊天创建分支。请重试。",
   "hermesUndoLastTurn": "撤销上一轮对话",
+  "hermesUndoingLastTurn": "正在撤销…",
   "hermesUndoLastTurnDone": "已撤销上一轮对话。",
   "hermesUndoLastTurnFailed": "无法撤销上一轮对话。请重试。",
   "hermesArchivedLoadError": "无法加载已存档的聊天。",

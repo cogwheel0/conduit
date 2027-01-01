@@ -492,31 +492,35 @@
     {
       "version": "4.5.0",
       "title": "Neuigkeiten",
-      "intro": "Hallo! Was du noch nicht gesendet hast, ist nach einem Neustart wieder da, samt Dateien, und auch Nachrichten, die noch gewartet haben. Du kannst beim Sprechen die Mikrofontaste halten, und neue Chats können in einen Ordner deiner Wahl gehen. Was Hermes sagt, bevor es ein Werkzeug benutzt, bleibt jetzt in der Antwort, und auf Android kann Conduit die Farben deines Hintergrundbilds annehmen.",
+      "intro": "Hallo! Antworten erscheinen jetzt Wort für Wort in gleichmäßigem Tempo, und die Seite bleibt da, wo du gerade liest, auch wenn eine Antwort zu Ende ist. Das meiste, was du antippst, zeigt sich sofort, auch bei einem langsamen Server. Was du noch nicht gesendet hast, ist nach einem Neustart wieder da, samt Dateien. Du kannst beim Sprechen die Mikrofontaste halten, und neue Chats können in einen Ordner deiner Wahl gehen.",
       "bullets": [
         {
-          "text": "Nicht Gesendetes: Dateien, Webseiten, Notizen und Wissen, die du einer Nachricht hinzugefügt hast, sind nach einem Neustart noch da, samt Text. Nachrichten, die hinter einer Antwort gewartet haben, eine, die LibreChat oder Hermes noch nicht bekommen hatte, und eine Änderung, die noch nicht raus war, stehen wieder im Eingabefeld ihres Chats und gehen raus, wenn du sie sendest. In temporären Chats und in Chats, die jemand mit dir geteilt hat, bleiben sie nicht erhalten. Was du mit Conduit teilst, kommt unter das, was du vorher geteilt und noch nicht gesendet hast.",
-          "icon": "direct"
-        },
-        {
-          "text": "Stimme: Schalte unter „Einstellungen › Stimme“ den Schalter „Zum Sprechen halten“ ein und halte die Mikrofontaste, während du sprichst. Eine Pause beendet nichts. In einem Standard-Anruf wird das Gesagte gesendet, wenn du loslässt. Beim Diktieren kommt es ins Eingabefeld oder wird gesendet, wenn „Automatisch senden“ an ist. Lässt du neben der Taste los, wird es verworfen. Das Vorlesen beginnt bei einem langsamen Server früher, und ein Anruf sagt dir in deiner Sprache, warum er nicht starten kann oder zu Ende ist.",
-          "icon": "polish"
-        },
-        {
-          "text": "Open WebUI: Wohin neue Chats gehen, wählst du unter „Einstellungen › Chats › Neue Chats ablegen in“ oder mit „Für neue Chats verwenden“ im Menü eines Ordners. Mit Open WebUI 0.13.4 oder neuer kannst du in einem Chat schreiben, den jemand mit dir geteilt hat, wenn Antworten dort erlaubt sind. Lassen sich die Modelle deines Servers nicht laden, sagt eine Nachricht das sofort. Ist die Sitzung deines Anmelde-Proxys abgelaufen, sagt eine wartende Nachricht das und bietet „Erneut über Proxy anmelden“ an.",
-          "icon": "direct"
-        },
-        {
-          "text": "Hermes: Was es sagt, bevor es ein Werkzeug benutzt, bleibt in der Antwort, und sein Denken auch, wenn dein Hermes es zeigt. Was du in einem Hermes-Chat gerade geschrieben hast, ist nach einem Neustart wieder da, Räume mit etwas Neuem haben einen Punkt, und ein fehlgeschlagenes Werkzeug sagt das in deiner Sprache. Ist deine Anmeldung bei einem Hermes mit Anmeldeseite abgelaufen, sagt die App das und bietet „Erneut anmelden“ an.",
+          "text": "Bitte lesen, wenn du Hermes benutzt: Wenn du in 4.4.0 einen Hermes-Chat geöffnet hast und zurückgegangen bist, ging die nächste Nachricht im vorherigen Chat an Hermes, und mit ihr der ganze bisherige Verlauf dieses Chats. Das ist behoben, und jeder Chat hat wieder sein eigenes Modell.",
           "icon": "hermes"
         },
         {
-          "text": "Antworten und Farben: Formeln werden auch im Denken eines Modells und in Links gezeichnet, bleiben in ihrer Liste oder Tabelle, und Matrizen fallen nicht mehr auseinander. Codeblöcke in Listen und Zitaten behalten ihren Platz, und beim Kopieren bekommst du Code genau so, wie er in der Antwort steht. „Mit Denken kopieren“ im Menü „Mehr“ einer Antwort nimmt das Denken des Modells mit. Ab Android 12 geben die „Gerätefarben“ unter „Einstellungen › Erscheinungsbild“ Conduit die Farben deines Hintergrundbilds.",
+          "text": "Antworten: Die Wörter kommen gleichmäßig statt in Sprüngen, mit jedem Server und jedem Modell. Nach dem letzten Wort bewegt sich nichts mehr, und frühere Nachrichten fehlen nicht mehr kurz, wenn du noch einmal fragst oder eine Frage bearbeitest. Eine Antwort, die du auf einem anderen Gerät gestartet hast, läuft im offenen Chat weiter. Formeln werden auch im Denken eines Modells gezeichnet, und „Mit Denken kopieren“ steht im Menü „Mehr“ einer Antwort.",
           "icon": "polish"
         },
         {
-          "text": "Konten: Zieht dein LibreChat-Server auf https um, melde dich dort an, und dein Konto zieht mit, samt Chats und Entwürfen. Ein Kontowechsel führt direkt zum nächsten Konto, und wartende Nachrichten stehen in ihren Chats, wenn du zurückkommst. Beim Abmelden sagt die App vorher, wenn Chats oder Notizen gelöscht werden, die nur auf diesem Gerät sind. Sind Benachrichtigungen in deinem Konto an und wurde dieses Gerät nie gefragt, fragt Conduit einmal, ob es sie senden darf.",
+          "text": "Sofort: Sobald du auf „Senden“ tippst, steht deine Nachricht im Chat, und das Eingabefeld ist leer. Anheften, Verschieben, Umbenennen, Archivieren und Löschen von Chats, Änderungen an Ordnern sowie Reaktionen, Bearbeitungen und Nachrichten in Kanälen zeigen sich gleich. Lehnt dein Server etwas ab, wird es zurückgenommen, und die App sagt es dir.",
           "icon": "direct"
+        },
+        {
+          "text": "Nicht Gesendetes: Dateien, Webseiten, Notizen und Wissen, die du einer Nachricht hinzugefügt hast, sind nach einem Neustart noch da, samt Text. Nachrichten, die hinter einer Antwort gewartet haben oder die LibreChat oder Hermes noch nicht bekommen hatte, stehen wieder im Eingabefeld ihres Chats und gehen raus, wenn du sie sendest. In temporären Chats und in Chats, die jemand mit dir geteilt hat, bleiben sie nicht erhalten.",
+          "icon": "direct"
+        },
+        {
+          "text": "Stimme und Farben: Schalte unter „Einstellungen › Stimme“ den Schalter „Zum Sprechen halten“ ein und halte die Mikrofontaste, während du sprichst. Lässt du los, wird das Gesagte in einem Standard-Anruf gesendet und beim Diktieren ins Eingabefeld gesetzt. Lässt du neben der Taste los, wird es verworfen. Ab Android 12 geben die „Gerätefarben“ unter „Einstellungen › Erscheinungsbild“ Conduit die Farben deines Hintergrundbilds.",
+          "icon": "polish"
+        },
+        {
+          "text": "Open WebUI und Konten: Wohin neue Chats gehen, wählst du unter „Einstellungen › Chats › Neue Chats ablegen in“. Mit Open WebUI 0.13.4 oder neuer kannst du in einem Chat schreiben, den jemand mit dir geteilt hat, wenn Antworten dort erlaubt sind. Zieht dein LibreChat-Server auf https um, melde dich dort an, und dein Konto zieht mit. Ein Server, den du über das in Conduit eingebaute Tailscale erreichst, antwortet wieder, nachdem Conduit im Hintergrund war. Beim Abmelden sagt die App vorher, wenn Chats oder Notizen gelöscht werden, die nur auf diesem Gerät sind.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: Eine Antwort läuft weiter, wenn du die App schließt, und ist da, wenn du zurückkommst, mit der Stopp-Taste und mit dem, was Hermes dich fragt. Was es sagt, bevor es ein Werkzeug benutzt, bleibt in der Antwort, und sein Denken auch, wenn dein Hermes es zeigt. Räume mit etwas Neuem haben einen Punkt. Ist deine Anmeldung bei einem Hermes mit Anmeldeseite abgelaufen, bietet die App „Erneut anmelden“ an.",
+          "icon": "hermes"
         }
       ]
     }

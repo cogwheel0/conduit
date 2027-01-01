@@ -973,6 +973,13 @@ impl ConnectionEditorSheet {
                         d.child(
                             div()
                                 .id("connection-spec-issue")
+                                .debug_selector(|| "connection-spec-issue".into())
+                                .relative()
+                                .child(sheet::answer_place(
+                                    "answer-place",
+                                    e.clone().into(),
+                                    self.issues_answer,
+                                ))
                                 .role(Role::Alert)
                                 .text_size(px(t.metrics.small))
                                 .text_color(t.roles.danger)
@@ -1321,6 +1328,8 @@ mod tests {
     use crate::stores::Stores;
     use crate::views::sheet::{self, bench::bench};
 
+    mod refused;
+
     fn entry(has_key: bool, editable: bool) -> PersonalConnectionDto {
         serde_json::from_value(json!({
             "kind": "toolServer",
@@ -1536,48 +1545,6 @@ mod tests {
             saves[0]["draft"]["name"], typed,
             "the sheet closed over words typed while it saved"
         );
-    }
-
-    /// A Save refused twice in the same words, with no edit between, is
-    /// heard twice, whichever field it names (the JSON document, the URL);
-    /// a redraw says nothing more.
-    #[gpui_kit::test]
-    fn each_refusal_is_heard(cx: &mut gpui_kit::TestAppContext) {
-        use conduit_components::announce::AnnouncementLog;
-        let l = crate::l10n::L10n::new("en");
-        for (field, issue, refused) in [
-            ("spec", "specInvalid", l.personal_connections_spec_invalid()),
-            ("url", "urlInvalid", l.personal_connections_url_invalid()),
-        ] {
-            let (daemon, stores, vcx) = bench(cx);
-            vcx.update(|_, cx| AnnouncementLog::install(cx));
-            daemon.on::<methods::IntegrationsSave>(move |_| {
-                let mut e = conduit_daemon::RpcError::internal("the form has a problem");
-                e.args.insert(field.into(), issue.into());
-                Err(e)
-            });
-            let sheet = open(&stores, None, vcx);
-            if field == "spec" {
-                sheet.update(vcx, |s, cx| {
-                    s.spec_type = "json".into();
-                    cx.notify();
-                });
-            }
-            let heard = |vcx: &mut VisualTestContext| {
-                vcx.update(|_, cx| AnnouncementLog::texts(cx))
-                    .iter()
-                    .filter(|t| t.as_ref() == refused)
-                    .count()
-            };
-            for _ in 0..2 {
-                sheet.update(vcx, |s, cx| s.save(cx));
-                vcx.run_until_parked();
-                draw_sheet(vcx);
-            }
-            draw_sheet(vcx);
-            assert_eq!(heard(vcx), 2, "the second {field} refusal was not heard");
-            vcx.update(|_, cx| sheet::dismiss(cx));
-        }
     }
 
     /// Each piece of feedback keeps the answer it came from: a Save refused

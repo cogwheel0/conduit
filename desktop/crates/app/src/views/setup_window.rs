@@ -16,7 +16,7 @@
 //! height: it opens hidden and shows itself at that height, so Try the
 //! Demo is never below its bottom edge. The window is titled for its page:
 //! "Set Up Conduit" or "Sign In". A `ui.request` card, toasts and the
-//! reconnecting banner show over it as they do over the main window.
+//! reconnecting banner show in it too.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -59,6 +59,10 @@ pub const SETUP_TOP: f32 = 24.;
 /// What the display keeps around the window off the Mac: the OS's title
 /// bar, and on Linux the top bar its display's bounds still include.
 const OS_FRAME: f32 = 80.;
+
+/// What a waiting card leaves of the window for its page, and the least it gets itself.
+const LEAST_PAGE: f32 = 300.;
+const LEAST_CARD: f32 = 240.;
 
 /// How long the window may stay hidden waiting for its chooser: a daemon
 /// slow to answer shows its status card by then.
@@ -155,7 +159,11 @@ impl SetupWindow {
             view.sheet = false;
             view
         });
-        let approvals = cx.new(|cx| ApprovalsView::new(stores.clone(), window, cx));
+        let approvals = cx.new(|cx| {
+            let mut view = ApprovalsView::new(stores.clone(), window, cx);
+            view.without_chats = true;
+            view
+        });
         let subscriptions = vec![
             // What decides the page: laid out at once while hidden.
             cx.observe_in(&stores.connection, window, |s, _, window, cx| {
@@ -512,6 +520,7 @@ impl Render for SetupWindow {
                     | Status::KeychainPrompt { .. }
                     | Status::VersionMismatch { .. }
             );
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
         if !chooser && !starting && reveal(&self.fit, window, cx) {
             self.refit(window, cx);
         }
@@ -593,15 +602,19 @@ impl Render for SetupWindow {
             )),
             _ => None,
         };
+        // The only window there is, the main one being closed: the card stays, under
+        // the page, which scrolls in what is left.
         let approvals = (!blocked && self.approvals.read(cx).has_request(cx)).then(|| {
+            let room = f32::from(window.viewport_size().height) - LEAST_PAGE;
+            let room = Some(px(room.max(LEAST_CARD)));
+            self.approvals.update(cx, |a, _| a.room = room);
             div()
-                .absolute()
-                .bottom(px(20.))
-                .left_0()
-                .right_0()
+                .flex_none()
                 .flex()
                 .justify_center()
                 .px(px(20.))
+                .pt(px(12.))
+                .pb(px(12.))
                 .child(self.approvals.clone())
         });
         let toasts = toast_overlay(&self.stores.toasts, window, cx);
@@ -628,7 +641,10 @@ impl Render for SetupWindow {
             }))
             .relative()
             .size_full()
-            .child(content)
+            .flex()
+            .flex_col()
+            .bg(grouped_tones(cx.conduit()).0)
+            .child(div().flex_1().min_h_0().child(content))
             .children(approvals)
             .children(toasts)
             .children(banner)
@@ -991,5 +1007,111 @@ mod choice_tests {
 
         pick(MENU_AUTH, Auth::None.value(), vcx);
         assert_eq!(direct.read_with(vcx, |d, _| d.auth), Auth::None);
+    }
+}
+
+#[cfg(test)]
+mod card_tests {
+    use conduit_protocol::{AcceptedResult, HermesSessions, UiRequest, methods};
+    use gpui_kit::{TestAppContext, VisualTestContext};
+    use serde_json::json;
+
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    fn asks(id: &str, chat: &str) -> UiRequest {
+        serde_json::from_value(json!({
+            "requestId": id, "kind": "hermesDecision", "messageCode": "hermes.approval",
+            "messageArgs": {"summary": "ls"}, "defaultChoice": "deny",
+            "detail": {"chatId": chat, "choices": ["once", "deny"]},
+        }))
+        .unwrap()
+    }
+
+    fn settle(vcx: &mut VisualTestContext) {
+        for _ in 0..6 {
+            vcx.executor().advance_clock(Duration::from_millis(100));
+            vcx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx)
+            });
+            vcx.run_until_parked();
+        }
+    }
+
+    /// While an account signs in, this is the only window: what waits is answered here,
+    /// under the form and not over it, and by the name its chat had while the chats
+    /// were listed. One that was never listed goes without.
+    #[gpui_kit::test]
+    fn a_waiting_card_leaves_the_form_free_and_says_its_chats_name(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::UiRespond>(AcceptedResult { accepted: true });
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let listed: HermesSessions = serde_json::from_value(json!({"sessions": [
+            {"id": "s1", "chatId": "local:hermes_s1", "title": "Tide tables"},
+        ]}))
+        .unwrap();
+        stores.areas.update(cx, |a, cx| a.adopt_hermes(listed, cx));
+        stores
+            .navigation
+            .update(cx, |n, cx| n.open("local:hermes_s1", cx));
+        let ask = |id: &str, chat: &str, cx: &mut VisualTestContext| {
+            stores
+                .ui_requests
+                .update(cx, |u, cx| u.on_request(asks(id, chat), cx));
+        };
+        let s = stores.clone();
+        let (_main, vcx) = cx.add_window_view(move |window, cx| ApprovalsView::new(s, window, cx));
+        ask("r1", "local:hermes_s1", vcx);
+        settle(vcx);
+        // The chat lists go with the session.
+        stores.areas.update(vcx, |a, cx| a.reset(cx));
+        stores
+            .session
+            .update(vcx, |s, cx| s.preview_route(Some(Route::SignIn), cx));
+        let s = stores.clone();
+        let (view, vcx) = vcx
+            .cx
+            .add_window_view(move |window, cx| SetupWindow::new(s, window, cx));
+        stores
+            .connection
+            .update(vcx, |c, _| c.set_starting_for_test());
+        vcx.update(|window, _| window.simulate_a11y_activation());
+        settle(vcx);
+        view.read_with(vcx, |v, cx| assert_eq!(v.page(cx), Page::SignIn));
+        let said = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, _| window.debug_a11y_tree_json())
+                .expect("a tree")
+        };
+        let page = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.scroll.bounds());
+
+        let card = vcx.debug_bounds("approval-card").expect("the card");
+        assert!(
+            page(vcx).bottom() <= card.top(),
+            "over the form: {:?} {card:?}",
+            page(vcx)
+        );
+        assert!(said(vcx).contains("Tide tables"));
+        assert!(!said(vcx).contains("New Chat"));
+
+        vcx.update(|window, cx| window.dispatch_action(Box::new(AllowRequest), cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::UiRespond>().len(), 1);
+        stores
+            .ui_requests
+            .update(vcx, |u, cx| u.on_settled("r1", cx));
+        settle(vcx);
+        let height = vcx.update(|window, _| window.viewport_size().height);
+        assert_eq!(page(vcx).bottom(), height, "the form has its room again");
+
+        ask("r2", "local:hermes_s2", vcx);
+        settle(vcx);
+        assert!(vcx.debug_bounds("approval-card").is_some());
+        assert!(vcx.debug_bounds("approval-chat").is_none());
+        assert!(!said(vcx).contains("New Chat"));
     }
 }

@@ -1,5 +1,7 @@
 import '../../librechat/widgets/librechat_composer_support.dart'
     show openLibreChatConnectionIfNeeded;
+import '../../terminal/widgets/terminal_section_components.dart'
+    show chatMachineNote;
 import '../../tools/tool_sign_in_page.dart' show openToolSignInIfNeeded;
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -455,7 +457,7 @@ class ComposerPersonalConnections {
     this.toolServers = const <PersonalConnectionEntry>[],
     this.terminals = const <TerminalServerInfo>[],
     this.selectedTerminalId,
-    this.folderMachine,
+    this.machine,
   });
 
   static const none = ComposerPersonalConnections(
@@ -469,9 +471,9 @@ class ComposerPersonalConnections {
   final List<TerminalServerInfo> terminals;
   final String? selectedTerminalId;
 
-  /// The machine the chat's folder sets for it; one it fixes is the only
-  /// terminal the chat can use.
-  final FolderMachine? folderMachine;
+  /// The machine the chat's folder sets for it, or its coding agent's own; one
+  /// that is fixed is the only terminal the chat can use.
+  final ChatMachine? machine;
 }
 
 /// Reads the connections of the account that is signed in now.
@@ -499,7 +501,7 @@ ComposerPersonalConnections readComposerPersonalConnections(ComposerRead read) {
         read(terminalAvailableServersProvider).asData?.value ??
         const <TerminalServerInfo>[],
     selectedTerminalId: read(selectedTerminalIdProvider),
-    folderMachine: read(chatFolderMachineProvider),
+    machine: read(chatMachineProvider),
   );
 }
 
@@ -527,10 +529,10 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
     connections.toolServers,
     selectedToolIds,
   );
-  final folder = connections.folderMachine;
+  final machine = connections.machine;
   String? terminalSubtitle(TerminalServerInfo server) =>
-      folder != null && folder.explainsLockOn(server)
-      ? l10n.folderMachineOnly(folder.name)
+      machine != null && machine.explainsLockOn(server)
+      ? chatMachineNote(l10n, machine)
       : server.subtitle;
 
   return <ComposerOverflowItem>[
@@ -561,7 +563,7 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
         cupertinoIcon: CupertinoIcons.chevron_left_slash_chevron_right,
         materialIcon: Icons.terminal_rounded,
         sfSymbol: 'terminal',
-        enabled: folder?.fixed != true,
+        enabled: machine == null,
         selected: connections.selectedTerminalId == server.selectionId,
         dismissesKeyboard: false,
       ),
@@ -604,7 +606,7 @@ Future<void> toggleComposerConnectionSelection(
   final token = ComposerOverflowActionIds.terminalTokenFrom(actionId);
   if (token == null) return;
   final server = terminalForAction(connections.terminals, token);
-  if (server == null || connections.folderMachine?.fixed == true) return;
+  if (server == null || connections.machine != null) return;
   await ref.read(terminalSelectionControllerProvider).toggle(server);
 }
 
