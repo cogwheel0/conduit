@@ -983,9 +983,14 @@ impl CallStore {
                 play,
                 relay,
             };
-            let host = match PeerHost::open(&options, move |text| {
+            let opened = PeerHost::open(&options, move |text| {
                 let _ = page_tx.unbounded_send(text);
-            }) {
+            });
+            let ready = match opened {
+                Ok(host) => host.ready().await,
+                Err(e) => Err(e),
+            };
+            let host = match ready {
                 Ok(host) => Rc::new(host),
                 Err(e) => {
                     report(&rpc, fail(e)).await;

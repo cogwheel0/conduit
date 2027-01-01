@@ -33,7 +33,9 @@ use crate::views::side_pane::page_view;
 /// The kinds that load no plain http.
 const SHUT: [&str; 4] = ["model", "tool", "app", "port"];
 /// What each tries.
-const PARTS: [&str; 6] = ["picture", "script", "style", "frame", "asked", "moved"];
+const PARTS: [&str; 7] = [
+    "picture", "script", "style", "frame", "asked", "moved", "socket",
+];
 
 pub fn requested(args: &[String]) -> bool {
     crate::scripted::value(args, "--fixture").is_some_and(|m| m == "plain-http")
@@ -51,12 +53,13 @@ impl Server {
     /// A page of `kind` that tries each of [`PARTS`].
     fn page(&self, kind: &str) -> String {
         let (near, far) = (&self.near, format!("{}/{kind}", self.far));
+        let socket = far.replacen("http", "ws", 1);
         format!(
             "<!doctype html><link rel=stylesheet href='{far}/style'>\
              <img src='{far}/picture'><script src='{far}/script'></script>\
              <iframe src='{far}/frame'></iframe><img src='{near}/{kind}/near'>\
              <script>fetch('{far}/asked').catch(() => {{}});\
-             new Image().src = '{far}/moved';</script>"
+             new Image().src = '{far}/moved'; new WebSocket('{socket}/socket');</script>"
         )
     }
 }

@@ -265,6 +265,18 @@ impl PeerStats {
     }
 }
 
+/// Waits for a page's rules, by what [`crate::views::chat::held_page::HeldPage::refused`]
+/// gave.
+#[cfg(any(target_os = "macos", test))]
+async fn rules_set(refused: Option<futures::channel::oneshot::Receiver<()>>) -> Result<(), String> {
+    if let Some(refused) = refused
+        && refused.await.is_ok()
+    {
+        return Err("the page's content rules could not be set".into());
+    }
+    Ok(())
+}
+
 /// The page, in its hidden window.
 pub struct PeerHost {
     #[cfg(target_os = "macos")]
@@ -280,6 +292,19 @@ impl PeerHost {
         Ok(Self {
             inner: mac::Host::open(options.script(), relayed, on_message)?,
         })
+    }
+
+    /// The peer once its page may load; not, where WebKit can't hold the page to its
+    /// rules: it would never be ready.
+    #[cfg(target_os = "macos")]
+    pub async fn ready(self) -> Result<Self, String> {
+        rules_set(self.inner.page.refused()).await?;
+        Ok(self)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub async fn ready(self) -> Result<Self, String> {
+        Ok(self)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -370,7 +395,7 @@ mod mac {
     pub struct Host {
         window: Retained<NSWindow>,
         pub webview: wry::WebView,
-        _page: HeldPage<held_page::Web>,
+        pub page: HeldPage<held_page::Web>,
         /// The microphone, for this page alone (`shell::web_media`).
         _call_page: crate::shell::web_media::CallPage,
         activity: Option<Retained<AnyObject>>,
@@ -514,7 +539,7 @@ mod mac {
             };
             Ok(Self {
                 window,
-                _page: page,
+                page,
                 webview,
                 _call_page: call_page,
                 activity,
@@ -611,6 +636,25 @@ mod tests {
             }
             .is_loopback()
         );
+    }
+
+    /// A call whose page can't be held to its rules ends at once, and not once the
+    /// daemon has waited for the page.
+    #[test]
+    fn a_peer_whose_page_may_not_load_does_not_start() {
+        use crate::views::chat::held_page::{HeldPage, Page, PageView};
+        struct View(bool);
+        impl PageView for View {
+            fn set_rules(&self, _: &str, done: Box<dyn FnOnce(bool)>) {
+                done(self.0);
+            }
+            fn load(&self, _: &Page) {}
+        }
+        for set in [true, false] {
+            let page = HeldPage::new(View(set), &json!([]));
+            let started = futures::executor::block_on(rules_set(page.refused()));
+            assert_eq!(started.is_ok(), set);
+        }
     }
 
     #[test]
