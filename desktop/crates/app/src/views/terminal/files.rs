@@ -146,6 +146,8 @@ pub struct FilesView {
     entries: Vec<TerminalEntry>,
     listed: Vec<TerminalEntry>,
     changes: Vec<changes::Change>,
+    /// What [`Self::listed`] held last was deleted or renamed here: none left is known.
+    emptied: bool,
     /// How many changes were asked for.
     changed: u64,
     /// The end of the last one.
@@ -190,6 +192,7 @@ impl FilesView {
             entries: vec![],
             listed: vec![],
             changes: vec![],
+            emptied: false,
             changed: 0,
             last_change: None,
             loading: false,
@@ -262,6 +265,7 @@ impl FilesView {
         self.handle = None;
         self.entries.clear();
         self.listed.clear();
+        self.emptied = false;
         self.forget_changes();
         self.loading = false;
         self.failed = true;
@@ -278,6 +282,7 @@ impl FilesView {
         self.editing = None;
         self.entries.clear();
         self.listed.clear();
+        self.emptied = false;
         self.load(asked, cx);
         self.watch(cx);
     }
@@ -338,6 +343,7 @@ impl FilesView {
                     Ok(listing) => {
                         f.failed = false;
                         f.listed = listing.entries;
+                        f.emptied = false;
                         f.show_listed();
                         if f.selected
                             .as_ref()
@@ -368,7 +374,13 @@ impl FilesView {
     /// Whether the list itself says that the files could not be read, in their
     /// place.
     fn says_failed(&self) -> bool {
-        self.failed && self.entries.is_empty()
+        self.failed && self.entries.is_empty() && !self.is_emptied()
+    }
+
+    /// Whether nothing is shown as all that was listed went here: that is known,
+    /// whether or not the folder can be read again.
+    fn is_emptied(&self) -> bool {
+        self.entries.is_empty() && (self.emptied || !self.listed.is_empty())
     }
 
     fn toast(&self, text: String, cx: &mut Context<Self>) {
@@ -1092,10 +1104,10 @@ impl Render for FilesView {
         .min_h_0();
         // A new folder being named is the first row, and the failure below it.
         let naming = self.editing.is_some();
-        let empty = if self.entries.is_empty() && (!naming || self.failed) {
-            let text = if (!ready && !self.failed) || self.loading {
+        let empty = if self.entries.is_empty() && (!naming || self.says_failed()) {
+            let text = if (!ready && !self.failed) || (self.loading && !self.is_emptied()) {
                 Some(l.desktop_loading())
-            } else if self.failed {
+            } else if self.says_failed() {
                 Some(l.terminal_failed_to_load_files())
             } else {
                 Some(l.terminal_no_files())

@@ -22,7 +22,8 @@ void main() {
     browser = TerminalBrowserController(
       gateway: gateway,
       platformGateway: _Platform(),
-      isCurrentContext: (_, _) => true,
+      isCurrentContext: (server, _) =>
+          server.selectionId == gateway.selectedServer.selectionId,
       onFailure: failures.add,
     );
     addTearDown(browser.dispose);
@@ -83,7 +84,114 @@ void main() {
       await reading;
       check(shown()).deepEquals(after);
     });
+
+    test('$what stays in view while the folder is read after it', () async {
+      final asked = ask();
+      await pumpEventQueue();
+      final read = service.holdNextList();
+      await service.answer();
+      check(shown()).deepEquals(after);
+      check(browser.filesState).equals(TerminalListState.read);
+      read.complete();
+      await asked;
+    });
+
+    test(
+      '$what is there for who left the folder and comes back to a list asked '
+      'for before it',
+      () async {
+        final asked = ask();
+        await browser.navigateTo('/work/docs/');
+        final old = service.holdNextList();
+        final back = browser.navigateTo('/work/');
+        await service.answer();
+        await asked;
+        old.complete();
+        await back;
+        check(shown()).deepEquals(after);
+      },
+    );
   }
+
+  test('a folder whose last file was deleted stays empty where it cannot be '
+      'read', () async {
+    await browser.navigateTo('/work/docs/');
+    final asked = browser.deleteEntry(here(), named('plan.md'));
+    service.listFails = true;
+    await service.answer();
+    await asked;
+    check(failures).isEmpty();
+    await browser.reload();
+    check(shown()).isEmpty();
+    check(browser.filesState).equals(TerminalListState.read);
+  });
+
+  test('a name that is taken is asked for after the rename it is of, and not '
+      'where that was refused; the other file of that name can go', () async {
+    for (final refused in [false, true]) {
+      service.asked.clear();
+      final asked = [
+        browser.renameEntry(here(), named('tides.md'), 'ebb.md'),
+        browser.renameEntry(here(), named('ebb.md'), 'watch.md'),
+        browser.deleteEntry(here(), named('watch.md')),
+      ];
+      await pumpEventQueue();
+      check(service.asked).deepEquals(['move tides.md']);
+      await service.answer(refused: refused);
+      if (!refused) await service.answer(refused: true);
+      await service.answer(refused: true);
+      await asked.wait;
+      check(service.asked).deepEquals([
+        'move tides.md',
+        if (!refused) 'move ebb.md',
+        'delete watch.md',
+      ]);
+      await browser.reload();
+    }
+  });
+
+  test('what waits is not asked of a terminal that was left, and nothing '
+      'waits for what that one was asked', () async {
+    final harbour = gateway.selectedServer;
+    for (final reads in [false, true]) {
+      service.asked.clear();
+      final rename = browser.renameEntry(here(), named('tides.md'), 'ebb.md');
+      final ebb = named('ebb.md');
+      final read = browser.readEntry(here(), ebb);
+      final delete = browser.deleteEntry(here(), ebb);
+      await pumpEventQueue();
+      gateway.selectedServer = _server('quay');
+      if (reads) {
+        browser.startReading();
+        check(await read).isNull();
+        await delete;
+        gateway.selectedServer = harbour;
+        browser.startReading();
+        await browser.reload();
+        check(shown()).deepEquals(['docs', 'site', 'tides.md', 'watch.md']);
+      }
+      await service.answer();
+      gateway.selectedServer = harbour;
+      await (rename, read, delete).wait;
+      check(service.asked).deepEquals(['move tides.md']);
+      check(failures).isEmpty();
+      browser.startReading();
+      await browser.reload();
+    }
+  });
+
+  test('what waits is asked in another folder too, and its refusal is '
+      'told there', () async {
+    final rename = browser.renameEntry(here(), named('tides.md'), 'ebb.md');
+    final delete = browser.deleteEntry(here(), named('ebb.md'));
+    await browser.navigateTo('/work/docs/');
+    await service.answer();
+    await service.answer(refused: true);
+    await (rename, delete).wait;
+    check(service.asked).deepEquals(['move tides.md', 'delete ebb.md']);
+    check(failures).deepEquals([TerminalBrowserFailure.delete]);
+    check(shown()).deepEquals(['plan.md']);
+  });
 
   test(
     'what is asked of a name still on its way waits for it, and is not asked '
@@ -186,6 +294,15 @@ final class _Service extends Mock implements TerminalService {
     _heldList = null;
     if (held == null && listFails) throw StateError('away');
     await held?.future;
+    if (directory == '/work/docs/') {
+      return const [
+        TerminalFileEntry(
+          name: 'plan.md',
+          path: '/work/docs/plan.md',
+          isDirectory: false,
+        ),
+      ];
+    }
     if (directory != '/work/') return const [];
     return [
       for (final folder in ['docs', 'site'])
@@ -249,6 +366,12 @@ final class _Service extends Mock implements TerminalService {
   }) => _ask('make', path);
 }
 
+TerminalServerInfo _server(String id) => TerminalServerInfo(
+  kind: TerminalServerKind.direct,
+  selectionId: id,
+  baseUrl: Uri.parse('https://terminal.example.test'),
+);
+
 final class _Platform extends Mock implements TerminalBrowserPlatformGateway {}
 
 final class _Gateway extends Mock implements TerminalBrowserGateway {
@@ -258,11 +381,7 @@ final class _Gateway extends Mock implements TerminalBrowserGateway {
   final TerminalService service;
 
   @override
-  final selectedServer = TerminalServerInfo(
-    kind: TerminalServerKind.direct,
-    selectionId: 'harbour',
-    baseUrl: Uri.parse('https://terminal.example.test'),
-  );
+  TerminalServerInfo selectedServer = _server('harbour');
 
   @override
   final sessionScopeId = 'scope';

@@ -488,6 +488,7 @@ fn a_change_shows_at_once_and_goes_back_where_it_is_refused(cx: &mut gpui_kit::T
         entries: vec![entry("docs", true), entry("a", false), entry("m", false)],
     });
     let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+    let toasts = stores.toasts.clone();
     let files = vcx.update(|window, cx| cx.new(|cx| FilesView::new(stores, window, cx)));
     files.update(vcx, |f, cx| f.open("0.h1".into(), "/srv".into(), cx));
     vcx.run_until_parked();
@@ -537,7 +538,9 @@ fn a_change_shows_at_once_and_goes_back_where_it_is_refused(cx: &mut gpui_kit::T
     assert_eq!((shown(vcx).as_str(), calls() - before), ("docs a m", 1));
 
     // Attached again, the files are as listed, whatever the last terminal was asked; what
-    // waited there is not asked any more.
+    // waited there is not asked any more, and did not fail.
+    daemon.returns::<methods::TerminalFileAction>(conduit_protocol::OkResult { ok: true });
+    toasts.update(vcx, |t, _| t.toasts.clear());
     let before = calls();
     let held = daemon.hold_one::<methods::TerminalFileAction>(0);
     ask(Move, "a", Some("z"), vcx);
@@ -548,14 +551,32 @@ fn a_change_shows_at_once_and_goes_back_where_it_is_refused(cx: &mut gpui_kit::T
     });
     vcx.run_until_parked();
     assert_eq!((shown(vcx).as_str(), calls() - before), ("docs a m", 1));
+    let reads = daemon.calls::<methods::TerminalList>().len();
     held.release();
     vcx.run_until_parked();
     assert_eq!((shown(vcx).as_str(), calls() - before), ("docs a m", 1));
+    assert_eq!(daemon.calls::<methods::TerminalList>().len() - reads, 1);
+    let told = toasts.read_with(vcx, |t, _| t.toasts.len());
+    assert_eq!(told, 0, "what was not asked is said to fail");
 
     // Made, it stays so where the folder can't be read after it.
-    daemon.returns::<methods::TerminalFileAction>(conduit_protocol::OkResult { ok: true });
     daemon
         .once::<methods::TerminalList>(Err(conduit_daemon::protocol::error("server.error", "no")));
     ask(Delete, "a", None, vcx);
     assert_eq!(shown(vcx), "docs m");
+
+    // So does a folder whose last file went.
+    daemon.returns::<methods::TerminalList>(conduit_protocol::TerminalListing {
+        path: "/srv/".into(),
+        entries: vec![entry("a", false)],
+    });
+    files.update(vcx, |f, cx| f.refresh(cx));
+    vcx.run_until_parked();
+    daemon
+        .once::<methods::TerminalList>(Err(conduit_daemon::protocol::error("server.error", "no")));
+    ask(Delete, "a", None, vcx);
+    files.read_with(vcx, |f, _| {
+        assert!(f.failed && f.entries.is_empty());
+        assert!(!f.says_failed(), "the emptied folder is said to be unread");
+    });
 }

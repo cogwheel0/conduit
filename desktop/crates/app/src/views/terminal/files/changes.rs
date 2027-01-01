@@ -122,11 +122,16 @@ impl FilesView {
                 let _ = before.await;
             }
             let goes = this.update(cx, |f, cx| {
-                let here = f.handle.as_ref() == Some(&handle);
-                here && began.lasts(cx) && !f.changes.iter().any(|c| c.id == id && c.off)
+                let on = began.lasts(cx) && !f.changes.iter().any(|c| c.id == id && c.off);
+                (f.handle.as_ref() == Some(&handle)).then_some(on)
             });
             let result = match goes {
-                Ok(true) => {
+                // Another terminal is shown: this one wasn't asked, and nothing failed.
+                Ok(None) => {
+                    let _ = done.send(());
+                    return;
+                }
+                Ok(Some(true)) => {
                     let action = TerminalFileAction {
                         handle,
                         op,
@@ -163,6 +168,7 @@ impl FilesView {
         if made {
             if change.folder == self.path {
                 change.apply(&mut self.listed);
+                self.emptied = self.listed.is_empty();
             }
         } else {
             for later in &mut self.changes {

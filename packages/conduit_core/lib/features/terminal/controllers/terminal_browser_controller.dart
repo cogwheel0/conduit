@@ -71,6 +71,9 @@ class TerminalBrowserController with TerminalChangeNotifier {
 
   final _changes = TerminalFileChanges();
 
+  /// The terminal they are of.
+  Object? _changesOf;
+
   int _directoryLoadGeneration = 0;
 
   /// Of all controllers: the lists they number their requests for outlive them.
@@ -138,6 +141,9 @@ class TerminalBrowserController with TerminalChangeNotifier {
 
   /// The terminal is asked what it can do, and its lists come after that.
   void startReading() {
+    final terminal = _portsPlace(_selectedServer, _gateway.sessionScopeId);
+    if (_changesOf != terminal) _changes.forget();
+    _changesOf = terminal;
     final sequence = ++_loadSequence;
     _await(files: sequence, ports: sequence);
   }
@@ -252,7 +258,8 @@ class TerminalBrowserController with TerminalChangeNotifier {
       }
       var files = _gateway.files.answered(place, sequence, entries);
       if (identical(files, _gateway.files)) return;
-      files = files.showing(_changes.read(place, entries), sequence);
+      final shown = _changes.read(place, entries, sequence);
+      if (!identical(shown, entries)) files = files.showing(shown);
 
       _gateway.setCurrentPath(
         normalizedPath,
@@ -634,7 +641,6 @@ class TerminalBrowserController with TerminalChangeNotifier {
     await _changeFiles(
       operationContext,
       failure: TerminalBrowserFailure.createFolder,
-      requestRefresh: true,
       to: TerminalFileEntry(
         name: name,
         path: joinTerminalPath(
@@ -817,6 +823,13 @@ class TerminalBrowserController with TerminalChangeNotifier {
         ensureTerminalDirectoryPath(context.currentPath),
       )!;
 
+  /// Whether another terminal is shown than the one of [operationContext].
+  /// Another folder of it, or a page that isn't looked at, is none.
+  bool _hasLeft(TerminalBrowserOperationContext operationContext) =>
+      !_disposed &&
+      _portsPlace(_selectedServer, _gateway.sessionScopeId) !=
+          _portsPlace(operationContext.server, operationContext.sessionScopeId);
+
   /// Shows the entry at [from] gone and [to] there at once, and asks the server.
   /// Refused, or without an answer, the list is as it was last read.
   Future<void> _changeFiles(
@@ -825,45 +838,49 @@ class TerminalBrowserController with TerminalChangeNotifier {
     required Future<void> Function() mutate,
     String? from,
     TerminalFileEntry? to,
-    bool requestRefresh = false,
   }) async {
     if (!_isCurrentOperationContext(operationContext)) return;
     final folder = _folderOf(operationContext);
-    final taken = _gateway.files.items.any((entry) => entry.path == to?.path);
-    // A name that is taken is the server's to refuse.
-    final change = taken
-        ? null
-        : TerminalFileChange(folder: folder, from: from, to: to);
+    final change = TerminalFileChange(
+      folder: folder,
+      from: from,
+      to: to,
+      taken: _gateway.files.items.any((entry) => entry.path == to?.path),
+    );
     void show() {
       final files = _gateway.files;
-      if (_disposed || files.stateFor(folder) != TerminalListState.read) return;
-      _gateway.files = files.showing(
-        _changes.shown(folder, files.items),
-        ++_loadSequence,
-      );
+      if (_disposed ||
+          change.taken ||
+          files.stateFor(folder) != TerminalListState.read) {
+        return;
+      }
+      _gateway.files = files.showing(_changes.shown(folder, files.items));
     }
 
-    final inTurn = change == null ? null : _changes.begin(change);
-    if (change != null) show();
-    await _runMutation(
-      operationContext,
-      failure: failure,
-      requestRefresh: requestRefresh,
-      mutate: () async {
-        var made = false;
-        try {
-          if (inTurn != null && !await inTurn) {
-            throw StateError('What it is of was not made.');
-          }
-          await mutate();
-          made = true;
-        } finally {
-          if (change != null) {
-            _changes.end(change, made: made);
-            show();
-          }
-        }
-      },
+    final inTurn = _changes.begin(change);
+    show();
+    var made = await inTurn && !_hasLeft(operationContext);
+    if (made) {
+      try {
+        await mutate();
+      } catch (_) {
+        made = false;
+      }
+    }
+    _changes.end(change, made: made, at: _loadSequence);
+    show();
+    if (_disposed || _hasLeft(operationContext)) return;
+    if (!made) return _onFailure(failure);
+    if (!_isCurrentOperationContext(operationContext)) return;
+    if (change.taken) return reload();
+    // What was made shows already, whether or not the folder can be read now.
+    await loadDirectory(
+      operationContext.service,
+      operationContext.server,
+      path: operationContext.currentPath,
+      updateServerCwd: false,
+      refresh: true,
+      quiet: true,
     );
   }
 
@@ -872,13 +889,11 @@ class TerminalBrowserController with TerminalChangeNotifier {
     required TerminalBrowserFailure failure,
     required Future<void> Function() mutate,
     bool reloadAfterward = true,
-    bool requestRefresh = false,
   }) async {
     if (!_isCurrentOperationContext(operationContext)) return;
     try {
       await mutate();
       if (!_isCurrentOperationContext(operationContext)) return;
-      if (requestRefresh) _gateway.requestRefresh();
       if (reloadAfterward) await reload();
     } catch (error) {
       if (_isCurrentOperationContext(operationContext)) {
