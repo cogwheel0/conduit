@@ -1009,6 +1009,7 @@ fn hermes_filter_items(
             let label = match filter {
                 HermesFilter::Archived => l10n.desktop_menu_hermes_show_archived(),
                 HermesFilter::ScheduledRuns => l10n.hermes_show_scheduled_runs(),
+                HermesFilter::Projects => l10n.hermes_group_by_project(),
             };
             MenuItem::action(label, HermesListFilter { filter, on: !on }).checked(on)
         }))

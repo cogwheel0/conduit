@@ -25,6 +25,7 @@ pub(super) fn area_hint_text(area: Area, hint: AreaHint, l: &L10n) -> String {
         (_, AreaHint::ArchivedFailed) => l.hermes_archived_load_error(),
         (_, AreaHint::BotsFailed) => l.hermes_bots_load_error(),
         (_, AreaHint::RoomsFailed) => l.hermes_rooms_load_error(),
+        (_, AreaHint::ProjectsTooOld) => l.hermes_projects_too_old(),
     }
 }
 
