@@ -26,14 +26,15 @@ Map<String, Object?> _kept(ChannelSend send) {
 }
 
 /// One of [me]'s that an earlier run left in [channelId]: nobody knows what became of
-/// it. Null where [json] isn't one.
+/// it. Null where [json] isn't one. One that says nobody was written before it was known
+/// who was signed in: this account's.
 ChannelSend? _left(Object? json, String channelId, User me) {
   if (json case {
     'id': final String id,
-    'by': final String by,
+    'by': final String? by,
     'text': final String text,
     'at': final int at,
-  } when by == me.id) {
+  } when by == null || by == me.id) {
     final (answers, files, sentAfter) = (
       json['answers'],
       json['files'],
@@ -52,7 +53,7 @@ ChannelSend? _left(Object? json, String channelId, User me) {
         id: id,
         channelId: channelId,
         parentId: thread is String ? thread : null,
-        userId: by,
+        userId: me.id,
         user: ChannelMessageUser.fromUser(me),
         content: text,
         replyToId: replyToId is String ? replyToId : null,

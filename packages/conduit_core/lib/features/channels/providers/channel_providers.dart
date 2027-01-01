@@ -302,7 +302,7 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
         await send(api);
         if (ref.mounted &&
             identical(ref.read(openWebUiAuthSessionEpochProvider), session)) {
-          unawaited(ref.read(channelSendsProvider.notifier).forget(channelId));
+          await ref.read(channelSendsProvider.notifier).forget(channelId);
         }
       },
       taken: (said, _) => others(said),
@@ -800,6 +800,9 @@ class ChannelMessages extends _$ChannelMessages
       if (older.length < _pageSize) _hasMore = false;
       final latest = state.value ?? const <ChannelMessage>[];
       state = AsyncValue.data(_appendUniqueOlder(latest, older));
+      ref
+          .read(channelSendsProvider.notifier)
+          .read(channelId, null, older);
     } finally {
       if (generation == _requestGeneration) {
         _loadMoreInFlight = false;
@@ -1088,6 +1091,9 @@ class ThreadMessages extends _$ThreadMessages
       if (older.length < _pageSize) _hasMore = false;
       final latest = state.value ?? const <ChannelMessage>[];
       state = AsyncValue.data(_appendUniqueOlder(latest, older));
+      ref
+          .read(channelSendsProvider.notifier)
+          .read(channelId, parentMessageId, older);
     } finally {
       if (generation == _requestGeneration) {
         _loadMoreInFlight = false;

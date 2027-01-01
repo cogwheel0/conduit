@@ -1,6 +1,7 @@
 // A message that wasn't sent is there again after the app was ended, by the user or by
 // the system, and is never sent by itself.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -159,6 +160,16 @@ final class _Slow extends QueryInterceptor {
   }
 
   @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    await held?.future;
+    return executor.runDelete(statement, args);
+  }
+
+  @override
   Future<List<Map<String, Object?>>> runSelect(
     QueryExecutor executor,
     String statement,
@@ -179,14 +190,19 @@ class _Channels extends ChannelsList {
 
 /// One start of the app, signed in to one account.
 final class _Run {
-  _Run(this.api, AppDatabase? database)
+  _Run(this.api, AppDatabase? database, {
+    Future<User?>? knows,
+  })
     : app = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(api),
           socketServiceProvider.overrideWithValue(null),
           channelsListProvider.overrideWith(_Channels.new),
           openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-          currentUserProvider2.overrideWithValue(_person(api.person)),
+          currentUserProvider2.overrideWithValue(
+            knows == null ? _person(api.person) : null,
+          ),
+          if (knows != null) currentUserProvider.overrideWith((ref) => knows),
           appDatabaseProvider.overrideWithValue(database),
         ],
       );
@@ -263,8 +279,12 @@ void main() {
     addTearDown(database.close);
   });
 
-  _Run start({String person = 'ada', AppDatabase? on}) {
-    final run = _Run(_Api(server, person), on ?? database);
+  _Run start({
+    String person = 'ada',
+    AppDatabase? on,
+    Future<User?>? knows,
+  }) {
+    final run = _Run(_Api(server, person), on ?? database, knows: knows);
     addTearDown(run.end);
     return run;
   }
@@ -584,21 +604,125 @@ void main() {
     check(run.shown()).deepEquals(['Hello', 'Ahoy', 'Tides?!']);
   });
 
-  test('what cannot be read is not written over', () async {
-    const scope = 'channel-unsent';
-    final odd = '[{"id":"later-version","v":9}]';
-    await database.composerDraftsDao.saveDraft(
-      scope: scope,
-      chatId: 'c',
-      content: odd,
-      updatedAt: 1,
-    );
-    final run = start()..api.answers = fails;
+  // A start without a connection: who is signed in is known only later.
+  for (final known in [true, false]) {
+    test('it is stored before it is known who is signed in, '
+        'who ${known ? 'is known then' : 'never is in that run'}', () async {
+      var run = start()..api.answers = fails;
+      await run.open();
+      await run.send('Before');
+      run.end();
+
+      final user = Completer<User?>();
+      run = start(knows: user.future)..api.answers = fails;
+      await run.send('Meanwhile');
+      if (known) {
+        user.complete(_person('ada'));
+        await run.open();
+        check(run.shown()).deepEquals([
+          'Hello',
+          'Ahoy',
+          'Before!',
+          'Meanwhile!',
+        ]);
+      }
+      run.end();
+
+      run = start();
+      await run.open();
+      check(run.shown()).deepEquals(['Hello', 'Ahoy', 'Before!', 'Meanwhile!']);
+    });
+  }
+
+  for (final parentId in [null, 'm11']) {
+    test('one that the server took is there once as an older page of '
+        '${parentId == null ? 'the channel' : 'the thread'} has it', () async {
+      var run = start();
+      await run.open(parentId: parentId);
+      run.api.answers = (take) {
+        take();
+        return Completer<Map<String, dynamic>>().future;
+      };
+      await run.send('Yes', parentId: parentId);
+      run.end();
+      for (var i = 0; i < 60; i++) {
+        server.store('Chatter $i', by: 'bea', parentId: parentId);
+      }
+
+      run = start();
+      await run.open(parentId: parentId);
+      check(run.app.read(channelSendsProvider)).length.equals(1);
+      await (parentId == null
+          ? run.app.read(channelMessagesProvider('c').notifier).loadMore()
+          : run.app
+                .read(threadMessagesProvider('c', parentId).notifier)
+                .loadMore());
+      await pumpEventQueue();
+      check(run.app.read(channelSendsProvider)).isEmpty();
+      check(
+        run.shown(parentId: parentId).where((it) => it.startsWith('Yes')),
+      ).deepEquals(['Yes']);
+    });
+  }
+
+  for (final odd in [
+    '[{"id":"later-version","v":9}]',
+    '{"v":9,"unsent":[]}',
+    '[{"id":"cut',
+  ]) {
+    test('what cannot be read is neither written over nor in the way: $odd',
+        () async {
+      await database.composerDraftsDao.saveDraft(
+        scope: 'channel-unsent',
+        chatId: 'c',
+        content: odd,
+        updatedAt: 1,
+      );
+      Future<String> stored() async =>
+          (await database.composerDraftsDao.readDraft('channel-unsent', 'c'))!
+              .content;
+      bool isThere(Object? json) =>
+          json == odd ||
+          jsonEncode(json) == odd ||
+          jsonEncode([json]) == odd ||
+          json is List && json.any(isThere);
+      var run = start()..api.answers = fails;
+      await run.open();
+      await run.send('One');
+      run.end();
+      check(isThere(jsonDecode(await stored()))).isTrue();
+
+      run = start();
+      await run.open();
+      check(run.shown()).deepEquals(['Hello', 'Ahoy', 'One!']);
+      run.sends.drop(run.app.read(channelSendsProvider).single.id);
+      await pumpEventQueue();
+      check(isThere(jsonDecode(await stored()))).isTrue();
+    });
+  }
+
+  test('a channel is left only once what was not sent there is gone', () async {
+    final slow = _Slow();
+    final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+    addTearDown(device.close);
+    final run = start(on: device)..api.answers = fails;
+    await run.app.read(channelsListProvider.future);
     await run.open();
-    await run.send('One');
-    run.sends.drop(run.app.read(channelSendsProvider).single.id);
+    await run.send('Here');
+    final held = slow.held = Completer();
+    var isLeft = false;
+    final left = run.app
+        .read(channelsListProvider.notifier)
+        .leave('c')
+        .then((_) => isLeft = true);
     await pumpEventQueue();
-    final row = await database.composerDraftsDao.readDraft(scope, 'c');
-    check(row?.content).equals(odd);
+    // It is off the list at the press.
+    check(run.app.read(channelsListProvider).requireValue.map((it) => it.id))
+        .deepEquals(['d']);
+    check(isLeft).isFalse();
+    slow.held = null;
+    held.complete();
+    await left;
+    check(await device.select(device.composerDrafts).get()).isEmpty();
   });
 }

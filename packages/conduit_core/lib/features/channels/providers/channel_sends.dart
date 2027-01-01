@@ -144,11 +144,13 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   final foundLate = <void Function(ChannelSend send)>{};
   int _count = 0;
 
-  /// Whether what is stored of each channel is known here.
+  /// Whether what is stored of each channel is here, and brought ([open]).
   final _read = <String, Future<bool>>{};
+  final _brought = <String, Future<bool>>{};
   final _writes = <String, Lock>{};
 
-  /// What is stored of a channel and isn't this person's, or isn't understood.
+  /// What is stored of a channel as it was read: all of it until it is known who is
+  /// signed in, then what isn't theirs or isn't understood.
   final _others = <String, List<Object?>>{};
 
   @override
@@ -158,6 +160,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     _named.clear();
     _ours.clear();
     _read.clear();
+    _brought.clear();
     _writes.clear();
     _others.clear();
     return const [];
@@ -171,46 +174,71 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   }
 
   /// Brings what an earlier run left unsent in [channelId] and its threads. It
-  /// answers whether that is known: if not, the next call reads again.
-  Future<bool> open(String channelId) async {
-    final read = _read[channelId] ??= _bring(channelId);
-    final known = await read;
-    if (!known && identical(_read[channelId], read)) _read.remove(channelId);
-    return known;
+  /// answers whether that is known: if not, the next call tries again.
+  Future<bool> open(String channelId) async =>
+      await _once(_read, channelId, _readStored) &&
+      await _once(_brought, channelId, _bring);
+
+  static Future<bool> _once(
+    Map<String, Future<bool>> done,
+    String channelId,
+    Future<bool> Function(String channelId) run,
+  ) async {
+    final going = done[channelId] ??= run(channelId);
+    final isDone = await going;
+    if (!isDone && identical(done[channelId], going)) done.remove(channelId);
+    return isDone;
   }
 
-  Future<bool> _bring(String channelId) async {
+  Future<bool> _readStored(String channelId) async {
     final ours = _sameSession();
-    final List<Object?> stored;
-    final User? me;
+    final String? stored;
     try {
-      final row = await ref
-          .read(appDatabaseProvider)
-          ?.composerDraftsDao
-          .readDraft(_keptScope, channelId);
-      if (!ours() || ref.read(appDatabaseProvider) == null) return false;
-      if (row == null) return true;
-      me =
-          ref.read(currentUserProvider2) ??
-          await ref.read(currentUserProvider.future);
-      if (!ours() || me == null) return false;
-      stored = jsonDecode(row.content) as List;
-    } on FormatException catch (error) {
-      _notKept('unreadable', error);
-      return true;
+      stored = (await ref
+              .read(appDatabaseProvider)
+              ?.composerDraftsDao
+              .readDraft(_keptScope, channelId))
+          ?.content;
     } catch (error) {
       _notKept('unread', error);
       return false;
     }
-    final left = <ChannelSend>[];
-    for (final one in stored) {
+    if (!ours() || ref.read(appDatabaseProvider) == null) return false;
+    if (stored == null) return true;
+    Object? all;
+    try {
+      all = jsonDecode(stored);
+    } on FormatException catch (error) {
+      _notKept('unreadable', error);
+    }
+    // Kept as it is where it isn't understood, beside what comes.
+    _others[channelId] = all is List ? all : [all ?? stored];
+    return true;
+  }
+
+  Future<bool> _bring(String channelId) async {
+    if (_others[channelId]?.isEmpty ?? true) return true;
+    final ours = _sameSession();
+    final User? me;
+    try {
+      me =
+          ref.read(currentUserProvider2) ??
+          await ref.read(currentUserProvider.future);
+    } catch (error) {
+      _notKept('nobody-known', error);
+      return false;
+    }
+    if (!ours() || me == null) return false;
+    final (left, others) = (<ChannelSend>[], <Object?>[]);
+    for (final one in _others[channelId]!) {
       final send = _left(one, channelId, me);
       if (send == null) {
-        (_others[channelId] ??= []).add(one);
+        others.add(one);
       } else if (_find(send.id) == null) {
         left.add(send);
       }
     }
+    _others[channelId] = others;
     if (left.isEmpty) return true;
     state = [...left, ...state];
     // A page can have been read before.
@@ -236,11 +264,12 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     ]);
   }
 
-  /// Stores what the server doesn't have of [channelId], as it is by its turn.
-  /// Nothing is written over what couldn't be read.
+  /// Stores what the server doesn't have of [channelId], as it is by its turn: also
+  /// while it isn't known who is signed in. Nothing is written over what couldn't be
+  /// read.
   Future<void> _keep(String channelId) async {
     final ours = _sameSession();
-    if (!await open(channelId) || !ours()) return;
+    if (!await _once(_read, channelId, _readStored) || !ours()) return;
     await (_writes[channelId] ??= Lock()).synchronized(() async {
       if (!ours()) return;
       final waiting = [
@@ -267,12 +296,14 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   /// The user left or deleted [channelId]: what wasn't sent there goes with it.
   Future<void> forget(String channelId) async {
     final ours = _sameSession();
-    await open(channelId);
+    final isBrought = await open(channelId);
     if (!ours()) return;
-    await _put([
+    if (!isBrought) _others.remove(channelId);
+    state = [
       for (final send in state)
         if (send.channelId != channelId) send,
-    ]);
+    ];
+    await _keep(channelId);
   }
 
   /// Sends [content] and [files]. It completes with the server's message once
