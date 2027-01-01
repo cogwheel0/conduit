@@ -154,6 +154,9 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   /// signed in, then what isn't theirs or isn't understood.
   final _others = <String, List<Object?>>{};
 
+  /// Another object each time a channel is left or deleted ([forget]).
+  final _forgotten = <String, Object>{};
+
   @override
   List<ChannelSend> build() {
     ref.watch(openWebUiAuthSessionEpochProvider);
@@ -164,6 +167,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     _brought.clear();
     _writes.clear();
     _others.clear();
+    _forgotten.clear();
     return const [];
   }
 
@@ -308,11 +312,13 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     final ours = _sameSession();
     if (!await open(channelId)) {
       if (!ours()) return;
-      // Whatever is there goes: it need not be read for that.
-      _others.remove(channelId);
+      // It need not be read to go.
       _read[channelId] = _brought[channelId] = Future.value(true);
     }
     if (!ours()) return;
+    // Also what isn't theirs or isn't understood.
+    _others.remove(channelId);
+    _forgotten[channelId] = Object();
     state = [
       for (final send in state)
         if (send.channelId != channelId) send,
@@ -395,9 +401,12 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     final at = state.indexWhere((send) => send.id == id && send.failed);
     if (at < 0) return true;
     final send = state[at];
+    final forgotten = _forgotten[send.channelId];
     state = [...state]..removeAt(at);
     if (await _keep(send.channelId) ||
         !ours() ||
+        // It goes with its channel, which was left meanwhile.
+        !identical(_forgotten[send.channelId], forgotten) ||
         // Nothing is kept then.
         ref.read(appDatabaseProvider) == null) {
       return true;

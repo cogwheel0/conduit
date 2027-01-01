@@ -848,4 +848,74 @@ void main() {
       async.elapse(const Duration(minutes: 1));
     }));
   }
+
+  for (final (what, row) in [
+    ('a later version stored', {'id': 'x', 'v': 9}),
+    (
+      'somebody else wrote',
+      {'id': 'x', 'by': 'bea', 'text': 'Ahoy', 'at': 1},
+    ),
+  ]) {
+    test('what $what in a channel goes with it', () async {
+      await database.composerDraftsDao.saveDraft(
+        scope: 'channel-unsent',
+        chatId: 'c',
+        content: jsonEncode([row]),
+        updatedAt: 1,
+      );
+      final run = start();
+      await run.app.read(channelsListProvider.future);
+      await run.open();
+      await run.app.read(channelsListProvider.notifier).leave('c');
+      check(await database.select(database.composerDrafts).get()).isEmpty();
+    });
+  }
+
+  test('one that is let go of as its channel is left does not come back', () =>
+      fakeAsync((async) {
+        final slow = _Slow();
+        final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+        late _Run run;
+        var steps = 0;
+        late bool isGone;
+        Future<void> both() async {
+          run = start(on: device)..api.answers = fails;
+          await run.app.read(channelsListProvider.future);
+          await run.open();
+          await run.send('Here');
+          final held = slow.held = Completer();
+          final drops = run.sends.drop(
+            run.app.read(channelSendsProvider).single.id,
+          );
+          final leaves = run.app.read(channelsListProvider.notifier).leave('c');
+          await pumpEventQueue();
+          // Neither can be written.
+          slow
+            ..writes = false
+            ..held = null;
+          held.complete();
+          isGone = await drops;
+          await leaves;
+          check(run.app.read(channelSendsProvider)).isEmpty();
+          slow.writes = true;
+          steps++;
+        }
+
+        unawaited(both());
+        async.elapse(const Duration(minutes: 2));
+        check(steps).equals(1);
+        check(isGone).isTrue();
+        late List<Object?> left;
+        unawaited(
+          device
+              .select(device.composerDrafts)
+              .get()
+              .then((rows) => left = [for (final row in rows) row.content]),
+        );
+        async.flushMicrotasks();
+        check(left).isEmpty();
+        run.end();
+        unawaited(device.close());
+        async.elapse(const Duration(minutes: 1));
+      }));
 }
