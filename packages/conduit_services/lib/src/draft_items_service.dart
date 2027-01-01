@@ -470,7 +470,7 @@ final class DraftItemsService {
   }
 
   void _look() {
-    if (!_disposed) unawaited(sweep());
+    if (!_disposed) unawaited(outsideTransaction(sweep));
   }
 
   Future<void> _sweeps = Future<void>.value();

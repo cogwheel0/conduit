@@ -1,3 +1,4 @@
+import 'package:conduit_core/utils/looped_chats.dart';
 import 'package:conduit_core/utils/persisted_message_content.dart';
 
 /// What Open WebUI's title task is asked for when the user generates a title
@@ -24,7 +25,7 @@ ChatTitleRequest? chatTitleRequest(
   bool usable(Object? id) =>
       id is String && id.isNotEmpty && (isServerModel?.call(id) ?? true);
 
-  final content = chat['chat'];
+  final content = chatResponsePutBack(chat)['chat'];
   if (content is! Map) return null;
 
   final branch = <Map<dynamic, dynamic>>[];

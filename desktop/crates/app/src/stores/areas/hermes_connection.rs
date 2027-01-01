@@ -7,10 +7,12 @@
 //! not known until the next of those. A daemon that has just started names them all
 //! anew; the saved connections say then whether it is the same one.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use conduit_protocol::Event;
-use gpui_kit::{App, Context};
+use gpui_kit::{App, Context, Entity};
 
 use super::AreasStore;
 use crate::stores::Stores;
@@ -34,6 +36,30 @@ pub(super) struct Whose {
     /// The saved connections could not be read: the next to name the one in use
     /// may do so because it changed.
     missed: bool,
+}
+
+/// Runs `then` once no read of Hermes's list is out, however that ended.
+pub fn once_hermes_read(
+    areas: &Entity<AreasStore>,
+    then: impl FnOnce(&mut App) + 'static,
+    cx: &mut App,
+) {
+    if !areas.read(cx).hermes_out {
+        return then(cx);
+    }
+    let mut then = Some(then);
+    let watch = Rc::new(RefCell::new(None));
+    let kept = watch.clone();
+    let observed = cx.observe(areas, move |areas, cx| {
+        if areas.read(cx).hermes_out {
+            return;
+        }
+        if let Some(then) = then.take() {
+            then(cx);
+        }
+        drop(kept.take());
+    });
+    *watch.borrow_mut() = Some(observed);
 }
 
 impl Whose {

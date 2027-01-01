@@ -33,7 +33,7 @@ const _memory = ServerMemory(
   createdAtEpoch: 0,
 );
 
-NativeSheetDetailConfig _month({CalendarAgendaData? data, String? failure}) {
+NativeSheetDetailConfig _month({String? failure}) {
   const day = CalendarWallTime(2026, 10, 6);
   return buildCalendarMonthPage(
     _l10n,
@@ -44,7 +44,6 @@ NativeSheetDetailConfig _month({CalendarAgendaData? data, String? failure}) {
       month: const CalendarWallTime(2026, 10, 1),
       selectedDay: day,
       today: day,
-      data: data,
       failure: failure,
     ),
   ).page;
@@ -194,20 +193,6 @@ void main() {
     ),
     ('a month of the calendar, not read', _month(failure: _why)),
     (
-      'a month that may be out of date',
-      _month(
-        data: CalendarAgendaData(
-          range: CalendarRange.days(
-            const CalendarWallTime(2026, 10, 1),
-            31,
-            zone: const FixedCalendarZone(),
-          ),
-          items: const [],
-          stale: true,
-        ),
-      ),
-    ),
-    (
       'the calendars, not read',
       buildCalendarCalendarsPage(
         _l10n,
@@ -225,7 +210,6 @@ void main() {
     test('$name says it aloud, and beside Retry', () {
       final why = switch (name) {
         'the webhooks, not read' => _l10n.notificationTargetsLoadFailed,
-        'a month that may be out of date' => _l10n.calendarStale,
         _ => _why,
       };
       check(page.announcement).equals(why);

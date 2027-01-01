@@ -12,7 +12,7 @@ import '../features/tailscale/providers/tailscale_providers.dart'
     show tailscaleRouterProvider;
 import '../features/tailscale/services/tailscale_host_key.dart';
 import '../features/tailscale/services/tailscale_route_refused.dart'
-    show TailscaleRouteRefused;
+    show TailscaleRefusalReason, TailscaleRouteRefused;
 import '../features/tailscale/services/tailscale_router.dart'
     show TailscaleRouter, applyTailscaleProxyToHttpClient;
 import '../models/openwebui_registry.dart';
@@ -143,7 +143,8 @@ void refuseSignInPageOfAlways(
     uri,
     routing: ServerTailscaleRouting.always,
   );
-  if (reason != null) {
+  // A page turned away before may be let in now, and nothing else would ask.
+  if (reason != null && reason != TailscaleRefusalReason.notAllowed) {
     throw TailscaleRouteRefused(reason, always: true, uri: uri);
   }
 }

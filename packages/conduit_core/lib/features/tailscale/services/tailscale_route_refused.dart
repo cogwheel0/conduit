@@ -31,6 +31,11 @@ enum TailscaleRefusalReason {
   /// The node is connected, and the tailnet has no route to the address.
   noRoute,
 
+  /// The device at the address turned this one away: the tailnet's access rules
+  /// don't let it in there, or that device lets nobody in. The request got as
+  /// far as the node, and nothing of it reached the server.
+  notAllowed,
+
   /// A list of saved servers that may hold one set to Always could not be
   /// read, so an address no list names may be that server's (#1864).
   savedServersUnread,
@@ -59,10 +64,13 @@ final class TailscaleRouteRefused implements IOException {
   final ServerTailscaleRouting? routing;
 
   /// Whether a screen says why, in place of "couldn't connect": its server
-  /// is set to Always, or the saved servers could not be read.
+  /// is set to Always, its device turned this one away, or the saved servers
+  /// could not be read.
   bool get saysWhy =>
       !pending &&
-      (always || reason == TailscaleRefusalReason.savedServersUnread);
+      (always ||
+          reason == TailscaleRefusalReason.notAllowed ||
+          reason == TailscaleRefusalReason.savedServersUnread);
 
   // No address: this is logged.
   @override
@@ -206,7 +214,8 @@ TailscaleRouteRefused? alwaysRefusalIn(Object? error) =>
     };
 
 /// [notConnected], [notInBuild] for a build without the Tailscale library,
-/// [noRoute] for an address the tailnet does not reach, or [listUnread] when
+/// [noRoute] for an address the tailnet does not reach, [notAllowed] for one
+/// whose device turned this one away, or [listUnread] when
 /// the saved servers could not be read, when [error] carries a refusal that
 /// says why ([alwaysRefusalIn]): how a check picks its words. Null for
 /// anything else.
@@ -215,11 +224,13 @@ T? whenAlwaysRefused<T>(
   required T notConnected,
   required T notInBuild,
   required T noRoute,
+  required T notAllowed,
   required T listUnread,
 }) => switch (alwaysRefusalIn(error)?.reason) {
   null => null,
   TailscaleRefusalReason.notInBuild => notInBuild,
   TailscaleRefusalReason.noRoute => noRoute,
+  TailscaleRefusalReason.notAllowed => notAllowed,
   TailscaleRefusalReason.savedServersUnread => listUnread,
   _ => notConnected,
 };

@@ -32,6 +32,7 @@ String chatBackendNotReadyMessage(
   ChatBackendNotReady.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
   ChatBackendNotReady.tailscaleNotInBuild => l10n.tailscaleAlwaysNotInBuild,
   ChatBackendNotReady.tailscaleNoRoute => l10n.tailscaleAlwaysNoRoute,
+  ChatBackendNotReady.tailscaleNotAllowed => l10n.tailscaleNotAllowed,
   ChatBackendNotReady.savedServersUnread => l10n.savedServersUnread,
   ChatBackendNotReady.directChatOtherModel =>
     l10n.chatStaysOnDeviceNeedsDirectModel,

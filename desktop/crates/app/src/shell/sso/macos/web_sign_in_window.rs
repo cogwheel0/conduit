@@ -201,7 +201,15 @@ fn open_page(
                 tailscale_proxy_cfg.as_ref(),
                 &start,
             );
-            tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
+            tailscale_proxy::follow(
+                webview.raw(),
+                start.clone(),
+                None,
+                shown,
+                commits,
+                refuse,
+                cx,
+            );
             webview
         });
         cx.new(|_| SsoWindow {

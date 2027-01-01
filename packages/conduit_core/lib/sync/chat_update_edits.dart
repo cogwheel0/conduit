@@ -23,6 +23,7 @@ const Set<String> kUpdateChatEditFlagKeys = <String>{
 class ChatUpdateEdits {
   const ChatUpdateEdits._(this.flags, this.legacy);
   static const none = ChatUpdateEdits._({}, false);
+  static const ended = ChatUpdateEdits._({kUpdateChatBranchEditKey}, false);
 
   factory ChatUpdateEdits.decode(String payload) {
     final map = jsonDecode(payload) as Map<String, dynamic>;

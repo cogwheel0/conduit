@@ -8834,6 +8834,10 @@
   "@codeInterpreterDescription": {"description": "Subtitle for the Code interpreter composer action explaining that code runs on the server."},
   "codeInterpreterBrowserEngine": "This server runs code in the web browser, which Conduit can't do yet.",
   "@codeInterpreterBrowserEngine": {"description": "Shown on the disabled Code interpreter composer action when the server leaves running code to the web browser, which the app cannot do yet. Plain words, with no engine's name."},
+  "codeInterpreterTerminalOn": "Turn off the terminal first",
+  "@codeInterpreterTerminalOn": {
+    "description": "Why the code interpreter can't be turned on in the composer's + menu: a terminal is on, which the model uses instead. Short, as it has one line. Use the words of chatCompareNeedsMessage."
+  },
   "codeInterpreterUnavailable": "Not available for this server, account, or model.",
   "@codeInterpreterUnavailable": {
     "description": "Subtitle of the code interpreter option when the server, the account or the selected model cannot run it."
@@ -11296,6 +11300,10 @@
   "libreChatDuplicateChat": "Duplicate Chat",
   "@libreChatDuplicateChat": {
     "description": "Chat menu action that copies a LibreChat or Open WebUI chat into a new chat on the server."
+  },
+  "chatCopying": "Duplicating…",
+  "@chatCopying": {
+    "description": "Notice while the server makes a copy of a chat or a Hermes session: after Duplicate Chat, Branch in New Chat or Fork. It goes as the copy opens. Use the verb of libreChatDuplicateChat."
   },
   "libreChatCopyFailed": "Couldn't copy the chat. Check your connection and try again.",
   "@libreChatCopyFailed": {
@@ -14957,6 +14965,10 @@
   "tailscaleAlwaysNoRoute": "This server is set to always use Tailscale, but Tailscale has no route to its address.",
   "@tailscaleAlwaysNoRoute": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet)."
+  },
+  "tailscaleNotAllowed": "Conduit isn't allowed to reach this server over your tailnet. Check the tailnet's access rules.",
+  "@tailscaleNotAllowed": {
+    "description": "Shown in place of \"Couldn't connect\" where the server's device turned Conduit away on the tailnet (Tailscale's private network): the tailnet's access rules don't let Conduit's own device in there, or that device blocks incoming connections. Conduit's inbuilt Tailscale is a device of its own there, so the phone's or computer's Tailscale app may well be let in. Keep 'tailnet' as Tailscale's own word."
   },
   "savedServersUnread": "Conduit can't connect because it couldn't read your list of saved servers: restart Conduit, or set this server's Tailscale routing to Direct only.",
   "@savedServersUnread": {

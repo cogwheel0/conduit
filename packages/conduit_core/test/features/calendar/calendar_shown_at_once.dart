@@ -66,6 +66,219 @@ void _shownAtOnce() {
           .unorderedEquals(['ev-mine', 'ev-new']);
     });
 
+    test('a changed event is as it was saved, also over a read from before, and '
+        'as it was where that is refused', () async {
+      CalendarEventModel mine() => shown().items
+          .whereType<CalendarEventModel>()
+          .singleWhere((event) => event.id == 'ev-mine');
+      final before = mine();
+      final update = CalendarEventUpdate({
+        'title': 'Renamed',
+        'start_at': before.startAtNs + 3600000000000,
+      });
+      final refused = check(
+        calendar.updateEvent(before, update, owner: owner),
+      ).throws<DioException>();
+      check((mine().title, mine().startAtNs)).equals((
+        'Renamed',
+        before.startAtNs + 3600000000000,
+      ));
+      await calendar.refresh(owner: owner);
+      check(mine().title).equals('Renamed');
+      words.single.complete(500);
+      await refused;
+      check(mine()).equals(before);
+
+      final saved = calendar.updateEvent(before, update, owner: owner);
+      await pumpEventQueue();
+      session.server.events = [
+        {..._event('ev-mine', 'cal-mine'), 'title': 'Renamed'},
+      ];
+      words.last.complete(200);
+      await saved;
+      check(mine().title).equals('Renamed');
+    });
+
+    test('an event moved to other days is there at once, and no more where it '
+        'was', () async {
+      CalendarEventModel? mine() => shown().items
+          .whereType<CalendarEventModel>()
+          .where((event) => event.id == 'ev-mine')
+          .firstOrNull;
+      final before = mine()!;
+      final here = shown().range;
+      final there = here.shifted(
+        here.dayCount,
+        zone: session.container.read(calendarZoneProvider),
+      );
+      final moved = before.startAtNs + there.startNs - here.startNs;
+      final saved = calendar.updateEvent(
+        before,
+        CalendarEventUpdate({
+          'start_at': moved,
+          if (before.endAtNs case final end?)
+            'end_at': end + there.startNs - here.startNs,
+        }),
+        owner: owner,
+      );
+      check(mine()).isNull();
+      session.server.events = [];
+      await calendar.refresh(owner: owner, range: there);
+      check(mine()?.startAtNs).equals(moved);
+      await calendar.refresh(owner: owner, filter: {'cal-home'});
+      check(mine()).isNull();
+      await calendar.refresh(owner: owner, filter: {before.calendarId});
+      check(mine()).isNotNull();
+      words.single.complete(500);
+      await check(saved).throws<DioException>();
+      check(mine()).isNull();
+
+      // An invitation is listed whichever calendars are shown.
+      session.server.events = [
+        _event('ev-mine', 'cal-mine', attendees: ['user-1']),
+      ];
+      await calendar.refresh(owner: owner, range: here, filter: {'cal-home'});
+      final later = calendar.updateEvent(
+        mine()!,
+        CalendarEventUpdate({'start_at': before.startAtNs + 1000}),
+        owner: owner,
+      );
+      check(mine()?.startAtNs).equals(before.startAtNs + 1000);
+      await pumpEventQueue();
+      words.last.complete(200);
+      await later;
+    });
+
+    test('an event read by itself has the change on its way, and not one that '
+        'was refused', () async {
+      final saved = calendar.updateEvent(
+        _own(),
+        CalendarEventUpdate({'title': 'Renamed'}),
+        owner: owner,
+      );
+      check(calendar.isChanging('ev-mine')).isTrue();
+      check((await calendar.fetchEvent('ev-mine', owner: owner)).title)
+          .equals('Renamed');
+      session.server.requests.clear();
+      final held = session.server.holdReads = Completer<void>();
+      final read = calendar.fetchEvent('ev-mine', owner: owner);
+      await pumpEventQueue();
+      check(session.server.requests).isNotEmpty();
+      words.single.complete(500);
+      await check(saved).throws<DioException>();
+      check(calendar.isChanging('ev-mine')).isFalse();
+      session.server.holdReads = null;
+      held.complete();
+      check((await read).title).not((it) => it.equals('Renamed'));
+    });
+
+    test('a series whose repeat was taken away stays as it is until the server '
+        'has settled that, also through a second change', () async {
+      const day = 86400000000000;
+      Map<String, dynamic> occurrence(int index) => _event(
+        'ev-mine',
+        'cal-mine',
+        rrule: 'FREQ=DAILY',
+        instanceId: 'ev-mine_$index',
+        startAt: 1791320967123456789 + index * day,
+      );
+      session.server.events = [for (var i = 0; i < 3; i++) occurrence(i)];
+      await calendar.refresh(owner: owner);
+      List<int> starts() => [
+        for (final item in shown().items.whereType<CalendarEventModel>())
+          if (item.id == 'ev-mine') item.startAtNs,
+      ];
+      final before = starts();
+      check(before).length.equals(3);
+      Future<void> change(
+        CalendarEventModel event,
+        Map<String, dynamic> fields,
+      ) => calendar
+          .updateEvent(event, CalendarEventUpdate(fields), owner: owner)
+          .then((_) {}, onError: (_) {});
+
+      final series = shown().items.whereType<CalendarEventModel>().firstWhere(
+        (event) => event.id == 'ev-mine',
+      );
+      final first = change(series, {'rrule': null});
+      final read = await calendar.fetchEvent('ev-mine', owner: owner);
+      final second = change(
+        read,
+        {'start_at': series.startAtNs + day ~/ 2, 'title': 'Once'},
+      );
+      check(starts()).deepEquals(before);
+      check(
+        shown().items.whereType<CalendarEventModel>().first.title,
+      ).equals('Once');
+      words[0].complete(500);
+      await first;
+      check(starts()).deepEquals(before);
+      await pumpEventQueue();
+      words[1].complete(500);
+      await second;
+
+      // Moved to a calendar that is not shown, it leaves the agenda whole.
+      await calendar.refresh(owner: owner, filter: {'cal-mine'});
+      final third = change(series, {'calendar_id': 'cal-rw'});
+      check(starts()).isEmpty();
+      await pumpEventQueue();
+      words[2].complete(500);
+      await third;
+      check(starts()).deepEquals(before);
+    });
+
+    test('a change of an event read with one on its way goes out after that, with '
+        'it where it was refused', () async {
+      Map<String, dynamic> sent() =>
+          session.server.writes.last.data as Map<String, dynamic>;
+      String title() => shown().items
+          .whereType<CalendarEventModel>()
+          .singleWhere((event) => event.id == 'ev-mine')
+          .title;
+      Future<Object?> change(
+        CalendarEventModel event,
+        Map<String, dynamic> fields,
+      ) => calendar
+          .updateEvent(event, CalendarEventUpdate(fields), owner: owner)
+          .then<Object?>((_) => null, onError: (Object error) => error);
+
+      final first = change(_own(), {'title': 'Renamed', 'location': 'Pier'});
+      final read = await calendar.fetchEvent('ev-mine', owner: owner);
+      check((read.title, read.location)).equals(('Renamed', 'Pier'));
+      final second = change(read, {'description': 'Bring a rope'});
+      await pumpEventQueue();
+      check(words).length.equals(1);
+      words[0].complete(500);
+      check(await first).isNotNull();
+      check(title()).equals('Renamed');
+      await pumpEventQueue();
+      check(sent()).deepEquals({
+        'title': 'Renamed',
+        'location': 'Pier',
+        'description': 'Bring a rope',
+      });
+
+      // One more, which changes the title again, and a last one over both.
+      final again = await calendar.fetchEvent('ev-mine', owner: owner);
+      final third = change(again, {'title': 'Once more'});
+      words[1].complete(500);
+      check(await second).isNotNull();
+      await pumpEventQueue();
+      check(sent()).deepEquals({
+        'title': 'Once more',
+        'location': 'Pier',
+        'description': 'Bring a rope',
+      });
+      final last = await calendar.fetchEvent('ev-mine', owner: owner);
+      final fourth = change(last, {'color': '#112233'});
+      words[2].complete(200);
+      check(await third).isNull();
+      await pumpEventQueue();
+      check(sent()).deepEquals({'color': '#112233'});
+      words[3].complete(200);
+      check(await fourth).isNull();
+    });
+
     test('of two default calendars the last counts, one request at a time',
         () async {
       final first = choose('cal-home');

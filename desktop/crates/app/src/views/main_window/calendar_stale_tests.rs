@@ -101,6 +101,12 @@ fn an_agenda_out_of_date_says_so_over_its_end(cx: &mut TestAppContext) {
     server("unreachable", vcx);
     assert!(says("banner", vcx) && !says("calendar-stale-retry-button", vcx));
     assert_eq!(places(vcx), days);
+    // Out of date only then, it waits as well.
+    for stale in [false, true] {
+        gets(stale, vcx);
+        drawn(vcx);
+        assert!(says("banner", vcx) && !says("calendar-stale-retry-button", vcx));
+    }
     server("reachable", vcx);
     assert!(says("calendar-stale-retry-button", vcx));
     assert_eq!(places(vcx), days);

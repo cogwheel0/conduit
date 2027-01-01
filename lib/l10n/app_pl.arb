@@ -7963,6 +7963,10 @@
   "codeInterpreter": "Interpreter kodu",
   "codeInterpreterDescription": "Uruchamiaj kod na serwerze, aby analizować dane i tworzyć pliki.",
   "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce internetowej, czego Conduit jeszcze nie potrafi.",
+  "codeInterpreterTerminalOn": "Najpierw wyłącz terminal",
+  "@codeInterpreterTerminalOn": {
+    "description": "Why the code interpreter can't be turned on in the composer's + menu: a terminal is on, which the model uses instead. Short, as it has one line. Use the words of chatCompareNeedsMessage."
+  },
   "codeInterpreterUnavailable": "Niedostępny dla tego serwera, konta lub modelu.",
   "folderProjectSettings": "Ustawienia folderu",
   "folderProjectSettingsDescription": "Wartości domyślne dla nowych czatów w tym folderze. Serwer stosuje jego wiedzę i prompt systemowy do każdego czatu w nim.",
@@ -9281,6 +9285,10 @@
     }
   },
   "libreChatDuplicateChat": "Duplikuj czat",
+  "chatCopying": "Duplikowanie…",
+  "@chatCopying": {
+    "description": "Notice while the server makes a copy of a chat or a Hermes session: after Duplicate Chat, Branch in New Chat or Fork. It goes as the copy opens. Use the verb of libreChatDuplicateChat."
+  },
   "libreChatCopyFailed": "Nie udało się skopiować czatu. Sprawdź połączenie i spróbuj ponownie.",
   "libreChatMemoryKeyLabel": "Klucz",
   "libreChatMemoryKeyHint": "np. preferencje",
@@ -11372,6 +11380,7 @@
   "serverTakesHttpsOnly": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
   "tailscaleAlwaysNotInBuild": "Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.",
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
+  "tailscaleNotAllowed": "Conduit nie ma zezwolenia na łączenie się z tym serwerem przez Twój tailnet. Sprawdź reguły dostępu tailnetu.",
   "savedServersUnread": "Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.",
   "webPageServersUnread": "Nie można wyświetlić tej strony, ponieważ Conduit nie mógł odczytać listy zapisanych serwerów. Uruchom Conduit ponownie.",
   "tailscaleAlwaysNotSavedNotConnected": "Nie zmieniono: opcja Zawsze wymaga Tailscale, a Tailscale nie jest połączony.",

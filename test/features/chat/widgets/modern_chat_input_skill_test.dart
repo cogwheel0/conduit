@@ -112,19 +112,7 @@ void main() {
       tester,
       api: api,
       onSend: sent.add,
-      more: [
-        terminalSkillsSupportedProvider.overrideWithValue(true),
-        terminalServiceProvider.overrideWithValue(TerminalService(api)),
-        selectedTerminalIdProvider.overrideWithValue('quay'),
-        terminalSelectedServerProvider.overrideWith(
-          (ref) async => TerminalServerInfo(
-            kind: TerminalServerKind.system,
-            selectionId: 'quay',
-            baseUrl: Uri.parse('https://example.com/api/v1/terminals/quay'),
-            systemServerId: 'quay',
-          ),
-        ),
-      ],
+      more: _onQuay(api),
     );
 
     await tester.enterText(find.byType(TextField), '\$');
@@ -145,6 +133,44 @@ void main() {
     await tester.pump();
     expect(sent, ['<\$terminal:deploy%20it|Deploy it>']);
   });
+
+  for (final (chat, model) in [
+    ('an Open WebUI', const Model(id: 'server-model', name: 'Server Model')),
+    ('a Hermes', hermesSyntheticModel()),
+  ]) {
+    testWidgets('a channel after $chat chat on a terminal offers the server\'s '
+        'skills alone', (tester) async {
+      final machine = _Terminal(
+        Future.value(const [
+          {'id': 'terminal:deploy%20it', 'name': 'Deploy it'},
+        ]),
+      );
+      final api = _SkillApi((_) async => _skills(_codeReview))
+        ..dio.httpClientAdapter = machine;
+      api.dio.interceptors.clear();
+      final posted = <String>[];
+      await _pumpComposer(
+        tester,
+        api: api,
+        model: model,
+        onPost: (text) async {
+          posted.add(text);
+          return true;
+        },
+        more: _onQuay(api),
+      );
+
+      await tester.enterText(find.byType(TextField), '\$');
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      expect(find.text('Deploy it'), findsNothing);
+      expect(machine.asked, isNot(contains(endsWith('/quay/skills'))));
+      await tester.tap(find.text('Code Review'));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await tester.pump();
+      expect(posted, ['<\$code-review|Code Review>']);
+    });
+  }
 
   testWidgets('newer skill searches win when responses finish out of order', (
     tester,
@@ -405,11 +431,30 @@ WorkspacePagedResponse<WorkspaceSkillSummary> _skills(
 String _composerText(WidgetTester tester) =>
     tester.widget<TextField>(find.byType(TextField)).controller!.text;
 
+/// The chat's terminal is a machine of the server's.
+List<Override> _onQuay(_SkillApi api) => [
+  terminalSkillsSupportedProvider.overrideWithValue(true),
+  terminalServiceProvider.overrideWithValue(TerminalService(api)),
+  selectedTerminalIdProvider.overrideWithValue('quay'),
+  terminalAvailableServersProvider.overrideWith(
+    (ref) async => [
+      TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'quay',
+        baseUrl: Uri.parse('https://example.com/api/v1/terminals/quay'),
+        systemServerId: 'quay',
+      ),
+    ],
+  ),
+];
+
+/// With [onPost] it is a channel's box.
 Future<void> _pumpComposer(
   WidgetTester tester, {
   required _SkillApi api,
   Model model = const Model(id: 'server-model', name: 'Server Model'),
   ValueChanged<String>? onSend,
+  Future<bool> Function(String)? onPost,
   DirectModelRegistry? directRegistry,
   bool hermes = false,
   bool authenticated = true,
@@ -439,7 +484,12 @@ Future<void> _pumpComposer(
       child: MaterialApp(
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: ModernChatInput(onSendMessage: onSend ?? (_) {})),
+        home: Scaffold(
+          body: ModernChatInput(
+            onSendMessage: onSend ?? (_) {},
+            onPostDraft: onPost,
+          ),
+        ),
       ),
     ),
   );
@@ -470,19 +520,23 @@ final class _FixedDiscovery extends DirectModelDiscoveryController {
 final class _Terminal implements HttpClientAdapter {
   _Terminal(this.answer);
   final Future<Object?> answer;
+  final asked = <String>[];
 
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    jsonEncode(options.path.endsWith('/skills') ? await answer : const {}),
-    200,
-    headers: {
-      'content-type': ['application/json'],
-    },
-  );
+  ) async {
+    asked.add(options.path);
+    return ResponseBody.fromString(
+      jsonEncode(options.path.endsWith('/skills') ? await answer : const {}),
+      200,
+      headers: {
+        'content-type': ['application/json'],
+      },
+    );
+  }
 
   @override
   void close({bool force = false}) {}

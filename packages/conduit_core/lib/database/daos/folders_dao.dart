@@ -35,7 +35,7 @@ typedef _TakenEdits = ({
 
 /// Folder row accessor (CDT-RFC-001 §6, §7.6).
 @DriftAccessor(tables: [Folders])
-class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
+class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin, LastingWatches {
   FoldersDao(super.db);
 
   OutboxDao get _outboxDao => attachedDatabase.outboxDao;

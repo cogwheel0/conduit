@@ -1,11 +1,17 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         Folders,
@@ -14,6 +20,9 @@ import 'package:conduit_core/providers/app_providers.dart'
         loadConversationProvider,
         openWebUiAuthSessionEpochProvider,
         pendingFolderIdProvider;
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -60,6 +69,52 @@ void main() {
 
     container.read(selectedTerminalIdProvider.notifier).clear();
     check(scope.read(selectedTerminalIdProvider)).isNull();
+  });
+
+  test('a message sent right after a terminal is picked goes with it, before '
+      'the list of them is read', () async {
+    final epoch = Object();
+    final now = DateTime.utc(2026, 11, 2);
+    final boxes = _Boxes();
+    addTearDown(boxes.api.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
+        apiServiceProvider.overrideWith((ref) => null),
+        terminalServiceProvider.overrideWithValue(boxes),
+        loadConversationProvider.overrideWith(
+          (ref, id) async => Conversation(
+            id: id,
+            title: 'Harbour logs',
+            createdAt: now,
+            updatedAt: now,
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final turns = TurnsService(container, EventBus());
+    addTearDown(turns.dispose);
+    final scope = await turns.holdScope('chat-harbour');
+    addTearDown(() => turns.releaseScope('chat-harbour'));
+    String? sentWith() => scope.read(selectedTerminalIdProvider);
+
+    final pick = terminals.select('box');
+    check(sentWith()).equals('box');
+    boxes.listed.complete();
+    check((await pick).selectedId).equals('box');
+
+    // One that is not there is let go of again.
+    final gone = terminals.select('gone');
+    check(sentWith()).equals('gone');
+    await check(gone).throws<RpcError>(
+      (error) => error
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound)
+        ..has((e) => e.args['selectedId'], 'picked').equals('box'),
+    );
+    check(sentWith()).equals('box');
   });
 
   // Open WebUI 0.13.5 refuses an answer in such a folder asked for on any
@@ -128,4 +183,40 @@ class _Folders extends Folders {
 
   @override
   Future<List<Folder>> build() async => _folders;
+}
+
+/// One terminal, in a list that is read once [listed] completes.
+class _Boxes extends TerminalService {
+  _Boxes()
+    : super(
+        ApiService(
+          serverConfig: const ServerConfig(
+            id: 'harbour',
+            name: 'Harbour',
+            url: 'https://chat.example.test',
+          ),
+          workerManager: WorkerManager(),
+        ),
+      );
+
+  final listed = Completer<void>();
+
+  @override
+  Future<List<TerminalServerInfo>> getAvailableServers() async {
+    await listed.future;
+    return [
+      TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'box',
+        systemServerId: 'box',
+        baseUrl: Uri.parse('https://terminals.example.test'),
+        name: 'Box',
+      ),
+    ];
+  }
+
+  @override
+  Future<Map<String, dynamic>> updateDirectTerminalSelection(
+    String? selectedSelectionId,
+  ) async => {};
 }

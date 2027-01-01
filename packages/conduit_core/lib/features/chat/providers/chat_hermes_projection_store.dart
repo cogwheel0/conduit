@@ -280,7 +280,14 @@ final class _HermesRunProjectionStore {
   final void Function()? debugOnContentMaterialized;
   final Map<HermesRunKey, _HermesRunProjection> _byKey = {};
   final LinkedHashSet<_HermesRunProjection> _finalized = LinkedHashSet();
+  final Map<String, int> _asks = {};
   int _retainedBytes = 0;
+
+  /// How many questions were asked from here in the chat of [ownerConversationId].
+  int asksIn(String ownerConversationId) => _asks[ownerConversationId] ?? 0;
+
+  int asks(String ownerConversationId) =>
+      _asks[ownerConversationId] = asksIn(ownerConversationId) + 1;
 
   _HermesRunProjection begin(
     HermesRunKey key, {
@@ -300,6 +307,7 @@ final class _HermesRunProjectionStore {
       requiresDurablePersistence: requiresDurablePersistence,
     );
     _byKey[key] = projection;
+    asks(key.ownerConversationId);
     return projection;
   }
 

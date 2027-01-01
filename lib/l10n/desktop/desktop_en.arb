@@ -621,6 +621,10 @@
   "@desktopNoteLoadFailed": {
     "description": "Shown in the note's pane when it could not be read."
   },
+  "desktopNoteShownInCopy": "The text shown here is in a conflict copy. The note itself has the other version.",
+  "@desktopNoteShownInCopy": {
+    "description": "In the footer of an open note, in place of 'Saved', while somebody writes in it: the note was changed on another device too, the text on screen was kept in a conflict copy, and the note holds the other device's text, which shows once the writing rests. Use the words of desktopNoteCopyKept."
+  },
   "desktopNoteCopyKept": "This note was changed in two places. The other version is in a conflict copy.",
   "@desktopNoteCopyKept": {
     "description": "Quiet line in an open note's pane, with Open Copy and Done: the note was changed here and on another device, and the text that isn't shown was kept as a note of its own. It can be either one's text. Use the words of the note list's badge 'Conflict copy' (noteConflictCopyBadge)."
@@ -858,6 +862,10 @@
   "desktopWebSignInNotFinished": "The sign-in didn't finish. Try again.",
   "@desktopWebSignInNotFinished": {
     "description": "Sign-in error after a sign-in through an Open WebUI server's own page (0.14.2 or later) did not finish: the page was blocked or refused, the request ran out of time, or the server refused the code."
+  },
+  "desktopSignInPageNotLoaded": "The sign-in page couldn't be loaded. Check your connection and the server's address, then try again.",
+  "@desktopSignInPageNotLoaded": {
+    "description": "Error on the form a sign-in window (single sign-on, LibreChat, a sign-in proxy) was opened from: the window closed because a page in it, the server's or the identity provider's, could not be loaded. The form's own button tries again."
   },
   "desktopPastedTokenRetired": "This server no longer accepts pasted tokens. Choose another sign-in method.",
   "@desktopPastedTokenRetired": {

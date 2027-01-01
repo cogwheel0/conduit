@@ -38,8 +38,11 @@ use super::session::coming_back::Following;
 use super::session::{Backend, Route};
 
 mod hermes_connection;
+pub use hermes_connection::once_hermes_read;
 mod offered;
+mod terminal_pick;
 pub use offered::{go_order, visible_areas, workspace_sections};
+pub use terminal_pick::Refused;
 
 /// Whether `chat_id` is a Hermes session's chat (the daemon's
 /// `local:hermes_<session>`).
@@ -98,6 +101,7 @@ pub struct AreasStore {
     pub hermes_answers: (u64, bool),
     /// The server chats send as `terminal_id` (`terminal.select`).
     pub terminal_selected: Option<String>,
+    terminal_pick: terminal_pick::TerminalPick,
     /// The areas whose lists are kept: those shown, and the composer's terminals.
     wanted: BTreeSet<Area>,
     /// Bumped whenever a list changes (the sidebar's rows cache).
@@ -352,7 +356,7 @@ impl AreasStore {
             Area::Terminal => {
                 self.terminals = None;
                 // The account's pick: the next account's list says its own.
-                self.terminal_selected = None;
+                self.forget_terminal_pick();
             }
             _ => {}
         }
@@ -524,7 +528,7 @@ impl AreasStore {
                             match result {
                                 Ok(list) => {
                                     s.terminals = Some(list.servers);
-                                    s.terminal_selected = list.selected_id;
+                                    s.terminal_said(list.selected_id);
                                 }
                                 Err(e) => {
                                     log::warn!("terminal.servers: {e}");
@@ -545,23 +549,6 @@ impl AreasStore {
             | Area::Automations => return,
         };
         self.fetches.insert(area, task);
-    }
-
-    /// The terminal servers and the selection, as `terminal.select`
-    /// answered them.
-    pub fn set_terminals(
-        &mut self,
-        servers: conduit_protocol::TerminalServers,
-        cx: &mut Context<Self>,
-    ) {
-        // A list read asked before this answer is older: it must not put
-        // the last pick back.
-        self.fetches.remove(&Area::Terminal);
-        // The list is read, whichever call brought it.
-        self.failed.remove(&Area::Terminal);
-        self.terminals = Some(servers.servers);
-        self.terminal_selected = servers.selected_id;
-        self.changed(cx);
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {

@@ -17,6 +17,7 @@ import '../../../services/chat_completion_transport.dart'
         isSavedServersUnreadError,
         isTailscaleNotConnectedError,
         isTailscaleNoRouteError,
+        isTailscaleNotAllowedError,
         isTailscaleNotInBuildError,
         isReplyStillRunningError;
 import '../../../utils/model_display_name.dart';
@@ -581,6 +582,9 @@ enum AssistantErrorWording {
   /// address.
   tailscaleAlwaysNoRoute,
 
+  /// Its server's device turned this one away on the tailnet.
+  tailscaleNotAllowed,
+
   /// A list of saved servers could not be read: nothing went to the server.
   savedServersUnread,
 
@@ -640,6 +644,9 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
   }
   if (isTailscaleNoRouteError(content)) {
     return AssistantErrorWording.tailscaleAlwaysNoRoute;
+  }
+  if (isTailscaleNotAllowedError(content)) {
+    return AssistantErrorWording.tailscaleNotAllowed;
   }
   if (isSavedServersUnreadError(content)) {
     return AssistantErrorWording.savedServersUnread;

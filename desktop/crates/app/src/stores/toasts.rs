@@ -12,15 +12,17 @@
 //! takes charge ([`wire`]): it may name the last one's files or say its server's
 //! words, and its button would act for the next one.
 
+use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use conduit_components::announce::{Priority, announce};
 use conduit_protocol::NoticeLevel;
 use gpui_kit::{App, AsyncApp, Context, WeakEntity};
 
+use crate::l10n::ActiveL10n as _;
 use crate::shell::notify;
-use crate::stores::navigation::{AreaItem, OpenRequested, Selection};
+use crate::stores::navigation::{AreaItem, OpenRequested, Selection, hermes_session_of};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
@@ -86,6 +88,19 @@ pub fn priority(level: NoticeLevel) -> Priority {
     }
 }
 
+/// What [`ToastStore::start`] began, for [`ToastStore::done`].
+pub struct Started {
+    about: String,
+    number: u64,
+}
+
+/// Whose something under way is. Gone with them, nothing of it is left.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Whose {
+    Account,
+    HermesConnection,
+}
+
 /// At most this many show; the oldest goes first, one that stays last.
 pub const MAX_TOASTS: usize = 3;
 
@@ -98,7 +113,24 @@ pub struct ToastStore {
     /// own time is up, long after it has faded out.
     pub pushed_out: Vec<u64>,
     outlasting: bool,
+    /// What [`Self::start`] was told of, until [`Self::done`].
+    under_way: HashMap<String, UnderWay>,
+    started: u64,
 }
+
+/// Something under way, as its notice stands.
+struct UnderWay {
+    number: u64,
+    whose: Whose,
+    /// The notice's id, and when it came. None before.
+    shown: Option<(u64, Instant)>,
+}
+
+/// What is done by then is done without a word.
+const QUIET: Duration = Duration::from_millis(400);
+
+/// What a toast takes to come in and to go out (`motion::specs::TOAST_*`).
+const IN_AND_OUT: Duration = Duration::from_millis(350);
 
 /// Takes the last account's toasts away once another one is in charge, or none.
 /// While that isn't known, as a daemon starts again, they stay. The banner about a
@@ -112,6 +144,20 @@ pub fn wire(stores: &super::Stores, cx: &mut App) {
         };
         if last.replace(now.clone()).is_some_and(|last| last != now) {
             toasts.update(cx, |t, cx| t.leave_account(cx));
+        }
+    })
+    .detach();
+    let toasts = stores.toasts.clone();
+    let mut last = stores.hermes_admin.read(cx).opened();
+    cx.observe(&stores.hermes_admin, move |admin, cx| {
+        let admin = admin.read(cx);
+        if admin.connections.is_none() {
+            return;
+        }
+        let left = admin.is_another(&last);
+        last = admin.opened();
+        if left {
+            toasts.update(cx, |t, cx| t.leave(Whose::HermesConnection, cx));
         }
     })
     .detach();
@@ -212,7 +258,107 @@ impl ToastStore {
     /// One that stays until it is dismissed is left to whoever shows it: it can
     /// be the next account's already, told before the window hears of the switch.
     pub(super) fn leave_account(&mut self, cx: &mut Context<Self>) {
+        self.leave(Whose::Account, cx);
         self.keep(|t| t.outlasts || t.stays, cx);
+    }
+
+    /// What is under way of `whose` is no one's here any more: the next one can have
+    /// one of the same id.
+    fn leave(&mut self, whose: Whose, cx: &mut Context<Self>) {
+        let mut shown = vec![];
+        self.under_way.retain(|_, under_way| {
+            let stays = under_way.whose != whose;
+            if !stays {
+                shown.extend(under_way.shown.map(|(id, _)| id));
+            }
+            stays
+        });
+        self.keep(|t| !shown.contains(&t.id), cx);
+    }
+
+    /// Says `message` where `about` is under way for longer than [`QUIET`], until
+    /// [`Self::done`]. None where it is already: a second press does nothing.
+    pub fn start(
+        &mut self,
+        about: &str,
+        whose: Whose,
+        message: String,
+        cx: &mut Context<Self>,
+    ) -> Option<Started> {
+        if self.under_way.contains_key(about) {
+            return None;
+        }
+        self.started += 1;
+        let number = self.started;
+        let about = about.to_string();
+        let under_way = UnderWay {
+            number,
+            whose,
+            shown: None,
+        };
+        self.under_way.insert(about.clone(), under_way);
+        let started = Started {
+            about: about.clone(),
+            number,
+        };
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(QUIET).await;
+            let _ = this.update(cx, |s, cx| {
+                let still =
+                    |s: &Self| (s.under_way.get(&about)).is_some_and(|u| u.number == number);
+                if !still(s) {
+                    return;
+                }
+                announce(message.clone(), priority(NoticeLevel::Info), cx);
+                let now = cx.background_executor().now();
+                s.put(
+                    NoticeLevel::Info,
+                    message,
+                    None,
+                    Some(about.clone()),
+                    true,
+                    cx,
+                );
+                let id = s.next;
+                if let Some(under_way) = s.under_way.get_mut(&about) {
+                    under_way.shown = Some((id, now));
+                }
+            });
+        })
+        .detach();
+        Some(started)
+    }
+
+    pub fn done(&mut self, started: Started, cx: &mut Context<Self>) {
+        let Started { about, number } = started;
+        // Another's by now, begun since.
+        if (self.under_way.get(&about)).is_none_or(|u| u.number != number) {
+            return;
+        }
+        let Some((id, since)) = self.under_way.remove(&about).and_then(|u| u.shown) else {
+            return;
+        };
+        let executor = cx.background_executor().clone();
+        let left = IN_AND_OUT.saturating_sub(executor.now().saturating_duration_since(since));
+        if left.is_zero() {
+            return self.dismiss(id, cx);
+        }
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            executor.timer(left).await;
+            let _ = this.update(cx, |s, cx| s.dismiss(id, cx));
+        })
+        .detach();
+    }
+
+    /// [`Self::start`] for a copy of chat `chat_id` that its server makes. A Hermes
+    /// session goes by its chat's id, whatever part of it is copied.
+    pub fn start_copy(&mut self, chat_id: &str, cx: &mut Context<Self>) -> Option<Started> {
+        let whose = match hermes_session_of(chat_id) {
+            Some(_) => Whose::HermesConnection,
+            None => Whose::Account,
+        };
+        let text = cx.l10n().chat_copying();
+        self.start(&format!("copy:{chat_id}"), whose, text, cx)
     }
 
     fn keep(&mut self, kept: impl Fn(&Toast) -> bool, cx: &mut Context<Self>) {
@@ -439,6 +585,41 @@ mod tests {
         assert_eq!(about(cx), ["chat:c2", "channel:c1", "chat:c1"]);
         open_chat("c2", cx);
         assert_eq!(about(cx), ["channel:c1", "chat:c1"]);
+    }
+
+    /// What an account's server is asked is no one's here once another account is in
+    /// charge: nothing is said of it, before or after it was, and the next one can ask
+    /// the same of its own. The answer to the first ends nothing of that.
+    #[gpui_kit::test]
+    fn a_copy_is_its_accounts(cx: &mut TestAppContext) {
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let store = stores.toasts.clone();
+        let start = |id: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            store.update(vcx, |s, cx| s.start_copy(id, cx))
+        };
+        let said = |ms: u64, vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.executor().advance_clock(Duration::from_millis(ms));
+            vcx.run_until_parked();
+            store.read_with(vcx, |s, _| s.toasts.len())
+        };
+        let hermes = start("local:hermes_c1", vcx).expect("another's");
+        assert_eq!(said(2000, vcx), 1);
+        let early = start("c1", vcx).expect("the first");
+        assert!(start("c1", vcx).is_none(), "a second press");
+        assert_eq!(said(200, vcx), 1);
+        crate::views::sheet::bench::switch_account(&stores, vcx);
+        assert_eq!(said(2000, vcx), 1, "the session's is its connection's");
+
+        let next = start("c1", vcx).expect("the next account's");
+        store.update(vcx, |s, cx| s.done(early, cx));
+        assert!(start("c1", vcx).is_none(), "ended by the last one's answer");
+        assert_eq!(said(2000, vcx), 2);
+        store.update(vcx, |s, cx| {
+            s.done(next, cx);
+            s.done(hermes, cx);
+        });
+        assert_eq!(said(0, vcx), 0);
+        assert!(start("c1", vcx).is_some());
     }
 
     /// One notice per file: the newest about it replaces the last, and a

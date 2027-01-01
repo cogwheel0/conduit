@@ -49,6 +49,7 @@ use crate::views::words;
 
 mod plain_http;
 mod refused;
+pub(super) use refused::save_error;
 
 /// OpenRouter's API root, which its connections must use.
 pub const OPEN_ROUTER_URL: &str = "https://openrouter.ai/api/v1";

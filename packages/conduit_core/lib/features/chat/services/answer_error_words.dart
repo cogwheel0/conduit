@@ -42,6 +42,8 @@ String answerErrorWords(
     strings.tailscaleAlwaysNotInBuild,
   AssistantErrorWording.tailscaleAlwaysNoRoute =>
     strings.tailscaleAlwaysNoRoute,
+  AssistantErrorWording.tailscaleNotAllowed =>
+    strings.tailscaleNotAllowed,
   AssistantErrorWording.savedServersUnread => strings.savedServersUnread,
   AssistantErrorWording.fileRefused => fileRefusalSentence(
     fileRefusalOfStoredText(error.content)!,

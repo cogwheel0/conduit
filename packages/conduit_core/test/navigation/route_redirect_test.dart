@@ -496,6 +496,11 @@ void main() {
             because: location,
             resolveRouteRedirect(location, read, over: Routes.authentication),
           ).isNull();
+          // Back leads from the sign-in to the Welcome page.
+          check(
+            because: location,
+            resolveRouteRedirect(location, read, over: Routes.backendChooser),
+          ).isNull();
           for (final over in [null, Routes.chat, location]) {
             check(
               because: '$location over $over',

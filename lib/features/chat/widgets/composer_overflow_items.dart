@@ -117,6 +117,7 @@ String codeInterpreterBlockReason(
   CodeInterpreterBlock block,
 ) => switch (block) {
   CodeInterpreterBlock.unsupportedEngine => l10n.codeInterpreterBrowserEngine,
+  CodeInterpreterBlock.terminalActive => l10n.codeInterpreterTerminalOn,
   _ => l10n.codeInterpreterUnavailable,
 };
 

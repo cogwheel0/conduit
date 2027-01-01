@@ -105,12 +105,13 @@ final class NativeOptionsSelectorTests: XCTestCase {
     func notice() -> UILabel? {
       views(UILabel.self, in: list.view).first { $0.accessibilityIdentifier == "options-notice" }
     }
-    XCTAssertEqual(notice()?.superview?.isHidden, true)
+    let card = try XCTUnwrap(views(NativeSheetNoticeCard.self, in: list.view).first)
+    XCTAssertTrue(card.isHidden)
     list.updateSamples(NativeOptionSamples(enabled: true, stopLabel: "Stop", notice: "Not now."))
     XCTAssertEqual(notice()?.text, "Not now.")
-    XCTAssertEqual(notice()?.superview?.isHidden, false)
+    XCTAssertFalse(card.isHidden)
     list.updateSamples(NativeOptionSamples(enabled: true, stopLabel: "Stop"))
-    XCTAssertEqual(notice()?.superview?.isHidden, true)
+    XCTAssertTrue(card.isHidden)
   }
 
   func testTheLastRowScrollsClearOfTheNotice() throws {
@@ -122,9 +123,7 @@ final class NativeOptionsSelectorTests: XCTestCase {
       if #available(iOS 17.0, *) { list.traitOverrides.preferredContentSizeCategory = size }
       list.view.layoutIfNeeded()
       let table = try XCTUnwrap(views(UITableView.self, in: list.view).first)
-      let card = try XCTUnwrap(
-        views(UILabel.self, in: list.view)
-          .first { $0.accessibilityIdentifier == "options-notice" }?.superview)
+      let card = try XCTUnwrap(views(NativeSheetNoticeCard.self, in: list.view).first)
       func show(_ notice: String?) {
         list.updateSamples(NativeOptionSamples(enabled: true, stopLabel: "Stop", notice: notice))
         list.view.layoutIfNeeded()

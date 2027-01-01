@@ -12,20 +12,22 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show openWebUiAuthSessionEpochProvider;
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/account_scope.dart'
     show accountSwitchCountProvider;
-import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
+import 'support/chat_moves.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/scripted_openai.dart';
 import 'support/step_clock.dart';
+import 'support/watched_locks.dart';
 import 'support/window.dart';
 
 /// A chat made here goes by a `local:` id until the server stores it, then
@@ -45,8 +47,9 @@ void main() {
   late ChatsService chats;
   late String model;
   late List<EventEnvelope> heard;
-  late _MoveLookups moves;
-  late _DrainGate outbox;
+  late MoveLookups moves;
+  late DrainGate outbox;
+  late WatchedLocks locks;
   late ScriptedOpenAi provider;
   late StepClock clock;
   Future<void> Function()? beforeBranchCheck;
@@ -58,14 +61,16 @@ void main() {
     heard = <EventEnvelope>[];
     temporary = Directory.systemTemp.createTempSync('moved-chat-ids');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    moves = _MoveLookups();
+    moves = MoveLookups();
     // Nothing made here reaches the server until a test lets it: the outbox
     // drains only past this gate ([reachServer]), never on its own.
-    outbox = _DrainGate();
+    outbox = DrainGate();
+    locks = WatchedLocks();
     runtime = await startTestCore(
       temporary,
       interceptDatabase: (_) => moves,
       outboxDrainGate: outbox.wait,
+      overrides: [chatLocksProvider.overrideWithValue(locks)],
     );
     addTearDown(runtime.dispose);
     // Open before the runtime goes, so nothing it waits for stays held.
@@ -131,30 +136,6 @@ void main() {
     );
     model = DirectModelId.encode(saved.connections.single.id, 'scripted-model');
   });
-
-  /// The sync cycles a sign-in or a turn asks for, on a timer of the wall
-  /// clock, wait at the chat list from now on: none reads or looks up a chat,
-  /// or moves one, while the test holds or follows those itself.
-  void holdSyncCycles() {
-    final lists = owui.chats.holdChatLists = Completer<void>();
-    addTearDown(() {
-      if (!lists.isCompleted) lists.complete();
-    });
-  }
-
-  /// A drain asked for now, once it waits at the outbox gate, ahead of any the
-  /// test makes next: the one that stores a chat made here once the gate
-  /// opens, while one asked for meanwhile, the turn's own, returns at once. It
-  /// writes to the outbox before it comes to the gate.
-  Future<({Future<void> over})> drainAlreadyWaiting() async {
-    final waits = Completer<void>();
-    final over = runZoned(
-      runtime.container.read(syncEngineProvider.notifier).drainNow,
-      zoneValues: {_DrainGate.waits: waits},
-    );
-    await waits.future;
-    return (over: over);
-  }
 
   /// A window's connection to this daemon's chats and turns, as the Mac's
   /// is: requests go through the protocol's handlers.
@@ -273,7 +254,7 @@ void main() {
   /// [old] stored by the server, and so moved to its id: that id.
   ///
   /// Returns once the creation has ended too: its op is marked done after the
-  /// move ([_MoveLookups.opDone]), so nothing of it is still in flight.
+  /// move ([MoveLookups.opDone]), so nothing of it is still in flight.
   Future<String> move(String old) async {
     final moved = remapOf(old);
     final created = moves.opDone = Completer<void>();
@@ -402,6 +383,104 @@ void main() {
     },
   );
 
+  for (final (what, regenerates, stopFirst, waits) in [
+    ('an edit', false, false, false),
+    ('an edit', false, true, false),
+    ('an edit', false, true, true),
+    ('a regenerate', true, false, false),
+    ('a regenerate', true, true, false),
+  ]) {
+    step(
+      '$what ${stopFirst ? 'pressed after Stop goes out' : 'before Stop sends nothing'}'
+      '${waits ? ', also one that waits itself' : ''}'
+      ', while the chat of the one pressed first is still looked up',
+      () async {
+        await signIn('ada@example.com', 'pw-ada');
+        final (old, now) = await movedChat();
+        final [question, answer] = (await chats.get(now))!.messages;
+        final sent = provider.requests.length;
+        final gate = moves.held = Completer<void>();
+        moves.asked = Completer<void>();
+        Future<Object?> ask(String id) =>
+            (regenerates
+                    ? turns.regenerate(
+                        RegenerateTurn(
+                          chatId: id,
+                          messageId: answer.id,
+                          model: model,
+                        ),
+                      )
+                    : turns.edit(
+                        EditTurn(
+                          chatId: id,
+                          messageId: question.id,
+                          text: 'Which drawer?',
+                          model: model,
+                        ),
+                      ))
+                .then<Object?>((it) => it, onError: (Object e) => e);
+        final Future<void> stopped;
+        final Future<Object?> asked;
+        if (stopFirst) {
+          final models = waits ? await holdModels() : null;
+          stopped = turns.stop(old);
+          await moves.asked.future;
+          asked = ask(now);
+          if (models != null) {
+            await pumpEventQueue();
+            moves.held = null;
+            gate.complete();
+            await stopped;
+            models.complete();
+          }
+        } else {
+          asked = ask(old);
+          await moves.asked.future;
+          stopped = turns.stop(now);
+        }
+        moves.held = null;
+        if (!gate.isCompleted) gate.complete();
+        await stopped;
+        final end = await asked;
+        if (stopFirst) {
+          expect(end, isA<SendTurnAccepted>());
+          await finished(
+            now,
+            messageId: (end! as SendTurnAccepted).assistantMessageId,
+          );
+        } else {
+          expect((end! as RpcError).args['reason'], 'stopped');
+        }
+        expect(provider.requests.length - sent, stopFirst ? 1 : 0);
+      },
+    );
+  }
+
+  step('an edit that waits as Stop is pressed sends nothing, though its chat moves '
+      'after that', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final old = await localChat();
+    final question = (await chats.get(old))!.messages.first.id;
+    final sent = provider.requests.length;
+    final models = await holdModels();
+    final edited = turns
+        .edit(
+          EditTurn(
+            chatId: old,
+            messageId: question,
+            text: 'Which drawer?',
+            model: model,
+          ),
+        )
+        .then<Object?>((it) => it, onError: (Object e) => e);
+    await pumpEventQueue();
+    await turns.stop(old);
+    await move(old);
+    models.complete();
+    expect(((await edited)! as RpcError).args['reason'], 'stopped');
+    expect(provider.requests.length, sent);
+  });
+
   step(
     'a regenerate and an edit by the old id answer in the moved chat',
     () async {
@@ -430,7 +509,7 @@ void main() {
 
   step('a batch naming an old id is refused, and changes nothing, once '
       'another account takes charge while the id is looked up', () async {
-    holdSyncCycles();
+    holdSyncCycles(owui);
     final ada = await signIn('ada@example.com', 'pw-ada');
     final (old, now) = await movedChat();
     // Nothing else holds the account's database open as the account
@@ -596,7 +675,7 @@ void main() {
   step('a branch chosen in a chat made here, whose drain moves it, is told '
       'under its current id, and made again there', () async {
     await signIn('ada@example.com', 'pw-ada');
-    final storing = (await drainAlreadyWaiting()).over;
+    final storing = (await drainAlreadyWaiting(runtime)).over;
     final old = await localChat();
     final transcript = (await chats.get(old))!.messages;
     final answer = transcript.last;
@@ -631,18 +710,89 @@ void main() {
       ChatCurrent(chatId: old, messageId: answer.id),
     );
     final now = await moved;
-    expect(detail?.summary.id, now);
+    await chats.sent();
+    expect(detail?.summary.id, isIn([old, now]));
     expect(told.last, now);
     expect(checks, greaterThan(1));
     expect(history()['currentId'], answer.id);
     await storing;
   });
 
+  /// Has the server show [shown] as its one chat's current message at the first check of
+  /// a version chosen, so that the chat is read back; that read is held until what
+  /// this answers completes, and `asked` says when it came.
+  ({Completer<void> read, Completer<void> asked}) serverBehind(String shown) {
+    final read = Completer<void>();
+    final asked = Completer<void>();
+    addTearDown(() {
+      if (!read.isCompleted) read.complete();
+    });
+    var checks = 0;
+    beforeBranchCheck = () async {
+      if (checks++ > 0) return;
+      ((owui.chats.stored.values.single['chat'] as Map)['history']
+              as Map)['currentId'] =
+          shown;
+      owui.chats
+        ..holdChatReads = read
+        ..chatReadsToPass = 1
+        ..chatReadAsked = asked;
+    };
+    return (read: read, asked: asked);
+  }
+
+  String? currentId(String chatId) =>
+      ((owui.chats.stored[chatId]!['chat'] as Map)['history']
+              as Map)['currentId']
+          as String?;
+
+  step('a copy saved just as an older choice is made again stays the one '
+      'shown', () async {
+    holdSyncCycles(owui);
+    await signIn('ada@example.com', 'pw-ada');
+    final (_, now) = await movedChat();
+    await turns.settled(now);
+    final transcript = (await chats.get(now))!.messages;
+    final behind = serverBehind(transcript.first.id);
+    await chats.setCurrent(
+      ChatCurrent(chatId: now, messageId: transcript.last.id),
+    );
+    await behind.asked.future;
+    // The copy waits for the chat's lock, and behind it the choice, which looked
+    // at the chat before.
+    final locked = Completer<void>();
+    final lock = locks.runExclusive(now, () => locked.future);
+    final copyWaits = locks.asked(now);
+    final copying = chats.editAnswer(
+      EditAnswer(
+        chatId: now,
+        messageId: transcript.last.id,
+        text: 'The third.',
+        asCopy: true,
+      ),
+    );
+    await copyWaits;
+    final choiceWaits = locks.asked(now);
+    owui.chats
+      ..holdChatReads = null
+      ..dropHeldChats = true;
+    behind.read.complete();
+    await choiceWaits;
+    locked.complete();
+    await lock;
+    await copying;
+    await chats.sent();
+
+    final shown = (await chats.get(now))!.messages.last;
+    expect(shown.content, 'The third.');
+    expect(currentId(now), shown.id);
+  });
+
   /// A chat made here whose create, by a drain that was already waiting,
   /// is held at the server: the turn's notice waits for it. With the chat,
   /// that drain's end, whatever it ends in.
   Future<(String, Future<void>)> creationHeld() async {
-    final storing = (await drainAlreadyWaiting()).over;
+    final storing = (await drainAlreadyWaiting(runtime)).over;
     owui.chats.holdNewChats = Completer<void>();
     final old = await localChat();
     reachServer();
@@ -883,7 +1033,7 @@ void main() {
 
   step("a turn's notice in a stored chat tells the account now in charge "
       'nothing once the account changes while it reads the chat', () async {
-    holdSyncCycles();
+    holdSyncCycles(owui);
     await signIn('ada@example.com', 'pw-ada');
     final (_, now) = await movedChat();
     await turns.settled(now);
@@ -916,7 +1066,7 @@ void main() {
 
   step("a merge's notice tells the account now in charge nothing when the "
       'account changes while it merges', () async {
-    holdSyncCycles();
+    holdSyncCycles(owui);
     await signIn('ada@example.com', 'pw-ada');
     const chatId = 'chat-drawer';
     final served = owui.chats..seed(chatId, userId: 'user-ada');
@@ -995,7 +1145,7 @@ void main() {
   // from the queue.
   step('a message delete whose account changes before its answer goes out is '
       'answered as done, without the chat', () async {
-    holdSyncCycles();
+    holdSyncCycles(owui);
     await signIn('ada@example.com', 'pw-ada');
     final (_, now) = await movedChat();
     await turns.settled(now);
@@ -1030,7 +1180,7 @@ void main() {
 
   step('a message delete the server makes once another account is in charge '
       'reads nothing under that one', () async {
-    holdSyncCycles();
+    holdSyncCycles(owui);
     await signIn('ada@example.com', 'pw-ada');
     final (_, now) = await movedChat();
     await turns.settled(now);
@@ -1071,7 +1221,7 @@ void main() {
   group('a version choice whose account changes', () {
     step('while it checks the server: the choice stands, and nothing is read '
         'or told under the account now in charge', () async {
-      holdSyncCycles();
+      holdSyncCycles(owui);
       await signIn('ada@example.com', 'pw-ada');
       final (_, now) = await movedChat();
       await turns.settled(now);
@@ -1079,9 +1229,11 @@ void main() {
           .firstWhere((m) => m.role == 'assistant');
       var switched = false;
       var from = 0;
+      final answered = Completer<void>();
       beforeBranchCheck = () async {
         if (switched) return;
         switched = true;
+        await answered.future;
         await signIn('bob@example.com', 'pw-bob');
         from = owui.requests.length;
       };
@@ -1090,82 +1242,71 @@ void main() {
       final detail = await chats.setCurrent(
         ChatCurrent(chatId: now, messageId: first.id),
       );
+      expect(detail?.summary.id, now);
+      final toldBefore = told.length;
+      answered.complete();
+      await chats.sent();
 
       expect(switched, isTrue);
-      expect(detail, isNull);
-      expect(
-        owui.requests.skip(from),
-        isNot(contains('GET /api/v1/chats/$now')),
-      );
-      expect(told, isNot(contains(now)));
-      final history =
-          (owui.chats.stored[now]!['chat'] as Map)['history'] as Map;
-      expect(history['currentId'], first.id);
-    });
-
-    step('while it looks up where its chat went, after the check: the choice '
-        'stands, and nothing is read or told under the account now in '
-        'charge', () async {
-      holdSyncCycles();
-      await signIn('ada@example.com', 'pw-ada');
-      // Made here and stored by the choice's own drain, so the id it was
-      // asked by is looked up again once the server has been checked.
-      final old = await localChat();
-      final answer = (await chats.get(old))!.messages.last;
-      final moved = remapOf(old);
-      reachServer();
-      // The check's read of the server is held until the lookup that
-      // follows it can be: that lookup is the one an account change meets.
-      final read = Completer<void>();
-      final readAsked = Completer<void>();
-      addTearDown(() {
-        if (!read.isCompleted) read.complete();
-      });
-      var checks = 0;
-      beforeBranchCheck = () async {
-        if (checks++ > 0) return;
-        owui.chats
-          ..holdChatReads = read
-          ..chatReadAsked = readAsked;
-      };
-      final told = toldChanged();
-
-      final choosing = chats.setCurrent(
-        ChatCurrent(chatId: old, messageId: answer.id),
-      );
-      final now = await moved;
-      await readAsked.future;
-      moves.asked = Completer<void>();
-      final lookup = moves.held = Completer<void>();
-      addTearDown(() {
-        if (!lookup.isCompleted) lookup.complete();
-      });
-      owui.chats.holdChatReads = null;
-      read.complete();
-      await moves.asked.future;
-      await signIn('bob@example.com', 'pw-bob');
-      final from = owui.requests.length;
-      final toldBefore = told.length;
-      moves.held = null;
-      lookup.complete();
-
-      expect(await choosing, isNull);
       expect(
         owui.requests.skip(from),
         isNot(contains('GET /api/v1/chats/$now')),
       );
       expect(told.skip(toldBefore), isNot(contains(now)));
+      final history =
+          (owui.chats.stored[now]!['chat'] as Map)['history'] as Map;
+      expect(history['currentId'], first.id);
+    });
+
+    step('while it looks up where its chat went, before the check: the server '
+        'is not asked under the account now in charge', () async {
+      holdSyncCycles(owui);
+      await signIn('ada@example.com', 'pw-ada');
+      // Made here and stored by the choice's own sending, so the id it was
+      // asked by is looked up again before the server is checked.
+      final old = await localChat();
+      final answer = (await chats.get(old))!.messages.last;
+      final moved = remapOf(old);
+      reachServer();
+      final lookup = Completer<void>();
+      addTearDown(() {
+        if (!lookup.isCompleted) lookup.complete();
+      });
+      final asked = Completer<void>();
+      final answered = Completer<void>();
+      beforeBranchCheck = () async {
+        await answered.future;
+        moves
+          ..asked = asked
+          ..held = lookup;
+      };
+
+      await chats.setCurrent(ChatCurrent(chatId: old, messageId: answer.id));
+      final now = await moved;
+      answered.complete();
+      await asked.future;
+      await signIn('bob@example.com', 'pw-bob');
+      final from = owui.requests.length;
+      moves.held = null;
+      lookup.complete();
+      await chats.sent();
+
+      expect(
+        owui.requests.skip(from),
+        isNot(contains('GET /api/v1/chats/$now')),
+      );
     });
 
     step('while it reads the chat back to make the choice again: the choice '
         'stands, and it is not made again under the account now in '
         'charge', () async {
-      holdSyncCycles();
+      holdSyncCycles(owui);
       await signIn('ada@example.com', 'pw-ada');
       final (_, now) = await movedChat();
       await turns.settled(now);
       final transcript = (await chats.get(now))!.messages;
       final answer = transcript.last;
+      final told = toldChanged();
       Map<String, dynamic> history() =>
           (owui.chats.stored[now]!['chat'] as Map<String, dynamic>)['history']
               as Map<String, dynamic>;
@@ -1186,24 +1327,49 @@ void main() {
           ..chatReadAsked = pullAsked;
       };
 
-      final choosing = chats.setCurrent(
-        ChatCurrent(chatId: now, messageId: answer.id),
-      );
-      // Reported here, not as an unhandled error, if it ends before it is
-      // looked at.
-      unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
+      await chats.setCurrent(ChatCurrent(chatId: now, messageId: answer.id));
       await pullAsked.future;
+      final chosen = told.length;
       await signIn('bob@example.com', 'pw-bob');
       owui.chats.holdChatReads = null;
       pull.complete();
+      await chats.sent();
 
-      expect(await choosing, isNull);
+      expect(told.skip(chosen), isNot(contains(now)));
+    });
+
+    step('while it makes the choice again: the account now in charge is told '
+        'nothing of it', () async {
+      holdSyncCycles(owui);
+      await signIn('ada@example.com', 'pw-ada');
+      final (_, now) = await movedChat();
+      await turns.settled(now);
+      final transcript = (await chats.get(now))!.messages;
+      final behind = serverBehind(transcript.first.id);
+      final told = toldChanged();
+      await chats.setCurrent(
+        ChatCurrent(chatId: now, messageId: transcript.last.id),
+      );
+      await behind.asked.future;
+      var before = 0;
+      moves.onChosen = () {
+        before = told.length;
+        runtime.container
+          ..invalidate(openWebUiAuthSessionEpochProvider)
+          ..read(openWebUiAuthSessionEpochProvider);
+      };
+      owui.chats.holdChatReads = null;
+      behind.read.complete();
+      await chats.sent();
+
+      expect(moves.onChosen, isNull);
+      expect(told.skip(before), isNot(contains(now)));
     });
 
     step('while it looks up its chat to make the choice again: the choice '
         'stands, and its chat is not read under the account now in '
         'charge', () async {
-      holdSyncCycles();
+      holdSyncCycles(owui);
       await signIn('ada@example.com', 'pw-ada');
       // Made here and stored by the choice's own drain, so the id it was
       // asked by is looked up again before the choice is made again.
@@ -1232,10 +1398,7 @@ void main() {
           ..chatReadAsked = pullAsked;
       };
 
-      final choosing = chats.setCurrent(
-        ChatCurrent(chatId: old, messageId: answer.id),
-      );
-      unawaited(choosing.then<void>((_) {}, onError: (Object _) {}));
+      await chats.setCurrent(ChatCurrent(chatId: old, messageId: answer.id));
       final now = await moved;
       await pullAsked.future;
       moves.asked = Completer<void>();
@@ -1250,8 +1413,8 @@ void main() {
       final from = owui.requests.length;
       moves.held = null;
       lookup.complete();
+      await chats.sent();
 
-      expect(await choosing, isNull);
       expect(
         owui.requests.skip(from),
         isNot(contains('GET /api/v1/chats/$now')),
@@ -1322,64 +1485,4 @@ void main() {
       });
     },
   );
-}
-
-/// Holds the lookups of a chat's move (its `chat_remap:` row) while [held]
-/// is set; [asked] completes as the first one arrives.
-final class _MoveLookups extends QueryInterceptor {
-  Completer<void>? held;
-  Completer<void> asked = Completer<void>();
-
-  /// Completed, and cleared, once an outbox op is next marked done (its row
-  /// deleted): for a chat made here, the last step of its creation.
-  Completer<void>? opDone;
-
-  @override
-  Future<int> runDelete(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) async {
-    final deleted = await executor.runDelete(statement, args);
-    final done = opDone;
-    if (done != null && statement.contains('outbox_ops')) {
-      opDone = null;
-      done.complete();
-    }
-    return deleted;
-  }
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) async {
-    final gate = held;
-    if (gate != null &&
-        args.any((a) => a is String && a.startsWith('chat_remap:'))) {
-      if (!asked.isCompleted) asked.complete();
-      await gate.future;
-    }
-    return executor.runSelect(statement, args);
-  }
-}
-
-/// What every outbox drain waits for in these tests
-/// ([outboxDrainGateProvider]): closed until [open], then open for good.
-final class _DrainGate {
-  final Completer<void> _opened = Completer<void>();
-
-  /// The zone's key of a completer for as its drain comes here.
-  static const waits = #drainWaits;
-
-  Future<void> wait() {
-    final came = Zone.current[waits] as Completer<void>?;
-    if (came != null && !came.isCompleted) came.complete();
-    return _opened.future;
-  }
-
-  void open() {
-    if (!_opened.isCompleted) _opened.complete();
-  }
 }

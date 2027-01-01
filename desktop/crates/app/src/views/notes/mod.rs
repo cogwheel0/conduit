@@ -153,6 +153,7 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
     let call = rpc.call::<methods::NotesGet>(&NoteOpen {
         id: id.to_string(),
         page_id: None,
+        newest: true,
         account_id: stores.accounts.read(cx).active().map(|a| a.id.clone()),
     });
     let stores = stores.clone();
@@ -370,6 +371,8 @@ mod tests {
         check::<methods::NotesSave>(|s, _, cx| new_note(s, cx), cx);
 
         let (daemon, stores, vcx) = bench(cx);
+        vcx.update(|window, cx| run(&stores, "n1", NoteCommand::Copy, window, cx));
+        assert_eq!(daemon.calls::<methods::NotesGet>()[0]["newest"], true);
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
         vcx.update(|window, cx| run(&stores, "n1", NoteCommand::Delete, window, cx));
         switch_account(&stores, vcx);

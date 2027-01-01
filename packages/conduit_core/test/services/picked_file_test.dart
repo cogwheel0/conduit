@@ -206,6 +206,25 @@ void main() {
         runBegan: DateTime.now().add(const Duration(seconds: 1)),
       );
       check(wanted.existsSync()).isTrue();
+
+      // Written, and not named by what is stored yet.
+      late final File written;
+      Future<void> sweep() => sweepStagedFiles(
+        storedNames: () async => {name},
+        runBegan: DateTime.now().add(const Duration(seconds: 1)),
+      );
+      await storeKeptFiles((begins) async {
+        final kept = await keepBytes(
+          'tide.png',
+          Stream.value([1, 2, 3]),
+          begins: begins,
+        );
+        written = (await keptFile(kept!))!;
+        await sweep();
+        check(written.existsSync()).isTrue();
+      });
+      await sweep();
+      check(written.existsSync()).isFalse();
       check(await cleanupTerminalAttachmentFile(named.path)).isTrue();
       check(named.existsSync()).isFalse();
     });

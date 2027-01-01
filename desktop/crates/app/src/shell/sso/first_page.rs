@@ -11,9 +11,9 @@ pub(super) enum Page {
     /// Not asked for: a rule refuses it, or one it needed could not be
     /// attached.
     KeptOff,
-    /// Asked for, and nothing has committed since: still loading, or failed
-    /// (WebKit tells the web view's owner no failure). Nothing is typed in
-    /// it, so loading it again loses nothing.
+    /// Asked for, and nothing has committed since: still loading, or failed,
+    /// which ends the window. Nothing is typed in it, so loading it again loses
+    /// nothing.
     Pending,
     /// A navigation committed: a page shows, with what was typed in it.
     Shown,

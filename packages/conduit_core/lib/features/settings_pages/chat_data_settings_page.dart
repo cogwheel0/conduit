@@ -70,7 +70,7 @@ final _scope = FutureProvider.autoDispose.family((
           return;
         }
         if (watching) {
-          ref.invalidateSelf();
+          outsideTransaction(ref.invalidateSelf);
         } else {
           changed = true;
         }

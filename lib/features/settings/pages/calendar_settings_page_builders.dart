@@ -191,14 +191,20 @@ buildCalendarMonthPage(
         else if (data?.stale ?? false)
           NativeSheetSectionConfig(
             items: [
-              _note('$pageId-stale', l10n.calendarStale),
-              // Read again from here, as the failure above offers.
+              // Over the page, which has the days and their events still: none of
+              // them moves for it.
               NativeSheetItemConfig(
-                id: calendarRetryRowId,
-                title: l10n.retry,
-                sfSymbol: 'arrow.clockwise',
-                accent: true,
-                showsDisclosure: false,
+                id: '$pageId-stale',
+                title: l10n.calendarStale,
+                sfSymbol: 'info.circle',
+                kind: NativeSheetItemKind.info,
+                rowActions: [
+                  NativeSheetRowAction(
+                    id: calendarRetryRowId,
+                    label: l10n.retry,
+                    sfSymbol: 'arrow.clockwise',
+                  ),
+                ],
               ),
             ],
           ),
@@ -473,13 +479,20 @@ buildCalendarEventPage(
       else if (state.detail != CalendarEventDetail.gone)
         NativeSheetSectionConfig(
           items: [
-            _note(
-              '$pageId-read-only',
-              invited
-                  ? l10n.calendarEventReadOnly
-                  : l10n.calendarEventReadOnlyNotInvited,
-              'lock',
-            ),
+            if (state.unsure)
+              _note(
+                '$pageId-unsure',
+                l10n.calendarLoadFailed,
+                'exclamationmark.triangle',
+              )
+            else
+              _note(
+                '$pageId-read-only',
+                invited
+                    ? l10n.calendarEventReadOnly
+                    : l10n.calendarEventReadOnlyNotInvited,
+                'lock',
+              ),
           ],
         ),
     ],

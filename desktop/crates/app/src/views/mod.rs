@@ -80,6 +80,7 @@ pub mod sign_in;
 pub mod status;
 #[cfg(test)]
 mod tailscale_always_tests;
+pub mod talks_to;
 pub mod tasks;
 pub mod terminal;
 pub mod timeline_days;

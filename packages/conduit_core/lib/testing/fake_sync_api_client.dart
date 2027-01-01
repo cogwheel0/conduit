@@ -498,6 +498,9 @@ class FakeSyncApiClient implements SyncApiClient {
   /// note watermark stays frozen).
   bool failNoteList = false;
 
+  /// Before 0.9 the list names no pins, and there is no pinned list.
+  bool noteListNamesPins = true;
+
   /// When set, [getPinnedNoteIds] throws.
   bool failPinnedNotes = false;
   int pinnedNoteRequests = 0;
@@ -564,7 +567,11 @@ class FakeSyncApiClient implements SyncApiClient {
     if (!notesFeatureEnabled) {
       return (const <Map<String, dynamic>>[], false);
     }
-    return (server.getNotes(page: page), true);
+    final notes = server.getNotes(page: page);
+    if (!noteListNamesPins) {
+      return ([for (final note in notes) {...note}..remove('is_pinned')], true);
+    }
+    return (notes, true);
   }
 
   @override

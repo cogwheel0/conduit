@@ -978,7 +978,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     conflictFills: 5,
     unsentDraft: true,
   ),
-  'noteOpen': const NoteOpen(id: 'n2', pageId: 'p2', accountId: 'account-1'),
+  'noteOpen': const NoteOpen(
+    id: 'n2',
+    pageId: 'p2',
+    newest: true,
+    accountId: 'account-1',
+  ),
   'notePage': const NotePageDto(id: 'p2', title: 'Beds'),
   'noteRecordingDto': const NoteRecordingDto(
     id: 'r1',
@@ -2747,7 +2752,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     images: false,
     mcpContent: true,
   ),
-  'composerSearch': const ComposerSearch(query: 'ril'),
+  'composerSearch': const ComposerSearch(
+    query: 'ril',
+    onTerminalOf: ComposerOptionsQuery(chatId: 'chat-1', modelId: 'tide'),
+  ),
   'mentionTarget': const MentionTarget(
     id: 'user-1',
     name: 'Riley Example',
@@ -2765,7 +2773,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     description: 'Short sentences',
   ),
   'skillList': const SkillList(
-    items: <SkillSummary>[SkillSummary(id: 'skill-1', name: 'Plain English')],
+    items: <SkillSummary>[
+      SkillSummary(id: 'skill-1', name: 'Plain English'),
+      SkillSummary(id: 'terminal:chart', name: 'Chart', onTerminal: true),
+    ],
   ),
   'contextSuggestion': const ContextSuggestion(
     kind: ContextSuggestionKind.knowledgeFile,

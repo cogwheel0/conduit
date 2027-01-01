@@ -278,7 +278,18 @@ class NotePullSync {
       ..removeWhere((id, _) => listedIds.contains(id));
     if (held.isEmpty) return;
     final readAt = _db.notesDao.beginServerRead();
-    final pinned = await _client.getPinnedNoteIds();
+    final Set<String> pinned;
+    try {
+      pinned = await _client.getPinnedNoteIds();
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'pinned-list-failed',
+        scope: 'sync/notes',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return;
+    }
     for (final MapEntry(key: id, value: wasPinned) in held.entries) {
       final isPinned = pinned.contains(id);
       if (isPinned == wasPinned) continue;

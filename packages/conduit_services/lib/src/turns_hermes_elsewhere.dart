@@ -62,7 +62,8 @@ extension _HermesElsewhere on TurnsService {
   }
 
   /// Reads session [id] again once a turn of [session] is over, where words of it were
-  /// said while Hermes was out of reach: it stores them, in a moment at the latest.
+  /// said while Hermes was out of reach: it stores them, in a moment at the latest. The
+  /// turn that runs there by then is followed.
   Future<void> _fillHermesHoles(_ChatSession session, String id) async {
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return;
@@ -72,6 +73,7 @@ extension _HermesElsewhere on TurnsService {
         !TurnsService._busy(session) &&
         identical(_container.read(hermesApiServiceProvider), service) &&
         hermesAnswersHaveHoles(session.scope.container);
+    if (!wanted()) return;
     for (var tries = 1; tries <= 4 && wanted(); tries++) {
       try {
         final rows = await _hermes?.transcript(id, reload: true);
@@ -90,6 +92,10 @@ extension _HermesElsewhere on TurnsService {
         );
       }
       if (wanted()) await _pause(Duration(seconds: 1 << tries));
+    }
+    // The next turn can have begun meanwhile, which nobody here heard.
+    if (service is HermesDesktopApiService && _hermesRuns(service, id)) {
+      _followHermes([hermesChatId(id)]);
     }
   }
 

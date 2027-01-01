@@ -614,13 +614,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               return;
             }
             final generation = ++_dbMessagesGeneration;
+            final owner = openWebUiOwner;
             unawaited(
-              _onDbMessagesChanged(
-                conversation,
-                db,
-                rows,
-                generation,
-                openWebUiOwner,
+              outsideTransaction(
+                () =>
+                    _onDbMessagesChanged(conversation, db, rows, generation, owner),
               ),
             );
           },
@@ -1004,11 +1002,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     );
     if (projections.isEmpty) return messages;
 
-    // A gateway names the session, and with it every answer of it.
-    final namesTurns = ref.read(hermesApiServiceProvider) is HermesApiService;
-    String? transportIdOf(ChatMessage message) =>
-        namesTurns ? _hermesMessageTransportId(message) : null;
-
     var restored = List<ChatMessage>.from(messages);
     final matched = <_HermesRunProjection>{};
     // Hermes's own transcript has a row for each step of a turn, so there the
@@ -1016,13 +1009,13 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     if (isNativeHermesConversation(conversation)) {
       final turns = <HermesKeptTurn, _HermesRunProjection>{};
       for (final projection in projections) {
-        final transportId = transportIdOf(projection.message);
+        final transportId = _hermesTurnId(ref, projection.message);
         final at = messages.indexWhere(
           (message) =>
               message.role == 'assistant' &&
               (message.id == projection.message.id ||
                   transportId != null &&
-                      transportIdOf(message) == transportId),
+                      _hermesTurnId(ref, message) == transportId),
         );
         turns[projection.keptTurn(
           at: at < 0 ? null : at,
@@ -1052,7 +1045,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     for (var index = 0; index < restored.length; index++) {
       final message = restored[index];
       if (message.role != 'assistant') continue;
-      final messageTransportId = transportIdOf(message);
+      final messageTransportId = _hermesTurnId(ref, message);
       _HermesRunProjection? projection = projections
           .where(
             (candidate) =>
@@ -1065,7 +1058,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             .where(
               (candidate) =>
                   !matched.contains(candidate) &&
-                  transportIdOf(candidate.message) == messageTransportId,
+                  _hermesTurnId(ref, candidate.message) == messageTransportId,
             )
             .firstOrNull;
       }
@@ -1132,12 +1125,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             ),
             backendIdentity: _hermesBackendIdentityForMutation(owner),
           );
-      final transportId = _hermesMessageTransportId(message);
+      final transportId = _hermesTurnId(ref, message);
       return projections.any(
         (projection) =>
             projection.message.id == message.id ||
             (transportId != null &&
-                _hermesMessageTransportId(projection.message) == transportId),
+                _hermesTurnId(ref, projection.message) == transportId),
       );
     } catch (_) {
       return false;

@@ -51,7 +51,8 @@ final class CalendarReplies {
 }
 
 /// [data] must be the agenda for the account that opened this occurrence.
-/// A missing or stale agenda may still be displayed but cannot grant actions.
+/// What it knows decides, also once it is out of date: the server has the last word on
+/// an action. Without one nothing is known ([unsure]), and nothing is offered.
 final class CalendarEventState {
   const CalendarEventState({
     required this.event,
@@ -83,8 +84,12 @@ final class CalendarEventState {
   bool get responding => data?.access?.answering.contains(shown.id) ?? false;
   bool get busy => responding || fetchingForEdit;
 
+  /// Whether nobody knows what the account may do with the event, which is not that
+  /// it may do nothing.
+  bool get unsure => data?.access == null;
+
   bool get _current =>
-      data?.stale == false &&
+      !unsure &&
       shown.isStored &&
       shown.id == event.id &&
       !shown.isCancelled &&

@@ -366,6 +366,19 @@ extension SentWordsRows on AppDatabase {
         return true;
       });
 
+  /// Message [id] has [items] beside its words, too, if it is still kept.
+  Future<void> addSentItems(String id, List<String> items) =>
+      transaction(() async {
+        final row = await (select(
+          composerDrafts,
+        )..where((row) => _isOf(row.scope, id))).getSingleOrNull();
+        if (row == null) return;
+        await composerItemsDao.replace(row.scope, row.chatId, [
+          ...await composerItemsDao.read(row.scope, row.chatId),
+          ...items,
+        ]);
+      });
+
   /// Tells more of message [id], if it is still kept.
   Future<void> updateSentWords(String id, SentWords words) =>
       (update(composerDrafts)..where((row) => _isOf(row.scope, id)))
