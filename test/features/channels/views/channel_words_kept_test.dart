@@ -256,6 +256,57 @@ void main() {
     });
   }
 
+  // The server refuses an answer to a message that is gone.
+  testWidgets('words sent while it is asked whether their message is there', (
+    tester,
+  ) async {
+    var app = start();
+    await open(tester, app, 'c1');
+    await reply(tester);
+    await type(tester, 'Yes, at six');
+    await end(tester, app);
+
+    final asked = server.asked = Completer<void>();
+    server
+      ..page = []
+      ..gone = true;
+    app = start();
+    await open(tester, app, 'c1');
+    expect(find.text('Replying to Robin'), findsOneWidget);
+    await send(tester);
+    check(words(tester)).isEmpty();
+    expect(find.textContaining('Yes, at six'), findsOneWidget);
+    check(server.posted).isEmpty();
+    asked.complete();
+    await settle(tester);
+    check(server.posted).deepEquals([('Yes, at six', null)]);
+    await end(tester, app);
+  });
+
+  testWidgets('a channel that is read-only for a while keeps its words', (
+    tester,
+  ) async {
+    var app = start();
+    await open(tester, app, 'c1');
+    await type(tester, 'Low tide at six');
+    await end(tester, app);
+
+    // Its row in the list says so, as where the user comes from there.
+    server.writable = false;
+    app = start();
+    await tester.runAsync(() => app.read(channelsListProvider.future));
+    await open(tester, app, 'c1');
+    expect(find.text('Read-only'), findsOneWidget);
+    expect(find.byType(EditableText), findsNothing);
+    await end(tester, app);
+
+    server.writable = true;
+    app = start();
+    await open(tester, app, 'c1');
+    check(words(tester)).equals('Low tide at six');
+    await end(tester, app);
+  });
+
   testWidgets('a message chosen to answer and nothing typed is not there again', (
     tester,
   ) async {
@@ -299,6 +350,10 @@ final class _Server extends ApiService {
   bool gone = false;
   bool down = false;
   bool takes = true;
+  bool writable = true;
+
+  /// Answers whether a message is there only once this is complete.
+  Completer<void>? asked;
   final posted = <(String, String?)>[];
 
   Never _fails([int? status]) => throw DioException(
@@ -327,7 +382,7 @@ final class _Server extends ApiService {
     'id': channelId,
     'name': 'harbour-$channelId',
     'user_id': 'u1',
-    'write_access': true,
+    'write_access': writable,
   };
 
   @override
@@ -343,11 +398,14 @@ final class _Server extends ApiService {
   Future<Map<String, dynamic>?> getChannelMessage(
     String channelId,
     String messageId,
-  ) async => down
-      ? _fails()
-      : gone
-      ? _fails(404)
-      : _message(channelId);
+  ) async {
+    await asked?.future;
+    return down
+        ? _fails()
+        : gone
+        ? _fails(404)
+        : _message(channelId);
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getMessageThread(

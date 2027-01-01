@@ -1,15 +1,21 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_changes.dart';
+import 'package:conduit_core/features/channels/providers/channel_drafts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -20,6 +26,12 @@ void main() {
   late _Server server;
   late _Socket socket;
   late ProviderContainer app;
+
+  final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
 
   setUp(() async {
     database = AppDatabase(NativeDatabase.memory());
@@ -104,6 +116,62 @@ void main() {
       check(await kept()).deepEquals(['cove/cove', 'cove/m1']);
     });
   }
+
+  test('with a channel that somebody else deletes', () async {
+    socket.deliver({
+      'channel_id': 'reef',
+      'data': {'type': 'channel:delete'},
+    });
+    check(await kept()).deepEquals(['cove/cove', 'cove/m1']);
+  });
+
+  group('in turn:', () {
+    const chosen = ChannelMessage(id: 'm7', channelId: 'reef', content: 'Six?');
+
+    test('a message chosen to answer while the one before it is read', () async {
+      await database.composerDraftsDao.deleteDraft('channel:reef', 'reef');
+      final drafts = app.read(channelDraftsProvider);
+      final before = drafts.answered('reef');
+      await drafts.answer('reef', chosen);
+      check(await before).isNull();
+      await database.composerDraftsDao.saveDraft(
+        scope: 'channel:reef',
+        chatId: 'reef',
+        content: 'words',
+        updatedAt: 2,
+      );
+      check(await drafts.answered('reef')).isNotNull()
+          .has((message) => message.id, 'id').equals('m7');
+    });
+
+    test('before the database closes as the account changes', () async {
+      final file = File('${Directory.systemTemp.createTempSync().path}/a.sqlite');
+      addTearDown(() => file.parent.deleteSync(recursive: true));
+      final theirs = AppDatabase(NativeDatabase(file));
+      Future<void> store(String box) => theirs.composerDraftsDao.saveDraft(
+        scope: 'channel:reef',
+        chatId: box,
+        content: 'words',
+        updatedAt: 1,
+      );
+      await store('reef');
+      await store('m1');
+      final account = ProviderContainer(
+        overrides: [appDatabaseProvider.overrideWithValue(theirs)],
+      );
+      addTearDown(account.dispose);
+      final drafts = account.read(channelDraftsProvider);
+      unawaited(drafts.answer('reef', chosen));
+      unawaited(drafts.threadGone('reef', 'm1'));
+      await theirs.close();
+
+      final again = AppDatabase(NativeDatabase(file));
+      addTearDown(again.close);
+      final boxes = await again.select(again.composerDrafts).get();
+      check([for (final row in boxes) row.chatId]..sort())
+          .deepEquals(['answers', 'reef']);
+    });
+  });
 
   test('with the first message of its thread, deleted here', () async {
     final changes = app.read(channelChangesProvider.notifier);

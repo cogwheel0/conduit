@@ -57,13 +57,14 @@ final class ChannelSend {
   String? get parentId => message.parentId;
 
   ChannelSend _with({
+    ChannelMessage? message,
     bool? failed,
     int? after,
     int? there,
     bool? wentOut,
     String? foundAs,
   }) => ChannelSend._(
-    message: message,
+    message: message ?? this.message,
     channelId: channelId,
     after: after ?? this.after,
     there: there ?? this.there,
@@ -142,11 +143,14 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   /// Sends [content] and [files]. It completes with the server's message once
   /// that has it, and throws when it doesn't: the message is then shown as not
   /// sent. [replyTo] is the message it answers, [parentId] the thread it is in.
+  /// It answers none where [replyToIsThere] says so: the server refuses an answer
+  /// to a message that is gone.
   ChannelSending send(
     String channelId, {
     required String content,
     String? parentId,
     ChannelMessage? replyTo,
+    Future<bool>? replyToIsThere,
     List<Map<String, dynamic>> files = const [],
   }) {
     final me = ref.read(currentUserProvider2);
@@ -172,7 +176,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
       ),
     );
     state = [...state, send];
-    return (id: send.id, sent: _post(send));
+    return (id: send.id, sent: _post(send, replyToIsThere));
   }
 
   /// Sends the message [id] that wasn't sent once more. The server is asked
@@ -218,7 +222,10 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
       .firstOrNull
       ?.id;
 
-  Future<ChannelMessage> _post(ChannelSend send) async {
+  Future<ChannelMessage> _post(
+    ChannelSend send, [
+    Future<bool>? replyToIsThere,
+  ]) async {
     final session = ref.read(openWebUiAuthSessionEpochProvider);
     bool stillOurs() =>
         ref.mounted &&
@@ -230,6 +237,12 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     final named = _named[send.id] = Completer<ChannelMessage>();
     try {
       await before;
+      if (await replyToIsThere == false && stillOurs()) {
+        send = send._with(
+          message: send.message.copyWith(replyToId: null, replyToMessage: null),
+        );
+        _change(send.id, (now) => now._with(message: send.message));
+      }
       if (!stillOurs()) throw const OpenWebUiAccountChangedException();
       final posts = ref.read(channelPostsProvider);
       if (posts == null) throw const OpenWebUiNotConnectedException();

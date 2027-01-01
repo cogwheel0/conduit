@@ -330,6 +330,7 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
           }
         case 'channel:delete':
           ref.read(channelsListProvider.notifier).removeChannel(channelId);
+          unawaited(ref.read(channelDraftsProvider).channelGone(channelId));
         case 'channel:mute':
           if (parseChannelMuteEvent(event) case final mute?) {
             ref
