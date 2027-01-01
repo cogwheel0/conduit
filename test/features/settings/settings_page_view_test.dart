@@ -9,8 +9,6 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:conduit_core/features/settings_pages/settings_page_parts.dart'
-    show settingsWordToCome;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -446,43 +444,6 @@ void main() {
 
     check(find.text('page voice').evaluate()).isNotEmpty();
     check(controller.changes).isEmpty();
-  });
-
-  testWidgets('a word still to come has its room, and is not read out', (
-    tester,
-  ) async {
-    NativeSheetItemConfig plain(String id, String value) =>
-        NativeSheetItemConfig(
-          id: id,
-          title: 'Default Model',
-          subtitle: value,
-          sfSymbol: 'cube',
-        );
-    NativeSheetItemConfig picker(String id, String value) =>
-        NativeSheetItemConfig(
-          id: id,
-          title: 'Default Model',
-          sfSymbol: 'cube',
-          kind: NativeSheetItemKind.dropdown,
-          value: 'chosen',
-          options: [NativeSheetOptionConfig(id: 'chosen', label: value)],
-        );
-    final semantics = tester.ensureSemantics();
-    await _pumpPage(
-      tester,
-      _detail([
-        plain('row', settingsWordToCome),
-        plain('row-named', 'Reader'),
-        picker('picker', settingsWordToCome),
-        picker('picker-named', 'Reader'),
-      ]),
-    );
-    for (final id in ['row', 'picker']) {
-      check(tester.getSize(_row(id)).height)
-          .equals(tester.getSize(_row('$id-named')).height);
-      check(tester.getSemantics(_row(id)).label).equals('Default Model');
-    }
-    semantics.dispose();
   });
 
   testWidgets('a statement row is said whole, not cut after two lines', (

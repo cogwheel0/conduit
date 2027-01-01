@@ -67,11 +67,11 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel, libreChatModelSection;
 import 'package:conduit_core/features/settings_pages/chats_settings_pages.dart'
     show showImageGenerationModel;
+import 'package:conduit_core/features/settings_pages/settings_page_parts.dart'
+    show defaultModelAwaitedProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
     show HalfReadTerminalServers, TerminalServerInfo;
-import 'package:conduit_core/features/settings_pages/settings_page_parts.dart'
-    show defaultModelAwaitedProvider;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         terminalAvailableServersProvider,
