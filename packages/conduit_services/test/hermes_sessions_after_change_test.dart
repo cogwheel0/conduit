@@ -360,6 +360,33 @@ void main() {
       expect(reads(), greaterThan(before));
     });
 
+    test('a mark of unread is in the windows\' list while Hermes is asked, and '
+        'no longer once it refuses', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) =>
+          (409, {'detail': 'synthetic refusal'});
+      final hold = gateway.holds['PATCH /api/sessions/stored-1'] = (
+        matches: (_) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      addTearDown(() {
+        if (!hold.release.isCompleted) hold.release.complete();
+      });
+      final marking = expectLater(
+        hermes.update(const HermesSessionUpdate(id: 'stored-1', unread: true)),
+        throwsA(anything),
+      );
+      await hold.arrived.future;
+      expect((await hermes.sessions()).sessions.single.unread, isTrue);
+      hold.release.complete();
+      await marking;
+      expect((await hermes.sessions()).sessions.single.unread, isFalse);
+    });
+
     /// Ordering: a pin is out when a rename of the same session lands; the
     /// pin's answer keeps the new title.
     test('a pin that lands after a rename keeps the new title', () async {

@@ -879,8 +879,8 @@ mod tests {
         assert_eq!(commands(&hidden, true), [C::Unhide, C::Delete]);
     }
 
-    /// Mark as Unread is kept on the gateway, and the session keeps its dot
-    /// while open until it is opened again.
+    /// Mark as Unread is kept on the gateway, and the session has its dot with the
+    /// press, while open too, until it is opened again.
     #[gpui_kit::test]
     fn mark_as_unread_goes_to_the_gateway(cx: &mut gpui_kit::TestAppContext) {
         use crate::stores::rpc::fake::FakeDaemon;
@@ -894,7 +894,13 @@ mod tests {
         daemon
             .returns::<methods::HermesSessionsUpdate>(conduit_protocol::HermesSessions::default());
         let vcx = cx.add_empty_window();
+        let held = daemon.hold::<methods::HermesSessionsUpdate>();
         vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::MarkUnread, window, cx));
+        vcx.run_until_parked();
+        stores
+            .areas
+            .read_with(vcx, |a, _| assert!(a.hermes_unread_while_open("s1")));
+        held.release();
         vcx.run_until_parked();
         assert_eq!(
             daemon.calls::<methods::HermesSessionsUpdate>(),
@@ -903,16 +909,26 @@ mod tests {
         stores
             .areas
             .read_with(vcx, |a, _| assert!(a.hermes_unread_while_open("s1")));
-        // A Mark as Read the gateway refuses leaves the dot.
+        // A Mark as Read the gateway refuses brings the dot back, and says so.
         daemon.once::<methods::HermesSessionsUpdate>(Err(conduit_daemon::protocol::error(
             "rpc.serverError",
             "refused",
         )));
+        let held = daemon.hold::<methods::HermesSessionsUpdate>();
         vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::MarkRead, window, cx));
         vcx.run_until_parked();
         stores
             .areas
+            .read_with(vcx, |a, _| assert!(!a.hermes_unread_while_open("s1")));
+        held.release();
+        vcx.run_until_parked();
+        stores
+            .areas
             .read_with(vcx, |a, _| assert!(a.hermes_unread_while_open("s1")));
+        let said =
+            (stores.toasts).read_with(vcx, |t, _| t.toasts.last().map(|t| t.message.clone()));
+        let words = vcx.update(|_, cx| cx.l10n().desktop_hermes_mark_all_read_partly(1));
+        assert_eq!(said, Some(words));
         vcx.update(|window, cx| run(&stores, &named("s1"), HermesCommand::MarkRead, window, cx));
         vcx.run_until_parked();
         stores
