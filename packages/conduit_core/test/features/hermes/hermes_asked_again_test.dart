@@ -219,10 +219,17 @@ void main() {
         .deepEquals(['Snacks?', 'Rolls.', 'Ice?', 'Cold ice']);
   });
 
-  for (final (what, stores, fails) in [
-    ('it never stored are in the message box', false, true),
-    ('it stored are not', true, true),
-    ('it answered are not', true, false),
+  for (final (what, stores, fails, stopsNext) in [
+    ('it never stored are in the message box', false, true, false),
+    (
+      'it never stored, and whose retry is stopped before it is taken, are in the '
+          'message box',
+      false,
+      true,
+      true,
+    ),
+    ('it stored are not', true, true, false),
+    ('it answered are not', true, false, false),
   ]) {
     test('the words of an edit that Hermes took and $what as its chat is opened '
         'again', () async {
@@ -241,6 +248,21 @@ void main() {
       }
       check(await sent).isTrue();
       check(chat.messages.last.error != null).equals(fails);
+      if (stopsNext) {
+        chat.hermes.gateway.holdSubmit = Completer<void>();
+        final again = regenerateHistoricalMessageById(
+          chat.app,
+          chat.messages.last.id,
+        );
+        await pumpEventQueue();
+        check(chat.hermes.gateway.methods.last).equals('prompt.submit');
+        await chat.app.read(stopGenerationSettledProvider)();
+        // It goes before Hermes takes the question.
+        chat.hermes.gateway.leave(history: true);
+        chat.hermes.stored.transcript = chat.hermes.stored.transcript.take(2).toList();
+        await again;
+        check(chat.messages.last.error).isNull();
+      }
 
       chat.app.read(activeConversationProvider.notifier).set(null);
       await pumpEventQueue();

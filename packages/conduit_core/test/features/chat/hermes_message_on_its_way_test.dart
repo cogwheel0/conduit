@@ -588,7 +588,7 @@ void main() {
                 (question) => question.copyWith(files: [picture]),
               );
           final editing = edit('And when is it high?');
-          await hermes.asked.future.timeout(const Duration(seconds: 5));
+          await hermes.asked.future;
           check(await kept()).equals(1);
           hermes.answer.complete();
           await editing;

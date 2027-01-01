@@ -289,6 +289,7 @@ final class SentMessage {
     final earlier = _messages.of(messageId);
     if (!identical(earlier, this)) earlier?.safe().ignore();
     _edits = messageId;
+    _acceptedIn = null;
     told = Future.wait([_tell((words) => words.at(place)), _items]);
   }
 
@@ -346,18 +347,19 @@ final class SentMessage {
     return _drop();
   }
 
-  /// Its server has it. An edit in Hermes is kept until its [answered] all the same:
-  /// a turn that fails there can end without the question in its history.
-  void accepted() {
-    _accepted = true;
+  /// Its server has it, by [run]. An edit in Hermes is kept until its [answered] all
+  /// the same: a turn that fails there can end without the question in its history.
+  void accepted(Object run) {
+    _acceptedIn = run;
     if (!isEdit) safe().ignore();
   }
 
-  bool _accepted = false;
+  Object? _acceptedIn;
 
-  /// The server that [accepted] it answered it.
-  void answered() {
-    if (_accepted) safe().ignore();
+  /// The [run] ended without an error. Its server answered it, if it was [accepted] in
+  /// that one: one that is sent again can be stopped before.
+  void answered(Object run) {
+    if (identical(_acceptedIn, run)) safe().ignore();
   }
 
   /// It was refused, and who sent it has its words, also where it is [notSent].
