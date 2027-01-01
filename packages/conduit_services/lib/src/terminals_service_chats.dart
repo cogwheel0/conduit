@@ -28,7 +28,7 @@ extension _ChatTerminals on TerminalsService {
     String? serverId,
     Object session,
   ) async {
-    final takeBack = _container
+    final settle = _container
         .read(chatTerminalPicksProvider.notifier)
         .pick(chat, serverId);
     try {
@@ -43,9 +43,16 @@ extension _ChatTerminals on TerminalsService {
         }
       }
     } catch (_) {
-      takeBack();
+      settle(taken: false);
       rethrow;
     }
-    return servers('');
+    settle(taken: true);
+    try {
+      return await servers('');
+    } on RpcError catch (error) {
+      _requireSession(session);
+      // For the window, as in [select]: taken, though the list could not be read.
+      throw error.copyWith(args: {...error.args, 'selectedId': serverId ?? ''});
+    }
   }
 }

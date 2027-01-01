@@ -6,8 +6,6 @@ import 'dart:math';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_events_watcher.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show openWebUiDirectConnectionsMovedToTetherProvider;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
@@ -254,7 +252,7 @@ final class TerminalsService {
     _service();
     final chat = scopeId.trim();
     if (isSavedTerminalChatScopeId(chat) &&
-        _container.read(openWebUiDirectConnectionsMovedToTetherProvider)) {
+        _container.read(chatsHaveTheirOwnTerminalProvider)) {
       return _selectFor(chat, serverId, session);
     }
     final selection = _container.read(selectedTerminalIdProvider.notifier);

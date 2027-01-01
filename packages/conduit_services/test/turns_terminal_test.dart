@@ -9,8 +9,6 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show openWebUiDirectConnectionsMovedToTetherProvider;
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
@@ -152,7 +150,7 @@ void main() {
         ),
         appDatabaseProvider.overrideWithValue(store),
         activeServerProvider.overrideWith((ref) async => null),
-        openWebUiDirectConnectionsMovedToTetherProvider.overrideWithValue(true),
+        chatsHaveTheirOwnTerminalProvider.overrideWithValue(true),
         terminalServiceProvider.overrideWithValue(boxes),
         loadConversationProvider.overrideWith(
           (ref, id) async => Conversation(
@@ -259,7 +257,7 @@ void main() {
           apiServiceProvider.overrideWithValue(boxes.api),
           socketServiceProvider.overrideWithValue(null),
           isAuthenticatedProvider2.overrideWithValue(true),
-          openWebUiDirectConnectionsMovedToTetherProvider.overrideWithValue(
+          chatsHaveTheirOwnTerminalProvider.overrideWithValue(
             true,
           ),
           terminalServiceProvider.overrideWithValue(boxes),

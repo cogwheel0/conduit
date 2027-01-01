@@ -2675,13 +2675,9 @@ impl ChatComposer {
         }
     }
 
-    /// The saved chat this composer writes in: None for a new or
-    /// temporary chat, and for Quick Ask, which keeps no draft.
+    /// The chat this composer writes in, Quick Ask's too: None for a new one.
     fn saved_chat(&self, cx: &App) -> Option<String> {
-        self.composer
-            .read(cx)
-            .draft_key()
-            .and_then(|k| k.chat_id.clone())
+        self.composer.read(cx).chat_id()
     }
 
     /// The + menu's rows, in order (see [`Self::show_plus_menu`]).

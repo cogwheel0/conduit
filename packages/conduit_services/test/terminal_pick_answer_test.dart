@@ -35,11 +35,15 @@ class _Harbour extends TerminalService {
   var reads = true;
   var readsAfter = true;
 
+  /// How many more lists can be read; null for all.
+  int? left;
+
   static Never _away() =>
       throw DioException(requestOptions: RequestOptions(path: '/'));
 
   @override
-  Future<List<TerminalServerInfo>> getAvailableServers() async => reads
+  Future<List<TerminalServerInfo>> getAvailableServers() async =>
+      reads && (left == null || (left = left! - 1) >= 0)
       ? [
           for (final (id, kind) in [
             ('pier', TerminalServerKind.direct),
@@ -71,9 +75,11 @@ void main() {
   late _Harbour harbour;
   late ProviderContainer container;
   late TerminalsService terminals;
+  late bool eachItsOwn;
 
   setUp(() {
     harbour = _Harbour();
+    eachItsOwn = false;
     addTearDown(harbour.api.dispose);
     final epoch = Object();
     container = ProviderContainer(
@@ -81,6 +87,7 @@ void main() {
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => epoch),
         apiServiceProvider.overrideWith((ref) => null),
         terminalServiceProvider.overrideWithValue(harbour),
+        chatsHaveTheirOwnTerminalProvider.overrideWith((ref) => eachItsOwn),
       ],
     );
     addTearDown(container.dispose);
@@ -133,6 +140,18 @@ void main() {
     check(await failed(null)).equals('');
     harbour.reads = true;
     check((await terminals.servers('')).selectedId).isNull();
+  });
+
+  test('one in a chat of its own, too, and that chat keeps it', () async {
+    eachItsOwn = true;
+    for (final (id, said) in [('box', 'box'), (null, '')]) {
+      harbour.left = id == null ? 0 : 1;
+      await check(terminals.select(id, scopeId: 'chat-harbour')).throws<RpcError>(
+        (error) => error.has((e) => e.args['selectedId'], 'picked').equals(said),
+      );
+      check(container.read(chatTerminalPicksProvider))
+          .deepEquals({'chat-harbour': id});
+    }
   });
 
   test('a chat held to a machine has that one, whatever is picked or let go of '

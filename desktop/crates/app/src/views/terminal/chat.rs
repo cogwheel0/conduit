@@ -335,9 +335,10 @@ pub fn toggle_chats_own(
     let rpc = stores.connection.read(cx).rpc();
     let began = InSession::now(&stores.accounts, cx);
     composer.update(cx, |c, cx| c.put_on_terminal(next.clone(), cx));
-    let asked = select_server(&rpc, next, Some(chat), cx);
+    let asked = select_server(&rpc, next.clone(), Some(chat), cx);
     cx.spawn(async move |cx| {
-        let refused = asked.await.is_err();
+        // Taken, where only the list after it could not be read.
+        let refused = matches!(asked.await, Err(picked) if picked.as_ref() != Some(&next));
         cx.update(|cx| {
             if !began.lasts(cx) {
                 return;

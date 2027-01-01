@@ -50,14 +50,13 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart'
         TerminalServerInfo,
         isSavedTerminalChatScopeId,
         terminalPageScopeId;
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show openWebUiDirectConnectionsMovedToTetherProvider;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         ChatMachine,
         FolderMachine,
         chatMachineFor,
         chatTerminalPicksProvider,
+        chatsHaveTheirOwnTerminalProvider,
         folderMachineFor,
         terminalAvailableServersProvider,
         terminalSaidBy,
@@ -762,7 +761,7 @@ final class ComposerService {
   ) async {
     if (chat == null ||
         !isSavedTerminalChatScopeId(chatId) ||
-        !_container.read(openWebUiDirectConnectionsMovedToTetherProvider)) {
+        !_container.read(chatsHaveTheirOwnTerminalProvider)) {
       return null;
     }
     final own = _saidBy(chat);

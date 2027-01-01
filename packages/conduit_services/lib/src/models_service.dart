@@ -69,10 +69,14 @@ import 'package:conduit_core/features/settings_pages/chats_settings_pages.dart'
     show showImageGenerationModel;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
-    show HalfReadTerminalServers, TerminalServerInfo;
+    show
+        HalfReadTerminalServers,
+        TerminalServerInfo,
+        isSavedTerminalChatScopeId;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         chatTerminalPicksProvider,
+        chatsHaveTheirOwnTerminalProvider,
         terminalAvailableServersProvider,
         terminalSaidBy,
         terminalServiceProvider,
@@ -1275,12 +1279,22 @@ final class ModelsService {
 
   /// [agent] for the next turns, on its own terminal (picking an agent
   /// selects its terminal, as on mobile). Another chat open in the app keeps
-  /// its terminal too: a turn in [chatId] runs on the agent's own.
+  /// its terminal too: a turn in [chatId] runs on the agent's own. Where each
+  /// saved chat has its own, both are [chatId]'s alone.
   void _selectAgent(core.Model agent, String? chatId) {
     if (_appChatIsAnother(chatId)) return;
-    _container
-        .read(selectedTerminalIdProvider.notifier)
-        .set(terminalAgentTerminalId(agent));
+    final terminal = terminalAgentTerminalId(agent);
+    final chat = _now(chatId);
+    if (chat != null &&
+        isSavedTerminalChatScopeId(chat) &&
+        _container.read(activeConversationProvider) == null &&
+        _container.read(chatsHaveTheirOwnTerminalProvider)) {
+      _container
+          .read(chatTerminalPicksProvider.notifier)
+          .pick(chat, terminal)(taken: true);
+      return;
+    }
+    _container.read(selectedTerminalIdProvider.notifier).set(terminal);
     _container
         .read(selectedModelProvider.notifier)
         .set(agent, allowHidden: true);

@@ -169,3 +169,54 @@ fn a_terminal_chosen_elsewhere_is_ticked_when_its_chat_changed(cx: &mut TestAppC
         assert_eq!(ticked(&view, cx), [terminal], "{changed}");
     }
 }
+
+/// Quick Ask keeps no draft: it goes by the chat that its first message made.
+#[gpui_kit::test]
+fn quick_ask_picks_for_the_chat_it_follows(cx: &mut TestAppContext) {
+    let daemon = daemon(false);
+    let (view, cx) = opened(&daemon, None, cx);
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    store.update(cx, |s, cx| {
+        s.switch_draft(None, "", cx);
+        s.follow_chat(Some("chat-loom".into()), cx);
+        s.refresh_options(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(ticked(&view, cx), ["Loom room"]);
+    press(&view, "quay", cx);
+    cx.run_until_parked();
+    assert_eq!(ticked(&view, cx), ["Quay"]);
+    press(&view, "quay", cx);
+    cx.run_until_parked();
+    assert_eq!(
+        daemon.calls::<methods::TerminalSelect>(),
+        [
+            serde_json::json!({"serverId": "quay", "scopeId": "chat-loom"}),
+            serde_json::json!({"scopeId": "chat-loom"}),
+        ]
+    );
+    assert_eq!(for_all(cx).as_deref(), Some("quay"));
+}
+
+/// Taken, and only the list after it could not be read: nothing says that it failed.
+#[gpui_kit::test]
+fn a_pick_that_was_taken_is_no_failure(cx: &mut TestAppContext) {
+    for taken in [true, false] {
+        let daemon = daemon(false);
+        let (view, cx) = opened(&daemon, Some("chat-loom"), cx);
+        daemon.on::<methods::TerminalSelect>(move |_| {
+            let mut error = conduit_daemon::protocol::error("x", "no");
+            if taken {
+                error.args.insert("selectedId".into(), "quay".into());
+            }
+            Err(error)
+        });
+        press(&view, "quay", cx);
+        cx.run_until_parked();
+        let said = cx.update(|_, cx| {
+            let toasts = &cx.global::<crate::AppState>().stores.toasts;
+            toasts.read(cx).toasts.len()
+        });
+        assert_eq!(said, usize::from(!taken));
+    }
+}

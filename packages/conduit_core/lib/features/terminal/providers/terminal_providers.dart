@@ -9,6 +9,8 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/network/no_redirect_web_socket.dart';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show isAuthenticatedProvider2;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesOnlyModeProvider;
 import 'package:conduit_core/models/conversation.dart';
@@ -22,6 +24,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
+import 'package:conduit_core/utils/server_version_compat.dart';
 
 import '../models/terminal_agent_model.dart' show terminalAgentTerminalId;
 import '../models/terminal_models.dart';
@@ -500,30 +503,59 @@ final chatTerminalPicksProvider =
 
 class ChatTerminalPicks extends Notifier<Map<String, String?>> {
   int _presses = 0;
+
+  /// The newest pick on its way in each chat.
   final _last = <String, int>{};
+
+  /// The newest one that was taken in each.
+  var _taken = <String, ({int press, String? id})>{};
 
   @override
   Map<String, String?> build() {
     ref.watch(openWebUiAuthSessionEpochProvider);
     _last.clear();
+    _taken = {};
     return const {};
   }
 
-  /// At once: a message sent right after goes with it. What this returns takes it
-  /// back where it was refused, unless something was picked there since.
-  void Function() pick(String chatId, String? terminalId) {
-    final had = state.containsKey(chatId);
-    final before = state[chatId];
+  /// At once: a message sent right after goes with it. What this returns is told
+  /// whether it was taken: a refused one gives way to the last that was.
+  void Function({required bool taken}) pick(String chatId, String? terminalId) {
     final press = _last[chatId] = ++_presses;
+    final session = _taken;
     state = {...state, chatId: terminalId};
-    return () {
-      if (!ref.mounted || _last[chatId] != press) return;
-      _last.remove(chatId);
-      state = {...state, if (had) chatId: before}
-        ..removeWhere((id, _) => !had && id == chatId);
+    return ({required taken}) {
+      if (!ref.mounted || !identical(session, _taken)) return;
+      if (taken && press > (_taken[chatId]?.press ?? 0)) {
+        _taken[chatId] = (press: press, id: terminalId);
+      }
+      if (_last[chatId] == press) _last.remove(chatId);
+      if (_last.containsKey(chatId)) return;
+      final now = _taken[chatId];
+      state = {
+        for (final MapEntry(:key, :value) in state.entries)
+          if (key != chatId) key: value,
+        if (now != null) chatId: now.id,
+      };
     };
   }
 }
+
+/// Whether the server keeps a terminal with each saved chat (Open WebUI 0.13.4 and
+/// later), so that one picked there is that chat's alone.
+final chatsHaveTheirOwnTerminalProvider = Provider<bool>((ref) {
+  if (!ref.watch(isAuthenticatedProvider2)) return false;
+  final api = ref.watch(apiServiceProvider);
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
+  return api != null &&
+      config != null &&
+      config.serverId == api.serverConfig.id &&
+      ServerVersionCompat.knownAtLeast(
+            config.version,
+            ServerVersionCompat.chatTerminalVersion,
+          ) ==
+          true;
+});
 
 /// The terminal that [chat] itself was put on: the one of [picks] made in it, else the
 /// one its server keeps with it. Its `id` is null for none. Null where neither says
