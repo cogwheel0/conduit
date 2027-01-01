@@ -178,6 +178,10 @@ class AdaptiveChip extends StatelessWidget {
         materialTapTargetSize: materialTapTargetSize,
       ),
     };
-    return chip;
+    // Material's chips want a Material around them, which the iPhone's pages don't
+    // all have.
+    return Material.maybeOf(context) == null
+        ? Material(type: MaterialType.transparency, child: chip)
+        : chip;
   }
 }
