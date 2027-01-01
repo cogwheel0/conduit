@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/hermes/widgets/hermes_clarify_form_card.dart';
 import 'package:conduit/features/hermes/widgets/hermes_message_interactions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -73,7 +74,8 @@ void main() {
         _app(
           HermesClarifyFormCard(
             questions: _questions.take(1).toList(),
-            onSubmit: (_) async => true,
+            onSubmit: (_) async =>
+                HermesDecisionAnswerOutcome.answered,
           ),
         ),
       );
@@ -116,7 +118,7 @@ void main() {
           questions: _questions,
           onSubmit: (answers) async {
             sent = answers;
-            return true;
+            return HermesDecisionAnswerOutcome.answered;
           },
         ),
       ),
@@ -169,7 +171,7 @@ void main() {
           questions: [_questions.first],
           onSubmit: (answers) async {
             sent = answers;
-            return true;
+            return HermesDecisionAnswerOutcome.answered;
           },
         ),
       ),
@@ -212,7 +214,7 @@ void main() {
           ),
           onSubmit: (answers) async {
             sent = answers;
-            return true;
+            return HermesDecisionAnswerOutcome.answered;
           },
         ),
       ),
@@ -243,7 +245,9 @@ void main() {
           questions: [_questions.last],
           onSubmit: (_) async {
             attempts++;
-            return false;
+            return attempts == 1 || attempts == 4
+                ? HermesDecisionAnswerOutcome.failed
+                : HermesDecisionAnswerOutcome.unsure;
           },
         ),
       ),
@@ -260,6 +264,27 @@ void main() {
     expect(attempts, 1);
     expect(find.text("Couldn't send your answers. Try again."), findsOneWidget);
     expect(find.text('keep this'), findsOneWidget);
+
+    // Nobody knows whether the next one arrived: only the same goes out again.
+    await tester.tap(_submit());
+    await tester.pumpAndSettle();
+    expect(find.text('keep this'), findsOneWidget);
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(_submit(), findsNothing);
+    await tester.tap(find.text('Send Again'));
+    await tester.pumpAndSettle();
+    expect(attempts, 3);
+
+    // That it failed then says nothing of the first.
+    await tester.tap(find.text('Send Again'));
+    await tester.pumpAndSettle();
+    expect(attempts, 4);
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(
+      find.text(AppLocalizationsEn().hermesClarifySendFailed),
+      findsOneWidget,
+    );
+    expect(_submit(), findsNothing);
     expect(find.text('Response sent'), findsNothing);
   });
 
@@ -366,7 +391,8 @@ void main() {
           ),
           child: HermesClarifyFormCard(
             questions: questions,
-            onSubmit: (_) async => true,
+            onSubmit: (_) async =>
+                HermesDecisionAnswerOutcome.answered,
           ),
         ),
       ),

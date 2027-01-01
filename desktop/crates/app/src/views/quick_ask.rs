@@ -1746,7 +1746,7 @@ mod tests {
             v.composer_store.update(cx, |c, cx| c.reconnected(cx))
         });
         vcx.run_until_parked();
-        let failed = vcx.update(|_, cx| cx.l10n().unable_to_load_models());
+        let failed = vcx.update(|_, cx| cx.l10n().voice_call_models_unread());
         view.read_with(vcx, |v, _| {
             assert_eq!(v.notice.as_deref(), Some(failed.as_str()))
         });

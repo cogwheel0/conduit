@@ -12,13 +12,14 @@ use std::collections::HashMap;
 
 use conduit_protocol::{
     AutomationDetail, AutomationList, AutomationQuery, AutomationRef, AutomationRunDto,
-    AutomationRunProgress, AutomationRunsQuery, AutomationToggle, Event, NoParams, NoticeLevel,
-    RpcError, events, methods,
+    AutomationRunProgress, AutomationRunsQuery, AutomationSummary, AutomationToggle, Event,
+    NoParams, NoticeLevel, RpcError, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
 use super::Stores;
 use super::connection::ConnectionEvent;
+use super::leaving::Leaving;
 use super::rpc::Rpc;
 use crate::l10n::ActiveL10n as _;
 
@@ -43,13 +44,12 @@ pub struct TasksStore {
     pub runs_failed: bool,
     /// Run Now per task.
     pub progress: HashMap<String, AutomationRunProgress>,
-    /// A delete is on its way.
-    pub busy: bool,
     /// The last change was refused (shown under the task).
     pub change_error: Option<RpcError>,
     /// The switches pressed and not answered yet, by task.
     pressed: HashMap<String, Pressed>,
     presses: u64,
+    leaving: Leaving<AutomationSummary>,
     wanted: bool,
     generation: u64,
     request: u64,
@@ -69,6 +69,11 @@ struct Pressed {
 pub struct SwitchRefused;
 
 impl EventEmitter<SwitchRefused> for TasksStore {}
+
+/// The task of this name was not deleted: it is in the list again.
+pub struct DeleteRefused(pub String);
+
+impl EventEmitter<DeleteRefused> for TasksStore {}
 
 impl TasksStore {
     pub fn new(rpc: Rpc) -> Self {
@@ -175,8 +180,9 @@ impl TasksStore {
         );
     }
 
-    pub fn adopt(&mut self, list: AutomationList, cx: &mut Context<Self>) {
+    pub fn adopt(&mut self, mut list: AutomationList, cx: &mut Context<Self>) {
         self.error = None;
+        list.total -= self.leaving.hide(&mut list.items, |t| &t.id) as i64;
         self.list = Some(list);
         self.show_pressed();
         cx.notify();
@@ -422,6 +428,11 @@ impl TasksStore {
                 task.active = press.active;
             }
         }
+        for (id, press) in &self.pressed {
+            if let Some(task) = self.leaving.saved(id) {
+                task.active = press.active;
+            }
+        }
     }
 
     /// Run Now for `id`.
@@ -486,35 +497,51 @@ impl TasksStore {
         cx.notify();
     }
 
-    /// Deletes `id`; the list comes back without it.
-    pub fn delete(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// Deletes `id`, which is called `name`: gone at once, and back where that is refused.
+    pub fn delete(&mut self, id: &str, name: &str, cx: &mut Context<Self>) {
         let Some(rpc) = self.rpc.clone() else {
             return;
         };
-        self.busy = true;
-        self.change_error = None;
+        if !self.leaving.leave(id) {
+            return;
+        }
+        if let Some(list) = &mut self.list {
+            list.total -= self.leaving.hide(&mut list.items, |t| &t.id) as i64;
+        }
+        if self.selected.as_deref() == Some(id) {
+            self.select(None, cx);
+        }
         cx.notify();
         let generation = self.generation;
-        let target = id.to_string();
-        let call = rpc.call::<methods::AutomationsDelete>(&AutomationRef { id: id.to_string() });
+        let from = (self.query.clone(), self.status.clone());
+        let (id, name) = (id.to_string(), name.to_string());
+        let call = rpc.call::<methods::AutomationsDelete>(&AutomationRef { id: id.clone() });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             this.update(cx, |s, cx| {
                 if s.generation != generation {
                     return;
                 }
-                s.busy = false;
                 match result {
                     Ok(list) => {
-                        s.progress.remove(&target);
-                        if s.selected.as_deref() == Some(target.as_str()) {
-                            s.select(None, cx);
-                        }
+                        s.leaving.gone(&id);
+                        s.progress.remove(&id);
                         s.adopt(list, cx);
                     }
                     Err(e) => {
                         log::warn!("automations.delete: {e}");
-                        s.change_error = Some(e);
+                        match &mut s.list {
+                            Some(list) if (&s.query, &s.status) == (&from.0, &from.1) => {
+                                let back = s.leaving.back(&id, &mut list.items, |t| &t.id);
+                                list.total += back as i64;
+                            }
+                            // Another search or filter by now, which may not have it.
+                            _ => {
+                                s.leaving.gone(&id);
+                                s.fetch_list(AutomationQuery::default(), cx);
+                            }
+                        }
+                        cx.emit(DeleteRefused(name));
                     }
                 }
                 cx.notify();
@@ -591,6 +618,12 @@ pub fn wire(stores: &Stores, cx: &mut App) {
     let toasts = stores.toasts.clone();
     cx.subscribe(&stores.tasks, move |_, _: &SwitchRefused, cx| {
         let text = cx.l10n().scheduled_task_change_failed();
+        toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+    })
+    .detach();
+    let toasts = stores.toasts.clone();
+    cx.subscribe(&stores.tasks, move |_, refused: &DeleteRefused, cx| {
+        let text = cx.l10n().delete_refused(&refused.0);
         toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
     })
     .detach();
@@ -816,7 +849,6 @@ mod tests {
                     store.update(cx, |s, cx| {
                         s.set_active("t1", *active, cx);
                         assert_eq!(shown(s), *active);
-                        assert!(!s.busy);
                         s.changed(cx);
                     });
                     cx.run_until_parked();
@@ -836,5 +868,104 @@ mod tests {
                 assert_eq!(said.get(), i32::from(!selected && *told));
             }
         }
+    }
+
+    /// A task deleted is gone at the press, over a list read meanwhile too, and back in
+    /// its place, told by name, where that is refused.
+    #[gpui_kit::test]
+    fn a_task_deleted_is_gone_at_once(cx: &mut TestAppContext) {
+        let list = |ids: &[&str]| AutomationList {
+            available: true,
+            items: ids.iter().map(|id| detail(id).summary).collect(),
+            total: ids.len() as i64,
+            ..Default::default()
+        };
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::AutomationsList>(list(&["t1", "t2"]));
+        daemon.returns::<methods::AutomationsGet>(detail("t1"));
+        daemon.returns::<methods::AutomationsRunState>(progress("t1", "idle"));
+        daemon.returns::<methods::AutomationsRuns>(AutomationRuns::default());
+        daemon.once::<methods::AutomationsDelete>(Err(RpcError::internal("no")));
+        daemon.once::<methods::AutomationsDelete>(Ok(list(&["t2"])));
+        let store = cx.new(|_| TasksStore::new(daemon.rpc()));
+        let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let heard = told.clone();
+        let _told = cx.update(|cx| {
+            cx.subscribe(&store, move |_, refused: &DeleteRefused, _| {
+                heard.borrow_mut().push(refused.0.clone())
+            })
+        });
+        store.update(cx, |s, cx| {
+            s.show(cx);
+            s.select(Some("t1".into()), cx);
+        });
+        cx.run_until_parked();
+        let shown = |s: &TasksStore| {
+            let ids = s.list.as_ref().unwrap().items.iter().map(|t| t.id.clone());
+            ids.collect::<Vec<_>>().join(" ")
+        };
+        let held = daemon.hold::<methods::AutomationsDelete>();
+        store.update(cx, |s, cx| {
+            s.delete("t1", "Digest", cx);
+            assert_eq!((shown(s).as_str(), &s.selected), ("t2", &None));
+            s.changed(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(shown(s), "t2", "read meanwhile");
+            assert_eq!(s.list.as_ref().unwrap().total, 1);
+        });
+        held.release_one();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(shown(s), "t1 t2", "refused"));
+        assert_eq!(*told.borrow(), ["Digest"]);
+
+        store.update(cx, |s, cx| {
+            s.delete("t1", "Digest", cx);
+            s.delete("t1", "Digest", cx);
+        });
+        drop(held);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert_eq!(shown(s), "t2"));
+        assert_eq!(daemon.calls::<methods::AutomationsDelete>().len(), 2);
+
+        // Its switch is refused first: it is back on, as it was.
+        store.update(cx, |s, cx| s.search("", cx));
+        cx.run_until_parked();
+        let was = store.read_with(cx, |s, _| s.shows_active("t1").unwrap());
+        let refused = || RpcError::internal("no");
+        daemon.once::<methods::AutomationsSetActive>(Err(refused()));
+        daemon.once::<methods::AutomationsDelete>(Err(refused()));
+        let held = daemon.hold::<methods::AutomationsDelete>();
+        store.update(cx, |s, cx| {
+            s.set_active("t1", !was, cx);
+            s.delete("t1", "Digest", cx);
+        });
+        cx.run_until_parked();
+        held.release_one();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                (shown(s).as_str(), s.shows_active("t1")),
+                ("t1 t2", Some(was))
+            )
+        });
+
+        // Filtered meanwhile: the list for that is read again, and not added to.
+        daemon.once::<methods::AutomationsDelete>(Err(refused()));
+        store.update(cx, |s, cx| s.delete("t1", "Digest", cx));
+        daemon.returns::<methods::AutomationsList>(list(&["t2"]));
+        store.update(cx, |s, cx| s.filter("paused", cx));
+        cx.run_until_parked();
+        let reads = daemon.calls::<methods::AutomationsList>().len();
+        drop(held);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                (shown(s).as_str(), s.list.as_ref().unwrap().total),
+                ("t2", 1)
+            )
+        });
+        assert_eq!(daemon.calls::<methods::AutomationsList>().len(), reads + 1);
     }
 }

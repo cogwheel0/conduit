@@ -92,6 +92,10 @@ abstract class ModelList with _$ModelList {
     /// whose agent has the same id. A message there asks whether to switch.
     String? selectedName,
 
+    /// The account's own models couldn't be read, and no other service offers
+    /// one: trying again may help, choosing can't.
+    @Default(false) bool accountUnread,
+
     /// The picker's first list, as mobile's: the pinned models, or with
     /// none pinned the first few, the default and the selected one.
     @Default(<String>[]) List<String> featuredIds,
@@ -213,14 +217,18 @@ abstract class ModelSection with _$ModelSection {
       _$ModelSectionFromJson(json);
 }
 
-/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
-/// answer waits for no list: `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
+/// message without a model. `models.changed` tells what the reading brought.
 @freezed
 abstract class RefreshModels with _$RefreshModels {
   const factory RefreshModels({
     /// The person asked for it (Sync Now): read now, not only once the list is
     /// a minute old, as for a picker that opens.
     @Default(false) bool asked,
+
+    /// Answered once the lists are read and the default is worked out, or can't
+    /// be, five seconds later at most; otherwise at once.
+    @Default(false) bool wait,
   }) = _RefreshModels;
 
   factory RefreshModels.fromJson(Map<String, dynamic> json) =>

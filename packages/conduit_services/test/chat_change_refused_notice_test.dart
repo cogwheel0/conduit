@@ -98,6 +98,44 @@ void main() {
     check(said).deepEquals(both);
   });
 
+  test('a refused folder comes with what was written, once', () {
+    final heard = <FolderChangeRefused>[];
+    container.read(hostFolderChangeRefusedProvider)((
+      folderId: 'f1',
+      name: 'Trips',
+      data: {
+        'system_prompt': 'By train.',
+        'model_ids': null,
+        'files': [
+          {'type': 'note', 'id': 'n1', 'name': 'Plan'},
+        ],
+      },
+    ));
+    attach();
+    for (final id in ['one', 'two']) {
+      events.attach(id, (envelope) {
+        if (envelope.event != ConduitEvents.foldersChangeRefused) return;
+        heard.add(FolderChangeRefused.fromJson(envelope.payload));
+      });
+      events.subscribe(
+        id,
+        const EventSubscription(events: [ConduitEvents.foldersChangeRefused]),
+      );
+      sendStillOpen(events, id, chatRefusals: window.chatRefusals);
+    }
+    check(heard).deepEquals([
+      const FolderChangeRefused(
+        name: 'Trips',
+        change: FolderUpdate(
+          id: 'f1',
+          systemPrompt: 'By train.',
+          modelIds: [],
+          knowledge: [FolderKnowledgeItem(type: 'note', id: 'n1', name: 'Plan')],
+        ),
+      ),
+    ]);
+  });
+
   test('one from before the services were there reaches a window that listens '
       'already', () {
     open('one');

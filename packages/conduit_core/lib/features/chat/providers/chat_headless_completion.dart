@@ -63,6 +63,7 @@ Future<void> runQueuedCompletion(
   requireActiveOwner();
   final activeConversation = ref.read(activeConversationProvider);
 
+  await _untilFolderChangeSent(ref, chatId: chatId);
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
     first: () => api.getUserSettings(),
@@ -484,6 +485,7 @@ Future<void> runHeadlessCompletion(
     return;
   }
 
+  await _untilFolderChangeSent(ref, chatId: chatId);
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
     first: () => api.getUserSettings(),

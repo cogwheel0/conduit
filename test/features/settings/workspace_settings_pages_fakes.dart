@@ -86,8 +86,28 @@ final class _Models extends WorkspaceModels {
     );
   }
 
+  /// Holds the answer to a delete, when a test sets it.
+  Completer<void>? deleteGate;
+
   @override
-  Future<void> delete(String id) async => deleted.add(id);
+  Future<void> delete(String id) async {
+    deleted.add(id);
+    final before = state.requireValue;
+    state = AsyncData(
+      before.copyWith(
+        items: [
+          for (final item in before.items)
+            if (item.id != id) item,
+        ],
+      ),
+    );
+    try {
+      await deleteGate?.future;
+    } catch (_) {
+      state = AsyncData(before);
+      rethrow;
+    }
+  }
 
   @override
   Future<List<WorkspaceModelDetail>> exportAll() async => items;

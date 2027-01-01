@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher, Offset, Rect;
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/utils/server_said_text.dart';
@@ -31,7 +30,9 @@ import '../../workspace/widgets/workspace_access_grants.dart'
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'workspace_access_settings_pages.dart';
+import 'workspace_item_delete.dart';
 import 'workspace_page_ids.dart';
+import 'workspace_share_origin.dart';
 import 'workspace_settings_pages.dart'
     show workspaceExportControllerProvider, workspaceSectionCapabilities;
 
@@ -1641,19 +1642,6 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
     return true;
   }
 
-  /// Where the share sheet opens from: the middle of the screen, as iPad
-  /// asks for an origin.
-  Rect? _shareOrigin() {
-    final view = PlatformDispatcher.instance.views.firstOrNull;
-    if (view == null) return null;
-    final size = view.physicalSize / view.devicePixelRatio;
-    return Rect.fromCenter(
-      center: size.center(Offset.zero),
-      width: 1,
-      height: 1,
-    );
-  }
-
   Future<void> _export(
     AppLocalizations l10n,
     WorkspaceKnowledgeEditor editor,
@@ -1681,7 +1669,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
                 '${summary.name.isEmpty ? 'knowledge' : summary.name}.zip',
             bytes: exported,
             mimeType: 'application/zip',
-            sharePositionOrigin: _shareOrigin(),
+            sharePositionOrigin: workspaceShareOrigin(),
           );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -1721,17 +1709,21 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
   ) async {
     final summary = editor.summary;
     if (summary == null || !editor.writeAccess || editor.external) return;
-    final ok = await _operate(
-      l10n,
-      editor,
-      () => _notifier.delete(summary.id),
-      failure: l10n.workspaceKnowledgeSaveFailed,
-    );
-    if (!ok) return;
+    if (editor.busy || !_current(editor)) return;
+    final session = editor.session!;
+    final deletion = _notifier.delete(summary.id);
     _editors.remove(editor.key);
     _access.forget(editor.key);
     _stopFollowing(editor.key);
-    await _surface.closeDetail('$workspaceKnowledgePagePrefix${editor.key}');
+    await closeDeletedItem(
+      _surface,
+      l10n,
+      pageId: '$workspaceKnowledgePagePrefix${editor.key}',
+      name: summary.name,
+      id: summary.id,
+      deletion: deletion,
+      stillIn: () => session.isCurrent(_ref),
+    );
   }
 
   // -- Files -------------------------------------------------------------------

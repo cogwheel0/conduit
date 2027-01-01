@@ -258,6 +258,10 @@ enum HermesDecisionAnswerOutcome {
   /// The answer did not arrive, or was not sent as the chat had changed: the
   /// question stays open to be answered again.
   failed,
+
+  /// The answer was sent, and nothing says whether it arrived. Hermes takes one
+  /// answer to a question: the same one may be sent again.
+  unsure,
 }
 
 /// Answers [decision], asked in the chat [ownerConversationId] open in
@@ -361,12 +365,12 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
       return HermesDecisionAnswerOutcome.failed;
     } on HermesDecisionAnswerWithdrawn {
       return HermesDecisionAnswerOutcome.failed;
-    } catch (_) {
+    } catch (error) {
       DebugLogger.warning(
         'clarify-answer-failed',
         scope: 'chat/hermes_clarify',
       );
-      return HermesDecisionAnswerOutcome.failed;
+      return _notTaken(error);
     }
     if (!configController.sessionActionAdmissionIsCurrent(admission) ||
         !owns()) {
@@ -405,8 +409,8 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
     if (!ownsDesktop(service)) return HermesDecisionAnswerOutcome.failed;
     closeHermesDecision(ref, decision.messageId, decision.requestId);
     return HermesDecisionAnswerOutcome.settled;
-  } catch (_) {
-    return HermesDecisionAnswerOutcome.failed;
+  } catch (error) {
+    return _notTaken(error);
   }
   if (!configController.sessionActionAdmissionIsCurrent(admission) ||
       !ownsDesktop(service)) {
@@ -416,6 +420,12 @@ Future<HermesDecisionAnswerOutcome> answerHermesDecision(
   closeHermesDecision(ref, decision.messageId, decision.requestId);
   return HermesDecisionAnswerOutcome.answered;
 }
+
+/// What an answer came to that Hermes did not take, as [error] says.
+HermesDecisionAnswerOutcome _notTaken(Object error) =>
+    answerMayHaveArrived(error)
+    ? HermesDecisionAnswerOutcome.unsure
+    : HermesDecisionAnswerOutcome.failed;
 
 /// Marks the question [requestId] on message [messageId] resolved, which
 /// closes its card: on every row of the chat that asks it in the same
