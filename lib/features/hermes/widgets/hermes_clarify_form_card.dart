@@ -133,7 +133,6 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
     setState(() {
       _submitting = true;
       _failed = false;
-      _unsure = false;
     });
     final outcome = await widget.onSubmit(
       hermesClarifyAnswers(widget.questions, _drafts),
@@ -142,7 +141,10 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
     setState(() {
       _submitting = false;
       _sent = outcome == HermesDecisionAnswerOutcome.answered;
-      _unsure = outcome == HermesDecisionAnswerOutcome.unsure;
+      // An answer sent again that failed says nothing of the first.
+      _unsure =
+          outcome == HermesDecisionAnswerOutcome.unsure ||
+          _unsure && outcome == HermesDecisionAnswerOutcome.failed;
       _failed = outcome == HermesDecisionAnswerOutcome.failed;
     });
   }
@@ -167,7 +169,8 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
           ).values)
             answer ?? l10n.hermesClarifySkip,
         ].join('\n'),
-        unsure: _unsure,
+        unsure: _unsure && !_submitting,
+        failed: _failed ? widget.held ?? l10n.hermesClarifySendFailed : null,
         onSendAgain: _submit,
       );
     }

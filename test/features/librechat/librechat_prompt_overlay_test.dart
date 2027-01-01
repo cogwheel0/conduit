@@ -57,6 +57,7 @@ Future<List<_Resolved>> _pump(
   WidgetTester tester,
   LibreChatPendingAction action, {
   Object? failWith,
+  Object? thenFailWith,
 }) async {
   final resolved = <_Resolved>[];
   await tester.pumpWidget(
@@ -69,7 +70,10 @@ Future<List<_Resolved>> _pump(
             action: action,
             onResolve: ({decisions, answers}) async {
               resolved.add((decisions: decisions, answers: answers));
-              if (failWith != null) throw failWith;
+              final failure = resolved.length > 1
+                  ? thenFailWith ?? failWith
+                  : failWith;
+              if (failure != null) throw failure;
             },
           ),
         ),
@@ -308,6 +312,7 @@ void main() {
         message: 'No answer.',
         unanswered: UnansweredRequest.mayHaveArrived,
       ),
+      thenFailWith: StateError('offline'),
     );
     await tester.tap(find.text('Approve'));
     await tester.pumpAndSettle();
@@ -324,6 +329,10 @@ void main() {
       resolved.map((it) => it.decisions!['call-b']!.decision),
       everyElement(LibreChatToolDecision.reject),
     );
+    // That it can't go out again says nothing of the first.
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(find.text("Couldn't send your answer. Try again."), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
   });
 
   testWidgets('an answer held back by Tailscale says why, not only that it '

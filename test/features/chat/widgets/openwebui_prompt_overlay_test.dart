@@ -401,6 +401,19 @@ void main() {
     await tester.pump();
     expect(find.text('Sending your answer…'), findsOneWidget);
     expect(decided, [true, true]);
+
+    // It never went out: nothing more is known of the first.
+    answer.completeError(
+      DioException(
+        requestOptions: RequestOptions(path: '/resolve'),
+        type: DioExceptionType.connectionTimeout,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(find.text("Couldn't send your answer. Try again."), findsOneWidget);
+    expect(find.text('Deny'), findsNothing);
   });
 
   testWidgets('attached overlay renders above the composer shell', (

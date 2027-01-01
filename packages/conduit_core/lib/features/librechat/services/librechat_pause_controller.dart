@@ -28,7 +28,8 @@ enum LibreChatPauseStep {
 
   /// The run's answer was sent, and nothing says whether it arrived: the last
   /// card keeps its answer, and only the same one goes out again
-  /// ([LibreChatPauseController.sendAgain]). LibreChat takes one.
+  /// ([LibreChatPauseController.sendAgain]). LibreChat takes one. Also where that
+  /// failed then ([LibreChatPauseController.failed]): it says nothing of the first.
   unsure,
 
   /// The pause was over before: answered elsewhere, or expired.
@@ -197,14 +198,15 @@ final class LibreChatPauseController {
   /// The run's answer is going out.
   bool get sending => _sending;
 
-  /// The last send failed; the card it took is up again.
+  /// The last send failed; the card it took is up again, unless an earlier one may
+  /// have arrived ([unsure]).
   bool get failed => _failed;
 
   /// The run's answer went out.
   bool get sent => _sent;
 
   /// Nothing says whether the run's answer arrived.
-  bool get unsure => _unsure;
+  bool get unsure => _unsure && !_sending;
 
   /// The arguments an edit typed as [text], when they are a JSON object
   /// (all LibreChat runs a tool with); null otherwise.
@@ -345,13 +347,14 @@ final class LibreChatPauseController {
   }) async {
     _sending = true;
     _failed = false;
-    _unsure = false;
     try {
       await _resolve(decisions: decisions, answers: answers);
       _sent = true;
+      _unsure = false;
       return LibreChatPauseStep.sent;
     } on PromptAlreadySettled {
       _sent = true;
+      _unsure = false;
       return LibreChatPauseStep.settled;
     } on Object catch (error) {
       DebugLogger.warning(
@@ -361,6 +364,10 @@ final class LibreChatPauseController {
       );
       if (answerMayHaveArrived(error)) {
         _unsure = true;
+        return LibreChatPauseStep.unsure;
+      }
+      if (_unsure) {
+        _failed = true;
         return LibreChatPauseStep.unsure;
       }
       _takeBack(lastId);

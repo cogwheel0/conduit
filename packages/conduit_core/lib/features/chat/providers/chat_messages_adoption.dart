@@ -1216,12 +1216,16 @@ extension ChatSettledPrompts on ChatMessagesNotifier {
   ) async {
     final chatId = _ref.read(activeConversationProvider)?.id;
     if (chatId == null) return false;
+    final api = _ref.read(apiServiceProvider);
+    final session = _ref.read(openWebUiAuthSessionEpochProvider);
     try {
       final pulled = await _ref
           .read(syncEngineProvider.notifier)
           .pullChatNow(chatId);
       if (pulled == null ||
           _disposed ||
+          !identical(_ref.read(apiServiceProvider), api) ||
+          !identical(_ref.read(openWebUiAuthSessionEpochProvider), session) ||
           _ref.read(activeConversationProvider)?.id != chatId) {
         return false;
       }

@@ -39,9 +39,10 @@ class OpenWebUiPromptAnswers {
   /// The last answer or decision failed.
   bool get failed => _failed;
 
-  /// The last answer or decision was sent, and nothing says whether it arrived.
-  /// Only the same one goes out then ([sendAgain]): the server takes one.
-  bool get unsure => _unsure;
+  /// An answer or decision was sent, and nothing says whether it arrived. Only
+  /// the same one goes out then ([sendAgain]): the server takes one. It stays so
+  /// where sending it again [failed]: that says nothing of the first time.
+  bool get unsure => _unsure && !_busy;
 
   /// The recorded answer to [questionId].
   Map<String, dynamic>? answerFor(String questionId) => _answers[questionId];
@@ -143,7 +144,6 @@ class OpenWebUiPromptAnswers {
   ) async {
     _busy = true;
     _failed = false;
-    _unsure = false;
     onChanged?.call();
     try {
       await action();
@@ -151,8 +151,9 @@ class OpenWebUiPromptAnswers {
       return true;
     } catch (error) {
       _busy = false;
-      _unsure = answerMayHaveArrived(error);
-      _failed = !_unsure;
+      final mayHaveArrived = answerMayHaveArrived(error);
+      _unsure = _unsure || mayHaveArrived;
+      _failed = !mayHaveArrived;
       onChanged?.call();
     }
     return false;

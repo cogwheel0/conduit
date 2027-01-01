@@ -493,6 +493,23 @@ void main() {
       );
       expect(hermes.sent, hasLength(1));
 
+      // Sent again, it never went out: nothing more is known of the first.
+      hermes.refusal = DioException(
+        requestOptions: request,
+        type: DioExceptionType.connectionTimeout,
+      );
+      expect(
+        await resolveHermesApproval(container, waiting(), choice: 'session'),
+        HermesDecisionAnswerOutcome.failed,
+      );
+      expect(waiting().unsure, isTrue);
+      expect(waiting().given, 'session');
+      expect(
+        await resolveHermesApproval(container, waiting(), choice: 'deny'),
+        HermesDecisionAnswerOutcome.unsure,
+      );
+      expect(hermes.sent, hasLength(2));
+
       // It had arrived.
       hermes.refusal = HermesApiException(
         requestOptions: request,
@@ -507,7 +524,8 @@ void main() {
         ),
         HermesDecisionAnswerOutcome.settled,
       );
-      expect(hermes.sent.map((sent) => sent.choice), ['session', 'session']);
+      expect(hermes.sent.map((sent) => sent.choice), everyElement('session'));
+      expect(hermes.sent, hasLength(3));
       expect(_stateOf(container), 'settled');
     });
 
@@ -584,6 +602,7 @@ void main() {
           'approvalId': 'approval-1',
           'runId': 'run-1',
           'storedSessionId': 'session-1',
+          'given': 'once',
           'choices': const <String>['once', 'deny'],
         },
       });
@@ -615,6 +634,28 @@ void main() {
       expect(taken, HermesDecisionAnswerOutcome.failed);
       expect(requests, isEmpty);
       expect(_stateOf(container), 'resolving');
+
+      // One of which nothing is known stays so where it can't go out again.
+      final unsure = _open(
+        [restored('unsure')],
+        service: desktop,
+        conversation: markNativeHermesConversation(
+          _chat(metadata: {'hermesSessionId': 'session-1'}),
+        ),
+      );
+      expect(
+        await resolveHermesApproval(
+          unsure,
+          pendingHermesApprovalOf(
+            unsure,
+            unsure.read(chatMessagesProvider).single,
+          )!,
+          choice: 'once',
+        ),
+        HermesDecisionAnswerOutcome.failed,
+      );
+      expect(requests, isNotEmpty);
+      expect(_stateOf(unsure), 'unsure');
     });
   });
 }

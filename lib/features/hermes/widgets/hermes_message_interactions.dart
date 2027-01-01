@@ -238,7 +238,7 @@ class _HermesComposerPromptOverlayState
         questions: pending.questions,
         held: _whyHeld(pending.promptKey),
         onSubmit: (answers) async {
-          final again = _unsure.remove(pending.promptKey);
+          final again = _unsure.contains(pending.promptKey);
           final outcome = await _send(
             pending.promptKey,
             () => answerHermesDecision(
@@ -264,7 +264,7 @@ class _HermesComposerPromptOverlayState
       choices: pending.choices,
       multiSelect: pending.multiSelect,
       onSubmit: (value) async {
-        final again = _unsure.remove(pending.promptKey);
+        final again = _unsure.contains(pending.promptKey);
         final outcome = await _send(
           pending.promptKey,
           () => answerHermesDecision(

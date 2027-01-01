@@ -80,6 +80,7 @@ class ComposerPromptAnswered extends StatelessWidget {
     required this.title,
     required this.answer,
     this.unsure = false,
+    this.failed,
     this.onSendAgain,
   });
 
@@ -90,6 +91,9 @@ class ComposerPromptAnswered extends StatelessWidget {
 
   /// Nothing says whether the answer arrived.
   final bool unsure;
+
+  /// Why sending it again failed, where the card says so itself.
+  final String? failed;
 
   /// Sends the same answer once more while [unsure]; null where it could count
   /// twice.
@@ -134,6 +138,18 @@ class ComposerPromptAnswered extends StatelessWidget {
               style: quiet,
             ),
           ),
+          if (failed case final failed?) ...[
+            const SizedBox(height: Spacing.xs),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                failed,
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: theme.error,
+                ),
+              ),
+            ),
+          ],
           if (again != null) ...[
             const SizedBox(height: Spacing.sm),
             Align(

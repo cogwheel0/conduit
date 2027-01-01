@@ -310,6 +310,11 @@ String _approvalStateAfter(Object error) => switch (error) {
   _ => 'pending',
 };
 
+/// The same for [approval], of which an answer sent before may have arrived: that
+/// stays so where sending it again failed.
+String _approvalStays(HermesPendingApproval approval, String state) =>
+    approval.unsure && state == 'pending' ? 'unsure' : state;
+
 HermesDecisionAnswerOutcome _outcomeOf(String state) => switch (state) {
   'settled' => HermesDecisionAnswerOutcome.settled,
   'unsure' => HermesDecisionAnswerOutcome.unsure,
@@ -326,8 +331,9 @@ HermesDecisionAnswerOutcome _outcomeOf(String state) => switch (state) {
 /// the prompt is no longer waiting or belongs to an older execution: it is
 /// then `settled`, since offering it again could only fail the same way. One
 /// that may have arrived leaves it `unsure`, until Hermes asks it again, settles
-/// it, or takes the answer sent again: only the same one is sent then, and only
-/// where it counts once ([HermesPendingApproval.takesOnce]). A restored desktop approval is answered
+/// it, or takes the answer sent again, also where sending that failed: only the same
+/// one is sent then, and only where it counts once
+/// ([HermesPendingApproval.takesOnce]). A restored desktop approval is answered
 /// through its gateway session.
 Future<HermesDecisionAnswerOutcome> resolveHermesApproval(
   dynamic ref,
@@ -488,7 +494,7 @@ Future<HermesDecisionAnswerOutcome> resolveHermesApproval(
       data: {'errorType': error.runtimeType.toString()},
     );
     final state = _approvalStateAfter(error);
-    setState(state, expected: 'resolving');
+    setState(_approvalStays(approval, state), expected: 'resolving');
     return _outcomeOf(state);
   }
   setState(approved ? 'approved' : 'denied', expected: 'resolving');
@@ -559,13 +565,12 @@ Future<HermesDecisionAnswerOutcome> _resolveRestoredHermesDesktopApproval(
           configController.sessionActionAdmissionIsCurrent(admission) &&
           ownsDecision(),
     );
-  } on HermesDecisionAnswerWithdrawn {
-    // Nothing went out: it can be answered again.
-    update('resolving', 'pending');
-    return failed;
   } catch (error) {
     final state = _approvalStateAfter(error);
-    if (ownsDecision()) update('resolving', state);
+    // Nothing went out of one withdrawn: it can be answered again, whoever has it.
+    if (error is HermesDecisionAnswerWithdrawn || ownsDecision()) {
+      update('resolving', _approvalStays(approval, state));
+    }
     return _outcomeOf(state);
   }
   if (!ownsDecision() ||

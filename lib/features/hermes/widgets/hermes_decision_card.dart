@@ -51,7 +51,8 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
   bool _submitting = false;
   bool _resolved = false;
 
-  /// The answer of which nothing is known.
+  /// The answer of which nothing is known, until Hermes takes one or settles the
+  /// question.
   String? _unsure;
 
   /// The answer on its way as it was chosen or typed.
@@ -72,14 +73,22 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
     super.dispose();
   }
 
-  Future<void> _submit([String? override]) async {
-    final value = override ?? _controller.text;
+  /// Sends [value], which the folded card shows as [shown].
+  Future<void> _submit(String value, {String? shown}) async {
     if (value.trim().isEmpty || _submitting) return;
-    _shown = override == null || widget.kind == HermesDecisionKind.mcpSetup
-        ? value
-        : null;
+    _shown = shown ?? value;
     await _send(value);
   }
+
+  /// Sends the choices picked, else what was typed.
+  Future<void> _submitPicked() => _selectedChoices.isEmpty
+      ? _submit(_controller.text)
+      : _submit(
+          widget.multiSelect
+              ? jsonEncode(_selectedChoices.toList())
+              : _selectedChoices.single,
+          shown: _selectedChoices.join(', '),
+        );
 
   /// Hermes goes on without a password or secret: an empty value. What was
   /// typed goes at once, whatever becomes of the answer.
@@ -90,10 +99,7 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
   }
 
   Future<void> _send(String value, {bool again = false}) async {
-    setState(() {
-      _submitting = true;
-      _unsure = null;
-    });
+    setState(() => _submitting = true);
     final repeat = widget.onSendAgain;
     final outcome = await (again && repeat != null
         ? repeat()
@@ -104,7 +110,12 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
     setState(() {
       _submitting = false;
       _resolved = resolved;
-      if (outcome == HermesDecisionAnswerOutcome.unsure) _unsure = value;
+      _unsure = switch (outcome) {
+        HermesDecisionAnswerOutcome.unsure => value,
+        // That sending it again failed says nothing of the first.
+        HermesDecisionAnswerOutcome.failed => _unsure,
+        _ => null,
+      };
     });
   }
 
@@ -113,7 +124,6 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
     HermesDecisionKind.sudo || HermesDecisionKind.secret => null,
     HermesDecisionKind.mcpSetup =>
       _shown == 'approve' ? l10n.hermesSetUp : l10n.hermesNotNow,
-    _ when _selectedChoices.isNotEmpty => _selectedChoices.join(', '),
     _ => _shown,
   };
 
@@ -132,7 +142,7 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
       return ComposerPromptAnswered(
         title: title,
         answer: _answer(l10n),
-        unsure: unsure != null,
+        unsure: unsure != null && !_submitting,
         onSendAgain: unsure == null ? null : () => _send(unsure, again: true),
       );
     }
@@ -227,7 +237,7 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
                       ? l10n.hermesSensitiveResponse
                       : l10n.hermesResponse,
                 ),
-                onSubmitted: (_) => _submit(),
+                onSubmitted: (_) => _submit(_controller.text),
               ),
               const SizedBox(height: Spacing.sm),
               Wrap(
@@ -245,15 +255,7 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
                     text: l10n.hermesSendResponse,
                     isCompact: true,
                     isLoading: _submitting,
-                    onPressed: _submitting
-                        ? null
-                        : () => _submit(
-                            _selectedChoices.isEmpty
-                                ? null
-                                : widget.multiSelect
-                                ? jsonEncode(_selectedChoices.toList())
-                                : _selectedChoices.single,
-                          ),
+                    onPressed: _submitting ? null : _submitPicked,
                   ),
                 ],
               ),

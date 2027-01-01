@@ -65,18 +65,33 @@ Future<void> resolveLibreChatPendingAction(
           turn: turn,
           generationCreatedAt: run.generationCreatedAt,
         );
-  final request = streams.resumeAfterAction(body);
+  // Who answers it meanwhile hears the same.
+  late final Future<void> request;
+  request = _resumeLibreChatPause(registry, run, raw, () {
+    return streams.resumeAfterAction(body);
+  }).whenComplete(() {
+    if (identical(run._answering?.request, request)) run._answering = null;
+  });
   run._answering = (action: raw, request: request);
+  return request;
+}
+
+/// [send]s the answer to pause [raw] of [run], whose card goes once it is taken or was
+/// too late ([PromptAlreadySettled]).
+Future<void> _resumeLibreChatPause(
+  LibreChatRunRegistry registry,
+  LibreChatRun run,
+  Map<String, dynamic> raw,
+  Future<void> Function() send,
+) async {
   var settled = false;
   try {
-    await request;
+    await send();
   } on LibreChatApiException catch (error) {
     // Refused without a code, it says that this pause waits no more: answered,
     // expired, or another by now. The others name what is in the way.
     if (error.statusCode != 409 || error.code != null) rethrow;
     settled = true;
-  } finally {
-    if (identical(run._answering?.action, raw)) run._answering = null;
   }
   // The reply goes on now, not when the runner tries the stream again.
   run._endWait?.call();

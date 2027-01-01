@@ -207,10 +207,21 @@ void main() {
       await answers.run(() => sent.add('no'));
       check(sent).deepEquals(['yes']);
 
+      // Sent again, it never went out: nothing more is known of the first.
+      failure = DioException(
+        requestOptions: RequestOptions(path: '/resolve'),
+        type: DioExceptionType.connectionTimeout,
+      );
+      await answers.sendAgain();
+      check(answers.unsure).isTrue();
+      check(answers.failed).isTrue();
+      await answers.run(() => sent.add('no'));
+      check(sent).deepEquals(['yes', 'yes']);
+
       // It had: the prompt is about to go.
       failure = const PromptAlreadySettled();
       await answers.sendAgain();
-      check(sent).deepEquals(['yes', 'yes']);
+      check(sent).deepEquals(['yes', 'yes', 'yes']);
       check(answers.busy).isTrue();
       check(answers.unsure).isFalse();
     });

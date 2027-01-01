@@ -122,6 +122,7 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
         ].join('\n'),
       },
       unsure: _answers.unsure,
+      failed: _failed ? l10n.libreChatAnswerFailed : null,
       onSendAgain: () => _answers.sendAgain(onChanged: _changed),
     );
   }

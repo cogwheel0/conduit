@@ -2377,7 +2377,11 @@ void main() {
       await check(answerQuestion('Paris')).throws<LibreChatApiException>();
       check(libreChatPendingActionFor(container, id)).isNotNull();
       says = {'error': 'This action was already resolved or has expired'};
-      await check(answerQuestion('Paris')).throws<PromptAlreadySettled>();
+      // Also for one who answered it meanwhile.
+      await Future.wait([
+        for (var i = 0; i < 2; i++)
+          check(answerQuestion('Paris')).throws<PromptAlreadySettled>(),
+      ]);
       check(libreChatPendingActionFor(container, id)).isNull();
       chat.finish('a-srv', 'Paris it is');
       await send;

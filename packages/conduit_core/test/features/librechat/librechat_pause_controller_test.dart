@@ -272,10 +272,23 @@ void main() {
       ).equals(LibreChatPauseStep.busy);
       check(sent).length.equals(1);
 
+      // Sent again, it never went out: nothing more is known of the first.
+      failure = const LibreChatApiException(
+        message: 'No connection.',
+        unanswered: UnansweredRequest.neverSent,
+      );
+      check(await pause.sendAgain()).equals(LibreChatPauseStep.unsure);
+      check(pause.failed).isTrue();
+      check(
+        await decideLast(LibreChatToolDecision.reject),
+      ).equals(LibreChatPauseStep.busy);
+      check(sent).length.equals(2);
+
       // It had.
       failure = const PromptAlreadySettled();
       check(await pause.sendAgain()).equals(LibreChatPauseStep.settled);
-      check(sent).length.equals(2);
+      check(pause.unsure).isFalse();
+      check(sent).length.equals(3);
       check(
         sent.last.decisions!['call-b']!.decision,
       ).equals(LibreChatToolDecision.respond);

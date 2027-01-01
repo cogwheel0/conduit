@@ -443,6 +443,35 @@ void main() {
     expect(find.text('Short-lived prompt'), findsNothing);
   });
 
+  testWidgets('words sent by the keyboard are what the folded card shows, over '
+      'a choice picked before', (tester) async {
+    final sent = <String>[];
+    await tester.pumpWidget(
+      CupertinoApp(
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Theme(
+          data: AppTheme.light(TweakcnThemes.t3Chat),
+          child: HermesDecisionCard(
+            kind: HermesDecisionKind.clarification,
+            choices: const ['Teal', 'Amber'],
+            onSubmit: (value) async {
+              sent.add(value);
+              return HermesDecisionAnswerOutcome.unsure;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Teal'));
+    await tester.enterText(find.byType(TextField), 'A light grey');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(sent, ['A light grey']);
+    expect(find.text('A light grey'), findsOneWidget);
+    expect(find.text('Teal'), findsNothing);
+  });
+
   testWidgets('renders its response field in a Cupertino tree', (tester) async {
     await tester.pumpWidget(
       CupertinoApp(
@@ -665,8 +694,14 @@ void main() {
       await tester.tap(find.byType(ConduitButton));
       await tester.pump();
       expect(find.text('Sending your answer…'), findsOneWidget);
+      // That it failed then says nothing of the first.
+      await comes(HermesDecisionAnswerOutcome.failed);
+      expect(find.textContaining('may or may not'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(find.byType(ConduitButton));
+      await tester.pump();
       await comes(HermesDecisionAnswerOutcome.answered);
-      expect(sent, ['blue paint', 'blue paint', 'blue paint']);
+      expect(sent, List.filled(4, 'blue paint'));
     });
   }
 

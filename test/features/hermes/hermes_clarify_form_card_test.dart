@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/hermes/widgets/hermes_clarify_form_card.dart';
 import 'package:conduit/features/hermes/widgets/hermes_message_interactions.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -244,7 +245,7 @@ void main() {
           questions: [_questions.last],
           onSubmit: (_) async {
             attempts++;
-            return attempts == 1
+            return attempts == 1 || attempts == 4
                 ? HermesDecisionAnswerOutcome.failed
                 : HermesDecisionAnswerOutcome.unsure;
           },
@@ -273,6 +274,17 @@ void main() {
     await tester.tap(find.text('Send Again'));
     await tester.pumpAndSettle();
     expect(attempts, 3);
+
+    // That it failed then says nothing of the first.
+    await tester.tap(find.text('Send Again'));
+    await tester.pumpAndSettle();
+    expect(attempts, 4);
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(
+      find.text(AppLocalizationsEn().hermesClarifySendFailed),
+      findsOneWidget,
+    );
+    expect(_submit(), findsNothing);
     expect(find.text('Response sent'), findsNothing);
   });
 
