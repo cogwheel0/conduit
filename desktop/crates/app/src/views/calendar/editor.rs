@@ -93,6 +93,10 @@ pub struct EventEditor {
     pub adding_people: bool,
     search: Option<Task<()>>,
     check: Option<Task<()>>,
+    /// The daemon has said what stops a save of the fields as they are.
+    checked: bool,
+    /// Save was pressed before that.
+    save_once_checked: bool,
     /// A start the user picked that the daemon has not settled yet.
     pending_start: Option<CalendarWallTime>,
     _subscriptions: Vec<Subscription>,
@@ -203,6 +207,8 @@ impl EventEditor {
             adding_people: false,
             search: None,
             check: None,
+            checked: false,
+            save_once_checked: false,
             pending_start: None,
             _subscriptions: subscriptions,
         }
@@ -309,12 +315,16 @@ impl EventEditor {
                 fields,
                 moved_start: moved_start.clone(),
             });
+        self.checked = false;
         self.check = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     match result {
-                        Ok(state) => s.take_state(state, moved_start.is_some()),
+                        Ok(state) => {
+                            s.take_state(state, moved_start.is_some());
+                            s.checked = true;
+                        }
                         Err(e) => {
                             log::warn!("calendar.checkDraft: {e}");
                             // A start the daemon could not settle is not
@@ -323,6 +333,10 @@ impl EventEditor {
                                 s.pending_start = None;
                             }
                         }
+                    }
+                    s.check = None;
+                    if std::mem::take(&mut s.save_once_checked) {
+                        s.send(cx);
                     }
                     cx.notify();
                 });
@@ -521,14 +535,23 @@ impl EventEditor {
 
     // ── Save ───────────────────────────────────────────────────────────
 
-    pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn save(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if self.saving {
             return;
         }
+        // A change closes the form, and says what stops it before that.
+        if self.editor.as_ref().is_some_and(|e| !e.is_new) && self.check.is_some() {
+            self.save_once_checked = true;
+            return;
+        }
+        self.send(cx);
+    }
+
+    fn send(&mut self, cx: &mut Context<Self>) {
         let (Some(editor), Some(fields)) = (self.editor.as_ref(), self.fields.clone()) else {
             return;
         };
-        if !editor.is_new && self.issues.is_empty() {
+        if !editor.is_new && self.checked && self.issues.is_empty() {
             let filled = Filled {
                 editor: editor.clone(),
                 fields,
@@ -549,7 +572,6 @@ impl EventEditor {
                 // A start move not settled yet still counts.
                 moved_start: self.pending_start.clone(),
             });
-        let _ = window;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {

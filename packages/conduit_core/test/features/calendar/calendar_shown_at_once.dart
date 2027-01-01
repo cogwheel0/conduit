@@ -99,6 +99,58 @@ void _shownAtOnce() {
       check(mine().title).equals('Renamed');
     });
 
+    test('an event moved to other days is there at once, and no more where it '
+        'was', () async {
+      CalendarEventModel? mine() => shown().items
+          .whereType<CalendarEventModel>()
+          .where((event) => event.id == 'ev-mine')
+          .firstOrNull;
+      final before = mine()!;
+      final here = shown().range;
+      final there = here.shifted(
+        here.dayCount,
+        zone: session.container.read(calendarZoneProvider),
+      );
+      final moved = before.startAtNs + there.startNs - here.startNs;
+      final saved = calendar.updateEvent(
+        before,
+        CalendarEventUpdate({
+          'start_at': moved,
+          if (before.endAtNs case final end?)
+            'end_at': end + there.startNs - here.startNs,
+        }),
+        owner: owner,
+      );
+      check(mine()).isNull();
+      session.server.events = [];
+      await calendar.refresh(owner: owner, range: there);
+      check(mine()?.startAtNs).equals(moved);
+      await calendar.refresh(owner: owner, filter: {'cal-home'});
+      check(mine()).isNull();
+      await calendar.refresh(owner: owner, filter: {before.calendarId});
+      check(mine()).isNotNull();
+      words.single.complete(500);
+      await check(saved).throws<DioException>();
+      check(mine()).isNull();
+    });
+
+    test('an event read by itself has the change on its way, and not one that '
+        'was refused', () async {
+      final saved = calendar.updateEvent(
+        _own(),
+        CalendarEventUpdate({'title': 'Renamed'}),
+        owner: owner,
+      );
+      check(calendar.isChanging('ev-mine')).isTrue();
+      check((await calendar.fetchEvent('ev-mine', owner: owner)).title)
+          .equals('Renamed');
+      final read = calendar.fetchEvent('ev-mine', owner: owner);
+      words.single.complete(500);
+      await check(saved).throws<DioException>();
+      check(calendar.isChanging('ev-mine')).isFalse();
+      check((await read).title).not((it) => it.equals('Renamed'));
+    });
+
     test('of two default calendars the last counts, one request at a time',
         () async {
       final first = choose('cal-home');

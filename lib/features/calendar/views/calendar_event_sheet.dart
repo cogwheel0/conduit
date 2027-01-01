@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,6 +59,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
   CalendarEventModel? _fresh;
   final _replies = CalendarReplies();
   bool _fetchingForEdit = false;
+  bool _changing = false;
   String? _error;
 
   CalendarAgenda get _notifier => ref.read(calendarAgendaProvider.notifier);
@@ -77,6 +80,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
   @override
   void initState() {
     super.initState();
+    _changing = _notifier.isChanging(widget.event.id);
     if (_state.shouldFetch) {
       _detail = CalendarEventDetail.loading;
       _loadDetail();
@@ -86,6 +90,14 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
   /// Refreshes from the event's own record. A refusal keeps only what the agenda
   /// already authorized and turns editing off; the agenda is refreshed so what
   /// the account can see is up to date.
+  /// Read while a change of it was on its way, the event is read again after: it
+  /// can have been refused.
+  void _followChange() {
+    final changing = _notifier.isChanging(widget.event.id);
+    if (_changing && !changing && _state.shouldFetch) unawaited(_loadDetail());
+    _changing = changing;
+  }
+
   Future<void> _loadDetail() async {
     try {
       final fetched = await _notifier.fetchEvent(
@@ -213,6 +225,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     final theme = context.conduitTheme;
     final zone = ref.watch(calendarZoneProvider);
     ref.watch(calendarAgendaProvider);
+    ref.listen(calendarAgendaProvider, (_, _) => _followChange());
     final state = _state;
     final calendar = state.calendar;
     final shown = state.shown;

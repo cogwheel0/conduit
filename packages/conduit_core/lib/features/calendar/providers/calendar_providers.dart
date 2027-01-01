@@ -134,6 +134,17 @@ final class CalendarAgendaData {
   /// [items] may not show it yet.
   final bool stale;
 
+  /// Whether [event] is among those the agenda was read for, as Open WebUI reads
+  /// them.
+  bool covers(CalendarEventModel event) {
+    final start = event.startAtNs;
+    final end = event.endAtNs;
+    return start < range.endNs &&
+        (start >= range.startNs || end != null && end > range.startNs) &&
+        (filter.isEmpty || filter.contains(event.calendarId)) &&
+        calendars.any((calendar) => calendar.id == event.calendarId);
+  }
+
   /// The stored calendars an event may be created in or moved to.
   List<CalendarModel> get writableCalendars =>
       access?.writable(calendars) ?? const <CalendarModel>[];
@@ -349,12 +360,25 @@ class CalendarAgenda extends _$CalendarAgenda {
     required CalendarOwner owner,
   }) async {
     final operation = await _admit(owner);
+    final before = [..._changes];
     final event = await operation.api.getCalendarEvent(
       eventId,
       authSnapshot: operation.owner._auth,
     );
-    return _stillOwned(owner, event);
+    var shown = _stillOwned(owner, event);
+    // Read while a change was on its way, it can be from before that.
+    for (final change in {...before, ..._changes}) {
+      if (change.eventId == eventId && !change.refused) {
+        shown = change.toEvent!(shown);
+      }
+    }
+    return shown;
   }
+
+  /// Whether a change of event [eventId] is on its way: read until then, it is
+  /// shown as it will be, and is to be read again after.
+  bool isChanging(String eventId) =>
+      _changes.any((change) => change.eventId == eventId);
 
   /// The occurrence of event [eventId] that starts at [startAtNs] (the one a
   /// reminder was for), read for [owner] whatever range and calendars the
@@ -431,17 +455,35 @@ class CalendarAgenda extends _$CalendarAgenda {
     return _atOnce(
       owner,
       shows: event.isStored && denied(agendaOf(owner)) == null,
+      event: (id: event.id, change: (event) => event.changedBy(update)),
       over: (data) {
-        final items = [
-          for (final item in data.items)
-            item is CalendarEventModel && item.id == event.id
-                ? item.changedBy(update)
-                : item,
-        ];
+        bool mine(CalendarAgendaItem item) =>
+            item is CalendarEventModel && item.id == event.id;
+        final listed = data.items.whereType<CalendarEventModel>().where(mine);
+        final moves =
+            !event.isRecurring &&
+            const {
+              'start_at',
+              'end_at',
+              'calendar_id',
+            }.any(update.fields.containsKey);
+        if (!moves) {
+          return data.copyWith(
+            items: [
+              for (final item in data.items)
+                item is CalendarEventModel && mine(item)
+                    ? item.changedBy(update)
+                    : item,
+            ],
+          );
+        }
+        // Read for the days or the calendars it goes to, the agenda lacks it.
+        final moved = (listed.firstOrNull ?? event).changedBy(update);
         return data.copyWith(
-          items: update.fields.containsKey('start_at')
-              ? items.sortedBy<num>((item) => item.startAtNs)
-              : items,
+          items: [
+            ...data.items.whereNot(mine),
+            if (data.covers(moved)) moved,
+          ].sortedBy<num>((item) => item.startAtNs),
         );
       },
       send: () async {
@@ -501,8 +543,13 @@ class CalendarAgenda extends _$CalendarAgenda {
     required bool shows,
     required CalendarAgendaData Function(CalendarAgendaData data) over,
     required Future<T> Function() send,
+    ({
+      String id,
+      CalendarEventModel Function(CalendarEventModel event) change,
+    })?
+    event,
   }) async {
-    final change = _Change(owner, over);
+    final change = _Change(owner, over, event?.id, event?.change);
     if (shows) {
       _changes.add(change);
       _showChanges();
@@ -511,6 +558,7 @@ class CalendarAgenda extends _$CalendarAgenda {
     try {
       answer = await send();
     } catch (_) {
+      change.refused = true;
       if (_changes.remove(change)) _showChanges();
       // Told first: a page that reads meanwhile could be closed before.
       if (_buildDropped) unawaited(_reload(owner));
@@ -995,10 +1043,15 @@ class CalendarAgenda extends _$CalendarAgenda {
 
 /// A change shown from the press on.
 final class _Change {
-  _Change(this.owner, this.over);
+  _Change(this.owner, this.over, this.eventId, this.toEvent);
 
   final CalendarOwner owner;
   final CalendarAgendaData Function(CalendarAgendaData data) over;
+
+  /// The event it changes, and how, where it is one of a single event.
+  final String? eventId;
+  final CalendarEventModel Function(CalendarEventModel event)? toEvent;
+  bool refused = false;
 
   /// Whether the server has it.
   bool taken = false;

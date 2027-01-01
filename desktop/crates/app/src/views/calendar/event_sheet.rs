@@ -64,16 +64,16 @@ impl EventSheet {
             failure: None,
             _account: account,
         };
-        this.load(window, cx);
+        let _ = window;
+        this.load(cx);
         this
     }
 
-    fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load(&mut self, cx: &mut Context<Self>) {
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<methods::CalendarEvent>(&CalendarItemRef {
             key: self.key.clone(),
         });
-        let _ = window;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
