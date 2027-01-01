@@ -19,6 +19,9 @@ void main() {
     'a field with the form look': (context, error) => AdaptiveTextField(
       decoration: context.conduitInputStyles.standard(error: error),
     ),
+    'a field without a look': (_, error) => AdaptiveTextField(
+      decoration: InputDecoration(errorText: error, errorMaxLines: 20),
+    ),
   };
 
   for (final MapEntry(key: name, value: build) in fields.entries) {
@@ -26,7 +29,6 @@ void main() {
       '$name says all of why it is refused below it, aloud too, and keeps the '
       'keyboard',
       (tester) async {
-        final semantics = tester.ensureSemantics();
         late ConduitThemeExtension theme;
         Future<void> pump(String? error) => tester.pumpWidget(
           MaterialApp(
@@ -109,7 +111,6 @@ void main() {
         expect(find.text(_error), findsNothing);
         keepsKeyboard();
         expect(tester.takeException(), isNull);
-        semantics.dispose();
       },
       variant: const TargetPlatformVariant({
         TargetPlatform.iOS,

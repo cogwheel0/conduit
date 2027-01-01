@@ -179,10 +179,10 @@ class AdaptiveTextField extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
           ),
     );
-    final error = decoration?.errorText;
-    // A filled field always has the column, so that it keeps its focus as an
-    // error comes and goes.
-    if (error == null && decoration?.filled != true) return field;
+    // With an error or without, so that the field keeps its focus as one comes
+    // and goes.
+    if (decoration == null) return field;
+    final error = decoration!.errorText;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -194,7 +194,11 @@ class AdaptiveTextField extends StatelessWidget {
             liveRegion: true,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-              child: Text(error, style: decoration?.errorStyle),
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)
+                    .merge(decoration!.errorStyle),
+              ),
             ),
           ),
       ],
