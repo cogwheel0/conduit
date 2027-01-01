@@ -37,6 +37,8 @@ use gpui_webview::WebView;
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sso::NoPage;
 use crate::stores::Stores;
+#[cfg(target_os = "macos")]
+use crate::views::chat::held_page::{self, HeldPage};
 
 /// Where a navigation the page starts may go.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,6 +154,12 @@ struct Page {
     /// key press in the page ([`crate::views::chat::web_guard`]).
     #[cfg(target_os = "macos")]
     _guard: Option<crate::views::chat::web_guard::Guard>,
+    /// What its pages load through.
+    #[cfg(target_os = "macos")]
+    held: HeldPage<held_page::Web>,
+    /// Ends the page when that can't be.
+    #[cfg(target_os = "macos")]
+    _refused: Option<Task<()>>,
 }
 
 impl PortPreview {
@@ -171,6 +179,16 @@ impl PortPreview {
         if let Some(page) = &self.page {
             page.webview.update(cx, |w, _| f(w));
         }
+    }
+
+    fn go(&self, url: &str, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(page) = &self.page {
+            let _ = cx;
+            page.held.go(url);
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.in_page(cx, |w| crate::shell::web_gate::go(w.raw(), url));
     }
 
     fn back(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -248,11 +266,10 @@ impl PortPreview {
             builder = builder.with_initialization_script(script.clone());
         }
         let webview = cx.new(|cx| {
-            let webview =
-                WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
-            crate::shell::web_media::guard(webview.raw());
-            webview
+            WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS")
         });
+        #[cfg(target_os = "macos")]
+        let held = crate::shell::web_gate::shut(webview.read(cx).raw());
         #[cfg(target_os = "macos")]
         if !crate::shell::sso::tailscale_proxy::attach(webview.read(cx).raw(), rule.as_ref()) {
             return self.end(cx);
@@ -274,9 +291,19 @@ impl PortPreview {
             _follow: self.follow_rule(cx),
             #[cfg(target_os = "macos")]
             _guard: crate::views::chat::web_guard::guard(webview.read(cx).raw(), |_| {}),
+            #[cfg(target_os = "macos")]
+            _refused: held.refused().map(|refused| {
+                cx.spawn(async move |this, cx| {
+                    if refused.await.is_ok() {
+                        let _ = this.update(cx, |p: &mut Self, cx| p.end(cx));
+                    }
+                })
+            }),
+            #[cfg(target_os = "macos")]
+            held,
             webview,
         });
-        self.in_page(cx, |w| w.load_url(start));
+        self.go(start, cx);
         cx.notify();
     }
 
@@ -362,7 +389,7 @@ impl PortPreview {
                 cx.notify();
             }
             PageEvent::Load(url) => {
-                self.in_page(cx, |w| w.load_url(&url));
+                self.go(&url, cx);
             }
             // A link the page opens elsewhere: http(s) or mailto only, and
             // only right after a click or key press in the page (a page

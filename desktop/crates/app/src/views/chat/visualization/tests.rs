@@ -136,7 +136,7 @@ impl PageView for NoRules {
         done(false);
     }
 
-    fn load(&self, _: &str) {
+    fn load(&self, _: &crate::views::chat::held_page::Page) {
         self.0.set(self.0.get() + 1);
     }
 }
