@@ -50,6 +50,28 @@ void _shownAtOnce() {
       check(listed()).isTrue();
     });
 
+    test('a deleted event stays gone where the agenda was built anew before that '
+        'and is read late, after one asked for since', () async {
+      final built = session.server.slowAgenda = Completer<void>();
+      session.container.listen(calendarAgendaProvider, (_, _) {});
+      session.container.invalidate(backendConfigProvider);
+      await pumpEventQueue();
+      final reading = calendar.refresh(owner: owner);
+      await pumpEventQueue();
+      session.server.slowAgenda = null;
+      final deleted = calendar.deleteEvent(_own(), owner: owner);
+      await pumpEventQueue();
+      for (final word in words) {
+        word.complete(200);
+      }
+      await deleted;
+      check(listed()).isFalse();
+      built.complete();
+      await reading;
+      await pumpEventQueue();
+      check(listed()).isFalse();
+    });
+
     test('one the server keeps is back, with what was read meanwhile', () async {
       final deleted = check(
         calendar.deleteEvent(_own(), owner: owner),

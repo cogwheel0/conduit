@@ -976,6 +976,33 @@ void main() {
       expect(session.wire.writes, hasLength(1));
     });
 
+    testWidgets('a new event deleted before the server has it stays gone', (
+      tester,
+    ) async {
+      final session = await pumpCalendar(tester);
+      await openAdd(tester);
+      await typeInto(tester, 'calendar-editor-title', 'Seed swap');
+      final making = session.wire.holdWrites = Completer<void>();
+      await tester.tap(find.byKey(_save));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Seed swap'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('calendar-event-delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Seed swap'), findsNothing);
+
+      final deleting = session.wire.holdWrites = Completer<void>();
+      making.complete();
+      await tester.pumpAndSettle();
+      expect(session.wire.writes, hasLength(2));
+      expect(find.text('Seed swap'), findsNothing);
+      deleting.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Seed swap'), findsNothing);
+    });
+
     testWidgets('a change closes the form with Save, and the agenda has it '
         'before the server', (tester) async {
       final session = await pumpCalendar(tester);

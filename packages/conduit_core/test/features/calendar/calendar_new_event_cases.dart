@@ -148,6 +148,98 @@ void _newEvent() {
       },
     );
 
+    for (final status in [200, 500]) {
+      test('deleted before the server has it stays gone over every list, and is '
+          '${status == 200 ? 'gone' : 'back where that is refused'}', () async {
+        final deletes = <Completer<int>>[];
+        session.server.answersWrite = () {
+          deletes.add(Completer());
+          return deletes.last.future;
+        };
+        final seen = <int>[];
+        session.container.listen(
+          calendarAgendaProvider,
+          (_, _) => seen.add(titled('Seed swap').length),
+        );
+        final (:event, made: saved) = calendar.makeEvent(form(), owner: owner);
+        await pumpEventQueue();
+        final gone = calendar.deleteEvent(event, owner: owner);
+        seen.clear();
+        words.single.complete(made);
+        await saved;
+        await pumpEventQueue();
+        check(asked()).deepEquals(['POST create', 'DELETE srv-1/delete']);
+        await calendar.refresh(owner: owner);
+        check(seen).every((it) => it.equals(0));
+        final slow = session.server.slowAgenda = Completer<void>();
+        final reading = calendar.refresh(owner: owner);
+        await pumpEventQueue();
+        final over = status == 200
+            ? gone
+            : check(gone).throws<DioException>();
+        deletes.single.complete(status);
+        await pumpEventQueue();
+        if (status == 200) check(seen).every((it) => it.equals(0));
+        session.server.slowAgenda = null;
+        slow.complete();
+        await (reading, over).wait;
+        check(titled('Seed swap').map((event) => event.id))
+            .deepEquals([if (status != 200) event.id]);
+        if (status == 200) {
+          // A list that still has it, for whatever reason, doesn't bring it back.
+          session.server.events = [
+            ...session.server.events,
+            _event('srv-1', 'cal-mine', title: 'Seed swap'),
+          ];
+          await calendar.refresh(owner: owner);
+          check(seen).every((it) => it.equals(0));
+        }
+      });
+    }
+
+    for (final taken in [true, false]) {
+      test('changed before the server has it stays changed over every list, and '
+          '${taken ? 'after' : 'not once that is refused'}', () async {
+        final changes = <Completer<int>>[];
+        session.server.answersWrite = () {
+          changes.add(Completer());
+          return changes.last.future;
+        };
+        final (:event, made: saved) = calendar.makeEvent(form(), owner: owner);
+        await pumpEventQueue();
+        final changed = calendar
+            .updateEvent(
+              event,
+              CalendarEventUpdate({'title': 'Seed fair'}),
+              owner: owner,
+            )
+            .then<Object?>((_) => null, onError: (Object error) => error);
+        final seen = <int>[];
+        session.container.listen(
+          calendarAgendaProvider,
+          (_, _) => seen.add(titled('Seed swap').length),
+        );
+        words.single.complete(made);
+        await saved;
+        await calendar.refresh(owner: owner);
+        check(seen).isNotEmpty();
+        check(seen).every((it) => it.equals(0));
+        check(titled('Seed fair').single.id).equals(event.id);
+        check(changes).length.equals(1);
+        if (taken) {
+          session.server.events = [
+            for (final event in session.server.events)
+              {...event, if (event['id'] == 'srv-1') 'title': 'Seed fair'},
+          ];
+        }
+        changes.single.complete(taken ? 200 : 500);
+        check(await changed == null).equals(taken);
+        check(titled(taken ? 'Seed fair' : 'Seed swap').single.id)
+            .equals(event.id);
+        if (taken) check(seen).every((it) => it.equals(0));
+      });
+    }
+
     test('without an answer is looked for, and of two alike each is taken '
         'once', () async {
       for (final both in [true, false]) {

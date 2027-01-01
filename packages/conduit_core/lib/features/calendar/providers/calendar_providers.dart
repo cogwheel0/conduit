@@ -270,6 +270,9 @@ Duration? _doNotRetryCalendarLoad(int retryCount, Object error) => null;
 @Riverpod(keepAlive: true, retry: _doNotRetryCalendarLoad)
 class CalendarAgenda extends _$CalendarAgenda {
   int _loadGeneration = 0;
+
+  /// The newest load whose answer is shown.
+  int _shownGeneration = 0;
   late CalendarRange _range;
   Set<String> _filter = const <String>{};
 
@@ -336,13 +339,20 @@ class CalendarAgenda extends _$CalendarAgenda {
     }
     _buildDropped = false;
     // A read under way is older than this one.
-    ++_loadGeneration;
+    final generation = ++_loadGeneration;
     final owner = apiAlive ? captureOwner() : null;
     if (owner == null) return CalendarAgendaData(range: _range);
 
     final taken = _taken();
     final data = await _load(owner);
     if (!_isCurrent(owner)) return CalendarAgendaData(range: _range);
+    // One asked for since is shown already, and has the changes let go of then.
+    if (_shownGeneration > generation) {
+      if (agendaOf(owner) case final shown?) {
+        return _withChanges(_asRead[shown] ?? shown);
+      }
+    }
+    _shownGeneration = generation;
     _letGo(taken);
     return _withChanges(data);
   }
@@ -750,7 +760,7 @@ class CalendarAgenda extends _$CalendarAgenda {
   }) {
     bool may(CalendarAgendaData? data) =>
         data?.access?.canEdit(event, data.calendars) ?? false;
-    _made[event.id]?.deleted = true;
+    final made = _made[event.id]?..deleted = true;
     return _atOnce(
       owner,
       shows: event.isStored && may(agendaOf(owner)),
@@ -761,22 +771,23 @@ class CalendarAgenda extends _$CalendarAgenda {
         ],
       ),
       send: () async {
-        final operation = await _admit(owner);
-        final data = _requireAgenda(owner);
-        _requireStored(event);
-        if (!may(data)) {
-          throw const CalendarPermissionException(CalendarDenial.notWritable);
-        }
-        final String id;
         try {
-          id = await _serverId(event.id);
+          final operation = await _admit(owner);
+          final data = _requireAgenda(owner);
+          _requireStored(event);
+          if (!may(data)) {
+            throw const CalendarPermissionException(CalendarDenial.notWritable);
+          }
+          await operation.api.deleteCalendarEvent(
+            await _serverId(event.id),
+            authSnapshot: operation.owner._auth,
+          );
         } on CalendarEventNotMadeException {
-          return;
+          // Gone all the same.
+        } catch (_) {
+          made?.deleted = false;
+          rethrow;
         }
-        await operation.api.deleteCalendarEvent(
-          id,
-          authSnapshot: operation.owner._auth,
-        );
       },
     );
   }
@@ -950,7 +961,12 @@ class CalendarAgenda extends _$CalendarAgenda {
     final named = data.copyWith(
       items: [
         for (final item in data.items)
-          item is CalendarEventModel ? _named(item) : item,
+          if (item is! CalendarEventModel)
+            item
+          // One made here and deleted is in no list any more, whenever that was read.
+          else if (_named(item) case final event
+              when !(_made[event.id]?.deleted ?? false))
+            event,
       ],
     );
     final changed = _changes.fold(named, (data, change) => change.shown(data));
@@ -1285,6 +1301,7 @@ class CalendarAgenda extends _$CalendarAgenda {
       final data = await _load(owner);
       if (generation != _loadGeneration || !_isCurrent(owner)) return;
       _letGo(taken);
+      _shownGeneration = generation;
       _buildDropped = false;
       state = AsyncData(_withChanges(data));
     } catch (error, stackTrace) {
