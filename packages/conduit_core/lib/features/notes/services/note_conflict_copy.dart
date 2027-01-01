@@ -34,8 +34,9 @@ final class NoteConflictCopy {
   void namedWhileWritten(NoteCopyFill copy, {required bool apart}) {
     if (shown) return named(copy);
     final fill = copy.fill;
-    final filled = fill != null && fill > (_fill ?? 0) && fill > (_told ?? 0);
-    _holdsShown = apart && (_holdsShown || filled);
+    // Deleted again, it holds nothing.
+    _holdsShown =
+        apart && fill != null && fill > (_fill ?? 0) && fill > (_told ?? 0);
   }
 
   /// The user knows of the copy.
