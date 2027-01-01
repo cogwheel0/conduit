@@ -140,6 +140,15 @@ class _ChatTimelineScrollPosition extends ScrollPositionWithSingleContext {
     if (activity case final SpringScrollActivity spring) spring.shiftBy(shift);
   }
 
+  /// Of the rows, where one comes in or grows above what is held.
+  @override
+  void correctBy(double correction) {
+    super.correctBy(correction);
+    if (activity case final SpringScrollActivity spring) {
+      spring.shiftBy(correction);
+    }
+  }
+
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
     if (!hasViewportDimension) {
@@ -904,14 +913,12 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       _heldRow() != null ||
       _scrollOwnsOffset();
 
-  /// The row that stays at rest: a question that is pinned, or the one read.
+  /// The row that stays at rest: a question that is pinned, also on its way to the
+  /// top, or the one read.
   String? _heldRow() {
-    if (!_initialPositionResolved ||
-        _userDragging ||
-        _programmaticNavigationActive) {
-      return null;
-    }
+    if (!_initialPositionResolved || _userDragging) return null;
     if (widget.pinAutomatic) return widget.pinnedUserMessageId;
+    if (_programmaticNavigationActive) return null;
     return _holdsVisibleAnchorDuringLayout ? _freeAnchor?.messageId : null;
   }
 
