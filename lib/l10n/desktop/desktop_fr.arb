@@ -318,6 +318,7 @@
   "desktopSigningIn": "Connexion en cours…",
   "desktopSsoFailed": "L'authentification unique a échoué. Réessayez.",
   "desktopWebSignInNotFinished": "La connexion n'a pas abouti. Réessayez.",
+  "desktopSignInPageNotLoaded": "La page de connexion n'a pas pu être chargée. Vérifiez votre connexion et l'adresse du serveur, puis réessayez.",
   "desktopPastedTokenRetired": "Ce serveur n'accepte plus les jetons collés. Choisissez une autre méthode de connexion.",
   "desktopUseDifferentServer": "Utiliser un autre serveur",
   "desktopWrongCredentials": "L'e-mail ou le mot de passe ne correspond pas. Réessayez.",

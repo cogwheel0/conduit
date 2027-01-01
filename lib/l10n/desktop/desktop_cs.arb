@@ -318,6 +318,7 @@
   "desktopSigningIn": "Přihlašování…",
   "desktopSsoFailed": "Jednotné přihlášení se nezdařilo. Zkuste to znovu.",
   "desktopWebSignInNotFinished": "Přihlášení nebylo dokončeno. Zkuste to znovu.",
+  "desktopSignInPageNotLoaded": "Přihlašovací stránku se nepodařilo načíst. Zkontrolujte připojení a adresu serveru a zkuste to znovu.",
   "desktopPastedTokenRetired": "Tento server už nepřijímá vložené tokeny. Zvolte jiný způsob přihlášení.",
   "desktopUseDifferentServer": "Vybrat jiný server",
   "desktopWrongCredentials": "E-mail nebo heslo nesouhlasí. Zkuste to znovu.",

@@ -318,6 +318,7 @@
   "desktopSigningIn": "サインイン中…",
   "desktopSsoFailed": "シングルサインオンに失敗しました。もう一度お試しください。",
   "desktopWebSignInNotFinished": "サインインが完了しませんでした。もう一度お試しください。",
+  "desktopSignInPageNotLoaded": "サインインページを読み込めませんでした。接続とサーバーのアドレスを確認して、もう一度お試しください。",
   "desktopPastedTokenRetired": "このサーバーは貼り付けたトークンを受け付けなくなりました。別のサインイン方法を選んでください。",
   "desktopUseDifferentServer": "別のサーバーを使用",
   "desktopWrongCredentials": "メールアドレスまたはパスワードが一致しません。もう一度お試しください。",
