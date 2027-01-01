@@ -16,11 +16,13 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
+use objc2_foundation::NSString;
 
+use crate::hold::keys::{KeyEvent, Keys, Pressed};
 use crate::hold::{self, By};
 
 const ESCAPE: u16 = 53;
-const SPACE: u16 = 49;
+pub const SPACE: u16 = 49;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -32,22 +34,21 @@ unsafe extern "C" {
 const SESSION: i32 = 0;
 
 enum Said {
-    /// This key, or one it was pressed with, is up.
+    /// This key, which holds, or one it was pressed with, is up.
     Up(u16),
     Escape,
+    /// The Mac goes to sleep.
+    Sleep,
 }
 
 thread_local! {
-    /// The last key that went down, and what was held with it, until it is up.
-    static DOWN: Cell<Option<(u16, usize)>> = const { Cell::new(None) };
-    /// A key whose modifiers were let go first: what it still repeats isn't typed.
-    static MUTED: Cell<Option<u16>> = const { Cell::new(None) };
+    static KEYS: RefCell<Keys> = RefCell::default();
     static TAKES_ESCAPE: Cell<bool> = const { Cell::new(false) };
     static SAYS: RefCell<Option<UnboundedSender<Said>>> = const { RefCell::new(None) };
     static MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
 }
 
-/// Watches the app's keys, once.
+/// Watches the app's keys, and the Mac's sleep, once.
 pub fn install(cx: &mut App) {
     if MONITOR.with(|m| m.borrow().is_some()) {
         return;
@@ -57,8 +58,14 @@ pub fn install(cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         while let Some(said) = rx.next().await {
             cx.update(|cx| match said {
-                Said::Up(key) => hold::release_key(key, cx),
+                Said::Up(key) => {
+                    if key == SPACE {
+                        hold::space_up(cx);
+                    }
+                    hold::key_up(key, cx);
+                }
                 Said::Escape => hold::release(false, cx),
+                Said::Sleep => hold::take_away(cx),
             });
         }
     })
@@ -79,11 +86,45 @@ pub fn install(cx: &mut App) {
         )
     };
     MONITOR.with(|m| *m.borrow_mut() = monitor);
+    on_sleep(|| say(Said::Sleep));
 }
 
-/// The key that is down, while the event for it is handled.
-pub fn pressed() -> Option<u16> {
-    DOWN.get().map(|(key, _)| key)
+/// Calls `sleeps` on the main thread as the Mac goes to sleep.
+fn on_sleep(sleeps: impl Fn() + 'static) {
+    let block = RcBlock::new(move |_: *mut AnyObject| sleeps());
+    let name = NSString::from_str("NSWorkspaceWillSleepNotification");
+    // SAFETY: Foundation calls on the main thread; the observer is kept for the life
+    // of the process (the token is retained, never removed).
+    unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let center: *mut AnyObject = msg_send![workspace, notificationCenter];
+        let queue: *mut AnyObject = msg_send![class!(NSOperationQueue), mainQueue];
+        let token: *mut AnyObject = msg_send![
+            center,
+            addObserverForName: &*name,
+            object: std::ptr::null_mut::<AnyObject>(),
+            queue: queue,
+            usingBlock: &*block
+        ];
+        let _: *mut AnyObject = msg_send![token, retain];
+    }
+}
+
+/// The key whose own event the app handles now.
+pub fn pressed() -> Option<Pressed> {
+    // SAFETY: on the main thread, where actions run; the event is only read.
+    let event = unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let event: *mut NSEvent = msg_send![app, currentEvent];
+        event.as_ref()
+    };
+    let event = told(event?)?;
+    KEYS.with(|k| k.borrow().handled(event))
+}
+
+/// Key `code` begins a hold.
+pub fn begins(code: u16) {
+    KEYS.with(|k| k.borrow_mut().begins(code));
 }
 
 /// Whether Esc throws away what is held.
@@ -123,41 +164,34 @@ fn held_with(event: &NSEvent) -> usize {
     (event.modifierFlags() & keys).0
 }
 
+fn told(event: &NSEvent) -> Option<KeyEvent> {
+    match event.r#type() {
+        NSEventType::KeyDown => Some(KeyEvent::Down {
+            key: event.keyCode(),
+            with: held_with(event),
+            at: event.timestamp(),
+            repeat: event.isARepeat(),
+        }),
+        NSEventType::KeyUp => Some(KeyEvent::Up {
+            key: event.keyCode(),
+        }),
+        NSEventType::FlagsChanged => Some(KeyEvent::Modifiers(held_with(event))),
+        _ => None,
+    }
+}
+
 /// Notes a key on its way to the app. False: it goes no further.
 fn passes(event: &NSEvent) -> bool {
-    match event.r#type() {
-        NSEventType::KeyDown => {
-            let key = event.keyCode();
-            if key == ESCAPE && TAKES_ESCAPE.get() {
-                say(Said::Escape);
-                return false;
-            }
-            if event.isARepeat() {
-                return MUTED.get() != Some(key);
-            }
-            MUTED.set(None);
-            DOWN.set(Some((key, held_with(event))));
-        }
-        NSEventType::KeyUp => {
-            let key = event.keyCode();
-            if MUTED.get() == Some(key) {
-                MUTED.set(None);
-            }
-            if pressed() == Some(key) {
-                DOWN.set(None);
-                say(Said::Up(key));
-            }
-        }
-        NSEventType::FlagsChanged => {
-            if let Some((key, with)) = DOWN.get()
-                && held_with(event) & with != with
-            {
-                DOWN.set(None);
-                MUTED.set(Some(key));
-                say(Said::Up(key));
-            }
-        }
-        _ => {}
+    let Some(event) = told(event) else {
+        return true;
+    };
+    if TAKES_ESCAPE.get() && matches!(event, KeyEvent::Down { key: ESCAPE, .. }) {
+        say(Said::Escape);
+        return false;
     }
-    true
+    let heard = KEYS.with(|k| k.borrow_mut().hear(event));
+    if let Some(key) = heard.up {
+        say(Said::Up(key));
+    }
+    heard.goes_on
 }

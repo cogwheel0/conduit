@@ -1058,6 +1058,14 @@ impl Render for MainWindow {
             .aria_label(SharedString::from(cx.l10n().app_title()))
             .key_context("ConduitMainWindow")
             .track_focus(&self.focus)
+            // What Space repeats after it held a call goes nowhere, as into the message
+            // box, which has the keyboard once the call is over.
+            .capture_key_down(|e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "space" && hold::takes_space(e.is_held, cx) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            })
             // A call held to talk, while nothing in the window has the keyboard.
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 let space = e.keystroke.key == "space" && !e.keystroke.modifiers.modified();
@@ -1067,7 +1075,7 @@ impl Render for MainWindow {
             }))
             .on_key_up(cx.listener(|_, e: &KeyUpEvent, _, cx| {
                 if e.keystroke.key == "space" {
-                    hold::release_space(cx);
+                    hold::space_up(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &StopGenerating, _, cx| this.close_live_on_esc(cx)))

@@ -7,6 +7,7 @@ use gpui_kit::{point, px};
 
 use super::*;
 use crate::hold::{self, By};
+use crate::stores::dictation::Phase;
 
 /// The microphone's press and what its end leaves: a tap dictates until the next
 /// press, letting go later is Stop, beside the button is Cancel, and a window that
@@ -77,6 +78,46 @@ fn a_dictation_over_while_it_is_held_leaves_the_next_as_it_is(cx: &mut TestAppCo
     let _starting = daemon.hold::<methods::DictationStatus>();
     cx.update(|window, cx| view.update(cx, |c, cx| c.toggle_dictation(window, cx)));
     assert!(dictation.read_with(cx, |d, _| d.is_active() && !d.goes_through_pauses()));
+}
+
+/// Let go while what was said is being transcribed, as after the longest dictation, its
+/// words are waited for. Let go before the microphone was open, it says that nothing was
+/// heard, as a call does.
+#[gpui_kit::test]
+fn letting_go_early_or_late_loses_no_word(cx: &mut TestAppContext) {
+    use conduit_protocol::CallHoldEnd::{Discard, Send};
+    for (phase, end, taken, goes_on, says) in [
+        (Phase::Transcribing, Send, false, true, false),
+        (Phase::Transcribing, Discard, true, true, false),
+        (Phase::Transcribing, Discard, false, false, false),
+        (Phase::Starting, Send, false, false, true),
+        (Phase::Starting, Discard, true, false, false),
+    ] {
+        let daemon = FakeDaemon::new();
+        let rpc = daemon.rpc();
+        let (view, cx, _) = composer_on(daemon.clone(), cx);
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let toasts = cx.update(|_, cx| {
+            let stores = crate::stores::Stores::for_test(rpc.clone(), &scratch, cx);
+            crate::install_state_for_test(stores.clone(), cx);
+            stores.toasts
+        });
+        let dictation = cx.new(|_| DictationStore::new(rpc.clone(), None));
+        dictation.update(cx, |d, _| d.phase = phase.clone());
+        cx.update(|window, cx| {
+            view.update(cx, |c, cx| {
+                c.set_dictation(dictation.clone(), window, cx);
+                c.let_go(end, true, taken, window, cx);
+            })
+        });
+        cx.run_until_parked();
+        let what = format!("{phase:?}, {end:?}, taken: {taken}");
+        let active = dictation.read_with(cx, |d, _| d.is_active());
+        assert_eq!(active, goes_on, "{what}");
+        let said = toasts.read_with(cx, |t, _| !t.toasts.is_empty());
+        assert_eq!(said, says, "{what}");
+    }
 }
 
 /// Words that were in the box as the dictation was taken from the hand stay there,

@@ -4,18 +4,20 @@
 use conduit_protocol::CallHoldEnd;
 
 use super::*;
-use crate::hold::{self, By, Talks};
+use crate::hold::{self, By, Press, Talks};
+use crate::stores::dictation::Phase;
 
 impl ChatComposer {
-    /// The Dictate shortcut: held where Hold to Talk is on and the key is known to
-    /// be down, else the microphone's own press. Its repeats are none.
-    pub fn dictate_key(&mut self, key: Option<u16>, window: &mut Window, cx: &mut Context<Self>) {
+    /// The Dictate shortcut, or its menu item: held where Hold to Talk is on and the key
+    /// goes down now, else the microphone's own press. Its repeats are none.
+    pub fn dictate_key(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
         if hold::is_held(cx) {
             return;
         }
-        match key.filter(|_| hold::is_on(cx)) {
-            Some(key) => self.press_to_dictate(By::Key(key), window, cx),
-            None => self.toggle_dictation(window, cx),
+        match press {
+            Press::Down(by) if hold::is_on(cx) => self.press_to_dictate(by, window, cx),
+            Press::Repeat(by) if hold::is_on(cx) || hold::is_spent(by, cx) => {}
+            _ => self.toggle_dictation(window, cx),
         }
     }
 
@@ -54,7 +56,16 @@ impl ChatComposer {
         };
         store.update(cx, |s, _| s.set_through_pauses(false));
         cx.notify();
-        if !store.read(cx).is_active() {
+        let (active, phase) = {
+            let store = store.read(cx);
+            (store.is_active(), store.phase.clone())
+        };
+        if !active {
+            return;
+        }
+        // All was said, and its words are on their way: they come.
+        if phase == Phase::Transcribing && (taken_away || end == CallHoldEnd::Send) {
+            self.dictation_taken |= taken_away;
             return;
         }
         match end {
@@ -64,6 +75,11 @@ impl ChatComposer {
             CallHoldEnd::Tap => {
                 let text = cx.l10n().desktop_listening();
                 self.say_while_dictating(text, window, cx);
+            }
+            // Before the microphone was open.
+            CallHoldEnd::Send if phase == Phase::Starting => {
+                self.cancel_dictation(window, cx);
+                store.update(cx, |s, cx| s.say_nothing_heard(cx));
             }
             CallHoldEnd::Send => self.stop_dictation(window, cx),
             CallHoldEnd::Undo | CallHoldEnd::Discard if !began => {}
@@ -77,8 +93,21 @@ impl ChatComposer {
         }
     }
 
-    pub fn is_dictating(&self, cx: &App) -> bool {
-        (self.dictation.as_ref()).is_some_and(|d| d.read(cx).is_active())
+    /// The window closed with the microphone held: nothing listens without one.
+    pub fn window_gone(&mut self, cx: &mut Context<Self>) {
+        if let Some(store) = self.dictation.clone() {
+            self.dictation_taken = true;
+            store.update(cx, |s, cx| {
+                s.set_through_pauses(false);
+                if s.is_listening() {
+                    s.stop(cx);
+                }
+            });
+        }
+    }
+
+    pub fn is_listening(&self, cx: &App) -> bool {
+        (self.dictation.as_ref()).is_some_and(|d| d.read(cx).is_listening())
     }
 
     /// The empty box says `text` meanwhile.

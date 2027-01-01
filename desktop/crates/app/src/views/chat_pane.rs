@@ -781,6 +781,11 @@ impl ChatPane {
             |this: &mut Self, window, cx| {
                 if this.composer_drawn(cx) {
                     this.composer.update(cx, |c, cx| c.focus_input(window, cx));
+                } else if let Some(home) = &this.home
+                    && this.composer_place(cx) == ComposerPlace::CallStrip
+                {
+                    // Where Space talks.
+                    window.focus(home, cx);
                 }
             },
             window,
@@ -5065,11 +5070,11 @@ pub fn register_actions(cx: &mut App) {
         with_pane(cx, |p, _, cx| p.copy_selection(cx))
     });
     cx.on_action(|_: &crate::actions::Dictate, cx| {
-        let key = hold::pressed_key();
+        let press = hold::press();
         with_pane(cx, move |p, w, cx| {
             let call = p.stores.call.clone();
-            if !key.is_some_and(|k| hold::press_call(&call, hold::By::Key(k), w, cx)) {
-                p.composer.update(cx, |c, cx| c.dictate_key(key, w, cx))
+            if !hold::press_shortcut(&call, press, w, cx) {
+                p.composer.update(cx, |c, cx| c.dictate_key(press, w, cx))
             }
         })
     });

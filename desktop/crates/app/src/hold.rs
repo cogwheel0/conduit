@@ -7,6 +7,10 @@
 //! [`release`] or [`take_away`]: the key or the button let go, another window
 //! or app in front, a letting go that never arrived ([`look`]). A call or a
 //! dictation that is over by itself leaves nothing to end.
+//!
+//! A hold begins only with a key or a button that goes down, never with what a key
+//! repeats nor from a menu. And a key that began one begins nothing more until it
+//! was up, whatever ended the hold.
 
 use std::time::{Duration, Instant};
 
@@ -21,12 +25,18 @@ use crate::AppState;
 use crate::stores::call::CallStore;
 use crate::views::chat::composer::ChatComposer;
 
+#[cfg(any(target_os = "macos", test))]
+pub mod keys;
+
 /// A press shorter than this is a tap: the button does what it does without
 /// Hold to Talk.
 const TAP: Duration = Duration::from_millis(300);
 
 /// How often it is looked whether what is held is held still.
 const LOOK: Duration = Duration::from_millis(100);
+
+/// The looks in which the system may not have noticed yet that the key is down.
+const LOOKS_UNSEEN: u8 = 2;
 
 /// How far the pointer may be let go from where it went down and still be on the
 /// button.
@@ -72,9 +82,9 @@ struct Hold {
     window: AnyWindowHandle,
     /// The window was in front as it began.
     in_front: bool,
-    /// The system has said that the key or the button is down: only then does it
-    /// count when it says that it isn't.
-    seen_down: bool,
+    /// The looks in which it still doesn't count when the system says that the key or
+    /// the button is up: none once it has said that it is down.
+    unseen: u8,
 }
 
 #[derive(Default)]
@@ -84,6 +94,8 @@ struct Holding {
     count: u64,
     /// A press of the mouse was taken here: the click it makes isn't another.
     pressed: bool,
+    /// The key that began the last hold, until it was up.
+    spent: Option<By>,
 }
 
 impl Global for Holding {}
@@ -115,6 +127,29 @@ pub fn press_call(
     true
 }
 
+/// The Dictate shortcut, or its menu item, in `call` where that is held to talk: false
+/// where it isn't.
+pub fn press_shortcut(
+    call: &gpui_kit::Entity<CallStore>,
+    press: Press,
+    window: &Window,
+    cx: &mut App,
+) -> bool {
+    let store = call.read(cx);
+    if !store.is_active() || !store.state().hold_to_talk {
+        return false;
+    }
+    match press {
+        Press::Down(by) => {
+            press_call(call, by, window, cx);
+            true
+        }
+        Press::Repeat(_) => true,
+        // A call has the microphone: dictation begins nothing.
+        Press::Tap => false,
+    }
+}
+
 /// `talks` listens from now on until it is let go.
 pub fn begin(by: By, talks: Talks, window: &Window, cx: &mut App) {
     let hold = Hold {
@@ -123,15 +158,24 @@ pub fn begin(by: By, talks: Talks, window: &Window, cx: &mut App) {
         since: cx.background_executor().now(),
         window: window.window_handle(),
         in_front: window.is_window_active(),
-        seen_down: false,
+        unseen: LOOKS_UNSEEN,
     };
     let holding = cx.default_global::<Holding>();
     holding.count += 1;
     holding.pressed = matches!(by, By::Button(_));
+    holding.spent = Some(by).filter(|by| !matches!(by, By::Button(_)));
     holding.hold = Some(hold);
     let count = holding.count;
     #[cfg(target_os = "macos")]
-    crate::shell::hold_key::takes_escape(true);
+    {
+        use crate::shell::hold_key;
+        hold_key::takes_escape(true);
+        match by {
+            By::Key(code) => hold_key::begins(code),
+            By::Space => hold_key::begins(hold_key::SPACE),
+            By::Button(_) => {}
+        }
+    }
     cx.spawn(async move |cx: &mut AsyncApp| {
         loop {
             cx.background_executor().timer(LOOK).await;
@@ -160,18 +204,44 @@ pub fn release_mouse(at: Point<Pixels>, cx: &mut App) {
     }
 }
 
-/// The key with this code was let go, or a key it needs beside it.
-#[cfg(target_os = "macos")]
-pub fn release_key(code: u16, cx: &mut App) {
-    if held_by(cx) == Some(By::Key(code)) {
+/// The key with this code, which began a hold, was let go, or a key it needs beside it.
+#[cfg(any(target_os = "macos", test))]
+pub fn key_up(code: u16, cx: &mut App) {
+    is_up(By::Key(code), cx);
+}
+
+pub fn space_up(cx: &mut App) {
+    is_up(By::Space, cx);
+}
+
+/// Space goes down in the main window, or `repeats` there. Whether that goes no
+/// further: it held a call, and wasn't up since.
+pub fn takes_space(repeats: bool, cx: &mut App) -> bool {
+    if !repeats {
+        // Its letting go went to another app.
+        let holding = cx.default_global::<Holding>();
+        if holding.spent == Some(By::Space) {
+            holding.spent = None;
+        }
+    }
+    repeats && is_spent(By::Space, cx)
+}
+
+fn is_up(by: By, cx: &mut App) {
+    let holding = cx.default_global::<Holding>();
+    if holding.spent == Some(by) {
+        holding.spent = None;
+    }
+    if held_by(cx) == Some(by) {
         release(true, cx);
     }
 }
 
-pub fn release_space(cx: &mut App) {
-    if held_by(cx) == Some(By::Space) {
-        release(true, cx);
-    }
+/// Whether `by` still is down since it began a hold, over by now or not: it begins
+/// nothing more.
+pub fn is_spent(by: By, cx: &App) -> bool {
+    cx.try_global::<Holding>()
+        .is_some_and(|h| h.spent == Some(by))
 }
 
 /// What holds it.
@@ -210,9 +280,13 @@ fn end(on_button: bool, taken_away: bool, cx: &mut App) {
             });
         }
         Talks::Dictation { composer, began } => {
-            let _ = hold.window.update(cx, |_, window, cx| {
+            let told = hold.window.update(cx, |_, window, cx| {
                 composer.update(cx, |c, cx| c.let_go(end, began, taken_away, window, cx))
             });
+            // Closed, and its message box lives on with what listens for it.
+            if told.is_err() {
+                let _ = composer.update(cx, |c, cx| c.window_gone(cx));
+            }
         }
     });
 }
@@ -234,7 +308,7 @@ fn look(count: u64, cx: &mut App) -> bool {
         return false;
     };
     let (by, talks, window) = (hold.by, hold.talks.clone(), hold.window);
-    let (in_front, seen_down) = (hold.in_front, hold.seen_down);
+    let (in_front, unseen) = (hold.in_front, hold.unseen);
     let over = match &talks {
         Talks::Call(number) => cx.try_global::<AppState>().is_none_or(|s| {
             let call = s.stores.call.read(cx);
@@ -244,7 +318,7 @@ fn look(count: u64, cx: &mut App) -> bool {
             *began
                 && composer
                     .upgrade()
-                    .is_none_or(|c| !c.read(cx).is_dictating(cx))
+                    .is_none_or(|c| !c.read(cx).is_listening(cx))
         }
     };
     if over {
@@ -252,46 +326,66 @@ fn look(count: u64, cx: &mut App) -> bool {
         return false;
     }
     let active = window.update(cx, |_, window, _| window.is_window_active());
-    if in_front && !active.unwrap_or(false) {
+    if !active.is_ok_and(|active| active || !in_front) {
         take_away(cx);
         return false;
     }
-    match is_down(by) {
-        Some(true) => {
-            if let Some(hold) = cx.default_global::<Holding>().hold.as_mut() {
-                hold.seen_down = true;
-            }
-        }
-        Some(false) if seen_down => {
-            // Up, and nobody said so. Where the mouse was, isn't known.
-            release(!matches!(by, By::Button(_)), cx);
-            return false;
-        }
-        _ => {}
+    let down = is_down(by);
+    if down == Some(false) && unseen <= 1 {
+        // Up, and nobody said so. Where the mouse was, isn't known.
+        release(!matches!(by, By::Button(_)), cx);
+        return false;
+    }
+    if let (Some(down), Some(hold)) = (down, cx.default_global::<Holding>().hold.as_mut()) {
+        hold.unseen = if down { 0 } else { unseen - 1 };
     }
     true
 }
 
 /// Whether the system says that `by` is down; None where it can't be asked.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 fn is_down(by: By) -> Option<bool> {
     Some(crate::shell::hold_key::is_down(by))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(not(target_os = "macos"), not(test)))]
 fn is_down(_: By) -> Option<bool> {
     None
 }
 
-/// The key that is down, where its letting go is heard of.
-#[cfg(target_os = "macos")]
-pub fn pressed_key() -> Option<u16> {
-    crate::shell::hold_key::pressed()
+/// The press of the Dictate shortcut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Press {
+    /// Its key goes down now, and its letting go is heard of.
+    Down(By),
+    /// Its key is held down already.
+    Repeat(By),
+    /// From a menu, or where a letting go isn't heard of: a tap.
+    Tap,
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn pressed_key() -> Option<u16> {
-    None
+/// What the shortcut's action comes from. To be asked while it is handled.
+#[cfg(any(target_os = "macos", test))]
+pub fn press() -> Press {
+    #[cfg(not(test))]
+    let pressed = crate::shell::hold_key::pressed();
+    #[cfg(test)]
+    let pressed = tests::PRESSED.get();
+    match pressed {
+        Some(keys::Pressed::Down(code)) => Press::Down(By::Key(code)),
+        Some(keys::Pressed::Repeat(code)) => Press::Repeat(By::Key(code)),
+        None => Press::Tap,
+    }
+}
+
+#[cfg(not(any(target_os = "macos", test)))]
+pub fn press() -> Press {
+    Press::Tap
+}
+
+#[cfg(test)]
+fn is_down(_: By) -> Option<bool> {
+    tests::IS_DOWN.get()
 }
 
 /// A button that is held with the mouse: `press` as it goes down. Its own click is
@@ -315,4 +409,4 @@ pub fn holdable(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
