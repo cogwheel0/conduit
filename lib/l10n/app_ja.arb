@@ -7478,6 +7478,11 @@
     }
   },
   "hermesShowScheduledRunsAction": "表示",
+  "hermesGroupByProject": "プロジェクト別に表示",
+  "hermesGroupByProjectDescription": "Hermes のチャットを、それぞれが属するプロジェクトの下に表示します。",
+  "hermesGroupByProjectNeedsGateway": "Desktop Gateway 接続が必要です。",
+  "hermesNoProject": "プロジェクトなし",
+  "hermesProjectsTooOld": "チャットをプロジェクト別に表示するには Hermes を更新してください。",
   "voiceCallLibreChatUnavailable": "LibreChat のチャットでは音声通話を利用できません。",
   "voiceCallModelRequired": "音声通話を始める前にモデルを選択してください。",
   "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},

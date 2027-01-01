@@ -563,15 +563,18 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
         if (ownerMarker != null &&
             ownerUserId != null &&
             ownerUserId.isNotEmpty) {
-          for (final key in openWebUiAccountOwnerProofKeys(ownerMarker)) {
-            await HermesMixedSessionBindingTrustStore.forgetStorageAccount(
-              HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
-                serverId: accountId,
-                userId: ownerUserId,
-                tokenFingerprint: key,
+          // Each is tried before the first failure is thrown.
+          await Future.wait([
+            for (final key in openWebUiAccountOwnerProofKeys(ownerMarker))
+              HermesMixedSessionBindingTrustStore.forgetStorageAccount(
+                HermesMixedSessionBindingTrustStore
+                    .durableStorageAccountIdentity(
+                      serverId: accountId,
+                      userId: ownerUserId,
+                      tokenFingerprint: key,
+                    ),
               ),
-            );
-          }
+          ]);
         }
       });
       await attempt(() => ref.read(openWebUiDatabasePurgeProvider)(accountId));

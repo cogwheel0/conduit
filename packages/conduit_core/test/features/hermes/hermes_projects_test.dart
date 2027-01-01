@@ -579,6 +579,41 @@ void main() {
     );
   });
 
+  for (final often in [true, false]) {
+    test('the project with the newest chat is on top within a minute while the '
+        'list is open, ${often ? 'however often it is' : 'though it is not'} '
+        'asked for', () {
+      shown(
+        tree: () => {
+          'projects': [
+            _project('p1', ['a'], name: 'Harbour'),
+            _project('p2', ['b'], name: 'Garden'),
+            _home(['c']),
+          ],
+        },
+        (async, gateway, rest, container) {
+          // A window: it asks as it opens, and when it is told.
+          List<Object?>? window = groups(container);
+          container.listen(
+            hermesProjectsProvider,
+            (_, _) => window = groups(container),
+          );
+          check(window).isNotNull().deepEquals(['Harbour: a', 'Garden: b', '-: c']);
+          rest.ids = ['b', 'a', 'c'];
+          container.invalidate(hermesSessionsProvider);
+          async.elapse(const Duration(seconds: 12));
+          window = groups(container);
+          check(window).isNotNull().deepEquals(['Harbour: a', 'Garden: b', '-: c']);
+          for (var i = 0; i < 5; i++) {
+            async.elapse(const Duration(seconds: 10));
+            if (often) window = groups(container);
+          }
+          check(window).isNotNull().deepEquals(['Garden: b', 'Harbour: a', '-: c']);
+        },
+      );
+    });
+  }
+
   group('a tree that can\'t be read leaves the list as it is:', () {
     for (final (what, answer) in <(String, Object? Function())>[
       ('broken', () => {'projects': 'x'}),
@@ -695,6 +730,38 @@ void main() {
     });
   });
 
+  for (final refused in const [
+    PreferenceKeys.hermesProjectPlaces,
+    PreferenceKeys.hermesClosedProjects,
+  ]) {
+    test("with $refused refused, the rest of a connection's projects is "
+        'forgotten, and the failure told', () async {
+      var refuses = false;
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async =>
+            refuses && key == refused ? false : null,
+      );
+      addTearDown(PreferencesStore.debugReset);
+      for (final scope in ['gone', 'stays']) {
+        await HermesProjectPlacesStore.keep(scope, {
+          'tides': HermesProject.of('/srv/pier', 'Harbour', null),
+        });
+        await HermesProjectPlacesStore.keepClosed(scope, {'/srv/pier'});
+      }
+      refuses = true;
+      await check(
+        HermesProjectPlacesStore.clearScopes((scope) => scope == 'gone'),
+      ).throws<StateError>();
+      final placesRefused = refused == PreferenceKeys.hermesProjectPlaces;
+      check(HermesProjectPlacesStore.of('gone') != null).equals(placesRefused);
+      check(HermesProjectPlacesStore.closed('gone').isNotEmpty)
+          .equals(!placesRefused);
+      check(HermesProjectPlacesStore.of('stays')).isNotNull();
+      check(HermesProjectPlacesStore.closed('stays')).isNotEmpty();
+    });
+  }
+
   test('switched off again, nothing of it is kept', () {
     shown(
       tree: () => {
@@ -705,6 +772,14 @@ void main() {
       (async, gateway, rest, container) {
         check(HermesProjectPlacesStore.of(hermesSetAsideScope(config)))
             .isNotNull();
+        final closed = container.read(hermesClosedProjectsProvider.notifier);
+        final harbour = HermesProject.of('p1', 'Harbour', null);
+        for (final project in [harbour, null, harbour, harbour]) {
+          closed.toggle(project);
+        }
+        async.elapse(_second);
+        check(HermesProjectPlacesStore.closed(hermesSetAsideScope(config)))
+            .deepEquals({'', 'p1'});
         unawaited(
           container
               .read(appSettingsProvider.notifier)
@@ -712,9 +787,13 @@ void main() {
         );
         async.elapse(_second);
         check(groups(container)).isNull();
-        check(store.getStringList(PreferenceKeys.hermesProjectPlaces))
-            .isNotNull()
-            .isEmpty();
+        check(container.read(hermesClosedProjectsProvider)).isEmpty();
+        for (final key in [
+          PreferenceKeys.hermesProjectPlaces,
+          PreferenceKeys.hermesClosedProjects,
+        ]) {
+          check(store.getStringList(key)).isNotNull().isEmpty();
+        }
       },
     );
   });
