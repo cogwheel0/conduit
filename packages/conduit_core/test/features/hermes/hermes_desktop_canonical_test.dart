@@ -1743,7 +1743,7 @@ void main() {
           answers: {'q0': answer},
         );
 
-        await check(give('none')).throws<HermesDesktopRpcException>();
+        await check(give('none')).throws<HermesDecisionAnswerUncertain>();
         await _settle();
         await check(give('none')).throws<HermesDecisionAlreadySettled>();
         check(asked).equals(wire == 'unlisted' ? 1 : 2);
@@ -2972,8 +2972,9 @@ void main() {
       gateway.incoming.addError(StateError('dropped'));
 
       check(await changed).equals('local-1');
-      check(service.queuedTurnsFor('local-1')).isNull();
+      check(service.queueIsListed('local-1')).isFalse();
       check(await service.readQueue('local-1')).isNotNull().length.equals(1);
+      check(service.queueIsListed('local-1')).isTrue();
     });
 
     test('an edit replaces the turn under its own submission id', () async {

@@ -18,9 +18,15 @@ impl ApprovalsView {
         Some((id, name))
     }
 
+    /// As the sidebar names it: an untitled Hermes chat goes by its first words.
     fn name_of(&self, id: &str, cx: &App) -> String {
         let (areas, rooms) = (&self.stores.areas, &self.stores.hermes_rooms);
         crate::desktop::hermes_chat_title(id, areas.read(cx), rooms.read(cx))
+            .or_else(|| {
+                let session = id.strip_prefix("local:hermes_")?;
+                let session = areas.read(cx).hermes_session(session)?;
+                Some(crate::views::sidebar::hermes_title(session, cx.l10n()))
+            })
             .or_else(|| {
                 let listed = self.stores.chat_list.read(cx).find(id)?;
                 Some(listed.title.trim().to_string()).filter(|title| !title.is_empty())
@@ -66,6 +72,9 @@ mod tests {
         let listed: HermesSessions = serde_json::from_value(json!({"sessions": [
             {"id": "s1", "chatId": "local:hermes_s1", "title": "Tide tables"},
             {"id": "s2", "chatId": "local:hermes_s2", "title": "Slipway"},
+            {"id": "s3", "chatId": "local:hermes_s3", "title": "Untitled session",
+                "preview": "Is the tide out?\nAnd when is it in?"},
+            {"id": "s4", "chatId": "local:hermes_s4", "title": ""},
         ]}))
         .unwrap();
         b.stores
@@ -80,11 +89,15 @@ mod tests {
             .ui_requests
             .update(vcx, |u, cx| u.on_request(ask, cx));
         assert!(drawn("approval-chat", vcx), "another chat is open");
-        let name = |vcx: &mut VisualTestContext| {
-            b.view
-                .read_with(vcx, |v, cx| v.name_of("local:hermes_s1", cx))
-        };
-        assert_eq!(name(vcx), "Tide tables");
+        for (id, name) in [
+            ("local:hermes_s1", "Tide tables"),
+            ("local:hermes_s3", "Is the tide out?"),
+            ("local:hermes_s4", "Untitled Conversation"),
+            ("local:hermes_s5", "New Chat"),
+        ] {
+            let named = b.view.read_with(vcx, |v, cx| v.name_of(id, cx));
+            assert_eq!(named, name, "{id}");
+        }
 
         // It opens the chat, and answers nothing.
         let at = vcx.debug_bounds("approval-chat").unwrap().center();

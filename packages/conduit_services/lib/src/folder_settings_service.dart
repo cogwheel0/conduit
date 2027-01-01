@@ -18,7 +18,6 @@ import 'package:conduit_core/models/folder_overview.dart';
 import 'package:conduit_core/models/folder_icons.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/first_failure.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -214,6 +213,12 @@ final class FolderSettingsService {
         await notifier.editFolder(folder.id, name: name, icon: icon);
       } on FolderActionException catch (error) {
         throw folderActionRefusal(error);
+      } on Object catch (error) {
+        if (!refusedByServer(error)) rethrow;
+        throw const RpcError(
+          code: ConduitErrorCodes.serverError,
+          debugMessage: 'the server refused the change',
+        );
       }
       // Answered after a switch: the next account's folders keep theirs.
       ensureOwner();
@@ -243,13 +248,6 @@ final class FolderSettingsService {
         );
       } on FolderProjectWriteException catch (error) {
         throw _failure(error.reason);
-      }
-      // Pushed now, so the next chat in the folder already gets it; a
-      // failure leaves it queued for the next drain.
-      try {
-        await _container.read(syncEngineProvider.notifier).drainNow();
-      } on Object {
-        // Queued.
       }
     }
     refreshConversationsCache(_container, includeFolders: true);

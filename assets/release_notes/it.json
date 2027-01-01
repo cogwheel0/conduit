@@ -492,31 +492,35 @@
     {
       "version": "4.5.0",
       "title": "Novità",
-      "intro": "Ciao! Quello che non hai ancora inviato è di nuovo lì dopo un riavvio, con i suoi file, e così anche i messaggi che stavano ancora aspettando. Puoi tenere premuto il pulsante del microfono mentre parli, e le nuove chat possono andare in una cartella a tua scelta. Quello che Hermes dice prima di usare uno strumento ora resta nella risposta e, su Android, Conduit può prendere i colori dal tuo sfondo.",
+      "intro": "Ciao! Le risposte ora compaiono parola per parola a un ritmo costante, e la pagina resta dove stai leggendo, anche quando una risposta è finita. Quasi tutto quello che tocchi si vede subito, anche con un server lento. Quello che non hai ancora inviato è di nuovo lì dopo un riavvio, con i suoi file. Puoi tenere premuto il pulsante del microfono mentre parli, e le nuove chat possono andare in una cartella a tua scelta.",
       "bullets": [
         {
-          "text": "Messaggi non inviati: file, pagine web, note e conoscenze che hai aggiunto a un messaggio sono ancora lì dopo un riavvio, con il suo testo. I messaggi che aspettavano dietro una risposta, uno che LibreChat o Hermes non aveva ancora ricevuto e una modifica che non era partita tornano nella casella di testo della loro chat e partono quando li invii. Le chat temporanee e quelle che qualcuno ha condiviso con te non li conservano. Quello che condividi con Conduit va sotto a quello che avevi condiviso prima e non hai inviato.",
-          "icon": "direct"
-        },
-        {
-          "text": "Voce: attiva Tieni premuto per parlare in Impostazioni › Voce e tieni premuto il pulsante del microfono mentre parli. Una pausa non interrompe nulla. In una chiamata Standard, quando rilasci viene inviato quello che hai detto. Nella dettatura le parole vanno nella casella di testo, oppure vengono inviate se Invio automatico è attivo. Se rilasci accanto al pulsante, quello che hai detto viene scartato. La lettura ad alta voce inizia prima con un server lento, e una chiamata ti dice nella tua lingua perché non può iniziare o è terminata.",
-          "icon": "polish"
-        },
-        {
-          "text": "Open WebUI: scegli dove vanno le nuove chat in Impostazioni › Chat › Le nuove chat vanno in, oppure con Usa per le nuove chat nel menu di una cartella. Con Open WebUI 0.13.4 o successivo puoi scrivere in una chat che qualcuno ha condiviso con te, se consente le risposte. Quando i modelli del tuo server non si possono caricare, un messaggio lo dice subito. Se la sessione del tuo proxy di accesso è terminata, un messaggio in attesa lo dice e propone Accedi di nuovo tramite proxy.",
-          "icon": "direct"
-        },
-        {
-          "text": "Hermes: quello che dice prima di usare uno strumento resta nella risposta, e così il suo ragionamento, se il tuo Hermes lo mostra. Quello che stavi scrivendo in una chat di Hermes è di nuovo lì dopo un riavvio, le Stanze con qualcosa di nuovo hanno un punto, e uno strumento non riuscito lo dice nella tua lingua. Quando il tuo accesso a un Hermes con pagina di accesso è terminato, l'app lo dice e propone Accedi di nuovo.",
+          "text": "Da leggere se usi Hermes: nella versione 4.4.0, dopo aver aperto una chat di Hermes ed essere tornati indietro, il messaggio successivo nella chat precedente andava a Hermes, e con esso tutta la conversazione fino a quel punto. Ora è corretto, e ogni chat usa di nuovo il proprio modello.",
           "icon": "hermes"
         },
         {
-          "text": "Risposte e colori: le formule vengono disegnate anche nel ragionamento di un modello e nei link, restano nel loro elenco o nella loro tabella, e le matrici non si scompongono più. I blocchi di codice in elenchi e citazioni mantengono il loro posto, e copiando ottieni il codice esattamente com'è nella risposta. Copia con il ragionamento, nel menu Altro di una risposta, porta con sé il ragionamento del modello. Su Android 12 e versioni successive, Colori del dispositivo in Impostazioni › Aspetto dà a Conduit i colori del tuo sfondo.",
+          "text": "Risposte: le parole arrivano in modo regolare invece che a scatti, con ogni server e modello. Dopo l'ultima parola non si muove più nulla, e i messaggi precedenti non spariscono più per un momento quando chiedi di nuovo o modifichi una domanda. Una risposta avviata su un altro dispositivo continua nella chat aperta. Le formule vengono disegnate anche nel ragionamento di un modello, e Copia con il ragionamento è nel menu Altro di una risposta.",
           "icon": "polish"
         },
         {
-          "text": "Account: quando il tuo server LibreChat passa a https, accedi lì e il tuo account si sposta con te, con chat e bozze. Cambiare account porta direttamente a quello successivo, e i messaggi in attesa sono nelle loro chat quando torni. L'uscita avvisa prima se verranno eliminate chat o note che sono solo su questo dispositivo. Se le notifiche sono attive nel tuo account e a questo dispositivo non è mai stato chiesto, Conduit chiede una volta se può inviarle.",
+          "text": "Subito: appena tocchi Invia, il messaggio è nella chat e la casella di testo è vuota. Fissare, spostare, rinominare, archiviare ed eliminare chat, le modifiche alle cartelle, e reazioni, modifiche e messaggi nei canali si vedono immediatamente. Se il tuo server rifiuta qualcosa, torna com'era e l'app lo dice.",
           "icon": "direct"
+        },
+        {
+          "text": "Messaggi non inviati: file, pagine web, note e conoscenze che hai aggiunto a un messaggio sono ancora lì dopo un riavvio, con il suo testo. I messaggi che aspettavano dietro una risposta, o che LibreChat o Hermes non aveva ancora ricevuto, tornano nella casella di testo della loro chat e partono quando li invii. Le chat temporanee e quelle che qualcuno ha condiviso con te non li conservano.",
+          "icon": "direct"
+        },
+        {
+          "text": "Voce e colori: attiva Tieni premuto per parlare in Impostazioni › Voce e tieni premuto il pulsante del microfono mentre parli. Quando rilasci, quello che hai detto viene inviato in una chiamata Standard e va nella casella di testo nella dettatura. Se rilasci accanto al pulsante, viene scartato. Su Android 12 e versioni successive, Colori del dispositivo in Impostazioni › Aspetto dà a Conduit i colori del tuo sfondo.",
+          "icon": "polish"
+        },
+        {
+          "text": "Open WebUI e account: scegli dove vanno le nuove chat in Impostazioni › Chat › Le nuove chat vanno in. Con Open WebUI 0.13.4 o successivo puoi scrivere in una chat che qualcuno ha condiviso con te, se consente le risposte. Quando il tuo server LibreChat passa a https, accedi lì e il tuo account si sposta con te. Un server che raggiungi con il Tailscale integrato in Conduit risponde di nuovo dopo che Conduit è stato in background. L'uscita avvisa prima se verranno eliminate chat o note che sono solo su questo dispositivo.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: una risposta continua quando chiudi l'app ed è lì quando torni, con il pulsante per fermarla e con quello che Hermes ti chiede. Quello che dice prima di usare uno strumento resta nella risposta, e così il suo ragionamento, se il tuo Hermes lo mostra. Le Stanze con qualcosa di nuovo hanno un punto. Quando il tuo accesso a un Hermes con pagina di accesso è terminato, l'app propone Accedi di nuovo.",
+          "icon": "hermes"
         }
       ]
     }
