@@ -196,6 +196,11 @@ void main() {
       if (linger > Duration.zero) {
         await shown.future;
         shown = Completer<void>();
+        // They stay as the chat is read again before the server has saved them.
+        await container
+            .read(syncEngineProvider.notifier)
+            .pullChatNow(open.chatId);
+        check(await open.suggested()).deepEquals(_asked);
       }
       // Then it saves them, with no new date for the chat.
       final history =
@@ -211,25 +216,6 @@ void main() {
       check(await open.suggested()).deepEquals(_asked);
     });
   }
-
-  test('suggestions that came over the socket stay as the chat is read again '
-      'before the server has saved them', () async {
-    final open = await _OpenChat.start(linger: const Duration(minutes: 1));
-    final told = Completer<void>();
-    open.events.attach('window', (envelope) {
-      if (envelope.event == ConduitEvents.chatsChanged &&
-          envelope.payload['chatId'] == open.chatId &&
-          !told.isCompleted) {
-        told.complete();
-      }
-    });
-    open.tellSuggestions();
-    await told.future;
-    await open.runtime.container
-        .read(syncEngineProvider.notifier)
-        .pullChatNow(open.chatId);
-    check(await open.suggested()).deepEquals(_asked);
-  });
 
   test('a chat still marked as another account comes into use is not read '
       'under that one', () async {
