@@ -2,12 +2,13 @@
 //! whichever account is in charge: soon at first, then once a minute, and only
 //! while the main window is on screen. The daemon has no trigger of its own; a
 //! window's `chats.list` is what has it pull. Hermes's lists likewise, while the
-//! sidebar shows them: nothing else tells that the gateway is back.
+//! sidebar shows them: nothing else tells that the gateway is back. One of them
+//! read then has the others that failed read at once.
 //!
 //! A list that was read ends it, and so does another account or a sign-out
 //! (the store starts over without a sync state).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -65,6 +66,36 @@ pub(crate) fn wire_in(stores: &Stores, visible: Visible, cx: &mut App) {
         shown,
         cx,
     );
+    follow_hermes_back(stores, cx);
+}
+
+/// One of Hermes's lists that is read after it had failed has the others that
+/// failed read at once, and what they said of the outage goes.
+fn follow_hermes_back(stores: &Stores, cx: &mut App) {
+    let rooms = stores.hermes_rooms.clone();
+    let failed = Cell::new(false);
+    cx.observe(&stores.areas, move |areas, cx| {
+        let areas = areas.read(cx);
+        let had = failed.replace(areas.failed.contains(&Area::Hermes));
+        if had && !failed.get() && areas.hermes.is_some() {
+            rooms.update(cx, |r, cx| r.hermes_is_back(cx));
+        }
+    })
+    .detach();
+    let areas = stores.areas.clone();
+    let failed = Cell::new((false, false));
+    cx.observe(&stores.hermes_rooms, move |rooms, cx| {
+        let store = rooms.read(cx);
+        let now = store.failed_lists();
+        let had = failed.replace(now);
+        if had.0 && !now.0 && store.bots.is_some() || had.1 && !now.1 && store.rooms.is_some() {
+            rooms.update(cx, |r, cx| r.hermes_is_back(cx));
+            if areas.read(cx).failed.contains(&Area::Hermes) {
+                areas.update(cx, |a, cx| a.read_failed_hermes_again(true, cx));
+            }
+        }
+    })
+    .detach();
 }
 
 /// Whether [`AreasStore::read_failed_hermes_again`] has something to read.

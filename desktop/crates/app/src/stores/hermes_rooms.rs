@@ -129,6 +129,10 @@ pub struct HermesRoomsStore {
     /// Somebody asked for the read that is out, or for one it replaced.
     bots_asked: bool,
     rooms_asked: bool,
+    /// Each has another read left before its failure is told
+    /// ([`Self::hermes_is_back`]).
+    bots_again: bool,
+    rooms_again: bool,
     /// Rooms Mark All as Read is marking: they show as read whatever a list
     /// read meanwhile says, until it answers.
     read_held: HashSet<String>,
@@ -523,6 +527,8 @@ impl HermesRoomsStore {
         self.rooms_out = false;
         self.bots_asked = false;
         self.rooms_asked = false;
+        self.bots_again = false;
+        self.rooms_again = false;
     }
 
     /// Another account (or none): everything goes.
@@ -558,6 +564,11 @@ impl HermesRoomsStore {
         self.bots_failed.is_some() || self.rooms_failed.is_some()
     }
 
+    /// The bots' and the rooms' last read failed.
+    pub fn failed_lists(&self) -> (bool, bool) {
+        (self.bots_failed.is_some(), self.rooms_failed.is_some())
+    }
+
     /// The lists alone. `asked`: by somebody, who then waits for a read that
     /// is out too.
     pub fn read_failed_lists_again(&mut self, asked: bool, cx: &mut Context<Self>) {
@@ -579,6 +590,16 @@ impl HermesRoomsStore {
                 self.changed(cx);
             }
         }
+    }
+
+    /// Another of Hermes's lists was read after it had failed: the gateway is
+    /// back. What failed here meanwhile is read at once, and not told unless it
+    /// fails twice more, as the core's `hermesListsReturningProvider` has it on
+    /// the phones.
+    pub fn hermes_is_back(&mut self, cx: &mut Context<Self>) {
+        self.bots_again = self.bots_failed.is_some();
+        self.rooms_again = self.rooms_failed.is_some();
+        self.read_failed_lists_again(true, cx);
     }
 
     /// Whether the bots could not be read. Having listed none before is no
@@ -637,6 +658,11 @@ impl HermesRoomsStore {
                             s.bots_failed = Failure::of(&e);
                         }
                     }
+                    let again = std::mem::take(&mut s.bots_again);
+                    if again && s.bots_failed == Some(Failure::Other) {
+                        s.read_bots(cx);
+                        s.bots_asked = true;
+                    }
                     s.changed(cx);
                 });
             }),
@@ -679,6 +705,11 @@ impl HermesRoomsStore {
                                 rooms.failed = true;
                             }
                         }
+                    }
+                    let again = std::mem::take(&mut s.rooms_again);
+                    if again && s.rooms_failed == Some(Failure::Other) {
+                        s.read_rooms(cx);
+                        s.rooms_asked = true;
                     }
                     s.changed(cx);
                 });

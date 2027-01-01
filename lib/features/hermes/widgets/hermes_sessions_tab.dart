@@ -29,6 +29,7 @@ import 'package:conduit_core/features/hermes/models/hermes_job.dart'
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_lists_return.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
@@ -202,7 +203,12 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     final botsAsync = ref.watch(hermesBotsProvider);
     final service = ref.watch(hermesApiServiceProvider);
     final listed = hermesStillRead(service, botsAsync);
-    final failed = tellFailure && botsAsync.hasError;
+    final failed =
+        tellFailure &&
+        botsAsync.hasError &&
+        !ref
+            .watch(hermesListsReturningProvider)
+            .contains(hermesBotsProvider);
     final bots = listed ?? const <HermesBot>[];
     if (bots.isEmpty && !failed) return const [];
     final expanded = ref.watch(hermesShowBotsProvider);
@@ -302,7 +308,10 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     );
     // The archived list has its own loading and failure: neither reads as
     // having no archived chats.
-    final archivedFailed = archivedAsync.hasError;
+    final returning = ref.watch(hermesListsReturningProvider);
+    final archivedFailed =
+        archivedAsync.hasError &&
+        !returning.contains(hermesArchivedSessionsProvider);
     final archivedLoading =
         archivedAsync.isLoading &&
         hermesStillRead(service, archivedAsync) == null;
@@ -420,15 +429,16 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     if (sessionsAsync.hasError &&
         (kept.isNotEmpty || archivedListed.isNotEmpty)) {
       return [
-        SliverToBoxAdapter(
-          child: HermesListLoadError(
-            key: const ValueKey<String>('hermes-sessions-error'),
-            error: sessionsAsync.error,
-            reading: sessionsAsync.isLoading,
-            message: l10n.hermesConversationsLoadError,
-            onRetry: readAgain,
+        if (!returning.contains(hermesSessionsProvider))
+          SliverToBoxAdapter(
+            child: HermesListLoadError(
+              key: const ValueKey<String>('hermes-sessions-error'),
+              error: sessionsAsync.error,
+              reading: sessionsAsync.isLoading,
+              message: l10n.hermesConversationsLoadError,
+              onRetry: readAgain,
+            ),
           ),
-        ),
         ...rows(kept),
       ];
     }

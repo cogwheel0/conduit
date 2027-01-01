@@ -753,6 +753,44 @@ void main() {
         expect(retry, findsNothing);
       }
 
+      // As the gateway comes back the chats are read first. What failed while it
+      // was away is read at once, and isn't told meanwhile.
+      const errors = [
+        'hermes-bots-error',
+        'hermes-rooms-error',
+        'hermes-archived-sessions-error',
+      ];
+      for (final lasts in [false, true]) {
+        failing.addAll(['sessions', ...sections]);
+        container
+          ..invalidate(hermesSessionsProvider)
+          ..invalidate(hermesArchivedSessionsProvider)
+          ..invalidate(hermesBotsProvider)
+          ..invalidate(hermesRoomsProvider);
+        await settle();
+        lasts ? failing.remove('sessions') : failing.clear();
+        reads.clear();
+        container
+          ..invalidate(hermesSessionsProvider)
+          ..read(hermesSessionsProvider);
+        slow = Completer();
+        await settle();
+        expect(reads, unorderedEquals(['sessions', ...sections]));
+        for (final key in errors) {
+          expect(find.byKey(ValueKey(key)), findsNothing);
+        }
+        slow!.complete();
+        slow = null;
+        await settle();
+        for (final key in errors) {
+          expect(
+            find.byKey(ValueKey(key)),
+            lasts ? findsOneWidget : findsNothing,
+          );
+        }
+      }
+      failing.clear();
+
       // A pull reads them all.
       reads.clear();
       await tester.fling(
