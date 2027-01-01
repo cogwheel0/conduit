@@ -6134,6 +6134,7 @@
   "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。此伺服器網頁中的部分即時視訊無法使用。",
   "toolSignInNotSetUp": "此工具的登入未在伺服器上正確設定。請聯絡管理員。",
   "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。",
+  "toolMessageSentWithout": "訊息已在不使用 {tool} 的情況下傳送。",
   "toolSignInsTitle": "工具登入",
   "toolSignInsDescription": "你在此伺服器上自行登入的工具",
   "toolSignInsNone": "你未登入任何工具。",

@@ -46,6 +46,12 @@ pub fn install(stores: &Stores, cx: &mut App) {
     .detach();
 }
 
+/// What "Saved" is about: apart from the refusal, whose words a later save must not
+/// take away.
+pub(super) fn about_saved(folder_id: &str) -> String {
+    format!("folder-saved:{folder_id}")
+}
+
 fn say(stores: &Stores, refused: &FolderChangeRefused, cx: &mut App) {
     let text = cx.l10n().folder_change_refused(&refused.name);
     let change = refused.change.clone();
@@ -57,6 +63,10 @@ fn say(stores: &Stores, refused: &FolderChangeRefused, cx: &mut App) {
         ..Default::default()
     };
     let asked = account(stores, cx);
+    let saved = about_saved(&change.id);
+    stores
+        .toasts
+        .update(cx, |t, cx| t.dismiss_about(&saved, cx));
     offer_again(stores.clone(), text, chosen, change.id, asked, cx);
 }
 
@@ -108,5 +118,58 @@ mod tests {
             assert_eq!(s.initial.system_prompt, "As it was.");
             assert_eq!(s.failure.as_deref(), Some(toast.message.as_str()));
         });
+    }
+
+    /// A save is told as "Saved" before the server has it. Refused, only the refusal
+    /// stands, and another folder's "Saved" stays.
+    #[gpui_kit::test]
+    fn a_refusal_takes_the_saved_of_its_folder_away(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let folder = |id: &str, prompt: &str| {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "name": "Trips", "systemPrompt": prompt,
+                "canRename": true, "canWrite": true, "canEditSystemPrompt": true
+            }))
+            .unwrap()
+        };
+        vcx.update(|_, cx| install(&stores, cx));
+        let said = |vcx: &mut gpui_kit::VisualTestContext| -> Vec<String> {
+            stores.toasts.read_with(vcx, |t, _| {
+                t.toasts.iter().map(|t| t.message.clone()).collect()
+            })
+        };
+        for id in ["f1", "f2"] {
+            daemon.returns::<methods::FoldersGet>(folder(id, "As it was."));
+            daemon.returns::<methods::FoldersUpdate>(folder(id, "Plan by train."));
+            vcx.update(|window, cx| super::super::open(stores.clone(), id, window, cx));
+            vcx.run_until_parked();
+            let settings = vcx
+                .update(|_, cx| sheet::current::<FolderSettingsSheet>(cx))
+                .expect("Folder Settings");
+            settings.update_in(vcx, |s, window, cx| {
+                s.type_prompt("Plan by train.", window, cx);
+                s.save(window, cx);
+            });
+            vcx.run_until_parked();
+        }
+        let saved = vcx.update(|_, cx| cx.l10n().saved());
+        assert_eq!(said(vcx), [saved.clone(), saved.clone()]);
+
+        let event: FolderChangeRefused = serde_json::from_value(serde_json::json!({
+            "name": "Trips", "change": {"id": "f1", "systemPrompt": "Plan by train."}
+        }))
+        .unwrap();
+        let text = vcx.update(|_, cx| cx.l10n().folder_change_refused("Trips"));
+        stores.connection.update(vcx, |_, cx| {
+            cx.emit(ConnectionEvent::Daemon(Box::new(
+                Event::FoldersChangeRefused(event),
+            )))
+        });
+        vcx.run_until_parked();
+        assert_eq!(said(vcx), [saved, text]);
+        let left = stores
+            .toasts
+            .read_with(vcx, |t, _| t.toasts[0].about.clone());
+        assert_eq!(left, Some(about_saved("f2")));
     }
 }

@@ -613,7 +613,7 @@ void main() {
           ),
           hostChatChangeRefusedProvider.overrideWith(
             (ref) =>
-                (refusal, title) =>
+                (refusal, _, title) =>
                     ref.read(chatRefusalNoticesProvider).add(refusal, title),
           ),
           hostFolderChangeRefusedProvider.overrideWith(

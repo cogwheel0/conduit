@@ -1,0 +1,55 @@
+{
+  "sessions": [
+    {
+      "id": "s7",
+      "chatId": "local:hermes_s7",
+      "title": "",
+      "pinned": false,
+      "archived": false,
+      "hidden": false,
+      "running": false,
+      "unread": true
+    },
+    {
+      "id": "s8",
+      "chatId": "local:hermes_s8",
+      "title": "",
+      "pinned": false,
+      "archived": false,
+      "hidden": false,
+      "running": false
+    },
+    {
+      "id": "s9",
+      "chatId": "local:hermes_s9",
+      "title": "",
+      "pinned": false,
+      "archived": false,
+      "hidden": false,
+      "running": false
+    }
+  ],
+  "archived": [],
+  "archivedFailed": false,
+  "hiddenScheduledRuns": 0,
+  "projects": [
+    {
+      "id": "p_0f3a",
+      "name": "Harbour site",
+      "color": "#3b82f6",
+      "unread": true,
+      "sessionIds": [
+        "s7"
+      ]
+    },
+    {
+      "name": "",
+      "unread": false,
+      "sessionIds": [
+        "s8"
+      ]
+    }
+  ],
+  "canGroupByProject": true,
+  "projectsTooOld": false
+}

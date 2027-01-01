@@ -3744,6 +3744,10 @@ pub enum StatusPhrase {
     /// signed in to. The description is the server's own line for it.
     #[serde(rename = "toolLeftOut")]
     ToolLeftOut,
+    /// The same once the user has signed in to `MessageStatusDto.tool`, in an answer
+    /// told as `toolLeftOut` before.
+    #[serde(rename = "sentWithoutTool")]
+    SentWithoutTool,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -3761,7 +3765,7 @@ pub struct MessageStatusDto {
     /// its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
-    /// The tool `hermesToolFailed` or `toolLeftOut` names.
+    /// The tool `hermesToolFailed`, `toolLeftOut` or `sentWithoutTool` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
@@ -5992,6 +5996,10 @@ pub struct ChatChangeRefused {
     pub refusal: ChatRefusalKind,
     /// The chat's title. Empty when it has none.
     pub title: String,
+    /// The chat, where its own settings weren't taken. Null where they were, as
+    /// its pin, archive, folder or name was refused alone, or its delete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_of: Option<String>,
 }
 
 /// What a chat's More menu offers for its own settings (Open WebUI only).
@@ -10619,6 +10627,40 @@ pub struct HermesSessions {
     /// with Show.
     #[serde(default)]
     pub hidden_scheduled_runs: i64,
+    /// The conversations that are not pinned, by project, in the order to show
+    /// them in. Any in no group here stand above them: nobody knows yet where they
+    /// belong. Null: the list is not grouped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<Vec<HermesProjectGroupDto>>,
+    /// Group by Project (`AppSettings.hermesGroupByProject`) can be offered: the
+    /// connection is a Desktop Gateway.
+    #[serde(default)]
+    pub can_group_by_project: bool,
+    /// It is on, and this gateway is too old to say which project a chat is in.
+    #[serde(default)]
+    pub projects_too_old: bool,
+}
+
+/// One project's conversations in the Hermes list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesProjectGroupDto {
+    /// Hermes's id, by which a window keeps the group closed. Null for the
+    /// conversations in no project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Its name; empty for the conversations in none, which the window names.
+    #[serde(default)]
+    pub name: String,
+    /// `#rrggbb`, where somebody chose one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// One of its conversations is unread.
+    #[serde(default)]
+    pub unread: bool,
+    /// Its conversations, newest first (`HermesSessionDto.id`).
+    #[serde(default)]
+    pub session_ids: Vec<String>,
 }
 
 /// Params naming a Hermes session, job, or anything else by id.
@@ -18341,6 +18383,9 @@ pub struct AppSettingsDto {
     /// the other Hermes chats (a pinned one always is).
     #[serde(default = "default_app_settings_dto_hermes_show_scheduled_sessions")]
     pub hermes_show_scheduled_sessions: bool,
+    /// The Hermes chats stand under their projects (`HermesSessions.projects`).
+    #[serde(default)]
+    pub hermes_group_by_project: bool,
     /// Every message action, by id, in the order Settings lists them
     /// (core's catalog: `copy`, `tts`, `regenerate`, ...). Not a setting.
     #[serde(default)]
@@ -18383,6 +18428,7 @@ impl Default for AppSettingsDto {
             direct_voice_provider: None,
             hermes_show_scheduled_sessions: default_app_settings_dto_hermes_show_scheduled_sessions(
             ),
+            hermes_group_by_project: Default::default(),
             message_actions: Default::default(),
             default_inline_message_actions: Default::default(),
         }
@@ -18494,6 +18540,8 @@ pub struct AppSettingsPatch {
     pub direct_voice_provider: Option<DirectVoiceProviderDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hermes_show_scheduled_sessions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes_group_by_project: Option<bool>,
     /// `AppSettingsDto` field names to set back to null.
     #[serde(default)]
     pub clear: Vec<String>,
@@ -33941,6 +33989,7 @@ pub mod conformance {
         "HermesProcessKill",
         "HermesProcessRef",
         "HermesProfiles",
+        "HermesProjectGroupDto",
         "HermesProviderPlanDto",
         "HermesQueueResult",
         "HermesQueuedTurnDto",
@@ -34866,6 +34915,7 @@ pub mod conformance {
             "HermesProcessKill" => roundtrip::<super::HermesProcessKill>(json),
             "HermesProcessRef" => roundtrip::<super::HermesProcessRef>(json),
             "HermesProfiles" => roundtrip::<super::HermesProfiles>(json),
+            "HermesProjectGroupDto" => roundtrip::<super::HermesProjectGroupDto>(json),
             "HermesProviderPlanDto" => roundtrip::<super::HermesProviderPlanDto>(json),
             "HermesQueueResult" => roundtrip::<super::HermesQueueResult>(json),
             "HermesQueuedTurnDto" => roundtrip::<super::HermesQueuedTurnDto>(json),
@@ -35442,8 +35492,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x486ad13619ca, // dto ApiKeyValue
     0xf41f2ea12733, // dto AppPreferences
     0x485ab71f134b, // dto AppPreferencesPatch
-    0x00c271929c60, // dto AppSettingsDto
-    0x8170f15aa0d9, // dto AppSettingsPatch
+    0xd6ec304b7988, // dto AppSettingsDto
+    0xa017d915a07c, // dto AppSettingsPatch
     0xf74809891234, // dto AppleCommand
     0x76b21f34c943, // dto AppleEngineStatus
     0x53b9a323467e, // dto AppleGeneration
@@ -35556,7 +35606,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc13380fd65bc, // dto ChannelUnsentDto
     0x8219208b22be, // dto ChannelUser
     0x243ba0b41570, // dto ChatAbilities
-    0x2ee814e793ca, // dto ChatChangeRefused
+    0x751d3f83ff63, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
     0xc04c4715e8de, // dto ChatDataSummary
@@ -35792,6 +35842,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x21a81f657dfd, // dto HermesProcessKill
     0xebab55fa6f7c, // dto HermesProcessRef
     0x0f8aba4dc58a, // dto HermesProfiles
+    0x5268d7ef5e65, // dto HermesProjectGroupDto
     0xd92deb9658df, // dto HermesProviderPlanDto
     0xbe122f9cfb5f, // dto HermesQueueResult
     0x0b200e788230, // dto HermesQueuedTurnDto
@@ -35822,7 +35873,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf74930ac564a, // dto HermesSessionSearchHitDto
     0x54e49436bf73, // dto HermesSessionSearchResults
     0xc8c9af6f7b29, // dto HermesSessionUpdate
-    0xd79599d8c0aa, // dto HermesSessions
+    0x5771c4f89a89, // dto HermesSessions
     0x9037816f95c8, // dto HermesSettingChange
     0xf505769c3ea7, // dto HermesSettingDto
     0xc94168c21e84, // dto HermesSettingSet
@@ -36387,7 +36438,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0x9d198fd196b5, // enum StatusPhrase
+    0x6162f5c9f8e7, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

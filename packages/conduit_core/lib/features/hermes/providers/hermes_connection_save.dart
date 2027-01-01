@@ -84,8 +84,17 @@ extension HermesConnectionSave on HermesConfigController {
   }
 
   /// What is unsent for the owner of [previous] goes, unless a connection has it
-  /// still.
+  /// still. So do the names of its projects, where [previous] is gone or has another
+  /// owner: signed out of, or on another server or profile.
   Future<void> _clearDraftsOf(HermesConnectionProfile? previous, Ref ref) async {
+    if (previous != null) {
+      final now = _profile(previous.id);
+      if (now == null ||
+          HermesConnectionStore.draftOwner(now) !=
+              HermesConnectionStore.draftOwner(previous)) {
+        await _forgetProjectsOf(previous.id);
+      }
+    }
     if (_retireDraftsOf(previous)) {
       await clearGoneHermesDrafts(ref, draftOwnerGone);
     }

@@ -11538,6 +11538,15 @@
       }
     }
   },
+  "toolMessageSentWithout": "Wiadomość została wysłana bez narzędzia {tool}.",
+  "@toolMessageSentWithout": {
+    "description": "Status line in an answer, in place of toolSignInMessageSentWithout once the user has signed in to the tool: this answer went without it. tool is the tool's name.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
   "toolSignInsTitle": "Logowania do narzędzi",
   "toolSignInsDescription": "Narzędzia na tym serwerze, do których samodzielnie się zalogowano",
   "toolSignInsNone": "Nie zalogowano się do żadnego narzędzia.",
