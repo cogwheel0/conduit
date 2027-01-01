@@ -3464,6 +3464,10 @@
   },
   "terminalShells": "Powłoki",
   "terminalShellsNote": "Powłoka działa na serwerze, dopóki jej nie zakończysz, nawet gdy jej strona jest zamknięta.",
+  "terminalShellsNoteDirect": "Lista zawiera tylko powłoki uruchomione przez Conduit na tym urządzeniu.",
+  "@terminalShellsNoteDirect": {
+    "description": "Under the list of running shells of a terminal that several people may use with one key, before terminalShellsNote: shells begun elsewhere or by others are not in it."
+  },
   "terminalShellsNone": "Dla tej strony nie działa żadna powłoka.",
   "terminalShellsOtherChats": "W innych czatach",
   "terminalShellAnotherChat": "Inny czat",
@@ -5795,7 +5799,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Nie można utworzyć folderu.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Nie można zmienić nazwy folderu.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Zmień nazwę folderu",
   "@workspaceKnowledgeRenameFolder": {
@@ -6079,10 +6087,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Ta wersja zostanie usunięta. Tej operacji nie można cofnąć.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Wersja usunięta",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Nie można usunąć aktywnej wersji produkcyjnej.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -7715,6 +7719,12 @@
   "@markdownShowLess": {
     "description": "Action that collapses an expanded Markdown code block."
   },
+  "assistantCallEndsAfterAnswer": "Kończ połączenie po odpowiedzi",
+  "@assistantCallEndsAfterAnswer": {"description": "Settings › Voice: a switch. A call begun by the Android assistant, Siri or a Shortcut ends by itself after one answer."},
+  "assistantCallEndsAfterAnswerAndroid": "Połączenie rozpoczęte asystentem Androida kończy się, gdy otrzymasz odpowiedź. Jeśli odpowiedź zawiera pytanie do Ciebie na końcu, połączenie trwa dalej.",
+  "@assistantCallEndsAfterAnswerAndroid": {"description": "Explains assistantCallEndsAfterAnswer on Android."},
+  "assistantCallEndsAfterAnswerSiri": "Połączenie rozpoczęte przez Siri lub Skróty kończy się, gdy otrzymasz odpowiedź. Jeśli odpowiedź zawiera pytanie do Ciebie na końcu, połączenie trwa dalej.",
+  "@assistantCallEndsAfterAnswerSiri": {"description": "Explains assistantCallEndsAfterAnswer on iPhone and iPad. Siri and Shortcuts are Apple's names."},
   "voiceHoldToTalkDescription": "Przytrzymaj przycisk mikrofonu, gdy mówisz. Połączenia typu Standardowe zaczynają się wyciszone. Krótkie dotknięcie nadal włącza i wyłącza mikrofon.",
   "voiceCallHoldRelease": "Puść, aby wysłać",
   "voiceHoldRelease": "Puść, aby zakończyć",
@@ -11431,6 +11441,14 @@
   "chatShareUnavailableHermes": "Czaty Hermes nie mają linków do udostępnienia.",
   "chatShareUnavailableReadOnly": "Ten czat należy do kogoś innego, więc nie możesz go udostępnić.",
   "chatShareUnavailableUnsent": "Tego czatu nie ma jeszcze na Twoim serwerze. Udostępnisz go, gdy się tam znajdzie.",
+  "composerSkillsLeftOut": "Ten model nie może używać umiejętności z Open WebUI, więc zostaną wysłane jako zwykły tekst: {names}",
+  "@composerSkillsLeftOut": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "chatContextNotTaken": "Ten model nie może używać notatek, wiedzy ani stron internetowych. Usuń je, aby wysłać.",
   "visualizationFallbackTitle": "Wizualizacja",
   "visualizationDrawingPreview": "Rysowanie podglądu…",
@@ -11464,6 +11482,15 @@
   "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",
   "@toolSignInMessageSentWithout": {
     "description": "Status line in an answer: Open WebUI could not reach this tool because the user isn't signed in to it, and answered without it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "toolMessageSentWithout": "Wiadomość została wysłana bez narzędzia {tool}.",
+  "@toolMessageSentWithout": {
+    "description": "Status line in an answer, in place of toolSignInMessageSentWithout once the user has signed in to the tool: this answer went without it. tool is the tool's name.",
     "placeholders": {
       "tool": {
         "type": "String"

@@ -411,9 +411,10 @@ impl FolderSettingsSheet {
                     let l10n = cx.l10n().clone();
                     match result {
                         Ok(settings) => {
-                            s.stores
-                                .toasts
-                                .update(cx, |t, cx| t.show(NoticeLevel::Info, l10n.saved(), cx));
+                            let about = refused::about_saved(&s.folder_id);
+                            s.stores.toasts.update(cx, |t, cx| {
+                                t.show_about(NoticeLevel::Info, about, l10n.saved(), cx)
+                            });
                             // The sidebar shows the new name and icon.
                             s.stores.chat_list.update(cx, |c, cx| c.refresh(cx));
                             if s.edit == sent {

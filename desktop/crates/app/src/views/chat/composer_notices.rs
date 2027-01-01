@@ -35,6 +35,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::FolderModelsLeftOut => "folder-models",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
+        ComposerEvent::SkillsLeftOut { .. } | ComposerEvent::SkillsBack => "skills-left-out",
         ComposerEvent::ModelNotSelected(_)
         | ComposerEvent::ModelsNotRead(..)
         | ComposerEvent::NoModelChosen(_)
@@ -107,6 +108,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::KeptForAnswer { waits: true } => l10n.chat_branch_wait_for_send(),
         ComposerEvent::KeptForAnswer { waits: false } => l10n.chat_data_controls_response_running(),
         ComposerEvent::ContextLeftOut { names } => l10n.desktop_context_left_out(&names.join(", ")),
+        ComposerEvent::SkillsLeftOut { names } => l10n.composer_skills_left_out(&names.join(", ")),
         // The core's reason (`DirectAttachmentRefusal`) and the limit it met.
         ComposerEvent::DirectFileRefused {
             name,
@@ -163,7 +165,8 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         | ComposerEvent::ToolSignInBegun
         | ComposerEvent::ModelChosen
         | ComposerEvent::ApprovalModeChangeBegun
-        | ComposerEvent::ContextBack => return None,
+        | ComposerEvent::ContextBack
+        | ComposerEvent::SkillsBack => return None,
     })
 }
 

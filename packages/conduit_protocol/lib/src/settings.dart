@@ -190,6 +190,10 @@ abstract class AppSettingsDto with _$AppSettingsDto {
     /// Auto-Send in the chats that are not an Open WebUI account's
     /// (`ComposerOptions.accountAutoSend`).
     @Default(false) bool voiceAutoSendFinal,
+
+    /// Hold the microphone, or its key, to talk: in Standard calls, from their
+    /// start on, and in dictation.
+    @Default(false) bool voiceHoldToTalk,
     @Default('device') String ttsEngine,
 
     /// The device voice, by identifier and name.
@@ -210,6 +214,9 @@ abstract class AppSettingsDto with _$AppSettingsDto {
     /// The chats a scheduled agent starts each time it runs are listed with
     /// the other Hermes chats (a pinned one always is).
     @Default(true) bool hermesShowScheduledSessions,
+
+    /// The Hermes chats stand under their projects (`HermesSessions.projects`).
+    @Default(false) bool hermesGroupByProject,
 
     /// Every message action, by id, in the order Settings lists them
     /// (core's catalog: `copy`, `tts`, `regenerate`, ...). Not a setting.
@@ -251,6 +258,7 @@ abstract class AppSettingsPatch with _$AppSettingsPatch {
     int? voiceSilenceDuration,
     bool? voiceBargeInEnabled,
     bool? voiceAutoSendFinal,
+    bool? voiceHoldToTalk,
     String? ttsEngine,
     String? ttsVoice,
     String? ttsVoiceName,
@@ -259,6 +267,7 @@ abstract class AppSettingsPatch with _$AppSettingsPatch {
     double? ttsSpeed,
     DirectVoiceProviderDto? directVoiceProvider,
     bool? hermesShowScheduledSessions,
+    bool? hermesGroupByProject,
 
     /// [AppSettingsDto] field names to set back to null.
     @Default(<String>[]) List<String> clear,

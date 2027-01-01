@@ -145,7 +145,11 @@ class CodeExecutionListView extends StatelessWidget {
       builder: (ctx) {
         final result = execution.result;
         return DraggableScrollableSheet(
-          initialChildSize: DraggableModalSheetSizes.initialChildSize,
+          initialChildSize: sheetOpenSize(
+            ctx,
+            DraggableModalSheetSizes.initialChildSize,
+            full: DraggableModalSheetSizes.maxChildSize,
+          ),
           maxChildSize: DraggableModalSheetSizes.maxChildSize,
           expand: false,
           builder: (_, controller) {

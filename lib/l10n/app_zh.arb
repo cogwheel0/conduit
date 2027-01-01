@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shell",
   "terminalShellsNote": "即使页面已关闭，Shell 也会在服务器上持续运行，直到你将其结束。",
+  "terminalShellsNoteDirect": "仅列出 Conduit 在此设备上启动的 Shell。",
   "terminalShellsNone": "此页面没有正在运行的 Shell。",
   "terminalShellsOtherChats": "其他聊天中",
   "terminalShellAnotherChat": "另一个聊天",
@@ -2753,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "无法创建文件夹。",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "无法重命名文件夹。",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "重命名文件夹",
   "@workspaceKnowledgeRenameFolder": {
@@ -3037,10 +3042,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "此版本快照将被移除。此操作无法撤销。",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "版本已删除",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "无法删除当前的线上生产版本。",
   "@workspacePromptHistoryDeleteProduction": {
@@ -3714,6 +3715,9 @@
   "markdownShowMoreLines": "再显示 {count} 行",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "收起",
+  "assistantCallEndsAfterAnswer": "回答后结束通话",
+  "assistantCallEndsAfterAnswerAndroid": "通过 Android 助理开始的通话会在回答完后结束。如果回答最后向你提问，通话会继续。",
+  "assistantCallEndsAfterAnswerSiri": "通过 Siri 或快捷指令开始的通话会在回答完后结束。如果回答最后向你提问，通话会继续。",
   "voiceHoldToTalkDescription": "说话时按住麦克风按钮。“标准”通话开始时为静音。轻点一下仍可开启或关闭麦克风。",
   "voiceCallHoldRelease": "松开发送",
   "voiceHoldRelease": "松开完成",
@@ -6089,6 +6093,7 @@
   "chatShareUnavailableHermes": "Hermes 聊天没有可分享的链接。",
   "chatShareUnavailableReadOnly": "此聊天属于其他人，因此你无法分享。",
   "chatShareUnavailableUnsent": "此聊天尚未保存到你的服务器。保存后即可分享。",
+  "composerSkillsLeftOut": "此模型无法使用 Open WebUI 的技能，因此以下技能将以纯文本发送：{names}",
   "chatContextNotTaken": "此模型无法使用笔记、知识或网页。请将其移除后再发送。",
   "visualizationFallbackTitle": "可视化",
   "visualizationDrawingPreview": "正在绘制预览…",
@@ -6120,6 +6125,7 @@
   "tailscaleAlwaysNote": "Conduit 仅通过 Tailscale 连接此服务器。Tailscale 未连接时，完全不会连接。此服务器网页中的部分实时视频无法使用。",
   "toolSignInNotSetUp": "此工具的登录未在服务器上正确设置。请联系管理员。",
   "toolSignInMessageSentWithout": "{tool} 需要你登录，因此消息已在不使用该工具的情况下发送。",
+  "toolMessageSentWithout": "消息已在不使用 {tool} 的情况下发送。",
   "toolSignInsTitle": "工具登录",
   "toolSignInsDescription": "你在此服务器上自行登录的工具",
   "toolSignInsNone": "你未登录任何工具。",

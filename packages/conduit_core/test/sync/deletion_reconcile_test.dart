@@ -193,7 +193,7 @@ void main() {
       clock: clock,
       onPurged: purgedIds.add,
       boxHolds: inBox.contains,
-      onChangeLost: lost.add,
+      onChangeLost: (_, title) => lost.add(title),
     );
   });
 
@@ -628,7 +628,7 @@ void main() {
           db: db,
           locks: locks,
           clock: clock,
-          onChangeLost: lost.add,
+          onChangeLost: (_, title) => lost.add(title),
         ).run(ReconcileReason.manualRefresh);
 
         check(deleting.probeChatExistsCalls).equals(1);

@@ -122,10 +122,51 @@ final class _HermesKeptAnswers {
           final turn?
               when turn.connection == inUse && _isOpen(message) =>
             _running(message, turn, last: index == messages.length - 1),
+          // Its connection isn't in use, or is gone.
+          final turn? when message.isStreaming && turn.connection != inUse =>
+            _withoutEnd(message),
           _ => message,
         },
     ]);
   }
+
+  /// Whether [connection] is a saved one that isn't in use. Nobody here hears of what
+  /// its Hermes is at work on until it is again.
+  bool _isElsewhere(Object? connection) =>
+      connection is String &&
+      connection != _hermesConnectionInUse(_ref) &&
+      _nativeHermesOwner(_ref, connection) != null;
+
+  /// Another client is in use. What the page shows as being written at the one before
+  /// was left there: it has its last words in the stream alone, and no end.
+  void left() {
+    final notifier = _notifier;
+    final chat = _ref.read(activeConversationProvider);
+    if (notifier == null || chat == null) return;
+    final written = _ref.read(_hermesRunProjectionStoreProvider);
+    for (final message in notifier._messages.toList()) {
+      if (!message.isStreaming ||
+          message.metadata?['transport'] != kHermesTransport ||
+          !_isElsewhere(
+            message.metadata?[kHermesConnectionIdentityMetadataKey] ??
+                chat.metadata[kHermesConnectionIdentityMetadataKey],
+          ) ||
+          written.writes(message.id, chat: {chat.id})) {
+        continue;
+      }
+      notifier
+        ..finishStreamingMessage(message.id, persistTurn: false)
+        ..updateMessageById(message.id, _withoutEnd);
+    }
+  }
+
+  static ChatMessage _withoutEnd(ChatMessage message) => message.copyWith(
+    isStreaming: false,
+    metadata: {
+      ...?message.metadata,
+      kMessageServerUnfinishedMetadataKey: true,
+    },
+  );
 
   /// What of [messages], a chat of Hermes's own, comes before its kept answer
   /// [answerId].
@@ -531,7 +572,8 @@ _HermesKeptAnswers _hermesKeptAnswers(Ref ref) {
   // Its own listener would sleep: this provider is only read.
   final clients = ref.container.listen<HermesBackendService?>(
     hermesApiServiceProvider,
-    (_, client) {
+    (before, client) {
+      if (before != null) kept.left();
       if (client != null) kept.read();
     },
     weak: true,

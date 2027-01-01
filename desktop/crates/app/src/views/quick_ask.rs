@@ -35,7 +35,7 @@ use crate::stores::Stores;
 use crate::stores::accounts::UploadAccounts;
 use crate::stores::chat::{CHAT_EVENTS, ChatStore, ChatStoreEvent, PendingMessage, Subscribe};
 use crate::stores::composer::new_chat_model::CallGoesTo;
-use crate::stores::composer::{ComposerEvent, ComposerPrefs, ComposerStore};
+use crate::stores::composer::{ComposerPrefs, ComposerStore};
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::navigation::NewChatPlace;
 use crate::stores::router::RouterEvent;
@@ -265,12 +265,7 @@ impl QuickAskView {
                 let l10n = cx.l10n().clone();
                 let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
                 // A file's notice goes with its chip.
-                if let ComposerEvent::FileGone { .. }
-                | ComposerEvent::ContextBack
-                | ComposerEvent::ModelChosen
-                | ComposerEvent::ApprovalModeChangeBegun
-                | ComposerEvent::ToolSignInBegun = event
-                {
+                if event.takes_back() {
                     // Another file's going leaves this one's notice as it is.
                     if this
                         .notice_about
@@ -482,7 +477,7 @@ impl QuickAskView {
         self.notice = None;
         (self.subscribe_hook())(None, cx);
         self.composer.update(cx, |c, cx| {
-            (c.streaming, c.waits) = (false, false);
+            (c.streaming, c.waits, c.told) = (false, false, false);
             c.set_text("", window, cx);
         });
         cx.notify();
@@ -702,10 +697,10 @@ impl QuickAskView {
                         .chat_list
                         .update(cx, |c, _| c.note_answered(&id));
                 }
-                let waits = store.read(cx).answer_waits();
+                let (waits, told) = store.read_with(cx, |s, _| (s.answer_waits(), s.told_of()));
                 this.composer.update(cx, |c, cx| {
-                    if (c.streaming, c.waits) != (streaming, waits) {
-                        (c.streaming, c.waits) = (streaming, waits);
+                    if (c.streaming, c.waits, c.told) != (streaming, waits, told) {
+                        (c.streaming, c.waits, c.told) = (streaming, waits, told);
                         cx.notify();
                     }
                 });
@@ -889,7 +884,7 @@ impl QuickAskView {
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {
-                if s.is_streaming() && !s.answer_waits() {
+                if s.stoppable() {
                     s.stop(cx)
                 }
             });
@@ -1052,7 +1047,7 @@ mod tests {
     use gpui_kit::{TestAppContext, VisualTestContext};
 
     use crate::stores::accounts::tests::{account, list};
-    use crate::stores::composer::{Attachment, UploadState};
+    use crate::stores::composer::{Attachment, ComposerEvent, UploadState};
     use crate::stores::rpc::fake::FakeDaemon;
 
     fn bench(

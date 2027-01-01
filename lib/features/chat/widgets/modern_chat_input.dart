@@ -4,7 +4,7 @@ import 'package:conduit_core/features/chat/composer/sent_messages.dart'
 import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, ValueNotifier, kIsWeb, visibleForTesting;
+    show kIsWeb, listEquals, TargetPlatform, ValueNotifier, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -158,6 +158,7 @@ import 'personal_valves_sheet.dart';
 import 'model_suggestion_overlay.dart';
 import 'prompt_suggestion_overlay.dart';
 import 'retry_notice.dart';
+import 'not_sent_notice.dart' show whileChatShown;
 import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
@@ -546,7 +547,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       listening: () => _startingVoice || _isRecording || _isTranscribing,
       // The native chat page waits for the chat the composer holds, which
       // a bind between two empty drafts would not tell as a text change.
-      onBound: _tellNativePageDraft,
+      onBound: () {
+        _tellNativePageDraft();
+        _tellSkillsLeftOut();
+      },
       onFailure: (loading, retry) {
         if (!mounted || _isDeactivated) return;
         final l10n = AppLocalizations.of(context)!;
@@ -626,6 +630,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _focusNode.addListener(() {
       if (!mounted || _isDeactivated) return;
       final hasFocus = _focusNode.hasFocus;
+      // It is told of other changes, too, and words that come back are an edit.
+      final isLost = _hasComposerFocus && !hasFocus;
       if (hasFocus) {
         _keyboardShortcuts.used();
         _keyboardPutAway = false;
@@ -661,7 +667,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         // Only restore when text is non-empty (excludes post-send clear),
         // the widget is enabled, and autofocus hasn't been explicitly
         // suppressed (excludes body tap / scroll dismiss).
-        if (!hasFocus &&
+        if (isLost &&
+            !hasFocus &&
             widget.enabled &&
             !_expandModalOpen &&
             !_isFallbackAttachmentPanelVisible &&
@@ -1606,6 +1613,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     String without(String draft) =>
         MentionTextEditingController.draftWithoutSent(draft, sent);
     _draftBinding?.postBegins(origin, without);
+    final recordings = _savedRecordingIds(origin);
     setState(() => _posting = true);
     try {
       if (!await post(wireText) || !mounted) return;
@@ -1614,6 +1622,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       // The input changes at once; only its saving takes time, in which it
       // can come to show another draft.
       unawaited(_draftBinding?.takeOutSent(origin, without));
+      unawaited(_discardSentRecordings(origin, recordings));
       final left = _controller.text;
       if (_isDeactivated || left == shown) return;
       if (left.isNotEmpty) {
@@ -2114,6 +2123,34 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool get _libreChatPromptsActive {
     final model = _model(ref.read);
     return model != null && isLibreChatModel(model);
+  }
+
+  /// The model was changed from one that takes skills, and it isn't said yet which
+  /// of those in the box the one it goes to now can't use.
+  bool _skillsUntold = false;
+
+  /// Says it once the box holds what is written to that model: a Hermes connection's
+  /// new chat has words of its own.
+  void _tellSkillsLeftOut() {
+    if (!_skillsUntold || !mounted || _isDeactivated) return;
+    if (_draftBinding?.isLoading ?? false) return;
+    _skillsUntold = false;
+    final names = skillsLeftOut(_controller.mentions, _model(ref.read));
+    if (names.isEmpty) return;
+    final chatShown = whileChatShown(context);
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!
+          .composerSkillsLeftOut(names.join(', ')),
+      // Its turn can come after the model was changed back, or a skill removed.
+      whileMeant: () =>
+          chatShown() &&
+          mounted &&
+          listEquals(
+            skillsLeftOut(_controller.mentions, _model(ref.read)),
+            names,
+          ),
+    );
   }
 
   bool get _openWebUiSkillsAvailable =>
@@ -3927,6 +3964,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     ref.listen<Model?>(selectedModelProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
+      if (mentionsGoAsMarkup(previous)) {
+        _skillsUntold = true;
+        // By then the box was asked for the words of its next draft, if any.
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _tellSkillsLeftOut());
+      }
       // A LibreChat model takes no `@` mention: a model list already open
       // closes.
       if (_currentPromptCommand.startsWith('@') && !_modelMentionsAvailable) {

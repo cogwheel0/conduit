@@ -206,8 +206,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     _lastTheme = null;
   }
 
-  /// Whether Settings is up, to ask its questions over ([_settings]).
+  /// Whether Settings is up, to ask its questions over ([settingsSheet]).
   bool get settingsSheetOpen => _settings != null;
+  Object? get settingsSheet => _settings;
   Object? _settings;
 
   /// Whether a native sheet lies over the app's window ([NativeSheetCover]).
@@ -824,9 +825,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   int _webSignInCount = 0;
 
   /// Opens [url] over the Settings it began over, once [mayLoad] (a gate's
-  /// `ready`) allows: [allowsNavigation] judges each main-frame page (null
-  /// ends it); on one [checksPage] names, [checkScript] runs. True: signed in.
-  /// [pageScript] is asked for once it may load.
+  /// `ready`) allows: [allowsNavigation] judges each main-frame page (false ends
+  /// the page, null all of it); on one [checksPage] names, [checkScript] runs.
+  /// True: signed in. [pageScript] is asked for once it may load.
   Future<bool> presentWebSignIn({
     required Future<bool> Function() mayLoad,
     required String title,

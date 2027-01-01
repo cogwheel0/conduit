@@ -1489,6 +1489,16 @@
       "result": "CallState"
     },
     {
+      "name": "calls.beginTalking",
+      "params": null,
+      "result": "CallState"
+    },
+    {
+      "name": "calls.endTalking",
+      "params": "CallEndTalking",
+      "result": "CallState"
+    },
+    {
       "name": "calls.skip",
       "params": null,
       "result": "CallState"

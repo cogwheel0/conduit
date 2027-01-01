@@ -8244,6 +8244,9 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
   /// The answer went without [MessageStatusDto.tool], which the user is not
   /// signed in to. The description is the server's own line for it.
   case toolLeftOut
+  /// The same once the user has signed in to [MessageStatusDto.tool], in an answer
+  /// told as [toolLeftOut] before.
+  case sentWithoutTool
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -8257,6 +8260,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case "hermesToolFailed": self = .hermesToolFailed
     case "processing": self = .processing
     case "toolLeftOut": self = .toolLeftOut
+    case "sentWithoutTool": self = .sentWithoutTool
     default: self = .unknown(rawValue)
     }
   }
@@ -8272,6 +8276,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case .hermesToolFailed: return "hermesToolFailed"
     case .processing: return "processing"
     case .toolLeftOut: return "toolLeftOut"
+    case .sentWithoutTool: return "sentWithoutTool"
     case .unknown(let raw): return raw
     }
   }
@@ -8294,7 +8299,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   /// core has better words than the server's: which, for the window to word in
   /// its own language.
   public var phrase: StatusPhrase?
-  /// The tool `hermesToolFailed` or `toolLeftOut` names.
+  /// The tool `hermesToolFailed`, `toolLeftOut` or `sentWithoutTool` names.
   public var tool: String?
   /// How many sources `sourcesRetrieved` found.
   public var count: Int?
@@ -9567,6 +9572,10 @@ public enum CallNotice: Codable, Hashable, Sendable {
   case transcriptionFailed
   case replyIncomplete
   case transcriptNotSaved
+  /// The call was held to talk, and no words were heard.
+  case nothingHeard
+  /// It was held as long as it can be: what was said by then went.
+  case holdTooLong
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -9575,6 +9584,8 @@ public enum CallNotice: Codable, Hashable, Sendable {
     case "transcriptionFailed": self = .transcriptionFailed
     case "replyIncomplete": self = .replyIncomplete
     case "transcriptNotSaved": self = .transcriptNotSaved
+    case "nothingHeard": self = .nothingHeard
+    case "holdTooLong": self = .holdTooLong
     default: self = .unknown(rawValue)
     }
   }
@@ -9585,6 +9596,53 @@ public enum CallNotice: Codable, Hashable, Sendable {
     case .transcriptionFailed: return "transcriptionFailed"
     case .replyIncomplete: return "replyIncomplete"
     case .transcriptNotSaved: return "transcriptNotSaved"
+    case .nothingHeard: return "nothingHeard"
+    case .holdTooLong: return "holdTooLong"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// What the end of a press on the microphone, by its button or its key, means:
+/// the core's `HoldToTalkEnd`, by the cases of its `hold_to_talk.json`.
+public enum CallHoldEnd: Codable, Hashable, Sendable {
+  /// A tap: the call mutes, or listens on.
+  case tap
+  /// What was said goes.
+  case send
+  /// What was said is thrown away.
+  case discard
+  /// As [discard], too short to have been a hold: all is as before.
+  case undo
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "tap": self = .tap
+    case "send": self = .send
+    case "discard": self = .discard
+    case "undo": self = .undo
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .tap: return "tap"
+    case .send: return "send"
+    case .discard: return "discard"
+    case .undo: return "undo"
     case .unknown(let raw): return raw
     }
   }
@@ -9744,6 +9802,11 @@ public struct CallState: Codable, Equatable, Sendable {
   /// it speaks (realtime).
   public var level: Double
   public var muted: Bool
+  /// Whether the call rests muted and listens while it is held
+  /// (`calls.beginTalking`), and whether it is [held] now: letting go still
+  /// decides something.
+  public var holdToTalk: Bool
+  public var held: Bool
   public var canPause: Bool
   public var canResume: Bool
   /// When the call started, in milliseconds since the epoch.
@@ -9777,6 +9840,8 @@ public struct CallState: Codable, Equatable, Sendable {
     workRequest: Int? = nil,
     level: Double = 0.0,
     muted: Bool = false,
+    holdToTalk: Bool = false,
+    held: Bool = false,
     canPause: Bool = false,
     canResume: Bool = false,
     startedAtMs: Int? = nil,
@@ -9801,6 +9866,8 @@ public struct CallState: Codable, Equatable, Sendable {
     self.workRequest = workRequest
     self.level = level
     self.muted = muted
+    self.holdToTalk = holdToTalk
+    self.held = held
     self.canPause = canPause
     self.canResume = canResume
     self.startedAtMs = startedAtMs
@@ -9827,6 +9894,8 @@ public struct CallState: Codable, Equatable, Sendable {
     case workRequest
     case level
     case muted
+    case holdToTalk
+    case held
     case canPause
     case canResume
     case startedAtMs
@@ -9854,6 +9923,8 @@ public struct CallState: Codable, Equatable, Sendable {
     self.workRequest = try container.decodeIfPresent(Int.self, forKey: .workRequest)
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
+    self.holdToTalk = try container.decodeIfPresent(Bool.self, forKey: .holdToTalk) ?? false
+    self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
     self.canPause = try container.decodeIfPresent(Bool.self, forKey: .canPause) ?? false
     self.canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
     self.startedAtMs = try container.decodeIfPresent(Int.self, forKey: .startedAtMs)
@@ -9881,6 +9952,8 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.workRequest, forKey: .workRequest)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
+    try container.encode(self.holdToTalk, forKey: .holdToTalk)
+    try container.encode(self.held, forKey: .held)
     try container.encode(self.canPause, forKey: .canPause)
     try container.encode(self.canResume, forKey: .canResume)
     try container.encodeIfPresent(self.startedAtMs, forKey: .startedAtMs)
@@ -9916,6 +9989,31 @@ public struct CallStopWork: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.request, forKey: .request)
+  }
+}
+
+/// Params for `calls.endTalking`.
+public struct CallEndTalking: Codable, Equatable, Sendable {
+  public var end: CallHoldEnd
+
+  public init(
+    end: CallHoldEnd
+  ) {
+    self.end = end
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case end
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.end = try container.decode(CallHoldEnd.self, forKey: .end)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.end, forKey: .end)
   }
 }
 
@@ -9986,6 +10084,10 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
   /// Stop listen [CallCommand.listen] at a mute, and still report the words
   /// said in it, then its end. Another listen may begin before they come.
   case finishListen
+  /// From now on [CallCommand.throughPauses] says whether a pause ends an
+  /// utterance of listen [CallCommand.listen]. Once it does again, a pause is
+  /// counted from there.
+  case listenThrough
   /// Open the realtime audio: the microphone and the speaker on one
   /// echo-cancelled engine, over `WS` [CallCommand.path]. Answered once
   /// the audio runs, or with why it cannot.
@@ -10006,6 +10108,7 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
     case "listen": self = .listen
     case "stopListen": self = .stopListen
     case "finishListen": self = .finishListen
+    case "listenThrough": self = .listenThrough
     case "audioStart": self = .audioStart
     case "audioStop": self = .audioStop
     case "webRtcStart": self = .webRtcStart
@@ -10020,6 +10123,7 @@ public enum CallCommandKind: Codable, Hashable, Sendable {
     case .listen: return "listen"
     case .stopListen: return "stopListen"
     case .finishListen: return "finishListen"
+    case .listenThrough: return "listenThrough"
     case .audioStart: return "audioStart"
     case .audioStop: return "audioStop"
     case .webRtcStart: return "webRtcStart"
@@ -10045,6 +10149,10 @@ public struct CallCommand: Codable, Equatable, Sendable {
   /// late reports are told apart.
   public var listen: Int
   public var continuous: Bool
+  /// With [CallCommandKind.listen] and [CallCommandKind.listenThrough]: no
+  /// pause, and no wait for the first word, ends an utterance, as the call is
+  /// held to talk. It goes on until the listen is stopped or finished.
+  public var throughPauses: Bool
   /// The model whose backend transcribes (server speech).
   public var modelId: String?
   /// The realtime audio's (or WebRTC peer's) WebSocket path on the daemon.
@@ -10055,6 +10163,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     kind: CallCommandKind,
     listen: Int = 0,
     continuous: Bool = false,
+    throughPauses: Bool = false,
     modelId: String? = nil,
     path: String? = nil
   ) {
@@ -10062,6 +10171,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     self.kind = kind
     self.listen = listen
     self.continuous = continuous
+    self.throughPauses = throughPauses
     self.modelId = modelId
     self.path = path
   }
@@ -10071,6 +10181,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     case kind
     case listen
     case continuous
+    case throughPauses
     case modelId
     case path
   }
@@ -10081,6 +10192,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     self.kind = try container.decode(CallCommandKind.self, forKey: .kind)
     self.listen = try container.decodeIfPresent(Int.self, forKey: .listen) ?? 0
     self.continuous = try container.decodeIfPresent(Bool.self, forKey: .continuous) ?? false
+    self.throughPauses = try container.decodeIfPresent(Bool.self, forKey: .throughPauses) ?? false
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.path = try container.decodeIfPresent(String.self, forKey: .path)
   }
@@ -10091,6 +10203,7 @@ public struct CallCommand: Codable, Equatable, Sendable {
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.listen, forKey: .listen)
     try container.encode(self.continuous, forKey: .continuous)
+    try container.encode(self.throughPauses, forKey: .throughPauses)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encodeIfPresent(self.path, forKey: .path)
   }
@@ -13844,30 +13957,38 @@ public struct ChatChangeRefused: Codable, Equatable, Sendable {
   public var refusal: ChatRefusalKind
   /// The chat's title. Empty when it has none.
   public var title: String
+  /// The chat, where its own settings weren't taken. Null where they were, as
+  /// its pin, archive, folder or name was refused alone, or its delete.
+  public var settingsOf: String?
 
   public init(
     refusal: ChatRefusalKind,
-    title: String
+    title: String,
+    settingsOf: String? = nil
   ) {
     self.refusal = refusal
     self.title = title
+    self.settingsOf = settingsOf
   }
 
   private enum CodingKeys: String, CodingKey {
     case refusal
     case title
+    case settingsOf
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.refusal = try container.decode(ChatRefusalKind.self, forKey: .refusal)
     self.title = try container.decode(String.self, forKey: .title)
+    self.settingsOf = try container.decodeIfPresent(String.self, forKey: .settingsOf)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.refusal, forKey: .refusal)
     try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.settingsOf, forKey: .settingsOf)
   }
 }
 
@@ -24451,17 +24572,32 @@ public struct HermesSessions: Codable, Equatable, Sendable {
   /// Scheduled Runs is off (pinned ones are listed): the list says so,
   /// with Show.
   public var hiddenScheduledRuns: Int
+  /// The conversations that are not pinned, by project, in the order to show
+  /// them in. Any in no group here stand above them: nobody knows yet where they
+  /// belong. Null: the list is not grouped.
+  public var projects: [HermesProjectGroupDto]?
+  /// Group by Project (`AppSettings.hermesGroupByProject`) can be offered: the
+  /// connection is a Desktop Gateway.
+  public var canGroupByProject: Bool
+  /// It is on, and this gateway is too old to say which project a chat is in.
+  public var projectsTooOld: Bool
 
   public init(
     sessions: [HermesSessionDto] = [],
     archived: [HermesSessionDto] = [],
     archivedFailed: Bool = false,
-    hiddenScheduledRuns: Int = 0
+    hiddenScheduledRuns: Int = 0,
+    projects: [HermesProjectGroupDto]? = nil,
+    canGroupByProject: Bool = false,
+    projectsTooOld: Bool = false
   ) {
     self.sessions = sessions
     self.archived = archived
     self.archivedFailed = archivedFailed
     self.hiddenScheduledRuns = hiddenScheduledRuns
+    self.projects = projects
+    self.canGroupByProject = canGroupByProject
+    self.projectsTooOld = projectsTooOld
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -24469,6 +24605,9 @@ public struct HermesSessions: Codable, Equatable, Sendable {
     case archived
     case archivedFailed
     case hiddenScheduledRuns
+    case projects
+    case canGroupByProject
+    case projectsTooOld
   }
 
   public init(from decoder: Decoder) throws {
@@ -24477,6 +24616,9 @@ public struct HermesSessions: Codable, Equatable, Sendable {
     self.archived = try container.decodeIfPresent([HermesSessionDto].self, forKey: .archived) ?? []
     self.archivedFailed = try container.decodeIfPresent(Bool.self, forKey: .archivedFailed) ?? false
     self.hiddenScheduledRuns = try container.decodeIfPresent(Int.self, forKey: .hiddenScheduledRuns) ?? 0
+    self.projects = try container.decodeIfPresent([HermesProjectGroupDto].self, forKey: .projects)
+    self.canGroupByProject = try container.decodeIfPresent(Bool.self, forKey: .canGroupByProject) ?? false
+    self.projectsTooOld = try container.decodeIfPresent(Bool.self, forKey: .projectsTooOld) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -24485,6 +24627,64 @@ public struct HermesSessions: Codable, Equatable, Sendable {
     try container.encode(self.archived, forKey: .archived)
     try container.encode(self.archivedFailed, forKey: .archivedFailed)
     try container.encode(self.hiddenScheduledRuns, forKey: .hiddenScheduledRuns)
+    try container.encodeIfPresent(self.projects, forKey: .projects)
+    try container.encode(self.canGroupByProject, forKey: .canGroupByProject)
+    try container.encode(self.projectsTooOld, forKey: .projectsTooOld)
+  }
+}
+
+/// One project's conversations in the Hermes list.
+public struct HermesProjectGroupDto: Codable, Equatable, Sendable {
+  /// Hermes's id, by which a window keeps the group closed. Null for the
+  /// conversations in no project.
+  public var id: String?
+  /// Its name; empty for the conversations in none, which the window names.
+  public var name: String
+  /// `#rrggbb`, where somebody chose one.
+  public var color: String?
+  /// One of its conversations is unread.
+  public var unread: Bool
+  /// Its conversations, newest first ([HermesSessionDto.id]).
+  public var sessionIds: [String]
+
+  public init(
+    id: String? = nil,
+    name: String = "",
+    color: String? = nil,
+    unread: Bool = false,
+    sessionIds: [String] = []
+  ) {
+    self.id = id
+    self.name = name
+    self.color = color
+    self.unread = unread
+    self.sessionIds = sessionIds
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case color
+    case unread
+    case sessionIds
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decodeIfPresent(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.color = try container.decodeIfPresent(String.self, forKey: .color)
+    self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread) ?? false
+    self.sessionIds = try container.decodeIfPresent([String].self, forKey: .sessionIds) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encodeIfPresent(self.color, forKey: .color)
+    try container.encode(self.unread, forKey: .unread)
+    try container.encode(self.sessionIds, forKey: .sessionIds)
   }
 }
 
@@ -41187,7 +41387,7 @@ public struct ReleaseNotesState: Codable, Equatable, Sendable {
   /// The after-update banner shows: this launch is the first since an
   /// update with notes, or the banner was not dismissed yet.
   public var banner: Bool
-  /// What the banner or the Release Notes sheet shows, oldest first.
+  /// What the banner or the Release Notes sheet shows, newest first.
   public var notes: [ReleaseNoteDto]
 
   public init(
@@ -43078,6 +43278,9 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
   /// Auto-Send in the chats that are not an Open WebUI account's
   /// (`ComposerOptions.accountAutoSend`).
   public var voiceAutoSendFinal: Bool
+  /// Hold the microphone, or its key, to talk: in Standard calls, from their
+  /// start on, and in dictation.
+  public var voiceHoldToTalk: Bool
   public var ttsEngine: String
   /// The device voice, by identifier and name.
   public var ttsVoice: String?
@@ -43091,6 +43294,8 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
   /// The chats a scheduled agent starts each time it runs are listed with
   /// the other Hermes chats (a pinned one always is).
   public var hermesShowScheduledSessions: Bool
+  /// The Hermes chats stand under their projects (`HermesSessions.projects`).
+  public var hermesGroupByProject: Bool
   /// Every message action, by id, in the order Settings lists them
   /// (core's catalog: `copy`, `tts`, `regenerate`, ...). Not a setting.
   public var messageActions: [String]
@@ -43119,6 +43324,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     voiceSilenceDuration: Int = 2000,
     voiceBargeInEnabled: Bool = false,
     voiceAutoSendFinal: Bool = false,
+    voiceHoldToTalk: Bool = false,
     ttsEngine: String = "device",
     ttsVoice: String? = nil,
     ttsVoiceName: String? = nil,
@@ -43127,6 +43333,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     ttsSpeed: Double = 1.0,
     directVoiceProvider: DirectVoiceProviderDto? = nil,
     hermesShowScheduledSessions: Bool = true,
+    hermesGroupByProject: Bool = false,
     messageActions: [String] = [],
     defaultInlineMessageActions: [String] = []
   ) {
@@ -43151,6 +43358,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.voiceSilenceDuration = voiceSilenceDuration
     self.voiceBargeInEnabled = voiceBargeInEnabled
     self.voiceAutoSendFinal = voiceAutoSendFinal
+    self.voiceHoldToTalk = voiceHoldToTalk
     self.ttsEngine = ttsEngine
     self.ttsVoice = ttsVoice
     self.ttsVoiceName = ttsVoiceName
@@ -43159,6 +43367,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.ttsSpeed = ttsSpeed
     self.directVoiceProvider = directVoiceProvider
     self.hermesShowScheduledSessions = hermesShowScheduledSessions
+    self.hermesGroupByProject = hermesGroupByProject
     self.messageActions = messageActions
     self.defaultInlineMessageActions = defaultInlineMessageActions
   }
@@ -43185,6 +43394,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     case voiceSilenceDuration
     case voiceBargeInEnabled
     case voiceAutoSendFinal
+    case voiceHoldToTalk
     case ttsEngine
     case ttsVoice
     case ttsVoiceName
@@ -43193,6 +43403,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     case ttsSpeed
     case directVoiceProvider
     case hermesShowScheduledSessions
+    case hermesGroupByProject
     case messageActions
     case defaultInlineMessageActions
   }
@@ -43220,6 +43431,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.voiceSilenceDuration = try container.decodeIfPresent(Int.self, forKey: .voiceSilenceDuration) ?? 2000
     self.voiceBargeInEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceBargeInEnabled) ?? false
     self.voiceAutoSendFinal = try container.decodeIfPresent(Bool.self, forKey: .voiceAutoSendFinal) ?? false
+    self.voiceHoldToTalk = try container.decodeIfPresent(Bool.self, forKey: .voiceHoldToTalk) ?? false
     self.ttsEngine = try container.decodeIfPresent(String.self, forKey: .ttsEngine) ?? "device"
     self.ttsVoice = try container.decodeIfPresent(String.self, forKey: .ttsVoice)
     self.ttsVoiceName = try container.decodeIfPresent(String.self, forKey: .ttsVoiceName)
@@ -43228,6 +43440,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.ttsSpeed = try container.decodeIfPresent(Double.self, forKey: .ttsSpeed) ?? 1.0
     self.directVoiceProvider = try container.decodeIfPresent(DirectVoiceProviderDto.self, forKey: .directVoiceProvider)
     self.hermesShowScheduledSessions = try container.decodeIfPresent(Bool.self, forKey: .hermesShowScheduledSessions) ?? true
+    self.hermesGroupByProject = try container.decodeIfPresent(Bool.self, forKey: .hermesGroupByProject) ?? false
     self.messageActions = try container.decodeIfPresent([String].self, forKey: .messageActions) ?? []
     self.defaultInlineMessageActions = try container.decodeIfPresent([String].self, forKey: .defaultInlineMessageActions) ?? []
   }
@@ -43255,6 +43468,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     try container.encode(self.voiceSilenceDuration, forKey: .voiceSilenceDuration)
     try container.encode(self.voiceBargeInEnabled, forKey: .voiceBargeInEnabled)
     try container.encode(self.voiceAutoSendFinal, forKey: .voiceAutoSendFinal)
+    try container.encode(self.voiceHoldToTalk, forKey: .voiceHoldToTalk)
     try container.encode(self.ttsEngine, forKey: .ttsEngine)
     try container.encodeIfPresent(self.ttsVoice, forKey: .ttsVoice)
     try container.encodeIfPresent(self.ttsVoiceName, forKey: .ttsVoiceName)
@@ -43263,6 +43477,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     try container.encode(self.ttsSpeed, forKey: .ttsSpeed)
     try container.encodeIfPresent(self.directVoiceProvider, forKey: .directVoiceProvider)
     try container.encode(self.hermesShowScheduledSessions, forKey: .hermesShowScheduledSessions)
+    try container.encode(self.hermesGroupByProject, forKey: .hermesGroupByProject)
     try container.encode(self.messageActions, forKey: .messageActions)
     try container.encode(self.defaultInlineMessageActions, forKey: .defaultInlineMessageActions)
   }
@@ -43294,6 +43509,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
   public var voiceSilenceDuration: Int?
   public var voiceBargeInEnabled: Bool?
   public var voiceAutoSendFinal: Bool?
+  public var voiceHoldToTalk: Bool?
   public var ttsEngine: String?
   public var ttsVoice: String?
   public var ttsVoiceName: String?
@@ -43302,6 +43518,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
   public var ttsSpeed: Double?
   public var directVoiceProvider: DirectVoiceProviderDto?
   public var hermesShowScheduledSessions: Bool?
+  public var hermesGroupByProject: Bool?
   /// [AppSettingsDto] field names to set back to null.
   public var clear: [String]
 
@@ -43327,6 +43544,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     voiceSilenceDuration: Int? = nil,
     voiceBargeInEnabled: Bool? = nil,
     voiceAutoSendFinal: Bool? = nil,
+    voiceHoldToTalk: Bool? = nil,
     ttsEngine: String? = nil,
     ttsVoice: String? = nil,
     ttsVoiceName: String? = nil,
@@ -43335,6 +43553,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     ttsSpeed: Double? = nil,
     directVoiceProvider: DirectVoiceProviderDto? = nil,
     hermesShowScheduledSessions: Bool? = nil,
+    hermesGroupByProject: Bool? = nil,
     clear: [String] = []
   ) {
     self.computerEnabled = computerEnabled
@@ -43358,6 +43577,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.voiceSilenceDuration = voiceSilenceDuration
     self.voiceBargeInEnabled = voiceBargeInEnabled
     self.voiceAutoSendFinal = voiceAutoSendFinal
+    self.voiceHoldToTalk = voiceHoldToTalk
     self.ttsEngine = ttsEngine
     self.ttsVoice = ttsVoice
     self.ttsVoiceName = ttsVoiceName
@@ -43366,6 +43586,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.ttsSpeed = ttsSpeed
     self.directVoiceProvider = directVoiceProvider
     self.hermesShowScheduledSessions = hermesShowScheduledSessions
+    self.hermesGroupByProject = hermesGroupByProject
     self.clear = clear
   }
 
@@ -43391,6 +43612,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     case voiceSilenceDuration
     case voiceBargeInEnabled
     case voiceAutoSendFinal
+    case voiceHoldToTalk
     case ttsEngine
     case ttsVoice
     case ttsVoiceName
@@ -43399,6 +43621,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     case ttsSpeed
     case directVoiceProvider
     case hermesShowScheduledSessions
+    case hermesGroupByProject
     case clear
   }
 
@@ -43425,6 +43648,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.voiceSilenceDuration = try container.decodeIfPresent(Int.self, forKey: .voiceSilenceDuration)
     self.voiceBargeInEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceBargeInEnabled)
     self.voiceAutoSendFinal = try container.decodeIfPresent(Bool.self, forKey: .voiceAutoSendFinal)
+    self.voiceHoldToTalk = try container.decodeIfPresent(Bool.self, forKey: .voiceHoldToTalk)
     self.ttsEngine = try container.decodeIfPresent(String.self, forKey: .ttsEngine)
     self.ttsVoice = try container.decodeIfPresent(String.self, forKey: .ttsVoice)
     self.ttsVoiceName = try container.decodeIfPresent(String.self, forKey: .ttsVoiceName)
@@ -43433,6 +43657,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.ttsSpeed = try container.decodeIfPresent(Double.self, forKey: .ttsSpeed)
     self.directVoiceProvider = try container.decodeIfPresent(DirectVoiceProviderDto.self, forKey: .directVoiceProvider)
     self.hermesShowScheduledSessions = try container.decodeIfPresent(Bool.self, forKey: .hermesShowScheduledSessions)
+    self.hermesGroupByProject = try container.decodeIfPresent(Bool.self, forKey: .hermesGroupByProject)
     self.clear = try container.decodeIfPresent([String].self, forKey: .clear) ?? []
   }
 
@@ -43459,6 +43684,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.voiceSilenceDuration, forKey: .voiceSilenceDuration)
     try container.encodeIfPresent(self.voiceBargeInEnabled, forKey: .voiceBargeInEnabled)
     try container.encodeIfPresent(self.voiceAutoSendFinal, forKey: .voiceAutoSendFinal)
+    try container.encodeIfPresent(self.voiceHoldToTalk, forKey: .voiceHoldToTalk)
     try container.encodeIfPresent(self.ttsEngine, forKey: .ttsEngine)
     try container.encodeIfPresent(self.ttsVoice, forKey: .ttsVoice)
     try container.encodeIfPresent(self.ttsVoiceName, forKey: .ttsVoiceName)
@@ -43467,6 +43693,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.ttsSpeed, forKey: .ttsSpeed)
     try container.encodeIfPresent(self.directVoiceProvider, forKey: .directVoiceProvider)
     try container.encodeIfPresent(self.hermesShowScheduledSessions, forKey: .hermesShowScheduledSessions)
+    try container.encodeIfPresent(self.hermesGroupByProject, forKey: .hermesGroupByProject)
     try container.encode(self.clear, forKey: .clear)
   }
 }
@@ -47344,8 +47571,8 @@ public struct TerminalAttached: Codable, Equatable, Sendable {
   /// Whether the server says it has a terminal at all.
   public var supported: Bool
   /// Whether `terminal.shells` can tell which shells of the page run: not
-  /// for a direct terminal, whose key several people may use, nor for a
-  /// server that may list everyone's.
+  /// for a server that may list everyone's. Of a direct terminal, whose key
+  /// several people may use, those that Conduit began on this device.
   public var listsShells: Bool
   /// What the terminal's listening ports open in.
   public var portsOpenIn: TerminalPortsOpen
@@ -56412,6 +56639,23 @@ public enum Methods {
     public typealias Result = ConduitProtocol.CallState
   }
 
+  /// Holds a call to talk: it listens until `calls.endTalking`, which says what
+  /// becomes of what was said. An end of no hold does nothing.
+  ///
+  /// `calls.beginTalking`: no params -> CallState.
+  public enum CallsBeginTalking: ConduitMethod {
+    public static let name = "calls.beginTalking"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.CallState
+  }
+
+  /// `calls.endTalking`: CallEndTalking -> CallState.
+  public enum CallsEndTalking: ConduitMethod {
+    public static let name = "calls.endTalking"
+    public typealias Params = ConduitProtocol.CallEndTalking
+    public typealias Result = ConduitProtocol.CallState
+  }
+
   /// Stops the answer being said; the request a realtime call waits for.
   ///
   /// `calls.skip`: no params -> CallState.
@@ -59056,6 +59300,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "calls.pause", params: nil, result: "CallState"),
   MethodSpec(name: "calls.resume", params: nil, result: "CallState"),
   MethodSpec(name: "calls.mute", params: nil, result: "CallState"),
+  MethodSpec(name: "calls.beginTalking", params: nil, result: "CallState"),
+  MethodSpec(name: "calls.endTalking", params: "CallEndTalking", result: "CallState"),
   MethodSpec(name: "calls.skip", params: nil, result: "CallState"),
   MethodSpec(name: "calls.stopWork", params: "CallStopWork", result: "CallState"),
   MethodSpec(name: "calls.report", params: "CallReport", result: "OkResult"),
@@ -60245,6 +60491,7 @@ public enum Conformance {
     "CalendarVisibility",
     "CalendarWallTime",
     "CallCommand",
+    "CallEndTalking",
     "CallReport",
     "CallStart",
     "CallState",
@@ -60531,6 +60778,7 @@ public enum Conformance {
     "HermesProcessKill",
     "HermesProcessRef",
     "HermesProfiles",
+    "HermesProjectGroupDto",
     "HermesProviderPlanDto",
     "HermesQueueResult",
     "HermesQueuedTurnDto",
@@ -61152,6 +61400,7 @@ public enum Conformance {
     case "CalendarVisibility": return try json.roundTrip(CalendarVisibility.self)
     case "CalendarWallTime": return try json.roundTrip(CalendarWallTime.self)
     case "CallCommand": return try json.roundTrip(CallCommand.self)
+    case "CallEndTalking": return try json.roundTrip(CallEndTalking.self)
     case "CallReport": return try json.roundTrip(CallReport.self)
     case "CallStart": return try json.roundTrip(CallStart.self)
     case "CallState": return try json.roundTrip(CallState.self)
@@ -61438,6 +61687,7 @@ public enum Conformance {
     case "HermesProcessKill": return try json.roundTrip(HermesProcessKill.self)
     case "HermesProcessRef": return try json.roundTrip(HermesProcessRef.self)
     case "HermesProfiles": return try json.roundTrip(HermesProfiles.self)
+    case "HermesProjectGroupDto": return try json.roundTrip(HermesProjectGroupDto.self)
     case "HermesProviderPlanDto": return try json.roundTrip(HermesProviderPlanDto.self)
     case "HermesQueueResult": return try json.roundTrip(HermesQueueResult.self)
     case "HermesQueuedTurnDto": return try json.roundTrip(HermesQueuedTurnDto.self)
@@ -62008,8 +62258,8 @@ let wireEntries: [UInt64] = [
   0x486ad13619ca, // dto ApiKeyValue
   0xf41f2ea12733, // dto AppPreferences
   0x485ab71f134b, // dto AppPreferencesPatch
-  0x00c271929c60, // dto AppSettingsDto
-  0x8170f15aa0d9, // dto AppSettingsPatch
+  0xb23c03583894, // dto AppSettingsDto
+  0x9fec5e354eb2, // dto AppSettingsPatch
   0xf74809891234, // dto AppleCommand
   0x76b21f34c943, // dto AppleEngineStatus
   0x53b9a323467e, // dto AppleGeneration
@@ -62071,10 +62321,11 @@ let wireEntries: [UInt64] = [
   0x01e1e0684552, // dto CalendarRsvpEdit
   0x53cb5cdc23a3, // dto CalendarVisibility
   0x69a839b4dc60, // dto CalendarWallTime
-  0xc947d7b3c0e4, // dto CallCommand
+  0x2ed64359f384, // dto CallCommand
+  0xae02b424fded, // dto CallEndTalking
   0x15224416dc82, // dto CallReport
   0xc7f9cf7ac020, // dto CallStart
-  0x5347c96dd772, // dto CallState
+  0xba344d484eb5, // dto CallState
   0x7ba30e87b971, // dto CallStopWork
   0x6229e530c27d, // dto CancelledResult
   0xfebde00ef634, // dto Capabilities
@@ -62122,7 +62373,7 @@ let wireEntries: [UInt64] = [
   0xc13380fd65bc, // dto ChannelUnsentDto
   0x8219208b22be, // dto ChannelUser
   0x243ba0b41570, // dto ChatAbilities
-  0x2ee814e793ca, // dto ChatChangeRefused
+  0x751d3f83ff63, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
   0xc04c4715e8de, // dto ChatDataSummary
@@ -62358,6 +62609,7 @@ let wireEntries: [UInt64] = [
   0x21a81f657dfd, // dto HermesProcessKill
   0xebab55fa6f7c, // dto HermesProcessRef
   0x0f8aba4dc58a, // dto HermesProfiles
+  0x5268d7ef5e65, // dto HermesProjectGroupDto
   0xd92deb9658df, // dto HermesProviderPlanDto
   0xbe122f9cfb5f, // dto HermesQueueResult
   0x0b200e788230, // dto HermesQueuedTurnDto
@@ -62388,7 +62640,7 @@ let wireEntries: [UInt64] = [
   0xf74930ac564a, // dto HermesSessionSearchHitDto
   0x54e49436bf73, // dto HermesSessionSearchResults
   0xc8c9af6f7b29, // dto HermesSessionUpdate
-  0xd79599d8c0aa, // dto HermesSessions
+  0x5771c4f89a89, // dto HermesSessions
   0x9037816f95c8, // dto HermesSettingChange
   0xf505769c3ea7, // dto HermesSettingDto
   0xc94168c21e84, // dto HermesSettingSet
@@ -62850,11 +63102,12 @@ let wireEntries: [UInt64] = [
   0xd28f4463ed6b, // enum ArtifactKindDto
   0x5c72bdde179b, // enum AuthPhase
   0xce3a0128714d, // enum BulkChatAction
-  0x6a4daabd1943, // enum CallCommandKind
+  0xc7c0f7c2b326, // enum CallCommandKind
   0xef9224decb8f, // enum CallErrorKind
+  0xef80df58b120, // enum CallHoldEnd
   0x508852bfe8db, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
-  0xa863fa3520e9, // enum CallNotice
+  0xb2e0fca84843, // enum CallNotice
   0xe968ddb4b5f9, // enum CallPhase
   0x6a7c3121bbc1, // enum CallRefusal
   0x305b1581fdb7, // enum CallReportKind
@@ -62953,7 +63206,7 @@ let wireEntries: [UInt64] = [
   0x5d0d2e31c709, // enum SpeechPlayerState
   0x16ac4a37b6d9, // enum SpeechReportKind
   0x6228b8f8629b, // enum SpeechStatus
-  0x9d198fd196b5, // enum StatusPhrase
+  0x6162f5c9f8e7, // enum StatusPhrase
   0x1cf32c08e7af, // enum SubAgentOutcome
   0xf259e274e111, // enum TerminalFileOp
   0x5776ee96e3cc, // enum TerminalPortsOpen
@@ -63113,7 +63366,9 @@ let wireEntries: [UInt64] = [
   0x758e75064222, // method calendar.respond
   0xc4fcb37fcaec, // method calendar.save
   0xb66df6808caa, // method calendar.setVisible
+  0x22915199c180, // method calls.beginTalking
   0x785f7b612163, // method calls.end
+  0x1b5ccf86a4a7, // method calls.endTalking
   0xbc8b1f19ff5d, // method calls.get
   0x8d3dd71f318b, // method calls.mute
   0x77d1b193a481, // method calls.pause
@@ -63783,7 +64038,9 @@ let wireEntries: [UInt64] = [
   0xddef2ca2758c, // name ConduitMethods.calendarRespond
   0xdd0319485978, // name ConduitMethods.calendarSave
   0x51c9d159e0c1, // name ConduitMethods.calendarSetVisible
+  0x8a4e5850a600, // name ConduitMethods.callsBeginTalking
   0xe96d992edb51, // name ConduitMethods.callsEnd
+  0x48c1bc9c539b, // name ConduitMethods.callsEndTalking
   0xe7299ae4947e, // name ConduitMethods.callsGet
   0x9a03343ea60c, // name ConduitMethods.callsMute
   0x9ea7f96cedd6, // name ConduitMethods.callsPause

@@ -205,6 +205,10 @@ final class FakeOwuiAuthServer {
   /// While set, every request waits for it before it is answered.
   Future<void>? hold;
 
+  /// While set, a read of a chat (`GET /api/v1/chats/{id}`) waits for it before
+  /// it is answered with the chat as it is by then.
+  Future<void>? holdChatReads;
+
   /// While set, a note update (`POST /api/v1/notes/{id}/update`) waits for
   /// it before its session is checked; [noteUpdateHeld] completes as one
   /// starts waiting.
@@ -377,6 +381,11 @@ final class FakeOwuiAuthServer {
       onHeld = null;
       reached?.complete();
       await held;
+    }
+    if (holdChatReads case final chatHold?
+        when request.method == 'GET' &&
+            RegExp(r'^/api/v1/chats/chat-[^/]+$').hasMatch(path)) {
+      await chatHold;
     }
     if (holdNoteUpdates case final noteHold?
         when path.startsWith('/api/v1/notes/') && path.endsWith('/update')) {

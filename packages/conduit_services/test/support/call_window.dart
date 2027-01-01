@@ -94,6 +94,8 @@ final class CallWindow {
         stopped.add(c.listen);
       case CallCommandKind.finishListen:
         finished.add(c.listen);
+      case CallCommandKind.listenThrough:
+        break;
       case CallCommandKind.audioStart:
         final open = onAudioStart;
         if (open != null) {

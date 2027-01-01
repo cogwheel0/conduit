@@ -3098,6 +3098,7 @@
   },
   "terminalShells": "Shelly",
   "terminalShellsNote": "Shell beží na serveri, kým ho neukončíte, aj keď je jeho stránka zatvorená.",
+  "terminalShellsNoteDirect": "Uvedené sú len shelly, ktoré Conduit spustil na tomto zariadení.",
   "terminalShellsNone": "Pre túto stránku nebeží žiadny shell.",
   "terminalShellsOtherChats": "V iných chatoch",
   "terminalShellAnotherChat": "Iný chat",
@@ -4902,7 +4903,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Priečinok sa nepodarilo vytvoriť.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Priečinok sa nepodarilo premenovať.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Premenovať priečinok",
   "@workspaceKnowledgeRenameFolder": {
@@ -5186,10 +5191,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Táto snímka verzie sa odstráni. Túto akciu nie je možné vrátiť späť.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Verzia bola odstránená",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Aktívnu produkčnú verziu nie je možné odstrániť.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -5863,6 +5864,9 @@
   "markdownShowMoreLines": "{count, plural, one{Zobraziť 1 ďalší riadok} few{Zobraziť ďalšie {count} riadky} other{Zobraziť ďalších {count} riadkov}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Zobraziť menej",
+  "assistantCallEndsAfterAnswer": "Ukončiť hovor po odpovedi",
+  "assistantCallEndsAfterAnswerAndroid": "Hovor začatý asistentom Androidu sa skončí, keď dostanete odpoveď. Ak sa vás odpoveď na niečo opýta, hovor pokračuje.",
+  "assistantCallEndsAfterAnswerSiri": "Hovor začatý cez Siri alebo Skratky sa skončí, keď dostanete odpoveď. Ak sa vás odpoveď na niečo opýta, hovor pokračuje.",
   "voiceHoldToTalkDescription": "Pri hovorení držte tlačidlo mikrofónu. Hovory typu Štandardné sa začínajú stlmené. Krátke ťuknutie mikrofón naďalej zapína a vypína.",
   "voiceCallHoldRelease": "Uvoľnením odošlete",
   "voiceHoldRelease": "Uvoľnením dokončíte",
@@ -8238,6 +8242,7 @@
   "chatShareUnavailableHermes": "Chaty Hermes nemajú odkazy na zdieľanie.",
   "chatShareUnavailableReadOnly": "Tento chat patrí niekomu inému, takže ho nemôžete zdieľať.",
   "chatShareUnavailableUnsent": "Tento chat ešte nie je na vašom serveri. Zdieľať ho budete môcť, keď tam bude.",
+  "composerSkillsLeftOut": "Tento model nemôže používať zručnosti z Open WebUI, preto sa odošlú ako obyčajný text: {names}",
   "chatContextNotTaken": "Tento model nemôže používať poznámky, znalosti ani webové stránky. Pred odoslaním ich odstráňte.",
   "visualizationFallbackTitle": "Vizualizácia",
   "visualizationDrawingPreview": "Kreslí sa ukážka…",
@@ -8269,6 +8274,7 @@
   "tailscaleAlwaysNote": "Conduit sa k tomuto serveru pripája iba cez Tailscale. Kým Tailscale nie je pripojený, nepripojí sa vôbec. Niektoré živé videá na jeho webových stránkach nefungujú.",
   "toolSignInNotSetUp": "Prihlásenie k tomuto nástroju nie je na serveri správne nastavené. Obráťte sa na správcu.",
   "toolSignInMessageSentWithout": "{tool} vyžaduje prihlásenie, preto bola vaša správa odoslaná bez tohto nástroja.",
+  "toolMessageSentWithout": "Vaša správa bola odoslaná bez nástroja {tool}.",
   "toolSignInsTitle": "Prihlásenia k nástrojom",
   "toolSignInsDescription": "Nástroje na tomto serveri, ku ktorým ste sa sami prihlásili",
   "toolSignInsNone": "Nie ste prihlásení k žiadnemu nástroju.",

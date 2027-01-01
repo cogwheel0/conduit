@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/settings/pages/workspace_model_labels.dart';
 import 'package:conduit/features/settings/pages/workspace_model_settings_pages.dart';
 import 'package:conduit/features/settings/pages/workspace_page_ids.dart';
 import 'package:conduit/features/settings/pages/workspace_prompt_settings_pages.dart';
@@ -46,27 +47,6 @@ const _server = ServerConfig(
   url: 'https://owui.example',
 );
 
-User _user({String role = 'user'}) =>
-    User(id: 'user-1', username: 'ada', email: 'ada@example.com', role: role);
-
-const _newModel = '$workspaceModelPagePrefix$workspaceNewKey';
-const _newPrompt = '$workspacePromptPagePrefix$workspaceNewKey';
-final _model1 = workspaceModelPageId('model-1');
-final _prompt1 = workspacePromptPageId('prompt-1');
-final _model1Key = workspaceEditorKey('model-1');
-final _prompt1Key = workspaceEditorKey('prompt-1');
-
-WorkspaceModelSummary _writableModel({bool active = true}) =>
-    WorkspaceModelSummary(
-      id: 'model-1',
-      name: 'Orbit Model',
-      userId: 'user-1',
-      baseModelId: 'base-1',
-      writeAccess: true,
-      isActive: active,
-      meta: const {'description': 'Answers about orbits'},
-    );
-
 const _readOnlyModel = WorkspaceModelSummary(
   id: 'model-1',
   name: 'Orbit Model',
@@ -81,31 +61,6 @@ List<WorkspaceAccessGrantInput> _withoutEveryone(
   for (final grant in grants)
     if (grant.principalId != '*') grant,
 ];
-
-WorkspacePromptSummary _prompt({
-  bool writeAccess = true,
-  List<String> tags = const ['travel'],
-  String? versionId = 'v2',
-  String content = 'List what to pack for {{destination}}.',
-  bool isActive = true,
-}) => WorkspacePromptSummary(
-  isActive: isActive,
-  id: 'prompt-1',
-  command: 'packing-list',
-  name: 'Packing List',
-  content: content,
-  userId: 'user-1',
-  tags: tags,
-  versionId: versionId,
-  writeAccess: writeAccess,
-  accessGrants: const [
-    WorkspaceAccessGrant(
-      principalType: WorkspacePrincipalType.group,
-      principalId: 'group-1',
-      permission: WorkspaceGrantPermission.read,
-    ),
-  ],
-);
 
 final class _Tools extends WorkspaceTools {
   @override
@@ -334,12 +289,16 @@ void main() {
     String? importFile,
     Future<String?> Function()? picker,
     Future<List<WorkspaceRelationshipOption>> Function()? baseModels,
+    Future<List<WorkspaceFunctionRef>> Function()? functions,
+    Duration? triesAgain,
   }) async {
     late final _Surface surface;
     final export = _Export();
     final container = ProviderContainer(
-      retry: (_, _) => null,
+      retry: (_, _) => triesAgain,
       overrides: [
+        if (functions != null)
+          workspaceFunctionsProvider.overrideWith((ref) => functions()),
         reviewerModeProvider.overrideWithValue(reviewer),
         currentUserProvider2.overrideWith(
           (ref) => ref.watch(_signedInProvider) ?? _user(role: role),
@@ -738,6 +697,26 @@ void main() {
       check(rig.closed).deepEquals([_newModel]);
     });
 
+    testWidgets("a new model's id follows its name until it is typed", (
+      tester,
+    ) async {
+      final rig = await pump(tester);
+      await rig.open(_newModel);
+      String? id() => rig.row(_newModel, _modelRow('id'))!.value as String?;
+      await rig.change(_modelRow('name'), 'Café');
+      await rig.change(_modelRow('name'), 'Café Guide 3.5');
+      check(id()).equals('cafe-guide-35');
+      await rig.change(_modelRow('name'), 'Мой бот');
+      await rig.change(_modelRow('save'));
+      check(rig.page(_newModel).announcement)
+          .equals(_l10n.workspaceModelIdRequired);
+      await rig.change(_modelRow('id'), 'guide');
+      check(id()).equals('guide');
+      await rig.change(_modelRow('name'), 'Harbour Guide');
+      await rig.change(_modelRow('base'), 'base-1');
+      check(id()).equals('guide');
+    });
+
     testWidgets('saves nothing while a required field is empty', (
       tester,
     ) async {
@@ -1022,6 +1001,45 @@ void main() {
       check(reads).equals(2);
       check(rig.row(_newModel, _modelRow('base', workspaceNewKey))!.disabled)
           .isFalse();
+    });
+
+    testWidgets('a refused list is said at once, and a try behind it takes '
+        'that back', (tester) async {
+      var offline = true;
+      const base = WorkspaceRelationshipOption(id: 'base-1', label: 'One');
+      const action = WorkspaceFunctionRef(
+        id: 'tidy',
+        name: 'Tidy',
+        type: 'action',
+      );
+      Future<List<T>> read<T>(T one) async =>
+          offline ? throw StateError('offline') : [one];
+      final rig = await pump(
+        tester,
+        baseModels: () => read(base),
+        functions: () => read(action),
+        triesAgain: const Duration(seconds: 5),
+      );
+      const kind = WorkspaceModelRelationshipKind.actions;
+      final actions = workspaceModelRelationshipPageId(kind, workspaceNewKey);
+      final refused = [
+        (_newModel, _modelRow('base-retry')),
+        (actions, _modelRow('relationship-retry', null, kind.name)),
+      ];
+      await rig.open(_newModel);
+      await rig.open(actions);
+      for (final (page, row) in refused) {
+        check(rig.row(page, row)).isNotNull();
+      }
+
+      offline = false;
+      await tester.pump(const Duration(seconds: 5));
+      await rig.settle(Future<void>.value());
+      for (final (page, row) in refused) {
+        check(rig.row(page, row)).isNull();
+      }
+      check(rig.row(_newModel, _modelRow('base'))!.disabled).isFalse();
+      check(rig.titles(actions)).contains('Tidy');
     });
 
     testWidgets('base models that could not be read offer Retry', (
@@ -1622,6 +1640,8 @@ void main() {
 
       await rig.change(_promptRow('name'), 'Weekend Plans');
       await rig.change(_promptRow('command'), '/weekend');
+      check(rig.row(_newPrompt, _promptRow('command'))!.value)
+          .equals('/weekend');
       await rig.change(_promptRow('content'), 'Plan a weekend.');
       await rig.change(_promptRow('save'));
 
@@ -1982,7 +2002,8 @@ void main() {
           await rig.settle(changing);
 
           check(rig.surface.drawn.skip(before)).isEmpty();
-          check(rig.closed).not((it) => it.contains(version));
+          // A deleted one closes as it is asked for.
+          check(rig.closed).deepEquals([if (action == 'delete') version]);
         });
       }
 
@@ -2091,6 +2112,29 @@ void main() {
         check(rig.page(version).announcement)
             .equals(_l10n.workspacePromptSaveFailed);
         check(rig.titles(version)).contains(_l10n.workspacePromptSaveFailed);
+      });
+
+      testWidgets('a deleted version is gone at once, and back in its place '
+          'where that is refused', (tester) async {
+        final prompts = _Prompts()..versions = versions;
+        final rig = await pump(
+          tester,
+          prompts: prompts,
+          promptDetails: {'prompt-1': _prompt()},
+        );
+        final version = workspacePromptVersionPageId(_prompt1Key, 'v1');
+        await rig.open(_prompt1);
+        await rig.open(history);
+        await rig.open(version);
+        final request = prompts.versionGate = Completer<void>();
+        await rig.change(_promptRow('version-delete', _prompt1Key, 'v1'));
+        check(rig.titles(history)).deepEquals(['Now']);
+        check(rig.closed).deepEquals([version]);
+
+        request.completeError(StateError('refused'));
+        await tester.pumpAndSettle();
+        check(rig.titles(history)).deepEquals(['Now', 'First']);
+        check(rig.surface.said).deepEquals([_l10n.deleteRefused('First')]);
       });
 
       testWidgets('a deleted version brings in the one after the page', (

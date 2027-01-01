@@ -133,6 +133,9 @@ pub struct HermesRoomsStore {
     /// What failed is being read as the gateway comes back.
     bots_returning: Returning,
     rooms_returning: Returning,
+    /// What failed waits for the conversations to say if it is the gateway: the bots,
+    /// the rooms.
+    waits: (bool, bool),
     /// Rooms Mark All as Read is marking: they show as read whatever a list
     /// read meanwhile says, until it answers.
     read_held: HashSet<String>,
@@ -529,6 +532,7 @@ impl HermesRoomsStore {
         self.rooms_asked = false;
         self.bots_returning = Returning::No;
         self.rooms_returning = Returning::No;
+        self.waits = (false, false);
     }
 
     /// Another account (or none): everything goes.
@@ -602,17 +606,38 @@ impl HermesRoomsStore {
         self.changed(cx);
     }
 
+    /// Which of the two failed otherwise than by an ended sign-in, which is told at once.
+    pub fn failed_otherwise(&self) -> (bool, bool) {
+        let other = Some(Failure::Other);
+        (self.bots_failed == other, self.rooms_failed == other)
+    }
+
+    /// The failure of the bots, the rooms, isn't told until the conversations, which are
+    /// being read, have answered.
+    pub fn wait_for_conversations(&mut self, which: (bool, bool), cx: &mut Context<Self>) {
+        self.waits = (self.waits.0 || which.0, self.waits.1 || which.1);
+        self.changed(cx);
+    }
+
+    pub fn conversations_answered(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.waits) != (false, false) {
+            self.changed(cx);
+        }
+    }
+
     /// Whether the bots could not be read. Having listed none before is no
     /// answer to that. Not while somebody waits for the next read; one made
     /// by itself leaves the message on screen.
     pub fn bots_missing(&self) -> bool {
         self.bots_failed.is_some()
+            && !(self.waits.0 && self.failed_otherwise().0)
             && !(self.bots_out && (self.bots_asked || self.bots_returning.quiet()))
     }
 
     /// Whether the rooms could not be read, as [`Self::bots_missing`].
     pub fn rooms_missing(&self) -> bool {
         (self.rooms.as_ref()).map_or(self.rooms_failed.is_some(), |r| r.failed)
+            && !(self.waits.1 && self.failed_otherwise().1)
             && !(self.rooms_out && (self.rooms_asked || self.rooms_returning.quiet()))
     }
 

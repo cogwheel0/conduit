@@ -527,16 +527,13 @@ class WorkspaceSkillSettingsPages extends SettingsPageModule {
           await _applyEditor(l10n, editor, withPages: false);
         }
       case 'id' when value is String && editor.isCreate && !editor.busy:
-        final wasError = editor.idError;
-        final wasDirty = editor.dirty;
         editor
           ..id = value
           ..idTyped = true
           ..idError = false
           ..dirty = true;
-        if (wasError || !wasDirty) {
-          await _applyEditor(l10n, editor, withPages: false);
-        }
+        // Drawn anew: the page can show the id its name made.
+        await _applyEditor(l10n, editor, withPages: false);
       case 'description'
           when value is String && !editor.readOnly && !editor.busy:
         final wasDirty = editor.dirty;

@@ -825,6 +825,7 @@ void main() {
       ]) {
         modelsGate = Completer()..complete(_offered);
         final c = await newChat(saved: saved);
+        await c.read(modelsProvider.future);
         startUsual(c);
         check(c.read(pendingFolderIdProvider)).equals('f-1');
         final taking = takeNewChatFolderModel(c);
@@ -833,6 +834,25 @@ void main() {
         check(because: '$saved, $since', c.read(selectedModelProvider))
             .identicalTo(takes);
       }
+    });
+
+    test('gives it to a New Chat that picked its model from the list at hand, '
+        'until the next list has one before it', () async {
+      const added = Model(id: 'm-new', name: 'New');
+      modelsGate = Completer()..complete(_offered);
+      final c = await newChat(saved: ['m-new', 'm-b']);
+      await c.read(modelsProvider.future);
+      final next = (c.read(modelsProvider.notifier) as _GatedModels).gate =
+          Completer();
+      c.invalidate(modelsProvider);
+      startUsual(c);
+      final taking = takeNewChatFolderModel(c);
+      await settle();
+      check(c.read(selectedModelProvider)).identicalTo(_modelB);
+      check(c.read(folderModelLookupProvider)).isNull();
+      next.complete([..._offered, added]);
+      await taking;
+      check(c.read(selectedModelProvider)).identicalTo(added);
     });
 
     /// Starts New Chat in [c], whose folder is then asked for its model: one that
@@ -1216,6 +1236,35 @@ void main() {
       check(c.read(modelsProvider).isLoading).isTrue();
       startNewChat(c);
       check(await Future.value(chatTurnModel(c, null))).identicalTo(_modelB);
+    });
+
+    test('that only the folder itself says is taken from the list at hand, '
+        'though one before it is not there, until the next list has that',
+        () async {
+      modelsGate = Completer()..complete(_offered);
+      for (final sends in [true, false]) {
+        final c = await draftIn(lean: true);
+        api.answers['f-1'] = _detail('f-1', modelIds: ['m-new', 'm-b']);
+        await c.read(foldersProvider.future);
+        await c.read(modelsProvider.future);
+        final next = (c.read(modelsProvider.notifier) as _GatedModels).gate =
+            Completer();
+        c.invalidate(modelsProvider);
+        final started = restoreFolderDraftModel(c, 'f-1');
+        if (sends) {
+          final owner = captureChatSendOwner(c);
+          check(await takeModelForSend(c, owner, stillSends: () => true))
+              .equals(ModelForSend.taken);
+          check(owner.model.now(c)).identicalTo(_modelB);
+        } else {
+          await settle();
+          check(c.read(selectedModelProvider)).identicalTo(_modelB);
+        }
+        const added = Model(id: 'm-new', name: 'New');
+        next.complete([..._offered, added]);
+        await started;
+        if (!sends) check(c.read(selectedModelProvider)).identicalTo(added);
+      }
     });
 
     for (final shown in [true, false]) {

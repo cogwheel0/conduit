@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shell",
   "terminalShellsNote": "Una shell resta in esecuzione sul server finché non la termini, anche quando la sua pagina è chiusa.",
+  "terminalShellsNoteDirect": "Sono elencate solo le shell avviate da Conduit su questo dispositivo.",
   "terminalShellsNone": "Nessuna shell in esecuzione per questa pagina.",
   "terminalShellsOtherChats": "In altre chat",
   "terminalShellAnotherChat": "Un’altra chat",
@@ -2753,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Impossibile creare la cartella.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Impossibile rinominare la cartella.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Rinomina cartella",
   "@workspaceKnowledgeRenameFolder": {
@@ -3037,10 +3042,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Questa istantanea della versione verrà rimossa. L'operazione non può essere annullata.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Versione eliminata",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "La versione di produzione attiva non può essere eliminata.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -3714,6 +3715,9 @@
   "markdownShowMoreLines": "{count, plural, =1{Mostra 1 riga in più} other{Mostra {count} righe in più}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Mostra meno",
+  "assistantCallEndsAfterAnswer": "Termina la chiamata dopo la risposta",
+  "assistantCallEndsAfterAnswerAndroid": "Una chiamata avviata con l’assistente Android termina dopo averti risposto. Se la risposta ti chiede qualcosa, la chiamata continua.",
+  "assistantCallEndsAfterAnswerSiri": "Una chiamata avviata con Siri o Comandi Rapidi termina dopo averti risposto. Se la risposta ti chiede qualcosa, la chiamata continua.",
   "voiceHoldToTalkDescription": "Tieni premuto il pulsante del microfono mentre parli. Le chiamate Standard iniziano con il microfono disattivato. Un tocco breve attiva o disattiva ancora il microfono.",
   "voiceCallHoldRelease": "Rilascia per inviare",
   "voiceHoldRelease": "Rilascia per terminare",
@@ -6089,6 +6093,7 @@
   "chatShareUnavailableHermes": "Le chat di Hermes non hanno link da condividere.",
   "chatShareUnavailableReadOnly": "Questa chat appartiene a qualcun altro, quindi non puoi condividerla.",
   "chatShareUnavailableUnsent": "Questa chat non è ancora sul tuo server. Potrai condividerla quando ci sarà.",
+  "composerSkillsLeftOut": "Questo modello non può usare le skill di Open WebUI, quindi vengono inviate come testo semplice: {names}",
   "chatContextNotTaken": "Questo modello non può usare note, conoscenze o pagine web. Rimuovile per inviare.",
   "visualizationFallbackTitle": "Visualizzazione",
   "visualizationDrawingPreview": "Disegno dell’anteprima…",
@@ -6120,6 +6125,7 @@
   "tailscaleAlwaysNote": "Conduit si collega a questo server solo tramite Tailscale. Finché Tailscale non è connesso, non si collega affatto. Alcuni video dal vivo nelle sue pagine web non funzionano.",
   "toolSignInNotSetUp": "L'accesso a questo strumento non è configurato correttamente sul server. Rivolgiti a un amministratore.",
   "toolSignInMessageSentWithout": "{tool} richiede il tuo accesso, quindi il messaggio è stato inviato senza questo strumento.",
+  "toolMessageSentWithout": "Il messaggio è stato inviato senza {tool}.",
   "toolSignInsTitle": "Accessi agli strumenti",
   "toolSignInsDescription": "Strumenti di questo server a cui hai effettuato l'accesso",
   "toolSignInsNone": "Non hai effettuato l'accesso a nessuno strumento.",

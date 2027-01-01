@@ -561,14 +561,15 @@ void main() {
       check(harness.browser.liveUpdates).isTrue();
     });
 
-    test('its live shells are asked for only where they are the account\'s own',
+    test('its live shells are asked for where the account\'s own can be told',
         () async {
       for (final (target, events, asks) in [
         (server, true, true),
         // It may be one that lists everyone's.
         (server, false, false),
-        // One key for all who use it: it can't tell them apart.
-        (direct, true, false),
+        // The service leaves out those that others began.
+        (direct, true, true),
+        (direct, false, false),
       ]) {
         final service = _MockTerminalService();
         final harness = syncedHarness(
@@ -1422,9 +1423,6 @@ final class _FakeTerminalGateway
     currentPath = path;
     currentPathChosen = chosen;
   }
-
-  @override
-  void requestRefresh() {}
 
   final List<({Uri uri, TerminalServerKind kind})> openedChannels = [];
   final List<FakeEventsChannel> channels = [];

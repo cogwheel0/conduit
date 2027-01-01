@@ -99,7 +99,14 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
   /// can have been refused.
   void _followChange() {
     final changing = _notifier.isChanging(widget.event.id);
-    if (_changing && !changing) {
+    if (_changing && !changing && _notifier.isUnmade(widget.event.id)) {
+      // A form or a question over it closes first.
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        Navigator.of(context).pop();
+      } else {
+        setState(() => _detail = CalendarEventDetail.gone);
+      }
+    } else if (_changing && !changing) {
       _listed = _notifier.afterChange(_listed, owner: widget.owner);
       // What was read before can be what was refused.
       _fresh = null;
@@ -223,7 +230,9 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
       owner: widget.owner,
       event: stored,
     );
-    if (saved == true && mounted) Navigator.of(context).pop();
+    if (mounted && (saved == true || _notifier.isUnmade(_event.id))) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _delete() async {
@@ -242,6 +251,11 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
           : l10n.calendarEventDelete,
       isDestructive: true,
     );
+    if (mounted && _notifier.isUnmade(_event.id)) {
+      // Nothing is left to delete, nor then to bring back.
+      if (confirmed) _notifier.letGo(_event.id);
+      return Navigator.of(context).pop();
+    }
     if (!confirmed || !mounted || _state.busy || !_state.canEdit) return;
     final (calendar, owner) = (_notifier, widget.owner);
     // Gone from the agenda at once, and this sheet with it.

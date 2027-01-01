@@ -1376,6 +1376,7 @@
   },
   "terminalShells": "Shells",
   "terminalShellsNote": "Eine Shell läuft auf dem Server, bis du sie beendest, auch wenn ihre Seite geschlossen ist.",
+  "terminalShellsNoteDirect": "Nur die Shells, die Conduit auf diesem Gerät gestartet hat, sind aufgeführt.",
   "terminalShellsNone": "Für diese Seite laufen keine Shells.",
   "terminalShellsOtherChats": "In anderen Chats",
   "terminalShellAnotherChat": "Ein anderer Chat",
@@ -2758,7 +2759,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Der Ordner konnte nicht erstellt werden.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Der Ordner konnte nicht umbenannt werden.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Ordner umbenennen",
   "@workspaceKnowledgeRenameFolder": {
@@ -3042,10 +3047,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Dieser Versionsstand wird entfernt. Das kann nicht rückgängig gemacht werden.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Version gelöscht",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Die aktive Produktivversion kann nicht gelöscht werden.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -3714,6 +3715,9 @@
   "markdownShowMoreLines": "{count, plural, =1{1 weitere Zeile anzeigen} other{{count} weitere Zeilen anzeigen}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Weniger anzeigen",
+  "assistantCallEndsAfterAnswer": "Anruf nach der Antwort beenden",
+  "assistantCallEndsAfterAnswerAndroid": "Ein Anruf, den du mit dem Android-Assistenten startest, endet, sobald er dir geantwortet hat. Fragt dich die Antwort etwas, geht er weiter.",
+  "assistantCallEndsAfterAnswerSiri": "Ein Anruf, den du mit Siri oder Kurzbefehlen startest, endet, sobald er dir geantwortet hat. Fragt dich die Antwort etwas, geht er weiter.",
   "voiceHoldToTalkDescription": "Halte die Mikrofontaste, während du sprichst. Standard-Anrufe beginnen stummgeschaltet. Kurzes Tippen schaltet das Mikrofon weiterhin ein oder aus.",
   "voiceCallHoldRelease": "Zum Senden loslassen",
   "voiceHoldRelease": "Zum Beenden loslassen",
@@ -6089,6 +6093,7 @@
   "chatShareUnavailableHermes": "Hermes-Chats haben keine Links zum Teilen.",
   "chatShareUnavailableReadOnly": "Dieser Chat gehört jemand anderem, daher kannst du ihn nicht teilen.",
   "chatShareUnavailableUnsent": "Dieser Chat ist noch nicht auf deinem Server. Du kannst ihn teilen, sobald er dort ist.",
+  "composerSkillsLeftOut": "Dieses Modell kann keine Skills aus Open WebUI verwenden, deshalb werden sie als reiner Text gesendet: {names}",
   "chatContextNotTaken": "Dieses Modell kann keine Notizen, kein Wissen und keine Webseiten verwenden. Entferne sie, um zu senden.",
   "visualizationFallbackTitle": "Visualisierung",
   "visualizationDrawingPreview": "Vorschau wird gezeichnet …",
@@ -6120,6 +6125,7 @@
   "tailscaleAlwaysNote": "Conduit verbindet sich mit diesem Server nur über Tailscale. Solange Tailscale nicht verbunden ist, verbindet es sich gar nicht. Manche Live-Videos auf Webseiten von ihm funktionieren nicht.",
   "toolSignInNotSetUp": "Die Anmeldung für dieses Werkzeug ist auf dem Server nicht richtig eingerichtet. Wende dich an einen Administrator.",
   "toolSignInMessageSentWithout": "Für {tool} musst du dich anmelden, deshalb wurde deine Nachricht ohne dieses Werkzeug gesendet.",
+  "toolMessageSentWithout": "Deine Nachricht wurde ohne {tool} gesendet.",
   "toolSignInsTitle": "Werkzeug-Anmeldungen",
   "toolSignInsDescription": "Werkzeuge auf diesem Server, bei denen du dich selbst angemeldet hast",
   "toolSignInsNone": "Du bist bei keinem Werkzeug angemeldet.",
