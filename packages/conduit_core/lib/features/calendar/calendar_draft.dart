@@ -141,6 +141,37 @@ class CalendarEventDraft {
     );
   }
 
+  /// A draft of a new event with what [event] has, which was not made. [names] are
+  /// those of its people, by id.
+  factory CalendarEventDraft.again(
+    CalendarEventModel event, {
+    required CalendarZone zone,
+    Map<String, String?> names = const {},
+  }) {
+    final draft = CalendarEventDraft.edit(event, zone: zone);
+    return CalendarEventDraft._(
+      original: null,
+      title: draft.title,
+      description: draft.description,
+      location: draft.location,
+      calendarId: draft.calendarId,
+      allDay: draft.allDay,
+      start: draft.start,
+      end: draft.end,
+      repeat: draft.repeat,
+      attendees: [
+        for (final person in draft.attendees)
+          CalendarDraftAttendee(
+            userId: person.userId,
+            name: names[person.userId],
+            meta: person.meta,
+          ),
+      ],
+      initialStart: draft.initialStart,
+      initialEnd: draft.initialEnd,
+    );
+  }
+
   /// The stored event this started from, or null for a new one.
   final CalendarEventModel? original;
   final String title;
