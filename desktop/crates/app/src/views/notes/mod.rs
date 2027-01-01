@@ -153,6 +153,7 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
     let call = rpc.call::<methods::NotesGet>(&NoteOpen {
         id: id.to_string(),
         page_id: None,
+        account_id: None,
     });
     let stores = stores.clone();
     let asked_under = stores.accounts.read(cx).scope_key();
@@ -230,6 +231,10 @@ fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) 
     let ask = crate::views::sheet::ask_for_account(stores, window, spec, cx);
     let stores = stores.clone();
     let asked_under = stores.accounts.read(cx).scope_key();
+    let note = NoteRef {
+        id: id.to_string(),
+        account_id: stores.accounts.read(cx).active().map(|a| a.id.clone()),
+    };
     let id = id.to_string();
     cx.spawn(async move |cx: &mut AsyncApp| {
         if !ask.await {
@@ -240,7 +245,7 @@ fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) 
                 .connection
                 .read(cx)
                 .rpc()
-                .call::<methods::NotesDelete>(&NoteRef { id: id.clone() })
+                .call::<methods::NotesDelete>(&note)
         });
         let result = call.await;
         cx.update(|cx| match result {

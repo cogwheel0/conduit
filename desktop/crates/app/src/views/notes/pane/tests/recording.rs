@@ -812,6 +812,141 @@ fn a_held_recording_waits_until_its_account_is_known(cx: &mut gpui_kit::TestAppC
     }
 }
 
+/// A refusal that stands though the recording's own account is in charge all along is
+/// told once; the recording stays, is tried again, and is kept in the end.
+#[gpui_kit::test]
+fn a_refusal_that_stands_is_told_once(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    in_charge(&stores, "a", vcx);
+    let l10n = vcx.update(|_, cx| cx.l10n().clone());
+    let pane = bench::pane(&area, vcx);
+    daemon.on::<methods::NotesAddRecording>(|_| {
+        let mut refused = conduit_daemon::protocol::error("auth.sessionExpired", "another");
+        refused.args.insert("reason".into(), "account".into());
+        Err(refused)
+    });
+    pane.update(vcx, |p, cx| {
+        p.keep_recording(bench::take(p, "main", cx), cx)
+    });
+    assert_eq!(
+        said(&stores, vcx),
+        [],
+        "the first can be from a switch and back"
+    );
+    let again = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.executor().advance_clock(RETRY_DELAY);
+        vcx.run_until_parked();
+    };
+    again(vcx);
+    let not_kept = (l10n.desktop_recording_save_failed(), None);
+    assert_eq!(said(&stores, vcx), [not_kept]);
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    again(vcx);
+    again(vcx);
+    assert_eq!(said(&stores, vcx), [], "told again");
+    assert_eq!(daemon.calls::<methods::NotesAddRecording>().len(), 4);
+    assert!(pane.read_with(vcx, |p, _| p.is_busy()), "given up");
+
+    daemon.returns::<methods::NotesAddRecording>(conduit_protocol::NoteRecordings {
+        note_id: "n1".into(),
+        recordings: vec![],
+    });
+    again(vcx);
+    let saved = (l10n.audio_recording_saved(), None);
+    assert_eq!(said(&stores, vcx), [saved]);
+    assert!(!pane.read_with(vcx, |p, _| p.is_busy()));
+}
+
+/// A note is deleted while it records, and left; the recorder ends after that. The
+/// pane goes then, and Quit doesn't wait for it.
+#[gpui_kit::test]
+fn a_deleted_note_goes_once_its_recorder_has_ended(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    use crate::views::notes::recorder::Phase;
+    let (_daemon, stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    pane.update(vcx, |p, cx| {
+        p.record_input = Some(crate::voice::InputOverride::Denied);
+        p.record_audio(cx);
+    });
+    let recorder = pane.read_with(vcx, |p, _| p.recorder.clone().unwrap());
+    // Told to stop, it still has its file to write.
+    recorder.update(vcx, |r, _| r.phase = Phase::Saving);
+    pane.update(vcx, |p, cx| p.forget_edits(cx));
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+    let over = std::rc::Rc::new(std::cell::Cell::new(false));
+    let quit = pane.update(vcx, |p, cx| p.finish_for_quit(cx));
+    let ended = over.clone();
+    vcx.update(|_, cx| {
+        cx.spawn(async move |_| {
+            quit.await;
+            ended.set(true);
+        })
+        .detach()
+    });
+    assert!(pane.read_with(vcx, |p, _| p.is_busy()), "it still records");
+    recorder.update(vcx, |_, cx| {
+        cx.emit(RecorderEvent::Saved("/tmp/take.wav".into()))
+    });
+    vcx.run_until_parked();
+    assert!(over.get(), "Quit waits on");
+    let left = pane.downgrade();
+    drop(pane);
+    vcx.run_until_parked();
+    assert!(left.upgrade().is_none(), "the pane stays");
+}
+
+/// What a pane asks about its note names the note's account, which another may have in
+/// charge by the time it is asked, or have opened the same note under.
+#[gpui_kit::test]
+fn a_note_asks_under_its_own_account(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    in_charge(&stores, "a", vcx);
+    vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+    daemon.on::<methods::NotesSave>(|_| {
+        Ok(serde_json::to_value(bench::detail("n1", "main", "kept")).unwrap())
+    });
+    let pane = bench::pane(&area, vcx);
+    pane.update_in(vcx, |p, window, cx| {
+        p.keep_recording(bench::take(p, "main", cx), cx);
+        p.refresh_recordings(cx);
+        p.retry_recording("r1".into(), cx);
+        p.remove_recording("r1".into(), window, cx);
+        let link = FileLink {
+            id: "f1".into(),
+            name: "tide.wav".into(),
+        };
+        p.remove_file(link, cx);
+    });
+    vcx.run_until_parked();
+    pane.update_in(vcx, |p, window, cx| {
+        p.refused = Some(Refusal::ReadOnly);
+        p.discard_changes(window, cx);
+        crate::views::notes::run(
+            &p.stores.clone(),
+            "n1",
+            crate::views::notes::NoteCommand::Delete,
+            window,
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    for (what, asked) in [
+        ("add", daemon.calls::<methods::NotesAddRecording>()),
+        ("list", daemon.calls::<methods::NotesRecordings>()),
+        ("retry", daemon.calls::<methods::NotesRetryRecording>()),
+        ("remove", daemon.calls::<methods::NotesRemoveRecording>()),
+        ("detach", daemon.calls::<methods::NotesDetach>()),
+        ("discard", daemon.calls::<methods::NotesDiscardDraft>()),
+        ("delete", daemon.calls::<methods::NotesDelete>()),
+    ] {
+        let last = asked.last().unwrap_or_else(|| panic!("{what}: not asked"));
+        assert_eq!(last["accountId"], "a", "{what}");
+    }
+}
+
 /// Quit waits for the accounts where a recording waits for them, and no longer: the
 /// recording is handed over, or is another account's now.
 #[gpui_kit::test]

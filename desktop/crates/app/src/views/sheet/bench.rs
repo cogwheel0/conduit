@@ -2,7 +2,7 @@ use gpui_kit::{TestAppContext, VisualTestContext};
 
 use crate::stores::Stores;
 use crate::stores::accounts::tests::{account, list};
-use crate::stores::rpc::fake::FakeDaemon;
+use crate::stores::rpc::fake::{FakeDaemon, Hold};
 
 struct Parent;
 
@@ -58,3 +58,84 @@ pub fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
     });
     vcx.run_until_parked();
 }
+
+/// Hermes with `active` of its connections in use.
+pub fn hermes(active: &str) -> conduit_protocol::HermesConnections {
+    let one = |id: &str, name: &str| {
+        serde_json::json!({
+            "id": id, "name": name, "baseUrl": "http://127.0.0.1:20401", "mode": "desktop",
+            "desktopAuthKind": "nativePkce", "active": active == id,
+        })
+    };
+    serde_json::from_value(serde_json::json!({
+        "enabled": true, "activeId": active, "connection": format!("0a1b2c3d:{active}"),
+        "connections": [one("a", "Potting shed"), one("b", "Greenhouse"), one("c", "Orchard")],
+    }))
+    .unwrap()
+}
+
+/// How a switch of the Hermes connection and an answer of the last one's can meet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Leaving {
+    /// The answer first, as a switch cuts what is out.
+    AnsweredOnItsWay,
+    /// The switch first; the daemon's word of it is still to come.
+    AnsweredAfter,
+    /// As the first, and the switch fails.
+    Failed,
+}
+
+/// Presses what a gateway answers, which `press` holds, under one connection, and
+/// goes to another. What is wrong with the notices of the answer: there is one, once
+/// the switch failed, and none else.
+pub fn wrongly_told(
+    daemon: &FakeDaemon,
+    stores: &Stores,
+    leaving: Leaving,
+    vcx: &mut VisualTestContext,
+    press: impl FnOnce(&mut VisualTestContext) -> Hold,
+) -> Option<String> {
+    use conduit_protocol::methods::HermesConnectionsActivate;
+
+    (stores.hermes_admin).update(vcx, |a, cx| a.adopt_connections(hermes("a"), cx));
+    vcx.run_until_parked();
+    let answer = press(vcx);
+    vcx.run_until_parked();
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    daemon.once::<HermesConnectionsActivate>(match leaving {
+        Leaving::Failed => Err(conduit_daemon::protocol::error("x", "no")),
+        _ => Ok(hermes("b")),
+    });
+    let switch = daemon.hold::<HermesConnectionsActivate>();
+    vcx.update(|_, cx| crate::stores::hermes_admin::activate(stores, "b", cx));
+    let told = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        let failed = crate::l10n::L10n::new("en").hermes_switch_connection_failed();
+        stores.toasts.read_with(vcx, |t, _| {
+            let said = t.toasts.iter().map(|t| t.message.clone());
+            said.filter(|said| *said != failed).collect::<Vec<_>>()
+        })
+    };
+    let early = if leaving == Leaving::AnsweredAfter {
+        drop(switch);
+        vcx.run_until_parked();
+        drop(answer);
+        vec![]
+    } else {
+        drop(answer);
+        let early = told(vcx);
+        drop(switch);
+        early
+    };
+    let late = told(vcx);
+    vcx.update(|_, cx| crate::views::sheet::dismiss(cx));
+    vcx.run_until_parked();
+    let right = early.is_empty() && late.len() == usize::from(leaving == Leaving::Failed);
+    (!right).then(|| format!("{leaving:?}: {early:?} on its way, {late:?} once it ended"))
+}
+
+pub const LEAVING: [Leaving; 3] = [
+    Leaving::AnsweredOnItsWay,
+    Leaving::AnsweredAfter,
+    Leaving::Failed,
+];

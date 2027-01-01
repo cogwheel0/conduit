@@ -78,7 +78,16 @@ final class FolderModelLookup {
 
   final _over = Completer<void>();
 
+  /// It has no usable model of its own, or nobody waits for it any more.
+  final _leavesDefault = Completer<void>();
+
+  void _leaveDefault() {
+    if (!_leavesDefault.isCompleted) _leavesDefault.complete();
+  }
+
+  /// The default first: who waits for the end takes the model there is by then.
   void _end() {
+    _leaveDefault();
     if (!_over.isCompleted) _over.complete();
   }
 }
@@ -160,6 +169,7 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
       return forgetLastChatsModel(read);
     }
     final own = folderUsableDefaultModels(names, listed ?? const []).firstOrNull;
+    if (own == null) state?._leaveDefault();
     own == null ? startOnKnownDefault(read) : _take(id, own);
     if (read(selectedModelProvider) != null) {
       state?._end();
@@ -171,6 +181,7 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
   /// of the one it said, unless something is written for that.
   void _saysNone() {
     if (!newChatKeepsItsModel(ref.container.read)) _said = null;
+    state?._leaveDefault();
   }
 
   /// Runs [take], which takes a default, unless the new chat is on the model that
@@ -257,6 +268,15 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
 Future<void> Function()? folderModelToCome(ChatModelRead read) {
   final lookup = read(folderModelLookupProvider);
   return lookup == null ? null : () => lookup._over.future;
+}
+
+/// Waits until it is known that the new chat's folder leaves it to the default. Null
+/// where the default may be shown now.
+Future<void> Function()? folderBeforeDefault(ChatModelRead read) {
+  final lookup = read(folderModelLookupProvider);
+  return lookup == null || lookup._leavesDefault.isCompleted
+      ? null
+      : () => lookup._leavesDefault.future;
 }
 
 /// The models of the account, of which those a folder saved are looked for: the
