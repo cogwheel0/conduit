@@ -51,6 +51,7 @@ import 'event_bus.dart';
 import 'settled.dart';
 
 part 'notes_service_behind.dart';
+part 'notes_service_recorder.dart';
 
 /// Implements `notes.*` over the core's note providers.
 ///
@@ -1484,22 +1485,3 @@ final class NotesService {
 typedef _Under = (String?, int);
 
 typedef _Access = ({String? accountId, bool sharing});
-
-/// A note's recordings controller and the note it works on.
-final class _NoteRecorder {
-  _NoteRecorder(this.controller, this.noteId);
-
-  final NoteAttachmentsController controller;
-
-  /// The note it is kept under in `_recorders`: the recovered note's id
-  /// once a deleted note's draft was kept as a new one.
-  String noteId;
-  Note? note;
-  NoteAudioNotice? lastNotice;
-
-  /// The server's client they were last listed over.
-  Object? listedOver;
-
-  /// The list as last announced with `notes.changed`.
-  NoteRecordings? announced;
-}
