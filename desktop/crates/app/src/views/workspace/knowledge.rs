@@ -6,6 +6,7 @@
 //! deleted. Reset… empties the base; failed files can be cleared away. A
 //! connected (external) base is read-only, as on the phone.
 
+mod changes;
 mod server_file;
 mod upload;
 
@@ -94,6 +95,12 @@ pub struct KnowledgeEditor {
     initial: KnowledgeForm,
     /// The folder shown, and what is in it.
     pub files: Option<WorkspaceFiles>,
+    /// [`Self::files`] as last read, without [`Self::changes`].
+    read: Option<WorkspaceFiles>,
+    changes: Vec<changes::Change>,
+    /// How many changes were asked for, and the end of the last of them.
+    changed: u64,
+    last_change: Option<futures::channel::oneshot::Receiver<()>>,
     directory: String,
     /// What runs now ("Uploading 2 files…"), or None.
     pub busy: Option<String>,
@@ -162,6 +169,10 @@ impl KnowledgeEditor {
             max_size,
             initial: KnowledgeForm::default(),
             files: None,
+            read: None,
+            changes: vec![],
+            changed: 0,
+            last_change: None,
             directory: String::new(),
             busy: None,
             saving: false,
@@ -261,10 +272,7 @@ impl KnowledgeEditor {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     match result {
-                        Ok(files) => {
-                            s.directory = files.directory_id.clone();
-                            s.files = Some(files);
-                        }
+                        Ok(files) => s.take_files(files),
                         Err(e) => {
                             log::warn!("workspace.files: {e}");
                             s.files_unread = true;
@@ -299,9 +307,7 @@ impl KnowledgeEditor {
                 let l = cx.l10n().clone();
                 match result {
                     Ok(files) => {
-                        s.directory = files.directory_id.clone();
-                        s.files = Some(files);
-                        s.files_unread = false;
+                        s.take_files(files);
                         if let Some(done) = done {
                             s.stores
                                 .toasts
@@ -473,8 +479,7 @@ impl KnowledgeEditor {
             cx.spawn(async move |cx: &mut AsyncApp| match call.await {
                 Ok(files) => {
                     let _ = weak.update(cx, |s, cx| {
-                        s.directory = files.directory_id.clone();
-                        s.files = Some(files);
+                        s.take_files(files);
                         cx.notify();
                     });
                     Ok(())
@@ -507,6 +512,7 @@ impl KnowledgeEditor {
         value: String,
         confirm: String,
         op: Rc<dyn Fn(String) -> WorkspaceRequest>,
+        failed: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -519,13 +525,19 @@ impl KnowledgeEditor {
                 .unwrap_or_default()
                 .trim()
                 .to_string();
-            let call = op(name).send(&rpc);
+            let asked = op(name);
+            // A new folder has no id to show before it is made. A rename shows at once.
+            if !asked.makes_folder() {
+                let failed = failed.clone();
+                let _ = weak.update(cx, |s, cx| s.change(asked, failed, cx));
+                return Task::ready(Ok(()));
+            }
+            let call = asked.send(&rpc);
             let weak = weak.clone();
             cx.spawn(async move |cx: &mut AsyncApp| match call.await {
                 Ok(files) => {
                     let _ = weak.update(cx, |s, cx| {
-                        s.directory = files.directory_id.clone();
-                        s.files = Some(files);
+                        s.take_files(files);
                         cx.notify();
                     });
                     Ok(())
@@ -565,6 +577,7 @@ impl KnowledgeEditor {
                     name,
                 })
             }),
+            String::new(),
             window,
             cx,
         );
@@ -627,6 +640,7 @@ impl KnowledgeEditor {
                         r.filename = Some(name);
                         WorkspaceRequest::File(r)
                     }),
+                    l.workspace_knowledge_file_rename_failed(),
                     window,
                     cx,
                 );
@@ -680,10 +694,8 @@ impl KnowledgeEditor {
                 cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     if ask.await {
                         let _ = this.update(cx, |s, cx| {
-                            let call = s.rpc.call::<methods::WorkspaceFileAction>(&request);
-                            let l = cx.l10n().clone();
-                            let failed = l.workspace_knowledge_file_detach_failed();
-                            s.files_call(l.desktop_loading(), failed, call, None, cx)
+                            let failed = cx.l10n().workspace_knowledge_file_detach_failed();
+                            s.change(WorkspaceRequest::File(request), failed, cx)
                         });
                     }
                 })
@@ -691,13 +703,9 @@ impl KnowledgeEditor {
             }
             other => {
                 if let Some(target) = other.strip_prefix("move:") {
-                    let call = self.rpc.call::<methods::WorkspaceFileAction>(&action(
-                        WorkspaceFileOp::Move,
-                        None,
-                        Some(target.to_string()),
-                    ));
+                    let asked = action(WorkspaceFileOp::Move, None, Some(target.to_string()));
                     let failed = l.workspace_knowledge_file_move_failed();
-                    self.files_call(l.desktop_loading(), failed, call, None, cx);
+                    self.change(WorkspaceRequest::File(asked), failed, cx);
                 }
             }
         }
@@ -737,6 +745,7 @@ impl KnowledgeEditor {
                             name,
                         })
                     }),
+                    l.workspace_knowledge_folder_rename_failed(),
                     window,
                     cx,
                 );
@@ -761,10 +770,8 @@ impl KnowledgeEditor {
                 cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     if ask.await {
                         let _ = this.update(cx, |s, cx| {
-                            let call = s.rpc.call::<methods::WorkspaceDirectoryAction>(&request);
-                            let l = cx.l10n().clone();
-                            let failed = l.workspace_knowledge_folder_delete_failed();
-                            s.files_call(l.desktop_loading(), failed, call, None, cx)
+                            let failed = cx.l10n().workspace_knowledge_folder_delete_failed();
+                            s.change(WorkspaceRequest::Directory(request), failed, cx)
                         });
                     }
                 })
@@ -1313,13 +1320,18 @@ impl KnowledgeEditor {
     }
 }
 
-/// A call the name sheets make.
+/// A call about a base's file or folder.
+#[derive(Clone)]
 pub enum WorkspaceRequest {
     File(WorkspaceFileAction),
     Directory(WorkspaceDirectoryAction),
 }
 
 impl WorkspaceRequest {
+    fn makes_folder(&self) -> bool {
+        matches!(self, Self::Directory(a) if a.op == WorkspaceDirectoryOp::Create)
+    }
+
     fn send(
         self,
         rpc: &Rpc,

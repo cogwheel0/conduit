@@ -204,10 +204,14 @@ class _AdaptiveSliderState extends State<AdaptiveSlider> {
     final slider = _buildSlider(context);
     return widget.semanticLabel == null && widget.semanticValue == null
         ? slider
-        : Semantics(
-            label: widget.semanticLabel,
-            value: widget.semanticValue,
-            child: slider,
+        // One element: the name alone can't be moved, and the slider's own has
+        // no name.
+        : MergeSemantics(
+            child: Semantics(
+              label: widget.semanticLabel,
+              value: widget.semanticValue,
+              child: slider,
+            ),
           );
   }
 

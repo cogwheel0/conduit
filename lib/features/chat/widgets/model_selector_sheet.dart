@@ -322,7 +322,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
 
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: 0.72,
+      initialChildSize: sheetOpenSize(context, 0.72, full: 0.94),
       maxChildSize: 0.94,
       minChildSize: 0.46,
       builder: (context, scrollController) => Container(
@@ -677,13 +677,16 @@ class _SelectorHeader extends StatelessWidget {
     child: Stack(
       alignment: Alignment.center,
       children: [
-        Text(
-          title,
-          style: AppTypography.titleLargeStyle.copyWith(
-            fontSize: 18,
-            height: 1.22,
-            fontWeight: FontWeight.w600,
-            color: context.conduitTheme.textPrimary,
+        Semantics(
+          header: true,
+          child: Text(
+            title,
+            style: AppTypography.titleLargeStyle.copyWith(
+              fontSize: 18,
+              height: 1.22,
+              fontWeight: FontWeight.w600,
+              color: context.conduitTheme.textPrimary,
+            ),
           ),
         ),
         Align(
@@ -890,56 +893,59 @@ class _ActionCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => ConduitCard(
-    onTap: onTap,
-    padding: const EdgeInsets.all(Spacing.md),
-    child: Row(
-      children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: context.conduitTheme.surfaceContainerHighest,
-            shape: BoxShape.circle,
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: ConduitCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(Spacing.md),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: context.conduitTheme.surfaceContainerHighest,
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, color: context.conduitTheme.textPrimary),
           ),
-          alignment: Alignment.center,
-          child: Icon(icon, color: context.conduitTheme.textPrimary),
-        ),
-        const SizedBox(width: Spacing.md),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: AppTypography.bodyLargeStyle.copyWith(
-                  fontSize: 16,
-                  height: 1.35,
-                  fontWeight: FontWeight.w500,
-                  color: context.conduitTheme.textPrimary,
-                ),
-              ),
-              if (subtitle != null)
-                Semantics(
-                  toggled: toggled,
-                  excludeSemantics: toggled != null,
-                  child: Text(
-                    subtitle!,
-                    style: AppTypography.bodyMediumStyle.copyWith(
-                      fontSize: 14,
-                      height: 1.35,
-                      color: context.conduitTheme.accentText,
-                    ),
+          const SizedBox(width: Spacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: AppTypography.bodyLargeStyle.copyWith(
+                    fontSize: 16,
+                    height: 1.35,
+                    fontWeight: FontWeight.w500,
+                    color: context.conduitTheme.textPrimary,
                   ),
                 ),
-            ],
+                if (subtitle != null)
+                  Semantics(
+                    toggled: toggled,
+                    excludeSemantics: toggled != null,
+                    child: Text(
+                      subtitle!,
+                      style: AppTypography.bodyMediumStyle.copyWith(
+                        fontSize: 14,
+                        height: 1.35,
+                        color: context.conduitTheme.accentText,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-        Icon(
-          Platform.isIOS ? CupertinoIcons.chevron_right : Icons.chevron_right,
-          color: context.conduitTheme.iconSecondary,
-        ),
-      ],
+          Icon(
+            Platform.isIOS ? CupertinoIcons.chevron_right : Icons.chevron_right,
+            color: context.conduitTheme.iconSecondary,
+          ),
+        ],
+      ),
     ),
   );
 }

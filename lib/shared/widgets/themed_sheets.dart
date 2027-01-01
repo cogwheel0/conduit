@@ -6,6 +6,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stupid_simple_sheet/stupid_simple_sheet.dart';
 
+import '../../platform/touch_exploration.dart';
 import '../theme/theme_extensions.dart';
 import '../utils/adaptive_glass.dart';
 import '../utils/platform_page_route.dart';
@@ -21,6 +22,16 @@ abstract final class DraggableModalSheetSizes {
   static const double minChildSize = 0.3;
   static const double maxChildSize = 0.92;
 }
+
+/// How tall a [DraggableScrollableSheet] opens: [size], and all of [full] where
+/// a screen reader reads. Such a sheet grows before its list scrolls, and "the
+/// next page" of a screen reader only makes it taller: no row comes, and its
+/// cursor stays where it is.
+double sheetOpenSize(
+  BuildContext context,
+  double size, {
+  required double full,
+}) => readsByTouch(context) ? full : size;
 
 /// Centralized helper for modal bottom sheets.
 ///

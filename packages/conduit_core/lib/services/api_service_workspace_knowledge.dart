@@ -51,7 +51,7 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceKnowledgeDetail.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceKnowledgeWritten(response.data as Map),
           )
         : null;
   }
@@ -66,7 +66,7 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceKnowledgeDetail.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceKnowledgeWritten(response.data as Map),
           )
         : null;
   }
@@ -81,7 +81,9 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
     );
     // Any other answer is a proxy's: what became of the change is not known.
     return WorkspaceKnowledgeDetail.fromJson(
-      _requireResponseMap(response.data, 'updateWorkspaceKnowledgeAccess'),
+      workspaceKnowledgeWritten(
+        _requireResponseMap(response.data, 'updateWorkspaceKnowledgeAccess'),
+      ),
     );
   }
 
@@ -173,7 +175,7 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceKnowledgeDetail.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceKnowledgeWritten(response.data as Map),
           )
         : null;
   }
@@ -188,7 +190,7 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceKnowledgeDetail.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceKnowledgeWritten(response.data as Map),
           )
         : null;
   }
@@ -205,7 +207,7 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceKnowledgeDetail.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceKnowledgeWritten(response.data as Map),
           )
         : null;
   }
@@ -227,7 +229,7 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceKnowledgeDetail.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceKnowledgeWritten(response.data as Map),
           )
         : null;
   }
@@ -331,7 +333,7 @@ mixin _WorkspaceKnowledgeApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceKnowledgeDetail.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceKnowledgeWritten(response.data as Map),
           )
         : null;
   }
