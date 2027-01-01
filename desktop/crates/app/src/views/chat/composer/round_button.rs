@@ -61,7 +61,8 @@ impl ChatComposer {
 
     /// What the round button is now.
     pub(super) fn round_button(&self, cx: &App) -> RoundButton {
-        if self.streaming && !self.waits {
+        let told = self.told && !self.has_something_to_send(cx);
+        if self.streaming && !self.waits || told {
             RoundButton::Stop
         } else if !self.waits && self.offers_call(cx) {
             RoundButton::Call

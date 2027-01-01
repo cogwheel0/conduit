@@ -2902,8 +2902,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'syncState': const SyncState(running: true, progress: 0.4, online: false),
   'chatsChanged': const ChatsChanged(chatId: 'chat-7c1f0b2a'),
   'chatChangeRefused': const ChatChangeRefused(
-    refusal: ChatRefusalKind.moved,
+    refusal: ChatRefusalKind.changed,
     title: 'Tide tables',
+    settingsOf: 'chat-7c1f0b2a',
   ),
   'folderChangeRefused': const FolderChangeRefused(
     name: 'Work',
@@ -3034,6 +3035,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         action: 'tool_connection',
         phrase: StatusPhrase.toolLeftOut,
         tool: 'Ferry desk',
+        done: true,
+      ),
+      MessageStatusDto(
+        description: "Failed to connect to MCP server 'lamp'",
+        action: 'tool_connection',
+        phrase: StatusPhrase.sentWithoutTool,
+        tool: 'Lamp room',
         done: true,
       ),
     ],

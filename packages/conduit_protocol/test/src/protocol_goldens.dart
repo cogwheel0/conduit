@@ -7700,8 +7700,9 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'chatChangeRefused': r'''
 {
-  "refusal": "moved",
-  "title": "Tide tables"
+  "refusal": "changed",
+  "title": "Tide tables",
+  "settingsOf": "chat-7c1f0b2a"
 }''',
 
   'folderChangeRefused': r'''
@@ -7935,6 +7936,16 @@ const Map<String, String> protocolGoldens = <String, String>{
       "description": "Failed to connect to MCP server 'ferry'",
       "phrase": "toolLeftOut",
       "tool": "Ferry desk",
+      "action": "tool_connection",
+      "done": true,
+      "queries": [],
+      "links": [],
+      "details": []
+    },
+    {
+      "description": "Failed to connect to MCP server 'lamp'",
+      "phrase": "sentWithoutTool",
+      "tool": "Lamp room",
       "action": "tool_connection",
       "done": true,
       "queries": [],

@@ -1589,6 +1589,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
                 if (hasStatusTimeline) ...[
                   AnswerStatusTimeline(
+                    answerId: _activeAnswerId,
                     updates: displayStatusHistory,
                     isStreaming: _uiTreatsAsStreaming,
                   ),

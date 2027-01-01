@@ -417,7 +417,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (!_followsAppChat) {
       _startsElsewhere = _container
           .read(activeChatIdsProvider.notifier)
-          .startedAgain
+          .starts
           .listen(_startedElsewhere);
       _idles = _container
           .read(activeChatIdsProvider.notifier)
@@ -446,7 +446,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Chats being looked at for an answer of another device
   /// ([_AnswersElsewhere._followIn]), and those of them, or that such an answer
   /// is told in, where one started since.
-  final Set<String> _lookingElsewhere = <String>{};
+  final _lookingElsewhere = <String, Completer<void>>{};
+  final _toldElsewhere = <String>{};
   final Set<String> _startedMeanwhile = <String>{};
 
   /// The LibreChat chats of those to look in once more: a look that began offline,
@@ -454,7 +455,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   final Set<String> _lookAgain = <String>{};
   final Set<String> _lookAgainInHermes = <String>{};
 
-  StreamSubscription<String>? _startsElsewhere, _idles;
+  StreamSubscription<Object>? _startsElsewhere, _idles;
   StreamSubscription<String>? _hermesSessions;
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
@@ -3073,6 +3074,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The account the Stop was asked under: a stranded answer is read before
     // it is stopped, and nothing is stopped once another account is in charge.
     final account = AccountScope.capture(_container);
+    if (_stopsElsewhere(chatId, account) case final told?) return told;
     final (session, answerId) = await _stopChat(chatId, account);
     await _takeBackWaiting(session, answerId, account);
   }

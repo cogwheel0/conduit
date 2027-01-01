@@ -3744,6 +3744,10 @@ pub enum StatusPhrase {
     /// signed in to. The description is the server's own line for it.
     #[serde(rename = "toolLeftOut")]
     ToolLeftOut,
+    /// The same once the user has signed in to `MessageStatusDto.tool`, in an answer
+    /// told as `toolLeftOut` before.
+    #[serde(rename = "sentWithoutTool")]
+    SentWithoutTool,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -3761,7 +3765,7 @@ pub struct MessageStatusDto {
     /// its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
-    /// The tool `hermesToolFailed` or `toolLeftOut` names.
+    /// The tool `hermesToolFailed`, `toolLeftOut` or `sentWithoutTool` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
@@ -5992,6 +5996,10 @@ pub struct ChatChangeRefused {
     pub refusal: ChatRefusalKind,
     /// The chat's title. Empty when it has none.
     pub title: String,
+    /// The chat, where its own settings weren't taken. Null where they were, as
+    /// its pin, archive, folder or name was refused alone, or its delete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_of: Option<String>,
 }
 
 /// What a chat's More menu offers for its own settings (Open WebUI only).
@@ -35576,7 +35584,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc13380fd65bc, // dto ChannelUnsentDto
     0x8219208b22be, // dto ChannelUser
     0x243ba0b41570, // dto ChatAbilities
-    0x2ee814e793ca, // dto ChatChangeRefused
+    0x751d3f83ff63, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
     0xc04c4715e8de, // dto ChatDataSummary
@@ -36408,7 +36416,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0x9d198fd196b5, // enum StatusPhrase
+    0x6162f5c9f8e7, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

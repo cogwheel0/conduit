@@ -12,7 +12,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessagesProvider;
+    show chatMessagesProvider, leaveAllHermesAnswersRunning;
 import 'package:conduit_core/features/hermes/providers/hermes_session_news.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
@@ -1326,11 +1326,10 @@ class HermesConfigController extends Notifier<HermesConfig> {
     return connectionId;
   }
 
-  /// Makes [connectionId] the active connection.
-  ///
-  /// Its secrets are read first: a keychain failure, or being no longer
-  /// [wanted] by then, changes nothing. Live runs of the previous connection
-  /// are cancelled and its session is released.
+  /// Makes [connectionId] the active connection. Its secrets are read first: a
+  /// keychain failure, or being no longer [wanted] by then, changes nothing. The one
+  /// before stays saved: its session is released, and its Hermes goes on with the
+  /// answers it writes.
   Future<void> setActiveConnection(
     String connectionId, {
     bool Function()? wanted,
@@ -1344,6 +1343,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     final secrets = await _readSecrets(connectionId);
     if (!(wanted?.call() ?? true)) return;
     await _withRunAdmissionBlocked(() async {
+      await leaveAllHermesAnswersRunning(ref.container);
       await _cancelActiveRuns();
       await HermesConnectionStore.writeActiveId(connectionId);
       final used = target.copyWith(lastUsedAt: DateTime.now().toUtc());

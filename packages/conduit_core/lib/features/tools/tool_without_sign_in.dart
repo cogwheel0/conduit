@@ -1,5 +1,8 @@
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show openWebUiAuthSessionEpochProvider;
+import 'package:riverpod/riverpod.dart';
 
 import 'tool_sign_in.dart';
 
@@ -31,6 +34,37 @@ Tool? toolLeftOutForSignIn(ChatStatusUpdate update, Iterable<Tool> tools) {
       )
       .firstOrNull;
 }
+
+/// What the app says in place of the server's line about a tool an answer went
+/// without: the tool's [name], and whether it still [wantsSignIn].
+typedef ToolLeftOut = ({String name, bool wantsSignIn});
+
+/// The lines told as [toolLeftOutForSignIn] has them, kept until the app ends or
+/// another account is in use. Once the user has signed in, such a line says only
+/// that the answer went without the tool: the server's words would read as if the
+/// tool couldn't be reached now. Its event gives no reason, so a line that was
+/// never told that way stays as the server wrote it.
+final class ToolLinesTold {
+  final _names = <(String, String?), String>{};
+
+  /// What to say for [update] in the answer [answerId]; null for the server's words.
+  ToolLeftOut? of(String answerId, ChatStatusUpdate update, Iterable<Tool> tools) {
+    final line = (answerId, update.description);
+    if (toolLeftOutForSignIn(update, tools) case final tool?) {
+      return (name: _names[line] = tool.name, wantsSignIn: true);
+    }
+    if (update.action != _action) return null;
+    return switch (_names[line]) {
+      final name? => (name: name, wantsSignIn: false),
+      null => null,
+    };
+  }
+}
+
+final toolLinesToldProvider = Provider<ToolLinesTold>((ref) {
+  ref.watch(openWebUiAuthSessionEpochProvider);
+  return ToolLinesTold();
+});
 
 /// The ids of the answers to the last question of [messages], several in a
 /// comparison, that are finished and name a tool Open WebUI could not reach:

@@ -163,3 +163,85 @@ fn a_finished_answer_whose_end_was_lost_is_finished_after_the_gap(cx: &mut TestA
     daemon.returns::<methods::ChatsGet>(written(false).1);
     assert!(!after_gap(false, vcx));
 }
+
+/// The news of another device's answer comes before the chat is read for it: Stop is
+/// there from then on. The copy that is read says that the answer is being written, and
+/// once its end is heard, an older copy doesn't keep it going.
+#[gpui_kit::test]
+fn the_news_of_an_answer_offers_stop_before_the_chat_is_read(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let copy = |streaming: Option<bool>| {
+        let mut chat = queued_chat(serde_json::json!({"offline": true}));
+        let messages = &mut chat.chat.as_mut().unwrap().messages;
+        let last = messages.last_mut().unwrap();
+        last.queued = None;
+        last.content = "The kettle".into();
+        last.streaming = streaming.unwrap_or_default();
+        let id = last.id.clone();
+        if streaming.is_none() {
+            messages.pop();
+        }
+        (id, chat)
+    };
+    daemon.returns::<methods::ChatsGet>(copy(None).1);
+    daemon.returns::<methods::TurnsStop>(conduit_protocol::StoppedResult { stopped: true });
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+    let queue = |running: bool, vcx: &mut VisualTestContext| {
+        let mut queue = crate::stores::chat::empty_queue("chat-a".into());
+        (queue.answering, queue.stop) = (running, running);
+        daemon.returns::<methods::QueueGet>(queue.clone());
+        let told = conduit_protocol::Event::QueueChanged(queue);
+        store.update(vcx, |s, cx| s.on_event(&told, cx));
+        vcx.run_until_parked();
+    };
+    // Whether the button stops an answer that is written, or one only told of, and the
+    // Stops asked for once it is pressed.
+    let press = |vcx: &mut VisualTestContext| {
+        let composer = pane.read_with(vcx, |p, _| p.composer.clone());
+        let shown = composer.read_with(vcx, |c, _| (c.streaming, c.told));
+        pane.update(vcx, |p, cx| p.stop(cx));
+        vcx.run_until_parked();
+        (shown, daemon.calls::<methods::TurnsStop>().len())
+    };
+    assert_eq!(press(vcx), ((false, false), 0));
+    let held = daemon.hold::<methods::ChatsGet>();
+    queue(true, vcx);
+    assert_eq!(press(vcx), ((false, true), 1), "the read is out");
+    drop(held);
+
+    let (id, written) = copy(Some(true));
+    daemon.returns::<methods::ChatsGet>(written);
+    store.update(vcx, |s, cx| s.fetch(cx));
+    vcx.run_until_parked();
+    assert_eq!(press(vcx), ((true, false), 2), "read, and no turn yet");
+
+    let started = conduit_protocol::TurnStarted {
+        display_names: Default::default(),
+        queued_here: false,
+        chat_id: "chat-a".into(),
+        message_id: id.clone(),
+        model: "m".into(),
+        over: vec![],
+        companion_ids: vec![],
+    };
+    let completed = conduit_protocol::TurnCompleted {
+        chat_id: "chat-a".into(),
+        message_id: id,
+        text: "The kettle is on.".into(),
+        reasoning: None,
+        usage: None,
+    };
+    let last_read = daemon.hold::<methods::ChatsGet>();
+    for event in [
+        conduit_protocol::Event::TurnStarted(started),
+        conduit_protocol::Event::TurnCompleted(completed),
+    ] {
+        store.update(vcx, |s, cx| s.on_event(&event, cx));
+    }
+    vcx.run_until_parked();
+    assert_eq!(press(vcx), ((false, false), 2), "over, by its turn's end");
+    queue(false, vcx);
+    drop(last_read);
+}

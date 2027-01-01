@@ -2,6 +2,9 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/tools/tool_without_sign_in.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show openWebUiAuthSessionEpochProvider;
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 const _ferry = Tool(
@@ -59,6 +62,45 @@ void main() {
     ]) {
       check(because: why, toolLeftOutForSignIn(line, tools)).isNull();
     }
+  });
+
+  test('once signed in, only a line told as the sign-in\'s says what is left of it', () {
+    final lines = ToolLinesTold();
+    final signedIn = [_ferry.copyWith(needsSignIn: false, signedIn: true)];
+    check(lines.of('a1', _line, signedIn)).isNull();
+    check(lines.of('a1', _line, const [_ferry]))
+        .equals((name: 'Ferry desk', wantsSignIn: true));
+    for (final (why, tools) in [
+      ('signed in', signedIn),
+      ('no longer listed', const <Tool>[]),
+    ]) {
+      check(because: why, lines.of('a1', _line, tools))
+          .equals((name: 'Ferry desk', wantsSignIn: false));
+    }
+    check(because: 'another answer', lines.of('a2', _line, signedIn)).isNull();
+    final lamp = _line.copyWith(
+      description: "Failed to connect to MCP server 'lamp'",
+    );
+    check(because: 'another tool', lines.of('a1', lamp, signedIn)).isNull();
+    check(because: 'the sign-in is over', lines.of('a1', _line, const [_ferry]))
+        .equals((name: 'Ferry desk', wantsSignIn: true));
+  });
+
+  test('another account knows nothing of the lines told to the last', () {
+    var session = Object();
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiAuthSessionEpochProvider.overrideWith((_) => session),
+      ],
+    );
+    addTearDown(container.dispose);
+    ToolLeftOut? said(List<Tool> tools) =>
+        container.read(toolLinesToldProvider).of('a1', _line, tools);
+    said(const [_ferry]);
+    check(said(const [])).isNotNull();
+    session = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    check(said(const [])).isNull();
   });
 
   test('only a finished answer to the last question that names a tool out of '

@@ -607,6 +607,18 @@ final hermesOpenTurnsProvider = Provider<void>((ref) {
             turn.connection != inUse &&
                 _nativeHermesOwner(ref, turn.connection) == null) {
           // Nobody is left to ask: the words so far stay, with their note.
+          if (turn != null) {
+            await _storeHermesEnd(
+              ref,
+              database: database,
+              chatId: kept.chatId,
+              answerId: kept.answerId,
+              turn: turn,
+              end: (whole: null, tools: const [], text: null, status: 'unknown'),
+              stands: () => ref.mounted,
+            );
+            if (!ref.mounted) return;
+          }
           await database.syncMetaDao.dropOpenHermesTurn(
             kept.chatId,
             kept.answerId,

@@ -20,6 +20,9 @@ pub(super) fn status_text(status: &MessageStatusDto, l10n: &L10n) -> String {
         (Some(StatusPhrase::ToolLeftOut), _, _) if status.tool.is_some() => {
             l10n.tool_sign_in_message_sent_without(status.tool.as_deref().unwrap_or_default())
         }
+        (Some(StatusPhrase::SentWithoutTool), _, _) if status.tool.is_some() => {
+            l10n.tool_message_sent_without(status.tool.as_deref().unwrap_or_default())
+        }
         // Its details aren't drawn here: the line ends with the error, too.
         (Some(StatusPhrase::HermesToolFailed), _, _) if status.tool.is_some() => {
             let tool = status.tool.as_deref().unwrap_or_default();

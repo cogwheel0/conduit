@@ -169,6 +169,7 @@ void main() {
       const ChatChangeRefused(
         refusal: ChatRefusalKind.gone,
         title: 'Glaze test',
+        settingsOf: chatId,
       ).toJson(),
     ]);
   });

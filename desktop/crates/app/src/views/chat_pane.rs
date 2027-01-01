@@ -1683,7 +1683,7 @@ impl ChatPane {
                 self.composer.update(cx, |c, cx| {
                     c.new_chat = true;
                     c.temporary = temporary;
-                    (c.streaming, c.waits) = (false, false);
+                    (c.streaming, c.waits, c.told) = (false, false, false);
                     c.queue_offer = false;
                     c.message_pair = false;
                     cx.notify();
@@ -2149,16 +2149,16 @@ impl ChatPane {
                         .chat_list
                         .update(cx, |c, _| c.note_answered(&id));
                 }
-                let waits = store.read(cx).answer_waits();
+                let (waits, told) = store.read_with(cx, |s, _| (s.answer_waits(), s.told_of()));
                 let offer = store.read(cx).queue_offered();
                 let pair = store.read(cx).can_branch() && store.read(cx).abilities().branch;
                 let started = this.composer.update(cx, |c, cx| {
                     let started = streaming && !c.streaming;
-                    if (c.streaming, c.waits) != (streaming, waits)
+                    if (c.streaming, c.waits, c.told) != (streaming, waits, told)
                         || c.queue_offer != offer
                         || c.message_pair != pair
                     {
-                        (c.streaming, c.waits) = (streaming, waits);
+                        (c.streaming, c.waits, c.told) = (streaming, waits, told);
                         c.queue_offer = offer;
                         c.message_pair = pair;
                         cx.notify();
@@ -2300,7 +2300,7 @@ impl ChatPane {
         self.composer.update(cx, |c, cx| {
             c.new_chat = false;
             c.temporary = false;
-            (c.streaming, c.waits) = (false, false);
+            (c.streaming, c.waits, c.told) = (false, false, false);
             c.message_pair = false;
             cx.notify();
         });
@@ -3626,7 +3626,7 @@ impl ChatPane {
     fn stop_turn(&mut self, cx: &mut Context<Self>) {
         if let Some(store) = self.shown_store(cx) {
             store.update(cx, |s, cx| {
-                if s.is_streaming() && !s.answer_waits() {
+                if s.stoppable() {
                     s.stop(cx)
                 }
             });

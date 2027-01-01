@@ -8244,6 +8244,9 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
   /// The answer went without [MessageStatusDto.tool], which the user is not
   /// signed in to. The description is the server's own line for it.
   case toolLeftOut
+  /// The same once the user has signed in to [MessageStatusDto.tool], in an answer
+  /// told as [toolLeftOut] before.
+  case sentWithoutTool
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -8257,6 +8260,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case "hermesToolFailed": self = .hermesToolFailed
     case "processing": self = .processing
     case "toolLeftOut": self = .toolLeftOut
+    case "sentWithoutTool": self = .sentWithoutTool
     default: self = .unknown(rawValue)
     }
   }
@@ -8272,6 +8276,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case .hermesToolFailed: return "hermesToolFailed"
     case .processing: return "processing"
     case .toolLeftOut: return "toolLeftOut"
+    case .sentWithoutTool: return "sentWithoutTool"
     case .unknown(let raw): return raw
     }
   }
@@ -8294,7 +8299,7 @@ public struct MessageStatusDto: Codable, Equatable, Sendable {
   /// core has better words than the server's: which, for the window to word in
   /// its own language.
   public var phrase: StatusPhrase?
-  /// The tool `hermesToolFailed` or `toolLeftOut` names.
+  /// The tool `hermesToolFailed`, `toolLeftOut` or `sentWithoutTool` names.
   public var tool: String?
   /// How many sources `sourcesRetrieved` found.
   public var count: Int?
@@ -13844,30 +13849,38 @@ public struct ChatChangeRefused: Codable, Equatable, Sendable {
   public var refusal: ChatRefusalKind
   /// The chat's title. Empty when it has none.
   public var title: String
+  /// The chat, where its own settings weren't taken. Null where they were, as
+  /// its pin, archive, folder or name was refused alone, or its delete.
+  public var settingsOf: String?
 
   public init(
     refusal: ChatRefusalKind,
-    title: String
+    title: String,
+    settingsOf: String? = nil
   ) {
     self.refusal = refusal
     self.title = title
+    self.settingsOf = settingsOf
   }
 
   private enum CodingKeys: String, CodingKey {
     case refusal
     case title
+    case settingsOf
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.refusal = try container.decode(ChatRefusalKind.self, forKey: .refusal)
     self.title = try container.decode(String.self, forKey: .title)
+    self.settingsOf = try container.decodeIfPresent(String.self, forKey: .settingsOf)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.refusal, forKey: .refusal)
     try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.settingsOf, forKey: .settingsOf)
   }
 }
 
@@ -62162,7 +62175,7 @@ let wireEntries: [UInt64] = [
   0xc13380fd65bc, // dto ChannelUnsentDto
   0x8219208b22be, // dto ChannelUser
   0x243ba0b41570, // dto ChatAbilities
-  0x2ee814e793ca, // dto ChatChangeRefused
+  0x751d3f83ff63, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
   0xc04c4715e8de, // dto ChatDataSummary
@@ -62994,7 +63007,7 @@ let wireEntries: [UInt64] = [
   0x5d0d2e31c709, // enum SpeechPlayerState
   0x16ac4a37b6d9, // enum SpeechReportKind
   0x6228b8f8629b, // enum SpeechStatus
-  0x9d198fd196b5, // enum StatusPhrase
+  0x6162f5c9f8e7, // enum StatusPhrase
   0x1cf32c08e7af, // enum SubAgentOutcome
   0xf259e274e111, // enum TerminalFileOp
   0x5776ee96e3cc, // enum TerminalPortsOpen
