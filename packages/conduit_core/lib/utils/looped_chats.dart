@@ -1,4 +1,9 @@
-import 'message_tree_utils.dart' show coerceMessageIdList, deepestLastChildId;
+import 'message_tree_utils.dart'
+    show
+        buildChildrenByParent,
+        coerceMessageIdList,
+        collectDescendantIds,
+        deepestLastChildId;
 
 /// Puts back what an earlier version of the app saved in a loop: a question
 /// hung on an answer that comes after it, so that the turns before it are out
@@ -41,13 +46,19 @@ questionsPutBack(Map<String, dynamic> messages, String? currentId) {
       continue;
     }
     final asked = _timeOf(byId[id]!)!;
-    // What was there as the question was asked.
+    // What was there as the question was asked, and what may have been.
     bool older(String other) => (_timeOf(byId[other]!) ?? asked) < asked;
-    final answers = [
+    final below = collectDescendantIds(
+      id,
+      buildChildrenByParent(
+        byId.keys,
+        idOf: (other) => other,
+        parentIdOf: (other) => _parentOf(now(other)),
+      ),
+    );
+    final others = [
       for (final other in byId.keys)
-        if (byId[other]!['role'] == 'assistant' &&
-            older(other) &&
-            !from(other).way.contains(id))
+        if (!below.contains(other) && (_timeOf(byId[other]!) ?? asked) <= asked)
           other,
     ];
     final followed = {
@@ -55,8 +66,9 @@ questionsPutBack(Map<String, dynamic> messages, String? currentId) {
         if (!loop.contains(other) && older(other)) _parentOf(now(other)),
     };
     final ends = [
-      for (final other in answers)
-        if (!followed.contains(other)) other,
+      for (final other in others)
+        if (byId[other]!['role'] == 'assistant' && !followed.contains(other))
+          other,
     ];
     String? before;
     for (final end in ends) {
@@ -64,9 +76,11 @@ questionsPutBack(Map<String, dynamic> messages, String? currentId) {
         before = end;
       }
     }
-    // Under none of them, or under one of two branches that nothing tells
-    // apart: better left than put into the wrong one.
-    if (before == null && answers.isNotEmpty ||
+    // Under none of them though something was there, maybe under one of the same
+    // second, or under one of two branches that nothing tells apart: better left
+    // than put into the wrong one. With nothing there it was the first.
+    if (before == null && others.isNotEmpty ||
+        !others.every(older) ||
         ends.any((end) => _branches(byId, from(before!).way, from(end).way))) {
       continue;
     }

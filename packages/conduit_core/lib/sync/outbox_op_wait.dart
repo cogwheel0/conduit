@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
-import 'package:drift/drift.dart';
 
 extension OutboxOpWait on OutboxDao {
   /// Completes once [op], as it was read, is done, has failed or was tried
@@ -32,23 +31,4 @@ extension OutboxOpWait on OutboxDao {
       unawaited(watch.cancel().catchError((Object _) {}));
     }
   }
-}
-
-extension OutboxTakeBack on OutboxDao {
-  /// Takes back update [seq] of a chat, unless it is on its way or carries a
-  /// change made here.
-  Future<void> takeBackBareUpdate(int seq) => customUpdate(
-    'DELETE FROM outbox_ops WHERE seq = ? AND status <> ? '
-    "AND json_remove(payload, '\$.v', '\$.$kUpdateChatBranchEditKey') = '{}' "
-    'AND NOT EXISTS(SELECT 1 FROM chats WHERE id = outbox_ops.chat_id '
-    'AND dirty = 1) '
-    'AND NOT EXISTS(SELECT 1 FROM messages '
-    'WHERE messages.chat_id = outbox_ops.chat_id AND messages.dirty = 1)',
-    variables: [
-      Variable.withInt(seq),
-      Variable.withString(OutboxStatus.inFlight),
-    ],
-    updates: {outboxOps},
-    updateKind: UpdateKind.delete,
-  );
 }

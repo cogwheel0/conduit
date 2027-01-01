@@ -20,6 +20,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
@@ -44,7 +45,7 @@ class _Active extends ActiveConversationNotifier {
   Conversation? build() => null;
 }
 
-/// Sends what is queued with the real save.
+/// Saves, and sends what is queued, with the real save.
 class _SavingEngine extends SyncEngine {
   _SavingEngine(this.client);
 
@@ -60,26 +61,35 @@ class _SavingEngine extends SyncEngine {
   @override
   Future<Conversation?> pullChatNow(String chatId) async => null;
 
+  PushSync _push(AppDatabase db) => PushSync(
+    client: client,
+    db: db,
+    chatLocks: ref.read(chatLocksProvider),
+    folderLocks: FolderLocks(),
+    clock: _Clock(),
+    remapper: IdRemapper(db),
+  );
+
   @override
   Future<void> drainNowForDatabase(AppDatabase db) async {
     drains++;
-    final push = PushSync(
-      client: client,
-      db: db,
-      chatLocks: ref.read(chatLocksProvider),
-      folderLocks: FolderLocks(),
-      clock: _Clock(),
-      remapper: IdRemapper(db),
-    );
     for (final op in await db.outboxDao.pendingForChat(_chat)) {
       try {
-        await push.pushUpdateChat(_chat, opSeq: op.seq);
+        await _push(db).pushUpdateChat(_chat, opSeq: op.seq);
         await db.outboxDao.markDone(op.seq);
       } on StateError {
         await db.outboxDao.markParked(op.seq, error: 'refused');
       }
     }
   }
+
+  @override
+  Future<void> saveNowForDatabase(AppDatabase db, String chatId) => _push(db)
+      .pushUpdateChat(
+        chatId,
+        edits: ChatUpdateEdits.ended,
+        opSeq: PushSync.notQueued,
+      );
 }
 
 /// Connected: an answer goes on only with live updates.
@@ -196,12 +206,20 @@ void main() {
   /// followed what on the server as it was asked, and how often a save was
   /// asked for and made before it.
   Future<
-    ({List<String>? way, int saves, int drains, bool waits, bool copyOwed})
+    ({
+      List<String>? way,
+      List<String>? wayAgain,
+      int saves,
+      int drains,
+      bool waits,
+      bool copyOwed,
+    })
   >
   first(
     String action,
     Map<String, dynamic> chat, {
-    bool refused = false,
+    int? refusedSave,
+    bool again = false,
     bool movesEnd = true,
   }) async {
     final server = FakeOpenWebUiServer(nowEpochSeconds: () => 8000)
@@ -289,17 +307,30 @@ void main() {
 
     final engine = c.read(syncEngineProvider.notifier) as _SavingEngine;
     check(engine.drains).equals(0);
-    if (refused) client.onUpdateChat = (_, _) => throw StateError('refused');
+    final queued = <Future<bool>>[];
+    final told = client.onUpdateChat;
+    client.onUpdateChat = (id, blob) {
+      told?.call(id, blob);
+      queued.add(db.outboxDao.hasUnconfirmedUpdate(_chat));
+      if (client.updateChatCalls == refusedSave) throw StateError('refused');
+    };
     try {
       await actions[action]!(c);
     } on Object {
       // The stand-in gives no answer to a completion: it was asked.
     }
+    final way = wire.asked[action];
+    if (again) {
+      await actions[action]!(c);
+    }
     return (
-      way: wire.asked[action],
+      way: way,
+      wayAgain: wire.asked[action],
       saves: client.updateChatCalls,
       drains: engine.drains,
-      waits: await db.outboxDao.hasUnconfirmedUpdate(_chat),
+      waits:
+          (await Future.wait(queued)).contains(true) ||
+          await db.outboxDao.hasUnconfirmedUpdate(_chat),
       copyOwed: await db.messagesDao.serverHasLoop('branch'),
     );
   }
@@ -322,6 +353,15 @@ void main() {
     }
   }
 
+  test('an order that was not taken with the end is saved with the next '
+      'action', () async {
+    final done = await first('Share', looped, refusedSave: 2, again: true);
+    check(done.way).isNotNull().not((way) => way.contains('q1'));
+    check(done.wayAgain)
+        .isNotNull()
+        .deepEquals([...(looped['shows'] as List).cast<String>()]);
+  });
+
   for (final action in actions.keys) {
     group('$action as the first thing', () {
       test('in a chat put back here goes by the right order', () async {
@@ -334,7 +374,7 @@ void main() {
       });
 
       test('goes on where the order is not taken', () async {
-        final done = await first(action, looped, refused: true);
+        final done = await first(action, looped, refusedSave: 1);
         check(done.way).isNotNull().not((way) => way.contains('q1'));
         check(done.saves).equals(1);
         check(done.waits).isFalse();

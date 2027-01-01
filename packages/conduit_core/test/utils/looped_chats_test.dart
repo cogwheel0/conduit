@@ -189,6 +189,15 @@ void main() {
       'a loop with no such question': _history([
         'q1<a1@5', 'a1<q1@5', //
       ]),
+      'a loop that an answer of the same second could be before': _history([
+        'q1<@1', 'a1<q1@2', 'q2<b2@2', 'b2<q2@4', //
+      ]),
+      'a loop after a branch that began in the same second': _history([
+        'q1<@1', 'a1<q1@2', 'q2<a1@4', 'a2<q2@4', 'q3<b3@4', 'b3<q3@5', //
+      ]),
+      'a loop after only a question': _history([
+        'q1<@1', 'q2<b2@2', 'b2<q2@4', //
+      ]),
       'questions that follow each other': _history([
         'q1<q2@1', 'q2<q1@2', //
       ]),

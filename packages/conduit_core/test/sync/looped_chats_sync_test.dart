@@ -209,4 +209,103 @@ void main() {
       },
     );
   }
+
+  test('an upgrade puts back what it can read, and leaves the rest', () async {
+    final directory = Directory.systemTemp.createTempSync('conduit_unread');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File(p.join(directory.path, 'chats.sqlite'));
+    String message(
+      String id,
+      Object? parent,
+      Object? at, {
+      Object? children = const <String>[],
+    }) => jsonEncode({
+      'id': id,
+      'parentId': parent,
+      'childrenIds': children,
+      'role': id.startsWith('q') ? 'user' : 'assistant',
+      'content': 'Text of $id',
+      'timestamp': at,
+    });
+    List<String> chat({Object? a1Parent = 'q1', Object? children}) => [
+      message('q1', null, 1),
+      message('a1', a1Parent, 2, children: children),
+      message('q2', 'b2', 3),
+      message('b2', 'q2', 4, children: ['q2']),
+    ];
+    final readable = {
+      'looped': chat(),
+      'number for a parent': chat(a1Parent: 7),
+      'map for children': chat(children: {'q2': true}),
+      'dates in one second': [
+        message('q1', null, 1),
+        message('a1', 'q1', 2),
+        message('q2', 'b2', 3.1),
+        message('b2', 'q2', 3.9),
+      ],
+    };
+    final left = {
+      'no JSON': [...chat().take(3), '{"id":'],
+      'a list for a message': [...chat().take(3), '[1]'],
+      'nothing for a message': [...chat().take(3), 'null'],
+      'a date no JSON can hold': [
+        message('q1', null, 1),
+        message('a1', 'q1', 2),
+        message('q2', 'b2', 3),
+        '{"id":"b2","parentId":"q2","childrenIds":["q2"],"role":"assistant","timestamp":1e999}',
+      ],
+      'dates as text': [
+        for (final (id, parent, at) in [
+          ('q1', null, '1'), ('a1', 'q1', '2'), //
+          ('q2', 'b2', '3'), ('b2', 'q2', '4'),
+        ])
+          message(id, parent, at),
+      ],
+    };
+
+    final old = AppDatabase(NativeDatabase(file));
+    for (final MapEntry(key: id, value: messages) in {
+      ...left,
+      ...readable,
+    }.entries) {
+      await old.customStatement(
+        'INSERT INTO chats (id, title, created_at, updated_at, '
+        "current_message_id) VALUES (?, 'T', 1, 9, 'b2')",
+        [id],
+      );
+      for (final (index, (name, parent, at)) in [
+        ('q1', null, 1), ('a1', 'q1', 2), ('q2', 'b2', 3), //
+        ('b2', 'q2', id == 'dates in one second' ? 3 : 4),
+      ].indexed) {
+        await old.customStatement(
+          'INSERT INTO messages (id, chat_id, parent_id, role, content, '
+          'created_at, order_index, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            name, id, parent, name.startsWith('q') ? 'user' : 'assistant', //
+            'Text', at, index, messages[index],
+          ],
+        );
+      }
+    }
+    await old.customStatement('PRAGMA user_version = 18');
+    await old.close();
+
+    final db = AppDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    for (final id in readable.keys) {
+      check(
+        because: id,
+        (await db.messagesDao.getMessage(id, 'q2'))!.parentId,
+      ).equals('a1');
+    }
+    for (final MapEntry(key: id, value: messages) in left.entries) {
+      final rows = await db.messagesDao.getForChat(id);
+      check(because: id, [
+        for (final row in rows) row.payload,
+      ]).deepEquals(messages);
+      check(because: id, [
+        for (final row in rows) row.parentId,
+      ]).deepEquals([null, 'q1', 'b2', 'q2']);
+    }
+  });
 }
