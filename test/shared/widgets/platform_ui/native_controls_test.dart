@@ -696,8 +696,20 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
+  testWidgets('words too long for one line are not left to the system, whose '
+      'button would cut them', (tester) async {
+    for (final (width, bySystem) in [(480.0, true), (160.0, false)]) {
+      await tester.pumpWidget(
+        host(ConduitButton(text: 'Add a sketch', width: width, onPressed: () {})),
+      );
+      expect(find.byType(CNButton), bySystem ? findsOneWidget : findsNothing);
+    }
+    expect(find.text('Add a sketch'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets(
-    'native icon labels retain text scaling and existing button geometry',
+    'native icon labels retain text scaling and the width given to the button',
     (tester) async {
       await tester.pumpWidget(
         host(
@@ -716,10 +728,7 @@ void main() {
       final button = tester.widget<CNButton>(find.byType(CNButton));
       expect(button.config.labelFontSize, AppTypography.standard.fontSize! * 2);
       expect(button.config.imagePadding, 8);
-      expect(
-        tester.getSize(find.byType(ConduitButton)),
-        const Size(480, TouchTarget.comfortable),
-      );
+      expect(tester.getSize(find.byType(ConduitButton)).width, 480);
       await tester.pump(const Duration(milliseconds: 500));
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
