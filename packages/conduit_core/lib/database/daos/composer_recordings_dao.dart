@@ -10,7 +10,7 @@ part 'composer_recordings_dao.g.dart';
 
 @DriftAccessor(tables: [ComposerRecordings, ComposerRecordingChunks])
 class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
-    with _$ComposerRecordingsDaoMixin {
+    with _$ComposerRecordingsDaoMixin, LastingWatches {
   ComposerRecordingsDao(super.db);
 
   Future<String> _resolve(String scope, String chatId) =>

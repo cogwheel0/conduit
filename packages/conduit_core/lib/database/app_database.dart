@@ -14,6 +14,7 @@ import 'daos/outbox_dao.dart';
 import 'daos/search_dao.dart';
 import 'daos/sync_meta_dao.dart';
 import 'fts/fts_ddl.dart';
+import 'lasting_watches.dart';
 import 'tables/app_cache.dart';
 import 'tables/attachment_queue.dart';
 import 'tables/chats.dart';
@@ -25,6 +26,8 @@ import 'tables/messages.dart';
 import 'tables/notes.dart';
 import 'tables/outbox.dart';
 import 'tables/sync_meta.dart';
+
+export 'lasting_watches.dart';
 
 part 'app_database.g.dart';
 
@@ -71,7 +74,7 @@ part 'app_database.g.dart';
     AttachmentQueueDao,
   ],
 )
-class AppDatabase extends _$AppDatabase {
+class AppDatabase extends _$AppDatabase with LastingWatches {
   AppDatabase(super.e);
 
   Future<void>? _pendingComposerWrites;

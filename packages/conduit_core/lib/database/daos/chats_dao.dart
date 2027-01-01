@@ -153,7 +153,7 @@ extension ChatServerCopy on ChatRow {
 
 @DriftAccessor(tables: [Chats, Messages])
 class ChatsDao extends DatabaseAccessor<AppDatabase>
-    with _$ChatsDaoMixin, ChatEnvelopeChanges, ChatTitleClock {
+    with _$ChatsDaoMixin, ChatEnvelopeChanges, ChatTitleClock, LastingWatches {
   ChatsDao(super.db);
 
   final _taskEventVersions = <String, int>{};

@@ -27,7 +27,7 @@ part 'messages_dao.g.dart';
 /// Message row accessor (CDT-RFC-001 §6, §10.2).
 @DriftAccessor(tables: [Messages, Chats])
 class MessagesDao extends DatabaseAccessor<AppDatabase>
-    with _$MessagesDaoMixin {
+    with _$MessagesDaoMixin, LastingWatches {
   MessagesDao(super.db);
 
   static const int _semanticSiblingRowCap = 200;
@@ -163,6 +163,11 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
   Stream<MessageRowWindow> watchActiveBranchWindow(
     String chatId, {
     int limit = kChatTranscriptPageSize,
+  }) => lastingWatch(() => _watchActiveBranchWindow(chatId, limit: limit));
+
+  Stream<MessageRowWindow> _watchActiveBranchWindow(
+    String chatId, {
+    required int limit,
   }) {
     final safeLimit = limit.clamp(1, 500).toInt();
     return customSelect(
