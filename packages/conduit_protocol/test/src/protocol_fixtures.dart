@@ -198,9 +198,8 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     sizeBytes: 148213,
   ),
 
-  // Nested inside handshakeResponse, so it is encoded there -- but its own
-  // `fromJson` had never been exercised until the missing-fixture check in
-  // protocol_golden_test.dart went looking.
+  // Nested inside handshakeResponse, so it is encoded there; this exercises
+  // its own `fromJson`, too.
   'daemonPaths': const DaemonPaths(
     userData: '/home/u/.config/Conduit',
     database: '/home/u/.config/Conduit/db',
