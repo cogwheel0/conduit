@@ -99,8 +99,8 @@ pub struct DirectPane {
     history_confirmed: Option<bool>,
     /// History switches sent and not yet answered.
     history_out: u32,
-    /// Those pressed, by number: only the last one's refusal is told.
-    history_pressed: u64,
+    /// The presses of the page's switches ([`refusal`]).
+    presses: refusal::Presses,
     writes: Writes,
     enabled_pressed: Pressed,
     mcp_pressed: Pressed,
@@ -128,7 +128,7 @@ impl DirectPane {
             reloading: false,
             history_confirmed: None,
             history_out: 0,
-            history_pressed: 0,
+            presses: Default::default(),
             writes: Writes::default(),
             enabled_pressed: Pressed::default(),
             mcp_pressed: Pressed::default(),
@@ -381,21 +381,19 @@ impl DirectPane {
             self.history_confirmed = self.list.as_ref().map(|l| l.local_history);
         }
         self.history_out += 1;
-        self.history_pressed += 1;
-        let number = self.history_pressed;
         self.writes.history += 1;
         let asked = self.writes;
         if let Some(l) = self.list.as_mut() {
             l.local_history = !sync;
         }
         cx.notify();
-        let refusal = self.refusal(cx);
+        let refusal = self.refusal_of_press("history".into(), cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let refused = result.is_err();
-                let last = this.update(cx, |s, cx| {
+                let _ = this.update(cx, |s, cx| {
                     s.history_out = s.history_out.saturating_sub(1);
                     s.writes.history += 1;
                     match result {
@@ -423,10 +421,8 @@ impl DirectPane {
                         }
                     }
                     cx.notify();
-                    s.history_pressed == number
                 });
-                // With the pane gone, nothing newer was pressed that could be told.
-                if refused && last.unwrap_or(true) {
+                if refused {
                     refusal.tell(|l| l.desktop_model_control_not_saved(), cx);
                 }
             },

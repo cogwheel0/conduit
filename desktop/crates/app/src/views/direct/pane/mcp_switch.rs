@@ -39,7 +39,7 @@ impl DirectPane {
         });
         self.writes.mcp += 1;
         let asked = self.writes;
-        let refusal = self.refusal(cx);
+        let refusal = self.refusal_of_press(format!("mcp:{id}"), cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -48,7 +48,7 @@ impl DirectPane {
                 if let Err(e) = &result {
                     log::warn!("mcp.setEnabled: {}", e.code);
                 }
-                let last = this.update(cx, |s, cx| {
+                let _ = this.update(cx, |s, cx| {
                     if let Ok(list) = &result
                         && let Some(server) = list.servers.iter().find(|m| m.id == id)
                     {
@@ -73,10 +73,8 @@ impl DirectPane {
                         s.refresh_quietly(cx);
                     }
                     cx.notify();
-                    last.is_some()
                 });
-                // With the pane gone, nothing newer was pressed that could be told.
-                if refused && last.unwrap_or(true) {
+                if refused {
                     refusal.tell(|l| l.direct_mcp_save_failed(), cx);
                 }
             },

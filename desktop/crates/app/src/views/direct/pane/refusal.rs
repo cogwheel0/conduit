@@ -1,5 +1,9 @@
 //! What a refused setting of this page says.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use conduit_protocol::NoticeLevel;
 use gpui_kit::{App, AsyncApp, Entity};
 
@@ -13,6 +17,25 @@ use crate::stores::toasts::ToastStore;
 pub(super) struct Refusal {
     toasts: Entity<ToastStore>,
     asked_in: InSession,
+    press: Option<Press>,
+}
+
+/// How often each switch was pressed: the page's, and each refusal's that is still
+/// to come, as the page can be gone by then.
+#[derive(Clone, Default)]
+pub(super) struct Presses(Rc<RefCell<HashMap<String, u64>>>);
+
+/// One press of a switch.
+struct Press {
+    of: Presses,
+    switch: String,
+    number: u64,
+}
+
+impl Press {
+    fn is_last(&self) -> bool {
+        self.of.0.borrow().get(&self.switch) == Some(&self.number)
+    }
 }
 
 impl DirectPane {
@@ -20,6 +43,26 @@ impl DirectPane {
         Refusal {
             toasts: self.stores.toasts.clone(),
             asked_in: InSession::now(&self.stores.accounts, cx),
+            press: None,
+        }
+    }
+
+    /// [`Self::refusal`] of `switch`, pressed now: told only while it isn't pressed
+    /// again.
+    pub(super) fn refusal_of_press(&self, switch: String, cx: &App) -> Refusal {
+        let number = {
+            let mut presses = self.presses.0.borrow_mut();
+            let count = presses.entry(switch.clone()).or_default();
+            *count += 1;
+            *count
+        };
+        Refusal {
+            press: Some(Press {
+                of: self.presses.clone(),
+                switch,
+                number,
+            }),
+            ..self.refusal(cx)
         }
     }
 }
@@ -27,7 +70,7 @@ impl DirectPane {
 impl Refusal {
     pub(super) fn tell(&self, words: impl FnOnce(&L10n) -> String, cx: &AsyncApp) {
         cx.update(|cx| {
-            if self.asked_in.lasts(cx) {
+            if self.press.as_ref().is_none_or(Press::is_last) && self.asked_in.lasts(cx) {
                 let text = words(cx.l10n());
                 (self.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
             }
@@ -133,6 +176,67 @@ mod tests {
                 cx.run_until_parked();
                 let said = said(&L10n::new("en"));
                 assert_eq!(told(&stores, cx), [said], "pick {i}, closed: {closed}");
+            }
+        }
+    }
+
+    /// Pressed twice, and Settings closed before either is answered: only the newer
+    /// press's refusal is told, of each switch.
+    #[gpui_kit::test]
+    fn with_settings_closed_only_the_last_press_is_told(cx: &mut TestAppContext) {
+        let (daemon, stores) = refusing(cx);
+        let error = || conduit_daemon::protocol::error("server.error", "refused");
+        for (i, (press, said)) in PICKS.into_iter().enumerate().skip(3) {
+            for newer_taken in [true, false] {
+                // The older one is answered first, with the other answer.
+                let taken = DirectConnectionList::default;
+                match (i, newer_taken) {
+                    (3, true) => {
+                        daemon.once::<methods::DirectSetHistory>(Err(error()));
+                        daemon.once::<methods::DirectSetHistory>(Ok(taken()));
+                    }
+                    (3, false) => {
+                        daemon.once::<methods::DirectSetHistory>(Ok(taken()));
+                    }
+                    (4, true) => {
+                        daemon.once::<methods::McpSetEnabled>(Err(error()));
+                        daemon.once::<methods::McpSetEnabled>(Ok(Default::default()));
+                    }
+                    (4, false) => {
+                        daemon.once::<methods::McpSetEnabled>(Ok(Default::default()));
+                    }
+                    (_, true) => {
+                        daemon.once::<methods::DirectSetEnabled>(Err(error()));
+                        daemon.once::<methods::DirectSetEnabled>(Ok(taken()));
+                    }
+                    (_, false) => {
+                        daemon.once::<methods::DirectSetEnabled>(Ok(taken()));
+                    }
+                }
+                let held = [
+                    daemon.hold::<methods::DirectSetHistory>(),
+                    daemon.hold::<methods::McpSetEnabled>(),
+                    daemon.hold::<methods::DirectSetEnabled>(),
+                ];
+                let s = stores.clone();
+                let (pane, vcx) =
+                    cx.add_window_view(move |window, cx| DirectPane::new(s, window, cx));
+                vcx.run_until_parked();
+                pane.update_in(vcx, press);
+                pane.update_in(vcx, press);
+                vcx.update(|window, _| window.remove_window());
+                let gone = pane.downgrade();
+                drop(pane);
+                vcx.run_until_parked();
+                assert!(gone.upgrade().is_none());
+                drop(held);
+                cx.run_until_parked();
+                let expected = match newer_taken {
+                    true => vec![],
+                    false => vec![said(&L10n::new("en"))],
+                };
+                let case = format!("pick {i}, newer taken: {newer_taken}");
+                assert_eq!(told(&stores, cx), expected, "{case}");
             }
         }
     }

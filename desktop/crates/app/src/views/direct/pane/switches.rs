@@ -45,7 +45,7 @@ impl DirectPane {
         self.writes.enabled += 1;
         let asked = self.writes;
         let session = self.stores.session.clone();
-        let refusal = self.refusal(cx);
+        let refusal = self.refusal_of_press(format!("connection:{id}"), cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -54,7 +54,7 @@ impl DirectPane {
                 if let Err(e) = &result {
                     log::warn!("direct.setEnabled: {e}");
                 }
-                let said = this.update(cx, |s, cx| {
+                let _ = this.update(cx, |s, cx| {
                     if let Ok(list) = &result
                         && let Some(c) = list.connections.iter().find(|c| c.id == id)
                     {
@@ -82,12 +82,8 @@ impl DirectPane {
                         s.refresh_quietly(cx);
                     }
                     cx.notify();
-                    last.is_some()
                 });
-                // With the pane gone, nothing newer was pressed that could be told.
-                if let Err(e) = result
-                    && said.unwrap_or(true)
-                {
+                if let Err(e) = result {
                     refusal.tell(|l| switch_error(&e, l), cx);
                 }
             },
