@@ -2117,6 +2117,7 @@ impl ComposerStore {
         self.show_folder_pair();
         self.comparison_changed(cx);
         self.models_for = Some(query);
+        self.begin_once_shown();
         self.keep_picker_list();
         self.list_failed = None;
         self.follow_model_options(cx);
