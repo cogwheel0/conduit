@@ -99,6 +99,7 @@ fn export(
         });
     let weak = cx.entity().downgrade();
     let hook = hook(cx);
+    let account = super::active_account(pane.stores(), cx);
     window
         .spawn(cx, async move |cx: &mut AsyncWindowContext| {
             let failed = |cx: &mut AsyncWindowContext| {
@@ -107,7 +108,19 @@ fn export(
                     toast(&weak, NoticeLevel::Error, text, cx);
                 });
             };
-            let file = match call.await {
+            let same = |cx: &mut AsyncWindowContext| {
+                let same = cx.update(|_, cx| {
+                    weak.upgrade()
+                        .is_some_and(|p| super::active_account(p.read(cx).stores(), cx) == account)
+                });
+                same.unwrap_or(false)
+            };
+            let file = call.await;
+            // Another account's workspace by now: not told of it, nor asked where to save it.
+            if !same(cx) {
+                return;
+            }
+            let file = match file {
                 Ok(file) => file,
                 Err(e) => {
                     log::warn!("workspace.export: {e}");
@@ -132,6 +145,10 @@ fn export(
                     path
                 }
             };
+            // Nor is it saved, where that came while the panel was up.
+            if !same(cx) {
+                return;
+            }
             if write(&file, &path) {
                 let name = path
                     .file_name()
@@ -294,5 +311,70 @@ mod tests {
             ..zip
         };
         assert_eq!(bytes_of(&broken), None);
+    }
+
+    /// An export that failed, or a model that stayed as it was in the selector, is the
+    /// asking account's: the next one's workspace says nothing of it.
+    #[gpui_kit::test]
+    fn a_failure_is_told_to_its_own_account_alone(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::sheet::bench::{bench, switch_account};
+        use crate::views::workspace::{editor, model};
+        use conduit_protocol::WorkspaceKind;
+        use gpui_kit::AppContext as _;
+        let mut wrong = vec![];
+        let temp = crate::temp_dir_for_test();
+        for asked in ["export", "save", "hide"] {
+            for switched in [false, true] {
+                let (daemon, stores, vcx) = bench(cx);
+                let refused = || conduit_daemon::protocol::error("net.serverError", "no");
+                daemon.on::<methods::WorkspaceExport>(move |_| match asked {
+                    "save" => Ok(serde_json::json!({"filename": "models.json", "text": "[]"})),
+                    _ => Err(refused()),
+                });
+                daemon.on::<methods::WorkspaceSave>(move |_| Err(refused()));
+                let item = serde_json::json!({"id": "trail", "name": "Trail"});
+                daemon.returns::<methods::WorkspaceGet>(editor::bench::detail(
+                    WorkspaceKind::Models,
+                    item,
+                ));
+                let pane = vcx.update(|window, cx| {
+                    let stores = stores.clone();
+                    cx.new(|cx| WorkspacePane::new(stores, WorkspaceSection::Models, window, cx))
+                });
+                vcx.run_until_parked();
+                let export = daemon.hold::<methods::WorkspaceExport>();
+                let save = daemon.hold::<methods::WorkspaceSave>();
+                vcx.update(|window, cx| {
+                    pane.update(cx, |p, cx| match asked {
+                        "export" | "save" => export_all(p, WorkspaceSection::Models, window, cx),
+                        _ => model::toggle_hidden(p, "trail".into(), cx),
+                    })
+                });
+                vcx.run_until_parked();
+                let calls = daemon.calls::<methods::WorkspaceExport>().len()
+                    + daemon.calls::<methods::WorkspaceSave>().len();
+                assert_eq!(calls, 1, "{asked}: not asked");
+                // Saved where the panel says, which is up as the account changes.
+                if asked == "save" {
+                    export.release_one();
+                    vcx.run_until_parked();
+                }
+                if switched {
+                    switch_account(&stores, vcx);
+                }
+                let target = temp.path().join(format!("{asked}-{switched}.json"));
+                if asked == "save" {
+                    vcx.simulate_new_path_selection(|_| Some(target.clone()));
+                }
+                drop((export, save));
+                vcx.run_until_parked();
+                assert_eq!(target.exists(), asked == "save" && !switched);
+                let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+                if told != usize::from(!switched) {
+                    wrong.push(format!("{asked}, switched {switched}: {told} told"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

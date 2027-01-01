@@ -163,6 +163,7 @@ pub fn use_https_address(
         send_session_confirmed: false,
         stop_replies: false,
     };
+    let asked = stores.accounts.read(cx).scope_key();
     window
         .spawn(cx, async move |cx| {
             let moved = use_https(&rpc, request, &l10n, cx).await;
@@ -173,9 +174,11 @@ pub fn use_https_address(
             // Also once the window is gone.
             gpui_kit::AsyncApp::update(cx, ended);
             if let Moved::Failed(why) = moved {
-                stores
-                    .toasts
-                    .update(cx, |t, cx| t.show(NoticeLevel::Error, why, cx));
+                gpui_kit::AsyncApp::update(cx, |cx| {
+                    if !stores.accounts.read(cx).is_another(&asked) {
+                        (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, why, cx));
+                    }
+                });
             }
         })
         .detach();
