@@ -5,7 +5,7 @@ use unicode_normalization::UnicodeNormalization;
 
 /// `text` as a search compares it. A letter that Unicode takes apart into one
 /// and accents is that one; a letter of its own (`ø`, `ł`) stays.
-pub(super) fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     let accent = |c: &char| ('\u{300}'..='\u{36f}').contains(c);
     let mut folded = String::with_capacity(text.len());
     for letter in text.to_lowercase().chars() {

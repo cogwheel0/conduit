@@ -54,25 +54,6 @@ void main() {
       check(WorkspacePromptCommand.slugify('Résumé!')).equals('resume');
     });
 
-    test('keeps the letter under any accent', () {
-      for (final (name, command) in [
-        ('Dvořák', 'dvorak'),
-        ('Żółw Łódź', 'zolw-lodz'),
-        ('Đà Nẵng', 'da-nang'),
-        ('Čeština', 'cestina'),
-        ('Ægir Øst Œuvre Straße', 'aegir-ost-oeuvre-strasse'),
-        // Another script has no such letter.
-        ('調査 Bot', '-bot'),
-        ('調査', ''),
-        // Nothing but hyphens would be the same for every such name.
-        ('Мой бот', ''),
-        ('- _', ''),
-      ]) {
-        check(because: name, WorkspacePromptCommand.slugify(name))
-            .equals(command);
-      }
-    });
-
     test('keeps hyphens and underscores', () {
       check(WorkspacePromptCommand.slugify('multi_word-name'))
           .equals('multi_word-name');

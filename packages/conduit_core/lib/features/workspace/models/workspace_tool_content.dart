@@ -21,6 +21,7 @@ abstract final class WorkspaceToolContent {
   // not `str.isidentifier()` (letters, digits, underscores; no leading digit)
   // and lowercases it. Mirror that rule client-side.
   static final RegExp _validId = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$');
+  static final RegExp _digit = RegExp('[0-9]');
   static final RegExp _nonWord = RegExp(r'[^A-Za-z0-9_]+');
   static final RegExp _trimUnderscores = RegExp(r'^_+|_+$');
 
@@ -57,11 +58,13 @@ abstract final class WorkspaceToolContent {
 
   /// Derives a safe tool id token from a display [name], mirroring Open WebUI's
   /// `nameToId`: fold accents, replace every run of non-word characters with a
-  /// single underscore, trim leading/trailing underscores, and lowercase.
+  /// single underscore, trim leading/trailing underscores, and lowercase. One that
+  /// would start with a digit gets an underscore, as no such id is valid.
   static String nameToId(String name) {
-    return plainLetters(name.trim())
+    final id = plainLetters(name.trim())
         .replaceAll(_nonWord, '_')
         .replaceAll(_trimUnderscores, '');
+    return id.startsWith(_digit) ? '_$id' : id;
   }
 
   /// Converts a raw id/name (`web_search`) into a title-cased display name
