@@ -427,9 +427,13 @@ private final class NativeOptionTextStack: UIStackView {
     }
 }
 
-/// A line of text over the list, for as long as it has something to say.
+/// A line of text over the list, for as long as it has something to say, with a button
+/// where something can be done about it.
 final class NativeSheetNoticeCard: UIView {
     private let label = UILabel()
+    private let button = UIButton(type: .system)
+    private lazy var row = UIStackView(arrangedSubviews: [label, button])
+    private var onAction: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -449,22 +453,57 @@ final class NativeSheetNoticeCard: UIView {
         label.textColor = NativeSheetTheme.shared.destructive
         label.numberOfLines = 0
         label.accessibilityIdentifier = "options-notice"
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        button.titleLabel?.font = .preferredFont(forTextStyle: .footnote)
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.tintColor = NativeSheetTheme.shared.accent
+        button.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        button.isHidden = true
+        button.addAction(UIAction { [weak self] _ in self?.onAction?() }, for: .primaryActionTriggered)
+        row.spacing = 12
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            label.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 10),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
         ])
+        for side in [button.heightAnchor, button.widthAnchor] {
+            let atLeast = side.constraint(greaterThanOrEqualToConstant: 44)
+            // Hidden, the row gives it no room.
+            atLeast.priority = .required - 1
+            atLeast.isActive = true
+        }
+        arrange()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        arrange()
+    }
+
+    /// Large text has the button below it.
+    private func arrange() {
+        let isLarge = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        row.axis = isLarge ? .vertical : .horizontal
+        row.alignment = isLarge ? .leading : .center
     }
 
     required init?(coder: NSCoder) {
         nil
     }
 
-    func show(_ text: String?, isProblem: Bool = true) {
+    func show(
+        _ text: String?, isProblem: Bool = true,
+        action: String? = nil, onAction: (() -> Void)? = nil
+    ) {
         label.text = text
+        button.setTitle(action, for: .normal)
+        button.isHidden = action == nil
+        self.onAction = onAction
+        // With nothing to press, a touch goes to the row below it.
+        isUserInteractionEnabled = action != nil
         label.textColor = isProblem
             ? NativeSheetTheme.shared.destructive : NativeSheetTheme.shared.foreground
         isHidden = text == nil
