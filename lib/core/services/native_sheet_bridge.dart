@@ -206,8 +206,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
     _lastTheme = null;
   }
 
-  /// Whether Settings is up, to ask its questions over ([_settings]).
+  /// Whether Settings is up, to ask its questions over ([settingsSheet]).
   bool get settingsSheetOpen => _settings != null;
+  Object? get settingsSheet => _settings;
   Object? _settings;
 
   /// Whether a native sheet lies over the app's window ([NativeSheetCover]).

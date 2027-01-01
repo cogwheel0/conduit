@@ -32,6 +32,7 @@ use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::leaving::Leaving;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
@@ -85,6 +86,8 @@ pub struct PromptEditor {
     production: bool,
     preview: Option<Entity<TextViewState>>,
     pub history: Option<WorkspacePromptHistory>,
+    /// The versions deleted here that the daemon has not answered for.
+    leaving: Leaving<WorkspacePromptVersion>,
     history_failed: bool,
     initial: PromptForm,
     /// The command was typed, so the name no longer fills it.
@@ -176,6 +179,7 @@ impl PromptEditor {
             production: true,
             preview: None,
             history: None,
+            leaving: Leaving::default(),
             history_failed: false,
             initial: PromptForm::default(),
             command_typed: false,
@@ -252,6 +256,12 @@ impl PromptEditor {
         cx.notify();
     }
 
+    fn hide_leaving(&mut self) {
+        if let Some(history) = &mut self.history {
+            self.leaving.hide(&mut history.versions, |v| &v.id);
+        }
+    }
+
     fn load_history(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.id.clone() else {
             return;
@@ -270,6 +280,7 @@ impl PromptEditor {
                     match result {
                         Ok(history) => {
                             s.history = Some(history);
+                            s.hide_leaving();
                             s.history_failed = false;
                         }
                         Err(e) => {
@@ -580,16 +591,26 @@ impl PromptEditor {
                     if cx.update(|cx| super::active_account(&stores, cx)) != account {
                         return;
                     }
+                    let first = this.update(cx, |s, cx| {
+                        let first = s.leaving.leave(&version_id);
+                        s.hide_leaving();
+                        cx.notify();
+                        first
+                    });
+                    if !first.unwrap_or(false) {
+                        return;
+                    }
                     let result = call_rpc
                         .call::<methods::WorkspacePromptDeleteVersion>(&WorkspacePromptVersionRef {
                             prompt_id,
-                            version_id,
+                            version_id: version_id.clone(),
                         })
                         .await;
                     let _ = this.update(cx, |s, cx| {
                         let l = cx.l10n().clone();
                         match result {
                             Ok(_) => {
+                                s.leaving.gone(&version_id);
                                 s.load_history(cx);
                                 s.stores.toasts.update(cx, |t, cx| {
                                     t.show(
@@ -601,6 +622,11 @@ impl PromptEditor {
                             }
                             Err(e) => {
                                 log::warn!("workspace.promptDeleteVersion: {e}");
+                                if let Some(history) = &mut s.history {
+                                    let versions = &mut history.versions;
+                                    s.leaving.back(&version_id, versions, |v| &v.id);
+                                }
+                                s.leaving.gone(&version_id);
                                 s.failure = Some(editor::failure_text(&e, &l));
                             }
                         }
@@ -1237,6 +1263,59 @@ mod tests {
                 .is_empty(),
             "Avery's version was deleted under Blake"
         );
+    }
+
+    /// A version deleted is gone with the yes, over a history read meanwhile, and back
+    /// in its place where that is refused.
+    #[gpui_kit::test]
+    fn a_deleted_version_is_gone_at_once(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::workspace::editor::bench;
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::WorkspaceGet>(bench::detail(
+            WorkspaceKind::Prompts,
+            serde_json::json!({"id": "p1", "command": "trail", "name": "Trail",
+                               "content": "Plan a hike", "tags": [], "active": true,
+                               "production": true}),
+        ));
+        daemon.on::<methods::WorkspacePromptHistory>(|_| {
+            Ok(serde_json::json!({"promptId": "p1", "versions": [
+                {"id": "v3", "production": true}, {"id": "v2"}, {"id": "v1"},
+            ]}))
+        });
+        daemon.once::<methods::WorkspacePromptDeleteVersion>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "no",
+        )));
+        let editor = vcx.update(|window, cx| {
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+            let parent = WeakEntity::new_invalid();
+            let id = Some("p1".into());
+            cx.new(|cx| PromptEditor::new(stores, parent, id, bench::manage(), window, cx))
+        });
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            editor.read_with(vcx, |e, _| {
+                let versions = e.history.iter().flat_map(|h| &h.versions);
+                versions
+                    .map(|v| v.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        };
+        assert_eq!(shown(vcx), "v3 v2 v1");
+        let held = daemon.hold::<methods::WorkspacePromptDeleteVersion>();
+        vcx.update(|window, cx| {
+            editor.update(cx, |e, cx| e.version_command("delete", "v2", window, cx))
+        });
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "v3 v1");
+        editor.update(vcx, |e, cx| e.load_history(cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "v3 v1");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "v3 v2 v1");
+        editor.read_with(vcx, |e, _| assert!(e.failure.is_some()));
     }
 
     /// Text typed while a save is out is kept, still to save.

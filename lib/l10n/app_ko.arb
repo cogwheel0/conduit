@@ -2810,10 +2810,6 @@
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
   },
-  "workspacePromptHistoryDeleted": "버전을 삭제했습니다",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
-  },
   "workspacePromptHistoryDeleteProduction": "라이브 프로덕션 버전은 삭제할 수 없습니다.",
   "@workspacePromptHistoryDeleteProduction": {
     "description": "Error shown when trying to delete the active production version."
@@ -3486,6 +3482,9 @@
   "markdownShowMoreLines": "{count}줄 더 보기",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "접기",
+  "assistantCallEndsAfterAnswer": "답변 후 통화 종료",
+  "assistantCallEndsAfterAnswerAndroid": "Android 어시스턴트로 시작한 통화는 답변이 끝나면 종료됩니다. 답변이 질문으로 끝나면 통화가 계속됩니다.",
+  "assistantCallEndsAfterAnswerSiri": "Siri 또는 단축어로 시작한 통화는 답변이 끝나면 종료됩니다. 답변이 질문으로 끝나면 통화가 계속됩니다.",
   "voiceHoldToTalkDescription": "말하는 동안 마이크 버튼을 누르고 계세요. '표준' 통화는 음소거된 상태로 시작합니다. 짧게 탭하면 지금처럼 마이크가 켜지거나 꺼집니다.",
   "voiceCallHoldRelease": "놓으면 전송",
   "voiceHoldRelease": "놓으면 완료",
@@ -5885,6 +5884,7 @@
   "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다. 이 서버의 웹 페이지에서는 일부 실시간 영상이 작동하지 않습니다.",
   "toolSignInNotSetUp": "이 도구의 로그인이 서버에 올바르게 설정되지 않았습니다. 관리자에게 문의하세요.",
   "toolSignInMessageSentWithout": "{tool}에 로그인해야 하므로 메시지가 이 도구 없이 전송되었습니다.",
+  "toolMessageSentWithout": "메시지가 {tool} 없이 전송되었습니다.",
   "toolSignInsTitle": "도구 로그인",
   "toolSignInsDescription": "이 서버에서 직접 로그인한 도구",
   "toolSignInsNone": "로그인한 도구가 없습니다.",

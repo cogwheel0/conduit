@@ -120,6 +120,21 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders>
   bool _syncScheduled = false;
   void _markMoved() => _label?.markNeedsPaint();
 
+  /// A page that stands past its end once a row went rolls back from within its
+  /// layout, where nothing can be built: the label hears of that after the frame.
+  bool _isScrolling = false;
+  void _scrolls(bool scrolls) {
+    _isScrolling = scrolls;
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      _scrolling.value = scrolls;
+      return;
+    }
+    binding.addPostFrameCallback((_) {
+      if (mounted) _scrolling.value = _isScrolling;
+    });
+  }
+
   void _scheduleSync() {
     if (_syncScheduled) return;
     _syncScheduled = true;
@@ -149,9 +164,9 @@ class _TimelineDayHeadersState extends State<TimelineDayHeaders>
               // A table or code block in a row scrolls sideways on its own.
               if (notification.depth != 0) return false;
               if (notification is ScrollStartNotification) {
-                _scrolling.value = true;
+                _scrolls(true);
               } else if (notification is ScrollEndNotification) {
-                _scrolling.value = false;
+                _scrolls(false);
               }
               _markMoved();
               return false;

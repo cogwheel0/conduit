@@ -397,14 +397,26 @@ enum TerminalListState {
 /// read for: who clears the list clears what is known of it.
 @immutable
 final class TerminalList<T> {
-  const TerminalList() : _place = null, _asked = 0, _items = null;
-  const TerminalList._(this._place, this._asked, this._items);
+  const TerminalList()
+    : _place = null,
+      _asked = 0,
+      _items = null,
+      _changedHere = false;
+  const TerminalList._(
+    this._place,
+    this._asked,
+    this._items, {
+    bool changedHere = false,
+  }) : _changedHere = changedHere;
 
   final Object? _place;
   final int _asked;
 
   /// Null where they could not be read.
   final List<T>? _items;
+
+  /// Whether [items] are not as they were read: none left is known then, too.
+  final bool _changedHere;
 
   List<T> get items => _items ?? const <Never>[];
 
@@ -419,7 +431,17 @@ final class TerminalList<T> {
   TerminalList<T> answered(Object place, int asked, List<T>? items) {
     final again = place == _place;
     if (again && asked < _asked) return this;
-    final kept = again && this.items.isNotEmpty ? _items : null;
-    return TerminalList._(place, asked, items ?? kept);
+    if (items != null) return TerminalList._(place, asked, items);
+    final keeps = again && (this.items.isNotEmpty || _changedHere);
+    return TerminalList._(
+      place,
+      asked,
+      keeps ? _items : null,
+      changedHere: keeps && _changedHere,
+    );
   }
+
+  /// This list with [items] in place of its own, for what the user changed.
+  TerminalList<T> showing(List<T> items) =>
+      TerminalList._(_place, _asked, items, changedHere: true);
 }

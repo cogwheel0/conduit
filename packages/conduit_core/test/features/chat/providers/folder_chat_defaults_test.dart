@@ -1218,6 +1218,35 @@ void main() {
       check(await Future.value(chatTurnModel(c, null))).identicalTo(_modelB);
     });
 
+    test('that only the folder itself says is taken from the list at hand, '
+        'though one before it is not there, until the next list has that',
+        () async {
+      modelsGate = Completer()..complete(_offered);
+      for (final sends in [true, false]) {
+        final c = await draftIn(lean: true);
+        api.answers['f-1'] = _detail('f-1', modelIds: ['m-new', 'm-b']);
+        await c.read(foldersProvider.future);
+        await c.read(modelsProvider.future);
+        final next = (c.read(modelsProvider.notifier) as _GatedModels).gate =
+            Completer();
+        c.invalidate(modelsProvider);
+        final started = restoreFolderDraftModel(c, 'f-1');
+        if (sends) {
+          final owner = captureChatSendOwner(c);
+          check(await takeModelForSend(c, owner, stillSends: () => true))
+              .equals(ModelForSend.taken);
+          check(owner.model.now(c)).identicalTo(_modelB);
+        } else {
+          await settle();
+          check(c.read(selectedModelProvider)).identicalTo(_modelB);
+        }
+        const added = Model(id: 'm-new', name: 'New');
+        next.complete([..._offered, added]);
+        await started;
+        if (!sends) check(c.read(selectedModelProvider)).identicalTo(added);
+      }
+    });
+
     for (final shown in [true, false]) {
       test('is taken by a message sent while ${shown ? 'another' : 'no'} model '
           'is shown', () async {

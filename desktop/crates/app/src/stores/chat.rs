@@ -184,6 +184,8 @@ pub struct LiveTurn {
     pub heard: bool,
     /// It was asked for in this window, as was known when it began.
     asked_here: bool,
+    /// The read that is to bring its question ([`ChatStore::lacks_question`]).
+    question_by: Option<u64>,
     began_ms: i64,
     /// To a message that waited in Hermes's queue, put there from here.
     pub queued_here: bool,
@@ -215,6 +217,7 @@ impl LiveTurn {
             continued: None,
             heard: false,
             asked_here: false,
+            question_by: None,
             began_ms: chrono::Local::now().timestamp_millis(),
             queued_here: false,
             since: 0,
@@ -1005,6 +1008,9 @@ pub struct ChatStore {
     /// goes before what an older copy of the chat shows. An event does not
     /// say as much: it knows only of a chat the daemon has open.
     queue_idle: bool,
+    /// The daemon said that a reply runs while nothing here showed one
+    /// ([`Self::stoppable`]).
+    told: bool,
     /// How often [`Self::queue`] was told: a read that fails takes back
     /// nothing told since it was asked.
     queue_told: u64,
@@ -1191,6 +1197,7 @@ impl ChatStore {
             generation: 0,
             queue_about: None,
             queue_idle: false,
+            told: false,
             queue_told: 0,
             shown_read: 0,
             ended_at: HashMap::new(),
@@ -1651,6 +1658,7 @@ impl ChatStore {
                     self.forget_stale();
                 }
                 self.load_failed = Some(e.clone());
+                self.question_unread();
                 let again = self.still_comes_back(cx);
                 if again {
                     self.fetch_again(false, cx);
@@ -2351,6 +2359,11 @@ impl ChatStore {
             }
             live.since = self.generation;
             self.keep_finished();
+            // An answer that runs as the chat is opened isn't news. After one that no copy
+            // has yet, the next read may not bring the question either.
+            if self.detail.is_none() || self.finished.is_some() {
+                live.question_by = Some(0);
+            }
             self.live = Some(live);
         }
         self.live.as_mut().expect("just set")
@@ -2435,6 +2448,7 @@ impl ChatStore {
 
     /// Recomputes which rows show, in order.
     fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.told &= !self.is_streaming();
         let messages = self.messages();
         let pending_shown = self.pending_shown();
         let cut = self.before_pending().len();
@@ -2531,7 +2545,7 @@ impl ChatStore {
         if pending_shown.is_some() {
             rows.push(Row::Pending);
         }
-        if self.live.is_some() && !live_placed && !self.is_unread() {
+        if self.live.is_some() && !live_placed && !self.is_unread() && !self.awaits_question(cx) {
             // A reply the stored copy does not have yet: which message it
             // answers is not known (a turn's events name no parent), so a
             // message the server wrote keeps its own place until it is.
@@ -3181,7 +3195,10 @@ impl ChatStore {
     /// A stored answer is being written, wherever it stands: the core says
     /// which one is (`answersBeingWritten`).
     fn stored_reply_runs(&self) -> bool {
-        self.messages().iter().any(|m| m.streaming)
+        // What was heard of its end counts before a copy read while it ran.
+        let over = self.live.as_ref().filter(|l| l.heard && !l.streaming());
+        let over = over.map(|l| &l.message_id);
+        (self.messages().iter()).any(|m| m.streaming && Some(&m.id) != over)
     }
 
     /// A turn followed here is on its way or being written.

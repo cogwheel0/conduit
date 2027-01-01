@@ -53,11 +53,13 @@ class VoiceCallLauncher {
 
   /// [agreed] is the person's yes to what a call in the open chat takes along.
   /// [asked] is the request it comes with from outside the app: nothing starts
-  /// once something else took its place.
+  /// once something else took its place. [byAssistant], the Android assistant,
+  /// Siri or a Shortcut asked for it.
   Future<void> launch({
     required bool startNewConversation,
     EarlierMessagesYes? agreed,
     FrontRequest? asked,
+    bool byAssistant = false,
   }) async {
     bool overtaken() => asked != null && gaveWay(_ref.read, asked);
     // Another account can come in charge during the waits below: the call is
@@ -117,6 +119,9 @@ class VoiceCallLauncher {
           accounts: accounts,
           agreed: agreed,
           holdToTalk: _ref.read(appSettingsProvider).voiceHoldToTalk,
+          oneAnswer:
+              byAssistant &&
+              _ref.read(appSettingsProvider).assistantCallEndsAfterAnswer,
         );
     if (covered && result == ChatVoiceModeStartResult.cancelled) {
       sayWhatIsOpen();

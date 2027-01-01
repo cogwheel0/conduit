@@ -24,7 +24,9 @@
     ],
     "archived": [],
     "archivedFailed": false,
-    "hiddenScheduledRuns": 0
+    "hiddenScheduledRuns": 0,
+    "canGroupByProject": false,
+    "projectsTooOld": false
   },
   "notMarked": 1
 }

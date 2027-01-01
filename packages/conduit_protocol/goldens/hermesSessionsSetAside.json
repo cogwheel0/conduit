@@ -13,5 +13,7 @@
   ],
   "archived": [],
   "archivedFailed": true,
-  "hiddenScheduledRuns": 0
+  "hiddenScheduledRuns": 0,
+  "canGroupByProject": false,
+  "projectsTooOld": false
 }

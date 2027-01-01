@@ -164,6 +164,13 @@ Set<String>? _sessionsNamed(Map<String, dynamic> payload) {
   return named;
 }
 
+/// The sessions that changed, where the list isn't read for them
+/// ([_tellsOnlyOfRunning]); else null.
+Set<String>? hermesChangedOnlyRunning(
+  HermesDesktopApiService service,
+  Map<String, dynamic> payload,
+) => _tellsOnlyOfRunning(service, payload) ? _sessionsNamed(payload) : null;
+
 /// Whether all that changed are sessions whose turn is followed here: they
 /// change with every step, and once more as it ends. An older Hermes names none.
 bool _tellsOnlyOfRunning(

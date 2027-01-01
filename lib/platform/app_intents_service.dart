@@ -852,7 +852,7 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     }
 
     try {
-      await _startVoiceCall();
+      await _startVoiceCall(byAssistant: true);
       DebugLogger.log(
         'Voice call launched from Siri/Shortcuts',
         scope: 'app-intents/voice',
@@ -1161,11 +1161,18 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
     ).web;
   }
 
-  Future<void> _startVoiceCall({FrontRequest? asked}) async {
+  Future<void> _startVoiceCall({
+    FrontRequest? asked,
+    bool byAssistant = false,
+  }) async {
     if (!ref.mounted) throw StateError('App not ready');
     await ref
         .read(voiceCallLauncherProvider)
-        .launch(startNewConversation: true, asked: asked);
+        .launch(
+          startNewConversation: true,
+          asked: asked,
+          byAssistant: byAssistant,
+        );
   }
 
   Future<File> _validatedNativeStagingFile(String rawPath) async {

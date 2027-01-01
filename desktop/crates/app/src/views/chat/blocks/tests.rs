@@ -622,6 +622,12 @@ fn core_words_read_in_every_language() {
     };
     let without = L10n::new("de").tool_sign_in_message_sent_without("Ferry desk");
     assert_eq!(status_text(&tool, &L10n::new("de")), without);
+    let signed_in = MessageStatusDto {
+        phrase: Some(StatusPhrase::SentWithoutTool),
+        ..tool
+    };
+    let without = L10n::new("de").tool_message_sent_without("Ferry desk");
+    assert_eq!(status_text(&signed_in, &L10n::new("de")), without);
     let bare = MessageStatusDto {
         phrase: None,
         description: "Searched the web".into(),

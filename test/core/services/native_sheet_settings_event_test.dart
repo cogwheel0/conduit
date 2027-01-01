@@ -634,16 +634,21 @@ void main() {
       overrides: [textToSpeechServiceProvider.overrideWithValue(voices)],
     );
     await openPage(tester, container, 'voice');
-    (bool, bool) saved() {
+    (bool, bool, bool) saved() {
       final settings = container.read(appSettingsProvider);
-      return (settings.voiceBargeInEnabled, settings.voiceHoldToTalk);
+      return (
+        settings.voiceBargeInEnabled,
+        settings.voiceHoldToTalk,
+        settings.assistantCallEndsAfterAnswer,
+      );
     }
 
-    final (bargeIn, holds) = saved();
-    check(holds).isFalse();
+    final (bargeIn, holds, ends) = saved();
+    check((holds, ends)).equals((false, false));
     for (final (id, value, expected) in [
-      ('voice-hold-to-talk', true, (bargeIn, true)),
-      ('voice-barge-in', !bargeIn, (!bargeIn, true)),
+      ('voice-hold-to-talk', true, (bargeIn, true, false)),
+      ('voice-barge-in', !bargeIn, (!bargeIn, true, false)),
+      ('assistant-call-ends-after-answer', true, (!bargeIn, true, true)),
     ]) {
       NativeSheetBridge.instance.onControlChanged(
         PlatformNativeSheetControlChangedEvent(id: id, value: value),

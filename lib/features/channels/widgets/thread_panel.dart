@@ -175,6 +175,31 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
       onDismiss: ref.read(appRepliesProvider.notifier).dismiss,
     );
 
+    _ThreadReplies replies(List<ChannelMessage> messages) => _ThreadReplies(
+      messages: withChannelSends(
+        shownChannelMessages(
+          messages,
+          changes,
+          me,
+        ).where((m) => m.id != parentId).toList(),
+        sends.values,
+      ),
+      sends: sends,
+      onRetry: _sendAgain,
+      onDrop: (send) => ref
+          .read(channelSendsProvider.notifier)
+          .drop(send.id),
+      api: api,
+      theme: theme,
+      currentUserId: ref
+          .watch(currentUserProvider)
+          .value
+          ?.id,
+      onReactionTap: widget.onReactionTap,
+      appReplies: appReplyActions,
+      bottomPadding: repliesBottomPadding,
+    );
+
     // The phone sheet can be a native one with no Material behind it, and the
     // reaction chips need one.
     return Material(
@@ -231,36 +256,20 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                               bottomPadding: repliesBottomPadding,
                               child: const AdaptiveProgressIndicator(),
                             ),
-                            failed: (reason) => SliverPadding(
-                              padding: EdgeInsets.only(
-                                bottom: repliesBottomPadding,
-                              ),
-                              sliver: SliverToBoxAdapter(child: reason),
-                            ),
-                            data: (messages) => _ThreadReplies(
-                              messages: withChannelSends(
-                                shownChannelMessages(
-                                  messages,
-                                  changes,
-                                  me,
-                                ).where((m) => m.id != parentId).toList(),
-                                sends.values,
-                              ),
-                              sends: sends,
-                              onRetry: _sendAgain,
-                              onDrop: (send) => ref
-                                  .read(channelSendsProvider.notifier)
-                                  .drop(send.id),
-                              api: api,
-                              theme: theme,
-                              currentUserId: ref
-                                  .watch(currentUserProvider)
-                                  .value
-                                  ?.id,
-                              onReactionTap: widget.onReactionTap,
-                              appReplies: appReplyActions,
-                              bottomPadding: repliesBottomPadding,
-                            ),
+                            failed: (reason) => refused || sends.isEmpty
+                                ? SliverPadding(
+                                    padding: EdgeInsets.only(
+                                      bottom: repliesBottomPadding,
+                                    ),
+                                    sliver: SliverToBoxAdapter(child: reason),
+                                  )
+                                : SliverMainAxisGroup(
+                                    slivers: [
+                                      SliverToBoxAdapter(child: reason),
+                                      replies(const []),
+                                    ],
+                                  ),
+                            data: replies,
                           ),
                         ],
                       ),
@@ -299,15 +308,10 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                                   ...accountComposerSpeech(ref),
                                   composerDraftContextProvider
                                       .overrideWithValue(
-                                        ephemeralComposerDraftContext(
-                                          scope: 'thread:${widget.channelId}',
-                                          chatId: widget.parentMessage.id,
-                                          session: (
-                                            ref.watch(apiServiceProvider),
-                                            ref.watch(
-                                              openWebUiAuthSessionEpochProvider,
-                                            ),
-                                          ),
+                                        channelDraftContext(
+                                          ref.watch,
+                                          channelId: widget.channelId,
+                                          threadId: widget.parentMessage.id,
                                         ),
                                       ),
                                 ],
