@@ -436,6 +436,147 @@ void _hermesBegins() {
     }
   });
 
+  // Hermes's messages have other ids with each read. An answer written here has no row of
+  // its own before the chat is read again.
+  for (final (what, hasRow, isThere) in [
+    ('is where they were', true, true),
+    ('is where they were, in an answer written here', false, true),
+    ('is at the end where Hermes has the message no more', true, false),
+  ]) {
+    testWidgets('a reader further up in a Hermes chat that is read anew $what', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Future<void> shows(List<ChatMessage> messages) async {
+        active.set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: const {'hermesSessionId': 'tides'},
+            ),
+          ),
+        );
+        await _settle(tester);
+      }
+
+      final left = [
+        for (var i = 0; i < 3; i++) ...[
+          said('q$i', 'user', 'markAsked${i}x tides?')
+              .copyWith(metadata: {kHermesRowIdMeta: 2 * i + 1}),
+          said(
+            'a$i',
+            'assistant',
+            [for (var j = 0; j < 40; j++) 'mark${i}l${j}x line.'].join('\n\n'),
+          ).copyWith(metadata: {if (hasRow) kHermesRowIdMeta: 2 * i + 2}),
+        ],
+      ];
+      try {
+        await shows(left);
+        await tester.drag(
+          find.byType(ChatTimelineViewport),
+          const Offset(0, 1700),
+        );
+        await _settle(tester);
+        final place = _lines(tester);
+        check(place.keys).any((it) => it.startsWith('mark1l'));
+        check(toLatest().evaluate()).isNotEmpty();
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        await shows([
+          for (final (at, message) in left.indexed)
+            message.copyWith(
+              id: 'new-${message.id}',
+              metadata: {kHermesRowIdMeta: at + (isThere ? 1 : 101)},
+            ),
+        ]);
+        if (isThere) {
+          check(_lines(tester)).deepEquals(place);
+          check(toLatest().evaluate()).isNotEmpty();
+        } else {
+          check(_lines(tester)).containsKey('mark2l39x');
+          check(toLatest().evaluate()).isEmpty();
+        }
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
+  }
+
+  testWidgets('a chat left at its end goes along again once the little that stood below is '
+      'gone', (tester) async {
+    final (:app, :close) = await _open(tester, realCore: true);
+    final active = app.read(activeConversationProvider.notifier);
+    final chat = app.read(chatMessagesProvider.notifier);
+    Conversation stored(List<ChatMessage> messages) =>
+        _chat('stored').copyWith(messages: messages);
+    final left = [
+      said('q', 'user', 'And?'),
+      said(
+        'a',
+        'assistant',
+        [for (var i = 0; i < 40; i++) 'mark${i}x line.'].join('\n\n'),
+      ),
+    ];
+    try {
+      active.set(stored(left));
+      await _settle(tester);
+      active.set(
+        _chat('other').copyWith(
+          messages: [said('o', 'assistant', 'Elsewhere.')],
+        ),
+      );
+      await _settle(tester);
+      active.set(
+        stored([
+          left.first,
+          left.last.copyWith(content: '${left.last.content}\n\nMore.'),
+        ]),
+      );
+      await _settle(tester);
+      final list = tester
+          .widget<ChatTimelineViewport>(find.byType(ChatTimelineViewport))
+          .controller;
+      check(list.liveDistanceFromLatest).isNotNull()
+        ..isGreaterThan(12)
+        ..isLessOrEqual(48);
+      check(toLatest().evaluate()).isEmpty();
+      active.set(stored(left));
+      await _settle(tester);
+      check(list.liveDistanceFromLatest).isNotNull().isLessThan(12);
+
+      chat.addMessage(said('b', 'assistant', '').copyWith(isStreaming: true));
+      await _settle(tester);
+      for (var i = 0; i < 4; i++) {
+        chat.appendToLastMessage('${_answer(3)}\n\n');
+        await _settle(tester);
+        check(because: 'piece $i', list.liveDistanceFromLatest)
+            .isNotNull().isLessThan(12);
+      }
+    } finally {
+      await close();
+    }
+  });
+
   testWidgets('a question sent from further up in a chat that was left there stays at the '
       'top', (tester) async {
     final (:app, :close) = await _open(tester, realCore: true);

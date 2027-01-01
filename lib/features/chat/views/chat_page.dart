@@ -19,7 +19,6 @@ import '../../../core/utils/model_logos.dart'
     show ModelLogos, modelLogoCatalogRevisionProvider;
 
 import 'dart:io' show File, Platform;
-import 'dart:collection';
 import 'dart:math' as math;
 
 import '../../../shared/widgets/sidebar_layout_contract.dart';
@@ -232,6 +231,7 @@ import '../widgets/openwebui_prompt_overlay.dart';
 import '../widgets/openwebui_task_list.dart';
 import '../widgets/chat_row_layout_metadata.dart';
 import 'hermes_transcript_refresh.dart';
+import 'kept_places.dart';
 import 'shown_turns.dart';
 import '../widgets/answer_words.dart' show AnswerNotification;
 import '../widgets/chat_timeline_row.dart';
@@ -628,8 +628,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   int? _timelineHistoryIndexDesyncLogGeneration;
   int? _timelineTailMetadataDesyncLogGeneration;
   OpenWebUiOwner _savedScrollAnchorsOwner = (user: null, account: null);
-  final LinkedHashMap<String, ChatScrollAnchor> _savedScrollAnchors =
-      LinkedHashMap<String, ChatScrollAnchor>();
+  final _savedPlaces = KeptPlaces();
   final MarkdownPrewarmThrottle _markdownPrewarmThrottle =
       MarkdownPrewarmThrottle();
   String? _lastMarkdownPrewarmSignature;
@@ -3201,12 +3200,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
     if (isActiveConversationInPlaceRemap(ref, outgoingId, conversationId)) {
-      if (outgoingId != null &&
-          conversationId != null &&
-          _savedScrollAnchors.containsKey(outgoingId)) {
-        _savedScrollAnchors[conversationId] = _savedScrollAnchors.remove(
-          outgoingId,
-        )!;
+      if (outgoingId != null && conversationId != null) {
+        _savedPlaces.renamed(outgoingId, conversationId);
       }
       _lastConversationId = conversationId;
       markConversationRead(ref, conversationId);
@@ -3254,9 +3249,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _lastVisibleMessageIds = const <String>{};
     _clearPinToTopAnchor();
     _invalidateChatListStableLayoutMetadata();
-    final anchor = conversationId == null
-        ? null
-        : _savedScrollAnchors[conversationId];
+    final anchor = _savedPlaces.opens(conversationId, opened);
     _keptPlace.opens(atPlace: anchor != null);
     if (anchor != null) {
       _bottomAnchorController.detachByUser();
@@ -3307,14 +3300,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void _forgetOthersScrollAnchors() {
     final owner = readOpenWebUiOwner(ref, _savedScrollAnchorsOwner);
     if (owner == _savedScrollAnchorsOwner) return;
-    _savedScrollAnchors.clear();
+    _savedPlaces.clear();
     _savedScrollAnchorsOwner = owner;
-  }
-
-  void _keepScrollAnchor(String id, ChatScrollAnchor anchor) {
-    _forgetOthersScrollAnchors();
-    _savedScrollAnchors.remove(id);
-    _savedScrollAnchors[id] = anchor;
   }
 
   void _saveCurrentScrollAnchor({String? conversationId}) {
@@ -3322,15 +3309,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (id == null) return;
     // With an answer at the end the page is there again, and goes along.
     if (_turns.goesAlong(_timelineScrollMode)) {
-      _savedScrollAnchors.remove(id);
+      _savedPlaces.forget(id);
       return;
     }
     final anchor = _timelineViewportController.captureTopVisibleAnchor();
     if (anchor == null) return;
-    _keepScrollAnchor(id, anchor);
-    while (_savedScrollAnchors.length > 20) {
-      _savedScrollAnchors.remove(_savedScrollAnchors.keys.first);
-    }
+    _forgetOthersScrollAnchors();
+    final below = _timelineViewportController.distanceFromLatest;
+    _savedPlaces.keep(
+      id,
+      anchor,
+      // A Hermes chat that was left at its end opens at its end.
+      among: below > _scrollButtonShowThreshold ? _timelineModelSource : null,
+      shownAs: _rowId,
+    );
   }
 
   void _cancelPendingViewportNavigation() {
@@ -5663,13 +5655,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _bottomAnchorController.resetForDetachedScroll();
       _timelineScrollMode = ChatTimelineScrollMode.followingLatest;
       _initialScrollAnchor = null;
-      if (_lastConversationId case final id?) _savedScrollAnchors.remove(id);
+      if (_lastConversationId case final id?) _savedPlaces.forget(id);
       return;
     }
     _leavesEnd();
     _timelineScrollMode = ChatTimelineScrollMode.freeScrolling;
     _initialScrollAnchor = anchor;
-    if (_lastConversationId case final id?) _keepScrollAnchor(id, anchor);
+    _forgetOthersScrollAnchors();
+    if (_lastConversationId case final id?) _savedPlaces.keep(id, anchor);
   }
 
   void _toggleResponsiveDrawer(BuildContext context) {
