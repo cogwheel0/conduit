@@ -192,6 +192,24 @@ void main() {
   /// The account [libreChat] has in charge, with the same chat.
   Future<void> signsInToLibreChat(FakeLibreChatChat libreChat) async {
     libreChat.fake.addUser(email: 'avery@example.com', password: 'pw-avery');
+    // Or a sync that is in time takes it off this device, as one that is gone there.
+    libreChat.fake.addConversation(
+      'tides',
+      title: 'Tides',
+      messageList: [
+        for (final (id, parent, isUser, text) in [
+          ('u1', null, true, 'When is high tide?'),
+          ('a1', 'u1', false, 'High at six.'),
+        ])
+          {
+            'messageId': id,
+            'parentMessageId': parent ?? '00000000-0000-0000-0000-000000000000',
+            'isCreatedByUser': isUser,
+            'text': text,
+            'createdAt': '2026-12-01T10:00:00.000Z',
+          },
+      ],
+    );
     final (runtime, services, _, end) = await starts();
     final signedIn = await services.libreChat.signIn(
       LibreChatSignIn(
