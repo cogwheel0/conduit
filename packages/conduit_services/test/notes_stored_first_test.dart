@@ -9,6 +9,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
+import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -32,6 +33,7 @@ import 'package:conduit_services/src/notes_service.dart';
 import 'package:conduit_services/src/settled.dart';
 import 'package:dio/dio.dart'
     show DioException, DioExceptionType, RequestOptions, Response;
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -136,6 +138,9 @@ void main() {
   late _HeldApi api;
   late NotesService notes;
   late List<String?> told;
+  late Future<WorkspaceCapabilities> Function() rights;
+  late int all;
+  late ProviderContainer container;
 
   setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
@@ -145,7 +150,9 @@ void main() {
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
     api = _HeldApi();
     addTearDown(api.dispose);
-    final container = ProviderContainer(
+    rights = () async => throw StateError('offline');
+    all = 0;
+    container = ProviderContainer(
       retry: daemonProviderRetry,
       overrides: [
         openWebUiAccountStorageIsolationProvider.overrideWith(_Certified.new),
@@ -160,7 +167,7 @@ void main() {
           const PrimaryAccountRef(PrimaryAccountKind.openWebUi, 'server-a'),
         ),
         workspaceCapabilitiesProvider.overrideWith(
-          (ref) async => throw StateError('offline'),
+          (ref) => rights(),
         ),
       ],
     );
@@ -172,7 +179,7 @@ void main() {
     events.attach('window', (envelope) {
       if (envelope.event != ConduitEvents.notesChanged) return;
       final id = NotesChanged.fromJson(envelope.payload).noteId;
-      if (id != null) told.add(id);
+      id == null ? all++ : told.add(id);
     });
     await db.notesDao.mergeServerNote(
       serverRaw: note('High at six.'),
@@ -189,6 +196,40 @@ void main() {
     expect(api.asked, 1);
     expect(told, isEmpty);
   });
+
+  for (final dirty in [false, true]) {
+    test('a stored note${dirty ? ', changed here,' : ''} does not wait for what '
+        'the server lets the account do, and is told of again once that is '
+        'known', () async {
+      final asked = Completer<WorkspaceCapabilities>();
+      rights = () => asked.future;
+      container.invalidate(workspaceCapabilitiesProvider);
+      await db.notesDao.mergeServerNote(
+        serverRaw: {...note('High at six.', at: 2), 'user_id': 'ada'},
+        readerId: 'ada',
+      );
+      if (dirty) {
+        await db.notesDao.updateNoteWithOutbox(
+          'tides',
+          data: const Value('{"content":{"md":"High at six."}}'),
+          localUpdatedAtNs: 1718000000000000003,
+          enqueue: true,
+        );
+      }
+      NoteDetail? shown;
+      unawaited(notes.get('tides').then((note) => shown = note));
+      await pumpEventQueue();
+      expect(shown?.markdown, 'High at six.');
+      expect(shown!.summary.canEdit, isTrue);
+      expect(shown!.summary.canShare, isFalse);
+
+      all = 0;
+      asked.complete(WorkspaceCapabilities.all);
+      await pumpEventQueue();
+      expect(all, 1);
+      expect((await notes.get('tides'))!.summary.canShare, isTrue);
+    });
+  }
 
   for (final (what, answer, text, canEdit) in [
     ('other words', note('High at nine.', at: 2), 'High at nine.', true),

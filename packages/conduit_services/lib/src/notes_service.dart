@@ -164,6 +164,20 @@ final class NotesService {
     return (accountId: accountId, sharing: sharing);
   }
 
+  /// [_access] as far as it is known, for a note that is stored here: it waits for
+  /// no server. What sharing is allowed is told once it is ([_announceChanges]).
+  _Access _accessKnown() => (
+    accountId: _container.read(currentUserProvider2)?.id,
+    sharing:
+        _container
+            .read(workspaceCapabilitiesProvider)
+            .value
+            ?.notes
+            .section
+            .share ??
+        false,
+  );
+
   /// The notes that are conflict copies. The flag is the row's; the core's
   /// `Note` does not carry it.
   Future<Set<String>> _conflictCopyIds() async {
@@ -195,8 +209,8 @@ final class NotesService {
     _requireExpected(from, requested);
     await _waitForStorage(account);
     final db = _container.read(appDatabaseProvider);
-    final access = await _access();
     if (db != null) {
+      final access = _accessKnown();
       // A note made here (a `local:` id) the outbox has since created on
       // the server goes by the server's id: answered under it, so the
       // editor follows (the phone's editor resolves it the same way).
@@ -260,6 +274,7 @@ final class NotesService {
     _container.invalidate(noteByIdProvider(id));
     try {
       final note = await readSettled(_container, noteByIdProvider(id).future);
+      final access = await _access();
       account.require('note $id was read');
       if (note == null) {
         if (!_container.read(isOnlineProvider)) throw _notReached(id);
