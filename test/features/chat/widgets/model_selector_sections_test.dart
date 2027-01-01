@@ -168,7 +168,15 @@ void main() {
     addTearDown(() => touchExploration.value = null);
     final semantics = tester.ensureSemantics();
     final models = [
-      for (var i = 0; i < 60; i++) Model(id: 'm$i', name: 'Wren $i'),
+      for (var i = 0; i < 60; i++)
+        Model(
+          id: 'm$i',
+          name: 'Wren $i',
+          isMultimodal: true,
+          metadata: const {
+            'tags': ['Kit Direct'],
+          },
+        ),
     ];
     await openMoreModels(tester, models: models, shown: 'Wren 5');
 
@@ -178,8 +186,11 @@ void main() {
     ];
     final title = words.firstWhere((stop) => stop.label == 'More Models');
     expect(title.flagsCollection.isHeader, isTrue);
-    final row = words.firstWhere((stop) => stop.label.contains('Wren 5'));
+    final at = words.indexWhere((stop) => stop.label.contains('Wren 5'));
+    final row = words[at];
     expect(row.label, startsWith('Wren 5'));
+    expect(row.label, endsWith('Kit Direct, Multimodal'));
+    expect(words[at + 1].label, startsWith('Wren 6'));
     expect(row.flagsCollection.isButton, isTrue);
     expect(await screenReaderNextPage(tester), greaterThan(0));
     semantics.dispose();

@@ -274,33 +274,45 @@ class ModelListTile extends StatelessWidget {
                         ),
                       ] else if (hasMetadataRow) ...[
                         const SizedBox(height: 2),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 22),
-                          child: HorizontalOverflowFade(
-                            child: HorizontalScrollGestureBoundary(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                physics: const ClampingScrollPhysics(),
-                                child: Row(
-                                  children: [
-                                    if (isLoaded) const ModelLoadedChip(),
-                                    for (final tag in modelTags)
-                                      ModelTagChip(label: tag),
-                                    if (isMultimodal)
-                                      ModelCapabilityChip(
-                                        icon: Platform.isIOS
-                                            ? CupertinoIcons.photo
-                                            : Icons.image,
-                                        label: l10n.modelCapabilityMultimodal,
-                                      ),
-                                    if (modelSupportsReasoning(model))
-                                      ModelCapabilityChip(
-                                        icon: Platform.isIOS
-                                            ? CupertinoIcons.lightbulb
-                                            : Icons.psychology_alt,
-                                        label: l10n.modelCapabilityReasoning,
-                                      ),
-                                  ],
+                        // What scrolls is a stop of its own, and so is each chip in
+                        // it: the row says them itself.
+                        Semantics(
+                          label: [
+                            if (isLoaded) l10n.ollamaModelLoaded,
+                            ...modelTags,
+                            if (isMultimodal) l10n.modelCapabilityMultimodal,
+                            if (modelSupportsReasoning(model))
+                              l10n.modelCapabilityReasoning,
+                          ].join(', '),
+                          excludeSemantics: true,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 22),
+                            child: HorizontalOverflowFade(
+                              child: HorizontalScrollGestureBoundary(
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const ClampingScrollPhysics(),
+                                  child: Row(
+                                    children: [
+                                      if (isLoaded) const ModelLoadedChip(),
+                                      for (final tag in modelTags)
+                                        ModelTagChip(label: tag),
+                                      if (isMultimodal)
+                                        ModelCapabilityChip(
+                                          icon: Platform.isIOS
+                                              ? CupertinoIcons.photo
+                                              : Icons.image,
+                                          label: l10n.modelCapabilityMultimodal,
+                                        ),
+                                      if (modelSupportsReasoning(model))
+                                        ModelCapabilityChip(
+                                          icon: Platform.isIOS
+                                              ? CupertinoIcons.lightbulb
+                                              : Icons.psychology_alt,
+                                          label: l10n.modelCapabilityReasoning,
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
