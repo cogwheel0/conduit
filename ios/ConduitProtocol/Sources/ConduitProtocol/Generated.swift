@@ -47449,8 +47449,8 @@ public struct TerminalAttached: Codable, Equatable, Sendable {
   /// Whether the server says it has a terminal at all.
   public var supported: Bool
   /// Whether `terminal.shells` can tell which shells of the page run: not
-  /// for a direct terminal, whose key several people may use, nor for a
-  /// server that may list everyone's.
+  /// for a server that may list everyone's. Of a direct terminal, whose key
+  /// several people may use, those that Conduit began on this device.
   public var listsShells: Bool
   /// What the terminal's listening ports open in.
   public var portsOpenIn: TerminalPortsOpen

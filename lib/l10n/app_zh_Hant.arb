@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shell",
   "terminalShellsNote": "即使頁面已關閉，Shell 仍會在伺服器上持續執行，直到你將其結束。",
+  "terminalShellsNoteDirect": "僅列出 Conduit 在此裝置上啟動的 Shell。",
   "terminalShellsNone": "此頁面沒有正在執行的 Shell。",
   "terminalShellsOtherChats": "其他聊天中",
   "terminalShellAnotherChat": "另一個聊天",

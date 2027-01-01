@@ -20300,8 +20300,8 @@ pub struct TerminalAttached {
     #[serde(default = "default_terminal_attached_supported")]
     pub supported: bool,
     /// Whether `terminal.shells` can tell which shells of the page run: not
-    /// for a direct terminal, whose key several people may use, nor for a
-    /// server that may list everyone's.
+    /// for a server that may list everyone's. Of a direct terminal, whose key
+    /// several people may use, those that Conduit began on this device.
     #[serde(default)]
     pub lists_shells: bool,
     /// What the terminal's listening ports open in.

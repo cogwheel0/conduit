@@ -1143,6 +1143,7 @@
   },
   "terminalShells": "셸",
   "terminalShellsNote": "셸은 페이지를 닫아도 종료할 때까지 서버에서 계속 실행됩니다.",
+  "terminalShellsNoteDirect": "Conduit가 이 기기에서 시작한 셸만 표시됩니다.",
   "terminalShellsNone": "이 페이지에서 실행 중인 셸이 없습니다.",
   "terminalShellsOtherChats": "다른 채팅",
   "terminalShellAnotherChat": "다른 채팅",
