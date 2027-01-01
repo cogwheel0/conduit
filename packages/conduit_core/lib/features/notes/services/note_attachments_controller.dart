@@ -968,19 +968,15 @@ class NoteAttachmentsController {
         enqueue: true,
       );
     });
-    final ApiService? api = _container.read(apiServiceProvider);
-    await noteLocks.runExclusive(resolvedId, () async {
-      if (api != null && canCommit()) {
-        await readNoteBeforeAttach(
-          db,
-          api,
-          resolvedId,
-          accountId: accountId,
-          stillWanted: canCommit,
-        );
-      }
-      await attach();
-    });
+    await attachToServersNote(
+      db,
+      noteLocks,
+      _container.read(apiServiceProvider),
+      resolvedId,
+      accountId: accountId,
+      stillWanted: canCommit,
+      attach: attach,
+    );
     if (!noteAvailable || !canCommit()) return null;
 
     final NoteRow? row = await db.notesDao.getNote(resolvedId);

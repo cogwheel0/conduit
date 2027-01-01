@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -9,6 +10,7 @@ import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
+import 'package:conduit_core/features/notes/services/note_before_attach.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/note.dart';
@@ -18,10 +20,12 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -70,10 +74,19 @@ class _Server extends ApiService {
   Map<String, dynamic>? there;
   var reads = 0;
 
+  /// Holds the answer while set; [asked] completes when a read waits for it.
+  Completer<void>? held;
+  final asked = Completer<void>();
+
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
     reads++;
-    return there ??
+    final answer = there;
+    if (held case final held?) {
+      asked.complete();
+      await held.future;
+    }
+    return answer ??
         (throw DioException.connectionError(
           requestOptions: RequestOptions(path: '/api/v1/notes/$id'),
           reason: 'away',
@@ -156,6 +169,7 @@ void main() {
   });
 
   tearDown(() async {
+    if (server.held case final held? when !held.isCompleted) held.complete();
     await controller.close();
     container.dispose();
     await db.close();
@@ -211,4 +225,87 @@ void main() {
       check(await db.select(db.notes).get()).length.equals(1);
     },
   );
+
+  for (final sent in [false, true]) {
+    test('words saved while the server is asked wait for nothing, and stay'
+        '${sent ? ' once they are sent' : ''}', () async {
+      server
+        ..there = _note('Cone 6\n\nSlow cool', _since)
+        ..held = Completer();
+      final recorded = records();
+      await server.asked.future;
+
+      // As the editor saves, and the sender notes what the server took.
+      await container
+          .read(noteLocksProvider)
+          .runExclusive(
+            'note-1',
+            () => db.notesDao.updateNoteWithOutbox(
+              'note-1',
+              data: Value(
+                jsonEncode({
+                  'content': {'md': 'Cone 6, oxidation', 'html': ''},
+                  'files': <Object?>[],
+                }),
+              ),
+              localUpdatedAtNs: _since,
+              enqueue: true,
+            ),
+          );
+      check((await stored()).$1).equals('Cone 6, oxidation');
+      if (sent) {
+        await (db.update(
+          db.notes,
+        )..where((note) => note.id.equals('note-1'))).write(
+          const NotesCompanion(
+            dirtyData: Value(false),
+            serverUpdatedAt: Value(_since + 1),
+          ),
+        );
+      }
+
+      server.held!.complete();
+      await recorded;
+      final (md, files) = await stored();
+      check(md).equals('Cone 6, oxidation');
+      check(files).deepEquals(['take-1']);
+      check(await db.select(db.notes).get()).length.equals(1);
+    });
+  }
+
+  test('a server that says nothing is waited for a few seconds', () {
+    final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(
+      () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+    );
+    fakeAsync((time) {
+      server.held = Completer();
+      final silent = AppDatabase(NativeDatabase.memory());
+      var attached = false;
+      unawaited(
+        silent
+            .into(silent.notes)
+            .insert(serverToNoteRow(_note('Cone 6', _then)))
+            .then(
+              (_) => attachToServersNote(
+                silent,
+                NoteLocks(),
+                server,
+                'note-1',
+                accountId: 'user-1',
+                stillWanted: () => true,
+                attach: () async => attached = true,
+              ),
+            ),
+      );
+      time.elapse(kNoteReadBeforeAttach - const Duration(milliseconds: 1));
+      check(server.asked.isCompleted).isTrue();
+      check(attached).isFalse();
+      time.elapse(const Duration(milliseconds: 1));
+      check(attached).isTrue();
+      unawaited(silent.close());
+      time.flushMicrotasks();
+    });
+  });
 }

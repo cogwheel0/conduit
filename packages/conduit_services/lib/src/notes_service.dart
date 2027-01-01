@@ -18,6 +18,7 @@ import 'package:conduit_core/features/notes/providers/unsent_note_draft.dart';
 import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
+import 'package:conduit_core/features/notes/services/note_before_attach.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_kept_text.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
@@ -496,7 +497,17 @@ final class NotesService {
         enqueue: true,
       );
     });
-    await _container.read(noteLocksProvider).runExclusive(id, write);
+    await attachToServersNote(
+      db,
+      _container.read(noteLocksProvider),
+      _container.read(isOnlineProvider)
+          ? _container.read(apiServiceProvider)
+          : null,
+      id,
+      accountId: _container.read(currentUserProvider2)?.id,
+      stillWanted: () => account.isCurrent,
+      attach: write,
+    );
     // Pushed now; a failure leaves the operation queued for the next try.
     unawaited(
       _container
