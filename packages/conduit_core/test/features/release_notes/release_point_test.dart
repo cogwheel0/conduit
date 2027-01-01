@@ -1,6 +1,6 @@
 import 'package:checks/checks.dart';
-import 'package:conduit/features/release_notes/utils/release_point.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:conduit_core/features/release_notes/utils/release_point.dart';
+import 'package:test/test.dart';
 
 void main() {
   const sentence =

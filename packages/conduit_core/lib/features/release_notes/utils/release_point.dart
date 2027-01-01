@@ -1,5 +1,4 @@
-import '../../navigation/utils/recency_section_label.dart'
-    show capitalizeFirstLetter;
+import 'package:conduit_core/utils/first_letter.dart';
 
 /// What a point says before its first colon, unless that is one of a time or an
 /// address, or comes after more than a heading holds.

@@ -1,4 +1,5 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/release_notes/utils/release_point.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,7 +8,6 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../models/release_note.dart';
-import '../utils/release_point.dart';
 
 const double _releaseFooterHeight = Spacing.xl + TouchTarget.comfortable;
 
