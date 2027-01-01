@@ -1,5 +1,6 @@
 {
   "id": "skill-1",
   "name": "Plain English",
-  "description": "Short sentences"
+  "description": "Short sentences",
+  "onTerminal": false
 }

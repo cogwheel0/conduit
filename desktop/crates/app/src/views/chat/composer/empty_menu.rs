@@ -57,7 +57,7 @@ pub(super) fn text(
         TriggerKind::Model if store.options.mentions => store.search_state(Search::Mentions),
         TriggerKind::Model => SearchState::Answered,
         TriggerKind::Knowledge => store.search_state(Search::Context),
-        TriggerKind::Skill => store.search_state(Search::Skills),
+        TriggerKind::Skill => store.skills_state(),
     };
     let words = match (state, kind) {
         (SearchState::Failed, _) => l10n.error_message(),
@@ -107,7 +107,7 @@ mod tests {
         daemon.once::<methods::SkillsSearch>(away());
         store.update(cx, |s, cx| {
             s.search_context("t", cx);
-            s.search_skills("t", cx);
+            s.search_skills("t", true, cx);
         });
         assert_eq!(said(TriggerKind::Knowledge, cx), l10n.desktop_loading());
         wait(cx);
@@ -121,7 +121,7 @@ mod tests {
         daemon.returns::<methods::SkillsSearch>(SkillList::default());
         store.update(cx, |s, cx| {
             s.search_context("ti", cx);
-            s.search_skills("ti", cx);
+            s.search_skills("ti", false, cx);
         });
         wait(cx);
         let knowledge = l10n.desktop_no_knowledge_match();

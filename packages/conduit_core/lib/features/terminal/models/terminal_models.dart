@@ -128,6 +128,9 @@ class TerminalServerInfo {
   /// (409 "This terminal requires a model").
   bool get needsModel => requiresModelContext && modelId == null;
 
+  /// Whether [id], as a choice or a chat names a terminal, is this one's.
+  bool isNamed(String? id) => selectionId == id || systemServerId == id;
+
   bool isAvailableForChatScope(String sessionScopeId) {
     if (!chatContextAvailable) return false;
     return !requiresSavedChatContext ||

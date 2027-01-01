@@ -86,10 +86,6 @@ final class _ChatSession {
   /// them ([TurnsService._untilQuiet]).
   int claims = 0;
 
-  /// Stop was pressed since a question was last asked again: what of that has not
-  /// begun yet does not.
-  bool stopAsked = false;
-
   /// The last turn's post-turn sync, while it runs.
   Future<void>? settling;
 
@@ -159,6 +155,14 @@ final class _ChatSession {
   /// The last send asked for, until its turn has started (or it failed): a
   /// send that comes meanwhile waits for it ([TurnsService._run]).
   Future<void>? admitting;
+
+  /// Whether what goes on here was asked again after a Stop pressed at [stop]
+  /// ([TurnsService._presses]), which waited for the chat meanwhile.
+  bool askedSince(int stop) {
+    final turn = this.turn;
+    final now = turn == null || turn.finished ? pending : turn.pending;
+    return (now?.askedAt ?? 0) > stop;
+  }
 
   String? get chatId {
     if (root) return requestedChatId ?? turn?.chatId;

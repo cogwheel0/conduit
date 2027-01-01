@@ -81,6 +81,7 @@ final class QueuedAnswerTests: XCTestCase {
     let lines = [
       "tailscaleNotInBuild": strings.tailscaleAlwaysNotInBuild,
       "tailscaleNoRoute": strings.tailscaleAlwaysNoRoute,
+      "tailscaleNotAllowed": strings.tailscaleNotAllowed,
       "tailscaleNotConnected": strings.tailscaleAlwaysNotConnected,
       "savedServersUnread": strings.savedServersUnread,
       "settingsUnread": strings.settingsUnread, "httpsOnly": strings.serverTakesHttpsOnly,

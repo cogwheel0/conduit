@@ -11384,6 +11384,7 @@
   "serverTakesHttpsOnly": "Ten serwer przyjmuje wiadomości tylko pod swoim adresem https. Zmień jego adres w Ustawienia › Konta › Adresy.",
   "tailscaleAlwaysNotInBuild": "Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.",
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
+  "tailscaleNotAllowed": "Conduit nie ma zezwolenia na łączenie się z tym serwerem przez Twój tailnet. Sprawdź reguły dostępu tailnetu.",
   "savedServersUnread": "Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.",
   "webPageServersUnread": "Nie można wyświetlić tej strony, ponieważ Conduit nie mógł odczytać listy zapisanych serwerów. Uruchom Conduit ponownie.",
   "tailscaleAlwaysNotSavedNotConnected": "Nie zmieniono: opcja Zawsze wymaga Tailscale, a Tailscale nie jest połączony.",

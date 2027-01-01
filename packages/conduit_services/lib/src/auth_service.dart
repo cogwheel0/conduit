@@ -522,6 +522,7 @@ final class AuthService {
     if (failure == SignInFailure.tailscaleAlwaysNotConnected ||
         failure == SignInFailure.tailscaleAlwaysNotInBuild ||
         failure == SignInFailure.tailscaleAlwaysNoRoute ||
+        failure == SignInFailure.tailscaleNotAllowed ||
         failure == SignInFailure.savedServersUnread) {
       if (witnessedRefusal() case final refusal? when refusal.saysWhy) {
         return tailscaleRefusalRpcError(refusal)!;
@@ -551,6 +552,9 @@ final class AuthService {
           'routing': 'always',
           'reason': 'noRoute',
         },
+        SignInFailure.tailscaleNotAllowed => const <String, String>{
+          'reason': 'notAllowed',
+        },
         SignInFailure.savedServersUnread => const <String, String>{
           'reason': 'savedServersUnread',
         },
@@ -577,6 +581,7 @@ final class AuthService {
     SignInFailure.tailscaleAlwaysNotConnected ||
     SignInFailure.tailscaleAlwaysNotInBuild ||
     SignInFailure.tailscaleAlwaysNoRoute ||
+    SignInFailure.tailscaleNotAllowed ||
     SignInFailure.savedServersUnread =>
       ConduitErrorCodes.tailscaleNotConnected,
     SignInFailure.unreachable => ConduitErrorCodes.connectionFailed,

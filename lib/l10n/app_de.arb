@@ -6103,6 +6103,7 @@
   "serverTakesHttpsOnly": "Dieser Server nimmt Nachrichten nur unter seiner https-Adresse an. Ändere seine Adresse unter Einstellungen › Konten › Adressen.",
   "tailscaleAlwaysNotInBuild": "Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist.",
   "tailscaleAlwaysNoRoute": "Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse.",
+  "tailscaleNotAllowed": "Conduit darf diesen Server über dein Tailnet nicht erreichen. Prüfe die Zugriffsregeln des Tailnets.",
   "savedServersUnread": "Conduit kann keine Verbindung herstellen, weil die Liste deiner gespeicherten Server nicht gelesen werden konnte: Starte Conduit neu oder stelle das Tailscale-Routing dieses Servers auf „Nur direkt“.",
   "webPageServersUnread": "Diese Seite kann nicht angezeigt werden, weil Conduit die Liste deiner gespeicherten Server nicht lesen konnte. Starte Conduit neu.",
   "tailscaleAlwaysNotSavedNotConnected": "Nicht geändert: „Immer“ braucht Tailscale, und Tailscale ist nicht verbunden.",

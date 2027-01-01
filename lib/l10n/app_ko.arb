@@ -5869,6 +5869,7 @@
   "serverTakesHttpsOnly": "이 서버는 https 주소에서만 메시지를 받습니다. 설정 › 계정 › 주소에서 주소를 변경하세요.",
   "tailscaleAlwaysNotInBuild": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다.",
   "tailscaleAlwaysNoRoute": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다.",
+  "tailscaleNotAllowed": "Conduit은 tailnet을 통해 이 서버에 연결할 수 있는 권한이 없습니다. tailnet의 액세스 규칙을 확인하세요.",
   "savedServersUnread": "저장된 서버 목록을 읽지 못해 Conduit이 연결할 수 없습니다. Conduit을 다시 시작하거나 이 서버의 Tailscale 라우팅을 '직접 연결만'으로 설정하세요.",
   "webPageServersUnread": "저장된 서버 목록을 읽지 못해 이 페이지를 표시할 수 없습니다. Conduit을 다시 시작하세요.",
   "tailscaleAlwaysNotSavedNotConnected": "변경되지 않음: '항상'에는 Tailscale이 필요하지만 Tailscale이 연결되어 있지 않습니다.",

@@ -7159,7 +7159,11 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'composerSearch': r'''
 {
-  "query": "ril"
+  "query": "ril",
+  "onTerminalOf": {
+    "chatId": "chat-1",
+    "modelId": "tide"
+  }
 }''',
 
   'mentionTarget': r'''
@@ -7190,7 +7194,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "id": "skill-1",
   "name": "Plain English",
-  "description": "Short sentences"
+  "description": "Short sentences",
+  "onTerminal": false
 }''',
 
   'skillList': r'''
@@ -7198,7 +7203,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "items": [
     {
       "id": "skill-1",
-      "name": "Plain English"
+      "name": "Plain English",
+      "onTerminal": false
+    },
+    {
+      "id": "terminal:chart",
+      "name": "Chart",
+      "onTerminal": true
     }
   ]
 }''',

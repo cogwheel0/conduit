@@ -6103,6 +6103,7 @@
   "serverTakesHttpsOnly": "Ce serveur n'accepte les messages qu'à son adresse https. Modifiez son adresse dans Réglages › Comptes › Adresses.",
   "tailscaleAlwaysNotInBuild": "Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version.",
   "tailscaleAlwaysNoRoute": "Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse.",
+  "tailscaleNotAllowed": "Conduit n'est pas autorisé à joindre ce serveur via votre tailnet. Vérifiez les règles d'accès du tailnet.",
   "savedServersUnread": "Conduit ne peut pas se connecter, car il n'a pas pu lire votre liste de serveurs enregistrés : redémarrez Conduit ou réglez le Routage Tailscale de ce serveur sur Direct uniquement.",
   "webPageServersUnread": "Impossible d'afficher cette page, car Conduit n'a pas pu lire votre liste de serveurs enregistrés. Redémarrez Conduit.",
   "tailscaleAlwaysNotSavedNotConnected": "Non modifié : Toujours nécessite Tailscale, et Tailscale n'est pas connecté.",
