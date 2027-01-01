@@ -1,7 +1,7 @@
 //! The account's server is away: which pages say so, and where Send waits.
 
 use conduit_protocol::methods;
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, VisualTestContext};
 use serde_json::json;
 
 use super::area_toasts_tests::{connect, drawn, server};
@@ -24,7 +24,7 @@ fn a_server_that_is_away_is_news_only_where_it_is_needed(cx: &mut TestAppContext
             {"id": "kestrel", "name": "Kestrel"},
             // Kept by the server, which passes its messages on.
             {"id": "direct:p9:reed", "name": "Reed", "connection": "Shed"},
-            own("direct:afar:tern"), own("direct:here:tern"),
+            own("direct:afar:tern"), own("direct:here:tern"), own("direct:late:tern"),
             own("direct:apple-pcc:tern"), own("direct:apple-on-device:tern"),
         ]}))
     });
@@ -107,7 +107,7 @@ fn a_server_that_is_away_is_news_only_where_it_is_needed(cx: &mut TestAppContext
         drawn(&view, vcx);
         if let Some(id) = mentioned {
             let store = view.read_with(vcx, |w, cx| w.chat_pane.read(cx).composer_store.clone());
-            let model = json!({"id": id, "name": "Fern", "fromDevice": id != "kestrel"});
+            let model = json!({"id": id, "name": "Fern", "fromDevice": id.starts_with("direct:")});
             store.update(vcx, |c, cx| {
                 c.set_mention(serde_json::from_value(model).ok(), cx)
             });
@@ -133,5 +133,44 @@ fn a_server_that_is_away_is_news_only_where_it_is_needed(cx: &mut TestAppContext
             .update(vcx, |c, cx| c.set_online(true, cx));
         server("reachable", &stores, &view, vcx);
         assert!(vcx.debug_bounds("banner").is_none(), "{case}");
+    }
+
+    // The address comes, or is another one, once the composer has settled.
+    for (id, model) in [("c9", "direct:late:tern"), ("local:hermes_s3", "kestrel")] {
+        *picked.lock().unwrap() = model.into();
+        let at = |address: Option<&str>, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                let connections: Vec<_> = (address.iter())
+                    .map(|address| connection("late", address))
+                    .collect();
+                s.direct = serde_json::from_value(json!({"connections": connections})).ok();
+                s.hermes = address.and_then(|address| {
+                    let hermes = json!({"enabled": true, "usable": true, "mode": "desktop",
+                        "baseUrl": address});
+                    serde_json::from_value(hermes).ok()
+                });
+                cx.notify();
+            });
+            drawn(&view, vcx);
+        };
+        at(None, vcx);
+        stores
+            .navigation
+            .update(vcx, |nav, cx| nav.open(id.to_string(), cx));
+        drawn(&view, vcx);
+        stores
+            .connection
+            .update(vcx, |c, cx| c.set_online(false, cx));
+        server("unreachable", &stores, &view, vcx);
+        for (address, waits) in [(None, true), (Some(HERE), false), (Some(AFAR), true)] {
+            at(address, vcx);
+            let said = vcx.debug_bounds("banner").is_some();
+            let sends =
+                view.read_with(vcx, |w, cx| !w.chat_pane.read(cx).composer.read(cx).offline);
+            assert_eq!((said, sends), (waits, !waits), "{id} at {address:?}");
+        }
+        stores
+            .connection
+            .update(vcx, |c, cx| c.set_online(true, cx));
     }
 }

@@ -715,6 +715,7 @@ impl ChatPane {
             // what the chat's settings offer.
             cx.observe(&stores.session, |this, _, cx| {
                 this.follow_temporary_rule(cx);
+                this.sync_sends_to(cx);
                 cx.notify();
             }),
             crate::views::status::on_coming_back(&stores, cx, Self::sync_offline),
@@ -725,10 +726,7 @@ impl ChatPane {
             cx.observe(&composer_store, |this, _, cx| {
                 this.follow_temporary_rule(cx);
                 this.sync_settings_offer(cx);
-                if TalksTo::of_chat(&this.stores, this.composer_store.read(cx), cx) != this.sends_to
-                {
-                    this.sync_offline(cx);
-                }
+                this.sync_sends_to(cx);
                 this.sync_call_offer(cx);
                 this.sync_dictation_offer(cx);
                 this.sync_first(cx);
@@ -2397,6 +2395,13 @@ impl ChatPane {
             ConnectionEvent::LocalDataReset { .. } => {
                 (self.composer_store).update(cx, |c, cx| c.signed_out_of_all(&[], cx));
             }
+        }
+    }
+
+    /// The model is another one, or its server's address is.
+    fn sync_sends_to(&mut self, cx: &mut Context<Self>) {
+        if TalksTo::of_chat(&self.stores, self.composer_store.read(cx), cx) != self.sends_to {
+            self.sync_offline(cx);
         }
     }
 
