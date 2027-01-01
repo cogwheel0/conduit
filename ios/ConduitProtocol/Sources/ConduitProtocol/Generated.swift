@@ -41091,7 +41091,7 @@ public struct ReleaseNotesState: Codable, Equatable, Sendable {
   /// The after-update banner shows: this launch is the first since an
   /// update with notes, or the banner was not dismissed yet.
   public var banner: Bool
-  /// What the banner or the Release Notes sheet shows, oldest first.
+  /// What the banner or the Release Notes sheet shows, newest first.
   public var notes: [ReleaseNoteDto]
 
   public init(

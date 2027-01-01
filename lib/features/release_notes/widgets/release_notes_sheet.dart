@@ -76,7 +76,7 @@ class ReleaseNotesSheet extends StatelessWidget {
             iconAsset: releaseNoteIconAsset(note.iconNameForBullet(i)),
           ),
     ];
-    final intro = notes.isEmpty ? null : notes.last.intro;
+    final intro = notes.isEmpty ? null : notes.first.intro;
     var revealIndex = 0;
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
