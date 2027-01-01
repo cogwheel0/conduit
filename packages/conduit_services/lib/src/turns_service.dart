@@ -6625,19 +6625,21 @@ final class TurnsService implements ChatTurns, AddressReplies {
     for (final delay in <Duration>[Duration.zero, ...syncRetryDelays]) {
       if (delay > Duration.zero) await Future<void>.delayed(delay);
       if (over()) return;
-      await _pull(chatId());
+      final read = await _pull(chatId());
       // A disposal under way waits only for what was out as it began.
       if (over()) return;
       // No answer to wait for (a failed turn's): one pull is all it gets.
       if (answerId == null ||
-          await _hasAnswer(chatId(), answerId, stopped: stopped)) {
+          await _hasAnswer(chatId(), answerId, stopped: stopped, read: read)) {
         break;
       }
     }
     if (!over()) _announce(chatId());
   }
 
-  Future<void> _pull(String chatId) => _synced(() async {
+  /// Whether the chat could be read.
+  Future<bool> _pull(String chatId) => _synced(() async {
+    var read = true;
     final database = _container.read(appDatabaseProvider);
     try {
       final libreChat = _container.read(libreChatSyncEngineProvider);
@@ -6648,7 +6650,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
     } on Object catch (error) {
       // Its account was left meanwhile, and reads the chat again once it is back.
-      if (database?.isClosing ?? false) return;
+      if (database?.isClosing ?? false) return false;
+      read = false;
       DebugLogger.error(
         'post-turn-pull-failed',
         scope: 'daemon/turns',
@@ -6656,6 +6659,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     _container.invalidate(loadConversationProvider(chatId));
+    return read;
   });
 
   /// Whether [answerId] is stored as it ended. LibreChat saves half of an answer
@@ -6664,13 +6668,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String chatId,
     String answerId, {
     required bool stopped,
+    required bool read,
   }) => _synced(() async {
     try {
       // The copy the pull stored. Opening the chat would schedule a pull of
       // its own, which nothing waits for.
       final stored = await readStoredConversation(_container, chatId);
-      // Nothing stored to look in: announce what there is.
-      if (stored == null) return true;
+      // Nothing stored to look in, such as a new chat that couldn't be [read]: no
+      // window can show that one. Else announce what there is.
+      if (stored == null) return read;
       return stored.messages.any(
         (message) =>
             message.id == answerId &&
