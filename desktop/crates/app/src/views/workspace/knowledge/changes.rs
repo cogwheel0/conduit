@@ -13,7 +13,7 @@ use crate::views::workspace::editor;
 pub(super) struct Change {
     id: u64,
     asked: WorkspaceRequest,
-    /// The file it is of, for the folder it moves to.
+    /// The file it is of, as it was shown before it.
     file: Option<WorkspaceFile>,
     /// When it was asked for: a renamed file is the one changed last.
     at_ms: i64,
@@ -174,6 +174,22 @@ impl KnowledgeEditor {
         .detach();
     }
 
+    /// The file that `refused` would have renamed has its old name in the changes
+    /// after it, too: a move takes it along into the folder it goes to.
+    fn give_name_back(&mut self, refused: &Change) {
+        let (WorkspaceRequest::File(asked), Some(was)) = (&refused.asked, &refused.file) else {
+            return;
+        };
+        if asked.op != WorkspaceFileOp::Rename {
+            return;
+        }
+        for file in self.changes.iter_mut().filter_map(|c| c.file.as_mut()) {
+            if file.id == was.id && Some(&file.filename) == asked.filename.as_ref() {
+                *file = was.clone();
+            }
+        }
+    }
+
     /// Change `id` was `made`, or not.
     fn change_ended(&mut self, id: u64, made: bool) {
         let Some(at) = self.changes.iter().position(|c| c.id == id) else {
@@ -182,6 +198,9 @@ impl KnowledgeEditor {
         let change = self.changes.remove(at);
         if let Some(read) = self.read.as_mut().filter(|_| made) {
             change.apply(read);
+        }
+        if !made {
+            self.give_name_back(&change);
         }
         self.show_files();
     }
@@ -385,6 +404,38 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(shown(&editor, vcx), ["gear.md", "peak.txt"]);
         assert_eq!(editor.read_with(vcx, |e, _| e.directory.clone()), "d1");
+    }
+
+    /// A file renamed, then moved: in the folder it goes to it has the name its server
+    /// gives it, also where that one was refused.
+    #[gpui_kit::test]
+    fn a_refused_name_does_not_go_along_with_a_move(cx: &mut TestAppContext) {
+        for made in [true, false] {
+            let (daemon, _stores, editor, vcx) = open(cx);
+            daemon.on::<methods::WorkspaceFileAction>(move |p| match p["op"].as_str() {
+                Some("rename") if !made => Err(refused()),
+                _ => Ok(listed(&FOLDERS, &FILES)),
+            });
+            let rename = daemon.hold_one::<methods::WorkspaceFileAction>(0);
+            daemon.on::<methods::WorkspaceFiles>(|_| {
+                let mut inside = listed(&[], &[("f4", "peak.txt", 15)]);
+                inside["directoryId"] = "d1".into();
+                Ok(inside)
+            });
+            editor.update(vcx, |e, cx| {
+                let renamed = file("rename", "f2", json!({"filename": "kit.md"}));
+                e.change(renamed, String::new(), cx);
+                let moved = file("move", "f2", json!({"directoryId": "d1"}));
+                e.change(moved, String::new(), cx);
+                e.open_directory("d1".into(), cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(shown(&editor, vcx), ["kit.md", "peak.txt"]);
+            rename.release();
+            vcx.run_until_parked();
+            let name = if made { "kit.md" } else { "gear.md" };
+            assert_eq!(shown(&editor, vcx), [name, "peak.txt"]);
+        }
     }
 
     /// Another account is asked nothing that still waited, and told of nothing.
