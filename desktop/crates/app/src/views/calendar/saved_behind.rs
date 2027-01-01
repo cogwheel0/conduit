@@ -171,10 +171,11 @@ mod tests {
 
     /// The form of a new event goes with Save. Refused, the notice leads back to it; the
     /// event's own sheet, opened meanwhile, goes, and a form that is changing it stays, to
-    /// make it from there.
+    /// make it from there. Saved there without a change, it is the only copy all the same.
     #[gpui_kit::test]
     fn a_new_event_is_made_behind_its_form(cx: &mut gpui_kit::TestAppContext) {
-        for opened in ["nothing", "its sheet", "its form"] {
+        let as_it_was = "its form, saved as it was";
+        for opened in ["nothing", "its sheet", "its form", as_it_was] {
             let (daemon, stores, vcx) = bench(cx);
             editing(&daemon);
             daemon.on::<methods::CalendarEditor>(|p| {
@@ -200,6 +201,14 @@ mod tests {
             });
             let mut refused = conduit_daemon::RpcError::internal("no");
             refused.args.insert("notMade".into(), "own".into());
+            if opened == as_it_was {
+                // The refusal is the last save's to tell.
+                let saved = json!({"saved": true, "fields": {
+                    "title": "Seed fair", "calendarId": "c", "repeat": "none",
+                    "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+                }});
+                daemon.once::<methods::CalendarSave>(Ok(serde_json::from_value(saved).unwrap()));
+            }
             daemon.once::<methods::CalendarSave>(Err(refused));
             let form = |vcx: &mut gpui_kit::VisualTestContext| {
                 vcx.update(|_, cx| sheet::current::<EventEditor>(cx))
@@ -220,11 +229,17 @@ mod tests {
             let s = stores.clone();
             vcx.update(|window, cx| match opened {
                 "its sheet" => super::super::event_sheet::open(s, "own".into(), window, cx),
-                "its form" => super::super::editor::open(s, Some("own".into()), None, window, cx),
-                _ => {}
+                "nothing" => {}
+                _ => super::super::editor::open(s, Some("own".into()), None, window, cx),
             });
             vcx.run_until_parked();
             assert_eq!(vcx.update(|_, cx| sheet::is_open(cx)), opened != "nothing");
+            if opened == as_it_was {
+                let editor = form(vcx).expect("the event's form");
+                editor.update_in(vcx, |e, window, cx| e.save(window, cx));
+                vcx.run_until_parked();
+            }
+            let asked = daemon.calls::<methods::CalendarSave>().len();
             held.release();
             vcx.run_until_parked();
 
@@ -253,7 +268,7 @@ mod tests {
             });
             vcx.run_until_parked();
             assert!(form(vcx).is_none());
-            assert_eq!(daemon.calls::<methods::CalendarSave>().len(), 2);
+            assert_eq!(daemon.calls::<methods::CalendarSave>().len(), asked + 1);
         }
     }
 

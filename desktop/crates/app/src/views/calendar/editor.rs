@@ -129,6 +129,7 @@ impl EventEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self::empty(stores, window, cx);
+        this.not_made = filled.editor.is_new && filled.key.is_some();
         this.key = filled.key;
         let stored = filled.editor.fields.clone();
         let typed = CalendarEditor {
