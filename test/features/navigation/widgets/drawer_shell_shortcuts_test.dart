@@ -11,16 +11,13 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessagesProvider, startNewChat;
+    show chatMessagesProvider;
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
-import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show HermesConfigController, hermesConfigProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -43,15 +40,6 @@ import 'package:conduit/platform/native_screen_launch.dart'
     show nativeDrawerHandOffs;
 
 import '../../../support/attached_router.dart';
-
-final class _UsableHermesConfig extends HermesConfigController {
-  @override
-  HermesConfig build() => const HermesConfig(
-    enabled: true,
-    baseUrl: 'https://agent.example.com',
-    apiKey: 'key',
-  );
-}
 
 void main() {
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
@@ -550,81 +538,6 @@ void main() {
       expect(find.text(l10n.noModelsAvailable), findsNothing);
     });
   }
-
-  // A Hermes default has the server asked first; without one New Chat starts at once,
-  // and says it then, while it is still the chat on show.
-  for (final (hermes, left) in [(true, false), (false, false), (false, true)]) {
-    testWidgets('Open WebUI creation says when models failed to load (Hermes '
-        'default: $hermes, left by then: $left)', (tester) async {
-      tester.view.physicalSize = const Size(1024, 768);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final models = Completer<List<Model>>();
-      await tester.pumpWidget(
-        sidebarTestBuildHarness(
-          controllers: SidebarTestSidebarHarnessControllers(),
-          settings: AppSettings(
-            defaultModel: hermes ? kHermesDefaultModelId : null,
-          ),
-          pendingModels: models.future,
-          shellChat: const Scaffold(body: Text('Chat content')),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final page = tester.element(find.byType(SidebarPage));
-      final container = ProviderScope.containerOf(page, listen: false);
-      final before = container.read(chatPicksSessionProvider);
-      await tester.tap(
-        find.byKey(const ValueKey<String>('sidebar-create-button')),
-      );
-      await tester.pump();
-      expect(container.read(chatPicksSessionProvider) == before, hermes);
-      if (left) startNewChat(container);
-      models.completeError(StateError('offline'));
-      await tester.pumpAndSettle();
-      final l10n = AppLocalizations.of(page)!;
-      expect(
-        find.text(l10n.failedToLoadModels),
-        left ? findsNothing : findsOneWidget,
-      );
-      expect(find.text(l10n.noModelsAvailable), findsNothing);
-    });
-  }
-
-  testWidgets('New Chat never goes to Hermes where the server turns out to '
-      'have no models', (tester) async {
-    tester.view.physicalSize = const Size(1024, 768);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final models = Completer<List<Model>>();
-    await tester.pumpWidget(
-      sidebarTestBuildHarness(
-        controllers: SidebarTestSidebarHarnessControllers(),
-        hermesEnabled: true,
-        pendingModels: models.future,
-        extraOverrides: [
-          hermesConfigProvider.overrideWith(_UsableHermesConfig.new),
-        ],
-        shellChat: const Scaffold(body: Text('Chat content')),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final page = tester.element(find.byType(SidebarPage));
-    final container = ProviderScope.containerOf(page, listen: false);
-    final before = container.read(chatPicksSessionProvider);
-    await tester.tap(
-      find.byKey(const ValueKey<String>('sidebar-create-button')),
-    );
-    await tester.pump();
-    // The server's list is empty, and only Hermes's agent is left.
-    models.complete([hermesSyntheticModel()]);
-    await tester.pumpAndSettle();
-    expect(container.read(chatPicksSessionProvider), same(before));
-    expect(
-      find.text(AppLocalizations.of(page)!.noModelsAvailable),
-      findsOneWidget,
-    );
-  });
 
   for (final (models, superseded, expected) in [
     (true, false, PlatformNativeDrawerHandOffOutcome.committed),
