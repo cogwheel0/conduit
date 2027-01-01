@@ -43,12 +43,15 @@ define_class!(
     impl Failures {
         /// WebKit says so of the page alone, never of a frame in it.
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_fail_at_first(&self, _: *mut c_void, _: *mut c_void, error: &NSError) {
+            self.heard(error);
+        }
+
+        /// The page broke off on its way. Not one that is there: what fails in it then,
+        /// WebKit keeps to itself.
+        #[unsafe(method(webView:didFailNavigation:withError:))]
         fn did_fail(&self, _: *mut c_void, _: *mut c_void, error: &NSError) {
-            let (domain, code) = (error.domain().to_string(), error.code());
-            if failed(&domain, code) {
-                log::warn!("sso: a page was not loaded ({domain} {code})");
-                (self.ivars().on_failure)();
-            }
+            self.heard(error);
         }
 
         #[unsafe(method(respondsToSelector:))]
@@ -65,6 +68,14 @@ define_class!(
 );
 
 impl Failures {
+    fn heard(&self, error: &NSError) {
+        let (domain, code) = (error.domain().to_string(), error.code());
+        if failed(&domain, code) {
+            log::warn!("sso: a page was not loaded ({domain} {code})");
+            (self.ivars().on_failure)();
+        }
+    }
+
     fn new(
         before: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
         on_failure: impl Fn() + 'static,
@@ -143,24 +154,35 @@ mod tests {
         for (domain, code, tells) in [
             ("NSURLErrorDomain", -1022, true),
             ("NSURLErrorDomain", -1009, true),
+            ("NSURLErrorDomain", -1005, true),
             ("NSURLErrorDomain", -1003, true),
             ("NSURLErrorDomain", -1202, true),
             ("NSURLErrorDomain", -999, false),
             ("NSURLErrorDomain", -1002, false),
             ("WebKitErrorDomain", 102, false),
         ] {
-            told.set(0);
             let error = NSError::new(code, &NSString::from_str(domain));
             let none: *mut c_void = null_mut();
+            told.set(0);
             let _: () = unsafe {
                 msg_send![&*failures, webView: none, didFailProvisionalNavigation: none, withError: &*error]
             };
-            assert_eq!(told.get(), usize::from(tells), "{domain} {code}");
+            assert_eq!(told.get(), usize::from(tells), "at first: {domain} {code}");
+            told.set(0);
+            let _: () = unsafe {
+                msg_send![&*failures, webView: none, didFailNavigation: none, withError: &*error]
+            };
+            assert_eq!(
+                told.get(),
+                usize::from(tells),
+                "on its way: {domain} {code}"
+            );
         }
         let hears = |selector: Sel| -> bool {
             unsafe { msg_send![&*failures, respondsToSelector: selector] }
         };
         assert!(hears(sel!(webView:didFailProvisionalNavigation:withError:)));
+        assert!(hears(sel!(webView:didFailNavigation:withError:)));
         assert!(hears(sel!(webView:didFinishNavigation:)));
         assert!(!hears(sel!(webView:didCommitNavigation:)));
         let none: *mut c_void = null_mut();
