@@ -54,6 +54,15 @@ impl ChatComposer {
         }
     }
 
+    /// The chat is left for another area: what is held stays in the field, and doesn't
+    /// go behind that.
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        if self.held.take().is_some() {
+            self.composer.update(cx, |c, _| c.message_left());
+            cx.notify();
+        }
+    }
+
     /// What [`Self::submit`] sends nothing over, and what a lost connection is for a
     /// while.
     fn is_covered(&self, cx: &App) -> bool {

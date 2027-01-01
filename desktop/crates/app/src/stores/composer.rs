@@ -1608,7 +1608,7 @@ impl ComposerStore {
                             s.look_for_model(cx);
                         }
                         s.model_may_have_come(cx);
-                        s.model_ask_over(cx);
+                        s.model_ask_listed(cx);
                     }
                     Err(e) => {
                         log::warn!("models.list: {e}");
@@ -1620,7 +1620,7 @@ impl ComposerStore {
                             let reason = e.args.get("reason").cloned();
                             cx.emit(ComposerEvent::ModelsNotRead(e.code.clone(), reason));
                         }
-                        s.model_ask_over(cx);
+                        s.model_ask_listed(cx);
                     }
                 });
             }),

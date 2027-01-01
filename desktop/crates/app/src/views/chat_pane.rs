@@ -1626,6 +1626,7 @@ impl ChatPane {
             // chat stays loaded for when it comes back.
             Selection::Area(_) => {
                 self.leave_chat(cx);
+                self.composer.update(cx, |c, cx| c.leave(cx));
                 return;
             }
             Selection::New { temporary } => {

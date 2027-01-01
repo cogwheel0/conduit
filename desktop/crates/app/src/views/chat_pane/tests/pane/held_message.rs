@@ -310,3 +310,77 @@ fn a_held_message_outlasts_what_passes(cx: &mut TestAppContext) {
         assert_eq!(sent(), at + 1, "{passes:?}");
     }
 }
+
+/// The folder says that it has no model while the list asked for is still out: that
+/// one is waited for.
+#[gpui_kit::test]
+fn a_folder_without_a_model_waits_for_the_list(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    daemon.returns::<methods::FoldersDraftModel>(
+        serde_json::from_value(serde_json::json!({"folderId": "f1", "modelIds": []})).unwrap(),
+    );
+    let folder = daemon.hold::<methods::FoldersDraftModel>();
+    daemon.on::<methods::ModelsList>(|_| {
+        Err(conduit_daemon::protocol::error("server.error", "down"))
+    });
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+    vcx.run_until_parked();
+    // No list at all.
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.reconnected(cx))
+    });
+    vcx.run_until_parked();
+    write(&pane, "Any herons?", vcx);
+    daemon.returns::<methods::ModelsList>(listed(Some("k")));
+    let list = daemon.hold::<methods::ModelsList>();
+    let held = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.debug_bounds("composer-sending").is_some()
+    };
+    press_send(&pane, vcx);
+    assert!(held(vcx));
+    folder.release();
+    vcx.run_until_parked();
+    assert!(held(vcx), "given up");
+    assert!(daemon.calls::<methods::TurnsSend>().is_empty(), "too soon");
+    list.release();
+    vcx.run_until_parked();
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["text"], "Any herons?");
+}
+
+/// Another area opened while the message waits is leaving the chat, also where somebody
+/// is back before the model comes: the words stay, and nothing is said of them.
+#[gpui_kit::test]
+fn a_message_left_for_another_area_does_not_go(cx: &mut TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    for (back, comes) in [(false, true), (true, true), (false, false)] {
+        daemon.returns::<methods::ModelsList>(listed(None));
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        lists_change(&pane, vcx);
+        write(&pane, "Any herons?", vcx);
+        let before = told(&stores, vcx);
+        let held = daemon.hold::<methods::ModelsRefresh>();
+        press_send(&pane, vcx);
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+        vcx.run_until_parked();
+        if back {
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            vcx.run_until_parked();
+        }
+        daemon.returns::<methods::ModelsList>(listed(comes.then_some("k")));
+        held.release();
+        vcx.run_until_parked();
+        let what = format!("back: {back}, a model: {comes}");
+        assert!(daemon.calls::<methods::TurnsSend>().is_empty(), "{what}");
+        assert_eq!(told(&stores, vcx), before, "{what}");
+        let text = pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
+        assert_eq!(text, "Any herons?", "{what}");
+    }
+}

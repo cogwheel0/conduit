@@ -29,6 +29,8 @@ pub(super) struct ModelAsk {
     had_message: bool,
     /// The servers have answered, and the list that says so is on its way.
     answered: bool,
+    /// That list has come, or its read failed.
+    listed: bool,
     _task: Task<()>,
 }
 
@@ -108,6 +110,7 @@ impl ComposerStore {
             session: self.session,
             had_message,
             answered: false,
+            listed: false,
             _task: task,
         });
         cx.notify();
@@ -128,15 +131,31 @@ impl ComposerStore {
         }
     }
 
-    /// The list came, or its read failed: once the servers have been asked, and the
-    /// folder's model is known, that is the answer.
+    /// The list came, or its read failed.
+    pub(super) fn model_ask_listed(&mut self, cx: &mut Context<Self>) {
+        if let Some(ask) = &mut self.model_ask {
+            ask.listed = ask.answered;
+        }
+        self.model_ask_over(cx);
+    }
+
+    /// The chat is left for another area: nobody hears any more why its message
+    /// couldn't go.
+    pub fn message_left(&mut self) {
+        if let Some(ask) = &mut self.model_ask {
+            ask.had_message = false;
+        }
+    }
+
+    /// Once the servers have been asked, the list after that has come, and the folder's
+    /// model is known, that is the answer.
     pub(super) fn model_ask_over(&mut self, cx: &mut Context<Self>) {
         let here = self.asks_for_model();
         if here && self.folder_model_out() {
             return;
         }
         let unread = self.list_failed.as_ref() == Some(&self.list_query());
-        let Some(ask) = self.model_ask.take_if(|ask| ask.answered) else {
+        let Some(ask) = self.model_ask.take_if(|ask| ask.listed) else {
             return;
         };
         if here && ask.had_message && self.lacks_model() {

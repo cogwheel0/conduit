@@ -234,7 +234,7 @@ void main() {
       ).equals(VoiceCallEligibilityReason.backendUnsupported);
   });
 
-  test('the first read, begun before the server was back, is not the answer of '
+  fakeTimeTest('the first read, begun before the server was back, is not the answer of '
       'a new try', () async {
     final reads = <Completer<List<Model>>>[];
     final c = app([
