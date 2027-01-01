@@ -523,7 +523,10 @@ class HermesConfigController extends Notifier<HermesConfig> {
         await _withRunAdmissionBlocked(() async {
           await _cancelActiveRuns();
           final left = await _leftAtAll(ref);
-          await PreferencesStore.putChecked(PreferenceKeys.hermesEnabled, value);
+          await PreferencesStore.putOrKeep(
+            PreferenceKeys.hermesEnabled,
+            value,
+          );
           state = _withState(enabled: value);
           for (final stop in left) {
             stop();
@@ -531,7 +534,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         });
         return;
       }
-      await PreferencesStore.putChecked(PreferenceKeys.hermesEnabled, value);
+      await PreferencesStore.putOrKeep(PreferenceKeys.hermesEnabled, value);
       state = _withState(enabled: value);
     });
   }

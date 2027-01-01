@@ -146,7 +146,8 @@ class HermesApprovalCard extends StatelessWidget {
               ],
             )
           else
-            Row(
+            ConduitButtonRow(
+              atStart: true,
               children: [
                 ConduitButton(
                   text: l10n.hermesApprovalApproveAction,
@@ -156,7 +157,6 @@ class HermesApprovalCard extends StatelessWidget {
                       ? () => onDecision(true)
                       : null,
                 ),
-                const SizedBox(width: Spacing.sm),
                 ConduitButton(
                   text: l10n.hermesApprovalDenyAction,
                   isCompact: true,

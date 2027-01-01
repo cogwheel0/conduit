@@ -45,6 +45,7 @@ import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'hermes_page_ids.dart';
 import 'tailscale_routing_options.dart';
+import 'hermes_conversation_settings.dart';
 
 export 'hermes_page_ids.dart';
 
@@ -176,25 +177,10 @@ NativeSheetDetailConfig buildHermesSettingsPage(
           ],
         ),
       if (state.enabled && state.usable)
-        NativeSheetSectionConfig(
-          title: l10n.hermesConversationsTitle,
-          footer: l10n.hermesShowScheduledRunsDescription,
-          items: [
-            NativeSheetItemConfig(
-              id: hermesHiddenChatsPageId,
-              title: l10n.hermesHiddenChatsTitle,
-              sfSymbol: 'eye.slash',
-            ),
-            // The chats scheduled agents start, one per run, in the Hermes
-            // chat list.
-            NativeSheetItemConfig(
-              id: hermesSettingsRowId('show-scheduled-runs'),
-              title: l10n.hermesShowScheduledRuns,
-              sfSymbol: 'clock',
-              kind: NativeSheetItemKind.toggle,
-              value: state.showScheduledRuns,
-            ),
-          ],
+        ...hermesConversationSections(
+          l10n,
+          showScheduledRuns: state.showScheduledRuns,
+          groupByProject: state.groupByProject,
         ),
     ],
   );
@@ -215,6 +201,7 @@ final class HermesSettingsPageState {
     this.switching,
     this.notice,
     this.showScheduledRuns = true,
+    this.groupByProject,
   });
 
   final bool enabled;
@@ -233,6 +220,9 @@ final class HermesSettingsPageState {
 
   /// Whether the Hermes chat list shows the chats scheduled agents start.
   final bool showScheduledRuns;
+
+  /// Whether that list is grouped by project; null where the connection has none.
+  final bool? groupByProject;
 }
 
 /// What a connection's editor shows, as a snapshot of its draft.
@@ -1243,6 +1233,9 @@ class HermesSettingsPages extends SettingsPageModule {
       showScheduledRuns: _ref
           .read(appSettingsProvider)
           .hermesShowScheduledSessions,
+      groupByProject: config.mode == HermesBackendMode.desktopGateway
+          ? _ref.read(appSettingsProvider).hermesGroupByProject
+          : null,
     );
   }
 
@@ -2991,6 +2984,11 @@ class HermesSettingsPages extends SettingsPageModule {
         await _ref
             .read(appSettingsProvider.notifier)
             .setHermesShowScheduledSessions(value);
+        await _applyRoot(l10n, keepKnownPages: true);
+      case 'group-by-project' when value is bool:
+        await _ref
+            .read(appSettingsProvider.notifier)
+            .setHermesGroupByProject(value);
         await _applyRoot(l10n, keepKnownPages: true);
     }
   }

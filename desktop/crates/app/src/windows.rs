@@ -267,6 +267,7 @@ pub(crate) fn closing_setup(w: AnyWindowHandle, cx: &mut App) {
     if let Some((_, view)) = setup.filter(|(handle, _)| *handle == w) {
         let form = view.read(cx).sign_in.clone();
         form.update(cx, |form, cx| form.window_closes(cx));
+        crate::desktop::seen_changed(cx);
     }
 }
 

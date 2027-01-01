@@ -499,6 +499,10 @@
           "icon": "hermes"
         },
         {
+          "text": "Anders als bisher: Der Tab „Notizen“ heißt „Bibliothek“, wenn dein Konto Artefakte nutzen darf, und deine Notizen sind weiter darin. Mit Open WebUI 0.13.4 oder neuer öffnet sich ein Chat mit dem Terminal, mit dem du ihn im Browser verlassen hast. Neue Chats beginnen mit dem Standardmodell aus den Einstellungen, egal was du beim Einrichten von Conduit gewählt hast. Sind Benachrichtigungen in deinem Konto an, fragt Conduit vielleicht einmal, ob dieses Gerät sie zeigen darf.",
+          "icon": "polish"
+        },
+        {
           "text": "Antworten: Die Wörter kommen gleichmäßig statt in Sprüngen, mit jedem Server und jedem Modell. Nach dem letzten Wort bewegt sich nichts mehr, und frühere Nachrichten fehlen nicht mehr kurz, wenn du noch einmal fragst oder eine Frage bearbeitest. Eine Antwort, die du auf einem anderen Gerät gestartet hast, läuft im offenen Chat weiter. Formeln werden auch im Denken eines Modells gezeichnet, und „Mit Denken kopieren“ steht im Menü „Mehr“ einer Antwort.",
           "icon": "polish"
         },
@@ -519,7 +523,7 @@
           "icon": "direct"
         },
         {
-          "text": "Hermes: Eine Antwort läuft weiter, wenn du die App schließt, und ist da, wenn du zurückkommst, mit der Stopp-Taste und mit dem, was Hermes dich fragt. Was es sagt, bevor es ein Werkzeug benutzt, bleibt in der Antwort, und sein Denken auch, wenn dein Hermes es zeigt. Räume mit etwas Neuem haben einen Punkt. Ist deine Anmeldung bei einem Hermes mit Anmeldeseite abgelaufen, bietet die App „Erneut anmelden“ an.",
+          "text": "Hermes: Eine Antwort läuft weiter, wenn du die App schließt, und ist da, wenn du zurückkommst, mit der Stopp-Taste und mit dem, was Hermes dich fragt. Was es sagt, bevor es ein Werkzeug benutzt, bleibt in der Antwort, und sein Denken auch, wenn dein Hermes es zeigt. Räume mit etwas Neuem haben einen Punkt. Ist deine Anmeldung bei einem Hermes mit Anmeldeseite abgelaufen, bietet die App „Erneut anmelden“ an. Wählst du eine andere Hermes-Verbindung, läuft eine Antwort bei der bisherigen weiter und kann dort Tokens kosten.",
           "icon": "hermes"
         }
       ]

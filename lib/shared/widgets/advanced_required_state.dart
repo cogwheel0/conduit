@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/utils/ui_utils.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import '../utils/setting_saved.dart';
 
 /// Shown in place of a page that belongs to Advanced while Advanced is off,
 /// for instance after a deep link or a stale native Settings row.
@@ -31,9 +32,12 @@ class AdvancedRequiredState extends ConsumerWidget {
       action: ConduitButton(
         key: const ValueKey('advanced-required-turn-on'),
         text: l10n.advancedTurnOn,
-        onPressed: () => ref
-            .read(appSettingsProvider.notifier)
-            .setAdvancedFeaturesEnabled(true),
+        onPressed: () => settingSaved(
+          context,
+          ref
+              .read(appSettingsProvider.notifier)
+              .setAdvancedFeaturesEnabled(true),
+        ),
       ),
     );
   }

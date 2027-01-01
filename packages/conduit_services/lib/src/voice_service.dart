@@ -176,7 +176,7 @@ final class VoiceService {
           debugMessage: 'no engine "$engine"',
         );
       }
-      await PreferencesStore.put(_engineKey, engine);
+      await PreferencesStore.putOrKeep(_engineKey, engine);
     }
     if (edit.localModel case final id?) {
       if (_localModel(id) == null) {
@@ -185,7 +185,7 @@ final class VoiceService {
           debugMessage: 'no model "$id"',
         );
       }
-      await PreferencesStore.put(_modelKey, id);
+      await PreferencesStore.putOrKeep(_modelKey, id);
     }
     if (edit.clearSttLanguage) {
       await notifier.setSttLanguageCode(null);

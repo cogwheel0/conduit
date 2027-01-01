@@ -499,6 +499,10 @@
           "icon": "hermes"
         },
         {
+          "text": "Distinto que antes: la pestaña Notas se llama Biblioteca si tu cuenta puede usar artefactos, y tus notas siguen ahí. Con Open WebUI 0.13.4 o posterior, un chat se abre con el terminal con el que lo dejaste en el navegador. Los chats nuevos empiezan con el Modelo predeterminado de Ajustes, elijas lo que elijas al configurar Conduit. Si las notificaciones están activadas en tu cuenta, puede que Conduit pregunte una vez si este dispositivo puede mostrarlas.",
+          "icon": "polish"
+        },
+        {
           "text": "Respuestas: las palabras llegan de forma constante en vez de a saltos, con cualquier servidor y modelo. Después de la última palabra ya no se mueve nada, y los mensajes anteriores ya no desaparecen un momento cuando vuelves a preguntar o editas una pregunta. Una respuesta que iniciaste en otro dispositivo continúa en el chat abierto. Las fórmulas también se dibujan en el razonamiento de un modelo, y Copiar con el razonamiento está en el menú Más de una respuesta.",
           "icon": "polish"
         },
@@ -519,7 +523,7 @@
           "icon": "direct"
         },
         {
-          "text": "Hermes: una respuesta continúa cuando cierras la app y está ahí cuando vuelves, con el botón para detenerla y con lo que Hermes te pregunta. Lo que dice antes de usar una herramienta se queda en la respuesta, y también su razonamiento, si tu Hermes lo muestra. Las Salas con algo nuevo tienen un punto. Cuando termina tu sesión en un Hermes con página de inicio de sesión, la app ofrece Volver a iniciar sesión.",
+          "text": "Hermes: una respuesta continúa cuando cierras la app y está ahí cuando vuelves, con el botón para detenerla y con lo que Hermes te pregunta. Lo que dice antes de usar una herramienta se queda en la respuesta, y también su razonamiento, si tu Hermes lo muestra. Las Salas con algo nuevo tienen un punto. Cuando termina tu sesión en un Hermes con página de inicio de sesión, la app ofrece Volver a iniciar sesión. Si eliges otra conexión de Hermes, la respuesta continúa en la que dejas y puede gastar tokens allí.",
           "icon": "hermes"
         }
       ]

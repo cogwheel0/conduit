@@ -2136,14 +2136,12 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
             onChanged: _selectIcon,
           ),
           const SizedBox(height: Spacing.lg),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          ConduitButtonRow(
             children: [
               ConduitTextButton(
                 onPressed: () => Navigator.of(context).pop(),
                 text: l10n.cancel,
               ),
-              const SizedBox(width: Spacing.sm),
               ConduitButton(
                 onPressed: _save,
                 text: l10n.save,
@@ -2311,14 +2309,12 @@ class _FolderSystemPromptSheetState
             ),
           ),
           const SizedBox(height: Spacing.lg),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          ConduitButtonRow(
             children: [
               ConduitTextButton(
                 onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
                 text: l10n.cancel,
               ),
-              const SizedBox(width: Spacing.sm),
               ConduitButton(
                 onPressed: _isSaving ? null : _save,
                 text: l10n.save,

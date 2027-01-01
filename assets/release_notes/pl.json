@@ -499,6 +499,10 @@
           "icon": "hermes"
         },
         {
+          "text": "Inaczej niż dotąd: karta Notatki nazywa się Biblioteka, jeśli twoje konto może używać artefaktów, a notatki nadal w niej są. Z Open WebUI 0.13.4 lub nowszym czat otwiera się z terminalem, z którym był ostatnio w przeglądarce. Nowe czaty zaczynają się od Domyślnego modelu z Ustawień, bez względu na wybór przy konfiguracji Conduit. Jeśli powiadomienia są włączone na twoim koncie, Conduit może raz zapytać, czy to urządzenie może je pokazywać.",
+          "icon": "polish"
+        },
+        {
           "text": "Odpowiedzi: słowa pojawiają się równo, a nie skokami, z każdym serwerem i modelem. Po ostatnim słowie nic się już nie przesuwa, a wcześniejsze wiadomości nie znikają na chwilę, gdy pytasz ponownie lub edytujesz pytanie. Odpowiedź rozpoczęta na innym urządzeniu toczy się dalej w otwartym czacie. Wzory są rysowane także w myśleniu modelu, a Kopiuj z myśleniem jest w menu Więcej odpowiedzi.",
           "icon": "polish"
         },
@@ -519,7 +523,7 @@
           "icon": "direct"
         },
         {
-          "text": "Hermes: odpowiedź trwa dalej, gdy zamkniesz aplikację, i jest na miejscu, gdy wrócisz, z przyciskiem zatrzymania i z tym, o co Hermes pyta. To, co mówi przed użyciem narzędzia, zostaje w odpowiedzi, a jego myślenie także, jeśli twój Hermes je pokazuje. Pokoje z czymś nowym mają kropkę. Gdy skończy się twoje logowanie w Hermes ze stroną logowania, aplikacja proponuje Zaloguj się ponownie.",
+          "text": "Hermes: odpowiedź trwa dalej, gdy zamkniesz aplikację, i jest na miejscu, gdy wrócisz, z przyciskiem zatrzymania i z tym, o co Hermes pyta. To, co mówi przed użyciem narzędzia, zostaje w odpowiedzi, a jego myślenie także, jeśli twój Hermes je pokazuje. Pokoje z czymś nowym mają kropkę. Gdy skończy się twoje logowanie w Hermes ze stroną logowania, aplikacja proponuje Zaloguj się ponownie. Gdy wybierzesz inne połączenie Hermes, odpowiedź trwa dalej na poprzednim i może tam zużywać tokeny.",
           "icon": "hermes"
         }
       ]

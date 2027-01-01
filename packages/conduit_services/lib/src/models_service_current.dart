@@ -176,6 +176,58 @@ extension on ModelsService {
     );
   }
 
+  /// The coding agents the selected terminal offers [conversation] (null
+  /// for a new chat): none where no agent can answer, or when the terminal
+  /// was not reached in time. [asked] tells whether a terminal was asked at
+  /// all (the chat can have an agent). Asked and answered for [account]
+  /// and for the terminal selected when it was asked: both are checked
+  /// right before the terminal is asked (the core reads the account's API
+  /// then) and when the answer is back, so no caller goes on (to Switch's
+  /// own-terminal lookup, say) for another account, and no list offers one
+  /// terminal's agents beside another's selection.
+  Future<({List<core.Model> agents, bool asked})> _agents(
+    Conversation? conversation,
+    AccountScope account, {
+    bool temporary = false,
+  }) async {
+    const none = (agents: <core.Model>[], asked: false);
+    final terminal = _terminalOf(conversation);
+    try {
+      final scope = await terminalAgentScopeFor(
+        _container,
+        conversation,
+        terminal: (id: terminal),
+        temporary: temporary,
+      );
+      account.require('the coding agents are asked for');
+      if (_terminalOf(conversation) != terminal) return none;
+      if (scope == null) return none;
+      final agents = await terminalAgentModelsIn(_container, scope);
+      account.require('the coding agents are answered');
+      if (_terminalOf(conversation) != terminal) return none;
+      return (agents: agents, asked: true);
+    } on RpcError {
+      rethrow;
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'agents-unlisted',
+        scope: 'daemon/models',
+        data: <String, Object?>{'error': error.runtimeType.toString()},
+      );
+      return none;
+    }
+  }
+
+  /// The terminal [conversation] was put on, where that says it, else the one
+  /// selected.
+  String? _terminalOf(Conversation? conversation) {
+    final own = terminalSaidBy(
+      _container.read(chatTerminalPicksProvider),
+      conversation,
+    );
+    return own != null ? own.id : _container.read(selectedTerminalIdProvider);
+  }
+
   /// Whether the app has a chat open, and not [chatId] (null: a new one): its
   /// selection is that chat's.
   bool _appChatIsAnother(String? chatId) {

@@ -9,7 +9,10 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
+    show chatsHaveTheirOwnTerminalProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/machine_id.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
@@ -178,13 +181,19 @@ final class _Tide extends SelectedModel {
   Model? build() => _tide;
 }
 
-Conversation _chat(String id, {String? folderId, String? model}) => Conversation(
+Conversation _chat(
+  String id, {
+  String? folderId,
+  String? model,
+  String? terminal,
+}) => Conversation(
   id: id,
   title: 'Tides',
   createdAt: DateTime.utc(2026),
   updatedAt: DateTime.utc(2026),
   folderId: folderId,
   model: model,
+  metadata: {kChatMachineMetadataKey: ?terminal},
 );
 
 final class _NothingKept implements OptimizedStorageService {
@@ -210,12 +219,14 @@ void main() {
   late _Web web;
   late ComposerService composer;
   late ProviderContainer container;
+  late bool eachItsOwn;
   late TerminalsService terminals;
   late ComputerRpcService computer;
   late List<String> askedOwn;
 
   setUp(() async {
     askedOwn = [];
+    eachItsOwn = false;
     final own = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => own.close(force: true));
     own.listen((request) {
@@ -239,6 +250,9 @@ void main() {
     addTearDown(api.dispose);
     container = ProviderContainer(
       overrides: [
+        chatsHaveTheirOwnTerminalProvider.overrideWith(
+          (ref) => eachItsOwn,
+        ),
         socketServiceProvider.overrideWithValue(null),
         apiServiceProvider.overrideWithValue(api),
         activeServerProvider.overrideWith((ref) async => null),
@@ -261,7 +275,7 @@ void main() {
           ? throw StateError('offline')
           : _chat(
               id,
-              folderId: switch (id) {
+              folderId: switch (id.split('@').first) {
                 'in-shed' => 'shed',
                 'in-yard' => 'yard',
                 'in-attic' => 'attic',
@@ -271,11 +285,16 @@ void main() {
                 _ when id.endsWith('agent-in-shed') => 'shed',
                 _ => null,
               },
-              model: agents[id],
+              model: agents[id.split('@').first],
+              terminal: switch (id.split('@')) {
+                [_, final terminal] => terminal,
+                _ => null,
+              },
             ),
       modelNow: (id) async => switch (id) {
         'unlisted-agent-in-shed' => throw StateError('no list'),
-        _ when agents.containsKey(id) => agents[id]!,
+        _ when agents[id.split('@').first] != null =>
+          agents[id.split('@').first]!,
         'on-quiet' => 'quiet',
         'on-hermes' => _hermes.id,
         'refused' => throw StateError('its model is gone'),
@@ -569,4 +588,97 @@ void main() {
       check(askedOwn).isEmpty();
     },
   );
+
+  group('where each saved chat has its own terminal,', () {
+    setUp(() {
+      web.ownIsOn = false;
+      eachItsOwn = true;
+    });
+
+    Future<(String?, String?, bool, String?)> of(String chatId) async => (
+      (await composer.options(
+        ComposerOptionsQuery(
+          chatId: chatId,
+          modelId: agents[chatId.split('@').first],
+        ),
+      )).chatTerminal
+          ?.id,
+      (await terminals.servers(chatId)).selectedId,
+      (await computer.status(chatId)).desktop,
+      (await composer.skills(
+        '',
+        onTerminalOf: ComposerOptionsQuery(chatId: chatId),
+      )).items.firstOrNull?.id,
+    );
+
+    for (final (what, chatId, on) in [
+      ('kept with it', 'chat@loom', ('loom', 'loom', true, 'terminal:weave')),
+      ('none, kept with it', 'chat@', (null, null, false, null)),
+      ('kept, but gone', 'chat@gone', (null, null, false, null)),
+      ('not kept: the one for all', 'chat-1', ('quay', 'quay', true, 'terminal:chart')),
+      ('its folder\'s', 'in-shed@quay', (null, 'loom', true, 'terminal:weave')),
+      ('its agent\'s', 'agent-alone@quay', (null, 'loom', true, 'terminal:weave')),
+    ]) {
+      test('its menu, files, Computer and skills are on it: $what', () async {
+        check(await of(chatId)).equals(on);
+      });
+    }
+
+    Future<ChatTerminal?> ticked(String chatId) async =>
+        (await composer.options(ComposerOptionsQuery(chatId: chatId)))
+            .chatTerminal;
+
+    test('with nothing chosen for all, the one that the account\'s settings '
+        'switch on is ticked where a chat says nothing', () async {
+      web.ownIsOn = true;
+      container.read(selectedTerminalIdProvider.notifier).clear();
+      final everyones = (await terminals.servers('chat-1')).selectedId;
+      check(everyones).isNotNull();
+      check(await ticked('chat-1')).equals(ChatTerminal(id: everyones));
+      check(await ticked('chat@')).equals(const ChatTerminal());
+      // The server's own can't be read: this one is none of them.
+      web.terminalsFail = true;
+      check(await ticked('chat-1')).equals(ChatTerminal(id: everyones));
+    });
+
+    test('a pick stays ticked while the terminals can\'t be read', () async {
+      await terminals.select('kiln', scopeId: 'chat@loom');
+      web.terminalsFail = true;
+      check(await ticked('chat@loom')).equals(const ChatTerminal(id: 'kiln'));
+      check(await ticked('other@loom')).equals(const ChatTerminal());
+    });
+
+    test('a pick there is that chat\'s alone, and one refused is taken back',
+        () async {
+      final everyones = (await terminals.servers('')).selectedId;
+      await terminals.select('kiln', scopeId: 'chat@loom');
+      check((await of('chat@loom')).$1).equals('kiln');
+      check((await of('chat-1')).$1).equals('quay');
+      check((await terminals.servers('')).selectedId).equals(everyones);
+
+      await check(terminals.select('gone', scopeId: 'chat@loom'))
+          .throws<RpcError>();
+      check((await of('chat@loom')).$1).equals('kiln');
+      await terminals.select(null, scopeId: 'chat@loom');
+      check(await of('chat@loom')).equals((null, null, false, null));
+      await check(terminals.select('gone', scopeId: 'chat-1'))
+          .throws<RpcError>();
+      check((await of('chat-1')).$1).equals('quay');
+
+      // One in a new chat is for every chat that says nothing itself.
+      await terminals.select('loom');
+      check((await of('chat-1')).$1).equals('loom');
+      check((await of('chat@quay')).$1).equals('quay');
+    });
+  });
+
+  test('where the server keeps none with its chats, a pick is for all', () async {
+    web.ownIsOn = false;
+    await terminals.select('loom', scopeId: 'chat-1');
+    check((await terminals.servers('chat-2')).selectedId).equals('loom');
+    check(
+      (await composer.options(const ComposerOptionsQuery(chatId: 'chat-1')))
+          .chatTerminal,
+    ).isNull();
+  });
 }

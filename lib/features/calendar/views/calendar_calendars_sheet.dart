@@ -346,7 +346,21 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
                   ),
           )
         : null;
-    return UtilityRow(
+    final makeDefault = canMakeDefault
+        ? ConduitButton(
+            key: Key('calendar-make-default-${calendar.id}'),
+            text: l10n.calendarMakeDefault,
+            isCompact: true,
+            isSecondary: true,
+            onPressed: _busy ? null : () => _makeDefault(calendar),
+          )
+        : null;
+    // Large text leaves the name no room beside the button.
+    final below = MediaQuery.textScalerOf(context).scale(1) > 1.3
+        ? makeDefault
+        : null;
+    final beside = below == null ? makeDefault : null;
+    final row = UtilityRow(
       key: Key('calendar-row-${calendar.id}'),
       title: calendar.name,
       subtitle: badges.isEmpty ? null : badges.join(' · '),
@@ -355,25 +369,26 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
       onTap: filterable && !onlyShown
           ? () => _toggleVisible(data, calendar.id)
           : null,
-      trailing: canMakeDefault || check != null
+      trailing: beside != null || check != null
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (canMakeDefault)
-                  ConduitButton(
-                    key: Key('calendar-make-default-${calendar.id}'),
-                    text: l10n.calendarMakeDefault,
-                    isCompact: true,
-                    isSecondary: true,
-                    onPressed: _busy ? null : () => _makeDefault(calendar),
-                  ),
-                if (canMakeDefault && check != null)
+                ?beside,
+                if (beside != null && check != null)
                   const SizedBox(width: Spacing.sm),
                 ?check,
               ],
             )
           : null,
-      preserveTrailingSemantics: canMakeDefault,
+      preserveTrailingSemantics: beside != null,
+    );
+    if (below == null) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        ConduitButtonRow(children: [below]),
+      ],
     );
   }
 
@@ -436,8 +451,7 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
             ],
           ),
           const SizedBox(height: Spacing.sm),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          ConduitButtonRow(
             children: [
               if (canCancel) ...[
                 ConduitButton(
@@ -453,7 +467,6 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
                           _name.clear();
                         }),
                 ),
-                const SizedBox(width: Spacing.sm),
               ],
               ConduitButton(
                 key: const Key('calendar-create-calendar'),
