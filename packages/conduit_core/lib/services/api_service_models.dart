@@ -378,7 +378,7 @@ mixin _ModelsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceModelSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -392,7 +392,7 @@ mixin _ModelsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceModelSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -412,7 +412,9 @@ mixin _ModelsApi on _ApiServiceBase {
     );
     // Any other answer is a proxy's: what became of the change is not known.
     return WorkspaceModelSummary.fromJson(
-      _requireResponseMap(response.data, 'updateWorkspaceModelAccess'),
+      workspaceWritten(
+        _requireResponseMap(response.data, 'updateWorkspaceModelAccess'),
+      ),
     );
   }
 
@@ -434,6 +436,7 @@ mixin _ModelsApi on _ApiServiceBase {
   Future<List<WorkspaceModelDetail>> syncWorkspaceModels() async {
     final response = await _dio.post('/api/v1/models/sync');
     return workspaceJsonList(response.data)
+        .map(workspaceWritten)
         .map(WorkspaceModelSummary.fromJson)
         .toList(growable: false);
   }
@@ -571,7 +574,7 @@ mixin _ModelsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceModelSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }

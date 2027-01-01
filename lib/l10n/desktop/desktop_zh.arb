@@ -1264,7 +1264,6 @@
   "desktopAccountUnknownOutcome": "账户更改已完成，但此版本的 Conduit 无法判断结果。请查看账户列表。",
   "desktopAdd": "添加",
   "desktopAllModels": "所有模型",
-  "desktopAnswering": "正在发送您的回答…",
   "desktopApprovalFailed": "您的回答未送达。请重试。",
   "desktopApprovalUnsupportedBody": "暂时无法在此回应此请求。请在手机上的 Conduit 或网页版 Open WebUI 中回应，或将其关闭。",
   "desktopApprovalUnsupportedTitle": "请在其他设备上回应",

@@ -220,12 +220,39 @@ extension _HermesElsewhere on TurnsService {
     // The rows as last read, with what the turn has said since.
     List<ChatMessage> Function()? shown;
     var said = const <String>[];
+    // As last read, also where older rows are drawn, and by which read.
+    var waits = const <HermesPendingDesktopDecision>[];
+    var waitsOf = 0;
+    var reads = 0;
+    // A question can be answered here while what it waits for is read: that read has it
+    // still. One that a later read lists was not answered at Hermes, and is asked again.
+    final answered = <String, ({Object card, int during})>{};
+    List<HermesPendingDesktopDecision> open() {
+      final session = _sessionOf(chatId);
+      if (session != null && !session.scope.isDisposed) {
+        for (final message in session.scope.messages) {
+          final card = message.metadata?[kHermesDecisionMeta];
+          if (card case {'state': 'resolved', 'requestId': final String id}
+              when !identical(answered[id]?.card, card)) {
+            answered[id] = (card: card as Object, during: reads);
+          }
+        }
+      }
+      return [
+        for (final wait in waits)
+          if ((answered[wait.requestId]?.during ?? -1) < waitsOf) wait,
+      ];
+    }
+
     void Function()? says;
     StreamSubscription<List<String>>? words;
     // Null where there is nothing to show of it.
     Future<List<ChatMessage>?> read({required bool atEnd}) async {
       // Asked first: that is what attaches the session, and has its state.
-      final waits = await service.pendingDecisionsForSession(sessionId);
+      open();
+      final asked = ++reads;
+      final listed = await service.pendingDecisionsForSession(sessionId);
+      (waits, waitsOf) = (listed, asked);
       if (!stands() || !atEnd && !_hermesRuns(service, sessionId)) return null;
       ran = true;
       final began = service.runningTurnFor(sessionId);
@@ -259,7 +286,7 @@ extension _HermesElsewhere on TurnsService {
           modelId: kHermesDefaultModelId,
           place: here,
           running: running,
-          waits: waits,
+          waits: open(),
           said: said,
         ),
       ))();
@@ -452,6 +479,7 @@ extension _HermesElsewhere on TurnsService {
     bool over() =>
         session.scope.isDisposed || turn.finished || gone.isCompleted;
     Map<String, String>? heldBack;
+    var failed = false;
     while (true) {
       final choice = await ask.askHermesApproval(
         summary: approval.summary ?? '',
@@ -461,6 +489,7 @@ extension _HermesElsewhere on TurnsService {
         approvalKind: approval.kind,
         access: approval.access,
         heldBack: heldBack,
+        last: OpenChatApprovals._lastAnswer(approval, failed: failed),
         until: until,
       );
       if (choice == null || over()) return;
@@ -475,16 +504,13 @@ extension _HermesElsewhere on TurnsService {
       DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
       if (over()) return;
       heldBack = sent.heldBack;
+      failed = sent.told == HermesDecisionAnswerOutcome.failed;
       _tellApproval(sent.told);
       final now = session.scope.messages
           .where((message) => message.id == approval.messageId)
           .map((m) => pendingHermesApprovalOf(session.scope.container, m))
           .firstOrNull;
-      if (now == null ||
-          now.promptKey != approval.promptKey ||
-          !OpenChatApprovals._takesAnswer(now)) {
-        return;
-      }
+      if (now == null || now.promptKey != approval.promptKey) return;
       approval = now;
     }
   }

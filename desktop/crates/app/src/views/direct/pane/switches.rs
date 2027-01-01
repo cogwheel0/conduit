@@ -1,12 +1,11 @@
 //! A connection's switch.
 
 use conduit_daemon::RpcError;
-use conduit_protocol::{DirectEnable, ErrorCode, NoticeLevel, methods};
+use conduit_protocol::{DirectEnable, ErrorCode, methods};
 use gpui_kit::{AsyncWindowContext, Context, WeakEntity, Window};
 
 use super::{DirectPane, Writes};
-use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::accounts::InSession;
+use crate::l10n::L10n;
 use crate::views::direct::form::save_error;
 
 /// Why a switch went back. Nobody typed an address here to check, and a server that
@@ -46,8 +45,7 @@ impl DirectPane {
         self.writes.enabled += 1;
         let asked = self.writes;
         let session = self.stores.session.clone();
-        let toasts = self.stores.toasts.clone();
-        let asked_in = InSession::now(&self.stores.accounts, cx);
+        let refusal = self.refusal_of_press(format!("connection:{id}"), cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -56,11 +54,11 @@ impl DirectPane {
                 if let Err(e) = &result {
                     log::warn!("direct.setEnabled: {e}");
                 }
-                let said = this.update(cx, |s, cx| {
+                let _ = this.update(cx, |s, cx| {
                     if let Ok(list) = &result
                         && let Some(c) = list.connections.iter().find(|c| c.id == id)
                     {
-                        s.enabled_pressed.confirmed(&id, c.enabled);
+                        s.enabled_pressed.confirmed(&id, number, c.enabled);
                     }
                     let last = s.enabled_pressed.answered(&id, number);
                     s.writes.enabled += 1;
@@ -84,18 +82,9 @@ impl DirectPane {
                         s.refresh_quietly(cx);
                     }
                     cx.notify();
-                    last.is_some()
                 });
-                // With the pane gone, nothing newer was pressed that could be told.
-                if let Err(e) = result
-                    && said.unwrap_or(true)
-                {
-                    let _ = cx.update(|_, cx| {
-                        if asked_in.lasts(cx) {
-                            let text = switch_error(&e, cx.l10n());
-                            toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
-                        }
-                    });
+                if let Err(e) = result {
+                    refusal.tell(|l| switch_error(&e, l), cx);
                 }
             },
         )
@@ -244,5 +233,23 @@ mod tests {
         held.release();
         vcx.run_until_parked();
         assert!(shown(vcx), "the older press's answer");
+
+        // That answer comes late, with a third press out, which is refused.
+        let held = daemon.hold::<methods::DirectSetEnabled>();
+        press(false, vcx);
+        press(true, vcx);
+        vcx.run_until_parked();
+        held.release_newest();
+        vcx.run_until_parked();
+        let refused = conduit_daemon::protocol::error("server.error", "refused");
+        daemon.once::<methods::DirectSetEnabled>(Err(refused));
+        press(false, vcx);
+        vcx.run_until_parked();
+        held.release_one();
+        vcx.run_until_parked();
+        assert!(!shown(vcx), "the third press");
+        held.release();
+        vcx.run_until_parked();
+        assert!(shown(vcx), "as the second press was confirmed");
     }
 }

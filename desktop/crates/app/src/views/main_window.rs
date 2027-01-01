@@ -72,6 +72,7 @@ use crate::views::status::status_screen;
 use crate::views::toasts::{toast_dock, toast_overlay};
 
 mod banners;
+mod keyboard;
 pub mod material_hold;
 mod new_chat;
 mod side_pane_beside;
@@ -229,6 +230,7 @@ impl MainWindow {
         // chosen: it follows the choosing, not every redraw of the list.
         let mut choosing = false;
         let subscriptions = vec![
+            keyboard::settles_when_lost(window, cx),
             cx.observe(&sidebar, move |_, sidebar, cx| {
                 let now = sidebar.read(cx).has_selection();
                 if now != choosing {
@@ -951,21 +953,8 @@ impl Render for MainWindow {
         // where it is. Focus is the window's own: it activates nothing.
         let shown = (page, self.stores.navigation.read(cx).selection().clone());
         if self.page.as_ref().is_none_or(|p| *p != shown) {
-            let root = self.focus.clone();
-            let chat =
-                (shown.0 == Page::Main && shown.1.is_chat()).then(|| self.chat_pane.downgrade());
-            window.on_next_frame(move |window, cx| {
-                if root.contains_focused(window, cx) && !root.is_focused(window) {
-                    return;
-                }
-                match chat
-                    .and_then(|pane| pane.upgrade())
-                    .filter(|pane| pane.read(cx).composer_drawn(cx))
-                {
-                    Some(pane) => pane.update(cx, |p, cx| p.focus_composer(window, cx)),
-                    None => window.focus(&root, cx),
-                }
-            });
+            let settle = self.keyboard_settles(&shown.0, &shown.1);
+            window.on_next_frame(settle);
         }
         self.page = Some(shown);
         // On the main frame the chat pane docks the card above its composer;
@@ -3967,6 +3956,8 @@ mod hermes_look_tests;
 
 #[cfg(test)]
 mod hermes_menu_tests;
+#[cfg(test)]
+mod keyboard_lost_tests;
 
 #[cfg(test)]
 mod comes_back_tests;
