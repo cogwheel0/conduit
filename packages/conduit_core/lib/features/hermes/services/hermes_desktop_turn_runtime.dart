@@ -1995,11 +1995,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     bool Function()? stillValid,
   }) async {
     _sendOnlyIf(stillValid);
-    // A password or a secret is not kept.
-    final answer = result.containsKey('value') ? null : jsonEncode(result);
-    final reply = await _answerRequest(
-      requestId,
-      answer,
+    final reply = await _rpc.request<Object?>(
       'request.answer',
       params: {'id': requestId, 'result': result, ..._runtimeScope(runtimeId)},
     );
@@ -2010,7 +2006,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       runtimeId: runtimeId,
       requestId: requestId,
     );
-    return _wasAnswered(requestId, answer);
+    return false;
   }
 
   /// Answers a whole clarify form: the questions still open, by id (null

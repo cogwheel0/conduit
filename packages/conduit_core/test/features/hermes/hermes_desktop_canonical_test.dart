@@ -1701,18 +1701,12 @@ void main() {
       });
     }
 
-    // Hermes took the answer, and its reply went with the socket. Asked again it
-    // no longer lists the question, says it was resolved, or (legacy) expired.
-    for (final (wire, again, isOurs) in [
-      ('unlisted', 'none', true),
-      ('unlisted', 'a few', false),
-      ('resolved', 'none', true),
-      ('resolved', 'a few', false),
-      ('legacy', 'none', true),
-      ('legacy', 'a few', false),
-    ]) {
-      final what = isOurs ? 'the same answer is answered' : 'another is settled';
-      test('after a lost reply $what ($wire)', () async {
+    // The socket went before Hermes handled the answer, and another was given
+    // elsewhere. Hermes no longer lists the question, says it was resolved, or
+    // (legacy) expired: never by which answer.
+    for (final wire in ['unlisted', 'resolved', 'legacy']) {
+      test('an answer without a reply does not count as the one that settled its '
+          'question ($wire)', () async {
         final legacy = wire == 'legacy';
         final gateway = _Authority()
           ..prompts = [
@@ -1746,9 +1740,7 @@ void main() {
 
         await check(give('none')).throws<HermesDesktopRpcException>();
         await _settle();
-        isOurs
-            ? await give(again)
-            : await check(give(again)).throws<HermesDecisionAlreadySettled>();
+        await check(give('none')).throws<HermesDecisionAlreadySettled>();
         check(asked).equals(wire == 'unlisted' ? 1 : 2);
       });
     }
