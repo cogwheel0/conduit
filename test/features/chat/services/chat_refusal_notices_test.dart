@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/services/chat_refusal_notices.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -63,18 +64,19 @@ void main() {
     }
     await tester.pump(quiet);
     final lines = requests.said.single.split('\n');
-    expect(lines.take(2), [
+    check(lines).length.equals(3);
+    check(lines.take(2)).deepEquals([
       en.folderChangeRefused('Trips'),
       en.folderChangeRefused('Boats'),
     ]);
-    expect(lines, hasLength(3));
-    expect(lines.last.length, lessThan(en.folderChangeRefused('').length + 41));
+    check(lines.last.length)
+        .isLessThan(en.folderChangeRefused('').length + 41);
 
     for (var i = 0; i < 4; i++) {
       notices.addFolder('Folder $i');
     }
     await tester.pump(quiet);
-    expect(requests.said.last, en.folderChangesRefused);
+    check(requests.said.last).equals(en.folderChangesRefused);
   });
 
   testWidgets('a folder is said by name, to its own session only', (
@@ -83,11 +85,11 @@ void main() {
     await start(tester);
     notices.addFolder('Trips');
     await tester.pump(quiet);
-    expect(requests.said, [en.folderChangeRefused('Trips')]);
+    check(requests.said).deepEquals([en.folderChangeRefused('Trips')]);
     notices.addFolder('Boats');
     owner = Object();
     await tester.pump(quiet);
-    expect(requests.said, hasLength(1));
+    check(requests.said).length.equals(1);
   });
 
   final cases =

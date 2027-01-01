@@ -41,6 +41,19 @@ class _FolderListClient extends FakeSyncApiClient {
   }
 }
 
+/// Tells when a lock is asked for.
+class _ToldLocks extends FolderLocks {
+  Completer<void>? asked;
+
+  @override
+  Future<T> runExclusive<T>(String chatId, Future<T> Function() body) {
+    final run = super.runExclusive(chatId, body);
+    asked?.complete();
+    asked = null;
+    return run;
+  }
+}
+
 class _RefusesPrompts extends FakeSyncApiClient implements FolderReads {
   _RefusesPrompts(super.server);
 
@@ -121,7 +134,7 @@ void main() {
   late FakeSyncApiClient client;
   late AppDatabase db;
   late ConversationLocks chatLocks;
-  late FolderLocks folderLocks;
+  late _ToldLocks folderLocks;
   late IdRemapper remapper;
   late FakeSyncClock clock;
   late PushSync push;
@@ -131,7 +144,7 @@ void main() {
     client = FakeSyncApiClient(server);
     db = AppDatabase(NativeDatabase.memory());
     chatLocks = ConversationLocks();
-    folderLocks = FolderLocks();
+    folderLocks = _ToldLocks();
     remapper = IdRemapper(db);
     clock = FakeSyncClock()..now = 7000;
     push = PushSync(
@@ -669,10 +682,13 @@ void main() {
       // Another session comes into use while the folder's lock is waited for.
       final settling = drainer();
       final lock = Completer<void>();
-      refusing.whileRead = () async =>
-          unawaited(folderLocks.runExclusive('p', () => lock.future));
+      final waiting = Completer<void>();
+      refusing.whileRead = () async {
+        unawaited(folderLocks.runExclusive('p', () => lock.future));
+        folderLocks.asked = waiting;
+      };
       final draining = settling.drain();
-      await pumpEventQueue();
+      await waiting.future;
       session = Object();
       lock.complete();
       await draining;
