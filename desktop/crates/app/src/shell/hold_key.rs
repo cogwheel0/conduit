@@ -5,7 +5,7 @@
 //! a change of the modifier keys. Should both stay out, [`is_down`] asks the
 //! system.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::ptr::NonNull;
 
 use block2::RcBlock;
@@ -18,11 +18,8 @@ use objc2::{class, msg_send};
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
 use objc2_foundation::NSString;
 
-use crate::hold::keys::{KeyEvent, Keys, Pressed};
+use crate::hold::keys::{self, KeyEvent, Pressed, SPACE, Said};
 use crate::hold::{self, By};
-
-const ESCAPE: u16 = 53;
-pub const SPACE: u16 = 49;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -33,17 +30,7 @@ unsafe extern "C" {
 /// `kCGEventSourceStateCombinedSessionState`.
 const SESSION: i32 = 0;
 
-enum Said {
-    /// This key, which holds, or one it was pressed with, is up.
-    Up(u16),
-    Escape,
-    /// The Mac goes to sleep.
-    Sleep,
-}
-
 thread_local! {
-    static KEYS: RefCell<Keys> = RefCell::default();
-    static TAKES_ESCAPE: Cell<bool> = const { Cell::new(false) };
     static SAYS: RefCell<Option<UnboundedSender<Said>>> = const { RefCell::new(None) };
     static MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
 }
@@ -57,16 +44,7 @@ pub fn install(cx: &mut App) {
     SAYS.with(|s| *s.borrow_mut() = Some(tx));
     cx.spawn(async move |cx: &mut AsyncApp| {
         while let Some(said) = rx.next().await {
-            cx.update(|cx| match said {
-                Said::Up(key) => {
-                    if key == SPACE {
-                        hold::space_up(cx);
-                    }
-                    hold::key_up(key, cx);
-                }
-                Said::Escape => hold::release(false, cx),
-                Said::Sleep => hold::take_away(cx),
-            });
+            cx.update(|cx| hold::told(said, cx));
         }
     })
     .detach();
@@ -86,7 +64,11 @@ pub fn install(cx: &mut App) {
         )
     };
     MONITOR.with(|m| *m.borrow_mut() = monitor);
-    on_sleep(|| say(Said::Sleep));
+    on_sleep(|| {
+        if let Some(said) = keys::sleeps() {
+            say(said);
+        }
+    });
 }
 
 /// Calls `sleeps` on the main thread as the Mac goes to sleep.
@@ -118,18 +100,7 @@ pub fn pressed() -> Option<Pressed> {
         let event: *mut NSEvent = msg_send![app, currentEvent];
         event.as_ref()
     };
-    let event = told(event?)?;
-    KEYS.with(|k| k.borrow().handled(event))
-}
-
-/// Key `code` begins a hold.
-pub fn begins(code: u16) {
-    KEYS.with(|k| k.borrow_mut().begins(code));
-}
-
-/// Whether Esc throws away what is held.
-pub fn takes_escape(on: bool) {
-    TAKES_ESCAPE.set(on);
+    keys::handled(told(event?)?)
 }
 
 /// Whether the system says that `by` is down.
@@ -185,13 +156,9 @@ fn passes(event: &NSEvent) -> bool {
     let Some(event) = told(event) else {
         return true;
     };
-    if TAKES_ESCAPE.get() && matches!(event, KeyEvent::Down { key: ESCAPE, .. }) {
-        say(Said::Escape);
-        return false;
-    }
-    let heard = KEYS.with(|k| k.borrow_mut().hear(event));
-    if let Some(key) = heard.up {
-        say(Said::Up(key));
+    let heard = keys::hear(event);
+    if let Some(said) = heard.says {
+        say(said);
     }
     heard.goes_on
 }

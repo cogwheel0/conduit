@@ -16,7 +16,7 @@ impl ChatComposer {
         }
         match press {
             Press::Down(by) if hold::is_on(cx) => self.press_to_dictate(by, window, cx),
-            Press::Repeat(by) if hold::is_on(cx) || hold::is_spent(by, cx) => {}
+            Press::Repeat(_) => {}
             _ => self.toggle_dictation(window, cx),
         }
     }

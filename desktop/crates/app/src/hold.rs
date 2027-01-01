@@ -166,16 +166,15 @@ pub fn begin(by: By, talks: Talks, window: &Window, cx: &mut App) {
     holding.spent = Some(by).filter(|by| !matches!(by, By::Button(_)));
     holding.hold = Some(hold);
     let count = holding.count;
-    #[cfg(target_os = "macos")]
-    {
-        use crate::shell::hold_key;
-        hold_key::takes_escape(true);
+    #[cfg(any(target_os = "macos", test))]
+    keys::begins(
         match by {
-            By::Key(code) => hold_key::begins(code),
-            By::Space => hold_key::begins(hold_key::SPACE),
-            By::Button(_) => {}
-        }
-    }
+            By::Key(code) => Some(code),
+            By::Space => Some(keys::SPACE),
+            By::Button(_) => None,
+        },
+        count,
+    );
     cx.spawn(async move |cx: &mut AsyncApp| {
         loop {
             cx.background_executor().timer(LOOK).await;
@@ -204,14 +203,51 @@ pub fn release_mouse(at: Point<Pixels>, cx: &mut App) {
     }
 }
 
-/// The key with this code, which began a hold, was let go, or a key it needs beside it.
+/// What the system said of a hold. It comes late: of another one than the last it says
+/// nothing any more.
 #[cfg(any(target_os = "macos", test))]
-pub fn key_up(code: u16, cx: &mut App) {
-    is_up(By::Key(code), cx);
+pub fn told(said: keys::Said, cx: &mut App) {
+    use keys::Said;
+    let (Said::Up(number) | Said::Escape(number) | Said::Sleep(number)) = said;
+    let holding = cx.default_global::<Holding>();
+    if holding.count != number {
+        return;
+    }
+    match said {
+        Said::Up(_) => {
+            holding.spent = None;
+            release(true, cx);
+        }
+        Said::Escape(_) => release(false, cx),
+        Said::Sleep(_) => take_away(cx),
+    }
+}
+
+/// `by` goes down anew. What it holds still is over, though nothing said so: what it
+/// begins now comes after that, in a [`App::defer`] of its own.
+pub fn goes_down(by: By, cx: &mut App) {
+    if held_by(cx) == Some(by) {
+        release(true, cx);
+    }
+}
+
+/// Space goes down with nothing else to take it: a call held to talk listens.
+pub fn press_space(call: &gpui_kit::Entity<CallStore>, window: &Window, cx: &mut App) {
+    goes_down(By::Space, cx);
+    let call = call.clone();
+    window.defer(cx, move |window, cx| {
+        press_call(&call, By::Space, window, cx);
+    });
 }
 
 pub fn space_up(cx: &mut App) {
-    is_up(By::Space, cx);
+    let holding = cx.default_global::<Holding>();
+    if holding.spent == Some(By::Space) {
+        holding.spent = None;
+    }
+    if held_by(cx) == Some(By::Space) {
+        release(true, cx);
+    }
 }
 
 /// Space goes down in the main window, or `repeats` there. Whether that goes no
@@ -227,19 +263,9 @@ pub fn takes_space(repeats: bool, cx: &mut App) -> bool {
     repeats && is_spent(By::Space, cx)
 }
 
-fn is_up(by: By, cx: &mut App) {
-    let holding = cx.default_global::<Holding>();
-    if holding.spent == Some(by) {
-        holding.spent = None;
-    }
-    if held_by(cx) == Some(by) {
-        release(true, cx);
-    }
-}
-
 /// Whether `by` still is down since it began a hold, over by now or not: it begins
 /// nothing more.
-pub fn is_spent(by: By, cx: &App) -> bool {
+fn is_spent(by: By, cx: &App) -> bool {
     cx.try_global::<Holding>()
         .is_some_and(|h| h.spent == Some(by))
 }
@@ -292,8 +318,8 @@ fn end(on_button: bool, taken_away: bool, cx: &mut App) {
 }
 
 fn forget(cx: &mut App) -> Option<Hold> {
-    #[cfg(target_os = "macos")]
-    crate::shell::hold_key::takes_escape(false);
+    #[cfg(any(target_os = "macos", test))]
+    keys::is_over();
     cx.default_global::<Holding>().hold.take()
 }
 
@@ -370,7 +396,7 @@ pub fn press() -> Press {
     #[cfg(not(test))]
     let pressed = crate::shell::hold_key::pressed();
     #[cfg(test)]
-    let pressed = tests::PRESSED.get();
+    let pressed = tests::EVENT.get().and_then(keys::handled);
     match pressed {
         Some(keys::Pressed::Down(code)) => Press::Down(By::Key(code)),
         Some(keys::Pressed::Repeat(code)) => Press::Repeat(By::Key(code)),

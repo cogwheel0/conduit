@@ -5083,6 +5083,9 @@ pub fn register_actions(cx: &mut App) {
     });
     cx.on_action(|_: &crate::actions::Dictate, cx| {
         let press = hold::press();
+        if let hold::Press::Down(by) = press {
+            hold::goes_down(by, cx);
+        }
         with_pane(cx, move |p, w, cx| {
             let call = p.stores.call.clone();
             if !hold::press_shortcut(&call, press, w, cx) {

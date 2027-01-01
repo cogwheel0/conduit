@@ -7,6 +7,7 @@ use gpui_kit::{
 };
 use serde_json::{Value, json};
 
+use super::keys::KeyEvent;
 use super::*;
 use crate::shared_cases::cases;
 use crate::stores::Stores;
@@ -15,8 +16,10 @@ use crate::views::main_window::MainWindow;
 use crate::views::main_window::chat_menu_tests::{bench_on_a_chat, chats, redraw};
 
 thread_local! {
-    /// The key whose event is handled, as no test's event is AppKit's.
-    pub(crate) static PRESSED: Cell<Option<keys::Pressed>> = const { Cell::new(None) };
+    /// The event that is handled, as no test's event is AppKit's.
+    pub(crate) static EVENT: Cell<Option<KeyEvent>> = const { Cell::new(None) };
+    /// When the last key went down.
+    static AT: Cell<f64> = const { Cell::new(0.) };
     /// What the system says of every key and button; None where it isn't asked.
     pub(crate) static IS_DOWN: Cell<Option<bool>> = const { Cell::new(None) };
 }
@@ -24,6 +27,8 @@ thread_local! {
 /// The key of the Dictate shortcut.
 const L: u16 = 37;
 const DICTATE: &str = "cmd-shift-l";
+/// The modifier keys it has.
+const WITH: usize = 0b11;
 
 /// The end of a press by the core's cases.
 #[test]
@@ -63,6 +68,15 @@ fn with_a_call(
     &mut VisualTestContext,
 ) {
     let daemon = chats();
+    daemon.on::<methods::ChatsGet>(|_| {
+        Ok(json!({"chat": {
+            "summary": {"id": "chat-a", "title": "Tide tables", "updatedAtMs": 2},
+            "messages": [
+                {"id": "u1", "role": "user", "content": "When is low tide?", "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "content": "At noon.", "timestampMs": 2},
+            ],
+        }}))
+    });
     daemon.returns::<methods::CallsBeginTalking>(call(true, "listening"));
     daemon.returns::<methods::CallsEndTalking>(call(true, "muted"));
     daemon.returns::<methods::CallsGet>(call(true, "muted"));
@@ -75,6 +89,7 @@ fn with_a_call(
 
 /// Hold to Talk is on, and the shortcut is where it is.
 fn on(stores: &Stores, vcx: &mut VisualTestContext) {
+    keys::reset();
     vcx.update(|_, cx| cx.bind_keys([KeyBinding::new(DICTATE, crate::actions::Dictate, None)]));
     stores.app_settings.update(vcx, |s, cx| {
         let mut settings = s.settings().clone();
@@ -120,14 +135,87 @@ fn key(keys: &'static str, is_held: bool, vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
-/// The shortcut goes down in the window, or repeats there.
+/// What the watch of the system's keys says of `event`, as the app is told of it: once
+/// `handled`, the event's own action, is over.
+fn heard(
+    event: KeyEvent,
+    vcx: &mut VisualTestContext,
+    handled: impl FnOnce(&mut VisualTestContext),
+) {
+    let heard = keys::hear(event);
+    if heard.goes_on {
+        EVENT.set(Some(event));
+        handled(vcx);
+        EVENT.set(None);
+    }
+    if let Some(said) = heard.says {
+        vcx.update(|_, cx| told(said, cx));
+        vcx.run_until_parked();
+    }
+}
+
+/// The key `code` goes down, which is `strokes` in the window.
+fn goes_down(code: u16, strokes: &'static str, vcx: &mut VisualTestContext) {
+    AT.set(AT.get() + 1.);
+    let event = KeyEvent::Down {
+        key: code,
+        with: if code == L { WITH } else { 0 },
+        at: AT.get(),
+        repeat: false,
+    };
+    heard(event, vcx, |vcx| key(strokes, false, vcx));
+}
+
+fn goes_up(code: u16, vcx: &mut VisualTestContext) {
+    heard(KeyEvent::Up { key: code }, vcx, |_| ());
+}
+
+/// The shortcut goes down, or repeats in the window, should the watch ever let that
+/// pass.
 fn shortcut(is_held: bool, vcx: &mut VisualTestContext) {
-    PRESSED.set(Some(match is_held {
-        true => keys::Pressed::Repeat(L),
-        false => keys::Pressed::Down(L),
+    if !is_held {
+        return goes_down(L, DICTATE, vcx);
+    }
+    EVENT.set(Some(KeyEvent::Down {
+        key: L,
+        with: WITH,
+        at: AT.get(),
+        repeat: true,
     }));
-    key(DICTATE, is_held, vcx);
-    PRESSED.set(None);
+    key(DICTATE, true, vcx);
+    EVENT.set(None);
+}
+
+/// How a key is let go that the app doesn't hear of.
+#[derive(Clone, Copy, Debug)]
+enum Unheard {
+    /// Another app is in front by then.
+    InAnotherApp,
+    /// macOS keeps it, as Command is still down, and says that it's up when asked.
+    Kept,
+    /// As that, and the key goes down again before it was asked.
+    NotAskedYet,
+}
+
+const UNHEARD: [Unheard; 3] = [Unheard::InAnotherApp, Unheard::Kept, Unheard::NotAskedYet];
+
+fn let_go(how: Unheard, vcx: &mut VisualTestContext) {
+    match how {
+        Unheard::InAnotherApp => {
+            vcx.deactivate_window();
+            wait(200, vcx);
+            vcx.update(|window, _| window.activate_window());
+            vcx.run_until_parked();
+        }
+        Unheard::Kept => {
+            IS_DOWN.set(Some(true));
+            wait(100, vcx);
+            IS_DOWN.set(Some(false));
+            wait(100, vcx);
+            IS_DOWN.set(None);
+        }
+        Unheard::NotAskedYet => {}
+    }
 }
 
 fn press(stores: &Stores, by: By, vcx: &mut VisualTestContext) -> bool {
@@ -240,7 +328,7 @@ fn a_held_shortcut_begins_one_dictation(cx: &mut TestAppContext) {
     }
     assert!(!vcx.update(|_, cx| is_held(cx)));
     assert_eq!(begun(&daemon), 1, "begun by a repeat");
-    vcx.update(|_, cx| key_up(L, cx));
+    goes_up(L, vcx);
     shortcut(false, vcx);
     assert_eq!(begun(&daemon), 2);
 }
@@ -272,13 +360,80 @@ fn a_space_that_held_a_call_types_nothing(cx: &mut TestAppContext) {
     daemon.returns::<methods::CallsGet>(call(true, "ended"));
     stores.call.update(vcx, |c, cx| c.refresh(cx));
     wait(150, vcx);
-    let seen = vcx.update(|_, cx| {
-        let held = takes_space(true, cx);
-        (held, takes_space(false, cx), takes_space(true, cx))
-    });
-    assert_eq!(seen, (true, false, false), "until it goes down anew");
+    redraw(vcx);
     let composer = view.read_with(vcx, |v, cx| v.chat_pane.read(cx).composer.clone());
-    assert_eq!(composer.read_with(vcx, |c, cx| c.text(cx)), "");
+    composer.update_in(vcx, |c, window, cx| c.focus_input(window, cx));
+    redraw(vcx);
+    assert!(composer.update_in(vcx, |c, window, cx| c.has_keyboard(window, cx)));
+    // Whether the window leaves it to AppKit, which types it.
+    let types = |is_held: bool, vcx: &mut VisualTestContext| {
+        let space = gpui_kit::PlatformInput::KeyDown(KeyDownEvent {
+            keystroke: Keystroke::parse("space").unwrap(),
+            is_held,
+            prefer_character_input: false,
+        });
+        let left = vcx.update(|window, cx| window.dispatch_event(space, cx));
+        left.propagate && !left.default_prevented
+    };
+    assert!(!types(true, vcx) && !types(true, vcx), "a repeat is typed");
+    assert!(types(false, vcx), "it goes down anew");
+    assert!(types(true, vcx), "and repeats as in any text");
+}
+
+/// A hold whose letting go isn't heard of, or only as the next one has begun, leaves
+/// that one as it is, time after time: it listens until it is let go itself.
+#[gpui_kit::test]
+fn a_call_held_again_listens_until_it_is_let_go(cx: &mut TestAppContext) {
+    for (code, strokes) in [(L, DICTATE), (keys::SPACE, "space")] {
+        for how in UNHEARD {
+            let what = format!("{strokes}, {how:?}");
+            let (daemon, _, vcx) = in_a_call(cx);
+            vcx.update(|window, _| window.activate_window());
+            redraw(vcx);
+            for _ in 0..3 {
+                goes_down(code, strokes, vcx);
+                wait(900, vcx);
+                assert!(vcx.update(|_, cx| is_held(cx)), "{what}: a tap");
+                let_go(how, vcx);
+            }
+            goes_down(code, strokes, vcx);
+            wait(900, vcx);
+            assert!(vcx.update(|_, cx| is_held(cx)), "{what}: a tap");
+            goes_up(code, vcx);
+            wait(1_000, vcx);
+            assert!(!vcx.update(|_, cx| is_held(cx)), "{what}");
+            let lost = match how {
+                Unheard::InAnotherApp => "discard",
+                Unheard::Kept | Unheard::NotAskedYet => "send",
+            };
+            assert_eq!(ends(&daemon), [lost, lost, lost, "send"], "{what}");
+            assert_eq!(daemon.calls::<methods::CallsBeginTalking>().len(), 4);
+        }
+    }
+}
+
+/// The same of a dictation.
+#[gpui_kit::test]
+fn a_dictation_held_again_listens_until_it_is_let_go(cx: &mut TestAppContext) {
+    for how in UNHEARD {
+        let (daemon, _, view, vcx) = in_a_chat(cx);
+        vcx.update(|window, _| window.activate_window());
+        redraw(vcx);
+        let _asked = daemon.hold::<methods::DictationStatus>();
+        for round in 1..=3 {
+            goes_down(L, DICTATE, vcx);
+            wait(900, vcx);
+            assert!(vcx.update(|_, cx| is_held(cx)), "{how:?}: a tap");
+            assert!(dictates(&view, vcx), "{how:?}");
+            assert_eq!(begun(&daemon), round, "{how:?}");
+            if round < 3 {
+                let_go(how, vcx);
+            }
+        }
+        goes_up(L, vcx);
+        assert!(!vcx.update(|_, cx| is_held(cx)), "{how:?}");
+        assert!(!dictates(&view, vcx), "{how:?}: it listens on");
+    }
 }
 
 /// From the menu dictation begins and nothing holds it, whatever key went down before.
@@ -313,9 +468,9 @@ fn a_key_that_isnt_down_is_let_go(cx: &mut TestAppContext) {
     assert!(!vcx.update(|_, cx| is_held(cx)));
     assert!(dictates(&view, vcx) && !goes(&view, vcx), "a tap's");
 
-    vcx.update(|_, cx| key_up(L, cx));
+    goes_up(L, vcx);
     shortcut(false, vcx);
-    vcx.update(|_, cx| key_up(L, cx));
+    goes_up(L, vcx);
     vcx.run_until_parked();
     assert!(!dictates(&view, vcx), "the next press ends it");
     IS_DOWN.set(Some(true));
@@ -329,20 +484,28 @@ fn a_key_that_isnt_down_is_let_go(cx: &mut TestAppContext) {
     IS_DOWN.set(None);
 }
 
-/// Space talks after a click in the call's strip, which takes the keyboard from the
-/// window itself.
+/// Space talks after a click in the call's strip or on a message, which take the
+/// keyboard from the window itself.
 #[gpui_kit::test]
-fn space_talks_after_a_click_in_the_strip(cx: &mut TestAppContext) {
-    let (daemon, _, _, vcx) = with_a_call(cx);
-    // The keyboard moves in a window in front alone.
-    vcx.update(|window, _| window.activate_window());
-    redraw(vcx);
-    let strip = vcx.debug_bounds("call-strip").expect("the call's strip");
-    let words = point(strip.left() + px(12.), strip.top() + px(12.));
-    vcx.simulate_click(words, Modifiers::default());
-    redraw(vcx);
-    key("space", false, vcx);
-    assert_eq!(daemon.calls::<methods::CallsBeginTalking>().len(), 1);
+fn space_talks_after_a_click_in_the_chat(cx: &mut TestAppContext) {
+    for clicked in ["call-strip", "question-bubble-u1"] {
+        let (daemon, _, view, vcx) = with_a_call(cx);
+        // The keyboard moves in a window in front alone.
+        vcx.update(|window, _| window.activate_window());
+        redraw(vcx);
+        let at = vcx.debug_bounds(clicked).expect(clicked);
+        let words = point(at.left() + px(12.), at.top() + px(12.));
+        vcx.simulate_click(words, Modifiers::default());
+        redraw(vcx);
+        let moved = view.update_in(vcx, |v, window, cx| {
+            !gpui_kit::Focusable::focus_handle(v, cx).is_focused(window)
+        });
+        assert_eq!(moved, clicked != "call-strip", "{clicked}");
+        key("space", false, vcx);
+        let begun = daemon.calls::<methods::CallsBeginTalking>().len();
+        assert_eq!(begun, 1, "{clicked}");
+        vcx.update(|_, cx| space_up(cx));
+    }
 }
 
 /// A window closed with the microphone held stops the dictation, which its view

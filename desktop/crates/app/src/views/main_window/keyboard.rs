@@ -40,6 +40,14 @@ pub(super) fn settles_when_lost(window: &mut Window, cx: &mut Context<MainWindow
 }
 
 impl MainWindow {
+    /// Nothing in the window has the keyboard that Space is for.
+    pub(super) fn space_talks(&self, window: &Window, cx: &App) -> bool {
+        self.focus.is_focused(window) || {
+            let transcript = self.chat_pane.read(cx).transcript.read(cx);
+            transcript.rests_on_messages(window, cx)
+        }
+    }
+
     /// Takes the keyboard back from the window itself, or from nothing drawn: to the chat's
     /// message box where the page is a chat that has one, else to the window. Focus somewhere
     /// on the page stays where it is.

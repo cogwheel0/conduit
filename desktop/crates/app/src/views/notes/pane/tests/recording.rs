@@ -1207,6 +1207,34 @@ fn said(stores: &Stores, vcx: &mut gpui_kit::VisualTestContext) -> Vec<(String, 
     })
 }
 
+/// The Dictate shortcut held down in a note is pressed once.
+#[gpui_kit::test]
+fn a_held_shortcut_dictates_once(cx: &mut gpui_kit::TestAppContext) {
+    use crate::hold::{keys::KeyEvent, tests::EVENT};
+    let (daemon, _, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let _asked = daemon.hold::<methods::DictationStatus>();
+    let focus = pane.read_with(vcx, |p, cx| p.editor.read(cx).focus.clone());
+    vcx.update(|window, cx| window.focus(&focus, cx));
+    vcx.run_until_parked();
+    let active = |vcx: &mut gpui_kit::VisualTestContext| {
+        pane.read_with(vcx, |p, cx| p.dictation.read(cx).is_active())
+    };
+    for repeat in [false, true, true, false] {
+        EVENT.set(Some(KeyEvent::Down {
+            key: 37,
+            with: 0b11,
+            at: 1.,
+            repeat,
+        }));
+        let before = active(vcx);
+        vcx.dispatch_action(crate::actions::Dictate);
+        vcx.run_until_parked();
+        assert_eq!(active(vcx) == before, repeat, "a repeat: {repeat}");
+    }
+    EVENT.set(None);
+}
+
 /// Dictation in a note that stops says why, one message at a time, with
 /// what chat dictation offers; the next start takes the message away.
 #[gpui_kit::test]

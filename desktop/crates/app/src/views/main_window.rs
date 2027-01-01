@@ -1066,11 +1066,11 @@ impl Render for MainWindow {
                     cx.stop_propagation();
                 }
             })
-            // A call held to talk, while nothing in the window has the keyboard.
+            // A call held to talk.
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 let space = e.keystroke.key == "space" && !e.keystroke.modifiers.modified();
-                if space && !e.is_held && this.focus.is_focused(window) {
-                    hold::press_call(&this.stores.call, hold::By::Space, window, cx);
+                if space && !e.is_held && this.space_talks(window, cx) {
+                    hold::press_space(&this.stores.call, window, cx);
                 }
             }))
             .on_key_up(cx.listener(|_, e: &KeyUpEvent, _, cx| {
