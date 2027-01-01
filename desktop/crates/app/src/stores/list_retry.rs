@@ -102,7 +102,9 @@ impl Returning {
 }
 
 /// One of Hermes's lists that is read after it had failed has the others that
-/// failed read at once ([`Returning`]).
+/// failed read at once ([`Returning`]). The bots or the rooms that can't be read where
+/// they could have the conversations read, and are told only after those: where the
+/// gateway has gone, one message tells of it, the conversations'.
 fn follow_hermes_back(stores: &Stores, cx: &mut App) {
     let (areas, rooms) = (stores.areas.clone(), stores.hermes_rooms.clone());
     let back = Rc::new(move |cx: &mut App| {
@@ -110,23 +112,32 @@ fn follow_hermes_back(stores: &Stores, cx: &mut App) {
         rooms.update(cx, |r, cx| r.hermes_is_back(cx));
     });
     let (is_back, failed) = (back.clone(), Cell::new((false, false)));
+    let waiting = stores.hermes_rooms.clone();
     cx.observe(&stores.areas, move |areas, cx| {
         let areas = areas.read(cx);
         let archived = areas.hermes.as_ref().is_some_and(|h| h.archived_failed);
         let now = (areas.failed.contains(&Area::Hermes), archived);
         let had = failed.replace(now);
-        if (had.0 && !now.0 || had.1 && !now.1) && areas.hermes.is_some() {
+        let (read, reading) = (areas.hermes.is_some(), areas.hermes_reading());
+        if (had.0 && !now.0 || had.1 && !now.1) && read {
             is_back(cx);
+        }
+        if !reading {
+            waiting.update(cx, |r, cx| r.conversations_answered(cx));
         }
     })
     .detach();
-    let failed = Cell::new((false, false));
+    let (conversations, failed) = (stores.areas.clone(), Cell::new((false, false)));
     cx.observe(&stores.hermes_rooms, move |rooms, cx| {
         let store = rooms.read(cx);
-        let now = store.failed_lists();
+        let (now, other) = (store.failed_lists(), store.failed_otherwise());
         let had = failed.replace(now);
         if had.0 && !now.0 && store.bots.is_some() || had.1 && !now.1 && store.rooms.is_some() {
             back(cx);
+        }
+        let went = (!had.0 && other.0, !had.1 && other.1);
+        if went != (false, false) && conversations.update(cx, |a, cx| a.hermes_checked(cx)) {
+            rooms.update(cx, |r, cx| r.wait_for_conversations(went, cx));
         }
     })
     .detach();
@@ -272,6 +283,7 @@ mod tests {
         use conduit_protocol::{HermesBots, HermesRooms, HermesSessions};
 
         use crate::stores::event_tests::unreachable;
+        use crate::views::sidebar_model::AreaHint;
 
         let daemon = FakeDaemon::new();
         let temp = crate::temp_dir_for_test();
@@ -345,7 +357,12 @@ mod tests {
             .once::<methods::HermesSessions>(archived(true))
             .once::<methods::HermesSessions>(archived(true))
             .once::<methods::HermesSessions>(archived(true))
-            .once::<methods::HermesSessions>(archived(false));
+            .once::<methods::HermesSessions>(archived(true))
+            .once::<methods::HermesSessions>(archived(false))
+            .once::<methods::HermesSessions>(Err(unreachable()))
+            .once::<methods::HermesSessions>(Err(signed_out()))
+            .once::<methods::HermesSessions>(Err(signed_out()))
+            .once::<methods::HermesSessions>(Err(signed_out()));
         daemon
             .once::<methods::HermesBotsList>(Err(unreachable()))
             .once::<methods::HermesBotsList>(Ok(HermesBots::default()))
@@ -404,11 +421,42 @@ mod tests {
         daemon.once::<methods::HermesRoomsList>(Err(unreachable()));
         rooms.update(cx, |r, cx| r.refresh(cx));
         room(cx);
+        // The conversations are read at once, to say if it is the gateway: it isn't.
+        assert_eq!(told(cx), ["archived"]);
+        assert_eq!(reads().0, 9);
+        chats(cx);
         assert_eq!(told(cx), ["archived", "rooms"]);
         let before = reads().2;
         areas.update(cx, |a, cx| a.refresh(Area::Hermes, cx));
         chats(cx);
         assert_eq!(told(cx), [""; 0]);
         assert_eq!(reads().2, before + 1);
+        room(cx);
+        assert_eq!(told(cx), [""; 0]);
+
+        // The gateway goes, and the rooms are the first to fail: nothing is told of that
+        // before the conversations fail, whose message then tells of it for both.
+        daemon.once::<methods::HermesRoomsList>(Err(unreachable()));
+        rooms.update(cx, |r, cx| r.refresh(cx));
+        room(cx);
+        assert_eq!(told(cx), [""; 0]);
+        assert_eq!(reads().0, 11);
+        chats(cx);
+        assert_eq!(told(cx), ["chats", "rooms"]);
+
+        // The sign-in has ended, as a look at them tells. Read again as the rooms come
+        // back, or by another look, they go on saying so; pressed, they don't.
+        cx.update(|cx| stores.look_at_hermes(cx));
+        assert_eq!(told(cx), [""; 0]);
+        chats(cx);
+        room(cx);
+        assert_eq!(reads().0, 13);
+        assert_eq!(told(cx), ["chats"]);
+        chats(cx);
+        cx.update(|cx| stores.look_at_hermes(cx));
+        assert_eq!(reads().0, 14);
+        assert_eq!(told(cx), ["chats"]);
+        cx.update(|cx| stores.try_area_again(Area::Hermes, AreaHint::SignedOut, cx));
+        assert_eq!(told(cx), [""; 0]);
     }
 }
