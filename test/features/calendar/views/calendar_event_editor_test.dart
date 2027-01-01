@@ -505,7 +505,7 @@ void main() {
       tester,
     ) async {
       final session = await pumpCalendar(tester);
-      await openEdit(tester);
+      await openAdd(tester);
       await typeInto(tester, 'calendar-editor-title', 'Renamed');
       final gate = Completer<void>();
       session.wire.holdWrites = gate;
@@ -522,8 +522,7 @@ void main() {
 
       gate.complete();
       await tester.pumpAndSettle();
-      expect(session.wire.writes.single.data, {'title': 'Renamed'});
-      expect(session.wire.stored('ev-mine')!['end_at'], 1791324567987654321);
+      expect((session.wire.writes.single.data as Map)['end_at'], isNotNull);
     });
 
     testWidgets('a date picker opened and cancelled, or confirmed unchanged, '
@@ -719,8 +718,8 @@ void main() {
   });
 
   group('a save that does not go through', () {
-    testWidgets('keeps every field, explains in the server\'s words and '
-        'makes no second request', (tester) async {
+    testWidgets('has closed the form, explains in the server\'s words and '
+        'leads back to every field as typed', (tester) async {
       final session = await pumpCalendar(tester);
       await openEdit(tester);
       await typeInto(tester, 'calendar-editor-title', 'Renamed');
@@ -736,6 +735,11 @@ void main() {
         find.textContaining('says: "Recurrence is too frequent"'),
         findsOneWidget,
       );
+      expect(find.byKey(_save), findsNothing);
+      expect(find.text('Planning'), findsWidgets);
+      expect(find.text('Renamed'), findsNothing);
+      await tester.tap(find.text('Edit Event'));
+      await tester.pumpAndSettle();
       expect(
         tester
             .widget<EditableText>(
@@ -789,7 +793,6 @@ void main() {
         find.text("Your account can't change this in that calendar."),
         findsOneWidget,
       );
-      expect(saveEnabled(tester), isTrue);
     });
   });
 
@@ -892,7 +895,7 @@ void main() {
     testWidgets('while a save is on its way nothing asks or closes, and the '
         'save then closes the editor', (tester) async {
       final session = await pumpCalendar(tester);
-      await openEdit(tester);
+      await openAdd(tester);
       await typeInto(tester, 'calendar-editor-title', 'Renamed');
       final gate = Completer<void>();
       session.wire.holdWrites = gate;
@@ -904,7 +907,7 @@ void main() {
       await tester.tap(find.byTooltip('Close').last);
       await tester.pumpAndSettle();
       expect(find.text(_discardTitle), findsNothing);
-      await tester.drag(find.text('Edit Event').last, const Offset(0, 400));
+      await tester.drag(find.text('New Event').last, const Offset(0, 400));
       await tester.pumpAndSettle();
       expect(find.text(_discardTitle), findsNothing);
       await tester.binding.handlePopRoute();
@@ -916,6 +919,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(_save), findsNothing);
       expect(find.text(_discardTitle), findsNothing);
+      expect((session.wire.writes.single.data as Map)['title'], 'Renamed');
+    });
+
+    testWidgets('a change closes the form with Save, and the agenda has it '
+        'before the server', (tester) async {
+      final session = await pumpCalendar(tester);
+      await openEdit(tester);
+      await typeInto(tester, 'calendar-editor-title', 'Renamed');
+      final gate = Completer<void>();
+      session.wire.holdWrites = gate;
+
+      await tapSave(tester);
+      expect(find.byKey(_save), findsNothing);
+      expect(find.text('Renamed'), findsOneWidget);
+      expect(session.wire.stored('ev-mine')!['title'], 'Planning');
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Renamed'), findsOneWidget);
       expect(session.wire.stored('ev-mine')!['title'], 'Renamed');
     });
 
@@ -1045,7 +1067,7 @@ void main() {
       // A phone on its side with the keyboard up leaves a strip of screen.
       tester.view.physicalSize = const Size(844, 390);
       await tester.pumpAndSettle();
-      await openEdit(tester);
+      await openAdd(tester);
       await tester.showKeyboard(find.byKey(const Key('calendar-editor-title')));
       tester.view.viewInsets = const FakeViewPadding(bottom: 160);
       addTearDown(tester.view.resetViewInsets);
@@ -1099,7 +1121,8 @@ void main() {
       );
       await tester.tap(find.byKey(_save));
       await tester.pumpAndSettle();
-      expect(session.wire.stored('ev-mine')!['title'], 'Renamed');
+      expect((session.wire.writes.last.data as Map)['title'], 'Renamed');
+      expect(find.byKey(_save), findsNothing);
     });
 
     testWidgets('times follow the device\'s 24-hour setting', (tester) async {

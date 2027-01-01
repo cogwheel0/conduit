@@ -66,6 +66,39 @@ void _shownAtOnce() {
           .unorderedEquals(['ev-mine', 'ev-new']);
     });
 
+    test('a changed event is as it was saved, also over a read from before, and '
+        'as it was where that is refused', () async {
+      CalendarEventModel mine() => shown().items
+          .whereType<CalendarEventModel>()
+          .singleWhere((event) => event.id == 'ev-mine');
+      final before = mine();
+      final update = CalendarEventUpdate({
+        'title': 'Renamed',
+        'start_at': before.startAtNs + 3600000000000,
+      });
+      final refused = check(
+        calendar.updateEvent(before, update, owner: owner),
+      ).throws<DioException>();
+      check((mine().title, mine().startAtNs)).equals((
+        'Renamed',
+        before.startAtNs + 3600000000000,
+      ));
+      await calendar.refresh(owner: owner);
+      check(mine().title).equals('Renamed');
+      words.single.complete(500);
+      await refused;
+      check(mine()).equals(before);
+
+      final saved = calendar.updateEvent(before, update, owner: owner);
+      await pumpEventQueue();
+      session.server.events = [
+        {..._event('ev-mine', 'cal-mine'), 'title': 'Renamed'},
+      ];
+      words.last.complete(200);
+      await saved;
+      check(mine().title).equals('Renamed');
+    });
+
     test('of two default calendars the last counts, one request at a time',
         () async {
       final first = choose('cal-home');

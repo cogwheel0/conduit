@@ -4,6 +4,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:collection/collection.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart'
@@ -403,33 +404,60 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// destination as well when [update] moves it, so both are checked here from
   /// the calendars the account can see. Only an ordinary event can be edited;
   /// an attendee who can only see the event through an invitation cannot.
+  ///
+  /// The agenda has it at once, and the event as it was when the server refuses.
   Future<CalendarEventModel> updateEvent(
     CalendarEventModel event,
     CalendarEventUpdate update, {
     required CalendarOwner owner,
-  }) async {
-    final operation = await _admit(owner);
-    final access = _requireAccess();
-    _requireStored(event);
-    if (!_canWriteEvent(access, event)) {
-      throw const CalendarPermissionException(CalendarDenial.notWritable);
-    }
+  }) {
     final destination = update.destinationCalendarId;
-    if (destination != null &&
-        destination != event.calendarId &&
-        (destination == scheduledTasksCalendarId ||
-            !_canWriteTo(access, destination))) {
-      throw const CalendarPermissionException(
-        CalendarDenial.destinationNotWritable,
-      );
+    CalendarDenial? denied(CalendarAgendaData? data) {
+      final access = data?.access;
+      if (access == null || !access.canEdit(event, data!.calendars)) {
+        return CalendarDenial.notWritable;
+      }
+      if (destination != null &&
+          destination != event.calendarId &&
+          (destination == scheduledTasksCalendarId ||
+              !data.calendars.any(
+                (c) => c.id == destination && access.canWrite(c),
+              ))) {
+        return CalendarDenial.destinationNotWritable;
+      }
+      return null;
     }
-    final updated = await operation.api.updateCalendarEvent(
-      event.id,
-      update,
-      authSnapshot: operation.owner._auth,
+
+    return _atOnce(
+      owner,
+      shows: event.isStored && denied(agendaOf(owner)) == null,
+      over: (data) {
+        final items = [
+          for (final item in data.items)
+            item is CalendarEventModel && item.id == event.id
+                ? item.changedBy(update)
+                : item,
+        ];
+        return data.copyWith(
+          items: update.fields.containsKey('start_at')
+              ? items.sortedBy<num>((item) => item.startAtNs)
+              : items,
+        );
+      },
+      send: () async {
+        final operation = await _admit(owner);
+        final data = _requireAgenda(owner);
+        _requireStored(event);
+        if (denied(data) case final denial?) {
+          throw CalendarPermissionException(denial);
+        }
+        return operation.api.updateCalendarEvent(
+          event.id,
+          update,
+          authSnapshot: operation.owner._auth,
+        );
+      },
     );
-    await _reload(owner);
-    return updated;
   }
 
   /// Deletes [event], a recurring event's whole series included: the server has
@@ -763,9 +791,6 @@ class CalendarAgenda extends _$CalendarAgenda {
       );
     }
   }
-
-  bool _canWriteEvent(CalendarAccess access, CalendarEventModel event) =>
-      access.canEdit(event, state.asData?.value.calendars ?? const []);
 
   bool _canWriteTo(CalendarAccess access, String calendarId) {
     for (final calendar in state.asData?.value.calendars ?? const []) {

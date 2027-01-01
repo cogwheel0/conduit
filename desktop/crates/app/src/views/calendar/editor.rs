@@ -30,6 +30,7 @@ use gpui_kit::{
 };
 
 use super::format;
+use super::saved_behind::Filled;
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::date_picker::{PickerMode, PickerSpec, pick};
@@ -105,6 +106,36 @@ impl EventEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let mut this = Self::empty(stores, window, cx);
+        this.load(key, day, window, cx);
+        this
+    }
+
+    /// As it was filled in when its change was refused, which `said` tells.
+    pub(super) fn filled_in(
+        stores: Stores,
+        filled: Filled,
+        said: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self::empty(stores, window, cx);
+        let stored = filled.editor.fields.clone();
+        let typed = CalendarEditor {
+            fields: filled.fields,
+            ..filled.editor
+        };
+        this.pending_start = filled.start;
+        this.adopt(typed, window, cx);
+        if let Some(editor) = &mut this.editor {
+            editor.fields = stored;
+        }
+        this.attempted = true;
+        this.failure = Some(said);
+        this
+    }
+
+    fn empty(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let l = cx.l10n().clone();
         let title = forms::input(l.calendar_field_title(), false, window, cx);
         let location = forms::input(l.calendar_field_location(), false, window, cx);
@@ -152,7 +183,7 @@ impl EventEditor {
         ];
         // The event is saved for the account it opened under, never the next.
         subscriptions.push(sheet::close_with_account(&stores, cx));
-        let mut this = Self {
+        Self {
             stores,
             focus: cx.focus_handle(),
             editor: None,
@@ -174,9 +205,7 @@ impl EventEditor {
             check: None,
             pending_start: None,
             _subscriptions: subscriptions,
-        };
-        this.load(key, day, window, cx);
-        this
+        }
     }
 
     fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
@@ -499,6 +528,15 @@ impl EventEditor {
         let (Some(editor), Some(fields)) = (self.editor.as_ref(), self.fields.clone()) else {
             return;
         };
+        if !editor.is_new && self.issues.is_empty() {
+            let filled = Filled {
+                editor: editor.clone(),
+                fields,
+                start: self.pending_start.clone(),
+            };
+            sheet::dismiss(cx);
+            return super::saved_behind::send(&self.stores, filled, cx);
+        }
         self.saving = true;
         self.failure = None;
         cx.notify();
