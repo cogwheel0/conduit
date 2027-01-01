@@ -1514,66 +1514,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     );
   }
 
-  Future<void> setNotificationInAppBanner(bool value) async {
-    await _show(
-      state.copyWith(notificationInAppBanner: value),
-      SettingsService.setNotificationInAppBanner(value),
-    );
-  }
-
-  Future<void> setNotificationSystem(bool value) async {
-    await _show(
-      state.copyWith(notificationSystem: value),
-      SettingsService.setNotificationSystem(value),
-    );
-  }
-
-  Future<void> setNotificationChatEnabled(bool value) async {
-    await _show(
-      state.copyWith(notificationChatEnabled: value),
-      SettingsService.setNotificationChatEnabled(value),
-    );
-  }
-
-  Future<void> setNotificationChannelEnabled(bool value) async {
-    await _show(
-      state.copyWith(notificationChannelEnabled: value),
-      SettingsService.setNotificationChannelEnabled(value),
-    );
-  }
-
-  Future<void> setNotificationScheduledEnabled(bool value) async {
-    await _show(
-      state.copyWith(notificationScheduledEnabled: value),
-      SettingsService.setNotificationScheduledEnabled(value),
-    );
-  }
-
-  Future<void> setNotificationWaitingEnabled(bool value) async {
-    await _show(
-      state.copyWith(notificationWaitingEnabled: value),
-      SettingsService._putPreference(
-        SettingsService._notificationWaitingEnabledKey,
-        value,
-      ),
-    );
-  }
-
-  Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) async {
-    // Stored first: notifications read the stored choice, as soon as the
-    // change is seen. The store holds it at once (a sign-out clearing refuses
-    // it): what it holds is shown, and only then the disk is waited for.
-    final stored = SettingsService.setNotificationOpenWebUiScheduledEnabled(
-      value,
-    );
-    const key = SettingsService._notificationOpenWebUiScheduledKey;
-    state = state.copyWith(
-      notificationOpenWebUiScheduledEnabled:
-          SettingsService._getPreference<bool>(key) ?? false,
-    );
-    await _kept(stored);
-  }
-
   Future<void> setNotificationChannelMentionsOnly(bool value) async {
     // Before the store has loaded, the write would be lost and the loaded
     // value would replace the choice.

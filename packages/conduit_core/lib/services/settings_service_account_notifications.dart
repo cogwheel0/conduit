@@ -1,7 +1,7 @@
 part of 'settings_service.dart';
 
-/// The notification switches an Open WebUI account shares between devices:
-/// set here, and taken from its server.
+/// The notification switches: those an Open WebUI account shares between devices,
+/// set here and taken from its server, and most of the device's own.
 mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
   /// Counts the choices made here of the switches the account shares, and
   /// keeps the last one of each, by the key it is stored under: a choice made
@@ -80,6 +80,66 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
       state.copyWith(notificationSoundAlways: value),
       SettingsService.setNotificationSoundAlways(value),
     );
+  }
+
+  Future<void> setNotificationInAppBanner(bool value) async {
+    await _show(
+      state.copyWith(notificationInAppBanner: value),
+      SettingsService.setNotificationInAppBanner(value),
+    );
+  }
+
+  Future<void> setNotificationSystem(bool value) async {
+    await _show(
+      state.copyWith(notificationSystem: value),
+      SettingsService.setNotificationSystem(value),
+    );
+  }
+
+  Future<void> setNotificationChatEnabled(bool value) async {
+    await _show(
+      state.copyWith(notificationChatEnabled: value),
+      SettingsService.setNotificationChatEnabled(value),
+    );
+  }
+
+  Future<void> setNotificationChannelEnabled(bool value) async {
+    await _show(
+      state.copyWith(notificationChannelEnabled: value),
+      SettingsService.setNotificationChannelEnabled(value),
+    );
+  }
+
+  Future<void> setNotificationScheduledEnabled(bool value) async {
+    await _show(
+      state.copyWith(notificationScheduledEnabled: value),
+      SettingsService.setNotificationScheduledEnabled(value),
+    );
+  }
+
+  Future<void> setNotificationWaitingEnabled(bool value) async {
+    await _show(
+      state.copyWith(notificationWaitingEnabled: value),
+      SettingsService._putPreference(
+        SettingsService._notificationWaitingEnabledKey,
+        value,
+      ),
+    );
+  }
+
+  Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) async {
+    // Stored first: notifications read the stored choice, as soon as the
+    // change is seen. The store holds it at once (a sign-out clearing refuses
+    // it): what it holds is shown, and only then the disk is waited for.
+    final stored = SettingsService.setNotificationOpenWebUiScheduledEnabled(
+      value,
+    );
+    const key = SettingsService._notificationOpenWebUiScheduledKey;
+    state = state.copyWith(
+      notificationOpenWebUiScheduledEnabled:
+          SettingsService._getPreference<bool>(key) ?? false,
+    );
+    await _kept(stored);
   }
 
   /// Applies the three server-synced notification prefs fetched from Open WebUI
