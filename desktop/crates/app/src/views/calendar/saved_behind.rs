@@ -44,7 +44,8 @@ pub(super) fn send(stores: &Stores, filled: Filled, cx: &mut App) {
             // Opened meanwhile, an event shows as it was to be, and a series when it was.
             if let Some(open) = sheet::current::<EventSheet>(cx) {
                 open.update(cx, |s, cx| {
-                    if !matches!(&result, Ok(state) if state.saved) {
+                    // The next account can have the same event open.
+                    if !matches!(&result, Ok(state) if state.saved) && asked_in.lasts(cx) {
                         s.goes_back(&filled, cx);
                     }
                     s.load(cx)
@@ -344,12 +345,29 @@ mod tests {
     }
 
     /// An open event is as it was stored once its change is refused, before it has been
-    /// read again. Another event's sheet stays as it is.
+    /// read again: a series repeats again, and keeps its times. Another event's sheet stays
+    /// as it is, and so does the same event's in the next account.
     #[gpui_kit::test]
     fn an_open_event_goes_back_at_once(cx: &mut gpui_kit::TestAppContext) {
-        for (open, title, hour) in [("ev", "Seed swap", 9), ("other", "Seed fair", 18)] {
+        for (open, series, switched, title, hour) in [
+            ("ev", false, false, "Seed swap", 9),
+            ("ev", true, false, "Seed swap", 18),
+            ("other", false, false, "Seed fair", 18),
+            ("ev", false, true, "Seed fair", 18),
+        ] {
             let (daemon, stores, vcx) = bench(cx);
             editing(&daemon);
+            if series {
+                daemon.on::<methods::CalendarEditor>(|_| {
+                    Ok(json!({
+                        "token": "ed-1", "isNew": false, "series": true, "calendars": [],
+                        "fields": {
+                            "title": "Seed swap", "calendarId": "c", "repeat": "weekly",
+                            "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+                        },
+                    }))
+                });
+            }
             daemon.once::<methods::CalendarSave>(Err(conduit_daemon::RpcError::internal("no")));
             let s = stores.clone();
             vcx.update(|window, cx| {
@@ -365,6 +383,9 @@ mod tests {
                 e.save(window, cx)
             });
             vcx.run_until_parked();
+            if switched {
+                crate::views::sheet::bench::switch_account(&stores, vcx);
+            }
             daemon.on::<methods::CalendarEvent>(move |_| {
                 Ok(json!({
                     "item": {
@@ -391,7 +412,9 @@ mod tests {
                     (shown.item.title.as_str(), shown.item.start.hour),
                     (title, hour)
                 );
-                let typed = open == "other";
+                let typed = open == "other" || switched;
+                assert_eq!(shown.item.recurring, series);
+                assert_eq!(shown.repeat, if series { "weekly" } else { "none" });
                 assert_eq!(shown.item.location.is_some(), typed);
                 assert_eq!(shown.description.is_some(), typed);
                 assert_eq!(shown.attendee_count, if typed { 2 } else { 0 });

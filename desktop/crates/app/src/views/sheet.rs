@@ -928,7 +928,8 @@ impl<V: SheetBody> Render for SheetHost<V> {
                 let total = height + footer_for_fit.get();
                 let now = total > f32::from(window.viewport_size().height) + 0.5;
                 if overflowing.replace(now) != now {
-                    window.refresh();
+                    // While the window paints, `refresh` does nothing.
+                    window.on_next_frame(|window, _| window.refresh());
                 }
                 let before = requested.get();
                 if needs_fit(before, total) {

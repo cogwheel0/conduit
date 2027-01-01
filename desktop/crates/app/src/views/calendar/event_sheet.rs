@@ -105,7 +105,9 @@ impl EventSheet {
     }
 
     /// The change `filled` is of this event was refused: shown as it was stored, before
-    /// it has been read again. An occurrence of a series had its own times all along.
+    /// it has been read again. An occurrence of a series had its own times all along. That
+    /// read says whether the account is invited and what it answered: the form doesn't
+    /// know which of its people the account is.
     pub(super) fn goes_back(&mut self, filled: &Filled, cx: &mut Context<Self>) {
         let Some(detail) = self.detail.as_mut() else {
             return;
@@ -120,8 +122,8 @@ impl EventSheet {
         detail.description = some(&stored.description);
         detail.attendee_count = stored.attendees.len() as i64;
         detail.repeat.clone_from(&stored.repeat);
+        detail.item.recurring = filled.editor.series;
         if !filled.editor.series {
-            detail.item.recurring = false;
             detail.item.all_day = stored.all_day;
             detail.item.start = stored.start.clone();
             detail.item.end.clone_from(&stored.end);
