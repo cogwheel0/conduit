@@ -1329,6 +1329,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "Questo agente gira su {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "In questa cartella si può usare solo {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -3225,6 +3235,9 @@
   "workspaceValveEnabled": "Attivato",
   "workspaceValveDisabled": "Disattivato",
   "noteConflictCopyBadge": "Copia in conflitto",
+  "noteShownInCopy": "Il testo mostrato qui è in una copia in conflitto. La nota contiene l’altra versione.",
+  "noteCopyKept": "Questa nota è stata modificata in due posti. L’altra versione è in una copia in conflitto.",
+  "noteOpenCopy": "Apri copia",
   "noteConflictCopySuffix": " (copia in conflitto)",
   "notificationChannelDescription": "Avvisa quando qualcuno invia un messaggio in un canale o in un MD.",
   "notificationChannelMessagesDescription": "Risposte, messaggi dei canali e risposte completate",
@@ -4099,6 +4112,7 @@
   "chatBranchMessageMissing": "Quella versione non è più disponibile.",
   "chatForkOffline": "Connettiti a internet per creare un ramo di questa chat.",
   "chatForkForbidden": "Il tuo account non può creare rami delle chat.",
+  "chatDuplicateForbidden": "Il tuo account non può duplicare le chat.",
   "chatForkSourceMissing": "Il server non ha più questa chat.",
   "chatForkUnsupported": "Questo server non può creare rami delle chat.",
   "chatForkFailed": "Impossibile creare un ramo di questa chat. Riprova.",

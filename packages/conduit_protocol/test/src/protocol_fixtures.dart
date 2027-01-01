@@ -3025,6 +3025,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
           ChatSourceDto(label: 'Tide basics', snippet: 'Twice a day.'),
         ],
       ),
+      MessageStatusDto(
+        description: "Failed to connect to MCP server 'ferry'",
+        action: 'tool_connection',
+        phrase: StatusPhrase.toolLeftOut,
+        tool: 'Ferry desk',
+        done: true,
+      ),
     ],
   ),
   'messageBlockHermesStatus': const MessageBlockDto(
@@ -5115,6 +5122,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'local:hermes_s-4f2a',
     kind: 'btw',
     text: 'Which day had the museum?',
+    typed: '/btw Which day had the museum?',
   ),
   'hermesSideTaskRef': const HermesSideTaskRef(
     chatId: 'local:hermes_s-4f2a',
@@ -5245,6 +5253,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'hermesCompact': const HermesCompact(
     chatId: 'local:hermes_s-4f2a',
     focus: 'the pier schedule',
+    typed: '/compress the pier schedule',
   ),
   'hermesCompactResult': const HermesCompactResultDto(
     outcome: HermesCompactOutcome.compacted,

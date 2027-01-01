@@ -204,6 +204,9 @@
   "chatQueuedSnackBar": "Nachricht eingereiht. Sie wird gesendet, sobald der Server erreichbar ist.",
   "noteConflictCopySuffix": " (Konfliktkopie)",
   "noteConflictCopyBadge": "Konfliktkopie",
+  "noteShownInCopy": "Der hier gezeigte Text ist in einer Konfliktkopie. Die Notiz selbst hat die andere Version.",
+  "noteCopyKept": "Diese Notiz wurde an zwei Stellen geändert. Die andere Version ist in einer Konfliktkopie.",
+  "noteOpenCopy": "Kopie öffnen",
   "ok": "OK",
   "inputField": "Eingabefeld",
   "checkConnection": "Verbindung prüfen",
@@ -1330,6 +1333,16 @@
   "terminalNoServersConfigured": "Keine Terminal-Server verfügbar.",
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
+  },
+  "agentMachineOnly": "Dieser Agent läuft auf {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
   },
   "folderMachineOnly": "In diesem Ordner kann nur {machine} verwendet werden",
   "@folderMachineOnly": {
@@ -4099,6 +4112,7 @@
   "chatBranchMessageMissing": "Diese Version ist nicht mehr verfügbar.",
   "chatForkOffline": "Geh online, um diesen Chat abzuzweigen.",
   "chatForkForbidden": "Dein Konto kann keine Chats abzweigen.",
+  "chatDuplicateForbidden": "Dein Konto kann keine Chats duplizieren.",
   "chatForkSourceMissing": "Der Server hat diesen Chat nicht mehr.",
   "chatForkUnsupported": "Dieser Server kann keine Chats abzweigen.",
   "chatForkFailed": "Der Chat konnte nicht abgezweigt werden. Versuche es erneut.",

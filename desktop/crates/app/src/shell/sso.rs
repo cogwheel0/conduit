@@ -671,7 +671,7 @@ mod macos {
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 let shown = tailscale_proxy::open_first_page(
                     webview.raw(),
                     tailscale_proxy_cfg.as_ref(),
@@ -920,7 +920,7 @@ mod macos {
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 let shown = tailscale_proxy::open_first_page(
                     webview.raw(),
                     tailscale_proxy_cfg.as_ref(),
@@ -1137,7 +1137,7 @@ mod macos {
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 let shown = tailscale_proxy::open_first_page(
                     webview.raw(),
                     tailscale_proxy_cfg.as_ref(),

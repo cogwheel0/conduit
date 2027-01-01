@@ -2833,7 +2833,7 @@ impl ChatPane {
                     return false;
                 };
                 let hermes = chat.store.read(cx).hermes.clone();
-                let task = hermes.update(cx, |h, cx| h.ask(&action, &arg, cx));
+                let task = hermes.update(cx, |h, cx| h.ask(&action, &arg, Some(text), cx));
                 let words = self.went_out(text.to_string(), used, cx);
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
@@ -2846,7 +2846,7 @@ impl ChatPane {
                         }
                         Err(e) => {
                             log::warn!("hermes.work.ask: {e}");
-                            if this.come_home(words, window, cx) {
+                            if this.refused_come_home(words, &e, window, cx) {
                                 let message = cx.l10n().desktop_action_failed();
                                 this.toast(NoticeLevel::Warning, message, cx);
                             }
@@ -2925,6 +2925,7 @@ impl ChatPane {
             .call::<methods::HermesContextCompact>(&conduit_protocol::HermesCompact {
                 chat_id,
                 focus: (!focus.is_empty()).then_some(focus),
+                typed: words.as_ref().map(|words| words.text().to_string()),
             });
         let opened = self.stores.hermes_admin.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
@@ -2934,10 +2935,14 @@ impl ChatPane {
             }
             let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
+                let mut words = words;
                 let (lines, warn) = match result {
                     Ok(r) => crate::views::hermes_context_sheet::outcome_words(&r, &l10n),
                     Err(e) => {
                         log::warn!("hermes.context.compact: {e}");
+                        if let Some(words) = &mut words {
+                            words.used = std::mem::take(&mut words.used).refused_by(&e);
+                        }
                         (vec![l10n.hermes_context_compact_failed()], true)
                     }
                 };
@@ -3047,12 +3052,14 @@ impl ChatPane {
             }
             let _ = this.update_in(cx, |this, window, cx| {
                 let l10n = cx.l10n().clone();
+                let mut words = words;
                 let failure = match result {
                     Ok(r) if r.accepted => None,
                     Ok(r) if r.uncertain => Some(l10n.hermes_steer_uncertain()),
                     Ok(_) => Some(l10n.desktop_action_failed()),
                     Err(e) => {
                         log::warn!("turns.steer: {e}");
+                        words.used = words.used.refused_by(&e);
                         Some(l10n.desktop_action_failed())
                     }
                 };
@@ -4206,7 +4213,9 @@ impl ChatPane {
                     }
                     Err(e) => {
                         log::warn!("chats.compact: {e}");
-                        (NoticeLevel::Warning, l10n.hermes_context_compact_failed())
+                        let failed = l10n.hermes_context_compact_failed();
+                        let words = crate::views::words::failed_or_not_reached(&e, failed, &l10n);
+                        (NoticeLevel::Warning, words)
                     }
                 };
                 this.toast(level, words, cx);
@@ -6445,6 +6454,7 @@ mod tests {
         mod docked_over;
         mod draft_read;
         mod greeting;
+        mod hermes_connection;
         mod hermes_sign_in;
         mod keyboard;
         mod live_escape;
@@ -9300,7 +9310,9 @@ mod tests {
             });
             for n in 0..12 {
                 hermes
-                    .update(vcx, |h, cx| h.ask("btw", &format!("Question {n}"), cx))
+                    .update(vcx, |h, cx| {
+                        h.ask("btw", &format!("Question {n}"), None, cx)
+                    })
                     .detach();
             }
             vcx.run_until_parked();

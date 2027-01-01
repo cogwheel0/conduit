@@ -52,6 +52,9 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart'
         terminalPageScopeId;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
+        ChatMachine,
+        FolderMachine,
+        chatMachineFor,
         folderMachineFor,
         terminalAvailableServersProvider,
         terminalServiceProvider;
@@ -296,7 +299,8 @@ final class ComposerService {
             ));
     // A chat a coding agent answers takes only new messages at its end.
     final agentChat = conversationUsesTerminalAgent(model, conversation);
-    final folderTerminal = await _folderTerminal(
+    final held = await _chatMachine(
+      model,
       chatId == null ? query.folderId : conversation?.folderId,
       account,
       chatId: chatId,
@@ -306,7 +310,7 @@ final class ComposerService {
     final block = codeInterpreterBlockFor(
       read,
       answersFor,
-      folderTerminal: folderTerminal == null ? null : (id: folderTerminal.id),
+      folderTerminal: held == null ? null : (id: held.selectionId),
     );
     // Where this message's files go is the core's to say; the composer draws
     // it and holds no rule of its own. Not known -- the chat named but not
@@ -356,7 +360,13 @@ final class ComposerService {
                   hermesNameElsewhere(read, conversation, model) ??
                   displayNameForModel(model),
             ),
-      folderTerminal: folderTerminal,
+      folderTerminal: held == null
+          ? null
+          : FolderTerminal(
+              id: held.selectionId,
+              name: held.name,
+              ofAgent: held.ofAgent,
+            ),
       agentChat: agentChat,
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
@@ -548,6 +558,27 @@ final class ComposerService {
     }
   }
 
+  /// The machine a chat on [model] is held to ([chatMachineFor]), in the folder
+  /// [folderId]: the saved chat [chatId], or a new one.
+  Future<ChatMachine?> _chatMachine(
+    Model? model,
+    String? folderId,
+    AccountScope account, {
+    String? chatId,
+  }) async {
+    final saved = chatId != null && isSavedTerminalChatScopeId(chatId);
+    final folder = await _folderMachine(folderId, account, chatId: chatId);
+    // A new chat's agent alone holds it to nothing, whatever there is.
+    final asks = isTerminalAgentModel(model) && saved;
+    final servers = folder.servers ?? (asks ? await _serversIn(chatId) : null);
+    return chatMachineFor(
+      model: model,
+      saved: saved,
+      folder: folder.machine,
+      servers: servers,
+    );
+  }
+
   /// The machine [folderId]'s folder holds its chats to (Open WebUI 0.13.5),
   /// as the chat's turns use it ([chatFolderMachineProvider]). The server's
   /// folder list carries no folder settings, so the folder is read again
@@ -555,14 +586,22 @@ final class ComposerService {
   /// [servers], those the chat may use, where the caller has them. Else they are
   /// read: for the saved chat [chatId] its own, as it may use some that a new one
   /// may not.
-  Future<FolderTerminal?> _folderTerminal(
+  ///
+  /// With [settles] a folder whose settings nobody could read, now or before, is
+  /// `unread`: it may hold its chats to a machine. One that is gone holds them to
+  /// none.
+  Future<
+    ({FolderMachine? machine, List<TerminalServerInfo>? servers, bool unread})
+  >
+  _folderMachine(
     String? folderId,
     AccountScope account, {
     String? chatId,
     List<TerminalServerInfo>? servers,
+    bool settles = false,
   }) async {
     if (folderId == null || folderId.isEmpty || !account.isCurrent) {
-      return null;
+      return (machine: null, servers: servers, unread: false);
     }
     // The asking account's client and credentials, for its own server only.
     final api = _container.read(apiServiceProvider);
@@ -583,53 +622,77 @@ final class ComposerService {
         );
       }
     }
-    if (folder == null && api != null && account.isCurrent) {
-      // Not stored here yet (the folder list still syncing): the server's.
+    // Whether anybody said what it is set to.
+    var said = folder?.data != null;
+    if ((folder == null || settles && !said) &&
+        api != null &&
+        account.isCurrent) {
+      // Not stored here yet (the folder list still syncing), or without what it
+      // is set to: the server's.
       try {
         final raw = await api
             .getFolderById(folderId, authSnapshot: auth)
             .timeout(_folderReadWait);
-        if (raw != null) folder = Folder.fromJson(raw);
+        if (raw != null) {
+          folder = Folder.fromJson(raw);
+          said = true;
+        }
+      } on DioException catch (error) {
+        said = error.response?.statusCode == 404;
       } on Object {
-        // Offline or refused: the cached settings below, if any.
+        // Offline, or too slow: the cached settings below, if any.
       }
     }
-    try {
-      folder ??= (await readSettled(
-        _container,
-        foldersProvider.future,
-      )).where((f) => f.id == folderId).firstOrNull;
-    } on Object {
-      return null;
+    if (folder == null) {
+      try {
+        folder = (await readSettled(
+          _container,
+          foldersProvider.future,
+        )).where((f) => f.id == folderId).firstOrNull;
+        said = said || folder?.data != null;
+      } on Object {
+        // Nobody said.
+      }
     }
-    if (folderMachineFor(folder, null) == null) return null;
+    if (folderMachineFor(folder, null) == null) {
+      return (machine: null, servers: servers, unread: settles && !said);
+    }
+    servers ??= await _serversIn(chatId);
+    final machine = folderMachineFor(folder, servers);
+    return (
+      machine: machine != null && machine.fixed ? machine : null,
+      servers: servers,
+      unread: false,
+    );
+  }
+
+  /// The account's terminals, as the saved chat [chatId] may use them or a new one;
+  /// null while they can't be read.
+  Future<List<TerminalServerInfo>?> _serversIn(String? chatId) async {
     try {
-      if (servers != null) {
-        // Known.
-      } else if (chatId != null && isSavedTerminalChatScopeId(chatId)) {
+      if (chatId != null && isSavedTerminalChatScopeId(chatId)) {
         final service = _container.read(terminalServiceProvider);
         final listed = await service?.getAvailableServers().timeout(
           _folderReadWait,
         );
-        // Half a list doesn't say that the machine is gone.
-        if (listed is! HalfReadTerminalServers) {
-          servers = listed
-              ?.where((server) => server.isAvailableForChatScope(chatId))
-              .toList();
-        }
-        // A list that failed is tried again meanwhile: nothing to wait for.
-      } else if (!_container.read(terminalAvailableServersProvider).retrying) {
-        servers = await readFirstAnswer(
-          _container,
-          terminalAvailableServersProvider,
-        );
+        // Half a list doesn't say that a machine is gone.
+        return listed is HalfReadTerminalServers
+            ? null
+            : listed
+                  ?.where((server) => server.isAvailableForChatScope(chatId))
+                  .toList();
       }
+      // A list that failed is tried again meanwhile: nothing to wait for.
+      if (_container.read(terminalAvailableServersProvider).retrying) {
+        return null;
+      }
+      return await readFirstAnswer(
+        _container,
+        terminalAvailableServersProvider,
+      ).timeout(_folderReadWait);
     } on Object {
-      // Unknown: the folder's machine is taken as usable.
+      return null;
     }
-    final machine = folderMachineFor(folder, servers);
-    if (machine == null || !machine.fixed) return null;
-    return FolderTerminal(id: machine.selectionId, name: machine.name);
   }
 
   static const _folderReadWait = Duration(seconds: 3);
@@ -638,25 +701,30 @@ final class ComposerService {
   /// wherever the chat is, as its turns run there ([terminalIdForModelRequest]), or
   /// else its folder's. Null where neither is, and where the account can't use the
   /// folder's: the terminal chosen for chats counts then. A chat that can't be read
-  /// is `unread`: it may be held to a machine, so no other may be taken for it.
+  /// is `unread`, and so is one whose folder can't be: it may be held to a machine,
+  /// so no other may be taken for it.
   Future<({String? id, bool unread})> fixedMachineOf(String chatId) async {
     if (!isSavedTerminalChatScopeId(chatId)) return (id: null, unread: false);
     final account = AccountScope.capture(_container);
     final read = await _conversation(chatId);
     if (read.unread) return (id: null, unread: true);
-    final folder = await _folderTerminal(
+    final folder = await _folderMachine(
       read.chat?.folderId,
       account,
       chatId: chatId,
+      settles: true,
     );
     // An agent has its conversation to itself: no other chat can be one's.
     final saved = read.chat?.model;
-    final agents = folder != null || isTerminalAgentModelId(saved)
+    final agents =
+        folder.machine != null ||
+            folder.unread ||
+            isTerminalAgentModelId(saved)
         ? await _agentTerminalIn(chatId, saved: saved)
         : null;
     return (
-      id: account.isCurrent ? agents ?? folder?.id : null,
-      unread: false,
+      id: account.isCurrent ? agents ?? folder.machine?.selectionId : null,
+      unread: agents == null && folder.unread,
     );
   }
 
@@ -890,16 +958,19 @@ final class ComposerService {
     ];
     final folder = isTerminalAgentModel(model)
         ? null
-        : await _folderTerminal(
+        : await _folderMachine(
             saved == null ? chat.folderId : saved.chat?.folderId,
             account,
             servers: servers,
+            settles: true,
           );
+    if (folder?.unread ?? false) return null;
+    final fixed = folder?.machine;
     final id = terminalIdForModelRequest(
       model,
-      selectedTerminalId: folder == null
+      selectedTerminalId: fixed == null
           ? _container.read(selectedTerminalIdProvider)
-          : folder.id,
+          : fixed.selectionId,
     );
     if (id == null || !account.isCurrent) return null;
     final server = servers.where((server) => server.isNamed(id)).firstOrNull;

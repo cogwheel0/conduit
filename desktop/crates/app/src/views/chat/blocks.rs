@@ -30,8 +30,7 @@ use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::Button;
 use conduit_components::views::markdown::CodeBlock;
 use conduit_protocol::{
-    ChatFileDto, MessageBlockDto, MessageBlockKind, MessageStatusDto, ReasoningTitle, StatusPhrase,
-    ToolCallDto,
+    ChatFileDto, MessageBlockDto, MessageBlockKind, ReasoningTitle, ToolCallDto,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -48,6 +47,7 @@ use super::markdown::{
 };
 use super::pace::Pace;
 use super::rows::{AssistantRow, queued};
+use super::status_text::status_text;
 use super::terminal_file_chip::terminal_file_chips;
 use super::{made_artifact_chip::made_artifact_chips, made_item_chip::made_item_chips};
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -330,29 +330,6 @@ pub fn status_line(block: &MessageBlockDto, l10n: &L10n) -> Option<String> {
         .last()
         .map(|s| status_text(s, l10n))
         .filter(|d| !d.trim().is_empty())
-}
-
-/// What a status line reads: core's own lines in this language
-/// ([`StatusPhrase`]), else the server's words as they came.
-pub fn status_text(status: &MessageStatusDto, l10n: &L10n) -> String {
-    let query = status.query.as_deref().filter(|q| !q.trim().is_empty());
-    match (status.phrase, query, status.count) {
-        (Some(StatusPhrase::KnowledgeSearch), Some(q), _) => {
-            l10n.chat_status_searching_knowledge(q)
-        }
-        (Some(StatusPhrase::Searching), _, _) => l10n.chat_status_searching(),
-        (Some(StatusPhrase::Querying), _, _) => l10n.chat_status_querying(),
-        (Some(StatusPhrase::SourcesRetrieved), _, Some(n)) => l10n.chat_status_sources(n),
-        (Some(StatusPhrase::Processing), _, _) => l10n.chat_status_processing(),
-        (Some(StatusPhrase::HermesSavedMessage), _, _) => l10n.answer_error_hermes_saved_message(),
-        // Its details aren't drawn here: the line ends with the error, too.
-        (Some(StatusPhrase::HermesToolFailed), _, _) if status.tool.is_some() => {
-            let tool = status.tool.as_deref().unwrap_or_default();
-            let error = status.description.strip_prefix(&format!("Failed {tool}"));
-            l10n.tool_call_failed(tool) + error.unwrap_or_default()
-        }
-        _ => status.description.clone(),
-    }
 }
 
 /// What a tool call's line names after its tool ("Port Wren"): the first

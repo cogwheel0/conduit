@@ -12,6 +12,7 @@ use conduit_protocol::{
 use crate::l10n::L10n;
 use crate::stores::accounts::AccountNotice;
 use crate::stores::ui_requests::Card;
+use crate::views::chat::error_words::refusal_text;
 
 /// Apple's on-device engine's failure (the daemon's `appleFailure.*` and
 /// `appleUnavailable.*` types) in this language; None for another type,
@@ -239,10 +240,12 @@ pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
 }
 
 /// A change to a chat or a folder that failed: that the server was not reached
-/// when `error` is that, else `failed`, as the phones say it.
+/// when `error` is that, else `failed` and what the server said as it refused
+/// it, as the phones say it. Without a `name` a `detail` is no server's words.
 pub fn failed_or_not_reached(error: &RpcError, failed: String, l10n: &L10n) -> String {
     match error.code {
         ErrorCode::ConnectionFailed => l10n.desktop_couldnt_reach_server(),
+        _ if error.args.contains_key("name") => refusal_text(failed, error, l10n),
         _ => failed,
     }
 }

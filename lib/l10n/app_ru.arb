@@ -1342,6 +1342,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "Этот агент работает на {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "В этой папке можно использовать только {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -3244,6 +3254,9 @@
   "workspaceValveEnabled": "Включено",
   "workspaceValveDisabled": "Выключено",
   "noteConflictCopyBadge": "Конфликтная копия",
+  "noteShownInCopy": "Показанный здесь текст находится в конфликтной копии. В самой заметке — другая версия.",
+  "noteCopyKept": "Эта заметка была изменена в двух местах. Другая версия находится в конфликтной копии.",
+  "noteOpenCopy": "Открыть копию",
   "noteConflictCopySuffix": " (конфликтная копия)",
   "notificationChannelDescription": "Уведомлять, когда кто-то отправляет сообщение в канал или личные сообщения.",
   "notificationChannelMessagesDescription": "Ответы, сообщения канала и завершённые ответы",
@@ -4136,6 +4149,7 @@
   "chatBranchMessageMissing": "Эта версия больше недоступна.",
   "chatForkOffline": "Подключитесь к интернету, чтобы создать ветку этого чата.",
   "chatForkForbidden": "Ваша учётная запись не может создавать ветки чатов.",
+  "chatDuplicateForbidden": "Ваша учётная запись не может дублировать чаты.",
   "chatForkSourceMissing": "На сервере больше нет этого чата.",
   "chatForkUnsupported": "Этот сервер не может создавать ветки чатов.",
   "chatForkFailed": "Не удалось создать ветку этого чата. Попробуйте ещё раз.",
