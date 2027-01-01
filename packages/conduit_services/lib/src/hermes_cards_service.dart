@@ -1256,7 +1256,8 @@ final class HermesCardsService {
         offer.took = true;
         _settle(offer, choice: 'deny');
         return const HermesDecisionResult(status: HermesDecisionStatus.settled);
-      case HermesDecisionAnswerOutcome.failed:
+      case HermesDecisionAnswerOutcome.failed ||
+          HermesDecisionAnswerOutcome.unsure:
         return const HermesDecisionResult(status: HermesDecisionStatus.failed);
     }
   }

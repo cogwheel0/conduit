@@ -1743,7 +1743,7 @@ void main() {
           answers: {'q0': answer},
         );
 
-        await check(give('none')).throws<HermesDesktopRpcException>();
+        await check(give('none')).throws<HermesDecisionAnswerUncertain>();
         await _settle();
         await check(give('none')).throws<HermesDecisionAlreadySettled>();
         check(asked).equals(wire == 'unlisted' ? 1 : 2);

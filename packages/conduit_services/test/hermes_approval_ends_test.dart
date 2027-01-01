@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -244,4 +245,69 @@ void main() {
       'once',
     ]);
   });
+
+  // Before v0.22.1 Hermes could take the same answer for the next approval.
+  for (final generation in [7, null]) {
+    test('an answer that may have arrived is said, and '
+        '${generation == null ? 'no other one goes out' : 'only the same one '
+                  'goes out after it'}', () async {
+      final (generationWas, lostWas) = (
+        hermesServer.approvalGeneration,
+        hermesServer.approvalLost,
+      );
+      addTearDown(
+        () => hermesServer
+          ..approvalGeneration = generationWas
+          ..approvalLost = lostWas,
+      );
+      hermesServer.approvalGeneration = generation;
+      final (turns: _, :ui, :heard, chatId: _, :request, window: _) =
+          await waiting();
+      Future<Map<String, dynamic>> next(String event) async =>
+          (await heard.firstWhere((e) => e.event == event)).payload;
+
+      final before = hermesServer.approvals.length;
+      Iterable<Object?> sent() =>
+          hermesServer.approvals.skip(before).map((a) => a['choice']);
+      hermesServer.approvalLost = 504;
+      final said = next(ConduitEvents.notifyShow);
+      var asked = generation == null ? null : next(ConduitEvents.uiRequest);
+      ui.respond(UiResponse(requestId: request, choice: 'once'));
+      expect(
+        Notice.fromJson(await said).message,
+        runtime.container.read(coreStringsProvider).promptAnswerUnsure,
+      );
+      if (asked == null) {
+        await pumpEventQueue();
+        expect(ui.pending, isEmpty);
+        expect(sent(), ['once']);
+        return;
+      }
+
+      var again = UiRequest.fromJson(await asked);
+      expect(again.detail['choices'], ['once']);
+      asked = next(ConduitEvents.uiRequest);
+      ui.respond(UiResponse(requestId: again.requestId, choice: 'deny'));
+      again = UiRequest.fromJson(await asked);
+      expect(sent(), ['once']);
+
+      // Sent again, it can't go out: still the same one alone.
+      asked = next(ConduitEvents.uiRequest);
+      requests.holding = true;
+      addTearDown(() => requests.holding = false);
+      ui.respond(UiResponse(requestId: again.requestId, choice: 'once'));
+      again = UiRequest.fromJson(await asked);
+      requests.holding = false;
+      expect(again.detail['choices'], ['once']);
+      expect(sent(), ['once']);
+
+      hermesServer.approvalLost = null;
+      final done = heard.firstWhere(
+        (e) => e.event == ConduitEvents.turnCompleted,
+      );
+      ui.respond(UiResponse(requestId: again.requestId, choice: 'once'));
+      await done;
+      expect(sent(), ['once', 'once']);
+    });
+  }
 }

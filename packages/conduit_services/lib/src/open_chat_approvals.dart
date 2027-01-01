@@ -103,7 +103,9 @@ extension OpenChatApprovals on TurnsService {
           }
         }
         final hermes = pendingHermesApprovalOf(_container, message);
-        if (hermes != null && _appShowsHermesApproval(hermes)) {
+        if (hermes != null &&
+            _takesAnswer(hermes) &&
+            _appShowsHermesApproval(hermes)) {
           found['$chatId hermes:${hermes.promptKey}'] = (until) =>
               _askAppHermesApproval(session, ask, until, chatId, hermes);
         }
@@ -338,7 +340,7 @@ extension OpenChatApprovals on TurnsService {
       summary: approval.summary ?? '',
       // As the core worked them out; none when Hermes offered none, which
       // the cards show as Approve (`once`) and Deny.
-      choices: approval.choices,
+      choices: approval.unsure ? [approval.given!] : approval.choices,
       cost: _hermesApprovalCost(approval),
       approvalKind: approval.kind,
       access: approval.access,
@@ -346,8 +348,8 @@ extension OpenChatApprovals on TurnsService {
       until: until,
     );
     if (choice == null || !_appHolds(session, account)) return;
-    ({bool? told, Map<String, String>? heldBack}) sent = (
-      told: false,
+    ({HermesDecisionAnswerOutcome? told, Map<String, String>? heldBack}) sent = (
+      told: null,
       heldBack: null,
     );
     session.appApprovalsAnswering.add(key);
@@ -362,18 +364,39 @@ extension OpenChatApprovals on TurnsService {
       );
     } finally {
       session.appApprovalsAnswering.remove(key);
-      if (sent.told != true) {
+      if (sent.told != HermesDecisionAnswerOutcome.answered) {
         DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
+        if (_appHolds(session, account)) _tellApproval(sent.told);
         _askAgain(session, key, until, heldBack: sent.heldBack);
       }
     }
   }
 
+  /// Whether an answer to [approval] could go out. None can where one may have
+  /// arrived that Hermes would take again, for the next approval.
+  static bool _takesAnswer(HermesPendingApproval approval) =>
+      !approval.unsure || approval.takesOnce && approval.given != null;
+
+  /// Says why an approval is asked again, or gone, though it was answered.
+  void _tellApproval(HermesDecisionAnswerOutcome? outcome) {
+    final words = _container.read(coreStringsProvider);
+    final said = switch (outcome) {
+      HermesDecisionAnswerOutcome.unsure => words.promptAnswerUnsure,
+      HermesDecisionAnswerOutcome.failed => words.libreChatAnswerFailed,
+      HermesDecisionAnswerOutcome.settled => words.hermesClarifyAlreadySettled,
+      HermesDecisionAnswerOutcome.answered || null => null,
+    };
+    if (said != null) _uiRequests?.notify(UiNoticeLevel.warning, said);
+  }
+
   /// A scope's Hermes approval's choices, as the Mac's card takes them:
-  /// once and deny when Hermes offered none. The app's open chat sends the
-  /// offered list as it is ([_askAppHermesApproval]).
+  /// once and deny when Hermes offered none. Only the one given of which
+  /// nothing is known. The app's open chat sends the offered list as it is
+  /// ([_askAppHermesApproval]).
   static List<String> _hermesApprovalChoices(HermesPendingApproval approval) =>
-      approval.choices.isEmpty
+      approval.unsure
+      ? [approval.given!]
+      : approval.choices.isEmpty
       ? const <String>['once', 'deny']
       : approval.choices;
 

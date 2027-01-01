@@ -9289,6 +9289,22 @@
       }
     }
   },
+  "promptAnswerSending": "Wysyłanie odpowiedzi…",
+  "@promptAnswerSending": {
+    "description": "On the card of a question or an approval, below the answer just given, until the server has taken it."
+  },
+  "promptAnswerUnsure": "Nie przyszło żadne potwierdzenie. Nie wiadomo, czy odpowiedź dotarła.",
+  "@promptAnswerUnsure": {
+    "description": "On the card of a question or an approval, below the answer given: the connection ended before the server said that it has it."
+  },
+  "promptAnswerCountsOnce": "Możesz wysłać tę samą odpowiedź ponownie. Liczy się tylko raz.",
+  "@promptAnswerCountsOnce": {
+    "description": "After promptAnswerUnsure, above the button promptAnswerSendAgain."
+  },
+  "promptAnswerSendAgain": "Wyślij ponownie",
+  "@promptAnswerSendAgain": {
+    "description": "Button under promptAnswerCountsOnce: sends the very same answer once more."
+  },
   "libreChatAnswerFailed": "Nie udało się wysłać odpowiedzi. Spróbuj ponownie.",
   "libreChatApprovalRespond": "Odpowiedz",
   "libreChatApprovalArguments": "Argumenty (JSON)",

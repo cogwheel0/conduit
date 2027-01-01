@@ -333,3 +333,9 @@ answerErrorLibreChatHttpsOnly
 answerErrorMaybeSent
 voiceCallNoticeTranscriptNotSaved
 voiceCallNoticeWordsWait
+
+# What became of an answer to a Hermes approval, told to the windows
+# (conduit_services, open_chat_approvals.dart).
+hermesClarifyAlreadySettled
+libreChatAnswerFailed
+promptAnswerUnsure
