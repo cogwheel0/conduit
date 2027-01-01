@@ -469,6 +469,10 @@ final class NativeKeyboardAttachmentInputView: UIInputView {
     /// The docked keyboard's height, once one was measured.
     private var keyboardHeight: CGFloat?
     private weak var sizingWindow: UIWindow?
+    /// When the panel last opened, on the clock of touches.
+    private var openedAt: TimeInterval = 0
+    /// How close together the two taps of a double one are.
+    private static let doubleTapTime: TimeInterval = 0.3
     private lazy var heightConstraint = heightAnchor.constraint(
         equalToConstant: Self.defaultHeight
     )
@@ -557,6 +561,29 @@ final class NativeKeyboardAttachmentInputView: UIInputView {
     /// Requires a selection handler, so storyboard decoding is unsupported.
     required init?(coder: NSCoder) {
         nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            openedAt = ProcessInfo.processInfo.systemUptime
+        }
+    }
+
+    /// The rows open where "+" was: the second tap of a double one is none of
+    /// theirs. VoiceOver and Switch Control activate a row by a touch of their own,
+    /// which is always meant.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        guard hit != nil,
+              let event, event.type == .touches,
+              event.timestamp - openedAt < Self.doubleTapTime,
+              !UIAccessibility.isVoiceOverRunning,
+              !UIAccessibility.isSwitchControlRunning
+        else {
+            return hit
+        }
+        return self
     }
 
     /// Makes the panel as tall as the keyboard it replaces, whatever its

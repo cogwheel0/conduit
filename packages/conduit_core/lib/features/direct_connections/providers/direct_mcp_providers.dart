@@ -54,7 +54,8 @@ final class DirectMcpServersController
   Future<List<DirectMcpServer>> build() async {
     ref.listen<List<String>>(selectedToolIdsProvider, (_, selected) {
       final servers = state.asData?.value;
-      if (servers == null) return;
+      // While held it lists none, which says nothing of those there are.
+      if (servers == null || ref.read(deviceConnectionsHeldProvider)) return;
       Future.microtask(() {
         if (ref.mounted) _sanitizeSelections(servers, selected);
       });

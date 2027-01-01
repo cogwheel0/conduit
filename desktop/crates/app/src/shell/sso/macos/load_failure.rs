@@ -2,7 +2,7 @@
 //! refused by the system, no connection, a name not found, a certificate, or an
 //! address that the window's own rule keeps it from.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -15,6 +15,9 @@ use objc2_web_kit::{
 };
 use wry::WebViewExtMacOS as _;
 
+use crate::shell::sso::new_window::{NewWindows, address};
+use crate::shell::sso::{NoPage, is_web};
+
 /// Whether an error of a page's load means that it can't be shown. Not one that gave
 /// way: to another load, or to a rule or a download that stopped it. Nor one of an
 /// address that is another app's (-1002), where the page that asked stays. The
@@ -26,22 +29,20 @@ fn failed(domain: &str, code: isize) -> bool {
     )
 }
 
-/// That a window's rule just stopped a web address. wry asks that rule with the address
-/// alone, so whether the page itself was to go there, and not a frame in it, is for
-/// [`Failures`] to say.
+/// The address a window's rule just stopped. wry asks that rule with the address alone,
+/// so whether the page itself was to go there, a frame in it or a window of its own, is
+/// for [`Failures`] to say.
 #[derive(Clone, Default)]
-pub struct Stopped(Rc<Cell<bool>>);
+pub struct Stopped {
+    at: Rc<RefCell<Option<String>>>,
+    pub new_windows: NewWindows,
+}
 
 impl Stopped {
-    /// The rule's answer to `url`, which it stops: false, for wry. An address of
-    /// another app isn't told of, and the page that asked stays ([`failed`]).
+    /// The rule's answer to `url`, which it stops: false, for wry.
     pub fn at(&self, url: &str) -> bool {
         log::info!("web sign-in: a navigation was blocked");
-        let scheme = url.trim().split_once(':').map_or("", |(scheme, _)| scheme);
-        let web = ["http", "https"]
-            .iter()
-            .any(|s| scheme.eq_ignore_ascii_case(s));
-        self.0.set(web);
+        self.at.replace(Some(url.to_string()));
         false
     }
 }
@@ -50,7 +51,7 @@ pub struct Ivars {
     /// The delegate before, wry's: it goes on hearing everything.
     before: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
     stopped: Stopped,
-    on_failure: Box<dyn Fn()>,
+    on_failure: Box<dyn Fn(NoPage)>,
 }
 
 define_class!(
@@ -89,18 +90,27 @@ define_class!(
             handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>,
         ) {
             let Ivars { before, stopped, on_failure } = self.ivars();
-            stopped.0.set(false);
+            stopped.at.take();
             // SAFETY: what WebKit gave, handed on to wry's delegate, which answers it.
             unsafe {
                 before.webView_decidePolicyForNavigationAction_decisionHandler(
                     view, action, handler,
                 );
             }
-            // SAFETY: a main-thread read of the action WebKit gave.
-            let page = || unsafe { action.targetFrame().is_some_and(|f| f.isMainFrame()) };
-            if stopped.0.take() && page() {
-                log::warn!("sso: the page was to go where its window does not");
-                on_failure();
+            let Some(url) = stopped.at.take() else {
+                return;
+            };
+            // SAFETY: a main-thread read of the action WebKit gave. Without a target, it
+            // is for a new window.
+            let page = unsafe { action.targetFrame().map(|f| f.isMainFrame()) };
+            match page {
+                None => stopped.new_windows.asked_for(&url),
+                // At another app's address, the page that asked stays ([`failed`]).
+                Some(true) if is_web(&url) => {
+                    log::warn!("sso: the page was to go where its window does not");
+                    on_failure(NoPage::Blocked(address(&url)));
+                }
+                Some(_) => {}
             }
         }
 
@@ -122,14 +132,14 @@ impl Failures {
         let (domain, code) = (error.domain().to_string(), error.code());
         if failed(&domain, code) {
             log::warn!("sso: a page was not loaded ({domain} {code})");
-            (self.ivars().on_failure)();
+            (self.ivars().on_failure)(NoPage::NotLoaded);
         }
     }
 
     fn new(
         before: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
         stopped: Stopped,
-        on_failure: impl Fn() + 'static,
+        on_failure: impl Fn(NoPage) + 'static,
         mtm: MainThreadMarker,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars {
@@ -148,7 +158,7 @@ impl Failures {
 pub fn tell(
     webview: &wry::WebView,
     stopped: Stopped,
-    on_failure: impl Fn() + 'static,
+    on_failure: impl Fn(NoPage) + 'static,
 ) -> Option<Retained<Failures>> {
     let mtm = MainThreadMarker::new()?;
     let view = webview.webview();
@@ -163,6 +173,7 @@ pub fn tell(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::ptr::null_mut;
 
     use objc2::{AnyThread as _, sel};
@@ -301,6 +312,28 @@ mod tests {
         }
     }
 
+    /// A window of its own, which the rule stops before the web view is asked for it, is
+    /// answered with its address. The page that asked stays.
+    #[test]
+    fn a_new_window_that_the_rule_stops_is_named() {
+        for (url, named) in [
+            ("http://127.0.0.1:8191/authorize?state=s", "127.0.0.1:8191"),
+            ("authenticator://approve", "authenticator:"),
+        ] {
+            for (target, hears) in [(None, true), (Some(true), false), (Some(false), false)] {
+                let stopped = Stopped::default();
+                let asked = stopped.clone();
+                let (goes, _) = asks(move || asked.at(url), stopped.clone(), target);
+                assert!(!goes);
+                let named = hears.then(|| named.to_string());
+                let last = stopped.new_windows.last_asked();
+                assert_eq!(last, named, "{url} {target:?}");
+            }
+        }
+    }
+
+    const HOSTS: [&str; 3] = ["127.0.0.1:8191", "localhost", "login.example"];
+
     /// One navigation, as WebKit asks about it: whether `rule` let it go, and whether the
     /// app was told.
     fn asks(
@@ -322,7 +355,13 @@ mod tests {
         let failures = Failures::new(
             ProtocolObject::from_retained(before),
             stopped,
-            move || count.set(count.get() + 1),
+            move |why| {
+                let NoPage::Blocked(host) = why else {
+                    panic!("{why:?}")
+                };
+                assert!(HOSTS.contains(&host.as_str()), "{host}");
+                count.set(count.get() + 1)
+            },
             mtm,
         );
         let action: Retained<Action> =
@@ -357,7 +396,10 @@ mod tests {
         let failures = Failures::new(
             ProtocolObject::from_retained(before.clone()),
             Stopped::default(),
-            move || count.set(count.get() + 1),
+            move |why| {
+                assert_eq!(why, NoPage::NotLoaded);
+                count.set(count.get() + 1)
+            },
             mtm,
         );
         for (domain, code, tells) in [

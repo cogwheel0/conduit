@@ -65,3 +65,29 @@ extension _UnreadChats on ModelsService {
     _unread.clear();
   }
 }
+
+extension _ListReadAgain on ModelsService {
+  Future<void> _readListAgain(bool asked) =>
+      _container.read(modelsProvider.notifier).readAgain(asked: asked);
+
+  /// Reads the lists for a message without a model, and works out the default:
+  /// over once that is there, or can't be, within the time a turn waits for one.
+  Future<void> _readForNewChat() async {
+    final read = _container.read;
+    final left = beginDefaultModelWait();
+    try {
+      if (accountModelsUnread(read)) {
+        await readAccountModelsAnew(read, limit: left());
+      } else {
+        await _readListAgain(true).timeout(left());
+      }
+      await read(defaultModelProvider.future).timeout(left());
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'models-not-there-in-time',
+        scope: 'daemon/models',
+        data: <String, Object?>{'error': error.runtimeType.toString()},
+      );
+    }
+  }
+}

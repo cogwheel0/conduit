@@ -492,31 +492,35 @@
     {
       "version": "4.5.0",
       "title": "Novinky",
-      "intro": "Ahoj! Čo ešte nebolo odoslané, nájdeš po reštarte zase na mieste aj so súbormi, a rovnako správy, ktoré ešte čakali. Pri hovorení môžeš držať tlačidlo mikrofónu a nové chaty môžu chodiť do priečinka, ktorý si vyberieš. Čo Hermes povie pred použitím nástroja, teraz zostáva v odpovedi a na Androide si Conduit môže vziať farby z tvojej tapety.",
+      "intro": "Ahoj! Odpovede teraz pribúdajú slovo za slovom stálym tempom a stránka zostáva tam, kde čítaš, aj keď sa odpoveď skončí. Väčšina toho, čo stlačíš, sa ukáže hneď, aj s pomalým serverom. Čo ešte nebolo odoslané, nájdeš po reštarte zase na mieste aj so súbormi. Pri hovorení môžeš držať tlačidlo mikrofónu a nové chaty môžu chodiť do priečinka, ktorý si vyberieš.",
       "bullets": [
         {
-          "text": "Neodoslané správy: súbory, webové stránky, poznámky a znalosti pridané k správe sú po reštarte stále pri nej, aj s textom. Správy, ktoré čakali za odpoveďou, správa, ktorú LibreChat alebo Hermes ešte nedostal, a úprava, ktorá ešte neodišla, sú späť v poli na správu svojho chatu a odídu, keď ich odošleš. V dočasných chatoch a v chatoch, ktoré s tebou niekto zdieľa, sa neuchovajú. Čo do Conduitu nazdieľaš, sa pridá pod to, čo tam už zo zdieľania čaká na odoslanie.",
-          "icon": "direct"
-        },
-        {
-          "text": "Hlas: zapni Podržte a hovorte v Nastaveniach › Hlas a pri hovorení drž tlačidlo mikrofónu. Pauza nič neukončí. V hovore typu Štandardné sa po pustení odošle, čo zaznelo. Pri diktovaní sa tvoje slová vložia do poľa na správu, alebo sa odošlú, ak je zapnuté Automaticky odoslať. Keď pustíš vedľa tlačidla, povedané sa zahodí. Čítanie nahlas sa s pomalým serverom začína skôr a hovor ti v tvojom jazyku povie, prečo sa nemôže začať alebo sa skončil.",
-          "icon": "polish"
-        },
-        {
-          "text": "Open WebUI: kam pôjdu nové chaty, vyberieš v Nastaveniach › Chaty › Nové chaty do priečinka alebo cez Použiť pre nové chaty v ponuke priečinka. S Open WebUI 0.13.4 alebo novším môžeš písať v chate, ktorý s tebou niekto zdieľa, ak povolil odpovede. Keď sa modely tvojho servera nedajú načítať, správa to povie hneď. Ak sa skončila relácia tvojho prihlasovacieho proxy, čakajúca správa to povie a ponúkne Znova sa prihlásiť cez proxy.",
-          "icon": "direct"
-        },
-        {
-          "text": "Hermes: čo povie pred použitím nástroja, zostáva v odpovedi, a jeho uvažovanie tiež, ak ho tvoj Hermes ukazuje. Čo máš rozpísané v chate Hermes, je po reštarte zase na mieste, Miestnosti s niečím novým majú bodku a nástroj, ktorý zlyhal, to povie v tvojom jazyku. Keď sa skončí tvoje prihlásenie k Hermes s prihlasovacou stránkou, aplikácia to povie a ponúkne Znova sa prihlásiť.",
+          "text": "Prečítaj si, ak používaš Hermes: vo verzii 4.4.0 po otvorení chatu Hermes a návrate späť odišla ďalšia správa v predchádzajúcom chate do Hermes a s ňou aj celá dovtedajšia konverzácia toho chatu. Je to opravené a každý chat má zase svoj vlastný model.",
           "icon": "hermes"
         },
         {
-          "text": "Odpovede a farby: vzorce sa vykreslia aj v uvažovaní modelu a v odkazoch, zostávajú vo svojom zozname alebo tabuľke a matice sa už nerozpadajú. Bloky kódu v zoznamoch a citáciách držia svoje miesto a kopírovanie dá kód presne taký, aký je v odpovedi. Kopírovať s uvažovaním v ponuke Viac pri odpovedi vezme so sebou aj uvažovanie modelu. Na Androide 12 a novšom dajú Farby zariadenia v Nastaveniach › Vzhľad Conduitu farby tvojej tapety.",
+          "text": "Odpovede: slová pribúdajú plynulo namiesto v skokoch, s každým serverom aj modelom. Po poslednom slove sa už nič nehýbe a skoršie správy na chvíľu nemiznú, keď sa opýtaš znova alebo upravíš otázku. Odpoveď spustená na inom zariadení pokračuje v otvorenom chate. Vzorce sa vykreslia aj v uvažovaní modelu a Kopírovať s uvažovaním nájdeš v ponuke Viac pri odpovedi.",
           "icon": "polish"
         },
         {
-          "text": "Účty: keď tvoj server LibreChat prejde na https, prihlás sa tam a účet sa presunie s tebou, aj s chatmi a konceptmi. Prepnutie účtu vedie rovno na ďalší a čakajúce správy nájdeš vo svojich chatoch, keď sa vrátiš. Odhlásenie vopred povie, keď sa odstránia chaty alebo poznámky, ktoré sú len v tomto zariadení. Ak máš v účte zapnuté oznámenia a tohto zariadenia sa nikto nespýtal, Conduit sa raz spýta, či ich smie posielať.",
+          "text": "Hneď: len čo stlačíš Odoslať, správa je v chate a pole na správu je prázdne. Pripnutie, presunutie, premenovanie, archivácia a odstránenie chatov, zmeny priečinkov a reakcie, úpravy a správy v kanáloch sa ukážu okamžite. Keď server niečo odmietne, vráti sa to a aplikácia to povie.",
           "icon": "direct"
+        },
+        {
+          "text": "Neodoslané správy: súbory, webové stránky, poznámky a znalosti pridané k správe sú po reštarte stále pri nej, aj s textom. Správy, ktoré čakali za odpoveďou alebo ktoré LibreChat či Hermes ešte nedostal, sú späť v poli na správu svojho chatu a odídu, keď ich odošleš. V dočasných chatoch a v chatoch, ktoré s tebou niekto zdieľa, sa neuchovajú.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hlas a farby: zapni Podržte a hovorte v Nastaveniach › Hlas a pri hovorení drž tlačidlo mikrofónu. V hovore typu Štandardné sa po pustení odošle, čo zaznelo, pri diktovaní sa to vloží do poľa na správu. Keď pustíš vedľa tlačidla, povedané sa zahodí. Na Androide 12 a novšom dajú Farby zariadenia v Nastaveniach › Vzhľad Conduitu farby tvojej tapety.",
+          "icon": "polish"
+        },
+        {
+          "text": "Open WebUI a účty: kam pôjdu nové chaty, vyberieš v Nastaveniach › Chaty › Nové chaty do priečinka. S Open WebUI 0.13.4 alebo novším môžeš písať v chate, ktorý s tebou niekto zdieľa, ak povolil odpovede. Keď tvoj server LibreChat prejde na https, prihlás sa tam a účet sa presunie s tebou. Server, ku ktorému sa pripájaš cez Tailscale vstavaný v Conduite, zase odpovedá aj po tom, čo bol Conduit na pozadí. Odhlásenie vopred povie, keď sa odstránia chaty alebo poznámky, ktoré sú len v tomto zariadení.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: odpoveď pokračuje, aj keď aplikáciu zavrieš, a po návrate ju nájdeš aj s tlačidlom na zastavenie a s tým, na čo sa Hermes pýta. Čo povie pred použitím nástroja, zostáva v odpovedi, a jeho uvažovanie tiež, ak ho tvoj Hermes ukazuje. Miestnosti s niečím novým majú bodku. Keď sa skončí tvoje prihlásenie k Hermes s prihlasovacou stránkou, aplikácia ponúkne Znova sa prihlásiť.",
+          "icon": "hermes"
         }
       ]
     }

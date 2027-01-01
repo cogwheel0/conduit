@@ -6,6 +6,7 @@ import 'package:conduit_core/sync/others_chats.dart' show OthersChat;
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
+import 'package:conduit_core/sync/refused_folder_changes.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -37,7 +38,9 @@ class ChatAdapter
     required PullSync pull,
     required PushSync push,
     RefusedChatChanges? refused,
-  }) : _pull = pull,
+    RefusedFolderChanges? refusedFolders,
+  }) : _refusedFolders = refusedFolders,
+       _pull = pull,
        _push = push,
        _refused = refused {
     push.onMoveRefused = refused?.moveTeller;
@@ -46,6 +49,7 @@ class ChatAdapter
   final PullSync _pull;
   final PushSync _push;
   final RefusedChatChanges? _refused;
+  final RefusedFolderChanges? _refusedFolders;
 
   @override
   String get watermarkKey => kChatPullWatermarkKey;
@@ -80,8 +84,10 @@ class ChatAdapter
       _pull.mergeChatResponseForAdapter(raw);
 
   @override
-  Future<bool> rearmRecoverable({required int nowEpochSeconds}) =>
-      _push.retryOwnedMessageDeletes();
+  Future<bool> rearmRecoverable({required int nowEpochSeconds}) async {
+    await _refusedFolders?.rearm();
+    return _push.retryOwnedMessageDeletes();
+  }
 
   /// An update sends the whole history, and a question goes with the words
   /// before it: what others wrote there comes first. One stopped, held or
@@ -143,6 +149,14 @@ class ChatAdapter
 
   @override
   Future<void> pushOp(OutboxOp op) async {
+    if (_refusedFolders case final folders?
+        when RefusedFolderChanges.ends(op)) {
+      try {
+        return await _send(op);
+      } on SyncTerminalException catch (error) {
+        return folders.settle(op, error);
+      }
+    }
     final refused = _refused;
     final deletes = op.kind == OutboxKind.deleteChat.name;
     if (refused == null ||

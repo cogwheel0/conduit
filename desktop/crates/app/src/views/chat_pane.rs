@@ -1643,6 +1643,7 @@ impl ChatPane {
             // chat stays loaded for when it comes back.
             Selection::Area(_) => {
                 self.leave_chat(cx);
+                self.composer.update(cx, |c, cx| c.leave(cx));
                 return;
             }
             Selection::New { temporary } => {
@@ -6681,7 +6682,7 @@ mod tests {
                 p.composer_store.update(cx, |c, cx| c.reconnected(cx))
             });
             vcx.run_until_parked();
-            let failed = vcx.update(|_, cx| cx.l10n().unable_to_load_models());
+            let failed = vcx.update(|_, cx| cx.l10n().voice_call_models_unread());
             let toasts: Vec<String> = stores.toasts.read_with(vcx, |t, _| {
                 t.toasts.iter().map(|t| t.message.clone()).collect()
             });
@@ -8010,6 +8011,7 @@ mod tests {
         mod files;
         mod first_message;
         mod folder_models;
+        mod held_message;
         mod settings;
         mod shared_replies;
         mod stop_after_send;
@@ -9233,7 +9235,7 @@ mod tests {
             // And the servers' lists, where the daemon finds them old.
             assert_eq!(
                 daemon.calls::<methods::ModelsRefresh>(),
-                [serde_json::json!({"asked": false})]
+                [serde_json::json!({"asked": false, "wait": false})]
             );
         }
 

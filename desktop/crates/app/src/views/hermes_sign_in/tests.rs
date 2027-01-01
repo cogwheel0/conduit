@@ -17,6 +17,9 @@ fn a_dashboard_page_that_did_not_sign_in_is_no_sign_in(cx: &mut gpui_kit::TestAp
     ] {
         assert!(matches!(ended(outcome, cx), Err(Some(_))));
     }
+    let said = cx.update(|cx| cx.l10n().desktop_sign_in_page_blocked("login.example"));
+    let blocked = DashboardOutcome::Blocked("login.example".into());
+    assert_eq!(ended(blocked, cx), Err(Some(said)));
 }
 
 #[test]
