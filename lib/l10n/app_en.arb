@@ -8327,6 +8327,12 @@
   "@markdownShowMoreLines": {"description":"Action that expands a collapsed Markdown code block.","placeholders":{"count":{"type":"int","example":"12"}}},
   "markdownShowLess": "Show Less",
   "@markdownShowLess": {"description":"Action that collapses an expanded Markdown code block."},
+  "assistantCallEndsAfterAnswer": "End Call After the Answer",
+  "@assistantCallEndsAfterAnswer": {"description": "Settings › Voice: a switch. A call begun by the Android assistant, Siri or a Shortcut ends by itself after one answer."},
+  "assistantCallEndsAfterAnswerAndroid": "A call you start with the Android assistant ends once it has answered you. If the answer asks you something, the call goes on.",
+  "@assistantCallEndsAfterAnswerAndroid": {"description": "Explains assistantCallEndsAfterAnswer on Android."},
+  "assistantCallEndsAfterAnswerSiri": "A call you start with Siri or Shortcuts ends once it has answered you. If the answer asks you something, the call goes on.",
+  "@assistantCallEndsAfterAnswerSiri": {"description": "Explains assistantCallEndsAfterAnswer on iPhone and iPad. Siri and Shortcuts are Apple's names."},
   "voiceHoldToTalkDescription": "Hold the microphone button while you speak. Standard calls start muted. A short tap still turns the microphone on or off.",
   "@voiceHoldToTalkDescription": {"description":"Explains the Hold to Talk setting. Standard is the name of the voice call kind, as in voiceCallModeStandard."},
   "voiceCallHoldRelease": "Let go to send",
@@ -14966,6 +14972,15 @@
   "chatShareUnavailableUnsent": "This chat isn't on your server yet. You can share it once it is.",
   "@chatShareUnavailableUnsent": {
     "description": "Said in place of the share options when Share Chat is asked for a chat started offline that waits on the device until its Open WebUI server has made it. No link can exist before that."
+  },
+  "composerSkillsLeftOut": "This model can't use skills from Open WebUI, so these are sent as plain text: {names}",
+  "@composerSkillsLeftOut": {
+    "description": "Notice at the message box when a skill was picked with $ and the model is then changed to one that can't use it (a Hermes, LibreChat, Direct or Apple model). The message can be sent, but the skill does nothing. {names} is the list of the skills' names, joined with commas. 'Open WebUI' is a product name; keep it.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
   },
   "chatContextNotTaken": "This model can't use notes, knowledge or web pages. Remove them to send.",
   "@chatContextNotTaken": {

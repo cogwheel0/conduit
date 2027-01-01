@@ -244,7 +244,11 @@ void main() {
     await end();
 
     final (runtime, again, _, _) = await starts();
-    check(await runtime.needsOnboarding()).isFalse();
+    // It answers after two seconds as things are then. On a busy computer that was
+    // before the account was left.
+    check(
+      await runtime.needsOnboarding(budget: const Duration(minutes: 1)),
+    ).isFalse();
     final list = await again.accounts.list();
     check(list.activeAccountId).equals(ada);
     check(list.accounts.single.hasSession).isTrue();

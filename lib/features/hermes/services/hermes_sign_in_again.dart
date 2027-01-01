@@ -33,7 +33,7 @@ Future<bool> signInToHermesAgain(
   };
   if (!signedIn) return false;
   container.invalidate(hermesDesktopModelsProvider);
-  readFailedHermesListsAgain(container);
+  askForFailedHermesLists(container);
   container.read(chatOpeningProvider.notifier).signedIn();
   return true;
 }

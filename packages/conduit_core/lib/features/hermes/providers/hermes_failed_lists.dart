@@ -107,6 +107,42 @@ void readFailedHermesListsAgain(
   }
 }
 
+/// [readFailedHermesListsAgain] as somebody asks for it: [hermesListsAskedProvider]
+/// has them until they are read.
+void askForFailedHermesLists(
+  ProviderContainer container, [
+  List<HermesListProvider>? lists,
+]) {
+  container.read(hermesListsAskedProvider.notifier)._ask([
+    for (final list in lists ?? hermesTabLists)
+      if (container.read(list.exists) && container.read(list).hasError) list,
+  ]);
+  readFailedHermesListsAgain(container, lists);
+}
+
+/// The lists that are being read because somebody asked. One whose sign-in has ended
+/// goes on saying so through any other read: it is only tried, and the words and their
+/// button are needed.
+final hermesListsAskedProvider =
+    NotifierProvider<HermesListsAsked, Set<HermesListProvider>>(
+      HermesListsAsked.new,
+    );
+
+class HermesListsAsked extends Notifier<Set<HermesListProvider>> {
+  @override
+  Set<HermesListProvider> build() {
+    for (final list in hermesTabLists) {
+      ref.listen(list, weak: true, (_, now) {
+        if (now.isLoading || !state.contains(list)) return;
+        state = {...state}..remove(list);
+      });
+    }
+    return const {};
+  }
+
+  void _ask(List<HermesListProvider> lists) => state = {...state, ...lists};
+}
+
 /// Has the roster read anew where the last read of it failed, for opening a
 /// bot by its name: a list that shows it may be older than the failure.
 /// One already read again is waited for.

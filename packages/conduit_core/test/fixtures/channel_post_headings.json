@@ -1,0 +1,84 @@
+{
+  "about": "Which posts of a channel have a heading, their sender and time (channelPostHasHeading), oldest first, in local time. answers: it is an inline reply; appAnswered: an app's private answer stands under it. No sender is empty.",
+  "cases": [
+    {
+      "name": "one person's posts share a heading",
+      "posts": [
+        {"at": "2026-11-10T12:00:00", "sender": "juniper"},
+        {"at": "2026-11-10T12:01:00", "sender": "juniper"},
+        {"at": "2026-11-10T12:04:00", "sender": "juniper"}
+      ],
+      "headings": [true, false, false]
+    },
+    {
+      "name": "five minutes are no pause, a second more is",
+      "posts": [
+        {"at": "2026-11-10T12:00:00", "sender": "juniper"},
+        {"at": "2026-11-10T12:05:00", "sender": "juniper"},
+        {"at": "2026-11-10T12:10:01", "sender": "juniper"}
+      ],
+      "headings": [true, false, true]
+    },
+    {
+      "name": "the pause is counted from the post before, not from the heading",
+      "posts": [
+        {"at": "2026-11-10T12:00:00", "sender": "juniper"},
+        {"at": "2026-11-10T12:04:00", "sender": "juniper"},
+        {"at": "2026-11-10T12:08:00", "sender": "juniper"},
+        {"at": "2026-11-10T12:12:00", "sender": "juniper"}
+      ],
+      "headings": [true, false, false, false]
+    },
+    {
+      "name": "a post of just now under one of the morning",
+      "posts": [
+        {"at": "2026-11-10T02:00:00", "sender": "juniper"},
+        {"at": "2026-11-10T18:00:00", "sender": "juniper"},
+        {"at": "2026-11-10T18:01:00", "sender": "juniper"}
+      ],
+      "headings": [true, true, false]
+    },
+    {
+      "name": "another person",
+      "posts": [
+        {"at": "2026-11-10T12:00:00", "sender": "juniper"},
+        {"at": "2026-11-10T12:00:10", "sender": "robin"},
+        {"at": "2026-11-10T12:00:20", "sender": "juniper"}
+      ],
+      "headings": [true, true, true]
+    },
+    {
+      "name": "nobody knows who wrote them",
+      "posts": [
+        {"at": "2026-11-10T12:00:00", "sender": ""},
+        {"at": "2026-11-10T12:00:10", "sender": ""}
+      ],
+      "headings": [true, true]
+    },
+    {
+      "name": "midnight between them",
+      "posts": [
+        {"at": "2026-11-09T23:59:00", "sender": "juniper"},
+        {"at": "2026-11-10T00:01:00", "sender": "juniper"}
+      ],
+      "headings": [true, true]
+    },
+    {
+      "name": "one that answers a post shows which, and the next goes with it",
+      "posts": [
+        {"at": "2026-11-10T12:00:00", "sender": "juniper"},
+        {"at": "2026-11-10T12:01:00", "sender": "juniper", "answers": true},
+        {"at": "2026-11-10T12:02:00", "sender": "juniper"}
+      ],
+      "headings": [true, true, false]
+    },
+    {
+      "name": "under an app's private answer",
+      "posts": [
+        {"at": "2026-11-10T12:00:00", "sender": "juniper", "appAnswered": true},
+        {"at": "2026-11-10T12:01:00", "sender": "juniper"}
+      ],
+      "headings": [true, true]
+    }
+  ]
+}

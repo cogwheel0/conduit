@@ -300,6 +300,40 @@ class CalendarEventModel extends CalendarAgendaItem {
 
   bool get isRecurring => (rrule ?? '').trim().isNotEmpty;
 
+  /// Whether the server would store the same for [other]: two events that somebody
+  /// made alike are like each other, too.
+  bool isLike(CalendarEventModel other) =>
+      calendarId == other.calendarId &&
+      userId == other.userId &&
+      title == other.title &&
+      startAtNs == other.startAtNs &&
+      endAtNs == other.endAtNs &&
+      allDay == other.allDay &&
+      (rrule ?? '') == (other.rrule ?? '');
+
+  /// This event, or this occurrence of it, by [id].
+  CalendarEventModel named(String id) => CalendarEventModel(
+    id: id,
+    calendarId: calendarId,
+    userId: userId,
+    title: title,
+    startAtNs: startAtNs,
+    description: description,
+    endAtNs: endAtNs,
+    allDay: allDay,
+    rrule: rrule,
+    color: color,
+    location: location,
+    data: data,
+    meta: meta,
+    isCancelled: isCancelled,
+    attendees: attendees,
+    createdAtNs: createdAtNs,
+    updatedAtNs: updatedAtNs,
+    instanceId: instanceId?.replaceFirst(this.id, id),
+    organizerName: organizerName,
+  );
+
   CalendarAttendee? attendeeFor(String userId) {
     for (final attendee in attendees) {
       if (attendee.userId == userId) return attendee;
@@ -546,6 +580,36 @@ class CalendarEventForm {
   /// `{user_id, meta?}` rows. The server starts every one as pending: an
   /// organizer cannot set anyone's answer, so no status is ever sent.
   final List<Map<String, dynamic>>? attendees;
+
+  /// The event the server makes of this for [userId], by [id]. Of a series, the day
+  /// it starts on.
+  CalendarEventModel asEvent(String id, {required String userId}) =>
+      CalendarEventModel(
+        id: id,
+        calendarId: calendarId,
+        userId: userId,
+        title: title,
+        startAtNs: startAtNs,
+        description: description,
+        endAtNs: endAtNs,
+        allDay: allDay,
+        rrule: rrule,
+        color: color,
+        location: location,
+        data: data,
+        meta: meta,
+        attendees: [
+          for (final person in attendees ?? const <Map<String, dynamic>>[])
+            CalendarAttendee(
+              id: '',
+              eventId: id,
+              userId: '${person['user_id']}',
+              status: CalendarRsvp.pending.wire,
+              meta: person['meta'] as Map<String, dynamic>?,
+            ),
+        ],
+        instanceId: rrule == null ? null : '${id}_$startAtNs',
+      );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'calendar_id': calendarId,

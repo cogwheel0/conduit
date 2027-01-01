@@ -7711,6 +7711,12 @@
   "@markdownShowLess": {
     "description": "Action that collapses an expanded Markdown code block."
   },
+  "assistantCallEndsAfterAnswer": "Kończ połączenie po odpowiedzi",
+  "@assistantCallEndsAfterAnswer": {"description": "Settings › Voice: a switch. A call begun by the Android assistant, Siri or a Shortcut ends by itself after one answer."},
+  "assistantCallEndsAfterAnswerAndroid": "Połączenie rozpoczęte asystentem Androida kończy się, gdy otrzymasz odpowiedź. Jeśli odpowiedź zawiera pytanie do Ciebie na końcu, połączenie trwa dalej.",
+  "@assistantCallEndsAfterAnswerAndroid": {"description": "Explains assistantCallEndsAfterAnswer on Android."},
+  "assistantCallEndsAfterAnswerSiri": "Połączenie rozpoczęte przez Siri lub Skróty kończy się, gdy otrzymasz odpowiedź. Jeśli odpowiedź zawiera pytanie do Ciebie na końcu, połączenie trwa dalej.",
+  "@assistantCallEndsAfterAnswerSiri": {"description": "Explains assistantCallEndsAfterAnswer on iPhone and iPad. Siri and Shortcuts are Apple's names."},
   "voiceHoldToTalkDescription": "Przytrzymaj przycisk mikrofonu, gdy mówisz. Połączenia typu Standardowe zaczynają się wyciszone. Krótkie dotknięcie nadal włącza i wyłącza mikrofon.",
   "voiceCallHoldRelease": "Puść, aby wysłać",
   "voiceHoldRelease": "Puść, aby zakończyć",
@@ -11423,6 +11429,14 @@
   "chatShareUnavailableHermes": "Czaty Hermes nie mają linków do udostępnienia.",
   "chatShareUnavailableReadOnly": "Ten czat należy do kogoś innego, więc nie możesz go udostępnić.",
   "chatShareUnavailableUnsent": "Tego czatu nie ma jeszcze na Twoim serwerze. Udostępnisz go, gdy się tam znajdzie.",
+  "composerSkillsLeftOut": "Ten model nie może używać umiejętności z Open WebUI, więc zostaną wysłane jako zwykły tekst: {names}",
+  "@composerSkillsLeftOut": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "chatContextNotTaken": "Ten model nie może używać notatek, wiedzy ani stron internetowych. Usuń je, aby wysłać.",
   "visualizationFallbackTitle": "Wizualizacja",
   "visualizationDrawingPreview": "Rysowanie podglądu…",

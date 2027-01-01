@@ -112,7 +112,8 @@ impl ChatStore {
                         Ok(_) => {}
                         Err(_) => {
                             failed = TRIES.min(failed + 1);
-                            if !crossed {
+                            // What the daemon told of stands until it says otherwise.
+                            if !crossed && !s.told_of() {
                                 (s.queue.answering, s.queue.stop) = (false, false);
                                 s.queue_idle = false;
                             }
