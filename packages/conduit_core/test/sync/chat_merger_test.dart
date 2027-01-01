@@ -281,6 +281,21 @@ void main() {
       check(answer(result).payload['done']).equals(true);
     });
 
+    test('keeps the follow-ups told of it here for its words alone', () {
+      ChatRows copy(String content, [String? followUp]) => pull({
+        'content': content,
+        'done': true,
+        'more': {if (followUp != null) 'followUps': [followUp]},
+      }).merged;
+      Object? after(ChatRows server) => withAnswersFinishedHere(
+        server,
+        copy('The top one', 'Why?').messages,
+      ).messages.singleWhere((m) => m.id == 'a').payload['followUps'];
+      check('${after(copy('The top one'))}').equals('[Why?]');
+      check('${after(copy('The top one', 'Who?'))}').equals('[Who?]');
+      check(after(copy('The cellar'))).isNull();
+    });
+
     Map<String, dynamic> blocks(String text) => {
       'output': [
         {

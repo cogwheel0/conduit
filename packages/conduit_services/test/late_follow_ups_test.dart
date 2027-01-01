@@ -10,6 +10,7 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/providers/app_providers.dart'
     show activeChatIdsProvider, apiServiceProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -210,6 +211,25 @@ void main() {
       check(await open.suggested()).deepEquals(_asked);
     });
   }
+
+  test('suggestions that came over the socket stay as the chat is read again '
+      'before the server has saved them', () async {
+    final open = await _OpenChat.start(linger: const Duration(minutes: 1));
+    final told = Completer<void>();
+    open.events.attach('window', (envelope) {
+      if (envelope.event == ConduitEvents.chatsChanged &&
+          envelope.payload['chatId'] == open.chatId &&
+          !told.isCompleted) {
+        told.complete();
+      }
+    });
+    open.tellSuggestions();
+    await told.future;
+    await open.runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(open.chatId);
+    check(await open.suggested()).deepEquals(_asked);
+  });
 
   test('a chat still marked as another account comes into use is not read '
       'under that one', () async {

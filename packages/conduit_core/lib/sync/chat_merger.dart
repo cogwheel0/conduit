@@ -421,10 +421,10 @@ ChatRows withAnswersFinishedHere(
 /// said of it here stays.
 MessageRowData? _finishedHereOver(MessageRowData local, MessageRowData server) {
   if (_keepsAnswerFinishedHere(local, server)) return answerAt(local, server);
-  if (local.role != 'assistant' ||
-      !_isMarked(local, kEndUnknownMetadataKey) ||
+  if (local.role != 'assistant') return null;
+  if (!_isMarked(local, kEndUnknownMetadataKey) ||
       server.payload['done'] == true) {
-    return null;
+    return _withFollowUpsTold(local, server);
   }
   return answerAt(server, server)
     ..payload.addAll({
@@ -437,6 +437,21 @@ MessageRowData? _finishedHereOver(MessageRowData local, MessageRowData server) {
         kEndUnknownMetadataKey: true,
       },
     });
+}
+
+/// [server] with the follow-up questions [local] has, or null where it needs none of
+/// them. Open WebUI tells of them before it saves them: a copy read in between lacks
+/// them. The page keeps them the same way, for the same words.
+MessageRowData? _withFollowUpsTold(MessageRowData local, MessageRowData server) {
+  final told = local.payload['followUps'];
+  final saved = server.payload['followUps'] ?? server.payload['follow_ups'];
+  if (told is! List ||
+      told.isEmpty ||
+      saved is List && saved.isNotEmpty ||
+      local.content.trim() != server.content.trim()) {
+    return null;
+  }
+  return answerAt(server, server)..payload['followUps'] = told;
 }
 
 /// Whether [local], an answer that is finished here, or that this device refused
