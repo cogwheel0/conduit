@@ -53,6 +53,12 @@ part 'hermes_switch_asked_again_cases.dart';
 const _harbour = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const _pier = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const _asked = 'When is low tide?';
+
+HermesDesktopTokenSet _tokens(String refresh) => HermesDesktopTokenSet(
+  accessToken: 'invented-access',
+  refreshToken: refresh,
+  expiresAt: DateTime.utc(2100),
+);
 const _half = 'Low tide ';
 const _whole = 'Low tide is at noon.';
 
@@ -61,6 +67,15 @@ abstract class _Hermes {
   HermesBackendMode get mode;
   HermesBackendService client(HermesConfig config);
   bool get wasStopped;
+
+  /// Whether that client can't reach it.
+  bool away = false;
+
+  /// The tokens that client is given in place of its own on its first request.
+  HermesDesktopTokenSet? renewed;
+
+  /// The connections such clients were made from.
+  final leftClients = <HermesConfig>[];
   void says(String words);
   void ends();
 
@@ -315,6 +330,21 @@ final class _ApiClient extends HermesApiService {
   };
 }
 
+/// The client that tells [hermes] to stop.
+HermesBackendService _leftClient(
+  _Hermes hermes,
+  HermesConfig config,
+  HermesSavedSignIn? signIn,
+) {
+  hermes.leftClients.add(config);
+  if (hermes.away) throw StateError('out of reach');
+  final tokens = hermes.renewed;
+  if (tokens != null) {
+    signIn?.write(HermesDesktopCredentials(nativeTokens: tokens)).ignore();
+  }
+  return hermes.client(config);
+}
+
 /// The other Hermes, which has nothing of the chat.
 final class _Other extends HermesApiService {
   _Other(HermesConfig config) : super(config: config, dio: Dio());
@@ -424,11 +454,21 @@ final class _App {
               'hermes_api_key_v1:$id': 'invented-key',
               'hermes_session_key_v1:$id': 'memory',
             },
-            'hermes_desktop_credentials_v1:$_harbour':
-                '{"legacy_token":"invented-token","access_headers":{}}',
+            'hermes_desktop_credentials_v1:$_harbour': jsonEncode(
+              HermesDesktopCredentials(
+                legacyToken: 'invented-token',
+                nativeTokens: _tokens('first'),
+              ).toJson(),
+            ),
           }),
         ),
         cookieJarProvider.overrideWithValue(_Cookies()),
+        hostHermesConnectionRemovingProvider.overrideWithValue(
+          (_) => removal(),
+        ),
+        leftHermesClientProvider.overrideWithValue(
+          (config, signIn) => _leftClient(hermes, config, signIn),
+        ),
         directLocalDatabaseProvider.overrideWithValue(device),
         openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabase.new),
         appDatabaseProvider.overrideWithValue(database),
@@ -555,6 +595,9 @@ final class _App {
     await pumpEventQueue();
   }
 
+  /// What a deletion waits for before its change.
+  Future<void> Function() removal = () async {};
+
   ChatMessage get shown => app.read(chatMessagesProvider).last;
 
   Future<int> kept() async =>
@@ -657,12 +700,80 @@ void main() {
           check(it.hermes.wasStopped).isTrue();
           check(it.shown.isStreaming).isFalse();
         });
+
+        fakeTimeTest('come back to with its chat closed, it is stopped as the connection '
+            'is $what', () async {
+          final it = await _App.answering(hermes());
+          it.app.read(activeConversationProvider.notifier).clear();
+          await it.switchTo(_pier);
+          await it.switchTo(_harbour);
+          await Future<void>.delayed(const Duration(seconds: 20));
+          check(it.hermes.wasStopped).isFalse();
+          await goes(it);
+          await pumpEventQueue();
+          check(it.hermes.wasStopped).isTrue();
+        });
+
+        // Only the connection in use is signed out of.
+        if (what == 'signed out of') continue;
+        for (final away in [false, true]) {
+          fakeTimeTest('left at it, it is ${away ? 'let be' : 'stopped'} once the '
+              'connection is $what${away ? ' and out of reach' : ''}', () async {
+            final it = await _App.answering(hermes());
+            await it.switchTo(_pier);
+            it.hermes.away = away;
+            await goes(it);
+            await pumpEventQueue();
+            check(it.hermes.leftClients.single)
+              ..has((c) => c.baseUrl, 'baseUrl').equals('https://harbour.example')
+              ..has((c) => c.apiKey, 'apiKey').equals('invented-key');
+            check(it.hermes.wasStopped).equals(!away);
+          });
+        }
       }
 
-      fakeTimeTest('left at a connection that is then deleted, it stays as the words so '
+      fakeTimeTest('left as the deletion of its connection waits, it is stopped', () async {
+        final it = await _App.answering(hermes());
+        final removing = Completer<void>();
+        it.removal = () => removing.future;
+        final deleted = it.connections.deleteConnection(_harbour);
+        await it.switchTo(_pier);
+        check(it.hermes.wasStopped).isFalse();
+        removing.complete();
+        await deleted;
+        await pumpEventQueue();
+        check(it.hermes.wasStopped).isTrue();
+      });
+
+      for (final (what, changes) in <(String, Future<void> Function(_App it))>[
+        ('a connection', (it) async {}),
+        ('one just deleted', (it) => it.connections.deleteConnection(_harbour)),
+        (
+          'one whose change is still under way',
+          (it) async => it.connections
+              .saveConnection(
+                connectionId: _harbour,
+                baseUrl: 'https://quay.example',
+              )
+              .ignore(),
+        ),
+      ]) {
+        fakeTimeTest('left at $what, nothing of it goes out as all app data is cleared',
+            () async {
+          final it = await _App.answering(hermes());
+          await it.switchTo(_pier);
+          await changes(it);
+          await it.connections.blockMutationsForAppDataClear();
+          await pumpEventQueue();
+          check(it.hermes.wasStopped).isFalse();
+        });
+      }
+
+      fakeTimeTest('left at a connection out of reach that is then deleted, it stays as the words so '
           'far, and nobody waits for more', () async {
         final it = await _App.answering(hermes());
         await it.switchTo(_pier);
+        it.hermes.away = true;
         await it.connections.deleteConnection(_harbour);
         await Future<void>.delayed(const Duration(minutes: 1));
         check((await it.stored()).content.trim()).equals(_half.trim());
@@ -705,6 +816,40 @@ void main() {
         await Future<void>.delayed(const Duration(minutes: 9));
         check(await it.stored()).equals((content: _whole, done: true));
       });
+    });
+  }
+
+  for (final (what, stays, goes) in <(String, bool, Future<void> Function(_App it))>[
+    ('Hermes is turned off', true, (it) => it.connections.setEnabled(false)),
+    (
+      'the connection takes another profile',
+      true,
+      (it) => it.connections.saveConnection(
+        connectionId: _harbour,
+        baseUrl: 'https://harbour.example',
+        desktopProfile: 'night',
+      ),
+    ),
+    (
+      'the connection takes another address',
+      false,
+      (it) => it.connections.saveConnection(
+        connectionId: _harbour,
+        baseUrl: 'https://quay.example',
+      ),
+    ),
+  ]) {
+    fakeTimeTest('a sign-in that is renewed to stop an answer is '
+        '${stays ? 'kept' : 'not kept for another server'} as $what', () async {
+      final it = await _App.answering(_Gateway(authority: true));
+      await it.switchTo(_pier);
+      it.hermes.renewed = _tokens('renewed');
+      await goes(it);
+      await pumpEventQueue();
+      check(it.hermes.wasStopped).isTrue();
+      final saved = await it.connections.savedConnectionConfig(_harbour);
+      check(saved.desktopCredentials?.nativeTokens?.refreshToken)
+          .equals(stays ? 'renewed' : null);
     });
   }
 
