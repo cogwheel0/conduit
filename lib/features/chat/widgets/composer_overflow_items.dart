@@ -413,6 +413,8 @@ List<ComposerOverflowItem> buildComposerOverflowToolItems({
         label: tool.name,
         subtitle: tool.needsSignIn
             ? l10n.signIn
+            : directMcpToolIsAway(tool)
+            ? l10n.pushFailureServerUnreachable
             : composerOverflowToolDescription(tool),
         cupertinoIcon: composerOverflowToolCupertinoIcon(tool),
         materialIcon: composerOverflowToolMaterialIcon(tool),

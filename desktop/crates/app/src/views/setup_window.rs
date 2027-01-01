@@ -839,6 +839,48 @@ mod choice_tests {
     };
     use crate::views::forms;
 
+    /// What the sign-in through the server's own page came to, in a window too low for
+    /// the form: each time anew.
+    #[gpui_kit::test]
+    fn why_a_sign_in_ended_comes_into_view(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+        use crate::views::sheet::bench::drawn;
+        let daemon = FakeDaemon::new();
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let ended = list(vec![account("a", "Avery", true, false)]);
+        stores.accounts.update(cx, |a, cx| a.adopt(ended, cx));
+        (stores.connection).update(cx, |c, _| c.set_starting_for_test());
+        (stores.session).update(cx, |s, cx| s.preview_route(Some(Route::SignIn), cx));
+        let (view, vcx) = cx.add_window_view(|window, cx| SetupWindow::new(stores, window, cx));
+        vcx.simulate_resize(gpui_kit::size(px(520.), px(260.)));
+        drawn(vcx);
+        let page = view.read_with(vcx, |s, cx| s.page(cx));
+        assert_eq!(page, Page::SignIn);
+        let (form, scroll) = view.read_with(vcx, |s, _| (s.sign_in.clone(), s.scroll.clone()));
+        for press in 1..=2 {
+            form.update(vcx, |f, cx| {
+                crate::views::sheet::asked(cx);
+                f.note = Some("Sign-in cancelled".into());
+                cx.notify();
+            });
+            drawn(vcx);
+            let said = vcx.debug_bounds("form-answer").expect("the note");
+            let seen = scroll.bounds();
+            assert!(
+                said.top() >= seen.top() && said.bottom() <= seen.bottom(),
+                "{press}: {said:?} in {seen:?}"
+            );
+            assert!(scroll.offset().y < px(0.), "the premise: it lay below");
+            scroll.set_offset(gpui_kit::point(px(0.), px(0.)));
+            view.update(vcx, |_, cx| cx.notify());
+            drawn(vcx);
+        }
+    }
+
     /// Closed by hand, with its button or by key, the window ends the sign-in
     /// under way, though the app's state goes on holding its view.
     #[gpui_kit::test]

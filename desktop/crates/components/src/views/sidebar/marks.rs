@@ -31,7 +31,7 @@ pub fn row_mark(chat: &ChatRow, state: RowState) -> RowMark {
         RowMark::Waiting
     } else if chat.streaming || chat.working {
         RowMark::Working
-    } else if chat.unread && !state.selected {
+    } else if chat.shows_unread(state.selected) {
         RowMark::Unread
     } else if chat.pinned {
         RowMark::Pinned

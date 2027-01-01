@@ -37,8 +37,11 @@ use super::rpc::Rpc;
 use super::session::coming_back::Following;
 use super::session::{Backend, Route};
 
+mod hermes_back;
 mod hermes_connection;
 pub use hermes_connection::once_hermes_read;
+mod marks_here;
+use marks_here::MarksHere;
 mod offered;
 mod terminal_pick;
 pub use offered::{go_order, visible_areas, workspace_sections};
@@ -64,9 +67,8 @@ struct HermesMarkAll {
     /// The sessions unread when it began: they show as read until it
     /// answers.
     held: std::collections::HashSet<String>,
-    /// The sessions marked unread here when it began (their dot shows while
-    /// open): kept for those it could not mark.
-    unread_here: std::collections::HashSet<String>,
+    /// The sessions marked here when it began, each with this mark's number.
+    marks: Vec<(String, u64)>,
 }
 
 #[derive(Default)]
@@ -86,7 +88,7 @@ pub struct AreasStore {
     hermes_hidden_known: Vec<HermesSessionDto>,
     /// Hermes sessions marked unread here: their dot shows even while they
     /// are open, until they are opened again.
-    hermes_unread_here: std::collections::HashSet<String>,
+    hermes_unread_here: MarksHere,
     /// Mark All as Read on Hermes's side while it runs (one at a time).
     hermes_mark_all: Option<HermesMarkAll>,
     hermes_marks_asked: u64,
@@ -116,6 +118,8 @@ pub struct AreasStore {
     hermes_out: bool,
     /// Somebody asked for the one that is out, or for one it replaced.
     hermes_asked: bool,
+    /// What failed is being read as the gateway comes back.
+    hermes_returning: super::list_retry::Returning,
 }
 
 impl AreasStore {
@@ -157,17 +161,23 @@ impl AreasStore {
     /// Session `id` was marked unread here (`true`), or read or opened
     /// again (`false`).
     pub fn hermes_marked_unread_here(&mut self, id: &str, unread: bool) {
-        if unread {
-            self.hermes_unread_here.insert(id.to_string());
-        } else {
-            self.hermes_unread_here.remove(id);
-        }
+        self.hermes_unread_here.set(id, unread);
+    }
+
+    /// Hermes is asked to mark session `id`, which shows so at once. Answers with
+    /// the mark's number, for [`Self::hermes_mark_ended`].
+    pub fn ask_hermes_mark(&mut self, id: &str, unread: bool) -> u64 {
+        self.hermes_unread_here.ask(id, unread)
+    }
+
+    pub fn hermes_mark_ended(&mut self, number: u64, kept: bool) {
+        self.hermes_unread_here.ended(number, kept);
     }
 
     /// Whether session `id` shows its unread dot while open: the gateway
     /// says it is unread, and it was marked so here.
     pub fn hermes_unread_while_open(&self, id: &str) -> bool {
-        self.hermes_unread_here.contains(id)
+        self.hermes_unread_here.shows(id)
     }
 
     /// The Hermes list as an action on a session answered it.
@@ -225,7 +235,7 @@ impl AreasStore {
                 .filter(|s| s.unread == Some(true))
                 .map(|s| s.id.clone())
                 .collect(),
-            unread_here: std::mem::take(&mut self.hermes_unread_here),
+            marks: self.hermes_unread_here.ask_all_read(),
         });
         if let Some(mut sessions) = self.hermes.take() {
             self.hold_marking(&mut sessions);
@@ -254,18 +264,17 @@ impl AreasStore {
                                 .filter(|s| s.unread == Some(true))
                                 .map(|s| s.id.as_str())
                                 .collect();
-                            for id in mark
-                                .unread_here
-                                .iter()
-                                .filter(|id| still.contains(&id.as_str()))
-                            {
-                                s.hermes_unread_here.insert(id.clone());
+                            for (id, number) in &mark.marks {
+                                let kept = !still.contains(&id.as_str());
+                                s.hermes_mark_ended(*number, kept);
                             }
                             s.adopt_hermes(marked.sessions.clone(), cx);
                         }
                         Err(e) => {
                             log::warn!("hermes.markAllRead: {e}");
-                            s.hermes_unread_here.extend(mark.unread_here);
+                            for (_, number) in &mark.marks {
+                                s.hermes_mark_ended(*number, false);
+                            }
                             s.refresh(Area::Hermes, cx);
                         }
                     }
@@ -349,9 +358,13 @@ impl AreasStore {
                 self.hermes = None;
                 self.hermes_out = false;
                 self.hermes_asked = false;
+                self.hermes_returning = Default::default();
                 self.hermes_hidden = None;
                 self.hermes_hidden_known.clear();
-                self.hermes_unread_here.clear();
+                // Mark All as Read, still out, ends the marks made before it.
+                if self.hermes_mark_all.is_none() {
+                    self.hermes_unread_here.clear();
+                }
             }
             Area::Terminal => {
                 self.terminals = None;
@@ -399,11 +412,11 @@ impl AreasStore {
     }
 
     /// Whether Hermes's conversations, and the archived ones with them, are
-    /// being read because somebody asked: neither's failure shows then. One
-    /// read by itself (an event, the network's return) leaves it on screen,
-    /// or it would come and go with each.
+    /// being read because somebody asked, or the gateway is back: neither's
+    /// failure shows then. One read by itself (an event, the network's return)
+    /// leaves it on screen, or it would come and go with each.
     pub fn hermes_asked(&self) -> bool {
-        self.hermes_out && self.hermes_asked
+        self.hermes_out && (self.hermes_asked || self.hermes_returning.quiet())
     }
 
     /// Hermes's conversations are read once more when they, or the archived
@@ -513,6 +526,7 @@ impl AreasStore {
                                     s.failed.insert(Area::Hermes);
                                 }
                             }
+                            s.hermes_read_ended(cx);
                             s.changed(cx);
                         }
                     })

@@ -70,6 +70,7 @@ import 'package:conduit_core/features/hermes/models/hermes_approval_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
+import 'package:conduit_core/models/machine_id.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
