@@ -64,6 +64,8 @@ import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/folder_icons.dart'
+    show normalizeFolderIconAlias;
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/server_about_info.dart';
 import 'package:conduit_core/models/server_memory.dart';
@@ -109,7 +111,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
 import 'package:conduit_core/utils/list_repeats.dart';
 
-import 'package:conduit_core/utils/read_settled.dart' show readFirstAnswer;
+import 'package:conduit_core/utils/read_settled.dart'
+    show readFirstAnswer, readSettled;
 import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
@@ -132,11 +135,14 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
 import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        ChatModelRead,
         ChatMutationOwnerToken,
         captureChatMutationOwner,
+        chatMessagesProvider,
         chatMutationTokenStillActive,
         chatOwnsSelection,
         folderModelLookupProvider,
+        folderBeforeDefault,
         chatSessionRegistryProvider,
         keepOpenWebUiUserSettings,
         openChatIsOn,
@@ -226,7 +232,9 @@ part 'app_providers_current_user.dart';
 part 'app_providers_default_model.dart';
 part 'app_providers_feature_availability.dart';
 part 'app_providers_folder_changes.dart';
+part 'app_providers_folder_conversations.dart';
 part 'app_providers_mark_read.dart';
+part 'app_providers_known_default.dart';
 part 'app_providers_model_selection.dart';
 part 'app_providers_models.dart';
 part 'app_providers_new_chat_folder.dart';

@@ -22,6 +22,7 @@ use gpui_kit::{Action, App, AsyncApp, Window};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::hermes_admin::follow::{tell, unless_left};
 use crate::stores::navigation::{AreaItem, Selection};
 
 /// One command on a room.
@@ -123,10 +124,6 @@ pub fn bot_menu(name: &str, l: &L10n) -> NativeMenu {
     )
 }
 
-fn toast(stores: &Stores, level: NoticeLevel, text: String, cx: &mut App) {
-    stores.toasts.update(cx, |t, cx| t.show(level, text, cx));
-}
-
 /// What a failed room action says: Hermes's own reason when it gave one.
 pub fn failure_text(error: &RpcError, l: &L10n) -> String {
     match error.args.get("detail") {
@@ -159,6 +156,7 @@ pub fn open_bot(stores: &Stores, name: &str, cx: &mut App) {
         name: name.to_string(),
         connection: rooms.read(cx).connection(),
     });
+    let opened = stores.hermes_admin.read(cx).opened();
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
@@ -183,10 +181,12 @@ pub fn open_bot(stores: &Stores, name: &str, cx: &mut App) {
                 Err(e) => {
                     log::warn!("hermes.bots.open: {e}");
                     if crate::stores::hermes_signed_out(&e) {
-                        return crate::views::hermes_sign_in::tell(&stores, cx);
+                        let of = stores.clone();
+                        let say = move |cx: &mut App| crate::views::hermes_sign_in::tell(&of, cx);
+                        return unless_left(&stores, &opened, say, cx);
                     }
                     let text = bot_open_failure_text(&e, cx.l10n());
-                    toast(&stores, NoticeLevel::Warning, text, cx);
+                    tell(&stores, &opened, NoticeLevel::Warning, text, cx);
                 }
             }
         });
@@ -223,21 +223,29 @@ pub fn stop(stores: &Stores, room_id: &str, cx: &mut App) {
         room_id: room_id.to_string(),
         connection: stores.hermes_rooms.read(cx).connection(),
     });
+    let opened = stores.hermes_admin.read(cx).opened();
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| {
             let l = cx.l10n().clone();
             match result {
-                Ok(stopped) => toast(
+                Ok(stopped) => tell(
                     &stores,
+                    &opened,
                     NoticeLevel::Info,
                     l.hermes_room_stopped_count(stopped.stopped),
                     cx,
                 ),
                 Err(e) => {
                     log::warn!("hermes.rooms.stop: {e}");
-                    toast(&stores, NoticeLevel::Warning, failure_text(&e, &l), cx);
+                    tell(
+                        &stores,
+                        &opened,
+                        NoticeLevel::Warning,
+                        failure_text(&e, &l),
+                        cx,
+                    );
                 }
             }
         });
@@ -279,6 +287,7 @@ pub fn confirm_disband_then(
     // moved on (another account, gateway or connection).
     let connection = stores.hermes_rooms.read(cx).connection();
     let bound = stores.hermes_rooms.read(cx).generation();
+    let opened = stores.hermes_admin.read(cx).opened();
     let ask = present_sheet(window, spec, cx);
     let stores = stores.clone();
     let room_id = room_id.to_string();
@@ -318,7 +327,7 @@ pub fn confirm_disband_then(
             Err(e) => {
                 log::warn!("hermes.rooms.disband: {e}");
                 let text = failure_text(&e, &cx.l10n().clone());
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
     })
@@ -335,13 +344,14 @@ pub fn continue_discussion(stores: &Stores, room_id: &str, discussion: &str, cx:
         discussion_event_id: discussion.to_string(),
         connection: stores.hermes_rooms.read(cx).connection(),
     });
+    let opened = stores.hermes_admin.read(cx).opened();
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         if let Err(e) = call.await {
             log::warn!("hermes.rooms.continue: {e}");
             cx.update(|cx| {
                 let text = failure_text(&e, &cx.l10n().clone());
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             });
         }
     })
@@ -360,6 +370,7 @@ pub fn answer(
         return;
     };
     let call = rpc.call::<methods::HermesRoomsAnswer>(&answer);
+    let opened = stores.hermes_admin.read(cx).opened();
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
@@ -368,7 +379,7 @@ pub fn answer(
             if let Err(e) = result {
                 log::warn!("hermes.rooms.answer: {e}");
                 let text = failure_text(&e, &cx.l10n().clone());
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
     })
@@ -405,6 +416,69 @@ mod tests {
                 .read_with(vcx, |n, _| n.selection().clone()),
             shown
         );
+    }
+
+    /// What a gateway said of a room is told while its connection is in use, not under
+    /// the next one: its words can name a bot or a room.
+    #[gpui_kit::test]
+    fn a_rooms_refusal_is_not_told_under_another_connection(cx: &mut TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let connect = |id: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            let list = serde_json::from_value(serde_json::json!({
+                "enabled": true, "activeId": id, "connection": format!("run1:{id}"),
+                "connections": [
+                    {"id": "a", "name": "Potting shed", "active": id == "a"},
+                    {"id": "b", "name": "Greenhouse", "active": id == "b"},
+                ],
+            }));
+            (stores.hermes_admin).update(vcx, |h, cx| h.adopt_connections(list.unwrap(), cx));
+            vcx.run_until_parked();
+        };
+        let refused = || {
+            let mut e = conduit_daemon::protocol::error("resource.conflict", "refused");
+            e.args.insert("detail".into(), "Heron is busy".into());
+            e
+        };
+        for late in [false, true] {
+            connect("a", vcx);
+            stores.toasts.update(vcx, |t, _| t.toasts.clear());
+            daemon.once::<methods::HermesRoomsStop>(Err(refused()));
+            daemon.once::<methods::HermesRoomsContinue>(Err(refused()));
+            daemon.once::<methods::HermesRoomsAnswer>(Err(refused()));
+            let held = (
+                daemon.hold::<methods::HermesRoomsStop>(),
+                daemon.hold::<methods::HermesRoomsContinue>(),
+                daemon.hold::<methods::HermesRoomsAnswer>(),
+            );
+            let over = std::rc::Rc::new(std::cell::Cell::new(false));
+            let done = over.clone();
+            let answer = conduit_protocol::HermesRoomAnswer {
+                room_id: "r1".into(),
+                task_id: "t1".into(),
+                execution_generation: 1,
+                choice: Some("once".into()),
+                connection: None,
+            };
+            vcx.update(|_, cx| {
+                super::stop(&stores, "r1", cx);
+                super::continue_discussion(&stores, "r1", "d1", cx);
+                super::answer(&stores, answer, move |_| done.set(true), cx);
+            });
+            vcx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::HermesRoomsStop>().len(),
+                1 + usize::from(late)
+            );
+            if late {
+                connect("b", vcx);
+            }
+            drop(held);
+            vcx.run_until_parked();
+            // The same words one after another show as one.
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            assert_eq!(told, usize::from(!late), "late {late}");
+            assert!(over.get(), "its card waits on");
+        }
     }
 
     #[gpui_kit::test]

@@ -62,6 +62,7 @@ use crate::stores::pressed::Pressed;
 use crate::stores::rpc::Rpc;
 use crate::stores::session::SessionEvent;
 use crate::views::settings::controls::{self, Choice};
+use crate::views::status::EndRoom;
 
 pub use editor::{EditorEvent, ItemEditor};
 
@@ -1050,8 +1051,11 @@ impl WorkspacePane {
                 };
                 if Some(next) != current {
                     let id = shown[next].id.clone();
-                    self.scroll
-                        .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+                    let bottom = px((next + 1) as f32 * ROW_HEIGHT);
+                    if !EndRoom::clear(&self.scroll, bottom, cx) {
+                        self.scroll
+                            .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+                    }
                     // The pane has the keyboard, not the row: say which.
                     let name = display_name(&shown[next]);
                     crate::views::a11y::announce_row(&name, next, shown.len(), cx);
@@ -1436,7 +1440,7 @@ impl WorkspacePane {
             .map(|i| {
                 if i < shown.len() {
                     self.row(&shown[i], i, window, cx)
-                } else if more_row {
+                } else if more_row && i == shown.len() {
                     self.more_row(&list, cx)
                 } else {
                     div().into_any_element()
@@ -1536,6 +1540,7 @@ impl WorkspacePane {
                 "workspace-row".into(),
                 index as u64,
             ))
+            .debug_selector(|| format!("page-row-{index}"))
             .role(Role::Row)
             .aria_label(label)
             .aria_selected(selected)
@@ -1719,7 +1724,9 @@ impl WorkspacePane {
                 })
                 .into_any_element();
         }
-        let sizes = Rc::new(vec![size(px(LIST_WIDTH), px(ROW_HEIGHT)); count]);
+        let mut sizes = vec![size(px(LIST_WIDTH), px(ROW_HEIGHT)); count];
+        sizes.extend(EndRoom::row(LIST_WIDTH, cx));
+        let sizes = Rc::new(sizes);
         v_virtual_list(
             cx.entity(),
             "workspace-rows",

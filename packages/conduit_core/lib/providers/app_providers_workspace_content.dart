@@ -379,29 +379,57 @@ class Folders extends _$Folders {
     await saveFolderExpanded(folderId, isExpanded);
   }
 
-  /// Renames a folder the account owns. Returns false, sending nothing, when
-  /// the trimmed [name] is the one it has.
+  Future<bool> renameFolder(String id, String name) =>
+      editFolder(id, name: name);
+
+  /// Gives a folder the account owns another [name] or [icon] (an alias of
+  /// [normalizeFolderIconAlias], or empty for none). Returns false, sending
+  /// nothing, when it has the trimmed name and the icon.
   ///
   /// Throws [FolderActionException] before sending anything when it cannot be
-  /// done; a refusal from the server is rethrown as it came.
-  Future<bool> renameFolder(String id, String name) async {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) {
+  /// done, and when only the server knows that the name is taken; any other
+  /// refusal from there is rethrown as it came.
+  Future<bool> editFolder(String id, {String? name, String? icon}) async {
+    final trimmed = name?.trim();
+    if (trimmed != null && trimmed.isEmpty) {
       throw const FolderActionException(FolderActionFailure.emptyName);
     }
     return _changeFolders((account, folders) async {
       final folder = _ownFolder(folders, id);
-      if (folder.name == trimmed) return false;
-      _refuseTakenName(
-        folders,
-        name: trimmed,
-        parentId: folder.parentId,
-        except: id,
+      // One it has is not sent: it would undo what another device changed since.
+      final newName = trimmed == folder.name ? null : trimmed;
+      final had = normalizeFolderIconAlias(folder.meta?['icon']?.toString());
+      final newIcon = icon == (had ?? '') ? null : icon;
+      if (newName == null && newIcon == null) return false;
+      if (newName != null) {
+        _refuseTakenName(
+          folders,
+          name: newName,
+          parentId: folder.parentId,
+          except: id,
+        );
+      }
+      Folder edited(Folder current) => current.copyWith(
+        name: newName ?? current.name,
+        meta: newIcon == null
+            ? current.meta
+            : {...?current.meta, 'icon': newIcon},
       );
-      Folder renamed(Folder current) => current.copyWith(name: trimmed);
-      await _changeAtOnce(account, _FolderChange.of(id, 'name', renamed), () async {
-        await account.send((api) => api.updateFolder(id, name: trimmed));
-        await _storeConfirmed(account, id, renamed, name: Value(trimmed));
+      await _changeAtOnce(account, _FolderChange.of(id, 'name', edited), () async {
+        await account.send(
+          (api) => api.updateFolder(
+            id,
+            name: newName,
+            meta: newIcon == null ? null : edited(folder).meta,
+          ),
+        );
+        await _storeConfirmed(
+          account,
+          id,
+          edited,
+          name: Value.absentIfNull(newName),
+          icon: newIcon,
+        );
       });
       return true;
     });
@@ -450,7 +478,7 @@ class Folders extends _$Folders {
     });
   }
 
-  /// A rename or move the server took: shown at once, and stored over the
+  /// An edit or move the server took: shown at once, and stored over the
   /// row as it is when the answer arrives, under the folder's lock. The list
   /// here can lag the database, and writing its copy back would drop what
   /// was stored meanwhile (an unsent project edit's dirty mark).
@@ -460,6 +488,7 @@ class Folders extends _$Folders {
     Folder Function(Folder folder) shown, {
     Value<String> name = const Value.absent(),
     Value<String?> parentId = const Value.absent(),
+    String? icon,
   }) async {
     if (account.isCurrent) {
       final current = _known;
@@ -471,10 +500,11 @@ class Folders extends _$Folders {
     await account.store(
       (db) => folderLocksOf(db).runExclusive(id, () async {
         if (!account.mayStore) return;
-        await db.foldersDao.recordServerNameOrParent(
+        await db.foldersDao.recordServerEdit(
           id,
           name: name,
           parentId: parentId,
+          icon: icon,
         );
       }),
     );
@@ -523,6 +553,7 @@ class Folders extends _$Folders {
   ///
   /// Throws [OpenWebUiAccountChangedException] when the account changed
   /// meanwhile: the next one does not list the folder.
+  /// Throws [FolderActionException] when the server has one of that name there.
   Future<Folder> createFolder(String name, {String? parentId}) {
     final container = ref.container;
     return OpenWebUiAccountHold.during(
@@ -530,8 +561,12 @@ class Folders extends _$Folders {
       (account) => container
           .read(foldersBeingMadeProvider.notifier)
           ._during(account, name, parentId, (wasListed) async {
-            final created = await account.send(
-              (api) => api.createFolder(name: name, parentId: parentId),
+            final created = await _tellTaken(
+              account,
+              container,
+              account.send(
+                (api) => api.createFolder(name: name, parentId: parentId),
+              ),
             );
             final folder = Folder.fromJson(Map<String, dynamic>.from(created));
             account.require();
@@ -613,13 +648,37 @@ class Folders extends _$Folders {
         final folders = await _listed(container);
         account.require();
         if (container.read(apiServiceProvider) != null) {
-          return change(account, folders);
+          return _tellTaken(account, container, change(account, folders));
         }
         // The client went while they were read, and its folders with it.
         await account.send((_) async {});
         account.require();
       }
     });
+  }
+
+  /// [change], with the server's refusal of a name as the one from here. The
+  /// folder that has it came from elsewhere and is not listed yet: the list is
+  /// read again, or the next try would be sent and refused as well.
+  static Future<T> _tellTaken<T>(
+    OpenWebUiAccountHold account,
+    ProviderContainer container,
+    Future<T> change,
+  ) async {
+    try {
+      return await change;
+    } on DioException catch (error) {
+      final said = error.response?.data;
+      if (error.response?.statusCode != 400 ||
+          said is! Map ||
+          !'${said['detail']}'.contains('Folder already exists')) {
+        rethrow;
+      }
+      if (account.isCurrent) {
+        refreshConversationsCache(container, includeFolders: true);
+      }
+      throw const FolderActionException(FolderActionFailure.nameTaken);
+    }
   }
 
   /// The folders, listened to while they are read: a read cut off by a rebuild
@@ -651,9 +710,35 @@ class Folders extends _$Folders {
     return folder;
   }
 
+  /// Whether another folder beside folder [id] has [name], as far as the list
+  /// knows: a form can say so before it goes.
+  bool nameIsTaken(String id, String name) {
+    final folders = state.asData?.value ?? const <Folder>[];
+    final folder = folders.where((f) => f.id == id).firstOrNull;
+    return folder != null &&
+        folder.name != name.trim() &&
+        _isTaken(
+          folders,
+          name: name.trim(),
+          parentId: folder.parentId,
+          except: id,
+        );
+  }
+
+  static void _refuseTakenName(
+    List<Folder> folders, {
+    required String name,
+    required String? parentId,
+    required String except,
+  }) {
+    if (_isTaken(folders, name: name, parentId: parentId, except: except)) {
+      throw const FolderActionException(FolderActionFailure.nameTaken);
+    }
+  }
+
   /// Open WebUI keeps one folder of a name (in any case) per parent, and
   /// answers a second with a bare 400.
-  static void _refuseTakenName(
+  static bool _isTaken(
     List<Folder> folders, {
     required String name,
     required String? parentId,
@@ -663,16 +748,13 @@ class Folders extends _$Folders {
     String? parentOf(String? id) => id == null || id.isEmpty ? null : id;
     final lower = name.toLowerCase();
     final parent = parentOf(parentId);
-    final taken = folders.any(
+    return folders.any(
       (f) =>
           f.id != except &&
           !f.shared &&
           parentOf(f.parentId) == parent &&
           f.name.toLowerCase() == lower,
     );
-    if (taken) {
-      throw const FolderActionException(FolderActionFailure.nameTaken);
-    }
   }
 
   void removeFolder(String id) {

@@ -21,6 +21,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         ChatSendNotSent,
         ChatSendOwner,
         HermesTurnRefused,
+        HermesTurnStopped,
         LibreChatReplyRunningException,
         captureChatSendOwner,
         chatMessagesProvider,
@@ -228,7 +229,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
   void _sayNotSent(Object refusal) {
     final l10n = AppLocalizations.of(context)!;
     switch (refusal) {
-      case _SaidNo():
+      case _SaidNo() || HermesTurnStopped():
         break;
       case ChatBackendNotReadyException():
         showChatBackendNotReady(context, refusal.reason);

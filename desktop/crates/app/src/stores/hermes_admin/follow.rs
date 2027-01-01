@@ -1,10 +1,58 @@
 //! The store as Hermes changes, and as what could not be read can be again.
 
-use gpui_kit::Context;
+use conduit_protocol::NoticeLevel;
+use gpui_kit::{App, Context};
 
-use super::{HermesAdminStore, Loaded};
+use super::{HermesAdminStore, Loaded, Opened};
+use crate::stores::Stores;
+
+/// Says what came of something asked while `opened` was in use. Not once another
+/// connection is: the daemon refuses its late answer then, also where it went
+/// through, and Hermes's words or a name in it are the last one's.
+///
+/// While a switch to another is on its way it waits for that to end: the switch cuts
+/// the last one's socket, and with it what was asked there, before it is through.
+pub fn tell(stores: &Stores, opened: &Opened, level: NoticeLevel, text: String, cx: &mut App) {
+    let (admin, toasts) = (stores.hermes_admin.clone(), stores.toasts.clone());
+    let asked = opened.clone();
+    let say = move |cx: &mut App| {
+        if !admin.read(cx).is_another(&asked) {
+            toasts.update(cx, |t, cx| t.show(level, text, cx));
+        }
+    };
+    unless_left(stores, opened, say, cx);
+}
+
+/// [`tell`] for what `say` says in its own way. The daemon's name for a connection isn't
+/// asked about: that changes as it starts anew.
+pub fn unless_left(
+    stores: &Stores,
+    opened: &Opened,
+    say: impl FnOnce(&mut App) + 'static,
+    cx: &mut App,
+) {
+    let admin = &stores.hermes_admin;
+    if admin.read(cx).leaves(opened) {
+        admin.update(cx, |a, _| a.tell_later(opened.clone(), Box::new(say)));
+    } else if !admin.read(cx).is_another_saved(opened) {
+        say(cx);
+    }
+}
 
 impl HermesAdminStore {
+    /// Whether another connection than `opened` is in use now. Not while that isn't
+    /// known, as a daemon starts again.
+    pub fn is_another(&self, opened: &Opened) -> bool {
+        self.is_another_saved(opened)
+            || (self.connections.as_ref())
+                .is_some_and(|l| opened.active_id.is_some() && l.connection != opened.connection)
+    }
+
+    fn is_another_saved(&self, opened: &Opened) -> bool {
+        (self.connections.as_ref())
+            .is_some_and(|l| opened.active_id.is_some() && l.active_id != opened.active_id)
+    }
+
     /// The daemon said Hermes changed (another window's action, a run that
     /// ended), and which connection is in use `now`, where it names one: what
     /// is shown, or being read, is read again.
@@ -227,5 +275,32 @@ mod tests {
             s.adopt_connections(connections("c"), cx);
             assert!(s.in_use_known());
         });
+    }
+
+    /// The daemon names a connection anew as it starts again. What says so itself is
+    /// told then too, and nothing under another saved one.
+    #[gpui_kit::test]
+    fn a_connection_named_anew_is_the_same_saved_one(cx: &mut TestAppContext) {
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let uses = |id: &str, run: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            let list = HermesConnections {
+                connection: Some(format!("{run}:{id}")),
+                ..connections(id)
+            };
+            (stores.hermes_admin).update(vcx, |s, cx| s.adopt_connections(list, cx));
+        };
+        uses("a", "run1", vcx);
+        let opened = stores.hermes_admin.read_with(vcx, |s, _| s.opened());
+        for (id, run, said) in [
+            ("a", "run1", true),
+            ("a", "run2", true),
+            ("b", "run2", false),
+        ] {
+            uses(id, run, vcx);
+            let told = std::rc::Rc::new(std::cell::Cell::new(false));
+            let tells = told.clone();
+            vcx.update(|_, cx| unless_left(&stores, &opened, move |_| tells.set(true), cx));
+            assert_eq!(told.get(), said, "{run}:{id}");
+        }
     }
 }

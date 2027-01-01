@@ -5,7 +5,6 @@ import '../../theme/theme_extensions.dart';
 import '../adaptive_route_shell.dart';
 import '../adaptive_toolbar_components.dart';
 import '../chrome_gradient_fade.dart';
-import '../measure_size.dart';
 import '../platform_ui/platform_ui.dart';
 import 'utility_grouped_surfaces.dart';
 
@@ -43,6 +42,8 @@ class UtilityPageScaffold extends StatefulWidget {
     this.onTitleLongPress,
     this.trailing,
     this.notice,
+    this.onNoticeTooTall,
+    this.noticeTakesPress = false,
     this.largeTitle = false,
     this.largeTitleHeader,
     this.systemListMargins = false,
@@ -97,6 +98,8 @@ class UtilityPageScaffold extends StatefulWidget {
     Color? backgroundColor,
     Widget? trailing,
     Widget? notice,
+    VoidCallback? onNoticeTooTall,
+    bool noticeTakesPress = false,
     EdgeInsetsGeometry? contentPadding,
   }) => UtilityPageScaffold._(
     key: key,
@@ -107,6 +110,8 @@ class UtilityPageScaffold extends StatefulWidget {
     backgroundColor: backgroundColor,
     trailing: trailing,
     notice: notice,
+    onNoticeTooTall: onNoticeTooTall,
+    noticeTakesPress: noticeTakesPress,
     contentPadding: contentPadding,
   );
 
@@ -127,6 +132,13 @@ class UtilityPageScaffold extends StatefulWidget {
   /// edge: no row moves for it, and one under it still takes the press meant for
   /// it. The page's end can be brought clear of it.
   final Widget? notice;
+
+  /// Called when [notice] takes more than half of the page: nothing there would
+  /// scroll it, so it belongs in the content.
+  final VoidCallback? onNoticeTooTall;
+
+  /// Whether [notice] is something to press, and takes the press itself.
+  final bool noticeTakesPress;
 
   /// On iOS, shows [title] as a large title at the top of the content, and
   /// in the bar, semibold, only once the large title has scrolled under it.
@@ -158,6 +170,32 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
   /// The room below the content for [UtilityPageScaffold.notice]. It stays once
   /// that is gone, or a page at its end would move.
   double _noticeRoom = 0;
+  final GlobalKey _noticeKey = GlobalKey();
+
+  /// How tall the page was as the notice last fitted.
+  double _noticePage = 0;
+
+  void _placeNotice(double page) {
+    final height = _noticeKey.currentContext?.size?.height;
+    if (!mounted || height == null) return;
+    if (widget.onNoticeTooTall case final tell? when height > page / 2) {
+      tell();
+      // The keyboard came: what is typed in stays above it.
+      if (page < _noticePage) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final field = FocusManager.instance.primaryFocus?.context;
+          if (field == null || !field.mounted) return;
+          Scrollable.ensureVisible(
+            field,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
+        });
+      }
+      return;
+    }
+    _noticePage = page;
+    if (height > _noticeRoom) setState(() => _noticeRoom = height);
+  }
 
   /// Whether content continues below the bottom edge. A page with nothing
   /// pinned under its list fades its rows out above the home indicator
@@ -448,41 +486,48 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
             ),
           ),
           if (widget.notice case final notice?)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: MeasureSize(
-                onChange: (size) {
-                  if (mounted && size.height > _noticeRoom) {
-                    setState(() => _noticeRoom = size.height);
-                  }
-                },
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    contentPadding.left,
-                    0,
-                    contentPadding.right,
-                    Spacing.md + mediaQuery.viewPadding.bottom,
-                  ),
-                  child: IgnorePointer(
-                    child: Center(
-                      heightFactor: 1,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: widget.maxWidth),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(
-                              AppBorderRadius.card,
+            Positioned.fill(
+              child: LayoutBuilder(
+                builder: (context, page) {
+                  // Also as the keyboard takes from the page.
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _placeNotice(page.maxHeight),
+                  );
+                  return OverflowBox(
+                    alignment: Alignment.bottomCenter,
+                    minWidth: 0,
+                    minHeight: 0,
+                    maxHeight: double.infinity,
+                    child: KeyedSubtree(
+                      key: _noticeKey,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          contentPadding.left,
+                          0,
+                          contentPadding.right,
+                          Spacing.md + mediaQuery.viewPadding.bottom,
+                        ),
+                        child: IgnorePointer(
+                          ignoring: !widget.noticeTakesPress,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: widget.maxWidth,
                             ),
-                            boxShadow: ConduitShadows.high(context),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(
+                                  AppBorderRadius.card,
+                                ),
+                                boxShadow: ConduitShadows.high(context),
+                              ),
+                              child: notice,
+                            ),
                           ),
-                          child: notice,
                         ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           if (fadesBottomEdge)

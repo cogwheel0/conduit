@@ -2793,7 +2793,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'noteOpen': r'''
 {
   "id": "n2",
-  "pageId": "p2"
+  "pageId": "p2",
+  "accountId": "account-1"
 }''',
 
   'notePage': r'''
@@ -2834,18 +2835,21 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "noteId": "n2",
   "path": "/tmp/conduit/recording.wav",
-  "pageId": "p2"
+  "pageId": "p2",
+  "accountId": "account-1"
 }''',
 
   'noteRecordingRef': r'''
 {
   "noteId": "n2",
-  "id": "r1"
+  "id": "r1",
+  "accountId": "account-1"
 }''',
 
   'noteRef': r'''
 {
-  "id": "n1"
+  "id": "n1",
+  "accountId": "account-1"
 }''',
 
   'notePin': r'''
@@ -6836,7 +6840,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'noteDetach': r'''
 {
   "noteId": "n1",
-  "fileId": "f1"
+  "fileId": "f1",
+  "accountId": "account-1"
 }''',
 
   'noteAi': r'''

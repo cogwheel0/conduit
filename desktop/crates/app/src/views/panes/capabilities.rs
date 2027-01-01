@@ -601,6 +601,7 @@ impl Render for CapabilitiesPane {
         // Too narrow for both: one column, the chosen entry's detail pushed
         // over the list with a way back (as Settings' deep pages).
         let tab_name = tab_label(self.tab, &l);
+        let end_room = crate::views::status::EndRoom::of(cx);
         let body = if !one_column {
             div()
                 .flex_1()
@@ -614,7 +615,7 @@ impl Render for CapabilitiesPane {
                         .w(px(390.))
                         .flex_none()
                         .overflow_y_scroll()
-                        .pb(px(20.))
+                        .pb(px(20.) + end_room)
                         .child(list_column),
                 )
                 .child(
@@ -623,7 +624,7 @@ impl Render for CapabilitiesPane {
                         .flex_1()
                         .min_w_0()
                         .overflow_y_scroll()
-                        .pb(px(20.))
+                        .pb(px(20.) + end_room)
                         .children(detail),
                 )
         } else if self.pushed && detail.is_some() {
@@ -635,7 +636,7 @@ impl Render for CapabilitiesPane {
                     .flex_1()
                     .min_w_0()
                     .overflow_y_scroll()
-                    .pb(px(20.))
+                    .pb(px(20.) + end_room)
                     .flex()
                     .flex_col()
                     .gap(px(10.))
@@ -678,7 +679,7 @@ impl Render for CapabilitiesPane {
                     .flex_1()
                     .min_w_0()
                     .overflow_y_scroll()
-                    .pb(px(20.))
+                    .pb(px(20.) + end_room)
                     .child(list_column),
             )
         };

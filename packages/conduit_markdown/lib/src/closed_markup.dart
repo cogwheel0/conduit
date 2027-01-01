@@ -48,6 +48,7 @@ class _Blocks {
   bool get inBlock => inMath || _fences.fence != null;
 
   FenceRole read(String line) {
+    if (line.endsWith('\r')) line = line.substring(0, line.length - 1);
     if (_math case final run?) {
       final (:depth, offset: _, :indent, :content) = _fences.place(line);
       if (depth == _fences.containers) {

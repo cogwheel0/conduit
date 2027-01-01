@@ -4260,40 +4260,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _echoShownAnswer(),
   ]);
 
-  Future<void> _echoShownAnswer() async {
-    if (!_hasStreamingAssistant) return;
-    final activeId = ref.read(activeConversationProvider)?.id;
-    if (activeId == null || activeId.isEmpty || isTemporaryChat(activeId)) {
-      return;
-    }
-    final db = _maybeDatabase();
-    if (db == null) {
-      return;
-    }
-    syncStreamingBuffer();
-    final messages = state;
-    final assistant = messages.lastOrNull;
-    if (assistant?.role != 'assistant' ||
-        assistant!.metadata?['transport'] == kDirectTransport ||
-        ref.read(_hermesRunProjectionStoreProvider).writes(assistant.id)) {
-      return;
-    }
-    final trailingUser = _trailingUserMessage(messages);
-    final ChatLocks locks;
-    try {
-      locks = ref.read(chatLocksProvider);
-    } catch (_) {
-      return;
-    }
-    await _writeTurnEcho(
-      db: db,
-      locks: locks,
-      chatId: activeId,
-      trailingUser: trailingUser,
-      assistant: assistant,
-    );
-  }
-
   /// Reconciles stream leases the native background service could no longer
   /// protect. Live client transports keep their registry ownership; orphaned
   /// direct/Hermes checkpoints use their cold-recovery paths, while OpenWebUI
@@ -4518,9 +4484,8 @@ List<Map<String, dynamic>>? _outputContinuedWith(
 /// Top-level (rather than a notifier method) so tests can pin payload
 /// completeness against the ChatMessage model.
 ///
-/// The `parentId` is the one the message names. `MessagesDao.upsertLocalEchoTurn`
-/// goes by it only for a question not stored yet, and writes the parent it finds
-/// to both the row and `payload['parentId']`.
+/// `MessagesDao.upsertLocalEchoTurn` goes by the `parentId` of the message only for a
+/// question not stored yet, and writes the one it finds to the row and its payload.
 ///
 /// The payload must carry every durable server-shape field the message has:
 /// the sync outbox rebuilds the full chat blob from these rows and the

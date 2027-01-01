@@ -82,6 +82,7 @@ void main() {
 
   test('of a text as the model wrote it, prices and signs do not wait', () {
     for (final (text, drawn) in [
+      ('```\r\nlow\r\n```\r\nIt is **bo', '```\r\nlow\r\n```\r\nIt is '),
       (r'It costs $5 or', r'It costs $5 or'),
       (r'From $5 to $', r'From $5 to '),
       (r'So $v = \sq', 'So '),

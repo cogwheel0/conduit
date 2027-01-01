@@ -52,6 +52,19 @@ fn a_page_opens_at_its_top_and_back_finds_the_one_behind_where_it_was(cx: &mut T
         assert_eq!(end(vcx), left, "back from {tab:?}");
     }
 
+    // By way of another deep page, found in the search.
+    let left = scroll(0.5, vcx);
+    show(Tab::Hermes, vcx);
+    show(Tab::Direct, vcx);
+    view.update(vcx, |v, cx| assert!(v.go_back(cx)));
+    assert_eq!(end(vcx), left, "back by way of another");
+    // Another page in between ends that.
+    show(Tab::Hermes, vcx);
+    show(Tab::Keyboard, vcx);
+    show(Tab::Direct, vcx);
+    view.update(vcx, |v, cx| assert!(v.go_back(cx)));
+    assert_eq!(end(vcx), connections, "from elsewhere");
+
     // Its parent chosen in the list instead: from its top, as any page.
     scroll(0.5, vcx);
     show(Tab::Direct, vcx);

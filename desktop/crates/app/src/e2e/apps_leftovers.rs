@@ -523,6 +523,7 @@ async fn note_player(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool 
             note_id: note.clone(),
             path: wav.to_string_lossy().to_string(),
             page_id: None,
+            account_id: None,
         },
         cx,
     )

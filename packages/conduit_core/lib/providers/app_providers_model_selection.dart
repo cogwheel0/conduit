@@ -232,6 +232,11 @@ class IsManualModelSelection extends _$IsManualModelSelection {
     return false;
   }
 
+  void _take(Model? model) {
+    _model = model;
+    if (model != null) notePickedOnHermes(ref.read, model);
+  }
+
   void set(bool value, {PickedFor pickedFor = PickedFor.words}) {
     final tells = state == value && _pickedFor != pickedFor;
     _pickedFor = pickedFor;
@@ -687,6 +692,8 @@ final defaultModelSettingSelectionProvider = Provider<void>((ref) {
 
     // Reset manual selection flag when default model setting changes
     ref.read(isManualModelSelectionProvider.notifier).set(false);
+    // This one was chosen just now: the chat there takes it, words or not.
+    ref.read(_givenModelProvider)._id = null;
 
     final desired = next.defaultModel;
 

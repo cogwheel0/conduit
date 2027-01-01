@@ -25,6 +25,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'event_bus.dart';
+import 'folder_action_refusal.dart';
 import 'openwebui_answers.dart';
 import 'settled.dart';
 
@@ -207,39 +208,15 @@ final class FolderSettingsService {
         : normalizeFolderIconAlias(request.icon) ?? '';
     if ((name != null && name != folder.name) ||
         (icon != null && icon != (_icon(folder) ?? ''))) {
-      if (!folder.canRenameFolder) {
-        throw const RpcError(
-          code: ConduitErrorCodes.unsupported,
-          debugMessage: "only a folder's owner may rename it",
-        );
-      }
-      if (name != null && name.isEmpty) {
-        throw const RpcError(
-          code: ConduitErrorCodes.invalidParams,
-          debugMessage: 'a folder name must not be empty',
-        );
-      }
-      if (name != null) await _refuseTakenName(folder, name);
-      final meta = <String, dynamic>{...?folder.meta, 'icon': ?icon};
       if (api == null) _throwNoClient();
       ensureOwner();
-      // An icon-only change sends no name: one read before a rename still
-      // on its way would put the old name back on the server.
-      await api.updateFolder(
-        folder.id,
-        name: name,
-        meta: icon == null ? null : meta,
-      );
+      try {
+        await notifier.editFolder(folder.id, name: name, icon: icon);
+      } on FolderActionException catch (error) {
+        throw folderActionRefusal(error);
+      }
       // Answered after a switch: the next account's folders keep theirs.
       ensureOwner();
-      notifier.updateFolderFromRemote(
-        folder.id,
-        (current) => current.copyWith(
-          name: name ?? current.name,
-          meta: icon == null ? current.meta : meta,
-          updatedAt: DateTime.now(),
-        ),
-      );
     }
     final edits =
         promptChanged ||
@@ -433,25 +410,6 @@ final class FolderSettingsService {
       );
     }
     return folder;
-  }
-
-  /// Open WebUI keeps one folder of a name (in any case) per parent.
-  Future<void> _refuseTakenName(Folder folder, String name) async {
-    final folders = await readSettled(_container, foldersProvider.future);
-    final lower = name.toLowerCase();
-    final taken = folders.any(
-      (f) =>
-          f.id != folder.id &&
-          !f.shared &&
-          f.parentId == folder.parentId &&
-          f.name.toLowerCase() == lower,
-    );
-    if (taken) {
-      throw RpcError(
-        code: ConduitErrorCodes.conflict,
-        debugMessage: 'a folder named "$name" is already there',
-      );
-    }
   }
 
   Future<void> _requirePromptAccess() async {

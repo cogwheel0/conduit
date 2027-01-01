@@ -13,9 +13,14 @@ pub struct PageScroll {
 }
 
 impl PageScroll {
-    /// `to` opens in place of `from`, at its top.
+    /// `to` opens in place of `from`, at its top. From one deep page to another
+    /// of the same page, the place of that one stays.
     pub fn open(&mut self, from: Tab, to: Tab) {
-        self.behind = (to.parent() == Some(from)).then(|| (from, self.handle.offset()));
+        if to.parent() == Some(from) {
+            self.behind = Some((from, self.handle.offset()));
+        } else {
+            self.behind = self.behind.filter(|(tab, _)| to.parent() == Some(*tab));
+        }
         self.handle.set_offset(Point::default());
     }
 

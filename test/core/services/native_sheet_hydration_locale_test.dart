@@ -7,6 +7,8 @@ import 'package:conduit/core/utils/native_sheet_utils.dart'
     show nativeSocketHealthDetailId;
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/services/text_to_speech_service.dart';
+import 'package:conduit/features/hermes/widgets/hermes_connection_switcher.dart'
+    show hermesConnectionPressedProvider;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
@@ -15,6 +17,9 @@ import 'package:conduit/shared/theme/theme_providers.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit_core/features/settings_pages/device_palette_provider.dart';
 import 'package:conduit_theme/conduit_theme.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -47,6 +52,37 @@ class _QuietTextToSpeechService extends Fake implements TextToSpeechService {
   @override
   Future<List<Map<String, dynamic>>> getAvailableVoices() =>
       Completer<List<Map<String, dynamic>>>().future;
+}
+
+/// Hermes connections 'Harbour' and 'Orchard', the first in use.
+class _TwoConnections extends HermesConfigController {
+  var names = {'Harbour': 'Harbour', 'Orchard': 'Orchard'};
+
+  void turn({required bool on}) => state = state.copyWith(enabled: on);
+
+  void rename(String id, String name) {
+    names = {...names, id: name};
+    ref.read(hermesConnectionsRevisionProvider.notifier).bump();
+  }
+
+  @override
+  List<HermesConnectionProfile> get connections => [
+    for (final MapEntry(key: id, value: name) in names.entries)
+      HermesConnectionProfile(
+        id: id,
+        name: name,
+        baseUrl: 'https://hermes.example.com',
+        documentTrustPrincipalId: id,
+      ),
+  ];
+
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://hermes.example.com',
+    apiKey: 'synthetic',
+    connectionId: 'Harbour',
+  );
 }
 
 class _Editors extends Fake implements NativeEditProfileSheetConfig {
@@ -266,6 +302,67 @@ void main() {
           .lastWhere((p) => p.detailId == nativeSocketHealthDetailId)
           .subtitle,
     ).equals(german.socketNotConnected);
+  });
+
+  testWidgets('the open Settings root names the connection marked, the one in '
+      'use again once its switch failed, and none while Hermes is off', (
+    tester,
+  ) async {
+    NativeSheetBridge.instance.debugIsIOSOverride = true;
+    final cards = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
+          message,
+        ) async {
+          final patch =
+              (message! as List<Object?>).single!
+                  as PlatformNativeSheetApplyDetailPatchRequest;
+          cards.add(patch.sections.first.items.first.title);
+          return <Object?>[true];
+        });
+    final storage = _MockOptimizedStorageService();
+    when(storage.getLocaleCode).thenReturn(null);
+    when(storage.getReviewerMode).thenAnswer((_) async => false);
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        hermesConfigProvider.overrideWith(_TwoConnections.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const _LocalizedRoot(),
+      ),
+    );
+    await tester.pump();
+
+    container
+        .read(nativeSheetHydrationServiceProvider)
+        .rememberProfileRoot(null);
+    final pressed = container.read(hermesConnectionPressedProvider.notifier);
+    final press = pressed.press('Orchard');
+    await tester.pumpAndSettle();
+    check(cards).deepEquals(['Orchard']);
+    pressed.over(press);
+    await tester.pumpAndSettle();
+    check(cards).deepEquals(['Orchard', 'Harbour']);
+
+    final hermes =
+        container.read(hermesConfigProvider.notifier) as _TwoConnections;
+    cards.clear();
+    hermes.turn(on: false);
+    await tester.pumpAndSettle();
+    final off = AppLocalizations.of(NavigationService.context!)!
+        .directConnectionsTitle;
+    check(cards).deepEquals([off]);
+    hermes.turn(on: true);
+    await tester.pumpAndSettle();
+    check(cards).deepEquals([off, 'Harbour']);
+    hermes.rename('Harbour', 'Quay');
+    await tester.pumpAndSettle();
+    check(cards).deepEquals([off, 'Harbour', 'Quay']);
   });
 
   testWidgets('the Voice provider page is patched alone, without the voices', (

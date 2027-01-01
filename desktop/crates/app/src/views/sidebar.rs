@@ -173,6 +173,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::areas::{visible_areas, workspace_sections};
 use crate::stores::chat_list::{ChatAction, ChatListEvent, ChatListStore, SideSearch};
+use crate::stores::hermes_admin::follow::tell;
 use crate::stores::hermes_rooms::HermesRoomsStore;
 use crate::stores::navigation::{Area, AreaItem, NavigationEvent, Selection, WorkspaceSection};
 use crate::stores::session;
@@ -3594,7 +3595,8 @@ impl SidebarView {
         };
         let rooms = self.stores.hermes_rooms.clone();
         let hold = rooms.update(cx, |r, cx| r.hold_read(cx));
-        let toasts = self.stores.toasts.clone();
+        let stores = self.stores.clone();
+        let opened = stores.hermes_admin.read(cx).opened();
         cx.spawn(async move |_, cx| {
             let result = task.await;
             cx.update(|cx| {
@@ -3607,7 +3609,7 @@ impl SidebarView {
                     Ok(_) => return,
                     Err(e) => words::failed_or_not_reached(&e, l.desktop_chat_change_failed(), &l),
                 };
-                toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                tell(&stores, &opened, NoticeLevel::Error, text, cx);
             });
         })
         .detach();
@@ -5524,7 +5526,10 @@ impl SidebarView {
             }
             NameTarget::Folder(id) => {
                 let parent = list.read(cx).folder(&id).and_then(|f| f.parent_id.clone());
-                if self.folder_name_taken(&name, parent.as_deref(), Some(&id), cx) {
+                if list
+                    .read(cx)
+                    .folder_name_taken(&name, parent.as_deref(), Some(&id))
+                {
                     self.name_taken(NameTarget::Folder(id), name, window, cx);
                     return;
                 }
@@ -5532,7 +5537,10 @@ impl SidebarView {
                     .detach();
             }
             NameTarget::NewFolder { parent } => {
-                if self.folder_name_taken(&name, parent.as_deref(), None, cx) {
+                if list
+                    .read(cx)
+                    .folder_name_taken(&name, parent.as_deref(), None)
+                {
                     self.name_taken(NameTarget::NewFolder { parent }, name, window, cx);
                     return;
                 }
@@ -5562,30 +5570,6 @@ impl SidebarView {
         }
     }
 
-    /// Whether a folder of the account beside `parent` is already called
-    /// `name` (in any case, as Open WebUI compares), other than `except`.
-    fn folder_name_taken(
-        &self,
-        name: &str,
-        parent: Option<&str>,
-        except: Option<&str>,
-        cx: &App,
-    ) -> bool {
-        let lower = name.to_lowercase();
-        self.stores
-            .chat_list
-            .read(cx)
-            .list
-            .iter()
-            .flat_map(|l| l.folders.iter())
-            .any(|f| {
-                Some(f.id.as_str()) != except
-                    && !f.shared
-                    && f.parent_id.as_deref() == parent
-                    && f.name.to_lowercase() == lower
-            })
-    }
-
     /// Finder's answer to a taken name: an alert, then the field again with
     /// the name as typed, selected.
     fn name_taken(
@@ -5597,7 +5581,7 @@ impl SidebarView {
     ) {
         let l = cx.l10n().clone();
         let spec = SheetSpec::notice(
-            l.desktop_folder_name_taken(&name),
+            l.folder_name_taken(&name),
             l.desktop_folder_name_taken_message(),
             l.ok(),
         );

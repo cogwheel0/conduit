@@ -158,7 +158,7 @@ private struct NativeSheetItem {
     let actionValue: Any?
     let url: URL?
     let kind: String
-    let value: Any?
+    var value: Any?
     let placeholder: String?
     let options: [NativeSheetOption]
     let filterAllLabel: String?
@@ -856,7 +856,7 @@ private struct NativeSheetDetail {
     let id: String
     let title: String
     let subtitle: String?
-    let items: [NativeSheetItem]
+    private(set) var items: [NativeSheetItem]
     var sections: [NativeSheetSection]
     let confirmActionId: String?
     let confirmActionLabel: String?
@@ -876,7 +876,21 @@ private struct NativeSheetDetail {
     /// Read out by VoiceOver as the page is described with it.
     let announcement: String?
     /// The row that says the announcement, shown over the page's lower edge.
-    let notice: NativeSheetItem?
+    private(set) var notice: NativeSheetItem?
+
+    /// Has the notice as the page's first row, where it can be scrolled.
+    mutating func putNoticeInRows() {
+        guard let notice else { return }
+        if sections.isEmpty {
+            items.insert(notice, at: 0)
+        } else {
+            sections.insert(
+                NativeSheetSection(title: nil, footer: nil, items: [notice]), at: 0
+            )
+        }
+        self.notice = nil
+    }
+
     /// Holds changes not yet saved, as Dart counts them, here or on the
     /// pages it leads to: leaving asks the discard question.
     let edited: Bool
@@ -2315,9 +2329,21 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         case .profileMenu:
             sendControlChanged(id: actionId, value: true)
         case .resultSheet:
-            resolvePendingResultSheetAfterDismiss(
-                actionResult(actionId: actionId, values: resultSheetValues)
-            )
+            let answer = actionResult(actionId: actionId, values: resultSheetValues)
+            guard let flutterApi else {
+                resolvePendingResultSheetAfterDismiss(answer)
+                return
+            }
+            let asked = activeController
+            activeDetailTableController?.saysReasonAgain()
+            flutterApi.mayConfirmSheet(result: answer) { [weak self] said in
+                // Closed meanwhile, there is nothing to close. No answer is a yes.
+                guard let self, self.activeController === asked,
+                      self.pendingResultSheetResult != nil,
+                      (try? said.get()) ?? true
+                else { return }
+                self.resolvePendingResultSheetAfterDismiss(answer)
+            }
         }
     }
 
@@ -2341,6 +2367,9 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
             onSelect: { [weak self, weak navigation] optionId in
                 guard let self else { return }
                 self.handleCurrentSheetControlChanged(item, value: optionId)
+                if self.activeSheetMode == .resultSheet {
+                    self.activeDetailTableController?.showPick(optionId, for: item.id)
+                }
                 navigation?.popViewController(animated: true)
             },
             onClose: { [weak navigation] in
@@ -6586,6 +6615,12 @@ func leaveNativeDetailPageForTesting(_ page: UITableViewController) {
     (page as? NativeDetailTableViewController)?.startLeavingForTesting()
 }
 
+private extension UIView {
+    var holdsFirstResponder: Bool {
+        isFirstResponder || subviews.contains(where: \.holdsFirstResponder)
+    }
+}
+
 private final class NativeDetailTableViewController: UITableViewController, NativeSheetLeaveGuarding {
     private var detail: NativeSheetDetail
     private let canNavigate: (NativeSheetItem) -> Bool
@@ -6599,9 +6634,10 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     private let onClose: () -> Void
     private var pendingTextValues: [String: String] = [:]
     private var committedTextValues: [String: String] = [:]
-    /// Choices made in tiles and menu rows since Dart last sent the page. A
-    /// choice such as Dark re-themes the sheet, which reloads its rows before
-    /// any new rows arrive, and a speed is not sent back at all, so the rows
+    /// Choices made in tiles and menu rows, and on a result sheet in a list of
+    /// options, since Dart last sent the page. A choice such as Dark re-themes
+    /// the sheet, which reloads its rows before any new rows arrive, and a
+    /// speed or a result sheet's choice is not sent back at all, so the rows
     /// draw this rather than the value they came with.
     private var chosenOptionValues: [String: String] = [:]
     /// Dates and times set in their pickers since Dart last sent the page. A
@@ -6648,6 +6684,9 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     /// What the page last said aloud. As it opens that is nothing: a reason it
     /// still has from its last visit is read out once it describes itself.
     private var announced: String?
+    /// The notice that was too tall to lie over the page: it stays one of the rows
+    /// for as long as it is there.
+    private var tallNotice: String?
 
     var detailId: String { detail.id }
 
@@ -6676,7 +6715,35 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
             withHorizontalFittingPriority: .required,
             verticalFittingPriority: .fittingSizeLevel
         ).height
-        let bottom = tableView.bounds.maxY - tableView.adjustedContentInset.bottom - 8
+        let inset = tableView.adjustedContentInset
+        if height + 16 > (tableView.bounds.height - inset.top - inset.bottom) / 2 {
+            // Nothing would scroll it there. Not within a layout of the rows.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.detail.notice != nil else { return }
+                let typing = self.tableView.visibleCells.first {
+                    $0.contentView.holdsFirstResponder
+                }
+                // Added rather than drawn anew: a field keeps its keyboard.
+                self.tableView.performBatchUpdates {
+                    let groups = self.tableSections.count
+                    self.tallNotice = self.detail.notice?.title
+                    self.detail.putNoticeInRows()
+                    if self.tableSections.count > groups {
+                        self.tableView.insertSections([0], with: .none)
+                    } else {
+                        self.tableView.insertRows(at: [[0, 0]], with: .none)
+                    }
+                }
+                self.showNotice()
+                // Its row went down with the others: back above the keyboard.
+                if let typing {
+                    self.tableView.layoutIfNeeded()
+                    self.tableView.scrollRectToVisible(typing.frame, animated: false)
+                }
+            }
+            return
+        }
+        let bottom = tableView.bounds.maxY - inset.bottom - 8
         noticeCard.frame = CGRect(
             x: safe.left + 20, y: bottom - height, width: width, height: height
         )
@@ -7162,6 +7229,11 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         }
     }
 
+    /// A reason is read out also where it is the one of the last attempt.
+    fileprivate func saysReasonAgain() {
+        announced = nil
+    }
+
     fileprivate func startLeavingForTesting() {
         leaving = true
         searchDebounce?.invalidate()
@@ -7184,19 +7256,26 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
             controlEdits = false
         }
         // Text typed and not yet done stays in a field the update leaves as
-        // it was (another row filled in meanwhile, say); every other field
-        // starts from the page.
+        // it was (another row filled in meanwhile, say) or as it was handed
+        // over (typed on after Done); every other field starts from the page.
         var previousValues: [String: String] = [:]
         for item in detail.allItems {
             previousValues[item.id] = item.value as? String ?? ""
         }
         let keptText = pendingTextValues.filter { id, _ in
-            guard let item = newDetail.allItems.first(where: { $0.id == id }),
-                  let previous = previousValues[id]
+            guard let item = newDetail.allItems.first(where: { $0.id == id })
             else { return false }
-            return previous == (item.value as? String ?? "")
+            let value = item.value as? String ?? ""
+            return value == previousValues[id] || value == committedTextValues[id]
         }
         detail = newDetail
+        // Put there again before the rows are drawn, or the page would jump each
+        // time it is described anew.
+        if let tallNotice, detail.notice?.title == tallNotice {
+            detail.putNoticeInRows()
+        } else {
+            tallNotice = nil
+        }
         configureSearch()
         configureCalendar(previous: previousCalendar)
         configureCodePage()
@@ -7686,7 +7765,21 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     }
 
     private func item(at indexPath: IndexPath) -> NativeSheetItem {
-        tableSections[indexPath.section].items[indexPath.row]
+        var item = tableSections[indexPath.section].items[indexPath.row]
+        if item.kind == "searchablePicker", let chosen = chosenOptionValues[item.id] {
+            item.value = chosen
+        }
+        return item
+    }
+
+    /// Row [itemId] says [optionId], picked in its list, and so does the list
+    /// when it is opened again.
+    fileprivate func showPick(_ optionId: String, for itemId: String) {
+        chosenOptionValues[itemId] = optionId
+        for (section, rows) in tableSections.enumerated() {
+            guard let row = rows.items.firstIndex(where: { $0.id == itemId }) else { continue }
+            tableView.reloadRows(at: [IndexPath(row: row, section: section)], with: .none)
+        }
     }
 
     /// Resets reused accessories and keeps toggles available while reorder handles are visible.

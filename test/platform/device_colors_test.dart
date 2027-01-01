@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/device_colors.dart';
+import 'package:conduit/platform/notice_time.dart';
 import 'package:conduit/platform/touch_exploration.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/theme/theme_providers.dart';
@@ -104,6 +105,21 @@ void main() {
       (_) {},
     );
     check(touchExploration.value).equals(true);
+  });
+
+  test('the time for a notice is kept while Android does not answer', () async {
+    addTearDown(debugSetNoticeTime);
+    Map<String, Object?>? answer = {'untilClosed': true, 'atLeastMs': 10000};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      check(call.method).equals('noticeTime');
+      return answer;
+    });
+    await readNoticeTime();
+    const asked = (untilClosed: true, atLeast: Duration(seconds: 10));
+    check(noticeTime).equals(asked);
+    answer = null;
+    await readNoticeTime();
+    check(noticeTime).equals(asked);
   });
 
   test('a phone without them shows the default, and keeps the choice', () async {

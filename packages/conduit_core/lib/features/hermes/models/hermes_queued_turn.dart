@@ -1,3 +1,6 @@
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show HermesHeldEvents;
+
 /// A turn waiting behind a Hermes chat's running turn, as a Desktop
 /// Gateway's session authority lists it (`pending` in `session.resume` and
 /// `session.info`). The queue is the gateway's: every client of the
@@ -40,11 +43,12 @@ final class HermesQueuedTurn {
 /// A turn that the gateway began to run and no run of this client's follows: one
 /// queued here, or another device's.
 final class HermesStartedTurn {
-  const HermesStartedTurn({
+  HermesStartedTurn({
     required this.storedId,
     required this.turn,
     required this.socket,
     required this.queuedHere,
+    required this.events,
   });
 
   /// The session it runs in.
@@ -58,6 +62,10 @@ final class HermesStartedTurn {
 
   /// The socket that told of it.
   final int socket;
+
+  /// What came of it since it began. Whoever follows it can come late, and after who
+  /// follows the next one.
+  final HermesHeldEvents events;
 }
 
 /// What became of an edit or a removal of a queued turn.

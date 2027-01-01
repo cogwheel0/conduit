@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show kHermesCanonicalGatewayProtocol;
 import 'package:conduit_core/models/chat_message.dart' show ChatMessage;
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
@@ -33,7 +35,7 @@ Future<
     ProviderContainer scope,
   })
 >
-_opened() async {
+_opened({bool authority = false}) async {
   final folder = Directory.systemTemp.createTempSync('hermes-regenerate');
   addTearDown(() => folder.deleteSync(recursive: true));
   final runtime = await startTestCore(folder);
@@ -50,6 +52,25 @@ _opened() async {
       ],
     },
   );
+  if (authority) {
+    gateway.ready = {'session_authority': true};
+    gateway.answers['session.resume'] = (_) => {
+      'session_id': 'sess-1',
+      'stored_session_id': 'sess-1',
+      'messages': const <Object?>[],
+      'message_count': 2,
+      'running': false,
+      'authority_epoch': 1,
+      'replay_epoch': 'epoch-1',
+      'last_sequence': 0,
+      'subscription_id': 'sub-1',
+      'revision': 3,
+      'execution_generation': 2,
+      'pending': const <Object?>[],
+      'prompts': const <Object?>[],
+      'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
+    };
+  }
   gateway.answers['config.get'] = (_) => {'value': 'medium'};
   gateway.answers['model.options'] = (_) => {
     'providers': [
@@ -182,6 +203,62 @@ void main() {
       check(after.map((message) => message.content))
           .deepEquals(['Which tide?', 'The low one.']);
     });
+  }
+
+  // The Mac's Stop. Hermes keeps the question and its answer, as it hears of nothing.
+  for (final (edits, authority, at) in [
+    for (final edits in [false, true])
+      for (final authority in [false, true])
+        for (final at in ['the press', 'its history']) (edits, authority, at),
+  ]) {
+    test('${edits ? 'an edit' : 'a regenerate'} stopped at $at sends nothing'
+        '${authority ? ' to a session authority' : ''}', () async {
+      final (:runtime, :gateway, :hermes, :turns, :told, :agent, :before, :scope) =
+          await _opened(authority: authority);
+      final model = await agent.future;
+      final history = (
+        matches: (Object? _) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      gateway.holds['GET /api/sessions/sess-1/messages'] = history;
+      final ended = check(
+        edits
+            ? turns.edit(
+                EditTurn(
+                  chatId: chat,
+                  messageId: before.first.id,
+                  text: 'Which wind?',
+                  model: model,
+                ),
+              )
+            : turns.regenerate(
+                RegenerateTurn(
+                  chatId: chat,
+                  messageId: before.last.id,
+                  model: model,
+                ),
+              ),
+      ).throws<RpcError>(
+        (it) => it.has((it) => it.args['reason'], 'reason').equals('stopped'),
+      );
+      if (at == 'its history') await history.arrived.future;
+      await turns.stop(chat);
+      await ended;
+      final after = (await turns.readChat(chat)).messages;
+      check(after.map((message) => message.content))
+          .deepEquals(['Which tide?', 'The low one.']);
+      if (at == 'its history') history.release.complete();
+      await pumpEventQueue();
+      check([
+        for (final (method, _) in gateway.calls)
+          if (method.startsWith('prompt.') ||
+              method.startsWith('session.') && method != 'session.resume')
+            method,
+      ]).isEmpty();
+      check(told).isEmpty();
+      check(turns.isRunning(chat)).isFalse();
+    }, timeout: const Timeout(Duration(seconds: 20)));
   }
 
   test('a regenerate ends where Hermes\'s settings change before it is sent', () async {

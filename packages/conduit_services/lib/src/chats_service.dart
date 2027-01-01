@@ -188,6 +188,7 @@ import 'chat_versions.dart';
 import 'direct_files_service.dart';
 import 'event_bus.dart';
 import 'exported_chat.dart';
+import 'folder_action_refusal.dart';
 import 'message_blocks.dart';
 import 'queued_completions_service.dart';
 import 'server_rules.dart';
@@ -2804,11 +2805,7 @@ final class ChatsService {
     }
     // Asked afresh each time it is opened: other users' chats reach this
     // account through no pull.
-    _container.invalidate(folderConversationSummariesProvider(folderId));
-    final chats = await readSettled(
-      _container,
-      folderConversationSummariesProvider(folderId).future,
-    );
+    final chats = await readFolderConversationsAgain(_container, folderId);
     return FolderContents(
       folder: folder,
       chats: folderChatSummaries(
@@ -2896,11 +2893,9 @@ final class ChatsService {
       }
     }
     _refuseTakenName(folders, name: name, parentId: parentId);
-    final folder = await _asSession(
-      'the folder was made',
-      () => _container
-          .read(foldersProvider.notifier)
-          .createFolder(name, parentId: parentId),
+    final folder = await _folderAction(
+      (folders) => folders.createFolder(name, parentId: parentId),
+      done: 'the folder was made',
     );
     account.require('listing the new folder');
     _folderChanged();
@@ -2959,41 +2954,17 @@ final class ChatsService {
 
   /// Runs a folder action of the core, with its refusals as the errors the
   /// other `folders.*` methods answer with.
-  Future<T> _folderAction<T>(Future<T> Function(Folders folders) run) async {
+  Future<T> _folderAction<T>(
+    Future<T> Function(Folders folders) run, {
+    String done = 'the folder was changed',
+  }) async {
     try {
       return await _asSession(
-        'the folder was changed',
+        done,
         () => run(_container.read(foldersProvider.notifier)),
       );
     } on FolderActionException catch (error) {
-      throw switch (error.reason) {
-        FolderActionFailure.unavailable => const RpcError(
-          code: ConduitErrorCodes.unsupported,
-          debugMessage: 'folders are off for this account or server',
-        ),
-        FolderActionFailure.notFound => const RpcError(
-          code: ConduitErrorCodes.notFound,
-          debugMessage: 'no such folder',
-        ),
-        FolderActionFailure.notOwner => const RpcError(
-          code: ConduitErrorCodes.unsupported,
-          debugMessage:
-              "only a folder's owner may rename, move or delete it, "
-              'and only into its own folders',
-        ),
-        FolderActionFailure.emptyName => const RpcError(
-          code: ConduitErrorCodes.invalidParams,
-          debugMessage: 'a folder name must not be empty',
-        ),
-        FolderActionFailure.nameTaken => const RpcError(
-          code: ConduitErrorCodes.conflict,
-          debugMessage: 'a folder of that name is already there',
-        ),
-        FolderActionFailure.intoItself => const RpcError(
-          code: ConduitErrorCodes.invalidParams,
-          debugMessage: 'a folder cannot go into itself or a subfolder',
-        ),
-      };
+      throw folderActionRefusal(error);
     }
   }
 

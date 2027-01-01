@@ -78,7 +78,16 @@ final class FolderModelLookup {
 
   final _over = Completer<void>();
 
+  /// It has no usable model of its own, or nobody waits for it any more.
+  final _leavesDefault = Completer<void>();
+
+  void _leaveDefault() {
+    if (!_leavesDefault.isCompleted) _leavesDefault.complete();
+  }
+
+  /// The default first: who waits for the end takes the model there is by then.
   void _end() {
+    _leaveDefault();
     if (!_over.isCompleted) _over.complete();
   }
 }
@@ -116,11 +125,63 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
 
   /// Selects what folder [id] says, which is the app's pick, not the user's: it
   /// changes with the folder.
-  void _take(String id, Model model) {
-    _said = (id, model);
+  ///
+  /// Not taken where something is written already for a model that the new chat
+  /// was given before ([newChatKeepsItsModel]): false then.
+  bool _take(String id, Model model) {
     final read = ref.container.read;
+    if (read(selectedModelProvider)?.id != model.id &&
+        newChatKeepsItsModel(read)) {
+      return false;
+    }
+    _said = (id, model);
+    noteGivenModel(read, model);
     read(selectedModelProvider.notifier).set(model);
     read(isManualModelSelectionProvider.notifier).set(false);
+    return true;
+  }
+
+  /// What each folder named last when it was asked, and to whom: for one whose
+  /// row says nothing of it.
+  final _named = <(Object, String), List<String>>{};
+
+  void _names(String id, List<String> models) =>
+      _named[(ref.container.read(activePersonProvider), id)] = models;
+
+  /// Has the new chat in folder [id] name at once what is known of its model:
+  /// the folder's own, else the usual one, else none. Nobody waits for the
+  /// folder where that is known.
+  void _startOnKnown(String id) {
+    final read = ref.container.read;
+    if (read(activeConversationProvider) != null ||
+        read(pendingFolderIdProvider) != id) {
+      return;
+    }
+    final cached = read(foldersProvider).value
+        ?.where((folder) => folder.id == id)
+        .firstOrNull;
+    // Changed here since, the folder's own row says it first.
+    final names = cached?.data == null
+        ? _named[(read(activePersonProvider), id)]
+        : cached!.projectModelIds;
+    final listed = read(modelsProvider).value;
+    if (names == null || names.isNotEmpty && listed == null) {
+      return forgetLastChatsModel(read);
+    }
+    final own = folderUsableDefaultModels(names, listed ?? const []).firstOrNull;
+    if (own == null) state?._leaveDefault();
+    own == null ? startOnKnownDefault(read) : _take(id, own);
+    if (read(selectedModelProvider) != null) {
+      state?._end();
+      state = null;
+    }
+  }
+
+  /// The folder has no model of its own any more: the default may take the place
+  /// of the one it said, unless something is written for that.
+  void _saysNone() {
+    if (!newChatKeepsItsModel(ref.container.read)) _said = null;
+    state?._leaveDefault();
   }
 
   /// Runs [take], which takes a default, unless the new chat is on the model that
@@ -207,6 +268,15 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
 Future<void> Function()? folderModelToCome(ChatModelRead read) {
   final lookup = read(folderModelLookupProvider);
   return lookup == null ? null : () => lookup._over.future;
+}
+
+/// Waits until it is known that the new chat's folder leaves it to the default. Null
+/// where the default may be shown now.
+Future<void> Function()? folderBeforeDefault(ChatModelRead read) {
+  final lookup = read(folderModelLookupProvider);
+  return lookup == null || lookup._leavesDefault.isCompleted
+      ? null
+      : () => lookup._leavesDefault.future;
 }
 
 /// The models of the account, of which those a folder saved are looked for: the

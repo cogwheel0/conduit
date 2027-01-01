@@ -11,6 +11,12 @@ final class HermesAnswerSegments {
 
   String get text => _segments.join();
 
+  /// The segments that say something.
+  List<String> get parts => [
+    for (final segment in _segments)
+      if (segment.toString() case final said when said.trim().isNotEmpty) said,
+  ];
+
   /// [text] without its open segment.
   String get sealed => _segments.take(_segments.length - 1).join();
 

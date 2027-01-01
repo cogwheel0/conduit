@@ -680,6 +680,7 @@ class PullSync {
       while (true) {
         if (nextIndex >= toFetch.length) return;
         final item = toFetch[nextIndex++];
+        var read = false;
         try {
           if (await _canSkipOverlapFetch(item)) {
             // Skips count as success for the watermark rule: the local row
@@ -695,13 +696,15 @@ class PullSync {
             listLastReadAt: item.lastReadAt,
             readStateSince: readStateSince,
             hasPendingCreateHashes: hasPendingCreateHashes,
+            onRead: () => read = true,
           );
+          if (fetched != _ChatFetch.stored) _notStored(item.id, fetched.name);
           switch (fetched) {
             case _ChatFetch.stored:
               _fetchMemo?.recordFetched(item.id, item.updatedAt);
             case _ChatFetch.stale:
               if (listed.contains(item.id)) staleFetches++;
-            case _ChatFetch.missing || _ChatFetch.gone:
+            case _ChatFetch.missing || _ChatFetch.gone || _ChatFetch.anothers:
               final memo = _fetchMemo;
               if (fetched == _ChatFetch.missing) {
                 missing[item.id] = item.updatedAt;
@@ -723,7 +726,7 @@ class PullSync {
             scope: 'sync/pull',
             error: error,
             stackTrace: stackTrace,
-            data: {'chatId': item.id},
+            data: {'chatId': item.id, 'reason': read ? 'storing' : 'reading'},
           );
         } finally {
           completedFetches++;
@@ -940,11 +943,18 @@ class PullSync {
       } on StaleServerReadException {
         // A bulk change ended while this was in flight: nothing is stored, as
         // for a chat the server no longer has.
+        _notStored(id, 'outdated');
         return null;
       }
       if (!pulled.readAgain) return pulled.conversation;
     }
   }
+
+  static void _notStored(String id, String reason) => DebugLogger.warning(
+    'chat-not-stored',
+    scope: 'sync/pull',
+    data: {'chatId': id, 'reason': reason},
+  );
 
   /// Lets chat [id] go if it is somebody else's, stored as the account's once.
   Future<OthersChat> dropIfOthers(String id) =>
@@ -1000,9 +1010,11 @@ class PullSync {
     required int? listLastReadAt,
     int? readStateSince,
     bool? hasPendingCreateHashes,
+    void Function()? onRead,
   }) async {
     for (var read = 1; read <= _readsWhenStale; read++) {
       final resp = await fetchChatRaw(id);
+      onRead?.call();
       if (resp == null) return _ChatFetch.missing;
       final merged = await _mergeChatResponse(
         resp,
@@ -1010,6 +1022,7 @@ class PullSync {
         readStateSince: readStateSince,
         hasPendingCreateHashes: hasPendingCreateHashes,
       );
+      if (merged.anothers) return _ChatFetch.anothers;
       if (merged.deletedHere) return _ChatFetch.gone;
       if (!merged.staleRead) return _ChatFetch.stored;
       DebugLogger.log(
@@ -1036,7 +1049,12 @@ class PullSync {
     // Not known yet, the account is the one whose lists named the chat.
     if (_readerAccountId?.call() case final reader?
         when await _db.keepsOut(_locks, resp, reader: reader)) {
-      return (mustPush: false, staleRead: false, deletedHere: true);
+      return (
+        mustPush: false,
+        staleRead: false,
+        deletedHere: true,
+        anothers: true,
+      );
     }
     return _locks.runInBackground(id, () {
       return _upsertServerChatUnlocked(
@@ -1099,12 +1117,22 @@ class PullSync {
       // crash-heal included. It is not asked for again, as Open WebUI answers
       // 401 for a chat it does not have.
       if (_db.chatsDao.deletedAfterRead(id, _readsAt[resp])) {
-        return (mustPush: false, staleRead: false, deletedHere: true);
+        return (
+          mustPush: false,
+          staleRead: false,
+          deletedHere: true,
+          anothers: false,
+        );
       }
       // Changed here with no row to take it: only the server has the change.
       if (envelopesAtFetch != null &&
           _db.chatsDao.envelopeChangedSince(id, envelopesAtFetch)) {
-        return (mustPush: false, staleRead: true, deletedHere: false);
+        return (
+          mustPush: false,
+          staleRead: true,
+          deletedHere: false,
+          anothers: false,
+        );
       }
     }
     Map<String, dynamic> previous = const {};
@@ -1209,6 +1237,7 @@ class PullSync {
       mustPush: write.mustPush,
       staleRead: write.staleRead,
       deletedHere: write.deletedHere,
+      anothers: false,
     );
   }
 
@@ -1344,7 +1373,12 @@ class PullSync {
 }
 
 /// What the merge of one read copy came to.
-typedef _ChatMerge = ({bool mustPush, bool staleRead, bool deletedHere});
+typedef _ChatMerge = ({
+  bool mustPush,
+  bool staleRead,
+  bool deletedHere,
+  bool anothers,
+});
 
 /// What a pull's read of one chat came to.
 enum _ChatFetch {
@@ -1356,6 +1390,9 @@ enum _ChatFetch {
 
   /// The chat was deleted here meanwhile.
   gone,
+
+  /// The chat is another person's, and is kept nowhere here.
+  anothers,
 
   /// Every copy read predated a push of the chat or a turn stored here.
   stale,
