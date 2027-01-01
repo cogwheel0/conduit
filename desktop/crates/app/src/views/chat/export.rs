@@ -104,9 +104,18 @@ fn write(stores: &Stores, file: &ChatExportFile, path: &Path, cx: &mut App) -> b
 /// Export › one of [`ExportKind`]: reads the chat, asks
 /// where to save it, and saves it.
 pub fn export(chat_id: String, kind: ExportKind, window: &mut Window, cx: &mut App) {
-    let Some(stores) = stores(cx) else {
-        return;
-    };
+    if let Some(stores) = stores(cx) {
+        export_from(stores, chat_id, kind, window, cx);
+    }
+}
+
+fn export_from(
+    stores: Stores,
+    chat_id: String,
+    kind: ExportKind,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let hermes = crate::stores::areas::is_hermes_chat(&chat_id);
     let opened = stores.hermes_admin.read(cx).opened();
     let asked_under = stores.accounts.read(cx).scope_key();
@@ -114,9 +123,13 @@ pub fn export(chat_id: String, kind: ExportKind, window: &mut Window, cx: &mut A
     window
         .spawn(cx, async move |cx| {
             let file = task.await;
+            // A Hermes chat is no account's.
+            let left = |cx: &mut gpui_kit::AsyncWindowContext| {
+                let another = cx.update(|_, cx| stores.accounts.read(cx).is_another(&asked_under));
+                !hermes && another.unwrap_or(true)
+            };
             // Another account's by now: not told of it, nor asked where to save it.
-            let left = cx.update(|_, cx| stores.accounts.read(cx).is_another(&asked_under));
-            if !hermes && left.unwrap_or(true) {
+            if left(cx) {
                 return;
             }
             let file = match file {
@@ -142,6 +155,10 @@ pub fn export(chat_id: String, kind: ExportKind, window: &mut Window, cx: &mut A
             let Ok(Ok(Some(path))) = asked.await else {
                 return;
             };
+            // Nor is it saved, where that came while the panel was up.
+            if left(cx) {
+                return;
+            }
             let _ = cx.update(|_, cx| write(&stores, &file, &path, cx));
         })
         .detach();
@@ -199,5 +216,37 @@ mod tests {
                 (ChatExportFormat::Markdown, false),
             ]
         );
+    }
+
+    /// A chat whose account is left while the panel asks where to save it is not saved,
+    /// and the next account is told of nothing.
+    #[gpui_kit::test]
+    fn an_export_is_saved_for_its_own_account_alone(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::accounts::tests::{other, two};
+        use conduit_protocol::methods;
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.on::<methods::ChatsExport>(|_| {
+            Ok(serde_json::json!({
+                "fileName": "tides.md", "content": "High water", "mimeType": "text/markdown",
+            }))
+        });
+        let temp = crate::temp_dir_for_test();
+        for switched in [false, true] {
+            stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            stores.toasts.update(vcx, |t, _| t.toasts.clear());
+            let (s, kind) = (stores.clone(), ExportKind::Transcript);
+            vcx.update(|window, cx| export_from(s, "c1".into(), kind, window, cx));
+            vcx.run_until_parked();
+            if switched {
+                stores.accounts.update(vcx, |a, cx| a.adopt(other(), cx));
+                vcx.run_until_parked();
+            }
+            let target = temp.path().join(format!("{switched}.md"));
+            vcx.simulate_new_path_selection(|_| Some(target.clone()));
+            vcx.run_until_parked();
+            assert_eq!(target.exists(), !switched, "switched {switched}");
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            assert_eq!(told, usize::from(!switched), "switched {switched}");
+        }
     }
 }
