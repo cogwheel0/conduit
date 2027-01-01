@@ -18198,9 +18198,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// it is sent with. False where chats have none: one kept on this device,
   /// a Hermes or a LibreChat one, and for a chat that is open already.
   public var chatInFolder: Bool
-  /// The machine the chat's folder holds every chat in it to (Open WebUI
-  /// 0.13.5), which its turns run on whatever the account selects: the
-  /// Terminal section offers no other. Null when the folder fixes none.
+  /// The machine the chat's turns run on whatever the account selects, so the
+  /// Terminal section offers no other: a coding agent's own, or the one that the
+  /// chat's folder holds every chat in it to (Open WebUI 0.13.5). Null where a
+  /// terminal can be chosen, as in a new chat in which an agent was only picked.
   public var folderTerminal: FolderTerminal?
 
   public init(
@@ -18518,38 +18519,46 @@ public struct ComparisonFeaturesDto: Codable, Equatable, Sendable {
   }
 }
 
-/// A folder's machine, which every chat in the folder runs on.
+/// The one machine a chat's turns run on: the one its folder fixes, or its coding
+/// agent's own.
 public struct FolderTerminal: Codable, Equatable, Sendable {
   /// The terminal (as `terminal.select` names it) the chat runs on; null
-  /// when the account cannot use the folder's machine, so its turns run on
-  /// none.
+  /// when the account cannot use the machine, so its turns run on none.
   public var id: String?
   /// The machine's name, else its id.
   public var name: String
+  /// It is the coding agent's own, whatever the folder fixes: say that the agent
+  /// runs there, and not that the folder allows no other.
+  public var ofAgent: Bool
 
   public init(
     id: String? = nil,
-    name: String
+    name: String,
+    ofAgent: Bool = false
   ) {
     self.id = id
     self.name = name
+    self.ofAgent = ofAgent
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case name
+    case ofAgent
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decodeIfPresent(String.self, forKey: .id)
     self.name = try container.decode(String.self, forKey: .name)
+    self.ofAgent = try container.decodeIfPresent(Bool.self, forKey: .ofAgent) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.id, forKey: .id)
     try container.encode(self.name, forKey: .name)
+    try container.encode(self.ofAgent, forKey: .ofAgent)
   }
 }
 
@@ -62107,7 +62116,7 @@ let wireEntries: [UInt64] = [
   0x8cb1f28bb27b, // dto FolderSettings
   0x105354c0ec86, // dto FolderSummary
   0x8acf7a519949, // dto FolderTagCountDto
-  0x8df501de5742, // dto FolderTerminal
+  0xb469a183286f, // dto FolderTerminal
   0x66d8252ec0d6, // dto FolderUpdate
   0x465a7f0cbd88, // dto ForkChat
   0x97f67676516f, // dto GeneratedTitle

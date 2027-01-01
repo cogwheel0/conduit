@@ -277,6 +277,7 @@ void main() {
         foldersProvider.overrideWithBuild(
           (_, _) => const [
             Folder(id: 'loft', name: 'Loft', data: {'machine_id': 'loom'}),
+            Folder(id: 'attic', name: 'Attic', data: {'machine_id': 'gone'}),
           ],
         ),
         terminalAvailableServersProvider.overrideWith((ref) async => [loom]),
@@ -322,6 +323,8 @@ void main() {
       for (final (shown, folder, offered, why) in [
         (able, null, true, picked == null ? null : 'terminalActive'),
         (able, 'loft', false, 'terminalFixed'),
+        // The account can't use the folder's: its chats run on none.
+        (able, 'attic', true, null),
         (agent, null, false, 'terminalFixed'),
       ]) {
         final options = await ComposerService(container)

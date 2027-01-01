@@ -67,6 +67,7 @@ fn the_machine_a_folder_fixes_is_ticked_and_none_can_be_chosen(cx: &mut TestAppC
             folder_terminal: fixed.map(|(id, name): (Option<&str>, &str)| FolderTerminal {
                 id: id.map(String::from),
                 name: name.into(),
+                of_agent: false,
             }),
             ..Default::default()
         };
