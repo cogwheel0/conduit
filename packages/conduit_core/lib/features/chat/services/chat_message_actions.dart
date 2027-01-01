@@ -842,6 +842,8 @@ Future<bool> _undoLastHermesTurn(
     for (final message in shown())
       if (!undone.contains(message.id)) message,
   ]);
+  // The words of an edit that is undone are let go with it.
+  (ref.read(sentMessagesProvider) as SentMessages).safe(messages[lastUser].id);
   (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
       .setMessages(kept);
   _shiftHermesPagingAfterUndo(ref, sessionId, transcript, row);

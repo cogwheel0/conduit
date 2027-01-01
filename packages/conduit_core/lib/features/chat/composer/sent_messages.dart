@@ -4,6 +4,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../database/daos/sent_words.dart';
+import '../../../services/share_staging_cleanup.dart';
+import '../../../services/stored_file_names.dart';
 import '../../../utils/debug_logger.dart';
 import 'composer_draft_context.dart';
 import 'composer_draft_store.dart';
@@ -266,18 +268,26 @@ final class SentMessage {
   /// The disk knows where it goes ([goesOut], [goesInto]).
   Future<void> told = Future<void>.value();
 
-  /// It has [items] beside its words that no draft had. It doesn't go out before they
-  /// are on the disk, or can't be.
-  void holds(Future<List<String>> items) {
-    _items = _Row._logged(() async {
-      final held = await items;
-      if (held.isEmpty) return;
-      await Future.wait([
-        for (final row in _rows)
-          row.then((store) => store.sendingWith(row.id, held)),
-      ]);
-    });
+  /// It has what [write] writes beside its words, which no draft had. It doesn't go
+  /// out before that is on the disk, or can't be.
+  void holds(
+    Future<List<String>> Function(void Function(String kept) begins) write,
+  ) {
+    _items = _Row._logged(
+      () => storeKeptFiles((begins) async {
+        final held = await write(begins);
+        if (held.isEmpty) return;
+        _files.addAll(held.expand(StoredComposerItem.fileNames));
+        await Future.wait([
+          for (final row in _rows)
+            row.then((store) => store.sendingWith(row.id, held)),
+        ]);
+      }),
+    );
   }
+
+  /// The files written for it alone.
+  final _files = <String>{};
 
   Future<void> _items = Future<void>.value();
 
@@ -338,6 +348,14 @@ final class SentMessage {
     await Future.wait([
       for (final row in _rows) row.then((store) => store.safe(row.id)),
     ]);
+    await _items;
+    if (_files.isEmpty) return;
+    // Those that something stored still names stay.
+    await sweepStagedFiles(
+      named: _files,
+      runBegan: DateTime.fromMillisecondsSinceEpoch(0),
+      storedNames: () => _messages.container.read(storedFileNamesProvider)(),
+    );
   }
 
   /// It is stored in its chat, its server has it, or its words are in a message
@@ -351,7 +369,7 @@ final class SentMessage {
   /// the same: a turn that fails there can end without the question in its history.
   void accepted(Object run) {
     _acceptedIn = run;
-    if (!isEdit) safe().ignore();
+    isEdit ? isOpen = true : safe().ignore();
   }
 
   Object? _acceptedIn;
@@ -414,7 +432,7 @@ final class SentMessage {
     if (!_messages._closing) await _readAgain?.call();
   }
 
-  /// Nobody knows yet whether Hermes has it: its history will say.
+  /// Nobody knows yet whether Hermes has it, or keeps it: its history will say.
   bool isOpen = false;
 
   /// [notSent], and in the draft again at once.

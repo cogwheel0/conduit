@@ -1465,7 +1465,9 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       replaysStoredPrompt: replaysStoredPrompt,
     );
   } finally {
-    if (projection.message.error == null) kept?.answered(cancelToken);
+    if (projection.message.error == null && !registry.wasStopped(cancelToken)) {
+      kept?.answered(cancelToken);
+    }
     var primaryProjectionPersisted = !owner.usesOpenWebUiBackend;
     final primaryPersistenceRevision = projection.persistenceRevision;
     if (projection.finalized && projectionStore.isCurrent(projection)) {

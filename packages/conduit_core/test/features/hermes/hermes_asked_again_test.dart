@@ -282,6 +282,81 @@ void main() {
     });
   }
 
+  for (final stores in [true, false]) {
+    test('an edit that is stopped after Hermes took it stands in its chat, and is '
+        '${stores ? 'only there' : 'in the message box where Hermes did not store '
+              'it'} as that is opened again', () async {
+      final chat = await _Chat.opened(authority: true);
+      final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+      final sent = chat.edit('Ice?');
+      await pumpEventQueue();
+      chat.hermes.says('Cold');
+      await pumpEventQueue();
+      final stopped = chat.app.read(stopGenerationSettledProvider)();
+      await pumpEventQueue();
+      check(chat.hermes.wasStopped).isTrue();
+      chat.hermes.unwinds();
+      if (!stores) {
+        chat.hermes.stored.transcript = chat.hermes.stored.transcript.take(2).toList();
+      }
+      await stopped;
+      check(await sent).isTrue();
+      await pumpEventQueue();
+      check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Ice?', 'Cold']);
+      const id = 'local:hermes_stored-1';
+      check(await store.read(scope, id)).isNull();
+      if (!stores) {
+        // The open chat is read again, without the question.
+        final open = chat.app.read(activeConversationProvider)!;
+        chat.app
+            .read(activeConversationProvider.notifier)
+            .set(open.copyWith(messages: chat.messages.take(2).toList()));
+        await pumpEventQueue();
+        check(chat.page()).deepEquals(['Snacks?', 'Rolls.']);
+      }
+
+      chat.app.read(activeConversationProvider.notifier).set(null);
+      await pumpEventQueue();
+      await store.settleEdits(
+        scope,
+        id,
+        questionsAt: (_) async => [
+          for (final row in chat.hermes.stored.transcript)
+            if (row['role'] == 'user')
+              (row: row['id']! as int, text: row['content']! as String),
+        ],
+      );
+      final draft = await store.read(scope, 'local:hermes_stored-1');
+      stores
+          ? check(draft).isNull()
+          : check(draft).isNotNull().contains('Ice?');
+    });
+  }
+
+  test('the words of a stopped edit are gone once it is undone', () async {
+    final chat = await _Chat.opened(authority: true);
+    final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+    const id = 'local:hermes_stored-1';
+    final sent = chat.edit('Ice?');
+    await pumpEventQueue();
+    chat.hermes.says('Cold');
+    await pumpEventQueue();
+    final stopped = chat.app.read(stopGenerationSettledProvider)();
+    await pumpEventQueue();
+    chat.hermes.unwinds();
+    await stopped;
+    await sent;
+    check(chat.app.read(sentMessagesProvider).of('u2')).isNotNull();
+
+    chat.hermes.stored.transcript = chat.hermes.stored.transcript.take(2).toList();
+    check(await undoLastHermesTurn(chat.app)).isTrue();
+    check(chat.page()).deepEquals(['Snacks?', 'Rolls.']);
+    chat.app.read(activeConversationProvider.notifier).set(null);
+    await pumpEventQueue();
+    check(await store.hasUnsettledEdits(scope, id)).isFalse();
+    check(await store.read(scope, id)).isNull();
+  });
+
   for (final (what, ask) in <(String, Future<void> Function(_Chat))>[
     ('an edit', (chat) => chat.edit('Ice?')),
     (

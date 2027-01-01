@@ -114,7 +114,9 @@ SentMessage? keepEditedMessage(
           when url.startsWith(_pictureInMessage))
         (url: url, name: file['name'] is String ? file['name'] as String : null),
   ];
-  if (pictures.isNotEmpty) kept.holds(_keepPictures(pictures));
+  if (pictures.isNotEmpty) {
+    kept.holds((begins) => _keepPictures(pictures, begins));
+  }
   return kept;
 }
 
@@ -124,6 +126,7 @@ const _pictureInMessage = 'data:image/';
 /// storage. One that can't be written there is left out.
 Future<List<String>> _keepPictures(
   List<({String url, String? name})> pictures,
+  void Function(String kept) begins,
 ) async {
   final items = <String>[];
   for (final (index, (:url, :name)) in pictures.indexed) {
@@ -141,6 +144,7 @@ Future<List<String>> _keepPictures(
           size += bytes.length;
           return bytes;
         }),
+        begins: begins,
       );
       if (kept == null) continue;
       items.add(
