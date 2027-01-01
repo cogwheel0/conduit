@@ -579,6 +579,41 @@ void main() {
     );
   });
 
+  for (final often in [true, false]) {
+    test('the project with the newest chat is on top within a minute while the '
+        'list is open, ${often ? 'however often it is' : 'though it is not'} '
+        'asked for', () {
+      shown(
+        tree: () => {
+          'projects': [
+            _project('p1', ['a'], name: 'Harbour'),
+            _project('p2', ['b'], name: 'Garden'),
+            _home(['c']),
+          ],
+        },
+        (async, gateway, rest, container) {
+          // A window: it asks as it opens, and when it is told.
+          List<Object?>? window = groups(container);
+          container.listen(
+            hermesProjectsProvider,
+            (_, _) => window = groups(container),
+          );
+          check(window).isNotNull().deepEquals(['Harbour: a', 'Garden: b', '-: c']);
+          rest.ids = ['b', 'a', 'c'];
+          container.invalidate(hermesSessionsProvider);
+          async.elapse(const Duration(seconds: 12));
+          window = groups(container);
+          check(window).isNotNull().deepEquals(['Harbour: a', 'Garden: b', '-: c']);
+          for (var i = 0; i < 5; i++) {
+            async.elapse(const Duration(seconds: 10));
+            if (often) window = groups(container);
+          }
+          check(window).isNotNull().deepEquals(['Garden: b', 'Harbour: a', '-: c']);
+        },
+      );
+    });
+  }
+
   group('a tree that can\'t be read leaves the list as it is:', () {
     for (final (what, answer) in <(String, Object? Function())>[
       ('broken', () => {'projects': 'x'}),

@@ -36,6 +36,7 @@ class HermesProjectList extends ConsumerWidget {
       ],
     ];
     final keys = [for (final row in rows) _key(row)];
+    final dots = groups.any((group) => group.project?.color != null);
     final at = {for (final (index, key) in keys.indexed) key: index};
     return SliverPadding(
       padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
@@ -51,6 +52,7 @@ class HermesProjectList extends ConsumerWidget {
             key: keys[index],
             group: group,
             open: !closed.contains(group.project?.id ?? ''),
+            dots: dots,
           ),
           _ => const SizedBox.shrink(),
         },
@@ -64,10 +66,18 @@ class HermesProjectList extends ConsumerWidget {
 }
 
 class _ProjectHeader extends ConsumerWidget {
-  const _ProjectHeader({required this.group, required this.open, super.key});
+  const _ProjectHeader({
+    required this.group,
+    required this.open,
+    required this.dots,
+    super.key,
+  });
 
   final HermesProjectGroup group;
   final bool open;
+
+  /// Some project has a colour: each name leaves room for the dot.
+  final bool dots;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -107,7 +117,7 @@ class _ProjectHeader extends ConsumerWidget {
                   size: IconSize.listItem,
                 ),
                 const SizedBox(width: Spacing.xs),
-                if (color != null) ...[
+                if (dots) ...[
                   DecoratedBox(
                     decoration: BoxDecoration(
                       color: color,

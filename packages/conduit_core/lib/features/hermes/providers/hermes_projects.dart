@@ -6,7 +6,7 @@ const Duration _projectsGap = Duration(seconds: 10);
 /// How long after a tree that could not be read.
 const Duration _projectsGapAfterFailure = Duration(minutes: 1);
 
-/// A list asked for again after this long is one that somebody comes back to.
+/// The projects change places no more often than this.
 const Duration _orderLasts = Duration(minutes: 1);
 
 /// The names of a connection's projects go with it, and with its sign-in.
@@ -72,7 +72,8 @@ class HermesProjects extends Notifier<HermesProjectsState> {
 
   /// The projects as they were last shown, one below the other.
   var _order = <String>[];
-  DateTime? _arrangedAt;
+  DateTime? _orderedAt;
+  Timer? _reorder;
 
   @override
   HermesProjectsState build() {
@@ -87,9 +88,12 @@ class HermesProjects extends Notifier<HermesProjectsState> {
     _reading = _failed = false;
     _askedAt = null;
     _order = [];
+    _orderedAt = null;
     ref.onDispose(() {
       _next?.cancel();
       _next = null;
+      _reorder?.cancel();
+      _reorder = null;
       _service = null;
     });
     if (_wasOn && !on) {
@@ -257,17 +261,19 @@ class HermesProjects extends Notifier<HermesProjectsState> {
   /// project of the newest chat on top, those in none last. Null where the list is
   /// not grouped. Chats with no known place yet are [unplaced], for above them.
   ///
-  /// The projects stay in the order they were first put in, and a new one comes in
-  /// where its newest chat puts it, until nobody has asked for [_orderLasts].
+  /// The projects stay in that order for [_orderLasts], and a new one comes in where
+  /// its newest chat puts it. Then whoever shows them is told, if they belong in
+  /// another.
   ({List<HermesSessionSummary> unplaced, List<HermesProjectGroup> groups})?
   arrange(List<HermesSessionSummary> rows) {
     final places = state.places;
     if (places == null) return null;
     final now = clock.now();
-    if (_arrangedAt case final at? when now.difference(at) >= _orderLasts) {
+    final ordered = _orderedAt;
+    if (ordered == null || now.difference(ordered) >= _orderLasts) {
       _order = [];
+      _orderedAt = now;
     }
-    _arrangedAt = now;
     final unplaced = <HermesSessionSummary>[];
     final inNone = <HermesSessionSummary>[];
     final byProject = <String, HermesProjectGroup>{};
@@ -295,6 +301,13 @@ class HermesProjects extends Notifier<HermesProjectsState> {
       }
     }
     _order = order;
+    _reorder?.cancel();
+    _reorder = const ListEquality<String>().equals(order, [...byProject.keys])
+        ? null
+        : Timer(
+            _orderLasts - now.difference(_orderedAt!),
+            ref.notifyListeners,
+          );
     return (
       unplaced: unplaced,
       groups: [
