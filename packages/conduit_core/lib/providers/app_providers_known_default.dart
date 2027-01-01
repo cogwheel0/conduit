@@ -24,14 +24,18 @@ void _noteKeptDefault(ChatModelRead read, Model? kept) {
 
 /// The service of the Default Model in Settings, where that is a Direct or Hermes
 /// one that counts: its connection is on and has not said that it is gone.
-/// [unread], it can't be used yet, and no other service takes its place.
+/// [unread], it can't be used yet, and no other service takes its place. None while
+/// an Open WebUI account is in use, whose server has a default of its own.
 typedef _SetDefault = ({PreferredBackend backend, bool unread});
 
 final _setDefaultProvider = Provider<_SetDefault?>((ref) {
   final id = ref.watch(
     appSettingsProvider.select((settings) => settings.defaultModel ?? ''),
   );
-  if (id.startsWith(kHermesModelIdPrefix)) {
+  final profileId = DirectModelId.decode(id)?.profileId;
+  final isHermes = id.startsWith(kHermesModelIdPrefix);
+  if (!isHermes && profileId == null || _openWebUiDefaults(ref)) return null;
+  if (isHermes) {
     final (:enabled, :usable, :lists) = ref.watch(
       hermesConfigProvider.select(
         (config) => (
@@ -41,25 +45,20 @@ final _setDefaultProvider = Provider<_SetDefault?>((ref) {
         ),
       ),
     );
+    if (id != kHermesDefaultModelId && !lists) return null;
     if (!usable) {
       return enabled && ref.watch(hermesSecretsLoadingProvider)
           ? (backend: PreferredBackend.hermes, unread: true)
           : null;
     }
-    if (!lists || id == kHermesDefaultModelId) {
+    if (id == kHermesDefaultModelId) {
       return (backend: PreferredBackend.hermes, unread: false);
     }
-    final listed = ref.watch(hermesDesktopModelsProvider);
-    if (_offeredByGateway(listed).any((model) => model.id == id)) {
-      return (backend: PreferredBackend.hermes, unread: false);
-    }
-    // Only a list that was read says that the gateway has it no more.
-    return listed.asData == null
-        ? (backend: PreferredBackend.hermes, unread: true)
+    final offered = ref.watch(_gatewayModelsProvider);
+    return offered == null || offered.any((model) => model.id == id)
+        ? (backend: PreferredBackend.hermes, unread: offered == null)
         : null;
   }
-  final profileId = DirectModelId.decode(id)?.profileId;
-  if (profileId == null) return null;
   final discovery = ref.watch(directModelDiscoveryProvider);
   final read = discovery.value;
   if (read?.models.any((model) => model.id == id) ?? false) {
@@ -84,13 +83,46 @@ final _setDefaultProvider = Provider<_SetDefault?>((ref) {
       : null;
 });
 
-/// The models [listed] says the gateway offers: what it said last where it can't
-/// be asked now, and nothing while another one is asked for the first time.
-List<Model> _offeredByGateway(AsyncValue<List<Model>> listed) =>
-    (listed.hasError && !listed.isLoading
-        ? listed.value
-        : listed.asData?.value) ??
-    const [];
+/// Whether new chats go by Open WebUI's default. While the sign-in is still read,
+/// that is so where setup chose no other service.
+bool _openWebUiDefaults(Ref ref) {
+  if (ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+    return false;
+  }
+  final auth = ref.watch(_modelAuthReadinessProvider);
+  final preferred = ref.watch(preferredBackendProvider);
+  if (auth.loading) {
+    return preferred == PreferredBackend.owui ||
+        preferred == PreferredBackend.unset;
+  }
+  return !_shouldUseAccountlessModelSelection(
+    isAuthenticated: auth.authenticated,
+    isAuthLoading: false,
+    authStatus: auth.status,
+    preferredBackend: preferred,
+    hasApiService: ref.watch(apiServiceProvider) != null,
+  );
+}
+
+/// The models the Hermes gateway in use offers, as it said last; null until it has.
+final _gatewayModelsProvider = NotifierProvider<_GatewayModels, List<Model>?>(
+  _GatewayModels.new,
+);
+
+class _GatewayModels extends Notifier<List<Model>?> {
+  ({Object? service, List<Model> models})? _last;
+
+  @override
+  List<Model>? build() {
+    final service = ref.watch(hermesApiServiceProvider);
+    final listed = ref.watch(hermesDesktopModelsProvider).asData;
+    if (listed != null) _last = (service: service, models: listed.value);
+    final last = _last;
+    return last != null && identical(last.service, service)
+        ? last.models
+        : null;
+  }
+}
 
 /// [_setDefaultProvider] where [id] is that default: a model picked by hand, and
 /// the chat that is open, go by their own.
@@ -143,8 +175,7 @@ Model? hermesModelForNewChat(ChatModelRead read, {Model? current}) {
   return accountlessSelection(
     models: [
       agent,
-      if (id != kHermesDefaultModelId)
-        ..._offeredByGateway(read(hermesDesktopModelsProvider)),
+      if (id != kHermesDefaultModelId) ...?read(_gatewayModelsProvider),
     ],
     current: current,
     preferredBackend: PreferredBackend.hermes,

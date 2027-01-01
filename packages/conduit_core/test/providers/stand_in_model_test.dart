@@ -734,20 +734,20 @@ void main() {
     check(c.read(selectedModelProvider)?.id).equals(reef.id);
   });
 
+  const gateway = HermesConfig(
+    enabled: true,
+    mode: HermesBackendMode.desktopGateway,
+    baseUrl: 'https://hermes.example.test',
+    desktopProfile: 'default',
+  );
+  final harbourAgent = hermesDesktopModel(
+    modelId: 'harbour-large',
+    name: 'Harbour Large',
+    provider: 'harbour',
+  );
+
   group('without an account, the Default Model set in Settings counts '
       'whatever was chosen at setup', () {
-    const gateway = HermesConfig(
-      enabled: true,
-      mode: HermesBackendMode.desktopGateway,
-      baseUrl: 'https://hermes.example.test',
-      desktopProfile: 'default',
-    );
-    final harbourAgent = hermesDesktopModel(
-      modelId: 'harbour-large',
-      name: 'Harbour Large',
-      provider: 'harbour',
-    );
-
     Future<ProviderContainer> phone(
       PreferredBackend setup,
       String chosen, {
@@ -763,9 +763,10 @@ void main() {
         hermesConfig: hermesConfig,
         directModels: directModels ?? [reef, cove],
         more: [
-          hermesDesktopModelsProvider.overrideWith(
-            (ref) async => gatewayModels?.call() ?? const [],
-          ),
+          hermesDesktopModelsProvider.overrideWith((ref) async {
+            ref.watch(hermesApiServiceProvider);
+            return gatewayModels?.call() ?? const [];
+          }),
           ...more,
         ],
       );
@@ -913,6 +914,55 @@ void main() {
       }
     });
 
+    test('one of a gateway does not count on a connection that offers none, '
+        'and its agent does', () async {
+      final c = await phone(
+        PreferredBackend.direct,
+        harbourAgent.id,
+        hermesConfig: hermes,
+      );
+      startNewChat(c);
+      await pumpEventQueue();
+      check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+
+      (c.read(appSettingsProvider.notifier) as _Settings).choose(
+        kHermesDefaultModelId,
+      );
+      startNewChat(c);
+      await pumpEventQueue();
+      check((await modelForUnpickedSend(c.read))?.id)
+          .equals(kHermesDefaultModelId);
+    });
+
+    test("another gateway whose list can't be read does not have the models of "
+        'the one before', () async {
+      var away = false;
+      final c = await phone(
+        PreferredBackend.direct,
+        harbourAgent.id,
+        gatewayModels: () =>
+            away ? throw StateError('unreachable') : [harbourAgent],
+      );
+      startNewChat(c);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)?.id).equals(harbourAgent.id);
+
+      away = true;
+      (c.read(hermesConfigProvider.notifier) as _Hermes).use(
+        gateway.copyWith(baseUrl: 'https://other-hermes.example.test'),
+      );
+      await pumpEventQueue();
+      startNewChat(c);
+      await pumpEventQueue();
+      check(await modelForUnpickedSend(c.read)).isNull();
+      check(c.read(selectedModelProvider)).isNull();
+
+      away = false;
+      c.invalidate(hermesDesktopModelsProvider);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)?.id).equals(harbourAgent.id);
+    });
+
     final boatIsOn = effectiveDirectConnectionProfilesProvider
         .overrideWithValue(
           AsyncData([
@@ -1047,6 +1097,39 @@ void main() {
       check(c.read(selectedModelProvider)?.id).equals(kHermesDefaultModelId);
     });
   });
+
+  for (final (setup, takes) in [
+    (PreferredBackend.owui, 'tide'),
+    (PreferredBackend.hermes, kHermesDefaultModelId),
+  ]) {
+    test('with an account and ${setup.name} chosen there, a call goes on '
+        "while the default's gateway can't be read", () async {
+      final c = await app(
+        _List.one,
+        preferred: setup,
+        hermesConfig: gateway,
+        more: [
+          hermesDesktopModelsProvider.overrideWith(
+            (ref) async => throw StateError('unreachable'),
+          ),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.authenticated,
+          ),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
+        ],
+      );
+      (c.read(appSettingsProvider.notifier) as _Settings).choose(
+        harbourAgent.id,
+      );
+      c.read(hermesSecretsLoadingProvider.notifier).set(false);
+      c.read(selectedModelProvider.notifier).clear();
+      final call = Provider(
+        (ref) =>
+            () => resolveVoiceCallEligibility(ref, newChat: true),
+      );
+      check((await c.read(call)()).model?.id).equals(takes);
+    });
+  }
 
   group('a model nobody picked goes with the account it was chosen for', () {
     /// What was chosen without an account, or with another, once the account
