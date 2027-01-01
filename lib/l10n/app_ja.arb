@@ -6763,6 +6763,7 @@
   "libreChatChangeServer": "別のサーバーを使用",
   "libreChatSessionEnded": "{server} のセッションが終了しました。もう一度サインインしてください。",
   "libreChatDuplicateChat": "チャットを複製",
+  "chatCopying": "複製しています…",
   "libreChatCopyFailed": "チャットをコピーできませんでした。接続を確認してもう一度お試しください。",
   "libreChatMemoryKeyLabel": "キー",
   "libreChatMemoryKeyHint": "例: preferences",
