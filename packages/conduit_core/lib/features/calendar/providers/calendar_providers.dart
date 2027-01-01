@@ -619,7 +619,8 @@ class CalendarAgenda extends _$CalendarAgenda {
       change
         ..refused = true
         ..over.complete();
-      if (change.before case final before? when !change.series) {
+      if (change.before case final before?
+          when !change.series && _isCurrent(owner)) {
         // What it was built on and was refused is none of the event either.
         change._builtOn.any((earlier) => earlier.refused)
             ? _beforeRefused.putIfAbsent(before.id, () => before)
@@ -633,7 +634,7 @@ class CalendarAgenda extends _$CalendarAgenda {
     change
       ..taken = true
       ..over.complete();
-    _beforeRefused.remove(change.before?.id);
+    if (_isCurrent(owner)) _beforeRefused.remove(change.before?.id);
     await _reload(owner);
     return answer;
   }

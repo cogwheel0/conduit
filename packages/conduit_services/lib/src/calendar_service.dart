@@ -45,7 +45,7 @@ final class CalendarService {
   /// The invitation answered last.
   ({String key, CalendarEventModel event, cal.CalendarOwner owner})? _answered;
 
-  /// The event opened last, as the agenda had it.
+  /// The event opened last, if a change of it was on its way: as the agenda had it.
   ({CalendarEventModel event, cal.CalendarOwner owner})? _opened;
 
   cal.CalendarAgenda get _notifier =>
@@ -145,7 +145,9 @@ final class CalendarService {
     final data = await _requireData();
     final item = _item(data, ref.key);
     if (_itemOrNull(data, ref.key) case final CalendarEventModel event) {
-      _opened = (event: event, owner: _owner());
+      _opened = _notifier.isChanging(event.id)
+          ? (event: event, owner: _owner())
+          : null;
     }
     final day = _firstDayOf(item, data);
     final dto = _itemDto(item, day, data);

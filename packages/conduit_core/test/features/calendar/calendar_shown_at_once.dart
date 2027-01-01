@@ -228,6 +228,51 @@ void _shownAtOnce() {
       check(calendar.afterChange(opened, owner: owner).startAtNs).equals(there);
     });
 
+    test('where an event was before a refused move is not lost to, nor taken '
+        'from, a change of the last account', () async {
+      for (final late in [200, 500]) {
+        words.clear();
+        Future<Object?> change(CalendarOwner by, Map<String, dynamic> fields) =>
+            calendar
+                .updateEvent(_own(), CalendarEventUpdate(fields), owner: by)
+                .then<Object?>((_) => null, onError: (Object error) => error);
+        final last = change(owner, {'title': 'Of the last account'});
+        await pumpEventQueue();
+        check(words).length.equals(1);
+        session.switchAccount();
+        await session.container.read(calendarAgendaProvider.future);
+        owner = calendar.captureOwner()!;
+
+        final there = shown().range.endNs;
+        final moves = {'start_at': there, 'end_at': there + 1000};
+        final moved = change(owner, moves);
+        await pumpEventQueue();
+        if (late == 200) {
+          words[1].complete(500);
+          check(await moved).isA<DioException>();
+          words[0].complete(late);
+          await last;
+        } else {
+          words[0].complete(late);
+          await last;
+        }
+        final own = session.server.events;
+        session.server.events = [];
+        await calendar.refresh(owner: owner);
+        final opened = _own().changedBy(
+          CalendarEventUpdate(moves),
+          series: false,
+        );
+        check(calendar.afterChange(opened, owner: owner).startAtNs)
+            .equals(late == 200 ? _own().startAtNs : there);
+        session.server.events = own;
+        if (late == 500) {
+          words[1].complete(500);
+          await moved;
+        }
+      }
+    });
+
     test('an event read by itself has the change on its way, and not one that '
         'was refused', () async {
       final saved = calendar.updateEvent(

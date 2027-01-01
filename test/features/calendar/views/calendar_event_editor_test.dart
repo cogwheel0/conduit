@@ -943,11 +943,11 @@ void main() {
       expect(session.wire.stored('ev-mine')!['title'], 'Renamed');
     });
 
-    for (final readAgain in [true, false]) {
+    for (final again in ['', 'cannot be', 'is not yet']) {
       testWidgets(
         'an event opened while its change is on its way shows it, and is '
         'as it was once that is refused'
-        '${readAgain ? '' : ', also where it cannot be read again'}',
+        '${again.isEmpty ? '' : ', also where it $again read again'}',
         (tester) async {
           final session = await pumpCalendar(tester);
           await openEdit(tester);
@@ -964,40 +964,19 @@ void main() {
               find.descendant(of: event, matching: find.text(title));
           expect(said('Renamed'), findsOneWidget);
 
-          session.wire.denyDetail = !readAgain;
+          session.wire.denyDetail = again == 'cannot be';
+          final read = Completer<void>();
+          if (again == 'is not yet') session.wire.holdEventReads = read;
           gate.complete();
           await tester.pumpAndSettle();
           expect(said('Renamed'), findsNothing);
           expect(said('Planning'), findsOneWidget);
+          read.complete();
+          await tester.pumpAndSettle();
+          expect(said('Planning'), findsOneWidget);
         },
       );
     }
-
-    testWidgets('an event opened while its change is on its way is as it was at '
-        'once when that is refused, before it is read again', (tester) async {
-      final session = await pumpCalendar(tester);
-      await openEdit(tester);
-      await typeInto(tester, 'calendar-editor-title', 'Renamed');
-      final gate = session.wire.holdWrites = Completer<void>();
-      session.wire.rejectWrites = (status: 500, detail: 'No');
-      await tapSave(tester);
-      await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
-      await tester.pumpAndSettle();
-      Finder said(String title) => find.descendant(
-        of: find.byType(CalendarEventSheet),
-        matching: find.text(title),
-      );
-      expect(said('Renamed'), findsOneWidget);
-
-      final read = session.wire.holdEventReads = Completer<void>();
-      gate.complete();
-      await tester.pumpAndSettle();
-      expect(said('Renamed'), findsNothing);
-      expect(said('Planning'), findsOneWidget);
-      read.complete();
-      await tester.pumpAndSettle();
-      expect(said('Planning'), findsOneWidget);
-    });
 
     // Opened while a change is on its way, it is read then and once that is over.
     for (final olderIsLast in [true, false]) {
@@ -1048,41 +1027,51 @@ void main() {
       }
     }
 
-    testWidgets('an event read for its form before its change was over is not '
-        'taken for the later read', (tester) async {
-      // It never settles while a read is out.
-      Future<void> frames() async {
-        for (var frame = 0; frame < 30; frame++) {
-          await tester.pump(const Duration(milliseconds: 50));
+    for (final mayEdit in [false, true]) {
+      testWidgets('an event read for its form before its change was over is not '
+          'taken for the later read, which was ${mayEdit ? 'not ' : ''}refused', (
+        tester,
+      ) async {
+        // It never settles while a read is out.
+        Future<void> frames() async {
+          for (var frame = 0; frame < 30; frame++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
         }
-      }
 
-      final session = await pumpCalendar(tester);
-      await openEdit(tester);
-      await typeInto(tester, 'calendar-editor-title', 'Renamed');
-      final gate = session.wire.holdWrites = Completer<void>();
-      session.wire.rejectWrites = (status: 500, detail: 'No');
-      await tapSave(tester);
-      await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
-      await tester.pumpAndSettle();
-      final reads = session.wire.eventReads('ev-mine').length;
-      final forForm = session.wire.holdEventReads = Completer<void>();
-      final edit = find.byKey(const Key('calendar-event-edit'));
-      await tester.tap(edit);
-      await frames();
-      session.wire.holdEventReads = null;
-      session.wire.denyDetail = true;
-      gate.complete();
-      await frames();
-      expect(session.wire.eventReads('ev-mine'), hasLength(reads + 2));
-      expect(edit, findsNothing);
+        final session = await pumpCalendar(tester);
+        await openEdit(tester);
+        await typeInto(tester, 'calendar-editor-title', 'Renamed');
+        final gate = session.wire.holdWrites = Completer<void>();
+        session.wire.rejectWrites = (status: 500, detail: 'No');
+        await tapSave(tester);
+        await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
+        await tester.pumpAndSettle();
+        final reads = session.wire.eventReads('ev-mine').length;
+        final forForm = session.wire.holdEventReads = Completer<void>();
+        final edit = find.byKey(const Key('calendar-event-edit'));
+        await tester.tap(edit);
+        await frames();
+        session.wire
+          ..holdEventReads = null
+          ..denyDetail = !mayEdit
+          // Changed elsewhere since.
+          ..events = [eventJson('ev-mine', 'cal-mine', title: 'Elsewhere')];
+        gate.complete();
+        await frames();
+        expect(session.wire.eventReads('ev-mine'), hasLength(reads + 2));
+        expect(edit, mayEdit ? findsOneWidget : findsNothing);
 
-      session.wire.denyDetail = false;
-      forForm.complete();
-      await tester.pumpAndSettle();
-      expect(edit, findsNothing);
-      expect(find.byKey(_save), findsNothing);
-    });
+        session.wire.denyDetail = false;
+        forForm.complete();
+        await tester.pumpAndSettle();
+        expect(find.byKey(_save), mayEdit ? findsOneWidget : findsNothing);
+        expect(
+          find.widgetWithText(ConduitInput, 'Elsewhere'),
+          mayEdit ? findsOneWidget : findsNothing,
+        );
+      });
+    }
 
     testWidgets('an event opened in the days it was moved to is where it was once '
         'that is refused, also where it cannot be read again', (tester) async {

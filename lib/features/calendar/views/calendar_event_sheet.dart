@@ -210,11 +210,12 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     if (!mounted) return;
     setState(() {
       _fetchingForEdit = false;
-      // Read again since, that says what the event is.
       if (reads != _reads) return;
       _fresh = stored;
       _detail = CalendarEventDetail.fresh;
     });
+    // Read again since, the event is that one's, and so is its form.
+    if (reads != _reads) return _edit();
     if (!_state.canEdit) return;
     final saved = await showCalendarEventEditor(
       context,

@@ -230,7 +230,7 @@ void main() {
     final service = CalendarService(c);
     addTearDown(service.dispose);
     final start = DateTime.now().add(const Duration(hours: 2));
-    final mine = api.mine = _Api._event('Seed swap', start: start);
+    api.mine = start;
     const ref = CalendarItemRef(key: 'e1|');
     final before = (await service.event(ref)).item;
     final editor = await service.editor(const CalendarEditorOpen(key: 'e1|'));
@@ -262,14 +262,35 @@ void main() {
 
     refused.completeError(StateError('no'));
     await save;
-    api.mine = mine;
+    api.mine = start;
     api.listed = false;
     for (var read = 0; read < 2; read++) {
       expect((await service.event(ref)).item.start, before.start);
     }
     final again = await service.editor(const CalendarEditorOpen(key: 'e1|'));
     expect(again.fields.start, before.start);
-    // One that is in no agenda for another reason is still not found.
+    // Back, its name refused, and then moved by somebody else: not there any more.
+    api.listed = true;
+    await service.agenda(const CalendarAgendaQuery(today: true));
+    final naming = api.holdUpdates = Completer<void>();
+    final name = expectLater(
+      service.save(
+        CalendarDraftEdit(
+          token: again.token,
+          fields: again.fields.copyWith(title: 'Seed fair'),
+        ),
+      ),
+      throwsA(isA<RpcError>()),
+    );
+    await pumpEventQueue();
+    expect((await service.event(ref)).item.title, 'Seed fair');
+    naming.completeError(StateError('no'));
+    await name;
+    expect((await service.event(ref)).item.title, 'Seed swap');
+    api.listed = false;
+    await service.agenda(const CalendarAgendaQuery(refresh: true));
+    await expectLater(service.event(ref), throwsA(isA<RpcError>()));
+    // One that was never there isn't found either.
     await expectLater(
       service.event(const CalendarItemRef(key: 'e9|')),
       throwsA(isA<RpcError>()),
@@ -322,8 +343,8 @@ final class _Api extends ApiService {
     'updated_at': 1790000000000000000,
   })!;
 
-  /// The account's own event, and whether the agenda has it.
-  CalendarEventModel? mine;
+  /// When the account's own event starts, and whether the agenda has it.
+  DateTime? mine;
   bool listed = true;
   Completer<void>? holdUpdates;
 
@@ -331,7 +352,7 @@ final class _Api extends ApiService {
   Future<CalendarEventModel> getCalendarEvent(
     String eventId, {
     required ApiAuthSnapshot authSnapshot,
-  }) async => mine ?? _event('Seed swap');
+  }) async => _event('Seed swap', start: mine);
 
   static CalendarEventModel _event(String title, {DateTime? start}) =>
       CalendarEventModel.tryFromJson({
@@ -368,7 +389,7 @@ final class _Api extends ApiService {
     Iterable<String>? calendarIds,
     required ApiAuthSnapshot authSnapshot,
   }) async => [
-    if (listed) ?mine,
+    if (mine case final start? when listed) _event('Seed swap', start: start),
     if (invited)
       CalendarEventModel.tryFromJson({
         'id': 'e2',
