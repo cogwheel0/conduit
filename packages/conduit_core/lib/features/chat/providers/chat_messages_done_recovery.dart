@@ -433,6 +433,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     if (openedTail.role != 'assistant') return;
     final openedMessageId = openedTail.id;
     final openedAsStreaming = openedTail.isStreaming;
+    final openedUnfinished = _serverReportsRunning(openedTail);
 
     // Fast path: the active-chats set (populated by ActiveChatsSync) may already
     // know. Otherwise ask the server's task registry directly. Either way we
@@ -487,6 +488,10 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         kept.keeps(openedMessageId) ||
         !_stillOwnsReopenedTail(owner, openedMessageId) ||
         this._shouldProtectLocalStreamingState) {
+      return;
+    }
+    // It ended after the tasks were asked for: that one runs is older.
+    if (isActive && openedUnfinished && !_serverReportsRunning(_messages.last)) {
       return;
     }
 
@@ -906,13 +911,17 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   }) async {
     try {
       _lastReopenedSnapshotAt = clock.now();
-      final wasWritten = _messages.lastOrNull?.isStreaming ?? false;
+      final before = _messages.lastOrNull;
+      final wasWritten = before?.isStreaming ?? false;
+      final wasUnfinished = before != null && _serverReportsRunning(before);
       final serverConversation = await api.getConversation(owner.chatId);
       if (!_stillOwnsReopenedTail(owner, expectedLocalMessageId)) {
         return false;
       }
       // It ended after this was asked for: that it runs is older.
-      if (streaming == true && wasWritten && !_messages.last.isStreaming) {
+      if (streaming == true &&
+          (wasWritten && !_messages.last.isStreaming ||
+              wasUnfinished && !_serverReportsRunning(_messages.last))) {
         return false;
       }
       final adopted = _reconcileReopenedServerSnapshot(

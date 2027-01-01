@@ -8236,6 +8236,7 @@
   "chatShareUnavailableHermes": "Chaty Hermes nemajú odkazy na zdieľanie.",
   "chatShareUnavailableReadOnly": "Tento chat patrí niekomu inému, takže ho nemôžete zdieľať.",
   "chatShareUnavailableUnsent": "Tento chat ešte nie je na vašom serveri. Zdieľať ho budete môcť, keď tam bude.",
+  "composerSkillsLeftOut": "Tento model nemôže používať zručnosti z Open WebUI, preto sa odošlú ako obyčajný text: {names}",
   "chatContextNotTaken": "Tento model nemôže používať poznámky, znalosti ani webové stránky. Pred odoslaním ich odstráňte.",
   "visualizationFallbackTitle": "Vizualizácia",
   "visualizationDrawingPreview": "Kreslí sa ukážka…",
