@@ -57,6 +57,7 @@ Future<ScrollPosition> _openRows(
   ValueChanged<ChatTimelineViewportMetrics>? onMetrics,
   bool turnEnded = false,
   List<String>? messageIds,
+  int ownerGeneration = 1,
 }) async {
   tester.view
     ..physicalSize = const Size(411, 914)
@@ -69,7 +70,7 @@ Future<ScrollPosition> _openRows(
       home: Scaffold(
         body: ChatTimelineViewport(
           controller: controller ?? ChatTimelineViewportController(),
-          ownerGeneration: 1,
+          ownerGeneration: ownerGeneration,
           messageIds: ids,
           initialAnchor: place,
           restsAtEnd: restsAtEnd,
@@ -458,6 +459,25 @@ void main() {
     }
     check(list.hasOpened).isTrue();
     check(_onScreen(tester)['step $steps']).isNotNull().isCloseTo(40, 1);
+  });
+
+  testWidgets('a chat left far up opens there after a longer one was at its end', (
+    tester,
+  ) async {
+    await _openRows(
+      tester,
+      40,
+      (index) => SizedBox(height: 700, child: Text('other $index')),
+    );
+    await _openRows(
+      tester,
+      30,
+      (index) => SizedBox(height: 300, child: Text('row $index')),
+      messageIds: [for (var i = 0; i < 30; i++) 'chat-$i'],
+      place: const ChatScrollAnchor(messageId: 'chat-3', offsetWithinMessage: -20),
+      ownerGeneration: 2,
+    );
+    check(_onScreen(tester)['row 3']).isNotNull().isCloseTo(40, 1);
   });
 
   testWidgets('a chat opens at a place many steps down once a step on the way has its '

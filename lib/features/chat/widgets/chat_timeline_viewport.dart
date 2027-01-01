@@ -560,6 +560,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// How far the search for the place has come, in the messages after its first.
   ChatScrollAnchor? _walkedTo;
 
+  /// The message the search last went to because it wasn't laid out: once for each.
+  String? _soughtRow;
+
   /// The answer another version was chosen of, until the next touch: what was
   /// pressed for it is held, wherever its words go.
   ({String row, bool below})? _pressed;
@@ -1962,6 +1965,16 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     final rect = _rowRect(saved.messageId);
     final viewport = _viewportRect;
+    if (rect == null && viewport != null && _soughtRow != saved.messageId) {
+      // The list still stands as far down as the chat before was scrolled, say. The
+      // row's blocks come from its next frame on: this one is no attempt.
+      _soughtRow = saved.messageId;
+      _recenterForSeek(saved.messageId, 0);
+      _scheduleInitialPositionCallback(
+        () => _settleInitialSavedAnchor(saved, ownerGeneration),
+      );
+      return;
+    }
     if (rect == null || viewport == null) {
       _walksOn
           ? _finishInitialPosition(ownerGeneration)
@@ -2063,25 +2076,15 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     );
   }
 
-  /// How far the words of [widget.initialWords] are from where they were. Read as several
-  /// messages an answer is higher or lower than it was as one, so the distance can lead to
-  /// one before or after theirs: of all there are, those nearest to it are the ones.
+  /// How far the words of [widget.initialWords] are from where they were.
   double? _fromWordsAtTop(double inset) {
     final (at, first) = (widget.initialWords, widget.initialAnchor);
     if (at == null || first == null) return null;
-    for (final itsFirst in [true, false]) {
-      double? nearest;
-      for (final id in [first.messageId, ...first.continuesIn]) {
-        final (row, rect) = (_mountedRows[id], _rowRect(id));
-        if (row == null || rect == null) continue;
-        final inRow = at.words.topIn(row, itsFirst: itsFirst);
-        if (inRow == null) continue;
-        final by = rect.top + inRow - inset - at.offset;
-        if (nearest == null || by.abs() < nearest.abs()) nearest = by;
-      }
-      if (nearest != null) return nearest;
-    }
-    return null;
+    return nearestMoveOf(at, [
+      for (final id in [first.messageId, ...first.continuesIn])
+        if ((_mountedRows[id], _rowRect(id)) case (final row?, final rect?))
+          (row: row, top: rect.top - inset),
+    ]);
   }
 
   void _settleInitialLatestPosition(int ownerGeneration) {
@@ -2150,6 +2153,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _invalidateInitialPositionCallback();
     _walksOn = false;
     _walkedTo = null;
+    _soughtRow = null;
     if (_isOlderCopy(_messageIds)) _awaitedPlace = widget.initialAnchor;
     _freeAnchor = _captureVisibleMaintenanceAnchor()?.recovering(
       _centerRecoveryPending,
@@ -2169,6 +2173,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _awaitedPlace = null;
     _walksOn = false;
     _walkedTo = null;
+    _soughtRow = null;
     _freeAnchor = null;
   }
 

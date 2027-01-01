@@ -189,6 +189,19 @@ class HeldLine {
     return null;
   }
 
+  /// Which of the words [row] has.
+  Set<int> _wordsIn(RenderObject row) {
+    final has = <String>{};
+    _visitTexts(row, 0, (box, _) {
+      has.add(box.text.toPlainText());
+      return true;
+    });
+    return {
+      for (final (i, text) in _found.indexed)
+        if (has.contains(text.words)) i,
+    };
+  }
+
   static bool _isStill(_Text text, RenderObject row) {
     final box = text.box;
     if (box == null ||
@@ -218,6 +231,34 @@ class _HeldSpot extends HeldLine {
 
 /// Words on screen, and where they are from the list's top inset.
 typedef WordsAtTop = ({HeldLine words, double offset});
+
+/// How far the words [at] the top are from where they were, in [rows] with their tops from
+/// the list's top inset, one under the other. Read as several messages an answer is higher
+/// or lower than it was as one, so the distance can lead to one before or after theirs.
+/// Where several have the words, those around them tell which, in the next one too, and
+/// then the distance.
+double? nearestMoveOf(
+  WordsAtTop at,
+  List<({RenderObject row, double top})> rows,
+) {
+  final there = [for (final (:row, top: _) in rows) at.words._wordsIn(row)];
+  for (final itsFirst in [true, false]) {
+    (int, double)? best;
+    for (final (i, (:row, :top)) in rows.indexed) {
+      final inRow = at.words.topIn(row, itsFirst: itsFirst);
+      if (inRow == null) continue;
+      final by = top + inRow - at.offset;
+      final around = {...there[i], ...?there.elementAtOrNull(i + 1)}.length;
+      if (best == null ||
+          around > best.$1 ||
+          around == best.$1 && by.abs() < best.$2.abs()) {
+        best = (around, by);
+      }
+    }
+    if (best != null) return best.$2;
+  }
+  return null;
+}
 
 /// [top] is of [line] in it, or of the text itself where that is null.
 typedef _Text = ({

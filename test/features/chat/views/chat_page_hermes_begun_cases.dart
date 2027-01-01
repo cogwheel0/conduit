@@ -634,9 +634,15 @@ void _hermesBegins() {
 
   // Read again, an answer with steps is less high than it was written here: then the place is
   // in a later step by its distance, or past them all.
-  for (final (left, above) in [(5, 260), (4, 90)]) {
-    testWidgets('a reader at the end of step $left of 12 written here is there again as Hermes '
-        'has a message for each', (tester) async {
+  // And the list still stands as far down as the chat before it was scrolled.
+  for (final (left, steps, above, other) in [
+    (5, 12, 260, 1),
+    (4, 12, 90, 1),
+    (5, 12, 0, 300),
+    (2, 30, 0, 300),
+  ]) {
+    testWidgets('a reader at the end of step $left of $steps written here is there again as Hermes '
+        'has a message for each${other > 1 ? ', after a long chat' : ''}', (tester) async {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
       addTearDown(PreferencesStore.debugReset);
       final gateway = _Gateway();
@@ -661,31 +667,50 @@ void _hermesBegins() {
               metadata: const {'hermesSessionId': 'tides'},
             ),
           );
-      const tool = ChatStatusUpdate(
-        action: 'hermes_tool_terminal',
-        description: 'terminal',
-        done: true,
-      );
-      final parts = [
-        [
-          for (var i = 0; i < 25; i++)
-            '## Section $i\n\nmark0l${i}x ${'The lamp burns. ' * 12}',
-        ].join('\n\n'),
-        for (var n = 1; n <= 12; n++)
-          [
-            '## mark${n}l0x',
-            'mark${n}l1x ${'Its rope is coiled. ' * 4}',
-          ].join('\n\n'),
+      // As the gateway gives them: each step asks for the tool of the next one.
+      final rows = [
+        {'id': 1, 'role': 'user', 'content': 'markAskedx tides?'},
+        for (var n = 0; n <= steps; n++) ...[
+          {
+            'id': 2 * n + 2,
+            'role': 'assistant',
+            'content': n == 0
+                ? [
+                    for (var i = 0; i < 25; i++)
+                      '## Pier $i\n\nLow water comes **six hours** later.\n\n'
+                          '- Count the ropes\n- Look at the tide table',
+                  ].join('\n\n')
+                : '### mark${n}l0x\n\n${'Its rope is coiled. ' * 4}\n\n'
+                      'Its keeper left a note: *mind rung $n*.',
+            if (n < steps)
+              'tool_calls': [
+                {
+                  'id': 'call_$n',
+                  'function': {'name': 'terminal', 'arguments': '{}'},
+                },
+              ],
+          },
+          if (n < steps)
+            {
+              'id': 2 * n + 3,
+              'role': 'tool',
+              'tool_call_id': 'call_$n',
+              'content': '{"output": "lamp"}',
+            },
+        ],
       ];
-      final question = said('q', 'user', 'markAskedx tides?')
-          .copyWith(metadata: const {kHermesRowIdMeta: 1});
+      final read = hermesMessagesToChatMessages(rows, modelId: 'hermes');
+      final written = said(
+        'a',
+        'assistant',
+        ['Before. ' * above, for (final step in read.skip(1)) step.content].join('\n\n'),
+      ).copyWith(
+        model: 'hermes',
+        statusHistory: [for (final step in read) ...step.statusHistory],
+      );
       try {
         active.set(
-          tides([
-            question,
-            said('a', 'assistant', ['Before. ' * above, ...parts].join('\n\n'))
-                .copyWith(model: 'hermes', statusHistory: List.filled(12, tool)),
-          ]),
+          tides([read.first.copyWith(id: 'asked'), written]),
         );
         await _settle(tester);
         double? top() => _lines(tester)['mark${left + 1}l0x'];
@@ -705,20 +730,12 @@ void _hermesBegins() {
         check(next).isNotNull().isLessThan(200);
         active.set(
           _chat('other').copyWith(
-            messages: [said('o', 'assistant', 'Elsewhere.')],
+            messages: [said('o', 'assistant', _answer(other))],
           ),
         );
         await _settle(tester);
         active.set(
-          tides([
-            question.copyWith(id: 'new-q'),
-            for (final (n, part) in parts.indexed)
-              said('new-$n', 'assistant', part).copyWith(
-                model: 'hermes',
-                metadata: {kHermesRowIdMeta: n * 2 + 2},
-                statusHistory: [if (n < 12) tool],
-              ),
-          ]),
+          tides(read),
         );
         await _settle(tester);
         // The gap between two steps is a little smaller.
