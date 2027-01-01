@@ -259,12 +259,18 @@ pub fn mark_read(stores: &Stores, id: &str, cx: &mut App) {
 }
 
 /// Pins, archives, hides or marks a session, or undoes one of them. A mark
-/// counts here once the gateway kept it: a refused one leaves the session
-/// as it was.
+/// counts here at once; the gateway refusing it leaves the session as it was.
 fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
     let hid = update.hidden == Some(true);
     let unhid = update.hidden == Some(false);
     let marked = update.unread.map(|unread| (update.id.clone(), unread));
+    let held = (stores.areas.read(cx)).hermes_unread_while_open(&update.id);
+    if let Some((id, unread)) = &marked {
+        stores.areas.update(cx, |a, cx| {
+            a.hermes_marked_unread_here(id, *unread);
+            cx.notify();
+        });
+    }
     let call = stores
         .connection
         .read(cx)
@@ -276,9 +282,6 @@ fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
         cx.update(|cx| match result {
             Ok(sessions) => {
                 stores.areas.update(cx, |a, cx| {
-                    if let Some((id, unread)) = &marked {
-                        a.hermes_marked_unread_here(id, *unread);
-                    }
                     a.adopt_hermes(sessions, cx);
                     if hid || unhid {
                         a.refresh_hermes_hidden(cx);
@@ -291,7 +294,19 @@ fn set_flags(stores: &Stores, update: HermesSessionUpdate, cx: &mut App) {
             }
             Err(e) => {
                 log::warn!("hermes.sessions.update: {e}");
-                let text = cx.l10n().hermes_session_update_failed();
+                let text = match &marked {
+                    Some((_, false)) => cx.l10n().desktop_hermes_mark_all_read_partly(1),
+                    _ => cx.l10n().hermes_session_update_failed(),
+                };
+                if let Some((id, unread)) = &marked {
+                    stores.areas.update(cx, |a, cx| {
+                        // Not one marked otherwise, or opened, since.
+                        if a.hermes_unread_while_open(id) == *unread {
+                            a.hermes_marked_unread_here(id, held);
+                        }
+                        cx.notify();
+                    });
+                }
                 tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });

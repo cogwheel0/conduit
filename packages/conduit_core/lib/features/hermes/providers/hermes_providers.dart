@@ -3092,50 +3092,6 @@ class HermesSessionsController
   Future<void> setHidden(HermesSessionSummary session, bool hidden) =>
       _setFlags(session, hidden: hidden);
 
-  /// Marks [session] read or [unread] on the gateway, which keeps read
-  /// state for every app that shows the session, in its turn
-  /// ([HermesReadMarks.write]). Refused for a session whose server keeps none
-  /// ([HermesSessionSummary.unread] is null). Marked read, it loses the
-  /// notifications it had when this began, or of [shown] when it is one of
-  /// several marked together ([asOf]). Answers whether it was marked.
-  Future<bool> setUnread(
-    HermesSessionSummary session,
-    bool unread, {
-    Future<List<DeliveredNotification>>? shown,
-    int? asOf,
-    bool automatic = false,
-  }) async {
-    final (:written, listing: service) = await ref
-        .read(hermesReadMarksProvider)
-        .write(
-          session,
-          unread,
-          shown: shown,
-          asOf: asOf,
-          automatic: automatic,
-        );
-    // Another connection since: its list is not this one's.
-    if (service == null) return written;
-    // An archived or hidden session is in another list: read it again, once
-    // for several.
-    if (asOf == null) {
-      ref.invalidate(hermesArchivedSessionsProvider);
-      ref.invalidate(hermesHiddenSessionsProvider);
-    }
-    _confirm(service, session.id, (row) => row.copyWith(unread: unread));
-    // A list that failed is still to be read.
-    if (state.hasError && asOf == null) ref.invalidateSelf();
-    final current = state.asData?.value;
-    if (current == null) return written;
-    _showInstead(current, service, [
-      for (final candidate in current)
-        candidate.id == session.id
-            ? candidate.copyWith(unread: unread)
-            : candidate,
-    ]);
-    return written;
-  }
-
   Future<void> _setFlags(
     HermesSessionSummary session, {
     bool? pinned,

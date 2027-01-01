@@ -444,6 +444,93 @@ void main() {
         .equals(true);
   });
 
+  group('a mark shows before the gateway has answered', () {
+    Map<String, bool?> shown(ProviderContainer container, _Gateway gateway) => {
+      for (final (provider, archived) in [
+        (hermesSessionsProvider, false),
+        (hermesArchivedSessionsProvider, true),
+      ])
+        for (final row in hermesSessionRowsOf(
+          gateway,
+          container.read(provider),
+          archived: archived,
+        ))
+          row.id: row.unread,
+    };
+
+    test('also over a list read meanwhile, and no longer once it is '
+        'refused', () async {
+      for (final unread in [false, true]) {
+        final gateway = _Gateway(
+          {'one': !unread, 'old': !unread},
+          archived: {'old'},
+        )
+          ..hold = Completer<void>()
+          ..refuses.add('old');
+        final container = start(gateway);
+        await listed(container);
+        var told = 0;
+        container.listen(hermesSessionsShownOtherwiseProvider, (_, _) => told++);
+        final kept = setUnread(container, 'one', unread);
+        final refused = check(setUnread(container, 'old', unread))
+            .throws<StateError>();
+        await pumpEventQueue();
+        check(shown(container, gateway))
+            .deepEquals({'one': unread, 'old': unread});
+        check(told).equals(2);
+        container.invalidate(hermesSessionsProvider);
+        await container.read(hermesSessionsProvider.future);
+        check(shown(container, gateway))
+            .deepEquals({'one': unread, 'old': unread});
+
+        gateway.hold!.complete();
+        await kept;
+        await refused;
+        check(shown(container, gateway))
+            .deepEquals({'one': unread, 'old': !unread});
+        check(told).equals(3);
+      }
+    });
+
+    test('the last of several stands, whichever is refused', () async {
+      final gateway = _Gateway({'one': false})
+        ..hold = Completer<void>()
+        ..refuses.add('one');
+      final container = start(gateway);
+      await listed(container);
+      final first = check(setUnread(container, 'one', true))
+          .throws<StateError>();
+      final second = check(setUnread(container, 'one', false))
+          .throws<StateError>();
+      final third = setUnread(container, 'one', true);
+      await pumpEventQueue();
+      check(shown(container, gateway)).deepEquals({'one': true});
+      gateway.hold!.complete();
+      await first;
+      await second;
+      gateway.refuses.clear();
+      await third;
+      check(shown(container, gateway)).deepEquals({'one': true});
+      check(gateway.unread).deepEquals({'one': true});
+    });
+
+    test('of a session on screen, and it is not read again for that', () async {
+      final gateway = _Gateway({'open': false})..hold = Completer<void>();
+      final container = start(gateway)
+        ..listen(hermesShownSessionsReadProvider, (_, _) {});
+      await listed(container);
+      container.read(shownHermesSessionsProvider.notifier).show('page', 'open');
+      final marking = setUnread(container, 'open', true);
+      await pumpEventQueue();
+      check(shown(container, gateway)).deepEquals({'open': true});
+      gateway.hold!.complete();
+      await marking;
+      await pumpEventQueue();
+      check(gateway.marks).deepEquals([('open', true)]);
+      check(shown(container, gateway)).deepEquals({'open': true});
+    });
+  });
+
   test('a mark that lands as another connection comes into use is '
       'made', () async {
     final gateway = _Gateway({'one': true})..hold = Completer<void>();
