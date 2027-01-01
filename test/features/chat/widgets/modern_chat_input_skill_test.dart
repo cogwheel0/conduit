@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -13,13 +14,19 @@ import 'package:conduit_core/features/direct_connections/direct_connections.dart
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -92,6 +99,51 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
     await tester.pump();
     expect(sent, ['\$Code Review']);
+  });
+
+  testWidgets('a skill of the chat\'s terminal comes behind the server\'s, and '
+      'goes out as its mention', (tester) async {
+    final there = Completer<Object?>();
+    final api = _SkillApi((_) async => _skills(_codeReview))
+      ..dio.httpClientAdapter = _Terminal(there.future);
+    api.dio.interceptors.clear();
+    final sent = <String>[];
+    await _pumpComposer(
+      tester,
+      api: api,
+      onSend: sent.add,
+      more: [
+        terminalSkillsSupportedProvider.overrideWithValue(true),
+        terminalServiceProvider.overrideWithValue(TerminalService(api)),
+        selectedTerminalIdProvider.overrideWithValue('quay'),
+        terminalSelectedServerProvider.overrideWith(
+          (ref) async => TerminalServerInfo(
+            kind: TerminalServerKind.system,
+            selectionId: 'quay',
+            baseUrl: Uri.parse('https://example.com/api/v1/terminals/quay'),
+            systemServerId: 'quay',
+          ),
+        ),
+      ],
+    );
+
+    await tester.enterText(find.byType(TextField), '\$');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    // Nothing waits for the machine.
+    expect(find.text('Code Review'), findsOneWidget);
+
+    there.complete(const [
+      {'id': 'terminal:deploy%20it', 'name': 'Deploy it'},
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('Code Review'), findsOneWidget);
+    expect(find.text('Terminal'), findsOneWidget);
+    await tester.tap(find.text('Deploy it'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+    await tester.pump();
+    expect(sent, ['<\$terminal:deploy%20it|Deploy it>']);
   });
 
   testWidgets('newer skill searches win when responses finish out of order', (
@@ -361,6 +413,7 @@ Future<void> _pumpComposer(
   DirectModelRegistry? directRegistry,
   bool hermes = false,
   bool authenticated = true,
+  List<Override> more = const [],
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -381,6 +434,7 @@ Future<void> _pumpComposer(
           hermesCapabilitiesProvider.overrideWith(
             (_) async => const HermesCapabilities(skills: true),
           ),
+        ...more,
       ],
       child: MaterialApp(
         localizationsDelegates: conduitLocalizationsDelegates,
@@ -410,6 +464,28 @@ final class _FixedDiscovery extends DirectModelDiscoveryController {
   @override
   Future<DirectModelDiscoveryState> build() async =>
       DirectModelDiscoveryState();
+}
+
+/// Answers the terminal's requests once [answer] is there.
+final class _Terminal implements HttpClientAdapter {
+  _Terminal(this.answer);
+  final Future<Object?> answer;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    jsonEncode(options.path.endsWith('/skills') ? await answer : const {}),
+    200,
+    headers: {
+      'content-type': ['application/json'],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
 }
 
 final class _SkillApi extends ApiService {

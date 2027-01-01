@@ -275,6 +275,14 @@ void main() {
       sidebar.api.asked.single.complete();
       check(await made).isTrue();
       check(await sidebar.drawn()).equals(after);
+      // One asked for before it was made comes only now.
+      await sidebar.read(before: before, list: was);
+      check(await sidebar.drawn()).equals(after);
+
+      // One asked for since is as the server has it, whoever changed it.
+      final since = await sidebar.db.foldersDao.beforePull();
+      await sidebar.read(before: since, list: _Sidebar._stored);
+      check(await sidebar.drawn()).equals(_asStored);
     });
 
     test('$name refused is as it was, with what another device changed '

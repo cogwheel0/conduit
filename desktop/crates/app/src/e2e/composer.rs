@@ -872,7 +872,10 @@ async fn save_as_note(rpc: &crate::stores::rpc::Rpc, dir: &Path, cx: &mut AsyncA
     );
     if let Some(note) = found {
         let _ = rpc
-            .call::<methods::NotesDelete>(&NoteRef { id: note.id })
+            .call::<methods::NotesDelete>(&NoteRef {
+                id: note.id,
+                account_id: None,
+            })
             .await;
     }
     pass

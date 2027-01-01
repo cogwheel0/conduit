@@ -354,21 +354,6 @@ class DirectConnectionsContent extends StatelessWidget {
           ),
         const SizedBox(height: Spacing.xl),
       ],
-      if (modelsWithoutContextLimit.isNotEmpty &&
-          onContextLengthChanged != null) ...[
-        if (modelsWithoutContextLimit.length >
-            kDirectContextCompactionInlineLimit)
-          _DirectContextCompactionSummary(
-            modelCount: modelsWithoutContextLimit.length,
-          )
-        else
-          _DirectContextCompactionSection(
-            models: modelsWithoutContextLimit,
-            contextLengthOverrides: contextLengthOverrides,
-            onChanged: onContextLengthChanged!,
-          ),
-        const SizedBox(height: Spacing.xl),
-      ],
       if (showHistorySync) ...[
         InsetGroupedList(
           useNativeSurface: PlatformInfo.isIOS,
@@ -417,6 +402,22 @@ class DirectConnectionsContent extends StatelessWidget {
         onEdit: onEditMcp,
         onRetry: onRetryMcp,
       ),
+      // Of models that a connection may still have to name.
+      if (modelsWithoutContextLimit.isNotEmpty &&
+          onContextLengthChanged != null) ...[
+        const SizedBox(height: Spacing.xl),
+        if (modelsWithoutContextLimit.length >
+            kDirectContextCompactionInlineLimit)
+          _DirectContextCompactionSummary(
+            modelCount: modelsWithoutContextLimit.length,
+          )
+        else
+          _DirectContextCompactionSection(
+            models: modelsWithoutContextLimit,
+            contextLengthOverrides: contextLengthOverrides,
+            onChanged: onContextLengthChanged!,
+          ),
+      ],
       // Read from the server, so it comes late: last, where it moves nothing.
       if (showOpenWebUi) ...[
         const SizedBox(height: Spacing.xl),

@@ -272,17 +272,22 @@ void main() {
 
   testWidgets('a row not measured yet counts its line', (tester) async {
     for (final scale in [1.0, 2.0]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light(TweakcnThemes.t3Chat),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
-            child: child!,
+      await withClock(
+        Clock.fixed(DateTime(2026, 11, 20)),
+        () => tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Align(
+              child: TranscriptTimeLine(DateTime(2026, 11, 8, 14, 2)),
+            ),
           ),
-          home: Align(child: TranscriptTimeLine(DateTime(2026, 11, 8, 14, 2))),
         ),
       );
       double estimate({required bool hasTimeLine}) => estimateChatRowExtent(

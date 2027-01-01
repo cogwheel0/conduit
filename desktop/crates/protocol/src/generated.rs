@@ -15727,14 +15727,16 @@ pub struct NotePageDto {
     pub depth: i64,
 }
 
-/// Params for `notes.get`: the note, and the page to read (by default the
-/// main page).
+/// Params for `notes.get` and `notes.discardDraft`: the note, and the page (by
+/// default the main page). `accountId`: as in `NoteRef`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteOpen {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// The state of a recording made in a note, while it waits to be attached.
@@ -15794,6 +15796,7 @@ pub struct NoteRecordings {
 /// Params for `notes.addRecording`: an audio file the window recorded, which
 /// the daemon moves into the account's storage before anything else, then
 /// uploads and attaches to page `pageId` (by default the main page).
+/// `accountId`: the one the recording was made under, as in `NoteRef`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteRecordingAdd {
@@ -15801,14 +15804,18 @@ pub struct NoteRecordingAdd {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
-/// Params naming one of a note's waiting recordings.
+/// Params naming one of a note's waiting recordings. `accountId`: as in `NoteRef`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteRecordingRef {
     pub note_id: String,
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// A file attached to a note, stored as an Open WebUI file.
@@ -15826,7 +15833,7 @@ pub struct NoteFile {
 
 /// Params for `notes.attach`: a file already uploaded through `/upload`,
 /// linked from page `pageId` (by default the main page) on a server with
-/// pages.
+/// pages. `accountId`: as in `NoteRef`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteAttach {
@@ -15834,10 +15841,13 @@ pub struct NoteAttach {
     pub file: NoteFile,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// Params for `notes.detach`: the file comes out of the file list and out
-/// of page `pageId`'s links (by default the main page's).
+/// of page `pageId`'s links (by default the main page's). `accountId`: as in
+/// `NoteRef`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteDetach {
@@ -15845,6 +15855,8 @@ pub struct NoteDetach {
     pub file_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// Params for `notes.save`: a new note when `id` is null.
@@ -15903,10 +15915,18 @@ pub struct NoteSave {
 }
 
 /// Params naming one note.
+///
+/// `accountId`: the account the note was opened under (an account's id, as
+/// `AccountRef.accountId`). With another one active the request is refused with
+/// `auth.sessionExpired`, `reason: account`. Two accounts can have a note of the
+/// same id, shared between them: with none named, the note is taken for that of the
+/// account that opened it last.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteRef {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// Params for `notes.setPinned`.
@@ -35825,21 +35845,21 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x413360fa39d0, // dto MoveFolder
     0x216cb8e06f62, // dto NetworkReport
     0xab8b318be459, // dto NoteAi
-    0x6b55254dcaab, // dto NoteAttach
+    0xd72dfe7f4b3b, // dto NoteAttach
     0x20910b831a9e, // dto NoteBody
-    0x1ae7c0b62dd4, // dto NoteDetach
+    0x8b10e762ee6c, // dto NoteDetach
     0x9c6e3bc238e4, // dto NoteDetail
     0xf411f8b057d0, // dto NoteFile
     0x2da4772929c8, // dto NoteList
-    0xee8e2c20dc1e, // dto NoteOpen
+    0xa626f3d0f16a, // dto NoteOpen
     0x63507e5d4803, // dto NotePageDto
     0x8289b9fcb4a9, // dto NotePin
     0x3b4558ffda3a, // dto NoteQuery
-    0xd1571339a730, // dto NoteRecordingAdd
+    0x72651afea2da, // dto NoteRecordingAdd
     0xab5feb33137d, // dto NoteRecordingDto
-    0xedcd14d1a8c2, // dto NoteRecordingRef
+    0x09bc444b6b26, // dto NoteRecordingRef
     0x2f4b4a29dbae, // dto NoteRecordings
-    0xf1df1ce7f5b0, // dto NoteRef
+    0x498ebaa5e8bf, // dto NoteRef
     0xabbdfc42705b, // dto NoteResult
     0x09cd116383a7, // dto NoteSave
     0xd63b95e96949, // dto NoteSummary

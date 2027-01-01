@@ -4,6 +4,7 @@ import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/profile/widgets/adaptive_segmented_selector.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
+import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -389,6 +390,100 @@ void main() {
         session.wire.agendaRequests.last.uri.queryParameters['start'],
         '2026-10-20T00:00:00-04:00',
       );
+    });
+
+    testWidgets('that the agenda may be out of date comes and goes over it: the '
+        'days stay, and Retry can be pressed', (tester) async {
+      final session = await pumpCalendar(
+        tester,
+        configureWire: (wire) => wire.events = [
+          for (var i = 0; i < 30; i++)
+            eventJson(
+              'ev-$i',
+              'cal-mine',
+              title: 'Watering round $i',
+              startAt: ns(DateTime.utc(2026, 10, 7 + i ~/ 5, 13 + i % 5)),
+              endAt: ns(DateTime.utc(2026, 10, 7 + i ~/ 5, 14 + i % 5)),
+            ),
+        ],
+      );
+      tester.view.physicalSize = const Size(800, 900);
+      await tester.pumpAndSettle();
+      Map<String, Offset> places() => {
+        for (final title in find.textContaining('Watering round').evaluate())
+          (title.widget as Text).data!: tester.getTopLeft(
+            find.byWidget(title.widget),
+          ),
+      };
+      final before = places();
+      expect(before.length, greaterThan(5));
+      final stale = find.byKey(const Key('calendar-stale'));
+
+      session.wire.failAgenda = true;
+      final agenda = session.container.read(calendarAgendaProvider.notifier);
+      unawaited(agenda.refresh(owner: agenda.captureOwner()!));
+      await tester.pumpAndSettle();
+      expect(stale.hitTestable(), findsOneWidget);
+      expect(places(), before);
+
+      // The page's last row comes clear of it.
+      final last = find.byKey(const Key('calendar-manage-calendars'));
+      await tester.dragFrom(const Offset(400, 300), const Offset(0, -9000));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(last).bottom,
+        lessThanOrEqualTo(tester.getRect(stale).top),
+      );
+
+      session.wire.failAgenda = false;
+      final end = tester.getRect(last);
+      await tester.tap(stale);
+      await tester.pumpAndSettle();
+      expect(stale, findsNothing);
+      expect(tester.getRect(last), end);
+    });
+
+    testWidgets('that the agenda may be out of date is a row of the page where '
+        'the text is too large for it to lie over the days', (tester) async {
+      final session = await pumpCalendar(tester);
+      tester.view.physicalSize = const Size(568, 320);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final stale = find.byKey(const Key('calendar-stale'));
+      final asRow = find.descendant(
+        of: find.byType(Scrollable).first,
+        matching: stale,
+      );
+      final agenda = session.container.read(calendarAgendaProvider.notifier);
+      Future<void> read({required bool fails, required double scale}) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        session.wire.failAgenda = fails;
+        unawaited(agenda.refresh(owner: agenda.captureOwner()!));
+        await tester.pumpAndSettle();
+      }
+
+      await read(fails: true, scale: 3);
+      // Its beginning and its end can both be brought into sight.
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(asRow, 40, scrollable: list);
+      final position = tester.state<ScrollableState>(list).position;
+      for (final edge in <double Function(Rect)>[
+        (row) => row.top,
+        (row) => row.bottom,
+      ]) {
+        // The list knows its rows' heights only after the first jump.
+        for (var i = 0; i < 2; i++) {
+          position.jumpTo(position.pixels + edge(tester.getRect(stale)) - 160);
+          await tester.pumpAndSettle();
+        }
+        expect(edge(tester.getRect(stale)), closeTo(160, 1));
+      }
+
+      await read(fails: false, scale: 1);
+      expect(stale, findsNothing);
+      await read(fails: true, scale: 1);
+      expect(stale.hitTestable(), findsOneWidget);
+      expect(asRow, findsNothing);
     });
 
     testWidgets('says so when there is nothing in the period, and offers a '

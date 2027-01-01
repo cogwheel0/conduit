@@ -1319,16 +1319,11 @@ void main() {
     await paths.asked;
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
     release.complete();
-    await expectLater(
-      adding,
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.sessionExpired,
-        ),
-      ),
-    );
+    expect((await adding).recordings, isEmpty);
+
+    // It is kept for A, which finds it in the note again.
+    await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
+    expect((await notes.recordings('kiln-log')).recordings, hasLength(1));
   });
 }
 

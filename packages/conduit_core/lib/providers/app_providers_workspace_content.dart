@@ -387,7 +387,8 @@ class Folders extends _$Folders {
   /// nothing, when it has the trimmed name and the icon.
   ///
   /// Throws [FolderActionException] before sending anything when it cannot be
-  /// done; a refusal from the server is rethrown as it came.
+  /// done, and when only the server knows that the name is taken; any other
+  /// refusal from there is rethrown as it came.
   Future<bool> editFolder(String id, {String? name, String? icon}) async {
     final trimmed = name?.trim();
     if (trimmed != null && trimmed.isEmpty) {
@@ -552,6 +553,7 @@ class Folders extends _$Folders {
   ///
   /// Throws [OpenWebUiAccountChangedException] when the account changed
   /// meanwhile: the next one does not list the folder.
+  /// Throws [FolderActionException] when the server has one of that name there.
   Future<Folder> createFolder(String name, {String? parentId}) {
     final container = ref.container;
     return OpenWebUiAccountHold.during(
@@ -559,8 +561,12 @@ class Folders extends _$Folders {
       (account) => container
           .read(foldersBeingMadeProvider.notifier)
           ._during(account, name, parentId, (wasListed) async {
-            final created = await account.send(
-              (api) => api.createFolder(name: name, parentId: parentId),
+            final created = await _tellTaken(
+              account,
+              container,
+              account.send(
+                (api) => api.createFolder(name: name, parentId: parentId),
+              ),
             );
             final folder = Folder.fromJson(Map<String, dynamic>.from(created));
             account.require();
@@ -642,13 +648,37 @@ class Folders extends _$Folders {
         final folders = await _listed(container);
         account.require();
         if (container.read(apiServiceProvider) != null) {
-          return change(account, folders);
+          return _tellTaken(account, container, change(account, folders));
         }
         // The client went while they were read, and its folders with it.
         await account.send((_) async {});
         account.require();
       }
     });
+  }
+
+  /// [change], with the server's refusal of a name as the one from here. The
+  /// folder that has it came from elsewhere and is not listed yet: the list is
+  /// read again, or the next try would be sent and refused as well.
+  static Future<T> _tellTaken<T>(
+    OpenWebUiAccountHold account,
+    ProviderContainer container,
+    Future<T> change,
+  ) async {
+    try {
+      return await change;
+    } on DioException catch (error) {
+      final said = error.response?.data;
+      if (error.response?.statusCode != 400 ||
+          said is! Map ||
+          !'${said['detail']}'.contains('Folder already exists')) {
+        rethrow;
+      }
+      if (account.isCurrent) {
+        refreshConversationsCache(container, includeFolders: true);
+      }
+      throw const FolderActionException(FolderActionFailure.nameTaken);
+    }
   }
 
   /// The folders, listened to while they are read: a read cut off by a rebuild

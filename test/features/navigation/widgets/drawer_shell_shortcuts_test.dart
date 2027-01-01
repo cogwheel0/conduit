@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/navigation/widgets/sidebar_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
@@ -627,6 +628,45 @@ void main() {
       }
     });
   }
+
+  testWidgets('New Chat starts at once on the usual model while the server is '
+      'slow to say it again', (tester) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const usual = Model(id: 'usual', name: 'Usual');
+    const other = Model(id: 'other', name: 'Other');
+    final slow = Completer<String?>();
+    var asked = 0;
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        models: const [usual, other],
+        loadServerDefaultModel: () async =>
+            asked++ == 0 ? usual.id : await slow.future,
+        shellChat: const Scaffold(body: Text('Chat content')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SidebarPage)),
+      listen: false,
+    );
+    await container.read(defaultModelProvider.future);
+    expect(container.read(selectedModelProvider), usual);
+    container.read(selectedModelProvider.notifier).set(other);
+    final before = container.read(chatPicksSessionProvider);
+    asked = 1;
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('sidebar-create-button')),
+    );
+    await tester.pump();
+    expect(container.read(chatPicksSessionProvider), isNot(same(before)));
+    expect(container.read(selectedModelProvider), usual);
+    slow.complete(usual.id);
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('the native drawer\'s switcher sets the sidebar\'s history, '
       'and its Hermes New Chat starts a Hermes chat', (tester) async {

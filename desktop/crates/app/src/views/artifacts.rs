@@ -33,6 +33,7 @@ use crate::stores::Stores;
 use crate::stores::artifacts::SHOWN;
 use crate::views::chat::made_artifact_chip::{self, name_of};
 use crate::views::dates::{Form, format};
+use crate::views::status::EndRoom;
 
 const ROW_HEIGHT: f32 = 52.;
 const MORE_HEIGHT: f32 = 44.;
@@ -281,8 +282,11 @@ impl ArtifactsPane {
                     (_, Some(i)) => i.saturating_sub(1),
                     (_, None) => last,
                 };
-                self.scroll
-                    .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+                let bottom = px((next + 1) as f32 * ROW_HEIGHT);
+                if !EndRoom::clear(&self.scroll, bottom, cx) {
+                    self.scroll
+                        .scroll_to_item(next, gpui_kit::ScrollStrategy::Nearest);
+                }
                 self.chosen = Some(items[next].id.clone());
                 let name = name_of(&made(&items[next]), cx.l10n());
                 // The page has the keyboard, not the row: say which.
@@ -378,6 +382,7 @@ impl ArtifactsPane {
                 "artifacts-row".into(),
                 index as u64,
             ))
+            .debug_selector(|| format!("page-row-{index}"))
             .role(Role::Row)
             .aria_label(SharedString::from(format!("{name}, {detail}")))
             .aria_selected(chosen)
@@ -582,6 +587,7 @@ impl ArtifactsPane {
         if list.has_more {
             sizes.push(size(px(COLUMN), px(MORE_HEIGHT)));
         }
+        sizes.extend(EndRoom::row(COLUMN, cx));
         let t = cx.conduit().clone();
         div()
             .flex_1()
@@ -618,6 +624,8 @@ impl ArtifactsPane {
                     Rc::new(sizes),
                     |this, range, window, cx| {
                         let items = this.items(cx);
+                        let more = this.stores.artifacts.read(cx);
+                        let more = more.list.as_ref().is_some_and(|l| l.has_more);
                         range
                             .map(|i| match items.get(i) {
                                 // Centred inside: the list ignores a row's own margins.
@@ -627,7 +635,8 @@ impl ArtifactsPane {
                                     .justify_center()
                                     .child(this.row(artifact, i, window, cx))
                                     .into_any_element(),
-                                None => this.more_row(cx),
+                                None if more && i == items.len() => this.more_row(cx),
+                                None => div().into_any_element(),
                             })
                             .collect()
                     },

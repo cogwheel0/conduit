@@ -10,6 +10,34 @@ final class _NamedFolderApi extends _FakeFolderApiService {
   );
 }
 
+/// One whose server knows a folder of the name asked for, not listed here yet.
+final class _TakenThereApi extends _FakeFolderApiService {
+  bool taken = true;
+
+  @override
+  Future<Map<String, dynamic>?> updateFolder(
+    String id, {
+    String? name,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    String? parentId,
+  }) async {
+    if (!taken) {
+      return super.updateFolder(id, name: name, data: data, meta: meta);
+    }
+    final request = RequestOptions();
+    throw DioException.badResponse(
+      statusCode: 400,
+      requestOptions: request,
+      response: Response<Object?>(
+        requestOptions: request,
+        statusCode: 400,
+        data: const {'detail': '[ERROR: Folder already exists]'},
+      ),
+    );
+  }
+}
+
 void _editIconTests() {
   testWidgets('a folder edited without a look at its icon keeps it', (
     tester,
@@ -82,6 +110,39 @@ void _editIconTests() {
     await tester.pumpAndSettle();
     expect(api.lastUpdatedName, 'Renamed Work');
     expect(api.lastUpdatedMeta?['icon'], 'fire');
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a folder name only the server knows is taken is told of by '
+      'name, and its form comes back', (tester) async {
+    final api = _TakenThereApi();
+    await tester.pumpWidget(
+      _buildHarness(
+        api: api,
+        folders: const [Folder(id: 'work', name: 'Work')],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(overflow);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit Folder'));
+    await tester.pumpAndSettle();
+    await tester.enterText(name, 'Garden');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('The name “Garden” is already taken.'), findsOneWidget);
+
+    api.taken = false;
+    await tester.tap(find.text('Edit Folder'));
+    await tester.pumpAndSettle();
+    expect(typed(tester), 'Garden');
+    await tester.enterText(name, 'Orchard');
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(api.lastUpdatedName, 'Orchard');
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -213,4 +274,98 @@ void _editIconTests() {
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'on the iPhone a taken name keeps the form as it was filled in and '
+    'says so, and another name closes it',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      BasicMessageChannel<Object?> channel(String call) =>
+          BasicMessageChannel<Object?>(
+            'dev.flutter.pigeon.conduit.NativeSheetHostApi.$call',
+            NativeSheetHostApi.pigeonChannelCodec,
+          );
+      final present = channel('presentResultSheet');
+      final patch = channel('applyDetailPatch');
+      final sheet = Completer<Object?>();
+      PlatformNativeSheetDetail? opened;
+      final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+      messenger
+        ..setMockDecodedMessageHandler<Object?>(present, (message) {
+          final request = (message! as List).single;
+          opened = (request as PlatformNativeSheetResultRequest).root;
+          return sheet.future;
+        })
+        ..setMockDecodedMessageHandler<Object?>(patch, (message) async {
+          patches.add(
+            (message! as List).single
+                as PlatformNativeSheetApplyDetailPatchRequest,
+          );
+          return <Object?>[true];
+        });
+      addTearDown(
+        () => messenger
+          ..setMockDecodedMessageHandler<Object?>(present, null)
+          ..setMockDecodedMessageHandler<Object?>(patch, null),
+      );
+      final bridge = NativeSheetBridge.instance..debugIsIOSOverride = true;
+      addTearDown(() => bridge.debugIsIOSOverride = null);
+
+      const own = {'icon': 'canoe'};
+      final api = _FakeFolderApiService();
+      api._folder = {...api._folder, 'meta': own};
+      await tester.pumpWidget(
+        _buildHarness(
+          api: api,
+          folders: const [
+            Folder(id: 'work', name: 'Work', meta: own),
+            Folder(id: 'boats', name: 'Boats'),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(overflow);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit Folder'));
+      await tester.pump();
+      await tester.pump();
+
+      PlatformNativeSheetItem row(PlatformNativeSheetDetail page, String id) =>
+          page.items.singleWhere((row) => row.id == id);
+      List<String> icons(PlatformNativeSheetDetail page) => [
+        for (final option in row(page, 'folder-icon').options) option.id,
+      ];
+      expect(icons(opened!), contains('canoe'));
+
+      PlatformNativeSheetActionResult saves(String name) =>
+          PlatformNativeSheetActionResult(
+            actionId: 'save-folder',
+            values: {
+              'folder-name': name,
+              'folder-icon': 'briefcase',
+              'folder-emoji': '🔥',
+            },
+          );
+      expect(await bridge.mayConfirmSheet(saves('Boats ')), isFalse);
+      final page = patches.single.whole!;
+      expect(page.id, opened!.id);
+      expect(page.confirmActionId, 'save-folder');
+      expect(page.announcement, contains('Boats'));
+      expect(row(page, 'folder-name-taken').title, page.announcement);
+      // As it was typed, or what is typed on after it would not be kept.
+      expect(row(page, 'folder-name').value, 'Boats ');
+      expect(row(page, 'folder-icon').value, 'briefcase');
+      expect(row(page, 'folder-emoji').value, '🔥');
+      expect(icons(page), contains('canoe'));
+
+      expect(await bridge.mayConfirmSheet(saves('Boat shed')), isTrue);
+      expect(patches, hasLength(1));
+      sheet.complete(<Object?>[saves('Boat shed')]);
+      await tester.pumpAndSettle();
+      expect(api.lastUpdatedName, 'Boat shed');
+      expect(api.lastUpdatedMeta?['icon'], 'fire');
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

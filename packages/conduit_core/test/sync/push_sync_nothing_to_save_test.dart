@@ -403,6 +403,44 @@ void main() {
     await nothingWaits();
   });
 
+  test('an answer whose words are here already is read again for its end, too, '
+      'where the save was of something else', () async {
+    await start('kettle-model', here: {'content': 'The top one.'});
+    server.saveFromTask(_chat, {
+      'history': {
+        'messages': {
+          'a1': {...there(), 'content': 'The top one.'},
+        },
+      },
+    });
+    await sync();
+    await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
+      const MessagesCompanion(content: Value('The top one.')),
+    );
+    // All within the second of the chat's date.
+    clock.now = dated();
+    await db.chatsDao.patchChatCurrentMessageWithOutbox(
+      _chat,
+      'a1',
+      updatedAt: clock.now,
+    );
+    client.onUpdateChat = (_, blob) {
+      saves.add(blob);
+      endsInItsSecond();
+    };
+    await drainer.drain();
+    check(saves).length.equals(1);
+    client.onUpdateChat = null;
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isFalse();
+
+    await sync();
+    check(jsonDecode((await here()).payload) as Map)
+      ..has((it) => it['error'], 'error').isNull()
+      ..has((it) => it['done'], 'done').equals(true);
+    check((await db.chatsDao.getChat(_chat))!.heldUnread).isFalse();
+    await nothingWaits();
+  });
+
   test('words of such an answer that a save of something else came by are news, and '
       'taken by the next pull', () async {
     await start('kettle-model');

@@ -21,6 +21,7 @@ import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -46,6 +47,37 @@ final class _ServerApi extends ApiService {
   /// While set, a rename or move waits for it before the server answers.
   Completer<void>? hold;
 
+  /// While set, what the server says to a create, a rename or a move, with 400.
+  String? refusal;
+
+  void _refuse() {
+    final said = refusal;
+    if (said == null) return;
+    final request = RequestOptions(path: '/api/v1/folders/');
+    throw DioException.badResponse(
+      statusCode: 400,
+      requestOptions: request,
+      response: Response<Object?>(
+        requestOptions: request,
+        statusCode: 400,
+        data: {'detail': said},
+      ),
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> createFolder({
+    required String name,
+    String? parentId,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    calls.add('create $name');
+    _refuse();
+    return server.createFolder(name: name, parentId: parentId);
+  }
+
   @override
   Future<Map<String, dynamic>?> updateFolder(
     String id, {
@@ -56,6 +88,7 @@ final class _ServerApi extends ApiService {
     calls.add('rename $id');
     sent.complete();
     await hold?.future;
+    _refuse();
     server.updateFolder(id, name: name, data: data, meta: meta);
     return null;
   }
@@ -69,6 +102,7 @@ final class _ServerApi extends ApiService {
     calls.add('move $id');
     sent.complete();
     await hold?.future;
+    _refuse();
     server.updateFolderParent(id, parentId);
   }
 
@@ -97,8 +131,13 @@ final class _Sync implements PrimarySync {
   @override
   bool get canSync => true;
 
+  int asked = 0;
+
   @override
-  Future<PullResult?> requestPull({required String reason}) async => null;
+  Future<PullResult?> requestPull({required String reason}) async {
+    asked++;
+    return null;
+  }
 
   @override
   Future<void> drainNow() async {}
@@ -152,6 +191,7 @@ void main() {
   late FakeOpenWebUiServer server;
   late _ServerApi api;
   late ProviderContainer container;
+  late _Sync sync;
 
   /// The server and this device both hold [folders]; the account also sees
   /// a folder another user shared with it, and the loaded [chats].
@@ -198,7 +238,7 @@ void main() {
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
         foldersAvailableProvider.overrideWithValue(available),
-        primarySyncProvider.overrideWithValue(_Sync()),
+        primarySyncProvider.overrideWithValue(sync = _Sync()),
         syncEngineProvider.overrideWith(_Engine.new),
         conversationsProvider.overrideWith(() => _Conversations(chats)),
       ],
@@ -342,6 +382,38 @@ void main() {
     );
     check(api.calls).isEmpty();
   });
+
+  for (final (what, change) in <(String, Future<Object?> Function(Folders))>[
+    ('create', (folders) => folders.createFolder('Garden')),
+    ('rename', (folders) => folders.renameFolder('work', 'Garden')),
+    ('move', (folders) => folders.moveFolder('plans', null)),
+  ]) {
+    test('a $what refused for a name only the server knows of says so, and has '
+        'the folders read again', () async {
+      final folders = await start(
+        folders: [
+          _folder('work', name: 'Work'),
+          _folder('plans', name: 'Plans', parentId: 'work'),
+        ],
+      );
+      api.refusal = '[ERROR: Folder already exists]';
+      final asked = sync.asked;
+      await expectLater(
+        change(folders),
+        refused(FolderActionFailure.nameTaken),
+      );
+      check(api.calls).length.equals(1);
+      check(sync.asked).equals(asked + 1);
+      check((await container.read(foldersProvider.future)).map((f) => f.name))
+          .unorderedEquals(['Plans', 'Team', 'Work']);
+
+      api
+        ..refusal = '[ERROR: Error updating folder]'
+        ..sent = Completer<void>();
+      await expectLater(change(folders), throwsA(isA<DioException>()));
+      check(sync.asked).equals(asked + 1);
+    });
+  }
 
   test('a delete takes the subfolders and keeps every chat, out of any '
       'folder', () async {

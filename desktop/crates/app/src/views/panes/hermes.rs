@@ -187,7 +187,7 @@ pub fn hidden_pane(stores: &Stores, t: &ConduitTheme, l: &L10n, cx: &App) -> Any
         .items_center()
         .px(px(32.))
         .pt(px(12.))
-        .pb(px(32.))
+        .pb(px(32.) + crate::views::status::EndRoom::of(cx))
         .child(
             div()
                 .w_full()

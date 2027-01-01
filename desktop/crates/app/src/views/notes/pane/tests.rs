@@ -35,6 +35,16 @@ pub(crate) mod bench {
     use crate::stores::navigation::AreaItem;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    /// A recording of `page`, made under the account in charge.
+    pub(super) fn take(pane: &NotePane, page: &str, cx: &gpui_kit::App) -> recordings::Recording {
+        recordings::Recording {
+            path: "/tmp/take.wav".into(),
+            page: page.into(),
+            account: pane.account_of_note(cx),
+            refusals: 0,
+        }
+    }
+
     /// Page `page` of note `id`, its text `text`; the note has pages
     /// `main`, `p2` and `p3`.
     pub fn detail(id: &str, page: &str, text: &str) -> NoteDetail {

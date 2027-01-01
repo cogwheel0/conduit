@@ -7,6 +7,16 @@ use crate::stores::toasts::Retry;
 use crate::views::chat::dictation::notice_text;
 use crate::views::settings::Tab;
 
+/// A recording that has ended, on its way to conduitd.
+pub(super) struct Recording {
+    pub path: std::path::PathBuf,
+    pub page: String,
+    /// The one it was made under; none where none was known.
+    pub account: Option<String>,
+    /// How often it was refused as another account's with its own in charge.
+    pub refusals: u32,
+}
+
 impl NotePane {
     pub fn toggle_dictation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.editable() {
@@ -107,11 +117,20 @@ impl NotePane {
         let input = self.record_input.clone();
         let recorder = cx.new(|cx| Recorder::start(input, cx));
         let page = self.page_id.clone();
+        let account = self.account_of_note(cx);
         let sub = cx.subscribe(&recorder, move |this, _, e: &RecorderEvent, cx| {
             this.recorder = None;
             let l = this.l(cx);
             match e {
-                RecorderEvent::Saved(path) => this.keep_recording(path.clone(), page.clone(), cx),
+                RecorderEvent::Saved(path) => {
+                    let recording = Recording {
+                        path: path.clone(),
+                        page: page.clone(),
+                        account: account.clone(),
+                        refusals: 0,
+                    };
+                    this.keep_recording(recording, cx)
+                }
                 RecorderEvent::Denied => this.say_notice(&Notice::MicrophoneDenied, cx),
                 RecorderEvent::Failed(e) => {
                     log::warn!("recording: {e}");
@@ -188,28 +207,62 @@ impl NotePane {
             .update(cx, |t, cx| t.dismiss_about(&self.microphone, cx));
     }
 
-    pub(super) fn keep_recording(
-        &mut self,
-        path: std::path::PathBuf,
-        page: String,
-        cx: &mut Context<Self>,
-    ) {
+    /// Whether the account `recording` was made under isn't known to be in charge:
+    /// another one is, or the accounts are being read.
+    fn waits(&self, recording: &Recording, cx: &App) -> bool {
+        let account = &recording.account;
+        account.is_some() && self.stores.accounts.read(cx).known_scope().as_ref() != Some(account)
+    }
+
+    pub(super) fn keep_recording(&mut self, mut recording: Recording, cx: &mut Context<Self>) {
+        if self.discarded {
+            return;
+        }
+        if self.waits(&recording, cx) {
+            self.recordings_held.push(recording);
+            return;
+        }
         self.recordings_out += 1;
         let call = self
             .rpc
             .call::<methods::NotesAddRecording>(&NoteRecordingAdd {
                 note_id: self.id.clone(),
-                path: path.to_string_lossy().to_string(),
-                page_id: Some(page),
+                path: recording.path.to_string_lossy().to_string(),
+                page_id: Some(recording.page.clone()),
+                account_id: recording.account.clone(),
             });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |this, cx| {
                 let l = this.l(cx);
                 match result {
-                    Ok(list) => {
-                        this.adopt_recordings(list.recordings, cx);
+                    _ if this.discarded => {}
+                    Ok(_) if this.waits(&recording, cx) => {
+                        this.recordings_unread = recording.account.clone();
+                    }
+                    // Its list can be from before the recording was stored, or
+                    // empty, where the account changed and back meanwhile.
+                    Ok(_) => {
+                        this.refresh_recordings(cx);
+                        if recording.refusals > 1 {
+                            this.unsay_microphone(cx);
+                        }
                         this.toast(NoticeLevel::Info, l.audio_recording_saved(), cx);
+                    }
+                    // Not lost: handed over again once its account is back, or
+                    // after a while where it is back already, as a draft is.
+                    Err(e) if is_reason(&e, "account") && recording.account.is_some() => {
+                        log::warn!("notes.addRecording: {e}");
+                        let back = !this.waits(&recording, cx);
+                        recording.refusals += u32::from(back);
+                        // The first can be from a switch away and back.
+                        if back && recording.refusals == 2 {
+                            this.tell_microphone(l.desktop_recording_save_failed(), None, cx);
+                        }
+                        this.recordings_held.push(recording);
+                        if back {
+                            this.retry_later(cx);
+                        }
                     }
                     Err(e) => {
                         log::warn!("notes.addRecording: {e}");
@@ -314,6 +367,7 @@ impl NotePane {
     pub(super) fn refresh_recordings(&mut self, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::NotesRecordings>(&NoteRef {
             id: self.id.clone(),
+            account_id: self.opened_under.clone(),
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
@@ -336,6 +390,7 @@ impl NotePane {
             .call::<methods::NotesRetryRecording>(&NoteRecordingRef {
                 note_id: self.id.clone(),
                 id,
+                account_id: self.opened_under.clone(),
             });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if let Ok(list) = call.await {
@@ -364,14 +419,16 @@ impl NotePane {
         .destructive();
         let ask = present_sheet(window, spec, cx);
         let rpc = self.rpc.clone();
-        let note_id = self.id.clone();
+        let recording = NoteRecordingRef {
+            note_id: self.id.clone(),
+            id,
+            account_id: self.opened_under.clone(),
+        };
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if !ask.await {
                 return;
             }
-            let result = rpc
-                .call::<methods::NotesRemoveRecording>(&NoteRecordingRef { note_id, id })
-                .await;
+            let result = rpc.call::<methods::NotesRemoveRecording>(&recording).await;
             let _ = this.update(cx, |this, cx| {
                 if let Ok(list) = result {
                     this.adopt_recordings(list.recordings, cx);

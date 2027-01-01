@@ -1023,3 +1023,154 @@ fn a_chat_says_its_own_hermes_connection(cx: &mut TestAppContext) {
     store.update(cx, |s, cx| s.select_model("kestrel", cx));
     assert_eq!(name(cx).as_deref(), Some("Kestrel"));
 }
+
+/// New Chat from a chat on another model names its own from the first frame,
+/// though the list there is still the other chat's; one that was never read
+/// names none.
+#[gpui_kit::test]
+fn new_chat_never_names_the_last_chats_model(cx: &mut TestAppContext) {
+    for known in [true, false] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        // The chat's list has its own service's models alone.
+        models_by_chat(&daemon, &[("", &["harbour", "storm"]), ("c1", &["storm"])]);
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, None));
+        let open = |chat: Option<&str>, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                s.switch_draft(Some(key(chat)), "", cx);
+                s.refresh_models(cx);
+            })
+        };
+        let named = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.selected_model().map(|m| m.id.clone()))
+        };
+        if known {
+            open(None, cx);
+            cx.run_until_parked();
+            assert_eq!(named(cx).as_deref(), Some("harbour"));
+        }
+        open(Some("c1"), cx);
+        cx.run_until_parked();
+        assert_eq!(named(cx).as_deref(), Some("storm"));
+
+        open(None, cx);
+        assert_eq!(named(cx).as_deref(), known.then_some("harbour"), "at once");
+        cx.run_until_parked();
+        assert_eq!(named(cx).as_deref(), Some("harbour"));
+    }
+}
+
+/// A model picked in a chat is New Chat's from its first frame where the daemon has it
+/// so: with no Default Model, and none picked in New Chat itself.
+#[gpui_kit::test]
+fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum With {
+        Nothing,
+        DefaultModel,
+        OwnPick,
+        OwnPickSent,
+        OwnPickAndATemporaryChatSent,
+        LeftMeanwhile,
+        ListedAgainMeanwhile,
+        Refused,
+        CodingAgent,
+        ListedForItsChat,
+    }
+    for (with, then) in [
+        (With::Nothing, "storm"),
+        (With::DefaultModel, "harbour"),
+        (With::OwnPick, "kite"),
+        (With::OwnPickSent, "storm"),
+        (With::OwnPickAndATemporaryChatSent, "kite"),
+        (With::LeftMeanwhile, "storm"),
+        (With::ListedAgainMeanwhile, "harbour"),
+        (With::Refused, "harbour"),
+        (With::CodingAgent, "harbour"),
+        (With::ListedForItsChat, "harbour"),
+    ] {
+        let daemon = FakeDaemon::new();
+        daemon.on_unless_set::<methods::ComposerOptions>(verdicts(None));
+        daemon.returns::<methods::DraftsGet>(Draft::default());
+        daemon.returns::<methods::DraftsSave>(Draft::default());
+        let list = move |selected: &str| {
+            let mut storm = model("storm", "storm");
+            if with == With::CodingAgent {
+                storm.agent = Some(conduit_protocol::TerminalAgentDto {
+                    terminal_id: "bench".into(),
+                    terminal_name: Some("Bench".into()),
+                    agent: "codex".into(),
+                    agent_name: "Codex".into(),
+                    model: "storm".into(),
+                });
+            }
+            let mut featured_ids = vec!["harbour".to_string(), "kite".into()];
+            if with != With::ListedForItsChat {
+                featured_ids.push("storm".into());
+            }
+            ModelList {
+                models: vec![model("harbour", "harbour"), model("kite", "kite"), storm],
+                selected_id: Some(selected.into()),
+                default_id: (with == With::DefaultModel).then(|| "harbour".into()),
+                featured_ids,
+                ..Default::default()
+            }
+        };
+        daemon.returns::<methods::ModelsList>(list("harbour"));
+        daemon.on::<methods::ModelsSelect>(move |p| {
+            if with == With::Refused {
+                return Err(RpcError::new(conduit_protocol::ErrorCode::Timeout));
+            }
+            Ok(serde_json::to_value(list(p["id"].as_str().unwrap())).unwrap())
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|_| ComposerStore::new(rpc, None));
+        store.update(cx, |_, cx| {
+            cx.observe_self(ComposerStore::keep_new_chats_model)
+                .detach()
+        });
+        let open = |chat: Option<&str>, cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| {
+                s.switch_draft(Some(key(chat)), "", cx);
+                s.refresh_models(cx);
+            })
+        };
+        open(None, cx);
+        cx.run_until_parked();
+        if matches!(
+            with,
+            With::OwnPick | With::OwnPickSent | With::OwnPickAndATemporaryChatSent
+        ) {
+            store.update(cx, |s, cx| s.select_model("kite", cx));
+            cx.run_until_parked();
+            assert_eq!(shown(&store, cx).as_deref(), Some("kite"));
+        }
+        if with == With::OwnPickSent {
+            store.update(cx, |s, _| s.own_model_sent());
+        }
+        if with == With::OwnPickAndATemporaryChatSent {
+            store.update(cx, |s, cx| s.set_temporary(true, cx));
+            cx.run_until_parked();
+            store.update(cx, |s, _| s.own_model_sent());
+        }
+        open(Some("c1"), cx);
+        cx.run_until_parked();
+        let answer = daemon.hold::<methods::ModelsSelect>();
+        store.update(cx, |s, cx| s.select_model("storm", cx));
+        cx.run_until_parked();
+        match with {
+            With::LeftMeanwhile => open(Some("c2"), cx),
+            With::ListedAgainMeanwhile => store.update(cx, |s, cx| s.refresh_models(cx)),
+            _ => {}
+        }
+        cx.run_until_parked();
+        answer.release();
+        cx.run_until_parked();
+
+        let _list = daemon.hold::<methods::ModelsList>();
+        open(None, cx);
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx).as_deref(), Some(then), "{with:?}");
+    }
+}

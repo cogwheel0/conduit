@@ -171,6 +171,14 @@ jobs:
           - name: Generate code (conduit_protocol)
             working-directory: packages/conduit_protocol
             run: dart run build_runner build
+      # Before the tests: a newer push often cancels a run on main while they
+      # run, and then nothing was saved.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.codegen-cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: save
+          scope: all
+          primary-key: ${{ steps.codegen-cache.outputs.cache-primary-key }}
       # Analysis + seam lint run sequentially in one branch beside the sharded
       # Dart tests (concurrency=3) so the 4-vCPU runner does not thrash across
       # three heavy processes at once; both still finish well before tests end.
@@ -190,12 +198,6 @@ jobs:
           # step; the runner groups the files into a few entrypoints.
           - run: dart tool/run_test_shards.dart --concurrency=3 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-app.json' || '' }}
             timeout-minutes: 30
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.codegen-cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/build-runner-cache
-        with:
-          mode: save
-          scope: all
-          primary-key: ${{ steps.codegen-cache.outputs.cache-primary-key }}
       # On pushes to main, each test's name and outcome, and nothing else,
       # for tool/known_failures.dart. Neither step can fail the job.
       - name: Record test results

@@ -99,6 +99,9 @@ class ChatWeb implements HttpClientAdapter {
   /// What each answer asked the server to do beside it.
   final tasksAsked = <Object?>[];
 
+  /// The features each answer was asked for with.
+  final featuresSent = <Object?>[];
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -139,6 +142,7 @@ class ChatWeb implements HttpClientAdapter {
         ((options.data as Map)['user_message'] as Map?)?['content'],
       );
       tasksAsked.add((options.data as Map)['background_tasks']);
+      featuresSent.add((options.data as Map)['features']);
       final chat = server.getChatById(chatId)!['chat'] as Map;
       final history = Map<String, dynamic>.from(chat['history'] as Map);
       final messages = Map<String, dynamic>.from(history['messages'] as Map);

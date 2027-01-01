@@ -24,9 +24,14 @@ const Set<String> _typedFolderKeys = <String>{
   'updated_at',
 };
 
-/// The folders held here, and how many deletions this device had made
-/// ([FoldersDao.beforePull]).
-typedef FoldersBeforePull = ({Set<String> ids, int deletions});
+/// The folders held here, and how many changes the server had taken from this
+/// device ([FoldersDao.beforePull]).
+typedef FoldersBeforePull = ({Set<String> ids, int changes});
+
+typedef _TakenEdits = ({
+  Map<String, (int, Object?)> keys,
+  Map<String, (int, Object?)> meta,
+});
 
 /// Folder row accessor (CDT-RFC-001 §6, §7.6).
 @DriftAccessor(tables: [Folders])
@@ -35,19 +40,68 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
 
   OutboxDao get _outboxDao => attachedDatabase.outboxDao;
 
-  /// Which deletion made here took each folder, by its number.
+  /// The changes of folders made here that the server took, counted.
+  int _changes = 0;
+
+  /// Which of them deleted each folder.
   final _deletedHere = <String, int>{};
-  int _deletions = 0;
+
+  /// What the server took last of each folder's keys, those of its `meta` each
+  /// on its own, and with which change.
+  final _editedHere = <String, _TakenEdits>{};
 
   /// This device deleted [folderIds] on the server, which took their chats
   /// out of them. A copy of a chat read before can still name one, and lands
   /// any time after. Holds until a list asked for later still has the folder
   /// ([replaceServerFolders]).
   void noteDeletedHere(Set<String> folderIds) {
-    _deletions++;
+    _changes++;
     for (final id in folderIds) {
-      _deletedHere[id] = _deletions;
+      _deletedHere[id] = _changes;
     }
+  }
+
+  /// The server took [keys] of folder [id], and [meta] over its own, from this
+  /// device. A list asked for before can still have them as they were, and lands
+  /// any time after ([replaceServerFolders]).
+  void noteEditedHere(
+    String id, {
+    Map<String, Object?> keys = const {},
+    Map<String, Object?> meta = const {},
+  }) {
+    _changes++;
+    final edited = _editedHere[id] ??= (keys: {}, meta: {});
+    for (final MapEntry(:key, :value) in keys.entries) {
+      edited.keys[key] = (_changes, value);
+    }
+    for (final MapEntry(:key, :value) in meta.entries) {
+      edited.meta[key] = (_changes, value);
+    }
+  }
+
+  /// [raw] with what the server took of it after it was asked for, [before].
+  Map<String, dynamic> _withLaterEdits(
+    String id,
+    Map<String, dynamic> raw,
+    FoldersBeforePull? before,
+  ) {
+    final edited = _editedHere[id];
+    if (edited == null || before == null) return raw;
+    Map<String, Object?> later(Map<String, (int, Object?)> of) => {
+      for (final MapEntry(:key, value: (change, value)) in of.entries)
+        if (before.changes < change) key: value,
+    };
+    final (keys, meta) = (later(edited.keys), later(edited.meta));
+    return {
+      ...raw,
+      ...keys,
+      if (meta.isNotEmpty)
+        'meta': {
+          if (raw['meta'] case final Map<dynamic, dynamic> stored)
+            ...Map<String, dynamic>.from(stored),
+          ...meta,
+        },
+    };
   }
 
   /// The folder to store for a chat said to be in [folderId]: none when that
@@ -77,11 +131,11 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
   /// it is missing from the answer, and only one deleted here before then can
   /// be considered kept because it is in it.
   Future<FoldersBeforePull> beforePull() async {
-    final deletions = _deletions;
+    final changes = _changes;
     final query = selectOnly(folders)..addColumns([folders.id]);
     return (
       ids: {for (final row in await query.get()) row.read(folders.id)!},
-      deletions: deletions,
+      changes: changes,
     );
   }
 
@@ -103,6 +157,8 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
   ///   * a folder deleted here ([noteDeletedHere]) is SKIPPED in a payload
   ///     asked for before the deletion ([beforePull]). In a later one the
   ///     server really has it, and it is stored again.
+  ///   * what the server took of a folder from here ([noteEditedHere]) stays
+  ///     in a payload asked for before it did; the rest is the payload's.
   ///   * a local row ABSENT from the payload is purged ONLY when it is neither
   ///     dirty nor deleted (a dirty/absent row is a local-create not yet
   ///     pushed and must survive).
@@ -124,7 +180,7 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
         if (id is! String || id.isEmpty) continue;
         serverIds.add(id);
         if (_deletedHere[id] case final deletion?) {
-          if (before != null && before.deletions < deletion) continue;
+          if (before != null && before.changes < deletion) continue;
           _deletedHere.remove(id);
         }
         final local = localById[id];
@@ -134,7 +190,7 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
         }
         await into(folders).insertOnConflictUpdate(
           _companionFromRaw(
-            raw,
+            _withLaterEdits(id, raw, before),
             local,
             keepExpanded: expandedEdits.contains(id),
           ),
@@ -178,23 +234,33 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
     Value<String> name = const Value.absent(),
     Value<String?> parentId = const Value.absent(),
     String? icon,
-  }) => transaction(() async {
-    var extra = const Value<String>.absent();
-    if (icon != null) {
-      final row = await getFolder(id);
-      if (row == null) return;
-      final stored = decodeJsonMap(row.rawExtra);
-      final meta = stored['meta'];
-      stored['meta'] = <String, dynamic>{
-        if (meta is Map) ...Map<String, dynamic>.from(meta),
-        'icon': icon,
-      };
-      extra = Value(jsonEncode(stored));
-    }
-    await (update(folders)..where((t) => t.id.equals(id))).write(
-      FoldersCompanion(name: name, parentId: parentId, rawExtra: extra),
+  }) {
+    noteEditedHere(
+      id,
+      keys: {
+        if (name.present) 'name': name.value,
+        if (parentId.present) 'parent_id': parentId.value,
+      },
+      meta: {'icon': ?icon},
     );
-  });
+    return transaction(() async {
+      var extra = const Value<String>.absent();
+      if (icon != null) {
+        final row = await getFolder(id);
+        if (row == null) return;
+        final stored = decodeJsonMap(row.rawExtra);
+        final meta = stored['meta'];
+        stored['meta'] = <String, dynamic>{
+          if (meta is Map) ...Map<String, dynamic>.from(meta),
+          'icon': icon,
+        };
+        extra = Value(jsonEncode(stored));
+      }
+      await (update(folders)..where((t) => t.id.equals(id))).write(
+        FoldersCompanion(name: name, parentId: parentId, rawExtra: extra),
+      );
+    });
+  }
 
   Future<void> hardDelete(String folderId) {
     return (delete(folders)..where((t) => t.id.equals(folderId))).go();

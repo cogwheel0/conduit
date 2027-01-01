@@ -37,7 +37,14 @@ impl NotePane {
         // This save is the retry any failed one waited for.
         self.retrying = false;
         if self.hold {
+            // A deleted note has nothing to save: whoever waits for it hears so.
+            if self.discarded {
+                self.settle(cx);
+            }
             return;
+        }
+        for recording in std::mem::take(&mut self.recordings_held) {
+            self.keep_recording(recording, cx);
         }
         // Opened under another account than the one active now: its text is
         // held, not sent, so it never reaches the other account (which may
@@ -230,12 +237,19 @@ impl NotePane {
         }
         // A failed save still to be tried again keeps Quit waiting too
         // (within its wait).
-        if !self.audio_pending() && !self.retrying {
+        if !self.audio_pending(cx) && !self.retrying {
             for waiter in self.quit_waiters.drain(..) {
                 let _ = waiter.send(());
             }
         }
         cx.emit(PaneEvent::Settled);
+    }
+
+    /// The accounts were read: Quit waits no more for a recording of another one.
+    pub(super) fn settle_for_quit(&mut self, cx: &mut Context<Self>) {
+        if !self.quit_waiters.is_empty() {
+            self.settle(cx);
+        }
     }
 
     /// Resolves once the dictation run has ended (at once with none).
@@ -258,10 +272,14 @@ impl NotePane {
         }
     }
 
-    /// A recording or dictation still to come in, or a recording on its way
-    /// to conduitd.
-    pub(super) fn audio_pending(&self) -> bool {
-        self.recorder.is_some() || self.run.is_some() || self.recordings_out > 0
+    /// A recording or dictation still to come in, a recording on its way to
+    /// conduitd, or one that waits for the accounts to be read.
+    pub(super) fn audio_pending(&self, cx: &App) -> bool {
+        self.recorder.is_some()
+            || self.run.is_some()
+            || self.recordings_out > 0
+            || (!self.recordings_held.is_empty()
+                && self.stores.accounts.read(cx).known_scope().is_none())
     }
 
     /// Quit: the note is left (a recording and dictation end), what is
@@ -333,6 +351,8 @@ impl NotePane {
         self._debounce = None;
         self.retrying = false;
         self.hold = true;
+        self.discarded = true;
+        self.recordings_held.clear();
         self.refused = None;
         self.saved_ops = self.editor.read(cx).ops();
         self.saved_title = self.resolved_title(cx);
@@ -402,6 +422,7 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesDiscardDraft>(&NoteOpen {
             id: self.id.clone(),
             page_id: Some(self.page_id.clone()),
+            account_id: self.opened_under.clone(),
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;

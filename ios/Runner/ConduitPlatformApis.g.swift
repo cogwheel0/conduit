@@ -2546,8 +2546,7 @@ struct PlatformNativeSheetCalendarMark: Hashable, CustomStringConvertible {
 struct PlatformNativeSheetSearch: Hashable, CustomStringConvertible {
   var id: String
   var placeholder: String? = nil
-  /// The query the page's rows answer; the field keeps text being typed
-  /// unless this changes.
+  /// The query the page's rows answer; typing stays unless this changes.
   var value: String
 
 
@@ -4520,8 +4519,7 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
   /// change the chat any more (its first message is being sent).
   var temporaryAction: PlatformNativeChatTemporaryAction
   var temporaryActionEnabled: Bool
-  /// The top bar offers Computer: the chosen terminal has a desktop or a
-  /// browser.
+  /// The top bar offers Computer: the terminal has a desktop or a browser.
   var computer: Bool
   /// The top bar offers New Chat: there is a chat or a message to leave.
   var showsNewChat: Bool
@@ -6754,8 +6752,7 @@ class NativeImageViewerHostApiSetup {
 ///
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol NativeScreenHostApi {
-  /// Completes once the screen has gone, saying how, so Flutter acts after
-  /// it is off screen.
+  /// Completes once the screen is off, saying how: Flutter acts after that.
   func present(request: PlatformNativeScreenRequest, completion: @escaping (Result<PlatformNativeScreenResult, Error>) -> Void)
   /// Takes the screen shown away at once, if there is one: Flutter has gone
   /// somewhere else underneath. Its `present` then completes as closed.
@@ -6768,8 +6765,7 @@ class NativeScreenHostApiSetup {
   /// Sets up an instance of `NativeScreenHostApi` to handle messages through the `binaryMessenger`.
   static func setUp(binaryMessenger: FlutterBinaryMessenger, api: NativeScreenHostApi?, messageChannelSuffix: String = "") {
     let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
-    /// Completes once the screen has gone, saying how, so Flutter acts after
-    /// it is off screen.
+    /// Completes once the screen is off, saying how: Flutter acts after that.
     let presentChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeScreenHostApi.present\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       presentChannel.setMessageHandler { message, reply in
@@ -7765,10 +7761,11 @@ protocol NativeSheetFlutterApiProtocol {
   func onReasoningEffortChanged(event eventArg: PlatformNativeSheetReasoningEffortChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onModelControlChanged(event eventArg: PlatformNativeSheetModelControlChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func commitEditProfile(event eventArg: PlatformNativeEditProfileCommittedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  /// Whether the open result sheet closes with [result]; else its rows say why.
+  func mayConfirmSheet(result resultArg: PlatformNativeSheetActionResult, completion: @escaping (Result<Bool, PigeonError>) -> Void)
   /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
   func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool?, PigeonError>) -> Void)
-  /// Whether sign-in [sessionId]'s web view, having loaded [url], should
-  /// run its check.
+  /// Whether sign-in [sessionId] should run its check on the loaded [url].
   func webSignInChecksPage(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void)
 }
 class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
@@ -7944,6 +7941,28 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
       }
     }
   }
+  /// Whether the open result sheet closes with [result]; else its rows say why.
+  func mayConfirmSheet(result resultArg: PlatformNativeSheetActionResult, completion: @escaping (Result<Bool, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.mayConfirmSheet\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([resultArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else if listResponse[0] == nil {
+        completion(.failure(PigeonError(code: "null-error", message: "Flutter api returned null value for non-null return value.", details: "")))
+      } else {
+        let result = listResponse[0] as! Bool
+        completion(.success(result))
+      }
+    }
+  }
   /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
   func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool?, PigeonError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInAllowsNavigation\(messageChannelSuffix)"
@@ -7964,8 +7983,7 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
       }
     }
   }
-  /// Whether sign-in [sessionId]'s web view, having loaded [url], should
-  /// run its check.
+  /// Whether sign-in [sessionId] should run its check on the loaded [url].
   func webSignInChecksPage(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInChecksPage\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)

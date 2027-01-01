@@ -158,6 +158,8 @@ buildCalendarMonthPage(
     page: NativeSheetDetailConfig(
       id: pageId,
       title: l10n.calendarTitle,
+      announcement:
+          state.failure ?? ((data?.stale ?? false) ? l10n.calendarStale : null),
       // New Event is the bar's "+", as in Calendar, pushing the editor.
       trailingActionDetailId: writable ? newEventPage : null,
       trailingActionSfSymbol: writable ? 'plus' : null,
@@ -553,6 +555,7 @@ buildCalendarEditorPage(AppLocalizations l10n, CalendarEditorState state) {
       page: NativeSheetDetailConfig(
         id: pageId,
         title: l10n.calendarEditEventTitle,
+        announcement: failure,
         items: [
           if (failure != null) ...[
             _warning('$pageId-failure', failure),
@@ -919,6 +922,7 @@ buildCalendarCalendarsPage(
           : NativeSheetDetailConfig(
               id: pageId,
               title: l10n.calendarCalendarsTitle,
+              announcement: failure,
               items: [
                 _warning('$pageId-failure', failure),
                 NativeSheetItemConfig(

@@ -126,8 +126,9 @@ extension _AnswersElsewhere on TurnsService {
   /// open before.
   List<ProviderSubscription<Object?>> _followHermesOnceThere() => [
     _container.listen<HermesBackendService?>(hermesApiServiceProvider, (_, now) {
+      _hearHermesSessions(now);
       if (now != null) _followHermes(_events.watchedScopes);
-    }),
+    }, fireImmediately: true),
     _container.listen<AppDatabase?>(appDatabaseProvider, (_, now) {
       if (now != null) _followHermes(_events.watchedScopes);
     }),
@@ -135,8 +136,10 @@ extension _AnswersElsewhere on TurnsService {
 
   Future<void> _lookInHermes(String chatId) async {
     final account = AccountScope.capture(_container);
-    if (!await hermesTurnIsKeptIn(_container, chatId) ||
-        _disposed ||
+    if (!await hermesTurnIsKeptIn(_container, chatId)) {
+      return _lookAtHermesSession(chatId, account);
+    }
+    if (_disposed ||
         !account.isCurrent ||
         isRunning(chatId)) {
       return;
