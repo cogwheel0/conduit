@@ -215,6 +215,11 @@ class ChatTimelineViewportController {
       _state?._programmaticNavigationActive ?? false;
   ChatTimelineViewportMetrics? get metrics => _state?._metricsSnapshot;
 
+  /// Whether the chat stands where it was to open, and no row is waited for there.
+  bool get hasOpened =>
+      (_state?._initialPositionResolved ?? false) &&
+      _state?._awaitedPlace == null;
+
   double get distanceFromLatest => metrics?.distanceFromLatest ?? 0;
   bool get hasRealContentOverflow => metrics?.hasRealContentOverflow ?? false;
 

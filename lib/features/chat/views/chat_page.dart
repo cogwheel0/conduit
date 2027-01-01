@@ -704,6 +704,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _explicitLatestNavigationInFlight = false;
   int _explicitLatestNavigationGeneration = 0;
   ChatScrollAnchor? _initialScrollAnchor;
+  // Until it stands there: the place it was left at can be its end.
+  var _opensAtKeptPlace = false;
   final ChatMessageSendAdmissionGuard _messageSendAdmission =
       ChatMessageSendAdmissionGuard();
   bool _screenRequestScheduled = false;
@@ -800,6 +802,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (_isUserInteractingWithScroll &&
         metrics.distanceFromLatest > _scrollButtonHideThreshold) {
       _bottomAnchorController.detachByUser();
+    }
+    if (_opensAtKeptPlace && _timelineViewportController.hasOpened) {
+      _opensAtKeptPlace = false;
+      final atEnd = metrics.distanceFromLatest <= _scrollButtonHideThreshold;
+      if (atEnd) _resumeLatestPresentation();
     }
     final visibleMessageIds = metrics.visibleMessageIds.toSet();
     final shouldPrewarm =
@@ -3254,6 +3261,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final anchor = conversationId == null
         ? null
         : _savedScrollAnchors[conversationId];
+    _opensAtKeptPlace = anchor != null;
     if (anchor != null) {
       _bottomAnchorController.detachByUser();
       _timelineScrollMode = ChatTimelineScrollMode.freeScrolling;
@@ -3960,6 +3968,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
       },
       onUserDragStart: () {
+        _opensAtKeptPlace = false;
         _dragOwnerGeneration = _conversationOwnerGeneration;
         InteractionActivity.instance.beginInteraction();
         final pinnedTurnWasActive = _wantsPinToTop;

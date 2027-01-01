@@ -16,12 +16,17 @@ void _hermesBegins() {
   const next = 'markLaterx and tomorrow?';
   Finder toLatest() => find.bySemanticsLabel(_toLatest).hitTestable();
 
-  for (final (what, here, scrolled, touched) in [
-    ('queued on this device goes to the top', true, false, false),
+  for (final (what, here, scrolled, touched, visited) in [
+    ('queued on this device goes to the top', true, false, false, false),
     ('goes to the top also once the page was moved and put back under its row',
-        true, false, true),
-    ('of another device leaves the page where it is', false, false, false),
-    ('queued here leaves a reader further up where they are', true, true, false),
+        true, false, true, false),
+    ('goes to the top also in a chat that was left at its end before', true, false,
+        false, true),
+    ('of another device leaves the page where it is', false, false, false, false),
+    ('queued here leaves a reader further up where they are', true, true, false,
+        false),
+    ('leaves a reader where they were as the chat was left before', true, true,
+        false, true),
   ]) {
     testWidgets('a waiting Hermes message $what', (tester) async {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -37,10 +42,8 @@ void _hermesBegins() {
         ],
       );
       try {
-        app
-            .read(activeConversationProvider.notifier)
-            .set(
-              markNativeHermesConversation(
+        final active = app.read(activeConversationProvider.notifier);
+        final tides = markNativeHermesConversation(
                 Conversation(
                   id: 'local:hermes_tides',
                   title: 'Tides',
@@ -49,8 +52,8 @@ void _hermesBegins() {
                   messages: messages,
                   metadata: const {'hermesSessionId': 'tides'},
                 ),
-              ),
-            );
+              );
+        active.set(tides);
         await _settle(tester);
         await gateway.service.readQueue('tides');
         await _settle(tester);
@@ -64,6 +67,19 @@ void _hermesBegins() {
         }
         final before = _lines(tester);
         check(before).isNotEmpty();
+        if (visited) {
+          active.set(
+            _chat('other').copyWith(
+              messages: [said('o', 'assistant', 'Elsewhere.')],
+            ),
+          );
+          await _settle(tester);
+          check(_lines(tester)).isEmpty();
+          active.set(tides);
+          await _settle(tester);
+          check(_lines(tester)).deepEquals(before);
+          check(toLatest().evaluate().length).equals(scrolled ? 1 : 0);
+        }
         if (!scrolled) check(before).containsKey('markEndx');
 
         var input = 'theirs';
