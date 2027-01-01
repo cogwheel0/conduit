@@ -1193,6 +1193,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "showImageGenerationModel": false,
   "selectedId": "gpt-4o",
+  "accountUnread": false,
   "featuredIds": [],
   "moreSections": [],
   "canPin": false,
@@ -11240,6 +11241,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "showImageGenerationModel": false,
   "selectedId": "fake-model",
   "selectedName": "Garage agent",
+  "accountUnread": false,
   "featuredIds": [
     "fake-model"
   ],
@@ -11268,7 +11270,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'refreshModels': r'''
 {
-  "asked": true
+  "asked": true,
+  "wait": true
 }''',
 
   'setModelPinned': r'''
@@ -14825,6 +14828,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "showImageGenerationModel": false,
   "selectedId": "agent:buildbox:codex:gpt-5.1",
+  "accountUnread": false,
   "featuredIds": [],
   "moreSections": [],
   "canPin": false,

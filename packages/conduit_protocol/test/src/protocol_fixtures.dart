@@ -4394,7 +4394,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     defaultId: 'fake-model',
   ),
   'modelSection': const ModelSection(label: 'Agents', ids: <String>['agent-1']),
-  'refreshModels': const RefreshModels(asked: true),
+  'refreshModels': const RefreshModels(asked: true, wait: true),
   'setModelPinned': const SetModelPinned(
     id: 'fake-model',
     pinned: true,

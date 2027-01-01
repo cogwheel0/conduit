@@ -1,0 +1,205 @@
+//! Send in a new chat without a model: the message waits for the servers' answer
+//! and goes with the model that comes, once.
+
+use super::*;
+use crate::l10n::ActiveL10n as _;
+
+fn listed(selected: Option<&str>) -> conduit_protocol::ModelList {
+    conduit_protocol::ModelList {
+        models: selected
+            .map(|id| serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap())
+            .into_iter()
+            .collect(),
+        selected_id: selected.map(str::to_string),
+        account_unread: selected.is_none(),
+        ..Default::default()
+    }
+}
+
+/// A new chat whose account's models could not be read.
+fn without_a_model(
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Stores, Entity<ChatPane>, &mut VisualTestContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::ModelsList>(listed(None));
+    daemon.returns::<methods::ModelsRefresh>(conduit_protocol::NoResult {});
+    daemon.returns::<methods::TurnsSend>(conduit_protocol::SendTurnAccepted {
+        chat_id: "chat-new".into(),
+        user_message_id: "u1".into(),
+        assistant_message_id: "a1".into(),
+    });
+    lists_change(&pane, vcx);
+    pane.update(vcx, |p, cx| p.composer.update(cx, |c, _| c.offline = false));
+    (daemon, stores, pane, vcx)
+}
+
+fn lists_change(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.models_changed(cx))
+    });
+    vcx.run_until_parked();
+}
+
+fn write(pane: &Entity<ChatPane>, text: &str, vcx: &mut VisualTestContext) {
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| c.set_text(text, window, cx))
+    });
+}
+
+fn press_send(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) {
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| c.submit(window, cx))
+    });
+    vcx.run_until_parked();
+}
+
+fn told(stores: &Stores, vcx: &mut VisualTestContext) -> Vec<String> {
+    stores.toasts.read_with(vcx, |t, _| {
+        t.toasts.iter().map(|t| t.message.to_string()).collect()
+    })
+}
+
+/// Refused, then back: the first press after that sends. Pressed twice while the
+/// servers are asked, the message goes once, and a list that comes meanwhile
+/// doesn't send it early.
+#[gpui_kit::test]
+fn the_first_press_sends_once_the_server_is_back(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    let sent = || daemon.calls::<methods::TurnsSend>();
+    let before = daemon.calls::<methods::ModelsRefresh>().len();
+    write(&pane, "Any herons?", vcx);
+    press_send(&pane, vcx);
+    let unread = vcx.update(|_, cx| cx.l10n().voice_call_models_unread());
+    assert_eq!(told(&stores, vcx), [unread]);
+    assert!(sent().is_empty());
+
+    let held = daemon.hold::<methods::ModelsRefresh>();
+    daemon.returns::<methods::ModelsList>(listed(Some("k")));
+    press_send(&pane, vcx);
+    press_send(&pane, vcx);
+    lists_change(&pane, vcx);
+    assert!(sent().is_empty());
+    let sending = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.debug_bounds("composer-sending").is_some()
+    };
+    assert!(sending(vcx), "nothing shows that the press was taken");
+    let asked = daemon.calls::<methods::ModelsRefresh>();
+    assert_eq!(asked.len(), before + 2);
+    assert_eq!(
+        *asked.last().unwrap(),
+        serde_json::json!({"asked": true, "wait": true})
+    );
+
+    held.release();
+    vcx.run_until_parked();
+    lists_change(&pane, vcx);
+    assert!(!sending(vcx));
+    let sent = sent();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["text"], "Any herons?");
+    assert_eq!(sent[0]["model"], "k");
+    let left = pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
+    assert_eq!(left, "");
+}
+
+/// The very first read of the list failed, so the chat has none at all: that is
+/// told in the same words, and one press sends once the server is back.
+#[gpui_kit::test]
+fn one_press_is_enough_without_any_list(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    daemon
+        .once::<methods::ModelsList>(Err(conduit_daemon::protocol::error("server.error", "down")));
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.reconnected(cx))
+    });
+    vcx.run_until_parked();
+    write(&pane, "Any herons?", vcx);
+    daemon
+        .once::<methods::ModelsList>(Err(conduit_daemon::protocol::error("server.error", "down")));
+    press_send(&pane, vcx);
+    let unread = vcx.update(|_, cx| cx.l10n().voice_call_models_unread());
+    assert_eq!(told(&stores, vcx), [unread]);
+    assert!(daemon.calls::<methods::TurnsSend>().is_empty());
+    daemon.returns::<methods::ModelsList>(listed(Some("k")));
+    press_send(&pane, vcx);
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["text"], "Any herons?");
+}
+
+/// A list that was read and is empty: there is nothing to try again for.
+#[gpui_kit::test]
+fn an_empty_list_says_that_there_are_none(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList::default());
+    write(&pane, "Any herons?", vcx);
+    press_send(&pane, vcx);
+    let none = vcx.update(|_, cx| cx.l10n().no_models_available());
+    assert_eq!(told(&stores, vcx), [none]);
+    assert!(daemon.calls::<methods::TurnsSend>().is_empty());
+}
+
+/// What is no longer the message that was sent doesn't go by itself, and its
+/// words stay where they were written.
+#[gpui_kit::test]
+fn a_message_changed_or_left_meanwhile_does_not_go(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    for left in [false, true] {
+        daemon.returns::<methods::ModelsList>(listed(None));
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        lists_change(&pane, vcx);
+        write(&pane, "Any herons?", vcx);
+        let held = daemon.hold::<methods::ModelsRefresh>();
+        press_send(&pane, vcx);
+        assert!(
+            daemon.calls::<methods::TurnsSend>().is_empty(),
+            "sent at once, left: {left}"
+        );
+        if left {
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        } else {
+            write(&pane, "Any herons? Or egrets", vcx);
+        }
+        vcx.run_until_parked();
+        daemon.returns::<methods::ModelsList>(listed(Some("k")));
+        held.release();
+        vcx.run_until_parked();
+        assert!(
+            daemon.calls::<methods::TurnsSend>().is_empty(),
+            "left: {left}"
+        );
+        if !left {
+            let text = pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx));
+            assert_eq!(text, "Any herons? Or egrets");
+        }
+    }
+}
+
+/// A file waits for the same model, which says where it goes; the message takes
+/// it along, in the folder it was written for.
+#[gpui_kit::test]
+fn a_file_and_the_folder_go_along(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    daemon.returns::<methods::FoldersDraftModel>(
+        serde_json::from_value(serde_json::json!({"folderId": "f1", "modelIds": []})).unwrap(),
+    );
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+    vcx.run_until_parked();
+    write(&pane, "Any herons?", vcx);
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            c.attachments.push(uploaded("tides.txt"));
+            cx.notify()
+        })
+    });
+    daemon.returns::<methods::ModelsList>(listed(Some("k")));
+    press_send(&pane, vcx);
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["fileIds"], serde_json::json!(["file-tides.txt"]));
+    assert_eq!(sent[0]["folderId"], "f1");
+    assert_eq!(sent[0]["model"], "k");
+}

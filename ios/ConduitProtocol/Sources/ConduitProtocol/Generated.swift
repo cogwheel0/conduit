@@ -36200,6 +36200,9 @@ public struct ModelList: Codable, Equatable, Sendable {
   /// the chat is on a saved Hermes connection that is not the one in use,
   /// whose agent has the same id. A message there asks whether to switch.
   public var selectedName: String?
+  /// The account's own models couldn't be read, and no other service offers
+  /// one: trying again may help, choosing can't.
+  public var accountUnread: Bool
   /// The picker's first list, as mobile's: the pinned models, or with
   /// none pinned the first few, the default and the selected one.
   public var featuredIds: [String]
@@ -36240,6 +36243,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     showImageGenerationModel: Bool = false,
     selectedId: String? = nil,
     selectedName: String? = nil,
+    accountUnread: Bool = false,
     featuredIds: [String] = [],
     moreSections: [ModelSection] = [],
     canPin: Bool = false,
@@ -36253,6 +36257,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.showImageGenerationModel = showImageGenerationModel
     self.selectedId = selectedId
     self.selectedName = selectedName
+    self.accountUnread = accountUnread
     self.featuredIds = featuredIds
     self.moreSections = moreSections
     self.canPin = canPin
@@ -36268,6 +36273,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     case showImageGenerationModel
     case selectedId
     case selectedName
+    case accountUnread
     case featuredIds
     case moreSections
     case canPin
@@ -36284,6 +36290,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.showImageGenerationModel = try container.decodeIfPresent(Bool.self, forKey: .showImageGenerationModel) ?? false
     self.selectedId = try container.decodeIfPresent(String.self, forKey: .selectedId)
     self.selectedName = try container.decodeIfPresent(String.self, forKey: .selectedName)
+    self.accountUnread = try container.decodeIfPresent(Bool.self, forKey: .accountUnread) ?? false
     self.featuredIds = try container.decodeIfPresent([String].self, forKey: .featuredIds) ?? []
     self.moreSections = try container.decodeIfPresent([ModelSection].self, forKey: .moreSections) ?? []
     self.canPin = try container.decodeIfPresent(Bool.self, forKey: .canPin) ?? false
@@ -36300,6 +36307,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     try container.encode(self.showImageGenerationModel, forKey: .showImageGenerationModel)
     try container.encodeIfPresent(self.selectedId, forKey: .selectedId)
     try container.encodeIfPresent(self.selectedName, forKey: .selectedName)
+    try container.encode(self.accountUnread, forKey: .accountUnread)
     try container.encode(self.featuredIds, forKey: .featuredIds)
     try container.encode(self.moreSections, forKey: .moreSections)
     try container.encode(self.canPin, forKey: .canPin)
@@ -36474,31 +36482,39 @@ public struct ModelSection: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
-/// answer waits for no list: `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
+/// message without a model. `models.changed` tells what the reading brought.
 public struct RefreshModels: Codable, Equatable, Sendable {
   /// The person asked for it (Sync Now): read now, not only once the list is
   /// a minute old, as for a picker that opens.
   public var asked: Bool
+  /// Answered once the lists are read and the default is worked out, or can't
+  /// be, five seconds later at most; otherwise at once.
+  public var wait: Bool
 
   public init(
-    asked: Bool = false
+    asked: Bool = false,
+    wait: Bool = false
   ) {
     self.asked = asked
+    self.wait = wait
   }
 
   private enum CodingKeys: String, CodingKey {
     case asked
+    case wait
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.asked = try container.decodeIfPresent(Bool.self, forKey: .asked) ?? false
+    self.wait = try container.decodeIfPresent(Bool.self, forKey: .wait) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.asked, forKey: .asked)
+    try container.encode(self.wait, forKey: .wait)
   }
 }
 
@@ -62352,7 +62368,7 @@ let wireEntries: [UInt64] = [
   0xaa6b02eb6b77, // dto ModelControlList
   0x83baa1ad5411, // dto ModelControlOptionDto
   0x112b733f99fb, // dto ModelControlsQuery
-  0xf57515986c85, // dto ModelList
+  0xc95bda277bc2, // dto ModelList
   0x8e46d4b33e78, // dto ModelListQuery
   0x375f552aa9db, // dto ModelOptionsDto
   0x069e880c2533, // dto ModelOptionsQuery
@@ -62440,7 +62456,7 @@ let wireEntries: [UInt64] = [
   0x77a0d4a9c73c, // dto RecordingStarted
   0x0440612bc335, // dto RecordingTarget
   0x576750058bb8, // dto RecordingTranscribe
-  0x15b55aa3d42c, // dto RefreshModels
+  0x430d73deee75, // dto RefreshModels
   0x090d4b83494e, // dto RegenerateTurn
   0xfdef94f13920, // dto ReleaseNoteBullet
   0x9dee014747c9, // dto ReleaseNoteDto
