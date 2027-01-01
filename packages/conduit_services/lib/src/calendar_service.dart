@@ -42,6 +42,10 @@ final class CalendarService {
   static const int _maxEditors = 8;
   final Random _random = Random.secure();
 
+  /// New events on their way, by id: how each was refused, if it was, and the
+  /// save that has it last.
+  final Map<String, ({Future<Object?> refusal, Object last})> _making = {};
+
   /// The invitation answered last.
   ({String key, CalendarEventModel event, cal.CalendarOwner owner})? _answered;
 
@@ -225,7 +229,8 @@ final class CalendarService {
     final owner = _owner();
     final event = switch (_answered) {
       // Declined, it is in the agenda no more, and can still be answered.
-      final last? when last.key == edit.key && _notifier.isCurrentOwner(last.owner) =>
+      final last?
+          when last.key == edit.key && _notifier.isCurrentOwner(last.owner) =>
         _itemOrNull(data, edit.key) is CalendarEventModel
             ? _storedEvent(data, edit.key)
             : last.event,
@@ -313,19 +318,12 @@ final class CalendarService {
     final state = session.stateOf(draft);
     if (state.issues.isNotEmpty) return state;
     final original = draft.original;
-    final saved = await _guard(() async {
-      if (original == null) {
-        return _notifier.createEvent(
-          draft.toCreateForm(zone: session.zone),
-          owner: session.owner,
-        );
-      }
-      return _notifier.updateEvent(
-        original,
-        draft.toUpdate(zone: session.zone),
-        owner: session.owner,
-      );
-    });
+    final saved = await _guard(
+      () => original == null || _notifier.isUnmade(original.id)
+          ? _make(draft, session)
+          : _change(original, draft, session),
+    );
+    if (saved == null) return state.copyWith(saved: true);
     // The editor goes on as an edit of the event saved: what the window typed
     // while this save was out is saved to it next, never made again.
     if (_editors.containsKey(edit.token)) {
@@ -334,6 +332,71 @@ final class CalendarService {
       );
     }
     return state.copyWith(saved: true);
+  }
+
+  /// Makes [draft]'s event.
+  Future<CalendarEventModel?> _make(
+    CalendarEventDraft draft,
+    _EditorSession session,
+  ) {
+    final (:event, :made) = _notifier.makeEvent(
+      draft.toCreateForm(zone: session.zone),
+      owner: session.owner,
+    );
+    final save = Object();
+    _making[event.id] = (
+      refusal: made.then<Object?>((_) => null, onError: (Object e) => e),
+      last: save,
+    );
+    return _outcome(event.id, made, save);
+  }
+
+  Future<CalendarEventModel?> _change(
+    CalendarEventModel event,
+    CalendarEventDraft draft,
+    _EditorSession session,
+  ) {
+    final save = Object();
+    if (_making[event.id] case (:final refusal, last: _)) {
+      _making[event.id] = (refusal: refusal, last: save);
+    }
+    return _outcome(
+      event.id,
+      _notifier.updateEvent(
+        event,
+        draft.toUpdate(zone: session.zone),
+        owner: session.owner,
+      ),
+      save,
+    );
+  }
+
+  /// What came of [save]. That event [id] was not made is the last save's to tell,
+  /// which has what was typed in the ones before; null for those, and for one that
+  /// was deleted since, which nobody misses.
+  Future<CalendarEventModel?> _outcome(
+    String id,
+    Future<CalendarEventModel> saving,
+    Object save,
+  ) async {
+    bool isLast() => identical(_making[id]?.last, save);
+    try {
+      final saved = await saving;
+      if (isLast()) _making.remove(id);
+      return saved;
+    } on Object catch (error) {
+      if (!_notifier.isUnmade(id)) {
+        if (isLast()) _making.remove(id);
+        rethrow;
+      }
+      final refusal = await _making[id]?.refusal ?? error;
+      final event = _notifier.unmade(id);
+      if (!isLast()) return null;
+      _making.remove(id);
+      if (event == null) return null;
+      final told = _rpcError(refusal);
+      throw told.copyWith(args: {...told.args, 'notMade': event.key});
+    }
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────
@@ -407,6 +470,12 @@ final class CalendarService {
         args: <String, String>{'reason': 'accountChanged'},
       );
     }
+    if (error is cal.CalendarEventNotMadeException) {
+      return const RpcError(
+        code: ConduitErrorCodes.notFound,
+        args: <String, String>{'reason': 'notFound'},
+      );
+    }
     if (error is cal.CalendarUnavailableException) {
       return const RpcError(
         code: ConduitErrorCodes.unsupported,
@@ -466,7 +535,9 @@ final class CalendarService {
     if (_itemOrNull(data, key) case final item?) return item;
     // Opened in the days it was moved to, which was refused since: those before that.
     if (_opened case (:final event, :final owner)
-        when event.key == key && _notifier.isCurrentOwner(owner)) {
+        when event.key == key &&
+            _notifier.isCurrentOwner(owner) &&
+            !_notifier.isUnmade(event.id)) {
       final before = _notifier.afterChange(event, owner: owner);
       if (!identical(before, event)) return before;
     }

@@ -28,7 +28,7 @@ use gpui_kit::{
     Role, SharedString, Subscription, Task, WeakEntity, Window, div, px, relative,
 };
 
-use super::format;
+use super::format::{self, editor_title};
 use super::saved_behind::Filled;
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -81,6 +81,8 @@ pub struct EventEditor {
     /// Counts the Saves refused for an issue: each is heard and comes into view.
     refusals: u64,
     pub changed: bool,
+    /// Its event was not made: only what is filled in here can still make it.
+    not_made: bool,
     pub saving: bool,
     pub failure: Option<String>,
     title: Entity<InputState>,
@@ -143,6 +145,22 @@ impl EventEditor {
         this
     }
 
+    /// Whether this is the form of the agenda's item `key`, filled in.
+    pub(super) fn is_of(&self, key: &str) -> bool {
+        self.editor.is_some() && self.key.as_deref() == Some(key)
+    }
+
+    /// Its event was not made, which `said` tells: Save makes it with what is here.
+    pub(super) fn was_not_made(&mut self, said: String, cx: &mut Context<Self>) {
+        if let Some(editor) = &mut self.editor {
+            editor.is_new = true;
+            editor.series = false;
+        }
+        self.not_made = true;
+        self.failure = Some(said);
+        cx.notify();
+    }
+
     fn empty(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let l = cx.l10n().clone();
         let title = forms::input(l.calendar_field_title(), false, window, cx);
@@ -201,6 +219,7 @@ impl EventEditor {
             attempted: false,
             refusals: 0,
             changed: false,
+            not_made: false,
             saving: false,
             failure: None,
             title,
@@ -551,8 +570,8 @@ impl EventEditor {
         if self.saving {
             return;
         }
-        // A change closes the form, and says what stops it before that.
-        if self.editor.as_ref().is_some_and(|e| !e.is_new) && self.check.is_some() {
+        // Save closes the form, and says what stops it before that.
+        if self.check.is_some() {
             self.save_once_checked = true;
             return;
         }
@@ -564,7 +583,7 @@ impl EventEditor {
         let (Some(editor), Some(fields)) = (self.editor.as_ref(), self.fields.clone()) else {
             return;
         };
-        if !editor.is_new && self.checked && self.issues.is_empty() {
+        if self.checked && self.issues.is_empty() {
             let filled = Filled {
                 key: self.key.clone(),
                 editor: editor.clone(),
@@ -1063,7 +1082,7 @@ impl SheetBody for EventEditor {
     }
 
     fn label(&self, cx: &App) -> SharedString {
-        sheet_title(self.editor.as_ref(), cx.l10n()).into()
+        editor_title(self.editor.as_ref(), cx.l10n()).into()
     }
 
     /// Edits not saved, or a save still out: Quit asks first.
@@ -1077,16 +1096,9 @@ impl EventEditor {
     /// picked) since, before its check is back.
     fn has_edits(&self) -> bool {
         self.changed
+            || self.not_made
             || self.pending_start.is_some()
             || self.fields.as_ref() != self.editor.as_ref().map(|e| &e.fields)
-    }
-}
-
-fn sheet_title(editor: Option<&CalendarEditor>, l: &L10n) -> String {
-    match editor {
-        Some(e) if e.series => l.calendar_edit_series_title(),
-        Some(e) if !e.is_new => l.calendar_edit_event_title(),
-        _ => l.calendar_new_event_title(),
     }
 }
 
@@ -1102,7 +1114,7 @@ impl Render for EventEditor {
                 .role(Role::Heading)
                 .text_size(px(t.metrics.body + 2.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(SharedString::from(sheet_title(self.editor.as_ref(), &l)))
+                .child(SharedString::from(editor_title(self.editor.as_ref(), &l)))
                 .into_any_element(),
         ];
         if let (Some(editor), Some(fields)) = (self.editor.clone(), self.fields.clone()) {
@@ -1423,10 +1435,14 @@ mod tests {
     fn a_start_time_picked_before_the_day_settles_keeps_the_day(cx: &mut gpui_kit::TestAppContext) {
         let (daemon, editor, vcx) = editor(cx);
         daemon.on::<methods::CalendarCheckDraft>(|p| {
-            Ok(serde_json::json!({"fields": p["fields"], "changed": true}))
+            let mut fields = p["fields"].clone();
+            if !p["movedStart"].is_null() {
+                fields["start"] = p["movedStart"].clone();
+            }
+            Ok(serde_json::json!({"fields": fields, "changed": true}))
         });
         vcx.run_until_parked();
-        let _held = daemon.hold::<methods::CalendarCheckDraft>();
+        let held = daemon.hold::<methods::CalendarCheckDraft>();
         // The 13th, picked; its check is still out.
         vcx.update(|_, cx| editor.update(cx, |e, cx| e.set_start(wall(13, 9, 0), cx)));
         // Then 10:30 in the start's time picker.
@@ -1442,10 +1458,11 @@ mod tests {
         });
         vcx.run_until_parked();
         vcx.update(|window, cx| editor.update(cx, |e, cx| e.save(window, cx)));
+        held.release();
         vcx.run_until_parked();
         let saves = daemon.calls::<methods::CalendarSave>();
         assert_eq!(
-            saves.last().map(|s| s["movedStart"].clone()),
+            saves.last().map(|s| s["fields"]["start"].clone()),
             Some(serde_json::to_value(wall(13, 10, 30)).unwrap()),
             "the day picked before the time was lost"
         );

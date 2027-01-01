@@ -3,7 +3,8 @@
 //! only puts them in words, as the phone's `calendar_format.dart` does.
 
 use conduit_protocol::{
-    CalendarAgenda, CalendarDto, CalendarItemDto, CalendarRowTimeDto, CalendarWallTime,
+    CalendarAgenda, CalendarDto, CalendarEditor, CalendarItemDto, CalendarRowTimeDto,
+    CalendarWallTime,
 };
 use gpui_kit::{Hsla, Rgba};
 
@@ -243,6 +244,15 @@ pub fn failure_text(e: &conduit_protocol::RpcError, fallback: String, l: &L10n) 
         Some("scheduledTaskEntry") => l.calendar_scheduled_entry_read_only(),
         Some("notFound") => l.calendar_not_found(),
         _ => refusal_text(fallback, e, l),
+    }
+}
+
+/// What the form is called.
+pub fn editor_title(editor: Option<&CalendarEditor>, l: &L10n) -> String {
+    match editor {
+        Some(e) if e.series => l.calendar_edit_series_title(),
+        Some(e) if !e.is_new => l.calendar_edit_event_title(),
+        _ => l.calendar_new_event_title(),
     }
 }
 

@@ -223,6 +223,103 @@ void main() {
     },
   );
 
+  group('a new event', () {
+    late CalendarService service;
+    late Completer<void> creating;
+    late CalendarEditor form;
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+
+    /// "Seed swap", saved and not answered yet.
+    Future<Future<Object?>> saved() async {
+      final c = container();
+      await c.read(activeServerProvider.future);
+      service = CalendarService(c);
+      addTearDown(service.dispose);
+      await service.agenda(const CalendarAgendaQuery());
+      creating = api.holdCreates = Completer<void>();
+      form = await service.editor(
+        CalendarEditorOpen(
+          day: CalendarWallTime(
+            year: tomorrow.year,
+            month: tomorrow.month,
+            day: tomorrow.day,
+          ),
+        ),
+      );
+      return _save(service, form, title: 'Seed swap');
+    }
+
+    Future<List<CalendarItemDto>> listed() async => [
+      for (final day
+          in (await service.agenda(const CalendarAgendaQuery())).days)
+        ...day.items,
+    ];
+
+    Matcher notMade(String key) => isA<RpcError>()
+        .having((e) => e.args['notMade'], 'notMade', key)
+        .having((e) => e.args['status'], 'status', '422');
+
+    test('is in the agenda before the server has it, and gone once refused; '
+        'saved again from its form, it is made once', () async {
+      final save = await saved();
+      final item = (await listed()).single;
+      expect(item.title, 'Seed swap');
+      expect(item.editable, isTrue);
+
+      creating.completeError(_refused);
+      expect(await save, notMade(item.key));
+      expect(await listed(), isEmpty);
+      await expectLater(
+        service.event(CalendarItemRef(key: item.key)),
+        throwsA(isA<RpcError>()),
+      );
+
+      api.holdCreates = null;
+      final again = await _save(service, form, title: 'Seed fair');
+      expect((again! as CalendarDraftState).saved, isTrue);
+      expect(api.created, 2);
+    });
+
+    test('that was changed meanwhile is told of once, with the last change, '
+        'and is made from there', () async {
+      final save = await saved();
+      final key = (await listed()).single.key;
+      final changes = <(CalendarEditor, Future<Object?>)>[];
+      for (final title in ['Seed fair', 'Plant swap']) {
+        final editor = await service.editor(CalendarEditorOpen(key: key));
+        changes.add((editor, _save(service, editor, title: title)));
+        await pumpEventQueue();
+        expect((await service.event(CalendarItemRef(key: key))).item.title, title);
+      }
+
+      creating.completeError(_refused);
+      for (final silent in [save, changes.first.$2]) {
+        expect((await silent)! as CalendarDraftState, isA<CalendarDraftState>());
+      }
+      expect(await changes.last.$2, notMade(key));
+      await expectLater(
+        service.event(CalendarItemRef(key: key)),
+        throwsA(isA<RpcError>()),
+      );
+
+      api.holdCreates = null;
+      await _save(service, changes.last.$1, title: 'Plant swap');
+      expect(api.created, 2);
+      expect(api.updated, isEmpty);
+    });
+
+    test('that was deleted meanwhile is not told of', () async {
+      final save = await saved();
+      final key = (await listed()).single.key;
+      final delete = service.deleteEvent(CalendarItemRef(key: key));
+      await pumpEventQueue();
+      creating.completeError(_refused);
+      expect((await save)! as CalendarDraftState, isA<CalendarDraftState>());
+      await delete;
+      expect(await listed(), isEmpty);
+    });
+  });
+
   test('an event opened in the days it was moved to is where it was once that is '
       'refused, and can be edited', () async {
     final c = container();
@@ -298,6 +395,29 @@ void main() {
   });
 }
 
+/// What comes of a save: its state, or what it was refused with.
+Future<Object?> _save(
+  CalendarService service,
+  CalendarEditor editor, {
+  required String title,
+}) => service
+    .save(
+      CalendarDraftEdit(
+        token: editor.token,
+        fields: editor.fields.copyWith(title: title),
+      ),
+    )
+    .then<Object?>((state) => state, onError: (Object error) => error);
+
+final _refused = DioException.badResponse(
+  statusCode: 422,
+  requestOptions: RequestOptions(),
+  response: Response<Object?>(
+    requestOptions: RequestOptions(),
+    statusCode: 422,
+  ),
+);
+
 /// The account's server, answered from memory.
 final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
@@ -314,6 +434,7 @@ final class _Api extends ApiService {
   }
 
   var created = 0;
+  Completer<void>? holdCreates;
 
   /// Whether the agenda has an event of somebody else's, until it is declined.
   bool invited = false;
@@ -426,6 +547,7 @@ final class _Api extends ApiService {
     required ApiAuthSnapshot authSnapshot,
   }) async {
     created++;
+    await holdCreates?.future;
     return _event(form.title);
   }
 

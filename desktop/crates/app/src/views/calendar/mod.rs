@@ -1345,8 +1345,9 @@ mod tests {
                 "calendars": []
             }))
         });
-        daemon.on::<methods::CalendarCheckDraft>(|p| {
-            Ok(serde_json::json!({"fields": p["fields"], "changed": true}))
+        // Without the daemon's word on what stops it, the form waits for the save.
+        daemon.on::<methods::CalendarCheckDraft>(|_| {
+            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
         });
         daemon.on::<methods::CalendarSave>(|p| {
             Ok(serde_json::json!({"fields": p["fields"], "saved": true}))
