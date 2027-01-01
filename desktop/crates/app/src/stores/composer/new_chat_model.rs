@@ -385,6 +385,7 @@ impl ComposerStore {
                     s.refresh_options(cx);
                     s.follow_model_options(cx);
                     s.model_may_have_come(cx);
+                    s.model_ask_over(cx);
                 }
                 s.release_held(cx);
                 cx.notify();

@@ -567,11 +567,10 @@ final class ModelsService {
     }
   }
 
-  /// `models.refresh`: read behind the list shown. The answer waits for
-  /// nothing, and [_announce] tells what changed.
-  Future<void> refresh(RefreshModels request) async => unawaited(
-    _container.read(modelsProvider.notifier).readAgain(asked: request.asked),
-  );
+  /// `models.refresh`: read behind the list shown, and [_announce] tells what
+  /// changed. The answer waits only where [RefreshModels.wait] says so.
+  Future<void> refresh(RefreshModels request) async =>
+      request.wait ? _readForNewChat() : unawaited(_readListAgain(request.asked));
 
   /// Numbers each model pick: a pick writes only while it is the newest.
   int _pickTickets = 0;
@@ -691,6 +690,7 @@ final class ModelsService {
         resolved.conversation ?? conversation ?? _hermesChatElsewhere(chatId),
         selected,
       ),
+      accountUnread: accountModelsUnreadAndNoneOffered(_container.read),
       agents: agents.map(summarize).toList(growable: false),
       agentNames: _agentNames(resolved.conversation ?? conversation),
       chatAgent: _chatAgent(resolved.conversation ?? conversation, pick),

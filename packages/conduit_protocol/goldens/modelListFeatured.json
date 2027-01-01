@@ -12,6 +12,7 @@
   "showImageGenerationModel": false,
   "selectedId": "fake-model",
   "selectedName": "Garage agent",
+  "accountUnread": false,
   "featuredIds": [
     "fake-model"
   ],

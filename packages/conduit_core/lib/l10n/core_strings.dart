@@ -1341,7 +1341,7 @@ abstract base class CoreStrings {
 
   /// The list of models couldn't be loaded. Try again.
   ///
-  /// Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help.
+  /// Why a voice call can't start, or on the Mac a message can't be sent: no model is chosen yet, because the server's list of models could not be loaded. Trying again may help.
   String get voiceCallModelsUnread;
 
   /// Your account can't make voice calls on this server.

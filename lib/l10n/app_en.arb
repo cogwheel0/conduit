@@ -13767,7 +13767,7 @@
   },
   "voiceCallModelsUnread": "The list of models couldn't be loaded. Try again.",
   "@voiceCallModelsUnread": {
-    "description": "Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help."
+    "description": "Why a voice call can't start, or on the Mac a message can't be sent: no model is chosen yet, because the server's list of models could not be loaded. Trying again may help."
   },
   "voiceCallNotAllowed": "Your account can't make voice calls on this server.",
   "@voiceCallNotAllowed": {
