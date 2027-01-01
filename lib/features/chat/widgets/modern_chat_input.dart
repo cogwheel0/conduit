@@ -78,6 +78,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import '../../librechat/widgets/librechat_composer_support.dart';
 
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_mcp_content_insertion.dart'
     as core
     show directMcpInsertionFitsComposer;
@@ -3503,6 +3504,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       imageGenerationEnabled: imageGenerationEnabled,
       availableTools: availableTools,
       selectedToolIds: selectedToolIds,
+      restingTools: restingComposerTools(l10n, read ?? ref.read),
       availableFilters: availableFilters,
       selectedFilterIds: selectedFilterIds,
       connections: connections,
@@ -3577,7 +3579,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       imageGenerationAvailable: r(imageGenerationAvailableProvider),
       imageGenerationEnabled: r(imageGenerationEnabledProvider),
       availableTools: availableTools,
-      selectedToolIds: r(selectedToolIdsProvider),
+      selectedToolIds: r(toolIdsInUseProvider),
       availableFilters: _model(r)?.filters ?? const <ToggleFilter>[],
       selectedFilterIds: r(selectedFilterIdsProvider),
       connections: connections,
@@ -3908,6 +3910,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       imageGenerationEnabledProvider,
       codeInterpreterOfferProvider,
       selectedToolIdsProvider,
+      toolIdsInUseProvider,
       selectedFilterIdsProvider,
       toolsListProvider,
       hermesCapabilitiesProvider,
@@ -4050,7 +4053,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       data: (v) => v,
       orElse: () => false,
     );
-    final selectedToolIds = ref.watch(selectedToolIdsProvider);
+    final selectedToolIds = ref.watch(toolIdsInUseProvider);
     final selectedFilterIds = ref.watch(selectedFilterIdsProvider);
 
     // Get filters from the selected model for quick pills

@@ -4107,6 +4107,7 @@
   "codeInterpreterDescription": "Voer code uit op de server om gegevens te analyseren en bestanden te maken.",
   "codeInterpreterBrowserEngine": "Deze server voert code uit in de webbrowser, wat Conduit nog niet kan.",
   "codeInterpreterTerminalOn": "Schakel eerst de terminal uit",
+  "offWhileFeatureOn": "Uit zolang {feature} aan staat",
   "codeInterpreterUnavailable": "Niet beschikbaar voor deze server, dit account of dit model.",
   "folderProjectSettings": "Mapinstellingen",
   "folderProjectSettingsDescription": "Standaardwaarden voor nieuwe chats in deze map. De server past de kennis en het systeemprompt toe op elke chat erin.",

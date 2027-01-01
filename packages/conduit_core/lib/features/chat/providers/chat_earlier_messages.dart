@@ -535,7 +535,7 @@ _directSwitches(
   toolIds: [
     for (final id
         in choices?.toolIds ??
-            ref.read(selectedToolIdsProvider) as List<String>)
+            ref.read(toolIdsInUseProvider) as List<String>)
       if (id.startsWith(kDirectMcpToolIdPrefix)) id,
   ],
 );
@@ -619,7 +619,7 @@ Future<void>? readyToTakeEarlierMessages(
   if (earlierMessagesNotSent(ref, model: asked) == null) return null;
   final choices = yes._choices ??= (
     toolIds: List.unmodifiable(
-      toolIds ?? ref.read(selectedToolIdsProvider) as List<String>,
+      toolIds ?? ref.read(toolIdsInUseProvider) as List<String>,
     ),
     terminalId: ref.read(selectedTerminalIdProvider) as String?,
     webSearch:

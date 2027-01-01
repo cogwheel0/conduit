@@ -4108,6 +4108,7 @@
   "codeInterpreterDescription": "Ejecuta código en el servidor para analizar datos y crear archivos.",
   "codeInterpreterBrowserEngine": "Este servidor ejecuta el código en el navegador web, algo que Conduit todavía no puede hacer.",
   "codeInterpreterTerminalOn": "Desactiva primero el terminal",
+  "offWhileFeatureOn": "Desactivado mientras {feature} esté activado",
   "codeInterpreterUnavailable": "No disponible para este servidor, cuenta o modelo.",
   "folderProjectSettings": "Ajustes de la carpeta",
   "folderProjectSettingsDescription": "Valores predeterminados para los chats nuevos de esta carpeta. El servidor aplica sus conocimientos y el prompt del sistema a cada chat de la carpeta.",

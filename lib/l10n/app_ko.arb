@@ -3874,6 +3874,7 @@
   "codeInterpreterDescription": "서버에서 코드를 실행해 데이터를 분석하고 파일을 만듭니다.",
   "codeInterpreterBrowserEngine": "이 서버는 웹 브라우저에서 코드를 실행하는데, Conduit은 아직 이를 지원하지 않습니다.",
   "codeInterpreterTerminalOn": "먼저 터미널을 끄세요",
+  "offWhileFeatureOn": "{feature} 사용 중에는 꺼짐",
   "codeInterpreterUnavailable": "이 서버, 계정 또는 모델에서는 사용할 수 없습니다.",
   "folderProjectSettings": "폴더 설정",
   "folderProjectSettingsDescription": "이 폴더의 새 채팅에 적용되는 기본값입니다. 서버가 폴더 안의 모든 채팅에 지식과 시스템 프롬프트를 적용합니다.",

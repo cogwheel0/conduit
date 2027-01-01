@@ -12,6 +12,8 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
+import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
@@ -827,10 +829,18 @@ void main() {
     expect(container.read(selectedToolIdsProvider), isEmpty);
   });
 
-  testWidgets('local MCP and provider features are mutually exclusive', (
-    tester,
-  ) async {
-    final container = ProviderContainer();
+  testWidgets('local MCP servers rest while the provider searches or draws, say why, '
+      'and go again after it', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        selectedDirectWebSearchModeProvider.overrideWithValue(
+          DirectWebSearchMode.providerHosted,
+        ),
+        webSearchAvailableProvider.overrideWithValue(true),
+        imageGenerationAvailableProvider.overrideWithValue(true),
+        selectedModelProvider.overrideWithValue(null),
+      ],
+    );
     addTearDown(container.dispose);
     late WidgetRef ref;
     await tester.pumpWidget(
@@ -844,24 +854,47 @@ void main() {
         ),
       ),
     );
+    const home = Tool(id: 'local_mcp:home', name: 'Home');
+    final id = ComposerOverflowActionIds.tool(home.id);
+    void turn(String actionId, bool on) =>
+        setComposerOverflowSelection(ref, actionId: actionId, selected: on);
+    (bool, String?) row() {
+      final item = buildComposerOverflowToolItems(
+        l10n: l10n,
+        availableTools: const [home],
+        selectedToolIds: container.read(toolIdsInUseProvider),
+        restingTools: restingComposerTools(l10n, container.read),
+      ).single;
+      return (item.selected, item.subtitle);
+    }
 
-    container.read(imageGenerationEnabledProvider.notifier).set(true);
-    container.read(webSearchEnabledProvider.notifier).set(true);
-    setComposerOverflowSelection(
-      ref,
-      actionId: ComposerOverflowActionIds.tool('local_mcp:home'),
-      selected: true,
-    );
-    expect(container.read(selectedToolIdsProvider), ['local_mcp:home']);
-    expect(container.read(imageGenerationEnabledProvider), isFalse);
-    expect(container.read(webSearchEnabledProvider), isFalse);
+    for (final (feature, enabled, why) in [
+      (
+        ComposerOverflowActionIds.webSearch,
+        webSearchEnabledProvider,
+        'Off while Web Search is on',
+      ),
+      (
+        ComposerOverflowActionIds.imageGeneration,
+        imageGenerationEnabledProvider,
+        'Off while Image Generation is on',
+      ),
+    ]) {
+      turn(id, true);
+      expect(row(), (true, null));
+      turn(feature, true);
+      expect(row(), (false, why));
+      expect(composerOverflowSelectionState(ref, id), isFalse);
+      turn(feature, false);
+      expect(row(), (true, null));
 
-    setComposerOverflowSelection(
-      ref,
-      actionId: ComposerOverflowActionIds.imageGeneration,
-      selected: true,
-    );
-    expect(container.read(selectedToolIdsProvider), isEmpty);
+      // The one that is turned on last goes.
+      turn(feature, true);
+      turn(id, true);
+      expect(container.read(enabled), isFalse);
+      expect(row(), (true, null));
+      turn(id, false);
+    }
   });
 
   test('a chat held to a machine, by its folder or its agent, offers no other '

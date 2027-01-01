@@ -8882,6 +8882,15 @@
   "@codeInterpreterTerminalOn": {
     "description": "Why the code interpreter can't be turned on in the composer's + menu: a terminal is on, which the model uses instead. Short, as it has one line. Use the words of chatCompareNeedsMessage."
   },
+  "offWhileFeatureOn": "Off while {feature} is on",
+  "@offWhileFeatureOn": {
+    "description": "Line under an MCP server in the composer's + menu that was turned on, while a feature is on that can't go with it. It is on again once that is off. {feature} is the feature's own row: webSearch or imageGeneration. Short, as it has one line.",
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
   "codeInterpreterUnavailable": "Not available for this server, account, or model.",
   "@codeInterpreterUnavailable": {
     "description": "Subtitle of the code interpreter option when the server, the account or the selected model cannot run it."

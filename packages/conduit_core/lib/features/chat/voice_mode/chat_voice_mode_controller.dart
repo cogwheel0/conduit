@@ -15,6 +15,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
@@ -59,7 +60,6 @@ import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 
-import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 export 'package:conduit_core/voice/hold_to_talk.dart';
 export 'package:conduit_core/voice/voice_session.dart';
@@ -1995,7 +1995,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
       await _backgroundCoordinator?.keepAlive();
       if (!_isCurrent(token)) return;
-      final selectedToolIds = ref.read(selectedToolIdsProvider);
+      final selectedToolIds = ref.read(toolIdsInUseProvider);
       if (!(_account?.speaks() ?? true)) return;
       final agreed = _firstTurn;
       _firstTurn = null;

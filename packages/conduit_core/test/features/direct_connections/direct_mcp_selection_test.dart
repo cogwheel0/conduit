@@ -1,12 +1,87 @@
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 void main() {
+  const picked = ['calculator', 'local_mcp:lantern'];
+  for (final (mode, feature, rest) in [
+    (DirectWebSearchMode.providerHosted, webSearchEnabledProvider, DirectMcpRest.webSearch),
+    (DirectWebSearchMode.onDevice, webSearchEnabledProvider, null),
+    (DirectWebSearchMode.onDevice, imageGenerationEnabledProvider, DirectMcpRest.imageGeneration),
+    (null, webSearchEnabledProvider, null),
+  ]) {
+    test('with the search ${mode?.name ?? 'of a server'}, '
+        '${feature == webSearchEnabledProvider ? 'Web Search' : 'Image Generation'} '
+        '${rest == null ? 'leaves the MCP servers on' : 'has them rest until it is off'}',
+        () {
+      final container = ProviderContainer(
+        overrides: [
+          selectedDirectWebSearchModeProvider.overrideWithValue(mode),
+          webSearchAvailableProvider.overrideWithValue(true),
+          imageGenerationAvailableProvider.overrideWithValue(true),
+          selectedModelProvider.overrideWithValue(null),
+          chatPicksSessionProvider.overrideWith(_Picks.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(selectedToolIdsProvider.notifier).set(picked);
+      void turn(bool on) => feature == webSearchEnabledProvider
+          ? container.read(webSearchEnabledProvider.notifier).set(on)
+          : container.read(imageGenerationEnabledProvider.notifier).set(on);
+      final resting = rest == null ? picked : ['calculator'];
+
+      expect(container.read(toolIdsInUseProvider), picked);
+      turn(true);
+      expect(container.read(directMcpRestProvider), rest);
+      expect(container.read(toolIdsInUseProvider), resting);
+      expect(container.read(selectedToolIdsProvider), picked);
+      turn(false);
+      expect(container.read(toolIdsInUseProvider), picked);
+
+      // A new chat begins without the feature.
+      turn(true);
+      container.read(chatPicksSessionProvider.notifier).newConversation();
+      expect(container.read(toolIdsInUseProvider), picked);
+    });
+  }
+
+  test('the MCP servers rest, too, as another model is picked whose provider '
+      'searches itself', () {
+    var mode = DirectWebSearchMode.onDevice;
+    final container = ProviderContainer(
+      overrides: [
+        selectedDirectWebSearchModeProvider.overrideWith((ref) => mode),
+        webSearchAvailableProvider.overrideWithValue(true),
+        imageGenerationAvailableProvider.overrideWithValue(false),
+        selectedModelProvider.overrideWithValue(null),
+        chatPicksSessionProvider.overrideWith(_Picks.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(selectedToolIdsProvider.notifier).set(picked);
+    container.read(webSearchEnabledProvider.notifier).set(true);
+    expect(container.read(toolIdsInUseProvider), picked);
+    for (final next in [
+      DirectWebSearchMode.providerHosted,
+      DirectWebSearchMode.onDevice,
+    ]) {
+      mode = next;
+      container.invalidate(selectedDirectWebSearchModeProvider);
+      expect(
+        container.read(toolIdsInUseProvider),
+        next == DirectWebSearchMode.onDevice ? picked : ['calculator'],
+      );
+    }
+  });
+
   test('a server stays on while a sign-out holds the connections', () async {
     var held = false;
     final container = ProviderContainer(
@@ -40,4 +115,9 @@ void main() {
     await pumpEventQueue();
     expect(container.read(selectedToolIdsProvider), ['local_mcp:one']);
   });
+}
+
+final class _Picks extends ChatPicksSession {
+  @override
+  Object build() => Object();
 }

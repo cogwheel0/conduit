@@ -6,6 +6,7 @@ import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -318,7 +319,8 @@ void main() {
   for (final searches in [true, false]) {
     test(
       'device direct regeneration stays on the native direct adapter, and '
-      '${searches ? 'searches' : 'does not search'} the web as its model can',
+      '${searches ? 'searches' : 'does not search'} the web as its model can, a picked '
+      'MCP server or not',
       () async {
         final adapter = _RecordingDirectAdapter();
         final setup = _makeDirectRegenerationContainer(
@@ -327,10 +329,16 @@ void main() {
           extraOverrides: [
             webSearchEnabledProvider.overrideWithBuild((_, _) => true),
             // What the composer offers does not decide.
-            webSearchAvailableProvider.overrideWithValue(!searches),
+            webSearchAvailableProvider.overrideWithValue(true),
           ],
         );
         final container = setup.container;
+        // The provider's search and it can't go together: asked for, the search goes.
+        if (searches) {
+          container.read(selectedToolIdsProvider.notifier).set([
+            'local_mcp:lantern',
+          ]);
+        }
         final model = setup.model;
         final binding = container
             .read(directModelRegistryProvider)

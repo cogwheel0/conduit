@@ -5951,6 +5951,7 @@
   "codeInterpreterDescription": "サーバー上でコードを実行して、データの分析やファイルの作成ができます。",
   "codeInterpreterBrowserEngine": "このサーバーはコードをWebブラウザで実行しますが、Conduit はまだ対応していません。",
   "codeInterpreterTerminalOn": "先にターミナルをオフにしてください",
+  "offWhileFeatureOn": "{feature}がオンの間はオフ",
   "codeInterpreterUnavailable": "このサーバー、アカウント、またはモデルでは使用できません。",
   "folderProjectSettings": "フォルダ設定",
   "folderProjectSettingsDescription": "このフォルダ内の新しいチャットの既定値です。サーバーは、フォルダ内のすべてのチャットにナレッジとシステムプロンプトを適用します。",

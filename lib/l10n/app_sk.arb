@@ -6257,6 +6257,7 @@
   "codeInterpreterDescription": "Spúšťajte kód na serveri na analýzu údajov a vytváranie súborov.",
   "codeInterpreterBrowserEngine": "Tento server spúšťa kód vo webovom prehliadači, čo Conduit zatiaľ nevie.",
   "codeInterpreterTerminalOn": "Najprv vypnite terminál",
+  "offWhileFeatureOn": "Vypnuté, kým je zapnuté: {feature}",
   "codeInterpreterUnavailable": "Pre tento server, účet ani model nie je dostupný.",
   "folderProjectSettings": "Nastavenia priečinka",
   "folderProjectSettingsDescription": "Predvolené hodnoty pre nové chaty v tomto priečinku. Server na každý chat v ňom použije jeho znalosti a systémový prompt.",
