@@ -1370,6 +1370,7 @@
   },
   "terminalShells": "Shells",
   "terminalShellsNote": "Een shell blijft op de server actief totdat je hem beëindigt, ook als de pagina gesloten is.",
+  "terminalShellsNoteDirect": "Alleen de shells die Conduit op dit apparaat heeft gestart, staan in de lijst.",
   "terminalShellsNone": "Er zijn geen actieve shells voor deze pagina.",
   "terminalShellsOtherChats": "In andere chats",
   "terminalShellAnotherChat": "Een andere chat",

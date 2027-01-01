@@ -1384,6 +1384,7 @@
   },
   "terminalShells": "Оболочки",
   "terminalShellsNote": "Оболочка работает на сервере, пока вы её не завершите, даже если её страница закрыта.",
+  "terminalShellsNoteDirect": "В списке только оболочки, которые Conduit запустил на этом устройстве.",
   "terminalShellsNone": "Для этой страницы нет запущенных оболочек.",
   "terminalShellsOtherChats": "В других чатах",
   "terminalShellAnotherChat": "Другой чат",

@@ -3862,6 +3862,10 @@
   "@terminalShellsNote": {
     "description": "Under the list of running shells: they go on without their page."
   },
+  "terminalShellsNoteDirect": "Only the shells that Conduit started on this device are listed.",
+  "@terminalShellsNoteDirect": {
+    "description": "Under the list of running shells of a terminal that several people may use with one key, before terminalShellsNote: shells begun elsewhere or by others are not in it."
+  },
   "terminalShellsNone": "No shells are running for this page.",
   "@terminalShellsNone": {
     "description": "Shown in the list of a terminal page's shells when none of them runs. Other pages may have some."

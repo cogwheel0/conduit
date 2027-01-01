@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shell",
   "terminalShellsNote": "Una shell resta in esecuzione sul server finché non la termini, anche quando la sua pagina è chiusa.",
+  "terminalShellsNoteDirect": "Sono elencate solo le shell avviate da Conduit su questo dispositivo.",
   "terminalShellsNone": "Nessuna shell in esecuzione per questa pagina.",
   "terminalShellsOtherChats": "In altre chat",
   "terminalShellAnotherChat": "Un’altra chat",

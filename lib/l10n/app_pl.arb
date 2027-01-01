@@ -3464,6 +3464,10 @@
   },
   "terminalShells": "Powłoki",
   "terminalShellsNote": "Powłoka działa na serwerze, dopóki jej nie zakończysz, nawet gdy jej strona jest zamknięta.",
+  "terminalShellsNoteDirect": "Lista zawiera tylko powłoki uruchomione przez Conduit na tym urządzeniu.",
+  "@terminalShellsNoteDirect": {
+    "description": "Under the list of running shells of a terminal that several people may use with one key, before terminalShellsNote: shells begun elsewhere or by others are not in it."
+  },
   "terminalShellsNone": "Dla tej strony nie działa żadna powłoka.",
   "terminalShellsOtherChats": "W innych czatach",
   "terminalShellAnotherChat": "Inny czat",

@@ -3098,6 +3098,7 @@
   },
   "terminalShells": "Shelly",
   "terminalShellsNote": "Shell beží na serveri, kým ho neukončíte, aj keď je jeho stránka zatvorená.",
+  "terminalShellsNoteDirect": "Uvedené sú len shelly, ktoré Conduit spustil na tomto zariadení.",
   "terminalShellsNone": "Pre túto stránku nebeží žiadny shell.",
   "terminalShellsOtherChats": "V iných chatoch",
   "terminalShellAnotherChat": "Iný chat",

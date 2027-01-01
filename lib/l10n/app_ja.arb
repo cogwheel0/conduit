@@ -3099,6 +3099,7 @@
   },
   "terminalShells": "シェル",
   "terminalShellsNote": "シェルは、ページを閉じていても、終了するまでサーバーで動き続けます。",
+  "terminalShellsNoteDirect": "この端末で Conduit が開始したシェルだけが表示されます。",
   "terminalShellsNone": "このページで実行中のシェルはありません。",
   "terminalShellsOtherChats": "ほかのチャット",
   "terminalShellAnotherChat": "別のチャット",
