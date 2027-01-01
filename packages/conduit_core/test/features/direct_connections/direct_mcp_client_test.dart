@@ -83,7 +83,7 @@ void main() {
     askDirectMcpServersAgain(container);
     await listed((tools) => tools['local_mcp:gone']!.specs.isNotEmpty);
     expect(asked, ['gone']);
-  }, timeout: const Timeout(Duration(seconds: 20)));
+  });
 
   test('lists tools from a Streamable HTTP server', () async {
     final fixture = await _McpFixture.start();
