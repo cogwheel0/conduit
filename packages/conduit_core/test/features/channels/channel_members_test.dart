@@ -592,6 +592,43 @@ void main() {
         if (reads) check(state.total).equals(1);
       }
     });
+
+    test('a read that takes the place of one for a member who may be missing, and '
+        'fails, leaves a list to try again', () async {
+      final removals = <Completer<ResponseBody>>[];
+      final recovery = Completer<ResponseBody>();
+      var reads = 0;
+      var refused = false;
+      late final _Harness harness;
+      harness = await _Harness.open(
+        directory: _people(1, 5),
+        channel: _groupChannel(),
+        handler: (request) {
+          if (request.method == 'POST') {
+            removals.add(Completer<ResponseBody>());
+            return removals.last.future;
+          }
+          if (!refused) return harness.serve(request);
+          return ++reads == 1
+              ? recovery.future
+              : _json({'detail': 'away'}, statusCode: 500);
+        },
+      );
+      final controller = harness.controller();
+      await harness.settled();
+      final first = controller.removeMember('user-2');
+      final second = controller.removeMember('user-3');
+      await controller.setQuery('00');
+      refused = true;
+      removals.single.complete(_json({'detail': 'no'}, statusCode: 403));
+      check(await first).equals(ChannelMemberMutationResult.denied);
+      await pumpEventQueue();
+      removals.last.complete(_json(true));
+      check(await second).equals(ChannelMemberMutationResult.done);
+      await pumpEventQueue();
+      check(reads).equals(2);
+      check(harness.state().phase).equals(ChannelMembersPhase.failed);
+    });
   });
 }
 

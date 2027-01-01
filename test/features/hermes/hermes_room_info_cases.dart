@@ -160,6 +160,32 @@ void _roomInfoTests(
     }
   });
 
+  testWidgets('a purpose that was typed before the room was left, and is refused now, is '
+      'in the sheet, unless something newer is', (tester) async {
+    for (final typesOn in [false, true]) {
+      await pumpRoom(tester, settingsView());
+      final field = find.byKey(const ValueKey('hermes-room-purpose'));
+      await tester.tap(find.byKey(const ValueKey('hermes-room-title')));
+      await tester.pumpAndSettle();
+      if (typesOn) await tester.enterText(field, 'Plan the year');
+      room().show(
+        room().view.copyWith(
+          unsaved: () => (
+            context: const HermesRoomContext(
+              purpose: 'Plan the month',
+              routing: HermesRoomRouting.everyone,
+            ),
+            error: StateError('no'),
+          ),
+        ),
+      );
+      await tester.pump();
+      check(tester.widget<AdaptiveTextField>(field).controller!.text)
+          .equals(typesOn ? 'Plan the year' : 'Plan the month');
+      await unmount(tester);
+    }
+  });
+
   testWidgets('a room that is not disbanded after all is said by name', (
     tester,
   ) async {

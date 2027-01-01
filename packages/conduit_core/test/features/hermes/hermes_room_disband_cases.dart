@@ -33,54 +33,64 @@ void _disbandTests(
     }
   });
 
-  test('a purpose refused once its room was left is there when the room is opened '
-      'again, in this connection', () async {
-    final answer = Completer<void>();
-    final gateway = SocketGateway(
-      (method, params) => switch (method) {
-        'groups.state' => {
-          'room': _roomJson(),
-          'context': {'purpose': 'Old', 'notes': ''},
-        },
-        'groups.log' => {'events': const [], 'latest_seq': 0, 'has_more': false},
-        'groups.list' => {
-          'rooms': [_roomJson()],
-        },
-        'groups.context' => answer.future.then(
-          (_) => {
-            'error': {'code': 5000, 'message': 'not now'},
+  for (final early in [true, false]) {
+    test('a purpose refused once its room was left is there when the room is opened '
+        'again ${early ? 'before' : 'after'} that, in this connection', () async {
+      final answer = Completer<void>();
+      final gateway = SocketGateway(
+        (method, params) => switch (method) {
+          'groups.state' => {
+            'room': _roomJson(),
+            'context': {'purpose': 'Old', 'notes': ''},
           },
-        ),
-        _ => null,
-      },
-    );
-    final container = ProviderContainer(
-      overrides: [
-        hermesApiServiceProvider.overrideWith((_) => socketHermes(gateway)),
-      ],
-    );
-    addTearDown(container.dispose);
-    final provider = hermesRoomProvider('standup');
-    var open = container.listen(provider, (_, _) {});
-    await container.read(provider.notifier).refresh();
-    final saved = container
-        .read(provider.notifier)
-        .saveContext(const HermesRoomContext(purpose: 'New'));
-    saved.ignore();
-    open.close();
-    await container.pump();
-    check(container.read(provider.exists)).isFalse();
-    answer.complete();
-    await check(saved).throws<Object>();
+          'groups.log' => {'events': const [], 'latest_seq': 0, 'has_more': false},
+          'groups.list' => {
+            'rooms': [_roomJson()],
+          },
+          'groups.context' => answer.future.then(
+            (_) => {
+              'error': {'code': 5000, 'message': 'not now'},
+            },
+          ),
+          _ => null,
+        },
+      );
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith((_) => socketHermes(gateway)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final provider = hermesRoomProvider('standup');
+      var open = container.listen(provider, (_, _) {});
+      await container.read(provider.notifier).refresh();
+      final saved = container
+          .read(provider.notifier)
+          .saveContext(const HermesRoomContext(purpose: 'New'));
+      saved.ignore();
+      open.close();
+      await container.pump();
+      check(container.read(provider.exists)).isFalse();
+      if (early) {
+        open = container.listen(provider, (_, _) {});
+        await container.read(provider.notifier).refresh();
+        check(open.read().unsaved).isNull();
+      }
+      answer.complete();
+      await check(saved).throws<Object>();
+      await container.pump();
 
-    open = container.listen(provider, (_, _) {});
-    await container.read(provider.notifier).refresh();
-    check(open.read().context?.purpose).equals('Old');
-    check(open.read().unsaved?.context.purpose).equals('New');
-    open.close();
-    await container.pump();
-    container.invalidate(hermesApiServiceProvider);
-    open = container.listen(provider, (_, _) {});
-    check(open.read().unsaved).isNull();
-  });
+      if (!early) {
+        open = container.listen(provider, (_, _) {});
+        await container.read(provider.notifier).refresh();
+      }
+      check(open.read().context?.purpose).equals('Old');
+      check(open.read().unsaved?.context.purpose).equals('New');
+      open.close();
+      await container.pump();
+      container.invalidate(hermesApiServiceProvider);
+      open = container.listen(provider, (_, _) {});
+      check(open.read().unsaved).isNull();
+    });
+  }
 }

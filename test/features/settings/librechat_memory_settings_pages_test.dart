@@ -189,6 +189,34 @@ void main() {
     expect(rig.said, isEmpty);
   });
 
+  testWidgets('what was typed for a memory, or for a new one, and refused as its key is '
+      'taken, outlasts the delete of the memory that has the key', (tester) async {
+    for (final page in [_work, libreChatMemoryNewPageId]) {
+      final rig = await _open(tester, {
+        'work': 'Engineer',
+        'job': 'Painter',
+      }, refusal: 'Taken.');
+      await rig.openPage(page);
+      await rig.change(libreChatMemoryRowId('key', page), 'job');
+      await rig.change(libreChatMemoryRowId('value', page), 'Sailor');
+      await rig.change(libreChatMemoryRowId('save', page), true);
+      await tester.pump();
+      expect(rig.said, hasLength(1));
+
+      const other = '${libreChatMemoryPagePrefix}job';
+      await rig.openPage(libreChatMemoriesPageId);
+      await rig.openPage(other);
+      await rig.change(libreChatMemoryRowId('delete', other), true);
+      await rig.openPage(libreChatMemoriesPageId);
+      await rig.openPage(page);
+      expect(
+        rig.rows(page).map((row) => row.value),
+        contains('Sailor'),
+        reason: page,
+      );
+    }
+  });
+
   testWidgets('two memories added one after the other, and both refused, are each '
       'there to add again', (tester) async {
     final rig = await _open(tester, {}, refusal: 'Too many memories.');

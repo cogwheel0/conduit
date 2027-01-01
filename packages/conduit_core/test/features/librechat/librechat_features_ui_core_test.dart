@@ -1144,6 +1144,25 @@ void main() {
       refusesSaves = false;
     }
 
+    // A memory that is there already goes itself, whatever is tried over its key.
+    for (final original in ['reef', null]) {
+      memories.addAll({'reef': 'Coral', 'kelp': 'Forest'});
+      container.invalidate(libreChatMemoriesProvider);
+      await container.read(libreChatMemoriesProvider.future);
+      held = Completer<void>();
+      refusesSaves = true;
+      notifier.save(originalKey: original, key: 'kelp', value: 'Other').ignore();
+      final leaving = notifier.delete('kelp');
+      held.complete();
+      await leaving;
+      refusesSaves = false;
+      check(because: '$original', memories.keys)
+          .unorderedEquals(['job', 'reef']);
+      memories.remove('reef');
+    }
+    container.invalidate(libreChatMemoriesProvider);
+    await container.read(libreChatMemoriesProvider.future);
+
     // The switch shows at once, over a list read before the answer, too.
     bool? shown() => container.read(libreChatMemoriesProvider).value?.enabled;
     held = Completer<void>();

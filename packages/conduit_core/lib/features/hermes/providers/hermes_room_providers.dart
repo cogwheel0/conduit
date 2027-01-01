@@ -205,10 +205,10 @@ typedef _RefusedContexts =
     RefusedDrafts<String, ({HermesRoomContext context, Object error})>;
 
 /// By room, for as long as the connection is in use: the room may have been left
-/// before its save is answered.
+/// before its save is answered, and opened again.
 final _refusedContextsProvider = Provider<_RefusedContexts>((ref) {
   ref.watch(hermesApiServiceProvider);
-  return RefusedDrafts();
+  return RefusedDrafts(onKept: ref.notifyListeners);
 });
 
 /// Reads one room and acts in it. The room's page polls [refresh] while it
@@ -241,7 +241,12 @@ class HermesRoomController extends Notifier<HermesRoomView> {
     _service = service is HermesDesktopApiService ? service : null;
     _said = null;
     _contexts = UnansweredChanges();
-    _refused = ref.watch(_refusedContextsProvider);
+    _refused = ref.read(_refusedContextsProvider);
+    ref.listen(_refusedContextsProvider, (_, refused) {
+      // One saved from here comes with what the room shows again.
+      if (_contexts.isWaiting) return;
+      state = state.copyWith(unsaved: () => refused[roomId]);
+    });
     _refreshing = null;
     _epoch = null;
     _seq = 0;

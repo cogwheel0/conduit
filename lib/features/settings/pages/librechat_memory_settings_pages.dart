@@ -539,6 +539,11 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
       await _applyPage(l10n, pageId, memory, draft);
       return;
     }
+    // Under a key that is taken it is another thing than the memory that has it.
+    final shown = _ref.read(libreChatMemoriesProvider).value?.memories;
+    final keep = shown?.canSave(edit) ?? false
+        ? _unsaved.ask(edit.originalKey ?? edit.key, becomes: edit.key)
+        : _unsaved.ask(edit.originalKey ?? '+${edit.key}');
     // An empty value goes to the server too, which says whether it takes it.
     unawaited(
       _sent(
@@ -549,7 +554,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
           key: edit.key,
           value: edit.value,
         ),
-        _unsaved.ask(edit.originalKey ?? edit.key, becomes: edit.key),
+        keep,
         otherwise: l10n.artifactSaveFailed,
         typed: (original: edit.originalKey, draft: draft),
       ),

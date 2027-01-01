@@ -272,6 +272,10 @@ final class LibreChatMemories {
     ]);
   }
 
+  /// Whether [draft] shows while it is saved ([saving]): only then is the memory under
+  /// its key the one that is saved.
+  bool canSave(LibreChatMemoryDraft draft) => !identical(saving(draft), this);
+
   /// How full the budget is, 0 to 1; null when uncapped.
   double? get usage => tokenLimit == null || tokenLimit! <= 0
       ? null

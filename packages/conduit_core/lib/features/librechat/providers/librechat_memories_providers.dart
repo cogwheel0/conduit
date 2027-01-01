@@ -49,7 +49,8 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
   Future<void> _saved = Future.value();
 
   /// By the key that a memory is shown under while it is saved: the one that the server
-  /// has it under once that is answered, or null for none.
+  /// has it under once that is answered, or null for none. A key that is taken stays
+  /// that of the memory that has it, whatever is tried over it.
   final _keys = <String, Future<String?>>{};
 
   Future<String?> _keyAtServer(String key) => _keys[key] ?? Future.value(key);
@@ -119,6 +120,7 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
     final before = originalKey == null
         ? Future<String?>.value()
         : _keyAtServer(originalKey);
+    final shows = saves.shown?.canSave(draft) ?? false;
     final saving = saves.change<void>(
       over: (shown) => shown.saving(draft),
       send: () async {
@@ -144,14 +146,18 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
       },
     );
     _saved = saving.then((_) {}, onError: (Object _) {});
-    final named = _keys[draft.key] = saving.then(
-      (_) => draft.key,
-      onError: (Object _) => before,
-    );
+    final named = shows
+        ? _keys[draft.key] = saving.then(
+            (_) => draft.key,
+            onError: (Object _) => before,
+          )
+        : null;
     try {
       await saving;
     } finally {
-      if (identical(_keys[draft.key], named)) _keys.remove(draft.key);
+      if (named != null && identical(_keys[draft.key], named)) {
+        _keys.remove(draft.key);
+      }
       // Also refused: an answer that never came leaves it open what the server has.
       if (still()) await _reload();
     }

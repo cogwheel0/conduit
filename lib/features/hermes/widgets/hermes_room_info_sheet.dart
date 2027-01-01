@@ -91,6 +91,8 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
       if (saved == null) {
         _fill(next);
       } else if (unsaved != null && unsaved != last?.unsaved) {
+        // Typed in a sheet that was closed since, where nothing newer is in this one.
+        if (_draft.isSameAs(saved)) _adopt(unsaved.context);
         _saved = context;
         _refused = unsaved.error;
       } else if (!context.isSameAs(saved)) {
