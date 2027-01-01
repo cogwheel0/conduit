@@ -14,6 +14,7 @@ import '../models/computer_models.dart';
 import '../models/terminal_models.dart';
 import '../services/computer_port_access.dart';
 import '../services/computer_service.dart';
+import 'chat_terminals.dart';
 import 'terminal_providers.dart';
 
 final computerServiceProvider = FutureProvider.autoDispose<ComputerService?>((
@@ -24,7 +25,7 @@ final computerServiceProvider = FutureProvider.autoDispose<ComputerService?>((
   // Browser tabs belong to a saved chat. Never attach a draft to the unscoped
   // terminal's last tab, which may belong to a different conversation.
   if (!isSavedTerminalChatScopeId(scope) ||
-      ref.watch(selectedTerminalIdProvider) == null) {
+      selectedTerminalIdForChat(ref.watch) == null) {
     return null;
   }
   final terminal = ref.watch(terminalServiceProvider);

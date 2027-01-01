@@ -689,7 +689,7 @@ Future<void> durableSend(
   final modelId = selectedModel.id;
   final filterIds = selectedFilterIdsForModel(ref, selectedModel);
   final now = ref.read(syncClockProvider).nowEpochSeconds();
-  final selectedTerminalId = ref.read(selectedTerminalIdProvider);
+  final selectedTerminalId = selectedTerminalIdForChat(ref.read);
   final terminalIdForCompletion = terminalIdForModelRequest(
     selectedModel,
     selectedTerminalId: selectedTerminalId,

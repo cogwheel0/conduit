@@ -9,13 +9,13 @@ import 'package:conduit_core/features/integrations/personal_connection_client.da
 import 'package:conduit_core/features/integrations/personal_connection_drafts.dart';
 import 'package:conduit_core/features/integrations/personal_connection_edits.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit_core/utils/server_version_compat.dart';
 
 /// Why the personal connections screen is unavailable.
 enum PersonalConnectionsBlock {
@@ -72,16 +72,8 @@ final personalConnectionsAccessProvider = Provider<PersonalConnectionsAccess>((
   if (config == null ||
       config.serverId != api.serverConfig.id ||
       config.enableDirectIntegrations != true) {
-    final moved =
-        config != null &&
-        config.serverId == api.serverConfig.id &&
-        ServerVersionCompat.knownAtLeast(
-              config.version,
-              ServerVersionCompat.directConnectionsRemovedVersion,
-            ) ==
-            true;
     return PersonalConnectionsAccess.blocked(
-      moved
+      ref.watch(ownConnectionsRemovedProvider)
           ? PersonalConnectionsBlock.movedToTether
           : PersonalConnectionsBlock.serverDisabled,
     );

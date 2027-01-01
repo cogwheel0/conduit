@@ -80,7 +80,7 @@ CodeInterpreterBlock? codeInterpreterBlockFor(
     permissions: read(accountPermissionsProvider),
     model: model,
     terminalId: switch (folderTerminal ?? chatTerminal) {
-      null => read(selectedTerminalIdProvider),
+      null => selectedTerminalIdForChat(read),
       (:final id) => id,
     },
     folderFixesTerminal: folderTerminal != null,
@@ -502,7 +502,9 @@ class CodeInterpreterEnabledNotifier extends Notifier<bool> {
     // composer.
     ref.listen<String?>(selectedTerminalIdProvider, (_, terminalId) {
       if (state &&
-          _resolveTerminalIdForRequest(selectedTerminalId: terminalId) !=
+          _resolveTerminalIdForRequest(
+                selectedTerminalId: terminalIdForChat(ref.read, terminalId),
+              ) !=
               null &&
           modelSupportsTerminal(ref.read(selectedModelProvider))) {
         state = false;

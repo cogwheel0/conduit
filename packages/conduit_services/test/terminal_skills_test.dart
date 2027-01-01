@@ -13,6 +13,7 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
     show chatsHaveTheirOwnTerminalProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/machine_id.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
@@ -223,17 +224,23 @@ void main() {
   late TerminalsService terminals;
   late ComputerRpcService computer;
   late List<String> askedOwn;
+  late String serverVersion;
 
   setUp(() async {
     askedOwn = [];
     eachItsOwn = false;
+    serverVersion = '0.13.3';
     final own = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => own.close(force: true));
     own.listen((request) {
       askedOwn.add(request.uri.path);
       request.response
         ..headers.contentType = ContentType.json
-        ..write('[{"id":"terminal:own","name":"Own"}]')
+        ..write(
+          request.uri.path.endsWith('/api/config')
+              ? '{"features":{"desktop":true}}'
+              : '[{"id":"terminal:own","name":"Own"}]',
+        )
         ..close();
     });
     web = _Web('http://127.0.0.1:${own.port}');
@@ -266,6 +273,9 @@ void main() {
         modelsProvider.overrideWith(_Models.new),
         selectedModelProvider.overrideWith(_Tide.new),
         computerEnabledProvider.overrideWithValue(true),
+        backendConfigProvider.overrideWithBuild(
+          (_, _) => BackendConfig(serverId: 'home', version: serverVersion),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -579,6 +589,31 @@ void main() {
     });
   }
 
+  for (final (version, takes) in [('0.13.3', true), ('0.14.3', false)]) {
+    test('on $version one of the account\'s own, chosen, is '
+        '${takes ? 'a chat\'s' : 'the terminal page\'s alone'}', () async {
+      serverVersion = version;
+      container.invalidate(backendConfigProvider);
+      await container.read(backendConfigProvider.future);
+      container.read(selectedTerminalIdProvider.notifier).set(web.own);
+      for (final scope in ['', 'chat-1']) {
+        final said = await terminals.servers(scope);
+        check([
+          for (final server in said.servers)
+            if (server.pageOnly) server.id,
+        ]).deepEquals([if (!takes) web.own]);
+        check(said.servers.map((server) => server.id)).contains(web.own);
+      }
+      check((await computer.status('chat-1')).desktop).equals(takes);
+      final skills = await composer.skills(
+        '',
+        onTerminalOf: const ComposerOptionsQuery(chatId: 'chat-1'),
+      );
+      check(skills.items.any((skill) => skill.name == 'Own')).equals(takes);
+      check(askedOwn.isNotEmpty).equals(takes);
+    });
+  }
+
   test(
     'with none chosen, no Computer is offered on one that is switched on',
     () async {
@@ -646,6 +681,28 @@ void main() {
       web.terminalsFail = true;
       check(await ticked('chat@loom')).equals(const ChatTerminal(id: 'kiln'));
       check(await ticked('other@loom')).equals(const ChatTerminal());
+    });
+
+    test('one of the account\'s own is ticked in no chat where the server takes '
+        'none, switched on or chosen for all', () async {
+      web.ownIsOn = true;
+      serverVersion = '0.14.3';
+      container.invalidate(backendConfigProvider);
+      await container.read(backendConfigProvider.future);
+      final chosen = container.read(selectedTerminalIdProvider.notifier);
+      for (final choose in [chosen.clear, () => chosen.set(web.own)]) {
+        choose();
+        check(await ticked('chat-1')).equals(const ChatTerminal());
+      }
+    });
+
+    // No server that keeps a chat's terminal takes one of the account's own.
+    test('a chat kept on one of the account\'s own is on none', () async {
+      serverVersion = '0.14.3';
+      container.invalidate(backendConfigProvider);
+      await container.read(backendConfigProvider.future);
+      check(await of('chat@${web.own}')).equals((null, null, false, null));
+      check(askedOwn).isEmpty();
     });
 
     test('a pick there is that chat\'s alone, and one refused is taken back',

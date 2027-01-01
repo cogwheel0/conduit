@@ -4107,7 +4107,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "Laptop",
   "kind": "direct",
   "requiresSavedChat": true,
-  "device": false
+  "device": false,
+  "pageOnly": false
 }''',
 
   'terminalScope': r'''
@@ -4123,14 +4124,16 @@ const Map<String, String> protocolGoldens = <String, String>{
       "name": "Box",
       "kind": "system",
       "requiresSavedChat": false,
-      "device": false
+      "device": false,
+      "pageOnly": false
     },
     {
       "id": "tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d",
       "name": "Studio Mac",
       "kind": "system",
       "requiresSavedChat": false,
-      "device": true
+      "device": true,
+      "pageOnly": false
     }
   ],
   "selectedId": "t1"

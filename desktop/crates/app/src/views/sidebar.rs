@@ -10292,6 +10292,7 @@ mod selection_tests {
             kind: "system".into(),
             requires_saved_chat,
             device: false,
+            page_only: false,
         };
         let click = |vcx: &mut VisualTestContext| {
             stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));

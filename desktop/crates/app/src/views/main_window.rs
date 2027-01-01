@@ -1925,6 +1925,7 @@ pub(crate) mod chat_menu_tests {
                 kind: "system".into(),
                 requires_saved_chat: false,
                 device: false,
+                page_only: false,
             }]);
             cx.notify();
         });

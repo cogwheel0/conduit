@@ -12,6 +12,7 @@ fn terminal(id: &str, name: &str) -> TerminalServerDto {
         kind: "system".into(),
         requires_saved_chat: false,
         device: false,
+        page_only: false,
     }
 }
 

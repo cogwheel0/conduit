@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_events_watcher.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
@@ -224,6 +225,7 @@ final class TerminalsService {
         ? await _windowServers()
         : await _available(scopeId);
     final selected = await _selectedIn(scopeId.trim(), servers);
+    final ownRemoved = _container.read(ownConnectionsRemovedProvider);
     return TerminalServers(
       servers: <TerminalServerDto>[
         for (final server in servers)
@@ -234,6 +236,7 @@ final class TerminalsService {
             requiresSavedChat:
                 server.requiresSavedChatContext || server.needsModel,
             device: server.isTetherDevice,
+            pageOnly: server.isDirect && ownRemoved,
           ),
       ],
       selectedId: selected?.selectionId,

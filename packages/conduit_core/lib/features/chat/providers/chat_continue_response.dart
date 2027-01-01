@@ -134,7 +134,7 @@ Future<void> continueOpenWebUiAnswer(
   final selectedToolIds = ref.read(selectedToolIdsProvider) as List<String>;
   final terminalIdForApi = terminalIdForModelRequest(
     model,
-    selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+    selectedTerminalId: selectedTerminalIdForChat(ref.read),
   );
   await _untilFolderChangeSent(ref, chatId: owner.chatId);
   final turnUserSettings = await _TurnUserSettings.read(

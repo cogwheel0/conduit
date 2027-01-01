@@ -20285,6 +20285,10 @@ pub struct TerminalServerDto {
     /// Tether: listed under Your Devices.
     #[serde(default)]
     pub device: bool,
+    /// For the terminal page alone: one of the account's own, which its server
+    /// takes for no chat any more (Open WebUI 0.13.4).
+    #[serde(default)]
+    pub page_only: bool,
 }
 
 fn default_terminal_server_dto_kind() -> String {
@@ -36336,7 +36340,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x29b4f54234c3, // dto TerminalPreview
     0xa39aef50716f, // dto TerminalScope
     0xc06b0dcbce08, // dto TerminalSelect
-    0x7cd119d5d2d5, // dto TerminalServerDto
+    0x595d4679c7f4, // dto TerminalServerDto
     0x3b1cba052c34, // dto TerminalServers
     0x6b7f387783df, // dto TerminalShellDto
     0x479ab655e0a5, // dto TerminalShellRef

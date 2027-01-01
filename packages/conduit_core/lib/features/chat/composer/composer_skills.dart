@@ -6,9 +6,8 @@ import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show terminalIdForModelRequest;
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
-import 'package:conduit_core/features/tools/providers/tools_providers.dart'
-    show selectedTerminalIdProvider;
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -62,7 +61,7 @@ Future<SkillsMachine?> _machineOfChat(ComposerAvailabilityRead read) async {
   final model = read(selectedModelProvider);
   final chosen = terminalIdForModelRequest(
     model,
-    selectedTerminalId: read(selectedTerminalIdProvider),
+    selectedTerminalId: selectedTerminalIdForChat(read),
   );
   if (chosen == null) return null;
   // The one that the turns name, or none: no other stands in for one that is gone.

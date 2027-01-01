@@ -6,6 +6,7 @@ import 'package:conduit_core/features/terminal/controllers/terminal_controller_g
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/services/computer_service.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
@@ -203,9 +204,13 @@ void main() {
   });
 
   for (final scenario in [
-    (scope: 'sidebar-terminal', selected: 'terminal', probes: 0),
-    (scope: 'saved-chat', selected: null, probes: 0),
-    (scope: 'saved-chat', selected: 'terminal', probes: 1),
+    (scope: 'sidebar-terminal', selected: 'terminal', moved: false, probes: 0),
+    (scope: 'saved-chat', selected: null, moved: false, probes: 0),
+    (scope: 'saved-chat', selected: 'terminal', moved: false, probes: 1),
+    (scope: 'saved-chat', selected: 'terminal', moved: true, probes: 1),
+    // The account's own, where the server takes none of those.
+    (scope: 'saved-chat', selected: 'http://a.test', moved: false, probes: 1),
+    (scope: 'saved-chat', selected: 'http://a.test', moved: true, probes: 0),
   ]) {
     test(
       'Computer discovery requires a saved chat and selected terminal: $scenario',
@@ -215,6 +220,7 @@ void main() {
           overrides: [
             computerEnabledProvider.overrideWithValue(true),
             terminalSessionScopeIdProvider.overrideWithValue(scenario.scope),
+            ownConnectionsRemovedProvider.overrideWithValue(scenario.moved),
             terminalServiceProvider.overrideWithValue(_Terminal()),
             terminalSelectedServerProvider.overrideWith((ref) async {
               probes++;

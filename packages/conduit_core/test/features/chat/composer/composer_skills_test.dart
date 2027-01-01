@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/composer/composer_skills.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -113,6 +114,7 @@ void main() {
         selectedModelProvider.overrideWith(_NoModel.new),
         terminalServiceProvider.overrideWithValue(TerminalService(api)),
         terminalSkillsSupportedProvider.overrideWithValue(supported),
+        ownConnectionsRemovedProvider.overrideWithValue(true),
         terminalSessionScopeIdProvider.overrideWithValue('chat-1'),
         selectedTerminalIdProvider.overrideWith(() => _Chosen(terminal)),
         terminalAvailableServersProvider.overrideWith((ref) async {
@@ -273,6 +275,7 @@ void main() {
 
   for (final (what, terminal, supported) in [
     ('without a terminal', null, true),
+    ('with one that the server takes for no chat', 'http://shed.test', true),
     ('on a server that does not take them', 'quay', false),
   ]) {
     test('$what no machine is asked', () async {

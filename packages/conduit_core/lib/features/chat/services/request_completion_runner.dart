@@ -26,6 +26,7 @@ import 'package:conduit_core/sync/outbox_drainer.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import '../../terminal/providers/chat_terminals.dart';
 import '../providers/chat_providers.dart';
 import '../providers/queued_completion_provider.dart' show answerStates;
 
@@ -352,7 +353,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
         model: decoded.model,
         toolIds: decoded.toolIds,
         filterIds: decoded.filterIds,
-        terminalId: decoded.terminalId,
+        terminalId: terminalIdForChat(_ref.read, decoded.terminalId),
         enableWebSearch: decoded.enableWebSearch,
         enableImageGeneration: decoded.enableImageGeneration,
         enableCodeInterpreter: decoded.enableCodeInterpreter,
@@ -392,7 +393,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       model: decoded.model,
       toolIds: decoded.toolIds,
       filterIds: decoded.filterIds,
-      terminalId: decoded.terminalId,
+      terminalId: terminalIdForChat(_ref.read, decoded.terminalId),
       enableWebSearch: decoded.enableWebSearch,
       enableImageGeneration: decoded.enableImageGeneration,
       enableCodeInterpreter: decoded.enableCodeInterpreter,
@@ -617,7 +618,7 @@ extension on ChatRequestCompletionRunner {
         live: true,
         toolIds: decoded.toolIds,
         filterIds: decoded.filterIds,
-        terminalId: decoded.terminalId,
+        terminalId: terminalIdForChat(_ref.read, decoded.terminalId),
         enableWebSearch: decoded.enableWebSearch,
         enableImageGeneration: decoded.enableImageGeneration,
         enableCodeInterpreter: decoded.enableCodeInterpreter,
@@ -655,7 +656,7 @@ extension on ChatRequestCompletionRunner {
       live: false,
       toolIds: decoded.toolIds,
       filterIds: decoded.filterIds,
-      terminalId: decoded.terminalId,
+      terminalId: terminalIdForChat(_ref.read, decoded.terminalId),
       enableWebSearch: decoded.enableWebSearch,
       enableImageGeneration: decoded.enableImageGeneration,
       enableCodeInterpreter: decoded.enableCodeInterpreter,

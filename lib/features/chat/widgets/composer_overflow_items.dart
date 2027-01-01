@@ -18,6 +18,7 @@ import 'package:conduit_core/features/integrations/personal_connection_display.d
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tether/tether_offers.dart';
@@ -525,9 +526,11 @@ ComposerPersonalConnections readComposerPersonalConnections(ComposerRead read) {
               if (entry.enabled) entry,
           ]
         : const <PersonalConnectionEntry>[],
-    terminals:
-        read(terminalAvailableServersProvider).asData?.value ??
-        const <TerminalServerInfo>[],
+    terminals: terminalsForChat(
+      read,
+      read(terminalAvailableServersProvider).asData?.value ??
+          const <TerminalServerInfo>[],
+    ).toList(growable: false),
     selectedTerminalId: read(selectedTerminalIdProvider),
     machine: read(chatMachineProvider),
   );

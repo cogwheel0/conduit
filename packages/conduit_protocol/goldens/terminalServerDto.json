@@ -3,5 +3,6 @@
   "name": "Laptop",
   "kind": "direct",
   "requiresSavedChat": true,
-  "device": false
+  "device": false,
+  "pageOnly": false
 }

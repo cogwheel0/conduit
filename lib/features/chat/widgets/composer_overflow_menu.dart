@@ -21,6 +21,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import '../../terminal/providers/terminal_providers.dart';
 import '../../terminal/widgets/terminal_section_components.dart'
     show chatMachineNote;
@@ -559,7 +560,7 @@ class _ComposerAttachmentKeyboardState
                 // A device's terminals are listed with its tools, above.
                 final terminalTiles = availableTerminalServersAsync!.maybeWhen(
                   data: (servers) => [
-                    for (final server in servers)
+                    for (final server in terminalsForChat(ref.watch, servers))
                       if (!server.isTetherDevice) terminalTile(server),
                   ],
                   orElse: () => const <Widget>[],

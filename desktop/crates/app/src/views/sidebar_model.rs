@@ -2382,6 +2382,7 @@ mod tests {
             kind: "system".into(),
             requires_saved_chat,
             device: false,
+            page_only: false,
         };
         let both = [
             terminal("per-chat", true),

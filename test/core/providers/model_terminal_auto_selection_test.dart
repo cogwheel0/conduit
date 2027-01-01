@@ -342,6 +342,29 @@ void main() {
       expect(selected(container), 'sparebox');
     });
 
+    test('is on the one saved meanwhile once a pick is refused', () async {
+      final container = app();
+      listed.complete([_buildBox, _spareBox, _loom]);
+      await open(container, 'tide', 'sparebox');
+      final answer = Completer<TerminalServerInfo?>();
+      final refused = expectLater(
+        container
+            .read(terminalPicksProvider.notifier)
+            .pick(
+              'buildbox',
+              show: container.read(selectedTerminalIdProvider.notifier).set,
+              find: () => answer.future,
+            ),
+        throwsStateError,
+      );
+      await keptNow(container, 'loom');
+      expect(selected(container), 'buildbox', reason: 'the pick is still out');
+      answer.completeError(StateError('no'));
+      await refused;
+      await _flushMicrotasks();
+      expect(selected(container), 'loom');
+    });
+
     test('keeps it while something else has the terminals read again, and when '
         'that fails', () async {
       final container = app();
@@ -550,6 +573,14 @@ final _buildBox = TerminalServerInfo(
   systemServerId: 'buildbox',
   baseUrl: _base,
   name: 'Build box',
+);
+
+final _loom = TerminalServerInfo(
+  kind: TerminalServerKind.system,
+  selectionId: 'loom',
+  systemServerId: 'loom',
+  baseUrl: _base,
+  name: 'Loom',
 );
 
 final _spareBox = TerminalServerInfo(

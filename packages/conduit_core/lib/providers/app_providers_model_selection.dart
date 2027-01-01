@@ -495,7 +495,11 @@ final class TerminalChoice {
     _chosen = standing.chosen;
     _choice = standing.choice;
     _ofAgent = standing.ofAgent;
+    _again?.call();
   }
+
+  /// Applies what the chat, its folder or its model has now, where nobody picked.
+  void Function()? _again;
 }
 
 typedef TerminalStanding = ({bool chosen, String? choice, bool ofAgent});
@@ -603,6 +607,10 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
     }
     applyTerminalSelection(model);
   }
+
+  // What came while a pick was out was left for it.
+  kept._again = () => Future.microtask(applyInOpenChat);
+  ref.onDispose(() => kept._again = null);
 
   Future.microtask(
     () => applyTerminalSelection(ref.read(selectedModelProvider)),

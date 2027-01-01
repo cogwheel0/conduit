@@ -900,7 +900,7 @@ bool _sharesLocation(Map<String, dynamic>? settings) {
 /// terminal of theirs is picked by its address, the server's by an id.
 bool _namesPersonalConnection(Iterable<String> toolIds, String? terminalId) =>
     toolIds.any((id) => id.startsWith(kDirectServerSelectionPrefix)) ||
-    (terminalId?.contains('://') ?? false);
+    isOwnTerminalId(terminalId);
 
 List<String> _extractToolIdsForApi(Iterable<String> selectedToolIds) {
   return selectedToolIds

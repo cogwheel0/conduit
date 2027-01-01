@@ -570,6 +570,25 @@ void main() {
       },
     );
 
+    test('a terminal of the account\'s own ends it where the server takes '
+        'those', () async {
+      for (final (version, left) in [('0.13.3', false), ('0.13.4', true)]) {
+        final session = await _Session.start(
+          serve: (s) => s.config = {..._serverConfig(), 'version': version},
+        );
+        session.selection.set(true);
+        session.container
+            .read(selectedTerminalIdProvider.notifier)
+            .set('http://shed.example.test');
+        check(because: version, session.selected).equals(left);
+        check(because: version, session.container.read(codeInterpreterOfferProvider))
+            .equals((
+              selected: left,
+              block: left ? null : CodeInterpreterBlock.terminalActive,
+            ));
+      }
+    });
+
     test('a terminal ends it and refuses it, as in Open WebUI', () async {
       final session = await _Session.start();
       session.selection.set(true);

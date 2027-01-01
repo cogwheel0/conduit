@@ -40,6 +40,7 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/chat/providers/personal_valves_providers.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 
 import '../services/clipboard_attachment_service.dart';
@@ -4091,6 +4092,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         _scheduleNativeKeyboardAttachmentSync();
       });
       ref.listen(terminalAvailableServersProvider, (previous, next) {
+        _scheduleNativeKeyboardAttachmentSync();
+      });
+      ref.listen(ownConnectionsRemovedProvider, (previous, next) {
         _scheduleNativeKeyboardAttachmentSync();
       });
       ref.listen<String?>(selectedTerminalIdProvider, (previous, next) {
