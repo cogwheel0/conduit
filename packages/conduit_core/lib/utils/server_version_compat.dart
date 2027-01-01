@@ -132,6 +132,9 @@ class ServerVersionCompat {
   /// their own settings come from their Tether devices instead.
   static const String directConnectionsRemovedVersion = '0.13.4';
 
+  /// The first Open WebUI release that keeps the terminal with each chat.
+  static const String chatTerminalVersion = '0.13.4';
+
   /// The first Open WebUI release that no longer reads `model_item` and
   /// `tool_servers` from a chat request, and passes them on to the provider
   /// with the rest of it.

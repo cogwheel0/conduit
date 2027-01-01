@@ -1165,6 +1165,37 @@ void main() {
       check(gateway.calls('prompt.submit')).isEmpty();
     });
 
+    test('a question stopped before it is sent never says that it can go on, '
+        'though Hermes refuses the Stop', () async {
+      final gateway = EditGateway();
+      final cancel = CancelToken();
+      gateway.handler = (method, params) => method == 'session.interrupt'
+          ? throw const GatewayRefusal(4009, 'session busy')
+          : null;
+      final rest = StoredTranscript(_transcript)
+        ..onRequest = (path) {
+          if (path == '/api/sessions/stored-1/messages') {
+            cancel.cancel(kHermesTurnStopped);
+          }
+        };
+      final service = desktopGatewayService(gateway, rest);
+
+      final response = await service.streamDesktopResponse(
+        HermesChatInput.text('And snacks?'),
+        sessionId: 'stored-1',
+        options: const HermesDesktopSessionOptions(),
+        cancelToken: cancel,
+      );
+      var goesOn = false;
+      hermesStopUnheard(cancel).then((_) => goesOn = true).ignore();
+      await response.events.toList().timeout(const Duration(seconds: 5));
+      await _settle();
+
+      check(gateway.calls('session.interrupt')).isNotEmpty();
+      check(gateway.calls('prompt.submit')).isEmpty();
+      check(goesOn).isFalse();
+    });
+
     test('a refused rewind sends no prompt', () async {
       final gateway = EditGateway(authority: true);
       gateway.handler = (method, params) {

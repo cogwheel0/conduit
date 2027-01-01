@@ -53,6 +53,9 @@ pub struct OnScreen {
     pub quick_ask_chat: Option<String>,
     /// The channel the main window shows.
     pub main_channel: Option<String>,
+    /// The chat whose question the window in front shows the card of, whatever
+    /// else that window shows.
+    pub card_chat: Option<String>,
 }
 
 impl OnScreen {
@@ -67,6 +70,12 @@ impl OnScreen {
     pub fn shows(&self, chat_id: &str) -> bool {
         (self.main_key && self.main_chat.as_deref() == Some(chat_id))
             || (self.quick_ask_key && self.quick_ask_chat.as_deref() == Some(chat_id))
+    }
+
+    /// Whether what waits in `chat_id` is in front of the user: the chat, or the
+    /// question's card under something else.
+    pub fn shows_waiting(&self, chat_id: &str) -> bool {
+        self.shows(chat_id) || self.card_chat.as_deref() == Some(chat_id)
     }
 
     /// Whether `channel_id` is in front of the user.
@@ -339,9 +348,9 @@ pub fn waiting_notification(
 
 /// What the core is asked about a waiting chat's alert
 /// (`notifications.route`): whether the app is in front, and whether the
-/// chat is on screen, which holds the alert back.
+/// chat or its question's card is on screen, which holds the alert back.
 pub fn waiting_route(chat_id: &str, on_screen: &OnScreen) -> NotificationRouteParams {
-    let viewing = on_screen.shows(chat_id);
+    let viewing = on_screen.shows_waiting(chat_id);
     NotificationRouteParams {
         kind: NotifyKind::Waiting,
         foreground: on_screen.in_front(viewing),
@@ -655,6 +664,7 @@ mod tests {
             quick_ask_key: qa_key,
             quick_ask_chat: qa.map(String::from),
             main_channel: None,
+            card_chat: None,
         }
     }
 

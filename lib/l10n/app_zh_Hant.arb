@@ -4112,6 +4112,7 @@
   "codeInterpreterDescription": "在伺服器上執行程式碼，以分析資料並產生檔案。",
   "codeInterpreterBrowserEngine": "此伺服器在網頁瀏覽器中執行程式碼，Conduit 尚不支援。",
   "codeInterpreterTerminalOn": "請先關閉終端機",
+  "offWhileFeatureOn": "{feature}開啟時關閉",
   "codeInterpreterUnavailable": "此伺服器、帳戶或模型無法使用。",
   "folderProjectSettings": "資料夾設定",
   "folderProjectSettingsDescription": "此資料夾中新聊天的預設設定。伺服器會對其中的每個聊天套用其知識庫與系統提示詞。",

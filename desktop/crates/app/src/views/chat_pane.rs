@@ -63,6 +63,7 @@ use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
 use crate::stores::session::SessionEvent;
+use crate::stores::toasts::Whose;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
@@ -3911,7 +3912,10 @@ impl ChatPane {
             .read(cx)
             .settings()
             .computer_enabled;
-        let selected = self.stores.areas.read(cx).terminal_selected.clone();
+        let selected = match &self.composer_store.read(cx).options.chat_terminal {
+            Some(own) => own.id.clone(),
+            None => self.stores.areas.read(cx).terminal_selected.clone(),
+        };
         let key = (chat_id.clone(), enabled, selected, self.computer_revision);
         if self.computer_key.as_ref() == Some(&key) {
             return;
@@ -4233,13 +4237,21 @@ impl ChatPane {
             .list_answered()
             .then(|| composer.selected_model().map(|m| m.id.clone()))
             .flatten();
-        let Some(task) = chat.store.update(cx, |s, cx| s.compact(model, cx)) else {
+        let toasts = self.stores.toasts.clone();
+        let about = format!("compact:{}", chat.store.read(cx).chat_id());
+        let running = l10n.desktop_compact_running();
+        let under_way = toasts.update(cx, |t, cx| t.start(&about, Whose::Account, running, cx));
+        let Some(under_way) = under_way else {
             return;
         };
-        self.toast(NoticeLevel::Info, l10n.desktop_compact_running(), cx);
+        let Some(task) = chat.store.update(cx, |s, cx| s.compact(model, cx)) else {
+            toasts.update(cx, |t, cx| t.done(under_way, cx));
+            return;
+        };
         let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
+            toasts.update(cx, |t, cx| t.done(under_way, cx));
             let _ = this.update(cx, |this, cx| {
                 if this.stores.accounts.read(cx).is_another(&asked) {
                     return;

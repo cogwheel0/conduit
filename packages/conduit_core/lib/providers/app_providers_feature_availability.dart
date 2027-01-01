@@ -814,9 +814,10 @@ final selectedDirectWebSearchModeProvider = Provider<DirectWebSearchMode?>(
 );
 
 DirectWebSearchMode? _selectedDirectWebSearchMode(Ref ref) =>
-    _directWebSearchMode(ref.watch, ref.watch(selectedModelProvider));
+    directWebSearchModeOf(ref.watch, ref.watch(selectedModelProvider));
 
-DirectWebSearchMode? _directWebSearchMode(
+/// [selectedDirectWebSearchModeProvider] for a given model.
+DirectWebSearchMode? directWebSearchModeOf(
   FeatureAvailabilityReader read,
   Model? selectedModel,
 ) {
@@ -839,7 +840,7 @@ bool webSearchAvailableFor(
   Model? selectedModel,
 ) {
   if (_hasToolsOfItsOwn(selectedModel)) return false;
-  final directMode = _directWebSearchMode(read, selectedModel);
+  final directMode = directWebSearchModeOf(read, selectedModel);
   if (selectedModel != null && directMode != null) {
     // Direct models never fall through to the Open WebUI model checks below:
     // search runs at the provider or on this device, not on the server.

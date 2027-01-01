@@ -3458,6 +3458,7 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.hermes_conversations_title(),
             l.hermes_scheduled_agents_title(),
             l.hermes_show_scheduled_runs(),
+            l.hermes_group_by_project(),
         ],
         Tab::Tailscale => vec![
             l.tailscale_enable_label(),

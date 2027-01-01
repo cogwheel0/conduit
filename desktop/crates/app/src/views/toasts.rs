@@ -3,11 +3,11 @@
 //! ([`crate::stores::toasts`]), not from here.
 //!
 //! In a chat they dock above the composer, and under any other page of the
-//! main window in a strip of their own: in the layout, so a toast covers no
+//! main window, or the setup window's, in a strip of their own: in the layout, so a toast covers no
 //! text and no message box. Two exceptions, where they float over the
 //! bottom edge: a terminal's console, whose rows must not change, above its
-//! ports, and a page with an approval card up, above the card. Elsewhere (sign-in, onboarding) they
-//! float centred under the toolbar. A toast is as wide as its message
+//! ports, and a page with an approval card up, above the card. While the main window has no session to show
+//! they float centred under the toolbar. A toast is as wide as its message
 //! (at least [`TOAST_MIN_WIDTH`]) and wraps only past [`TOAST_WIDTH`]. An
 //! error whose change can be sent again offers "Try Again", with
 //! [`TOAST_ACTION_ROOM`] more for it.

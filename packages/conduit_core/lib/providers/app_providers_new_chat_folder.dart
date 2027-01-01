@@ -29,16 +29,29 @@ class NewChatFolderChoice extends Notifier<String?> {
   Future<void> choose(String? folderId) async {
     final key = scopedPreferenceWriteKey(PreferenceKeys.newChatFolder);
     state = folderId;
-    if (folderId == null) return PreferencesStore.remove(key);
-    _followId();
-    await PreferencesStore.put(key, folderId);
+    if (folderId != null) _followId();
+    try {
+      await PreferencesStore.putOrKeep(key, folderId);
+    } catch (_) {
+      if (ref.mounted) ref.invalidateSelf();
+      rethrow;
+    }
   }
 
   /// A folder made offline gets another id from the server.
   void _followId() {
     _ids ??= ref.read(syncEngineProvider.notifier).remapEvents.listen((event) {
       if (event.entityKind == 'folder' && event.fromId == state) {
-        unawaited(choose(event.toId));
+        unawaited(
+          choose(event.toId).catchError((Object error) {
+            // The old id goes on being read as the new one in this run.
+            DebugLogger.warning(
+              'new-chat-folder-not-followed',
+              scope: 'folders/new-chats',
+              data: {'errorType': error.runtimeType.toString()},
+            );
+          }),
+        );
       }
     });
   }

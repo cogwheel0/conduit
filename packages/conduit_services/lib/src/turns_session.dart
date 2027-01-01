@@ -30,6 +30,9 @@ final class _ChatSession {
   /// here still ([withHermesRunningAnswer]), for as long as Hermes has it.
   final Map<String, HermesTurnPlace> hermesTurns = {};
 
+  /// Hears what becomes of the answer that was stopped last.
+  ProviderSubscription<Object?>? lateFailure;
+
   /// Reads the one that is followed now again.
   void Function()? hermesReads;
 

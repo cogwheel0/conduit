@@ -109,6 +109,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     var promptAcknowledged = follows != null;
     var promptUnsure = false;
     var transcriptCut = false;
+    final stop = _StopOfTurn(cancelToken);
     HermesResponseStream response() => HermesResponseStream(
       events: controller.stream,
       sessionId: storedId,
@@ -324,6 +325,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           // `interrupted`: it did run, and its idle settles the turn.
           final outcome = value('outcome').toLowerCase();
           final interrupted = value('status').toLowerCase() == 'interrupted';
+          final cutShort = interrupted || failed || outcome == 'cancelled';
+          cutShort ? stop.settled() : stop.unheard();
           if (admissionId != null &&
               event.admissionId == admissionId &&
               ((outcome == 'cancelled' && !interrupted) ||
@@ -703,7 +706,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             },
           );
         }
-      } catch (_) {}
+        // Before the prompt was answered it can have come there after this.
+        if (promptAcknowledged) stop.settled();
+      } catch (_) {
+        stop.unheard();
+      }
     }
 
     // A session authority cuts the transcript as an edit of its own, before
@@ -891,9 +898,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
     }
     Set<String> promptBaseline = const {};
-    // Set once `prompt.submit` is sent; before it, an error is the slash
-    // command's.
-    var submitting = false;
     try {
       if (!slashResolved && text.trimLeft().startsWith('/')) {
         final slash = await _dispatchSlash(binding.runtimeId, text.trim());
@@ -930,11 +934,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       eventsBeforePromptAcknowledgement.clear();
       if (freshSession) _freshSessionIds.remove(storedId);
       if (canonical) _retireCanonicalMutations(binding.runtimeId);
-      submitting = true;
+      stop.isSent = true;
       final submitted = await submitPrompt();
       // A typed stop phrase ended the session's voice chat: nothing was
       // admitted, so no turn runs and none is waited for.
       if (submitted is Map && submitted['voice_stopped'] == true) {
+        stop.settled();
         await _detachStaged(binding.runtimeId, stagedPaths);
         finish();
         return response();
@@ -959,13 +964,14 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       // Sent, with no answer that refuses it: whatever is found out below
       // without finding the prompt does not say that Hermes hasn't got it.
       final unsure =
-          submitting &&
+          stop.isSent &&
           !(error is HermesDesktopRpcException && !error.deliveryAmbiguous);
+      if (!unsure) stop.settled();
       // Only a lost `prompt.submit` is sent again: a slash edit that lost
       // its answer must not reach the agent as a prompt. Its kept request
       // makes repeating the command apply it once.
       if (canonical &&
-          submitting &&
+          stop.isSent &&
           error is HermesDesktopRpcException &&
           error.deliveryAmbiguous) {
         try {
@@ -976,6 +982,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           final submitted = await submitPrompt();
           // A typed stop phrase ended the voice chat: nothing was admitted.
           if (submitted is Map && submitted['voice_stopped'] == true) {
+        stop.settled();
+            stop.settled();
             await _detachStaged(binding.runtimeId, stagedPaths);
             finish();
             return response();

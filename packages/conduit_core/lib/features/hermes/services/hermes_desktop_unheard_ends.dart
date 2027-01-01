@@ -57,6 +57,42 @@ extension HermesUnheardEnds on HermesDesktopApiService {
   }
 }
 
+/// How long Hermes has to answer a Stop before it isn't known whether it stops.
+const _stopAnsweredWithin = Duration(seconds: 7);
+
+/// A turn's Stop: whether the prompt may be at Hermes and not have been stopped there.
+/// Whatever the turn waits for as it is stopped, that is known in time
+/// ([hermesStopUnheard]).
+final class _StopOfTurn {
+  _StopOfTurn(this._token) {
+    _token?.whenCancel.then((_) {
+      if (_isStop && !_settled) _late = Timer(_stopAnsweredWithin, unheard);
+    });
+  }
+
+  final CancelToken? _token;
+  Timer? _late;
+  bool _settled = false;
+
+  /// Whether `prompt.submit` went out. Before it there is nothing to stop.
+  bool isSent = false;
+
+  bool get _isStop => _token?.cancelError?.error == kHermesTurnStopped;
+
+  /// Hermes stopped the turn, ended it cut short, or never took the prompt.
+  void settled() {
+    _settled = true;
+    _late?.cancel();
+  }
+
+  /// Hermes refused the Stop or didn't answer it, or the turn went through to its end.
+  void unheard() {
+    if (!isSent || _settled || !_isStop) return;
+    settled();
+    tellHermesStopUnheard(_token!);
+  }
+}
+
 /// The events with which Hermes may have stored a step of a turn, or tells of the turn
 /// itself.
 const _kHermesStepEvents = {

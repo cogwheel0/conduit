@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/composer/left_in_box.dart';
@@ -93,7 +94,6 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
-import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../providers/conversation_selection_provider.dart';
 import '../utils/chat_list_back.dart';
@@ -776,7 +776,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       );
       await untilUncovered();
       if (!_isShowing || !stillSends()) return null;
-      final toolIds = container.read(selectedToolIdsProvider);
+      final toolIds = container.read(toolIdsInUseProvider);
       final sendingModel = owner.model.now(container);
       ensureHermesFilesStayInHermesChats(
         toHermes: sendingModel != null && isHermesModel(sendingModel),
@@ -901,7 +901,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
 
     try {
       final uploadedFileIds = _uploadedFileIds(files);
-      final toolIds = container.read(selectedToolIdsProvider);
+      final toolIds = container.read(toolIdsInUseProvider);
 
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
       container.read(activeConversationProvider.notifier).clear();
@@ -2136,14 +2136,12 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
             onChanged: _selectIcon,
           ),
           const SizedBox(height: Spacing.lg),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          ConduitButtonRow(
             children: [
               ConduitTextButton(
                 onPressed: () => Navigator.of(context).pop(),
                 text: l10n.cancel,
               ),
-              const SizedBox(width: Spacing.sm),
               ConduitButton(
                 onPressed: _save,
                 text: l10n.save,
@@ -2311,14 +2309,12 @@ class _FolderSystemPromptSheetState
             ),
           ),
           const SizedBox(height: Spacing.lg),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          ConduitButtonRow(
             children: [
               ConduitTextButton(
                 onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
                 text: l10n.cancel,
               ),
-              const SizedBox(width: Spacing.sm),
               ConduitButton(
                 onPressed: _isSaving ? null : _save,
                 text: l10n.save,

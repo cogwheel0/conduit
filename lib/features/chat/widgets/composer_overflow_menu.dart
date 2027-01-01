@@ -27,6 +27,7 @@ import '../../terminal/widgets/terminal_section_components.dart'
 
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
@@ -383,7 +384,7 @@ class _ComposerAttachmentKeyboardState
 
     final selectedToolIds = widget.localAttachmentsOnly
         ? const <String>[]
-        : ref.watch(selectedToolIdsProvider);
+        : ref.watch(toolIdsInUseProvider);
     final selectedTerminalId = restrictedMode
         ? null
         : ref.watch(selectedTerminalIdProvider);
@@ -467,6 +468,9 @@ class _ComposerAttachmentKeyboardState
                   l10n: l10n,
                   availableTools: tools,
                   selectedToolIds: selectedToolIds,
+                  restingTools: directMode
+                      ? restingComposerTools(l10n, ref.watch)
+                      : const {},
                 );
                 if (toolItems.isEmpty && deviceTerminals.isEmpty) {
                   return [_buildInfoCard(l10n.noToolsAvailable)];

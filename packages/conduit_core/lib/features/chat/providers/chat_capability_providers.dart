@@ -56,11 +56,13 @@ CodeInterpreterBlock? _codeInterpreterBlockForModel(
 
 /// [codeInterpreterBlockProvider]'s answer for [model], which need not be the
 /// one selected, in a chat whose folder fixes [folderTerminal] (an `id` of null:
-/// it runs on none; null: the folder fixes nothing).
+/// it runs on none; null: the folder fixes nothing). [chatTerminal] is the one the chat
+/// was put on, where that says it, in place of the one selected.
 CodeInterpreterBlock? codeInterpreterBlockFor(
   ChatModelRead read,
   Model? model, {
   required ({String? id})? folderTerminal,
+  ({String? id})? chatTerminal,
 }) {
   final api = read(apiServiceProvider);
   if (api == null ||
@@ -77,9 +79,10 @@ CodeInterpreterBlock? codeInterpreterBlockFor(
     user: read(currentUserProvider2),
     permissions: read(accountPermissionsProvider),
     model: model,
-    terminalId: folderTerminal == null
-        ? read(selectedTerminalIdProvider)
-        : folderTerminal.id,
+    terminalId: switch (folderTerminal ?? chatTerminal) {
+      null => read(selectedTerminalIdProvider),
+      (:final id) => id,
+    },
     folderFixesTerminal: folderTerminal != null,
   );
 }
