@@ -639,6 +639,10 @@ Future<bool> dispatchChatTransport({
       messagesNotifier().completeStreamingUi();
     },
     finishStreaming: () {
+      // An end found by asking says nothing of the chat's other answers.
+      if (activeConversationId case final chatId?) {
+        ref.read(activeChatIdsProvider.notifier).answerEnded(chatId);
+      }
       if (!ownsConversation()) return;
       if (slot != null) {
         messagesNotifier().finishSlotMessage(slot);

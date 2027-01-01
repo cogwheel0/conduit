@@ -454,7 +454,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     // The answers the lookup below is for: one that shows up meanwhile may
     // run under a task that started since.
     final eligible = _answersThisAccountRuns();
-    var isActive = _ref.read(activeChatIdsProvider).contains(chatId);
+    final asked = _activeChats.mark();
+    final activation = _activeChats.activationToken(chatId);
+    var isActive = activation != null;
     if (!isActive) {
       try {
         final taskIds = await api.getTaskIdsByChat(chatId);
@@ -476,6 +478,11 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         final taskIds = await api.getTaskIdsByChat(chatId);
         if (activeOpenWebUiChatIdForMutation(_ref, owner) == null) return;
         resumeTaskId = taskIds.isNotEmpty ? taskIds.first : null;
+        // This account's tasks leave out another person's.
+        if (taskIds.isEmpty && !_tailIsAnotherPersons) {
+          _activeChats.setInactiveIfUnchanged(chatId, activation);
+          isActive = _activeChats.activationToken(chatId) != null;
+        }
       } catch (_) {
         // Best-effort only; resume still proceeds without a task id.
       }
@@ -491,7 +498,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       return;
     }
     // It ended after the tasks were asked for: that one runs is older.
-    if (isActive && openedUnfinished && !_serverReportsRunning(_messages.last)) {
+    if (isActive &&
+        (openedUnfinished && !_serverReportsRunning(_messages.last) ||
+            _activeChats.endedSince(chatId, asked))) {
       return;
     }
 
@@ -914,6 +923,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       final before = _messages.lastOrNull;
       final wasWritten = before?.isStreaming ?? false;
       final wasUnfinished = before != null && _serverReportsRunning(before);
+      final asked = _activeChats.mark();
       final serverConversation = await api.getConversation(owner.chatId);
       if (!_stillOwnsReopenedTail(owner, expectedLocalMessageId)) {
         return false;
@@ -921,7 +931,8 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       // It ended after this was asked for: that it runs is older.
       if (streaming == true &&
           (wasWritten && !_messages.last.isStreaming ||
-              wasUnfinished && !_serverReportsRunning(_messages.last))) {
+              wasUnfinished && !_serverReportsRunning(_messages.last) ||
+              _activeChats.endedSince(owner.chatId, asked))) {
         return false;
       }
       final adopted = _reconcileReopenedServerSnapshot(

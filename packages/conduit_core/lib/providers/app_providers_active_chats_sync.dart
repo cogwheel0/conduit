@@ -164,9 +164,14 @@ class ActiveChatIds extends _$ActiveChatIds {
     _keepOnlyTasks((id) => id != chatId);
   }
 
-  /// A mark to take before asking the server, for [setAll]'s `since`, or for
-  /// [clear].
+  /// A mark to take before asking the server, for [setAll]'s `since`, for
+  /// [clear] or for [endedSince].
   int mark() => _seq;
+
+  /// Whether the server said after [mark] that nothing runs in [chatId]: what it was
+  /// asked before then is older.
+  bool endedSince(String chatId, int mark) =>
+      !state.contains(chatId) && (_changedAt[chatId] ?? 0) > mark;
 
   /// Drops the chats active at [mark]; one an event started after it stays.
   void clear(int mark) {

@@ -646,6 +646,58 @@ void main() {
     });
   }
 
+  // The live connection can lose the end: only the chat's copy and its tasks tell of it.
+  for (final tasksRead in [true, false]) {
+    test('a chat counts as answering no longer than a followed answer whose end is '
+        'not heard, its tasks ${tasksRead ? '' : 'not '}to be read', () {
+      return onFakeTime(() async {
+        final page = await _Page.open(
+          others: false,
+          socket: FakeSocketInjector(),
+        );
+        page.container.listen(activeChatsSyncProvider, (_, _) {});
+        try {
+          check(page.container.read(activeChatIdsProvider)).contains(_chat);
+          page
+            ..web.tasksRead = tasksRead
+            ..save(_ended)
+            ..server.endTask(_chat, 'task-1');
+          await Future<void>.delayed(const Duration(minutes: 2));
+          check(page.messages.last.isStreaming).isFalse();
+          check(page.container.read(activeChatIdsProvider)).isEmpty();
+        } finally {
+          await page.close();
+        }
+      });
+    });
+  }
+
+  for (final others in [false, true]) {
+    test('opening a chat that only counts as answering ends that, unless its last '
+        'answer is another person\'s: $others', () {
+      return onFakeTime(() async {
+        final page = await _Page.open(
+          stored: others ? _wentOn : _ended,
+          others: others,
+          socket: FakeSocketInjector(),
+        );
+        try {
+          final open = page.container.read(activeConversationProvider.notifier);
+          final chat = page.container.read(activeConversationProvider);
+          open.set(null);
+          page.container.read(activeChatIdsProvider.notifier).setActive(_chat);
+          open.set(chat);
+          await Future<void>.delayed(const Duration(seconds: 10));
+          check(page.container.read(activeChatIdsProvider).contains(_chat))
+              .equals(others);
+          check(page.messages.last.isStreaming).isFalse();
+        } finally {
+          await page.close();
+        }
+      });
+    });
+  }
+
   test('the end of an answer that could not be followed brings the rest', () {
     return onFakeTime(() async {
       final socket = FakeSocketInjector();
