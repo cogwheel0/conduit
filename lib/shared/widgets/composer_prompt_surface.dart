@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../theme/theme_extensions.dart';
+import 'conduit_components.dart';
 
 /// The card of something asked above the message box. A screen reader is given
 /// its parts one by one: a [ComposerPromptHeading] and a
@@ -68,4 +70,99 @@ class ComposerPromptHeading extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A prompt card folded to the [answer] given, until its server has taken it. It
+/// never says that it has: the card goes then, or the question is back.
+class ComposerPromptAnswered extends StatelessWidget {
+  const ComposerPromptAnswered({
+    super.key,
+    required this.title,
+    required this.answer,
+    this.unsure = false,
+    this.failed,
+    this.onSendAgain,
+  });
+
+  final String title;
+
+  /// What was chosen or typed; null for a password or a secret.
+  final String? answer;
+
+  /// Nothing says whether the answer arrived.
+  final bool unsure;
+
+  /// Why sending it again failed, where the card says so itself.
+  final String? failed;
+
+  /// Sends the same answer once more while [unsure]; null where it could count
+  /// twice.
+  final VoidCallback? onSendAgain;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = context.conduitTheme;
+    final l10n = AppLocalizations.of(context)!;
+    final again = unsure ? onSendAgain : null;
+    final answer = this.answer?.trim() ?? '';
+    final quiet = AppTypography.bodySmallStyle.copyWith(
+      color: theme.textSecondary,
+    );
+    return ComposerPromptSurface(
+      surfaceKey: const ValueKey('composer-prompt-answered'),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ComposerPromptHeading(title),
+          if (answer.isNotEmpty) ...[
+            const SizedBox(height: Spacing.xs),
+            Text(
+              answer,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textPrimary,
+              ),
+            ),
+          ],
+          const SizedBox(height: Spacing.xs),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              !unsure
+                  ? l10n.promptAnswerSending
+                  : again == null
+                  ? l10n.promptAnswerUnsure
+                  : '${l10n.promptAnswerUnsure} ${l10n.promptAnswerCountsOnce}',
+              style: quiet,
+            ),
+          ),
+          if (failed case final failed?) ...[
+            const SizedBox(height: Spacing.xs),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                failed,
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: theme.error,
+                ),
+              ),
+            ),
+          ],
+          if (again != null) ...[
+            const SizedBox(height: Spacing.sm),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ConduitButton(
+                text: l10n.promptAnswerSendAgain,
+                isCompact: true,
+                onPressed: again,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }

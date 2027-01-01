@@ -418,6 +418,7 @@ final class _HermesRunProjectionStore {
     required String approvalId,
     required String expectedState,
     required String nextState,
+    String? given,
   }) {
     final projection = _byKey.values
         .where((candidate) => identical(candidate.cancelToken, cancelToken))
@@ -432,6 +433,7 @@ final class _HermesRunProjectionStore {
       approvalId: approvalId,
       expectedState: expectedState,
       nextState: nextState,
+      given: given,
     );
     if (updated == null) {
       return (found: true, changed: false, key: projection.key);

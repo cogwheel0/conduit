@@ -471,11 +471,21 @@ extension _HermesElsewhere on TurnsService {
           choice: choice,
         ),
       );
-      if (sent.told == true) return;
+      if (sent.told == HermesDecisionAnswerOutcome.answered) return;
       DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
+      if (over()) return;
       heldBack = sent.heldBack;
-      // Asked again only for an answer Tailscale held back.
-      if (heldBack == null || over()) return;
+      _tellApproval(sent.told);
+      final now = session.scope.messages
+          .where((message) => message.id == approval.messageId)
+          .map((m) => pendingHermesApprovalOf(session.scope.container, m))
+          .firstOrNull;
+      if (now == null ||
+          now.promptKey != approval.promptKey ||
+          !OpenChatApprovals._takesAnswer(now)) {
+        return;
+      }
+      approval = now;
     }
   }
 }

@@ -117,6 +117,9 @@ impl WorkspacePane {
             *active = on.unwrap_or(had);
             had
         });
+        if let Some(item) = self.list(section).leaving.saved(id) {
+            item.active = on.or(item.active);
+        }
         let editor = (self.editors.get(&section).cloned())
             .filter(|editor| editor.item_id(cx).as_deref() == Some(id));
         let edited = editor.and_then(|editor| editor.turn(on, cx));

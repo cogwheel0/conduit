@@ -251,6 +251,7 @@ pub enum PickerAction {
 mod comparison;
 mod empty_menu;
 mod given;
+mod held;
 pub(crate) mod keyboard;
 mod lit_row;
 mod outside;
@@ -347,6 +348,7 @@ pub struct ChatComposer {
     pub dictation: Option<Entity<DictationStore>>,
     /// What the last message took along ([`Self::take_along`]).
     along: crate::stores::composer::Along,
+    held: Option<held::HeldMessage>,
     /// The text before the dictation under way; its words follow it.
     dictation_base: Option<String>,
     /// The dictation under way ended with its final words (not a failure
@@ -452,6 +454,7 @@ impl ChatComposer {
                     InputEvent::Change => {
                         this.text_changed(cx);
                         this.outside_emptied(cx);
+                        this.send_held(window, cx);
                     }
                     _ => {}
                 },
@@ -670,7 +673,13 @@ impl ChatComposer {
         ];
         // The placeholder names the selected model when Settings say so.
         subscriptions.push(cx.observe_in(&composer, window, |this, _, window, cx| {
-            this.sync_placeholder(window, cx)
+            this.sync_placeholder(window, cx);
+            this.send_held(window, cx);
+        }));
+        // A panel closed, or dictation ended.
+        let this = cx.entity();
+        subscriptions.push(cx.observe_in(&this, window, |this, _, window, cx| {
+            this.send_held(window, cx);
         }));
         let focus = cx.focus_handle();
         subscriptions.extend(keyboard::keyboard_back(
@@ -716,6 +725,7 @@ impl ChatComposer {
             panel: None,
             dictation: None,
             along: Default::default(),
+            held: None,
             dictation_base: None,
             dictation_done: false,
             rendering: None,
@@ -1277,9 +1287,7 @@ impl ChatComposer {
         if !self.can_send(cx) {
             // No list for the chat (it failed, or a new daemon session has
             // not answered): Send asks for it again.
-            let had_message = self.has_something_to_send(cx);
-            self.composer
-                .update(cx, |c, cx| c.ask_list_again(had_message, cx));
+            self.send_waits(cx);
             if self.streaming && self.has_message(cx) {
                 // The queue and a running Hermes turn take words: files without
                 // any wait for its end.
@@ -3201,7 +3209,7 @@ impl ChatComposer {
         cx.notify();
     }
 
-    fn open_web_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_web_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let panel = super::composer_panels::WebPagePanel::new(window, cx);
         self.panel = Some(Panel::WebPage(panel));
         cx.notify();
@@ -4564,6 +4572,8 @@ impl Render for ChatComposer {
                 cx,
             ))
             .into_any_element()
+        } else if self.held.is_some() {
+            held::sending(cx)
         } else {
             // Waiting on the connection: dimmed, its tooltip saying why
             // (the state itself shows once, in the window's pill).
@@ -4603,17 +4613,14 @@ impl Render for ChatComposer {
             }))
             .into_any_element();
             // Dimmed with no list for the chat, Send takes no click; a press
-            // on it asks for the list again, as Send by keyboard does, and
-            // still sends nothing.
+            // on it asks for the list again, as Send by keyboard does.
             disc_slot(send)
                 .debug_selector(|| "composer-send".into())
                 .on_mouse_down(
                     gpui_kit::MouseButton::Left,
                     cx.listener(|c, _, _, cx| {
                         if !c.send_offered(cx) {
-                            let had_message = c.has_something_to_send(cx);
-                            c.composer
-                                .update(cx, |s, cx| s.ask_list_again(had_message, cx));
+                            c.send_waits(cx);
                         }
                     }),
                 )

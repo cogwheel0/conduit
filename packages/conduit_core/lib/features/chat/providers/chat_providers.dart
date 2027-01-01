@@ -66,6 +66,7 @@ import 'package:conduit_core/auth/sign_in_failure.dart'
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/features/hermes/models/hermes_approval_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
@@ -362,6 +363,7 @@ import 'package:conduit_core/features/integrations/providers/personal_connection
     show personalConnectionsOfferedProvider, personalSelectionNoticeProvider;
 import 'package:conduit_core/features/tether/tether_offers.dart'
     show isTetherModel, tetherAnswerRecord;
+import 'package:conduit_core/features/chat/services/answer_arrival.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';

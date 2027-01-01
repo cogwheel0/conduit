@@ -47,6 +47,25 @@ Future<core.Model?> _accountDefault(ProviderContainer container) async {
   }
 }
 
+/// The Default Model somebody set, which New Chat starts on, as far as it is among
+/// [listed]: the one of Conduit's settings, else the one of the account's. A pick made
+/// in another chat doesn't come before it, as it does on Open WebUI's own page.
+core.Model? newChatsDefault(
+  ProviderContainer container,
+  List<core.Model> listed,
+) {
+  final read = container.read;
+  core.Model? offered(String? id) => id == null || id.isEmpty
+      ? null
+      : read(directModelRegistryProvider)
+                .resolveOpenWebUiWireModel(listed, id) ??
+            listed.where((model) => model.id == id && !model.isHidden)
+                .firstOrNull;
+  final own = offered(read(appSettingsProvider).defaultModel);
+  if (own != null || !read(openWebUiAccountAvailableProvider)) return own;
+  return offered(read(personalizationSettingsProvider).value?.defaultModelId);
+}
+
 /// What a turn that names no model takes where [currentModel] has none, such
 /// as when the default could not be worked out in time: the one of [listed]
 /// the windows show then. LibreChat's catalog is waited for first.
@@ -76,6 +95,17 @@ bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
     identical(a.terminals, b.terminals);
 
 extension on ModelsService {
+  /// The account's default model, as mobile's picker marks it.
+  String? _defaultModelId() {
+    final local = _container.read(appSettingsProvider).defaultModel;
+    if (!_container.read(openWebUiAccountAvailableProvider)) return local;
+    return _container
+            .read(personalizationSettingsProvider)
+            .value
+            ?.defaultModelId ??
+        local;
+  }
+
   /// [plain] with mobile's picker layout: the pinned models, the default,
   /// and what goes under "More Models".
   ModelList _arranged(List<core.Model> models, ModelList plain) {

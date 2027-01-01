@@ -1158,6 +1158,13 @@ Future<void> _sendMessageInternal(
       selectedModel,
       selectedTerminalId: selectedTerminalId,
     );
+    final folderSent = _untilFolderChangeSent(
+      ref,
+      chatId: conversationAtSendStart?.id,
+      folderId: conversationAtSendStart == null
+          ? newChatFolderId
+          : conversationAtSendStart.folderId,
+    );
     final read = agreed?._takenSettings;
     final settingsFuture = read != null
         ? Future.value(read)
@@ -1210,6 +1217,7 @@ Future<void> _sendMessageInternal(
     // Wait for all async work to complete in parallel
     final fileInfoResults = await Future.wait(fileInfoFutures);
     turnUserSettings = await settingsFuture;
+    await folderSent;
     userSettingsData = turnUserSettings.values;
 
     if (userSettingsData != null) {

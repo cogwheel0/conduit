@@ -917,6 +917,7 @@ pub fn run() {
         views::release_notes::install(&stores, cx);
         views::notes::refused_delete::install(&stores, cx);
         views::refused_chats::install(&stores, cx);
+        views::folder_settings::refused::install(&stores, cx);
         stores.toast_account_notices(
             |notice, cx| {
                 views::words::account_notice(&views::privacy::notice(notice, cx), cx.l10n())

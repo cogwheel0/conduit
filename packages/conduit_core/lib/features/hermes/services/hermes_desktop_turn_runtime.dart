@@ -1922,22 +1922,19 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       runId = (await _resume(storedSessionId)).runtimeId;
     }
     await _ensureConnected();
-    if (_canonical) {
-      // A session authority asks approvals as events, by prompt id. One it
-      // no longer lists was settled elsewhere, which closes the card too.
-      await _answerCanonicalPrompt(
-        runId,
-        approvalId,
-        value: choice,
-        stillValid: stillValid,
-      );
-    } else {
-      // [approvalId] is the server request's id; `expired` means another
-      // surface or the deadline settled it first, which closes it too.
-      await _answerServerRequest(runId, approvalId, {
-        'choice': choice,
-      }, stillValid: stillValid);
-    }
+    // A session authority asks approvals as events, by prompt id; elsewhere
+    // [approvalId] is the server request's id.
+    final taken = _canonical
+        ? await _answerCanonicalPrompt(
+            runId,
+            approvalId,
+            value: choice,
+            stillValid: stillValid,
+          )
+        : await _answerServerRequest(runId, approvalId, {
+            'choice': choice,
+          }, stillValid: stillValid);
+    if (!taken) throw const HermesDecisionAlreadySettled();
     await HermesPendingDecisionStore.resolve(
       origin: _origin,
       connectionId: config.connectionId,
@@ -1962,10 +1959,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     await _ensureConnected();
     if (kind == HermesDecisionKind.mcpSetup) {
       _sendOnlyIf(stillValid);
-      await _administration.respondToConnection(
-        runtimeId: runtimeId,
-        cardId: requestId,
-        approved: value == 'approve',
+      await _answerTaken(
+        _administration.respondToConnection(
+          runtimeId: runtimeId,
+          cardId: requestId,
+          approved: value == 'approve',
+        ),
       );
     } else if (kind == HermesDecisionKind.clarification) {
       await _answerClarify(
@@ -2007,10 +2006,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     bool Function()? stillValid,
   }) async {
     _sendOnlyIf(stillValid);
-    final reply = await _rpc.request<Object?>(
+    final reply = await _answerTaken(_rpc.request<Object?>(
       'request.answer',
       params: {'id': requestId, 'result': result, ..._runtimeScope(runtimeId)},
-    );
+    ));
     if (reply is! Map || reply['status'] != 'expired') return true;
     await HermesPendingDecisionStore.resolve(
       origin: _origin,

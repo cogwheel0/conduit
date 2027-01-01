@@ -61,7 +61,11 @@ void main() {
   });
 
   for (final (what, late) in [
-    for (final what in ['call', 'message that names no model'])
+    for (final what in [
+      'call',
+      'message that names no model',
+      'window that asks for a model',
+    ])
       for (final late in [false, true]) (what, late),
   ]) {
     test('a $what goes by a new read of a list that could not be read, not by '
@@ -114,9 +118,25 @@ void main() {
       final turns = TurnsService(container, events);
       addTearDown(turns.dispose);
 
-      Future<Object?> ask() => what == 'call'
-          ? models.modelFor(null)
-          : turns.send(const SendTurn(text: 'Which cup?'));
+      Future<void> listed() async {
+        await models.refresh(const RefreshModels(asked: true, wait: true));
+        // A first read that failed is the list's own failure.
+        final list = await models.list().onError(
+          (_, _) => const ModelList(accountUnread: true),
+        );
+        if (list.accountUnread) {
+          throw backendRefusal(ChatBackendNotReady.modelsUnread, model: '');
+        }
+        check(list.selectedId).equals('kettle-model');
+      }
+
+      Future<Object?> ask() => switch (what) {
+        'call' => models.modelFor(null),
+        'message that names no model' => turns.send(
+          const SendTurn(text: 'Which cup?'),
+        ),
+        _ => listed(),
+      };
       for (var tries = 0; tries < 2; tries++) {
         await check(ask()).throws<RpcError>(
           (it) => it

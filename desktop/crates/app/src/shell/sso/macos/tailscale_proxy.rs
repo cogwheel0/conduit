@@ -102,9 +102,13 @@ pub fn with_current_rule<T: 'static>(
 
 /// Whether a navigation committed in a window since its first page was
 /// last asked for: wry's `PageLoadEvent::Started` is WebKit's
-/// `didCommitNavigation`. Of one that failed, [`load_failure`] tells.
+/// `didCommitNavigation`. Of one that failed, or that the window's rule stopped,
+/// [`load_failure`] tells.
 #[derive(Clone, Default)]
-pub struct Commits(std::rc::Rc<std::cell::Cell<bool>>);
+pub struct Commits(
+    std::rc::Rc<std::cell::Cell<bool>>,
+    pub(super) load_failure::Stopped,
+);
 
 impl Commits {
     /// Whether a navigation committed since the first page was last asked for.
@@ -116,6 +120,7 @@ impl Commits {
     pub fn saw(&self, event: &wry::PageLoadEvent) {
         if matches!(event, wry::PageLoadEvent::Started) {
             self.0.set(true);
+            self.1.new_windows.page_shown();
         }
     }
 }
@@ -128,7 +133,8 @@ impl Commits {
 /// going past what is saved now: `refuse` then takes why, once, and the
 /// window ends ([`cut_short`]), as one whose first rule cannot be read
 /// never opens. So does one that shows no page yet and gets none because the
-/// saved servers can't be read, and one whose page WebKit can't load.
+/// saved servers can't be read, one whose page WebKit can't load, and one whose
+/// page goes to an address that the window's rule keeps it from.
 pub(super) fn follow(
     webview: &wry::WebView,
     target_url: String,
@@ -140,7 +146,7 @@ pub(super) fn follow(
 ) {
     let refuse = Refuse::new(refuse);
     let failed = refuse.clone();
-    let failures = load_failure::tell(webview, move || failed.with(NoPage::NotLoaded));
+    let failures = load_failure::tell(webview, commits.1.clone(), move |why| failed.with(why));
     let shown = std::cell::RefCell::new(shown);
     let target = target_url.clone();
     let take = move |webview: &mut gpui_webview::WebView,
@@ -183,7 +189,11 @@ impl Refuse {
 
     fn with(&self, why: NoPage) {
         if let Some(refuse) = self.0.take() {
-            log::warn!("sso: the window ends: {why:?}");
+            // A blocked page's host is the user's own business.
+            match &why {
+                NoPage::Blocked(_) => log::warn!("sso: the window ends: a page was blocked"),
+                _ => log::warn!("sso: the window ends: {why:?}"),
+            }
             let _ = refuse.send(why);
         }
     }
