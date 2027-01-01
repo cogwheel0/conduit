@@ -6,6 +6,7 @@ import '../../../theme/theme_extensions.dart' show Alpha;
 import 'foldable_scope.dart';
 import 'system_bar_strip.dart';
 import 'adaptive_controls.dart';
+import 'adaptive_feedback.dart' show RoomForNotice;
 import 'platform_ui_capabilities.dart';
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
 
@@ -471,7 +472,10 @@ class AdaptiveScaffold extends StatelessWidget {
       key: scaffoldKey,
       backgroundColor: backgroundColor,
       appBar: materialAppBar,
-      body: body,
+      body: switch (body) {
+        final body? => RoomForNotice(child: body),
+        null => null,
+      },
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       floatingActionButton: floatingActionButton,
       bottomNavigationBar: tabBarHidden ? null : bottomBar,

@@ -11,6 +11,7 @@ import '../../../../platform/notice_time.dart';
 import '../../../../platform/touch_exploration.dart';
 import '../../../theme/color_tokens.dart';
 import '../../../theme/theme_extensions.dart';
+import '../../measure_size.dart';
 import 'adaptive_glass_controls.dart';
 import 'platform_ui_capabilities.dart';
 import 'placeholder_caret_gap.dart';
@@ -142,6 +143,7 @@ class AdaptiveSnackBar {
         VoidCallback? dismiss,
         bool Function()? meant,
         VoidCallback? unmeant,
+        bool onPage = false,
       }) => SnackBar(
         onVisible: () {
           notice.seen = true;
@@ -151,16 +153,18 @@ class AdaptiveSnackBar {
         content: _WhileMeant(
           meant: meant,
           unmeant: unmeant,
-          child: _NoticeText(
-            message,
-            style: status == null ? null : TextStyle(color: status.onBase),
-            maxLines: maxLines,
-            ownFirst: ownFirst,
+          child: _TakesRoom(
+            takes: persist && onPage,
+            child: _NoticeText(
+              message,
+              style: status == null ? null : TextStyle(color: status.onBase),
+              maxLines: maxLines,
+              ownFirst: ownFirst,
+            ),
           ),
         ),
         duration: time,
         persist: persist,
-        // It covers what is at the bottom until then.
         showCloseIcon: persist,
         closeIconColor: status?.onBase,
         backgroundColor: background,
@@ -213,6 +217,7 @@ class AdaptiveSnackBar {
       var taken = false;
       bar = messenger!.showSnackBar(
         snackBar(
+          onPage: true,
           meant: whileMeant,
           unmeant: () {
             if (!taken) messenger.removeCurrentSnackBar();
@@ -468,6 +473,86 @@ class _WhileMeantState extends State<_WhileMeant> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// How high the notice is that stays at the bottom of each scaffold's page.
+final _roomTaken = Expando<_RoomTaken>();
+
+_RoomTaken _roomTakenIn(ScaffoldState scaffold) =>
+    _roomTaken[scaffold] ??= _RoomTaken();
+
+final class _RoomTaken extends ValueNotifier<double> {
+  _RoomTaken() : super(0);
+
+  Object? _by;
+
+  void take(Object by, double height) {
+    _by = by;
+    value = height;
+  }
+
+  /// The next notice can be there before the last one is gone.
+  void leave(Object by) {
+    if (identical(_by, by)) value = 0;
+  }
+}
+
+/// The body of a scaffold, ending above a notice that stays until it is closed:
+/// it would keep the page's lowest controls, a chat's message box say, from
+/// somebody who can't see why they don't answer.
+class RoomForNotice extends StatelessWidget {
+  const RoomForNotice({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _roomTakenIn(Scaffold.of(context)),
+    builder: (_, room, child) =>
+        Padding(padding: EdgeInsets.only(bottom: room), child: child),
+    child: child,
+  );
+}
+
+/// Has the page keep room for the Material bar that [child] is in.
+class _TakesRoom extends StatefulWidget {
+  const _TakesRoom({required this.takes, required this.child});
+
+  final bool takes;
+  final Widget child;
+
+  @override
+  State<_TakesRoom> createState() => _TakesRoomState();
+}
+
+class _TakesRoomState extends State<_TakesRoom> {
+  _RoomTaken? _room;
+
+  void _measure() {
+    if (!mounted) return;
+    final scaffold = Scaffold.maybeOf(context);
+    // All of the bar with its margin, and at its full height while it comes in.
+    final bar = context
+        .findAncestorStateOfType<State<Dismissible>>()
+        ?.context
+        .size;
+    if (scaffold == null || bar == null) return;
+    _room = _roomTakenIn(scaffold)..take(this, bar.height);
+  }
+
+  @override
+  void dispose() {
+    final room = _room;
+    if (room != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => room.leave(this));
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.takes
+      ? MeasureSize(onChange: (_) => _measure(), child: widget.child)
+      : widget.child;
 }
 
 /// [message], cut where [maxLines] end, which count after its first line with

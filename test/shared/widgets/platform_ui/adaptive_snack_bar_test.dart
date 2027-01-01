@@ -104,6 +104,66 @@ void main() {
     check(sent).equals(1);
   });
 
+  for (final (who, explores) in [('a screen reader', true), ('switches', false)]) {
+    testWidgets('with $who, an Android notice that stays leaves what is at the '
+        'bottom of the page free, also with the keyboard up', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      touchExploration.value = explores;
+      addTearDown(() => touchExploration.value = null);
+      debugSetNoticeTime((untilClosed: !explores, atLeast: Duration.zero));
+      addTearDown(debugSetNoticeTime);
+      var sent = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdaptiveScaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: TextButton(
+                onPressed: () => sent++,
+                child: const Text('Send'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final send = find.text('Send');
+      final before = tester.getRect(send);
+      AdaptiveSnackBar.show(
+        tester.element(send),
+        message: 'The answer is ready.',
+        action: 'View',
+      );
+      AdaptiveSnackBar.show(
+        tester.element(send),
+        message: 'Not shared.',
+        action: 'Retry',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(send);
+      check(sent).equals(1);
+      check(find.text('View').hitTestable().evaluate()).isNotEmpty();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      check(find.text('Retry').hitTestable().evaluate()).isNotEmpty();
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      await tester.pumpAndSettle();
+      await tester.tap(send);
+      check(sent).equals(2);
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      check(tester.getRect(send)).equals(before);
+    });
+  }
+
   testWidgets('for another app that looks at the window, an Android notice with '
       'an action goes by itself', (tester) async {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
