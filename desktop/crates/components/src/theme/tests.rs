@@ -247,10 +247,22 @@ fn text_pairs_meet_wcag_aa() {
                 check("primary button", r.primary_foreground, r.primary, 4.5);
                 check("secondary button", r.secondary_foreground, r.secondary, 4.5);
                 check("danger text", r.danger, s.panel, 4.5);
+                for (on, fill) in [
+                    ("a card", crate::views::primitives::group_tones(&t).0),
+                    ("raised content", crate::views::kit::grouped_tones(&t).1),
+                    ("a raised chip", crate::views::kit::on_raised_fill(&t)),
+                    ("an attachment", c.card),
+                ] {
+                    check(&format!("danger text on {on}"), r.danger, fill, 4.5);
+                }
                 check("danger button", r.danger_foreground, r.danger_fill, 4.5);
                 check("checked control", r.checked_foreground, r.checked, 3.0);
                 check("link on panel", r.link, s.panel, 4.5);
                 check("focus ring on panel", r.focus, s.panel, 1.5);
+                // Lighter or darker, never greyer than the palette's readable red.
+                if r.danger.s + 0.01 < c.destructive.s {
+                    failures.push(format!("{} dark {dark}: danger is greyed", p.id));
+                }
             }
         }
     }

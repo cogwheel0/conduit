@@ -40,6 +40,14 @@ int mixColor(int argb, int toward, double amount) {
       channel(0);
 }
 
+/// [argb] with its channels [by] times as bright: lighter, at the same hue and,
+/// up to half lightness, the same HSL saturation.
+int _brightened(int argb, double by) {
+  int channel(int shift) =>
+      ((argb >> shift & 0xFF) * by).round().clamp(0, 255) << shift;
+  return (argb & 0xFF000000) | channel(16) | channel(8) | channel(0);
+}
+
 /// Black or white, whichever reads better on every one of [colors] (by the
 /// lowest contrast against any of them): the way to move a colour so it can
 /// reach a ratio against them, whatever their luminance.
@@ -95,6 +103,19 @@ Map<String, int> accessibleColors(ThemeVariant variant) {
   // also keeps the fill under a light foreground readable.
   final toward = contrastEndpoint(layers);
   final light = toward == 0xFF000000;
+  // White turns a red darker than half lightness grey, so that one first
+  // brightens at its own hue and saturation.
+  if (!light) {
+    final dark = red;
+    final channels = <int>[
+      for (final s in const [16, 8, 0]) dark >> s & 0xFF,
+    ];
+    final sum = channels.reduce(math.max) + channels.reduce(math.min);
+    final half = 255 / math.max(1, sum);
+    for (var by = 1.04; by < half && !readable(red!); by *= 1.04) {
+      red = _brightened(dark, by);
+    }
+  }
   for (
     var step = 0;
     step < 100 && !(readable(red!) && (!light || filled(red)));

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:conduit_theme/conduit_theme.dart';
 import 'package:test/test.dart';
 
@@ -79,6 +81,25 @@ void main() {
         }
       }
     });
+
+    test(
+      'every variant\'s red stays nearer its palette\'s red than its grey',
+      () {
+        for (final palette in kConduitPalettes) {
+          for (final (mode, variant) in <(String, ThemeVariant)>[
+            ('light', palette.light),
+            ('dark', palette.dark),
+          ]) {
+            final red = accessibleColors(variant)['destructive']!;
+            expect(
+              _wheelDistance(red, variant.colors['destructive']!),
+              lessThan(_wheelDistance(red, variant.colors['mutedForeground']!)),
+              reason: '${palette.id} $mode',
+            );
+          }
+        }
+      },
+    );
 
     test('every variant\'s fill reads under its own foreground', () {
       for (final palette in kConduitPalettes) {
@@ -301,3 +322,23 @@ ThemeVariant _variant({
   radius: 10,
   surfaces: surfaces,
 );
+
+/// How far apart two colours are on the colour wheel: by hue and HSL
+/// saturation, whatever their lightness.
+double _wheelDistance(int a, int b) =>
+    _wheelPoint(a).distanceTo(_wheelPoint(b));
+
+math.Point<double> _wheelPoint(int argb) {
+  final r = (argb >> 16 & 0xFF) / 255;
+  final g = (argb >> 8 & 0xFF) / 255;
+  final b = (argb & 0xFF) / 255;
+  final high = math.max(r, math.max(g, b));
+  final low = math.min(r, math.min(g, b));
+  if (high == low) return const math.Point<double>(0, 0);
+  final saturation = (high - low) / (1 - (high + low - 1).abs());
+  final hue = math.atan2(math.sqrt(3) * (g - b), 2 * r - g - b);
+  return math.Point<double>(
+    saturation * math.cos(hue),
+    saturation * math.sin(hue),
+  );
+}

@@ -576,6 +576,19 @@ impl ConduitTheme {
             s.border_hover
         };
         let text_subtle = legible_lightness(s.foreground_subtle, &content_layers, dark, 4.5);
+        // What is wrong is said on the page, on cards and on the chat's raised
+        // chips, the lightest of them in dark.
+        let danger_layers = [
+            s.panel,
+            c.card,
+            raised,
+            if dark {
+                composite(raised_hover, s.panel)
+            } else {
+                s.panel
+            },
+        ];
+        let danger = legible_lightness(c.destructive, &danger_layers, dark, 4.5);
         // Placeholders and hints: 3:1 on the same layers (a field sits on
         // the ramp's step 2 in a dark group), lightness only, as above.
         let text_faint = legible_lightness(s.foreground_subtlest, &content_layers, dark, 3.0);
@@ -696,7 +709,7 @@ impl ConduitTheme {
             // tone in dark.
             bubble: if dark { c.muted } else { card_apart },
             code: card_apart,
-            danger: legible_text(c.destructive, c.foreground, s.panel, 4.5),
+            danger,
             danger_fill: legible_fill(c.destructive, c.destructive_foreground, 4.5),
             danger_foreground: c.destructive_foreground,
             success: c.success,
