@@ -249,6 +249,7 @@ impl TwoStepView {
     /// Continue: the code, the recovery token, or (after the recovery
     /// codes) the sign-in.
     pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         let Some(stage) = self.stage(cx) else {
             return;
         };

@@ -389,6 +389,8 @@ impl ServerSheet {
                 self.notice = None;
             }
             Err(e) => {
+                // The last one stands there until now.
+                sheet::asked(cx);
                 self.notice = Some(words::connect_error(&e, cx.l10n()));
                 self.refresh(cx);
             }
@@ -484,6 +486,7 @@ impl ServerSheet {
                             sheet::dismiss(cx);
                         }
                         Err(e) => {
+                            sheet::asked(cx);
                             s.notice = Some(words::connect_error(&e, cx.l10n()));
                             cx.notify();
                         }
@@ -1272,6 +1275,7 @@ impl AddressEditor {
 
     /// Save Address: check, then save, asking what the core asks.
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy {
             return;
         }
