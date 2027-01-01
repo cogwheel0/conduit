@@ -55,6 +55,83 @@ List<Map<String, Map<String, Object>>> webViewHostRules({
 
 const _schemes = ['^https?://', '^wss?://'];
 
+/// WebKit content rules that keep plain http from a page, as iOS and macOS do by
+/// themselves. The app's bundle lifts that for every web view, as a server at home
+/// often has no https and its sign-in page opens in one: each view that is not a
+/// sign-in's takes these instead. With [only], they hold where that trigger does.
+///
+/// `plain_http.json` has them for every UI, with addresses each was tried with.
+List<Map<String, Map<String, Object>>> plainHttpRules({
+  Map<String, Object> only = const {},
+}) => [
+  for (final scheme in const ['http', 'ws']) ...[
+    {
+      'trigger': {'url-filter': '^$scheme://', ...only},
+      'action': const {'type': 'block'},
+    },
+    for (final host in _withoutTheKey)
+      {
+        'trigger': {'url-filter': '^$scheme://$host(:[0-9]+)?/', ...only},
+        'action': const {'type': 'ignore-previous-rules'},
+      },
+  ],
+];
+
+/// The hosts that plain http may go to all the same, as patterns: names without a
+/// dot, `.local` ones, this device, and the private and link-local addresses.
+const _withoutTheKey = [
+  '[^.:/?#@]+',
+  r'[^:/?#@]+\.local',
+  r'127\.[0-9]+\.[0-9]+\.[0-9]+',
+  r'10\.[0-9]+\.[0-9]+\.[0-9]+',
+  r'172\.1[6-9]\.[0-9]+\.[0-9]+',
+  r'172\.2[0-9]\.[0-9]+\.[0-9]+',
+  r'172\.3[01]\.[0-9]+\.[0-9]+',
+  r'192\.168\.[0-9]+\.[0-9]+',
+  r'169\.254\.[0-9]+\.[0-9]+',
+  r'\[::1\]',
+  r'\[f[cd][0-9a-f][0-9a-f]:[0-9a-f:]*\]',
+  r'\[fe[89ab][0-9a-f]:[0-9a-f:]*\]',
+];
+
+/// [webViewHostRules] and [plainHttpRules] as one list, for a web view that takes no
+/// more. In a list the last rule that takes an address decides, so plain http is
+/// blocked again after each rule that lets a host through.
+List<Map<String, Map<String, Object>>> webViewHostRulesWithoutPlainHttp({
+  Iterable<String> hosts = const [],
+  Iterable<String> frameHosts = const [],
+}) {
+  final sites = {for (final host in frameHosts) ?_hostPattern(host)};
+  final again = {
+    for (final host in [...hosts, ...frameHosts])
+      if (!_isLetThrough(host)) ?_hostPattern(host),
+  };
+  return [
+    ...webViewHostRules(hosts: hosts, frameHosts: frameHosts),
+    for (final host in again)
+      for (final scheme in const ['http', 'ws'])
+        {
+          'trigger': {'url-filter': '^$scheme://$host'},
+          'action': const {'type': 'block'},
+        },
+    if (sites.isNotEmpty)
+      ...plainHttpRules(
+        only: {
+          'load-context': const ['child-frame'],
+          'if-frame-url': [for (final site in sites) '^https?://$site'],
+        },
+      ),
+  ];
+}
+
+/// Whether plain http may go to the [declared] host all the same.
+bool _isLetThrough(String declared) {
+  final read = _readDeclared(declared);
+  if (read == null) return false;
+  final host = read.under ? 'a.${read.host}' : read.host;
+  return _withoutTheKey.any((it) => RegExp('^(?:$it)\$').hasMatch(host));
+}
+
 /// Every kind but `popup`. What a page has the web view do ahead of a load
 /// counts as `raw`.
 const _everyLoad = [

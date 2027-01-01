@@ -22,6 +22,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
 import '../../../shared/widgets/adaptive_route_shell.dart';
+import '../../../shared/widgets/held_web_view.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import 'terminal_section_components.dart';
 
@@ -160,6 +161,7 @@ InAppWebViewSettings terminalPreviewWebViewSettings({
     geolocationEnabled: false,
     mediaPlaybackRequiresUserGesture: true,
     isInspectable: kDebugMode,
+    contentBlockers: shutContentBlockers(),
   );
 }
 
@@ -619,74 +621,77 @@ Widget buildTerminalPreviewWebView(
     } catch (_) {}
   }
 
-  return InAppWebView(
-    initialUrlRequest: seed == null
-        ? URLRequest(url: WebUri.uri(request.uri), headers: request.headers)
-        : null,
-    initialData: seed == null
-        ? null
-        : InAppWebViewInitialData(
-            data: seed.document,
-            baseUrl: WebUri.uri(seed.url),
-            historyUrl: WebUri.uri(seed.url),
+  return HeldWebViewTurn(
+    builder: (_, loading) => InAppWebView(
+      initialUrlRequest: seed == null
+          ? URLRequest(url: WebUri.uri(request.uri), headers: request.headers)
+          : null,
+      initialData: seed == null
+          ? null
+          : InAppWebViewInitialData(
+              data: seed.document,
+              baseUrl: WebUri.uri(seed.url),
+              historyUrl: WebUri.uri(seed.url),
+            ),
+      initialSettings: settings,
+      onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
+      initialUserScripts: UnmodifiableListView([
+        ...tailscalePageScripts(request.uri),
+        for (final source in terminalPreviewUserScripts(host.preview.navigator))
+          UserScript(
+            source: source,
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+            forMainFrameOnly: true,
+            allowedOriginRules: const {'*'},
           ),
-    initialSettings: settings,
-    onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
-    initialUserScripts: UnmodifiableListView([
-      ...tailscalePageScripts(request.uri),
-      for (final source in terminalPreviewUserScripts(host.preview.navigator))
-        UserScript(
-          source: source,
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-          forMainFrameOnly: true,
-          allowedOriginRules: const {'*'},
-        ),
-    ]),
-    onWebViewCreated: host.attach,
-    // The app's own first page is none of the preview's.
-    shouldOverrideUrlLoading: (controller, action) async =>
-        isSeed(action.request.url)
-        ? NavigationActionPolicy.ALLOW
-        : terminalPreviewOverrideUrlLoading(host, action),
-    // A link that asks for a new window loads in this one instead, through
-    // the same rules as any other (Android does so without asking).
-    onCreateWindow: (controller, action) async => false,
-    // Android does not ask the rules about a form post; this catches one
-    // that leaves the preview's pages.
-    onLoadStart: (controller, url) {
-      if (isSeed(url)) return;
-      seeding = false;
-      host.loadStarted(url?.uriValue);
-    },
-    onLoadStop: (controller, url) async {
-      if (isSeed(url)) return;
-      host.loadingChanged(loading: false);
-      host.preview.pageLoaded(url?.uriValue);
-      await syncHistory(controller);
-    },
-    onUpdateVisitedHistory: (controller, url, isReload) async {
-      if (isSeed(url)) return;
-      host.preview.pageChanged(url?.uriValue);
-      await syncHistory(controller);
-    },
-    onTitleChanged: (controller, title) => host.preview.titleChanged(title),
-    onReceivedError: (controller, request, error) {
-      // Should the app's own first page fail, the real one is tried without
-      // the cookies.
-      if (isSeed(request.url)) {
+      ]),
+      onWebViewCreated: host.attach,
+      // The app's own first page is none of the preview's.
+      shouldOverrideUrlLoading: (controller, action) async =>
+          isSeed(action.request.url)
+          ? NavigationActionPolicy.ALLOW
+          : terminalPreviewOverrideUrlLoading(host, action),
+      // A link that asks for a new window loads in this one instead, through
+      // the same rules as any other (Android does so without asking).
+      onCreateWindow: (controller, action) async => false,
+      // Android does not ask the rules about a form post; this catches one
+      // that leaves the preview's pages.
+      onLoadStart: (controller, url) {
+        loading();
+        if (isSeed(url)) return;
         seeding = false;
-        unawaited(
-          controller.loadUrl(
-            urlRequest: URLRequest(url: WebUri.uri(firstPage)),
-          ),
-        );
-        return;
-      }
-      if (request.isForMainFrame == false ||
-          error.type == WebResourceErrorType.CANCELLED) {
-        return;
-      }
-      host.loadFailed();
-    },
+        host.loadStarted(url?.uriValue);
+      },
+      onLoadStop: (controller, url) async {
+        if (isSeed(url)) return;
+        host.loadingChanged(loading: false);
+        host.preview.pageLoaded(url?.uriValue);
+        await syncHistory(controller);
+      },
+      onUpdateVisitedHistory: (controller, url, isReload) async {
+        if (isSeed(url)) return;
+        host.preview.pageChanged(url?.uriValue);
+        await syncHistory(controller);
+      },
+      onTitleChanged: (controller, title) => host.preview.titleChanged(title),
+      onReceivedError: (controller, request, error) {
+        // Should the app's own first page fail, the real one is tried without
+        // the cookies.
+        if (isSeed(request.url)) {
+          seeding = false;
+          unawaited(
+            controller.loadUrl(
+              urlRequest: URLRequest(url: WebUri.uri(firstPage)),
+            ),
+          );
+          return;
+        }
+        if (request.isForMainFrame == false ||
+            error.type == WebResourceErrorType.CANCELLED) {
+          return;
+        }
+        host.loadFailed();
+      },
+    ),
   );
 }
