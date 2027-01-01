@@ -39,7 +39,7 @@ extension OutboxTakeBack on OutboxDao {
   /// change made here.
   Future<void> takeBackBareUpdate(int seq) => customUpdate(
     'DELETE FROM outbox_ops WHERE seq = ? AND status <> ? '
-    "AND json_remove(payload, '\$.v') = '{}' "
+    "AND json_remove(payload, '\$.v', '\$.$kUpdateChatBranchEditKey') = '{}' "
     'AND NOT EXISTS(SELECT 1 FROM chats WHERE id = outbox_ops.chat_id '
     'AND dirty = 1) '
     'AND NOT EXISTS(SELECT 1 FROM messages '

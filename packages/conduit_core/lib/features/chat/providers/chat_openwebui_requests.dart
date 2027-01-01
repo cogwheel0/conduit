@@ -167,7 +167,13 @@ Future<void> sendQuestionsPutBack(
     if (db == null || !await db.messagesDao.serverHasLoop(chatId)) return;
     final outbox = db.outboxDao;
     final seq = await db.transaction(
-      () => outbox.enqueue(kind: OutboxKind.updateChat, chatId: chatId),
+      () => outbox.enqueue(
+        kind: OutboxKind.updateChat,
+        chatId: chatId,
+        // With the message the chat ends at: a server before Open WebUI 0.14
+        // shares and copies the one it was last told.
+        payload: const {kUpdateChatBranchEditKey: true},
+      ),
     );
     final save = await outbox.watchOpBySeq(seq).first;
     if (save == null) return;

@@ -108,6 +108,9 @@ class _Wire implements HttpClientAdapter {
   /// What asks for a completion.
   var completion = 'Regenerate';
 
+  /// The end as it was saved last, where the server goes by that.
+  Object? savedEnd;
+
   @override
   void close({bool force = false}) {}
 
@@ -123,7 +126,7 @@ class _Wire implements HttpClientAdapter {
       '/api/v1/chats/$_chat/clone': 'Duplicate',
       '/api/v1/chats/$_chat/share': 'Share',
     }[options.path];
-    if (action != null) asked[action] = _wayOnServer(server);
+    if (action != null) asked[action] = _wayOnServer(server, savedEnd);
     final body = switch (action) {
       'Share' => {'id': _chat, 'share_id': 'link'},
       'Branch' ||
@@ -143,11 +146,11 @@ class _Wire implements HttpClientAdapter {
   }
 }
 
-List<String> _wayOnServer(FakeOpenWebUiServer server) {
+List<String> _wayOnServer(FakeOpenWebUiServer server, Object? end) {
   final history = (server.getChatById(_chat)!['chat'] as Map)['history'] as Map;
   final messages = history['messages'] as Map;
   final way = <String>[];
-  var id = history['currentId'] as String?;
+  var id = (end ?? history['currentId']) as String?;
   while (id != null && !way.contains(id)) {
     way.insert(0, id);
     id = (messages[id] as Map?)?['parentId'] as String?;
@@ -199,6 +202,7 @@ void main() {
     String action,
     Map<String, dynamic> chat, {
     bool refused = false,
+    bool movesEnd = true,
   }) async {
     final server = FakeOpenWebUiServer(nowEpochSeconds: () => 8000)
       ..seedChat(
@@ -213,6 +217,14 @@ void main() {
     addTearDown(db.close);
     addTearDown(direct.close);
     final wire = _Wire(server);
+    if (!movesEnd) {
+      wire.savedEnd = ((chat['chat'] as Map)['history'] as Map)['currentId'];
+      client.onUpdateChat = (_, blob) {
+        if (blob case {'history': {'currentId': final String end}}) {
+          wire.savedEnd = end;
+        }
+      };
+    }
     if (action == 'Continue') wire.completion = action;
     final api = ApiService(
       serverConfig: const ServerConfig(
@@ -292,13 +304,23 @@ void main() {
     );
   }
 
-  test('Share has the last answer where the chat ends in the loop', () async {
-    final chat = named('late-echo-q3, answer-edited, changes saved');
-    final done = await first('Share', chat);
-    check(done.way).isNotNull().deepEquals([
-      'q1', 'a1', 'q2', 'a2', 'q3', 'a3', 'q4', 'a4', //
-    ]);
-  });
+  // Open WebUI 0.14 copies a chat as it reads it, which moves the end to the last
+  // reply. Before that it copies the end as it was saved last.
+  for (final movesEnd in [true, false]) {
+    for (final action in ['Share', 'Duplicate']) {
+      test('$action has the last answer where the chat ends in the loop, on a '
+          'server that ${movesEnd ? 'moves' : 'keeps'} the end', () async {
+        final done = await first(
+          action,
+          named('late-echo-q3, answer-edited, changes saved'),
+          movesEnd: movesEnd,
+        );
+        check(done.way).isNotNull().deepEquals([
+          'q1', 'a1', 'q2', 'a2', 'q3', 'a3', 'q4', 'a4', //
+        ]);
+      });
+    }
+  }
 
   for (final action in actions.keys) {
     group('$action as the first thing', () {
@@ -307,7 +329,8 @@ void main() {
         check(done.way)
             .isNotNull()
             .deepEquals([...(looped['shows'] as List).cast<String>()]);
-        check(done.saves).equals(1);
+        // Where the chat ends, then what follows what.
+        check(done.saves).equals(2);
       });
 
       test('goes on where the order is not taken', () async {
