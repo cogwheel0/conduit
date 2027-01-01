@@ -1214,11 +1214,7 @@ impl HermesConnectionSheet {
         let Some(c) = self.existing.clone() else {
             return;
         };
-        hermes_admin::activate(&self.stores, &c.id, cx);
-        let text = cx.l10n().desktop_hermes_using_connection(&c.name);
-        self.stores
-            .toasts
-            .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+        hermes_admin::use_connection(&self.stores, &c.id, &c.name, cx);
         sheet::dismiss(cx);
     }
 
