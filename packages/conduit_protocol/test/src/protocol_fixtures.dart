@@ -3025,6 +3025,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
           ChatSourceDto(label: 'Tide basics', snippet: 'Twice a day.'),
         ],
       ),
+      MessageStatusDto(
+        description: "Failed to connect to MCP server 'ferry'",
+        action: 'tool_connection',
+        phrase: StatusPhrase.toolLeftOut,
+        tool: 'Ferry desk',
+        done: true,
+      ),
     ],
   ),
   'messageBlockHermesStatus': const MessageBlockDto(

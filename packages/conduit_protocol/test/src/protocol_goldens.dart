@@ -7882,6 +7882,16 @@ const Map<String, String> protocolGoldens = <String, String>{
           "snippet": "Twice a day."
         }
       ]
+    },
+    {
+      "description": "Failed to connect to MCP server 'ferry'",
+      "phrase": "toolLeftOut",
+      "tool": "Ferry desk",
+      "action": "tool_connection",
+      "done": true,
+      "queries": [],
+      "links": [],
+      "details": []
     }
   ]
 }''',

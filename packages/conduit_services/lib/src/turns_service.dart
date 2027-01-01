@@ -194,6 +194,7 @@ import 'settled.dart';
 import 'stored_chat.dart';
 import 'tailscale_refusal_error.dart';
 import 'temporary_chats.dart';
+import 'tool_line.dart';
 import 'ui_requests_service.dart';
 
 part 'open_chat_approvals.dart';
@@ -349,6 +350,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _closeEndedBy(AccountChange.chatsAccount, reason: 'account-changed');
         _forgetTemporaryEndedBy(AccountChange.chatsAccount);
       }),
+      whenToolLinesChange(_container, _tellToolLines),
       // The terminal the account selects (`terminal.select`) is every open
       // chat's from then on: whichever way its next turn goes out (typed,
       // a queued batch, words in a call), its tools run there.
