@@ -528,6 +528,7 @@ Future<void> _runLibreChatTurn(
   String? pendingTitle;
   String? latestTitle;
   // A followed generation is already the server's.
+  var taken = following;
   final admitted = Completer<void>();
   if (following) admitted.complete();
   void refuseAdmission(Object error, [StackTrace? stackTrace]) {
@@ -928,6 +929,7 @@ Future<void> _runLibreChatTurn(
           runRef.read(libreChatSyncEngineProvider),
           conversationId,
           sleep,
+          taken: taken,
         ),
       );
     }
@@ -957,6 +959,7 @@ Future<void> _runLibreChatTurn(
         case LibreChatTurnStarted(:final generation):
           run.generationCreatedAt = generation.createdAt;
           bindConversation(generation.conversationId);
+          taken = true;
           if (!admitted.isCompleted) admitted.complete();
           if (run._stopRequested) unawaited(registry.stop(run));
         case LibreChatTurnCreated(:final userMessage):

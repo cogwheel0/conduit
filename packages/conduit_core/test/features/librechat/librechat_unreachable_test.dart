@@ -14,7 +14,11 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
+    show libreChatSyncEngineProvider;
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -477,6 +481,71 @@ void main() {
       ]).deepEquals([if (back) 'Hello.']);
     });
   }
+
+  test('a chat whose account is left while it is read after its reply is not '
+      'asked for again', () async {
+    await sendMessageWithContainer(container, 'Hi', null);
+    await following.future;
+    final held = Completer<void>();
+    final asked = Completer<void>();
+    fake.on('GET', '/api/messages/c1', (request, match) async {
+      if (!asked.isCompleted) asked.complete();
+      await held.future;
+      return _json({}, 500);
+    });
+    fake.addConversation('c1', messageList: const []);
+    final run = container
+        .read(libreChatRunRegistryProvider)
+        .forConversation('c1')!;
+    streams.last.add(
+      utf8.encode(
+        'data: ${jsonEncode({
+          'final': true,
+          'conversation': {'conversationId': 'c1'},
+          'responseMessage': {'messageId': 'a1', 'text': 'Hello.'},
+        })}\n\n',
+      ),
+    );
+    await run.done;
+    await asked.future;
+    container.invalidate(libreChatSyncEngineProvider);
+    await pumpEventQueue();
+    held.complete();
+    await pumpEventQueue(times: 200);
+    check(waits).isEmpty();
+  });
+
+  test('a chat whose next message the server refuses is not asked for again '
+      'where it can\'t be read', () async {
+    fake
+      ..addConversation(
+        'c1',
+        messageList: [
+          {
+            'messageId': 'a1',
+            'parentMessageId': '00000000-0000-0000-0000-000000000000',
+            'isCreatedByUser': false,
+            'text': 'Hello.',
+            'createdAt': '2026-10-18T10:00:01.000Z',
+          },
+        ],
+      )
+      ..on('GET', '/api/agents/chat/status/c1', (request, match) =>
+          _json({'active': false}));
+    container
+        .read(activeConversationProvider.notifier)
+        .set(await container.read(loadConversationProvider('c1').future));
+    await pumpEventQueue();
+    fake
+      ..on('POST', '/api/agents/chat/([^/]+)', (request, match) =>
+          _json({'message': 'You have hit your message limit.'}, 403))
+      ..on('GET', '/api/messages/c1', (request, match) => _json({}, 500));
+    await check(
+      sendMessageWithContainer(container, 'And now?', null),
+    ).throws<LibreChatApiException>();
+    await pumpEventQueue(times: 200);
+    check(waits).isEmpty();
+  });
 
   /// Opens a chat whose reply still runs, and loses its server before the
   /// stream says a word. [saved] is what the history has of the reply.

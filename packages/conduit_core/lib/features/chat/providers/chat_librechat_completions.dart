@@ -66,17 +66,19 @@ extension on LibreChatRunRegistry {
 }
 
 /// Fetches [conversationId] into the LibreChat database, after a turn ended, and
-/// tries again where that fails: a new chat's messages are not on this device yet.
+/// tries again where that fails and the server had [taken] the turn: a new chat's
+/// messages are not on this device yet.
 Future<void> _keepLibreChatConversation(
   LibreChatSyncEngine? engine,
   String conversationId,
-  Future<void> Function(Duration) sleep,
-) async {
+  Future<void> Function(Duration) sleep, {
+  required bool taken,
+}) async {
   for (final wait in const [1, 2, 4, 8, null]) {
     final read = await _pullLibreChatConversation(engine, conversationId);
-    if (read != null || wait == null) return;
+    if (read != null || !taken || wait == null || engine!.isClosed) return;
     await sleep(Duration(seconds: wait));
-    if (engine!.isClosed) return;
+    if (engine.isClosed) return;
   }
 }
 
