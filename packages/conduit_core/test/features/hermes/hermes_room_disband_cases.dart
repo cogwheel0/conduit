@@ -69,7 +69,7 @@ void _disbandTests(
     saved.ignore();
     open.close();
     await container.pump();
-    check(container.exists(provider)).isFalse();
+    check(container.read(provider.exists)).isFalse();
     answer.complete();
     await check(saved).throws<Object>();
 
