@@ -8,6 +8,8 @@ import 'package:conduit_core/features/direct_connections/services/apple_backend_
 import 'package:conduit_core/features/direct_connections/services/apple_pcc_host.dart';
 
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show openWebUiAccountsProvider;
 
 import '../../../shared/services/navigation_service.dart';
 
@@ -18,6 +20,7 @@ import '../../../shared/widgets/utility_components.dart';
 import '../../direct_connections/providers/apple_pcc_providers.dart';
 import '../../direct_connections/widgets/apple_unavailable_text.dart';
 import '../widgets/auth_grouped_form.dart';
+import '../widgets/manage_accounts_row.dart';
 
 /// First-run screen letting a fresh install choose its chat backend.
 ///
@@ -141,6 +144,7 @@ class BackendChooserPage extends ConsumerWidget {
             else
               _buildMaterialSection(context, sections[index]),
           ],
+          if (_someoneIsSignedIn(ref)) const ManageAccountsRow(),
         ],
       ),
     );
@@ -323,6 +327,16 @@ const double _heroIconSize = 64;
 
 /// Corner radius of a home screen icon as a share of its side.
 const double _homeScreenIconCornerRatio = 0.2237;
+
+/// Whether Accounts has one to go back to. Back leads here from the sign-in of
+/// another.
+bool _someoneIsSignedIn(WidgetRef ref) =>
+    (ref.watch(openWebUiAccountsProvider).value ?? const []).any(
+      (entry) => entry.hasSession,
+    ) ||
+    (ref.watch(libreChatBackendEnabledProvider) &&
+        (ref.watch(libreChatRegistryProvider).value?.accounts.isNotEmpty ??
+            false));
 
 @visibleForTesting
 bool debugShowAllAppleBackends = kDebugMode;

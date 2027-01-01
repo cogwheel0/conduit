@@ -448,13 +448,16 @@ String? resolveRouteRedirect(
   }
 }
 
-/// Whether [location] opens over a sign-in page: Accounts, and the pages of
-/// Settings it leads to. The saved accounts are on the device, and another one
-/// may still be signed in, to switch to. Under them the sign-in stays, for Back;
-/// without one, somebody signed out is sent there first.
+/// Whether [location] opens over a sign-in page, or the Welcome page that Back
+/// leads to from there: Accounts, and the pages of Settings it leads to. The saved
+/// accounts are on the device, and another one may still be signed in, to switch
+/// to. Under them the page stays, for Back; without one, somebody signed out is
+/// sent to the sign-in first.
 bool _opensFromSignIn(String location, String? over) =>
     over != null &&
-    (isAuthLocation(over) || over == Routes.libreChatSignIn) &&
+    (isAuthLocation(over) ||
+        over == Routes.libreChatSignIn ||
+        over == Routes.backendChooser) &&
     (location.startsWith(Routes.accounts) ||
         location.startsWith('/profile/page/'));
 
