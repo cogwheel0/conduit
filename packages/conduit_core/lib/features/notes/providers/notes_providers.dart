@@ -194,6 +194,9 @@ Future<void> _retireRefusedRead(
         !identical(ref.read(openWebUiAuthSessionEpochProvider), authEpoch)) {
       return;
     }
+    // Nor may it be written in: words stored here that it will never get are
+    // offered back then ([noteRowHoldsUnsentDraft]).
+    await db.notesDao.storeNoteAccessProjection(noteId, writeAccess: false);
     await db.notesDao.retireNoteReadEvidence(noteId, accountId: userId);
   });
 }

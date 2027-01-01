@@ -30,19 +30,22 @@ final class NoteConflictCopy {
   }
 
   /// The text shown stays for now, though the note's is another: [apart]. A
-  /// copy that is told of already stays so; a first one waits for that text.
+  /// copy filled with it is told of once that other text shows.
   void namedWhileWritten(NoteCopyFill copy, {required bool apart}) {
-    if (shown) return named(copy);
     final fill = copy.fill;
     // Deleted again, it holds nothing.
-    _holdsShown =
+    final holds =
         apart && fill != null && fill > (_fill ?? 0) && fill > (_told ?? 0);
+    if (_isNews && !holds) return named(copy);
+    _holdsShown = holds;
   }
 
   /// The user knows of the copy.
   void told() => _told = _newest ?? _told;
 
-  bool get shown => switch ((_fill, _told)) {
+  bool get shown => _isNews && !_holdsShown;
+
+  bool get _isNews => switch ((_fill, _told)) {
     (final fill?, final told?) => fill > told,
     _ => false,
   };

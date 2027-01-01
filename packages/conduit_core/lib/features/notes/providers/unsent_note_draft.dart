@@ -14,16 +14,21 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'notes_providers.dart';
 
 /// How a stored note stands: which pages show words that its server doesn't take
-/// ([noteRowHoldsUnsentDraft]), whether it may be edited, and which of its server's
-/// versions it was last met with.
+/// ([noteRowHoldsUnsentDraft]), whether it may be edited, which of its server's
+/// versions it was last met with, and its conflict copy.
 final class StoredNoteStanding {
   const StoredNoteStanding({
     this.unsentPages = const {},
     this.mayEdit = false,
     this.met,
+    this.copyId,
   });
 
-  factory StoredNoteStanding.of(NoteRow row, {required String? accountId}) {
+  factory StoredNoteStanding.of(
+    NoteRow row, {
+    required String? accountId,
+    String? copyId,
+  }) {
     final pages = noteDirtyPageIds(decodeNoteData(row.data));
     return StoredNoteStanding(
       unsentPages: !noteRowHoldsUnsentDraft(row, accountId: accountId)
@@ -35,6 +40,7 @@ final class StoredNoteStanding {
           noteRowWriteAccess(row, accountId: accountId) ==
           NoteWriteAccess.allowed,
       met: row.serverUpdatedAt,
+      copyId: copyId,
     );
   }
 
@@ -42,6 +48,9 @@ final class StoredNoteStanding {
   final Set<String>? unsentPages;
   final bool mayEdit;
   final int? met;
+  final String? copyId;
+
+  bool get holdsUnsent => unsentPages?.isNotEmpty ?? true;
 
   bool unsentOn(String pageId) => unsentPages?.contains(pageId) ?? true;
 
@@ -50,12 +59,14 @@ final class StoredNoteStanding {
       other is StoredNoteStanding &&
       other.mayEdit == mayEdit &&
       other.met == met &&
+      other.copyId == copyId &&
       const SetEquality<String>().equals(other.unsentPages, unsentPages);
 
   @override
   int get hashCode => Object.hash(
     mayEdit,
     met,
+    copyId,
     const SetEquality<String>().hash(unsentPages),
   );
 }
@@ -69,14 +80,20 @@ final storedNoteStandingProvider = StreamProvider.autoDispose
       );
       return db == null
           ? Stream.value(const StoredNoteStanding())
-          : db.notesDao
-                .watchNote(id)
-                .map(
-                  (row) => row == null
-                      ? const StoredNoteStanding()
-                      : StoredNoteStanding.of(row, accountId: accountId),
-                )
-                .distinct();
+          : lastingWatch(
+              () => db.notesDao
+                  .watchNote(id)
+                  .asyncMap(
+                    (row) async => row == null
+                        ? const StoredNoteStanding()
+                        : StoredNoteStanding.of(
+                            row,
+                            accountId: accountId,
+                            copyId: (await db.notesDao.conflictCopyOf(id)).id,
+                          ),
+                  )
+                  .distinct(),
+            );
     });
 
 /// Gives up the words on page [pageId] of note [id] that its server doesn't take,

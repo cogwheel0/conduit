@@ -86,6 +86,7 @@ extension _NoteOpening on _NoteEditorPageState {
   void _showNote(Note note) {
     _rebuild(() {
       _note = note;
+      _unreadableId = null;
       _titleController.text = note.title;
       _settlePage(note);
       _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
@@ -170,6 +171,7 @@ extension _NoteOpening on _NoteEditorPageState {
     if (db == null || id == null) return;
     _rebuild(() => _readingBehind = true);
     var forbidden = false;
+    var missing = false;
     Note? answer;
     NoteCopyFill? copy;
     var result = NoteRefreshResult.stale;
@@ -185,6 +187,9 @@ extension _NoteOpening on _NoteEditorPageState {
             await _readNoteById(id);
           } on DioException catch (error) {
             forbidden = error.response?.statusCode == 403;
+            missing =
+                error.response?.statusCode == 404 &&
+                isOpenWebUiError(error.response);
           }
         },
         reconcile: () async {},
@@ -196,10 +201,8 @@ extension _NoteOpening on _NoteEditorPageState {
         recover: () => _recovery.followGone(_recoverySession),
         // One that is gone is followed where the store says so.
         publish: (stored) {
-          if (stored == null) return;
-          // Refused words stay in sight, with what can be done with them.
-          if (forbidden && _draftStored) return;
-          _rebuild(() => forbidden ? _closeRefused() : _meet(stored, copy!));
+          if (stored == null || forbidden) return;
+          _rebuild(() => _meet(stored, copy!));
         },
       );
     } catch (error, stackTrace) {
@@ -211,6 +214,11 @@ extension _NoteOpening on _NoteEditorPageState {
     // Words typed until now meet the answer as any others: the save says what
     // becomes of them.
     final note = answer;
+    if (forbidden) return _readRefused(db, id);
+    if (missing && note != null && _isOpenHere && _note?.id == id) {
+      // Whether or not the sync can let it go now.
+      _rebuild(() => _goneId = id);
+    }
     unawaited(_followStored());
     if (result != NoteRefreshResult.preserved ||
         note == null ||
@@ -224,6 +232,22 @@ extension _NoteOpening on _NoteEditorPageState {
     if (_isOpenHere && !_persistence.dirty && _note?.id == note.id) {
       _rebuild(() => _setNote(note));
     }
+  }
+
+  /// The account may not read note [id] any more. Words written here stay in sight,
+  /// with what can be done with them.
+  Future<void> _readRefused(AppDatabase db, String id) async {
+    final row = await db.notesDao.getNote(id);
+    if (!_isOpenHere || _note?.id != id) return;
+    final holdsStored =
+        row != null &&
+        StoredNoteStanding.of(row, accountId: _openUserId).holdsUnsent;
+    _rebuild(() {
+      if (!_persistence.dirty && !holdsStored) return _closeRefused();
+      _unreadableId = id;
+      _dropDictation();
+      _persistence.refuseWrite();
+    });
   }
 
   void _closeRefused() {

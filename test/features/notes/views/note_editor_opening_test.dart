@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/features/notes/utils/note_editor_address.dart';
 import 'package:conduit/features/notes/utils/note_from_chat.dart';
 import 'package:conduit/features/notes/views/note_editor_page.dart';
+import 'package:conduit/features/notes/widgets/note_floating_actions.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -18,6 +19,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/notes/services/note_conflict_copy.dart';
 import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/note.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -26,6 +28,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -56,11 +59,16 @@ class _QuietSyncEngine extends SyncEngine {
   Future<void> drainNow() async {}
   @override
   Future<void> drainOutbox() async {}
+  /// The list of notes can't be read: a note found gone is let go of later.
+  static bool listFails = false;
   @override
-  Future<void> letGoneNotesGo({String? found}) => ref
-      .read(appDatabaseProvider)!
-      .notesDao
-      .letGoneNoteGo(found!, accountId: 'ada');
+  Future<void> letGoneNotesGo({String? found}) async {
+    if (listFails) return;
+    await ref
+        .read(appDatabaseProvider)!
+        .notesDao
+        .letGoneNoteGo(found!, accountId: 'ada');
+  }
 }
 
 class _Notes extends ApiService {
@@ -81,6 +89,17 @@ class _Notes extends ApiService {
 
   /// While set, its answer is on the way.
   Completer<void>? held;
+
+  /// What the model writes, once it has.
+  Completer<String>? written;
+
+  @override
+  Future<String?> enhanceNoteContent(String content, {required String modelId}) =>
+      written!.future;
+
+  @override
+  Future<String?> generateNoteTitle(String content, {required String modelId}) =>
+      written!.future;
 
   @override
   Future<Map<String, dynamic>> getNoteById(String id) async {
@@ -147,6 +166,9 @@ void main() {
           (ref) async => WorkspaceCapabilities.all,
         ),
         syncEngineProvider.overrideWith(_QuietSyncEngine.new),
+        selectedModelProvider.overrideWithValue(
+          const Model(id: 'gull', name: 'Gull'),
+        ),
         workspacePrincipalLookupProvider.overrideWithValue(
           WorkspacePrincipalLookup(
             fetchUser: (_) async => null,
@@ -478,6 +500,93 @@ void main() {
       });
     }
 
+    for (final saved in [false, true]) {
+      testWidgets('and keeps what was typed${saved ? ' and stored' : ''} until '
+          'it was found that it may not be read', (tester) async {
+        final l10n = await openStored(tester);
+        type(tester, 11, ' sharp');
+        await tester.pump(Duration(seconds: saved ? 1 : 0));
+        if (saved) await settle(tester);
+        api.fails = _failure(status: 403, body: const {'detail': 'Forbidden'});
+        await answer(tester);
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        expect(shown(tester), 'High at six sharp');
+        expect(readOnly(tester), isTrue);
+        expect(find.text(l10n.noteAccessRevokedNotice), findsOneWidget);
+        expect(find.text(l10n.noteDiscardChanges), findsOneWidget);
+
+        // Given up, nothing of the note is left to see.
+        await tester.tap(find.text(l10n.noteDiscardChanges));
+        await settle(tester);
+        expect(find.byType(FleatherEditor), findsNothing);
+        await close(tester);
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
+
+    for (final title in [false, true]) {
+      testWidgets('and takes no ${title ? 'title' : 'text'} of a model once the '
+          'right is gone', (tester) async {
+        final l10n = await openStored(tester);
+        final actions = tester.widget<NoteFloatingActions>(
+          find.byType(NoteFloatingActions),
+        );
+        api.written = Completer<String>();
+        (title ? actions.onGenerateTitle : actions.onEnhance)();
+        await tester.pump();
+        api.writeAccess = false;
+        await answer(tester);
+        api.written!.complete('High at noon');
+        await settle(tester);
+        expect(shown(tester), 'High at six');
+        expect(find.text('High at noon'), findsNothing);
+        expect(
+          find.text(
+            title ? l10n.failedToGenerateTitle : l10n.failedToEnhanceNote,
+          ),
+          findsOneWidget,
+        );
+        await close(tester);
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
+
+    testWidgets('and says that it is gone also where the list of notes can\'t be '
+        'read, and deletes nothing', (tester) async {
+      _QuietSyncEngine.listFails = true;
+      addTearDown(() => _QuietSyncEngine.listFails = false);
+      final l10n = await openStored(tester);
+      api.fails = _failure(status: 404, body: const {'detail': 'Not found'});
+      await answer(tester);
+      expect(shown(tester), 'High at six');
+      expect(find.textContaining(l10n.noteNotFound), findsOneWidget);
+      expect(await db.notesDao.getNote(_tides), isNotNull);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('and lets go of a copy that was deleted elsewhere', (
+      tester,
+    ) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump();
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(find.text(l10n.noteOpenCopy), findsOneWidget);
+      final copy = (await db.notesDao.conflictCopyOf(_tides)).id!;
+      await (db.delete(db.notes)..where((t) => t.id.equals(copy))).go();
+      await settle(tester);
+      expect(find.text(l10n.noteOpenCopy), findsNothing);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('and is not shown any more once it may not be read', (
       tester,
     ) async {
@@ -550,6 +659,97 @@ void main() {
       await close(tester);
       await tester.pump(const Duration(seconds: 10));
     }
+  });
+
+  testWidgets('Open Copy leads nowhere for somebody who has gone elsewhere '
+      'while it waited for a save', (tester) async {
+    await open(tester);
+    await close(tester);
+    final router = GoRouter(
+      initialLocation: Routes.notePath(_tides),
+      routes: [
+        StatefulShellRoute.indexedStack(
+          builder: (_, _, shell) => shell,
+          branches: [
+            StatefulShellBranch(
+              initialLocation: Routes.notePath(_tides),
+              routes: [
+                GoRoute(
+                  path: Routes.noteEditor,
+                  builder: (_, state) => NoteEditorPage(
+                    key: noteEditorKey(
+                      state.pathParameters['id']!,
+                      fromChat: false,
+                    ),
+                    noteId: state.pathParameters['id']!,
+                  ),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: Routes.chat,
+                  builder: (_, _) => const Text('The chat'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    attachRouterForTest(router);
+    addTearDown(router.dispose);
+    api.held = Completer<void>();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await settle(tester);
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(NoteEditorPage)),
+    )!;
+    final editor = tester
+        .widget<FleatherEditor>(find.byType(FleatherEditor))
+        .controller;
+    void type(String text) => editor.replaceText(
+      11,
+      0,
+      text,
+      selection: const TextSelection.collapsed(offset: 11),
+    );
+    type(' sharp');
+    await tester.pump();
+    api
+      ..text = 'High at seven'
+      ..updatedAt += 60000000000
+      ..held!.complete();
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+
+    final saves = Completer<void>();
+    unawaited(
+      container.read(noteLocksProvider).runExclusive(_tides, () => saves.future),
+    );
+    type(' today');
+    await tester.tap(find.text(l10n.noteOpenCopy));
+    await settle(tester);
+    router.go(Routes.chat);
+    await settle(tester);
+    expect(find.text('The chat'), findsOneWidget);
+    saves.complete();
+    await settle(tester);
+    expect(find.text('The chat'), findsOneWidget);
+    await close(tester);
+    await tester.pump(const Duration(seconds: 10));
   });
 
   group('a note opened from a chat', () {

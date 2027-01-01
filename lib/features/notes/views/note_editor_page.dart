@@ -23,6 +23,7 @@ import 'package:conduit_core/database/daos/outbox_https_only.dart'
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 
@@ -187,6 +188,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
 
   /// The server refused to show the note (403), which is not a missing note.
   bool _loadForbidden = false;
+
+  /// The note shown when the server refused it: only for the words written in it,
+  /// until these are kept or given up.
+  String? _unreadableId;
 
   /// Its server is being asked for the note shown as it is stored here.
   bool _readingBehind = false;
@@ -1109,6 +1114,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       final result = await generateNoteTitle(_container, _contentMarkdown);
       if (!mounted) return;
       switch (result.outcome) {
+        // It would be saved nowhere.
+        case NoteAiOutcome.done when _readOnly:
+          if (_note != null) _showError(l10n.failedToGenerateTitle);
         case NoteAiOutcome.done:
           _titleController.text = result.text!;
           ConduitHaptics.mediumImpact();
@@ -1144,6 +1152,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         return;
       }
       switch (result.outcome) {
+        // It would be saved nowhere.
+        case NoteAiOutcome.done when _readOnly:
+          if (_note != null) _showError(l10n.failedToEnhanceNote);
         case NoteAiOutcome.done:
           // On Open WebUI 0.12.5 files are attached by links in the text; one
           // the model left out is put back, as enhancing detaches nothing.
@@ -1976,10 +1987,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                             ),
                           ),
                           const SizedBox(width: Spacing.sm),
-                          Text(
-                            l10n.generatingTitle,
-                            style: titleTextStyle.copyWith(
-                              color: conduitTheme.textSecondary,
+                          Flexible(
+                            child: Text(
+                              l10n.generatingTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: titleTextStyle.copyWith(
+                                color: conduitTheme.textSecondary,
+                              ),
                             ),
                           ),
                         ],
@@ -3109,6 +3124,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (_draftStored) {
       unawaited(_discardStoredDraft());
       return;
+    }
+    if (_unreadableId != null && _unreadableId == _note?.id) {
+      return setState(() {
+        _draftFailed = false;
+        _persistence.discard(_recovery.forgetPendingRetry);
+        _closeRefused();
+      });
     }
     setState(() {
       _draftFailed = false;

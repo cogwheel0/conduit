@@ -64,6 +64,8 @@ extension _NoteCopies on _NoteEditorPageState {
       if (row == null || row.deleted || !follows()) return;
       final note = Note.fromJson(noteRowToServer(row));
       if (_persistence.known == (text: _pageMarkdown(note), title: note.title)) {
+        // The copy can have gone elsewhere, or got its server's id.
+        if (copy.id != _copy.id) _rebuild(() => _copy.named(copy));
         return;
       }
       _rebuild(() => _meet(note, copy));
@@ -117,8 +119,18 @@ extension _NoteCopies on _NoteEditorPageState {
   void _dismissCopy() => _rebuild(_copy.told);
 
   Future<void> _openCopy() async {
+    final route = NavigationService.currentRoute;
+    final routeRevision = NavigationService.currentRouteRevision;
+    if (_copy.id == null || !await _saveBeforeLeaving()) return;
     final id = _copy.id;
-    if (id == null || !await _saveBeforeLeaving() || !mounted) return;
+    // Somebody who has gone elsewhere meanwhile stays there.
+    if (!mounted ||
+        !_isOpenHere ||
+        id == null ||
+        NavigationService.currentRoute != route ||
+        NavigationService.currentRouteRevision != routeRevision) {
+      return;
+    }
     _dismissCopy();
     context.go(widget.fromChat ? Routes.chatNotePath(id) : Routes.notePath(id));
   }
