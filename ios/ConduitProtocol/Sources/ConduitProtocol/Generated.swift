@@ -23185,6 +23185,41 @@ public struct FolderUpdate: Codable, Equatable, Sendable {
   }
 }
 
+/// Payload of `folders.changeRefused`: a change of a folder that the server
+/// refused after it was answered as saved. The folder is as the server has it
+/// again, and [change] is what was asked for, kept nowhere else: a window says
+/// so and offers it again.
+public struct FolderChangeRefused: Codable, Equatable, Sendable {
+  /// The folder's name.
+  public var name: String
+  public var change: FolderUpdate
+
+  public init(
+    name: String,
+    change: FolderUpdate
+  ) {
+    self.name = name
+    self.change = change
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case change
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.change = try container.decode(FolderUpdate.self, forKey: .change)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.change, forKey: .change)
+  }
+}
+
 /// Reply to `folders.draftModel`: what a new chat in the folder starts on.
 public struct FolderDraftModel: Codable, Equatable, Sendable {
   public var folderId: String
@@ -59230,6 +59265,8 @@ public enum EventNames {
   public static let chatsChanged = "chats.changed"
   /// The server refused a change of a chat. Payload [ChatChangeRefused].
   public static let chatsChangeRefused = "chats.changeRefused"
+  /// The server refused a change of a folder. Payload [FolderChangeRefused].
+  public static let foldersChangeRefused = "folders.changeRefused"
   /// The app's own interface opened another chat, or a new one ([OpenChat]);
   /// unscoped. Only a host inside the phone's app sends it. It ends the
   /// previous open chat's `turn.*` events from that host.
@@ -59410,6 +59447,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "turn.finished", payload: "TurnFinished", scoped: false),
   EventSpec(name: "chats.changed", payload: "ChatsChanged", scoped: false),
   EventSpec(name: "chats.changeRefused", payload: "ChatChangeRefused", scoped: false),
+  EventSpec(name: "folders.changeRefused", payload: "FolderChangeRefused", scoped: false),
   EventSpec(name: "chats.openChanged", payload: "OpenChat", scoped: false),
   EventSpec(name: "accounts.changed", payload: "AccountsChanged", scoped: false),
   EventSpec(name: "servers.changed", payload: "ServersChanged", scoped: false),
@@ -59493,6 +59531,10 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `chats.changeRefused`.
   case chatsChangeRefused(ChatChangeRefused)
+  /// The server refused a change of a folder. Payload [FolderChangeRefused].
+  ///
+  /// `folders.changeRefused`.
+  case foldersChangeRefused(FolderChangeRefused)
   /// The app's own interface opened another chat, or a new one ([OpenChat]);
   /// unscoped. Only a host inside the phone's app sends it. It ends the
   /// previous open chat's `turn.*` events from that host.
@@ -59778,6 +59820,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.turnFinished: return .turnFinished(try payload.decode(TurnFinished.self))
     case EventNames.chatsChanged: return .chatsChanged(try payload.decode(ChatsChanged.self))
     case EventNames.chatsChangeRefused: return .chatsChangeRefused(try payload.decode(ChatChangeRefused.self))
+    case EventNames.foldersChangeRefused: return .foldersChangeRefused(try payload.decode(FolderChangeRefused.self))
     case EventNames.chatsOpenChanged: return .chatsOpenChanged(try payload.decode(OpenChat.self))
     case EventNames.accountsChanged: return .accountsChanged(try payload.decode(AccountsChanged.self))
     case EventNames.serversChanged: return .serversChanged(try payload.decode(ServersChanged.self))
@@ -59844,6 +59887,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .turnFinished: return EventNames.turnFinished
     case .chatsChanged: return EventNames.chatsChanged
     case .chatsChangeRefused: return EventNames.chatsChangeRefused
+    case .foldersChangeRefused: return EventNames.foldersChangeRefused
     case .chatsOpenChanged: return EventNames.chatsOpenChanged
     case .accountsChanged: return EventNames.accountsChanged
     case .serversChanged: return EventNames.serversChanged
@@ -59920,6 +59964,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .turnFinished(let payload): return try JSONValue(encoding: payload)
     case .chatsChanged(let payload): return try JSONValue(encoding: payload)
     case .chatsChangeRefused(let payload): return try JSONValue(encoding: payload)
+    case .foldersChangeRefused(let payload): return try JSONValue(encoding: payload)
     case .chatsOpenChanged(let payload): return try JSONValue(encoding: payload)
     case .accountsChanged(let payload): return try JSONValue(encoding: payload)
     case .serversChanged(let payload): return try JSONValue(encoding: payload)
@@ -60302,6 +60347,7 @@ public enum Conformance {
     "FileLinkRef",
     "FileLinkTarget",
     "FolderAutomationDto",
+    "FolderChangeRefused",
     "FolderContents",
     "FolderCreated",
     "FolderDraftModel",
@@ -61207,6 +61253,7 @@ public enum Conformance {
     case "FileLinkRef": return try json.roundTrip(FileLinkRef.self)
     case "FileLinkTarget": return try json.roundTrip(FileLinkTarget.self)
     case "FolderAutomationDto": return try json.roundTrip(FolderAutomationDto.self)
+    case "FolderChangeRefused": return try json.roundTrip(FolderChangeRefused.self)
     case "FolderContents": return try json.roundTrip(FolderContents.self)
     case "FolderCreated": return try json.roundTrip(FolderCreated.self)
     case "FolderDraftModel": return try json.roundTrip(FolderDraftModel.self)
@@ -62125,6 +62172,7 @@ let wireEntries: [UInt64] = [
   0x736ecee38cb0, // dto FileLinkRef
   0x637e5c29f80c, // dto FileLinkTarget
   0x347a147c5b36, // dto FolderAutomationDto
+  0x3d6ec48380ff, // dto FolderChangeRefused
   0x4e5b21ccc10c, // dto FolderContents
   0xf8f1a2799393, // dto FolderCreated
   0x7236f9272cc0, // dto FolderDraftModel
@@ -62867,6 +62915,7 @@ let wireEntries: [UInt64] = [
   0xd926688f3e64, // event chats.changed
   0x7a0fadc64fd1, // event chats.openChanged
   0x6e1e7bdec5b0, // event composer.insertText
+  0x92455c32e48d, // event folders.changeRefused
   0x0dc0e4fc6fb5, // event handoff.requested
   0x261ab9281c62, // event handoff.settled
   0x59fa7804018a, // event hermes.changed
@@ -63517,6 +63566,7 @@ let wireEntries: [UInt64] = [
   0xa7e9e3ea013f, // name ConduitEvents.chatsChanged
   0x2bf3166d134c, // name ConduitEvents.chatsOpenChanged
   0x8e42de22ce81, // name ConduitEvents.composerInsertText
+  0xb6157350dc0e, // name ConduitEvents.foldersChangeRefused
   0x1513f62cb8f8, // name ConduitEvents.handoffRequested
   0x759b77dc0a38, // name ConduitEvents.handoffSettled
   0x3dc5f4a49ea8, // name ConduitEvents.hermesChanged

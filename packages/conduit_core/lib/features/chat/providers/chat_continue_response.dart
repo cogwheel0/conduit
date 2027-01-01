@@ -136,6 +136,7 @@ Future<void> continueOpenWebUiAnswer(
     model,
     selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
   );
+  await _untilFolderChangeSent(ref, chatId: owner.chatId);
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
     first: () => api.getUserSettings(),
