@@ -35,7 +35,7 @@ import 'tailscale_refusal_error.dart';
 final class ServerReach {
   ServerReach(this._container, this._changed) {
     _online = _container.listen(connectivityStatusProvider, (_, _) {
-      _found = null;
+      _looking = _found = null;
       _changed(_container.read(openWebUiRouteResolverProvider).serverId);
     });
   }
@@ -44,10 +44,10 @@ final class ServerReach {
   final void Function(String? serverId) _changed;
   late final ProviderSubscription<ConnectivityStatus> _online;
 
-  /// The connection a look behind an answer is under way over, and what the
-  /// last such look found since the server went.
-  ApiService? _looking;
-  ServerStatus? _found;
+  /// The look behind an answer that is under way, and the last one that found
+  /// something, since the server went.
+  _LookBehind? _looking;
+  _LookBehind? _found;
 
   void dispose() => _online.close();
 
@@ -60,10 +60,13 @@ final class ServerReach {
   ) async {
     Future<ServerStatus> look() => _look(api, activeId, account);
     if (!_isGone) return look();
-    final known = _found ?? _unreachable(activeId, null);
-    if (!identical(_looking, api)) {
-      _looking = api;
-      unawaited(_lookBehind(api, look, known));
+    final found = _found;
+    final known = found != null && found.isOf(api, activeId)
+        ? found.status!
+        : _unreachable(activeId, null);
+    if (!(_looking?.isOf(api, activeId) ?? false)) {
+      final behind = _looking = _LookBehind(api, activeId);
+      unawaited(_lookBehind(behind, account, look, known));
     }
     return known;
   }
@@ -72,14 +75,22 @@ final class ServerReach {
       _container.read(connectivityServiceProvider).serverFailedItsChecks;
 
   Future<void> _lookBehind(
-    ApiService api,
+    _LookBehind behind,
+    AccountScope account,
     Future<ServerStatus> Function() look,
     ServerStatus said,
   ) async {
     try {
       final status = await look();
-      if (!identical(_looking, api) || !_isGone) return;
-      _found = status;
+      // Another account, or another client of this one, is in use by now, and
+      // what is gone is its server.
+      if (!identical(_looking, behind) ||
+          !_isGone ||
+          !account.isSameAccount ||
+          !identical(behind.api, _container.read(apiServiceProvider))) {
+        return;
+      }
+      _found = behind..status = status;
       // A page in its place, say, which does not tell the core it is back.
       if (status.reachability != said.reachability) {
         _changed(_container.read(openWebUiRouteResolverProvider).serverId);
@@ -87,7 +98,7 @@ final class ServerReach {
     } on Object {
       // Nobody waits for this look; the next question makes another.
     } finally {
-      if (identical(_looking, api)) _looking = null;
+      if (identical(_looking, behind)) _looking = null;
     }
   }
 
@@ -204,4 +215,16 @@ final class ServerReach {
         errorArgs: failureArgsOf(error),
         maxSupportedVersion: ServerVersionCompat.maxSupportedVersion,
       );
+}
+
+/// One look behind an answer: whose server it asks, and what it found.
+final class _LookBehind {
+  _LookBehind(this.api, this.activeId);
+
+  final ApiService api;
+  final String activeId;
+  ServerStatus? status;
+
+  bool isOf(ApiService api, String activeId) =>
+      identical(this.api, api) && this.activeId == activeId;
 }

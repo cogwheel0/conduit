@@ -117,17 +117,20 @@ void main() {
       if (!held.isCompleted) held.complete();
     });
     // Something else answers in its place at first; whether it is well stays
-    // open.
+    // open. Its config is asked for once however many look, so the questions
+    // about that tell the looks apart.
     owui.gatewayStatus = 404;
     final asked = Completer<void>();
     final last = Completer<void>();
-    var looks = 0;
+    final requests = <String>[];
     owui.onRequest = (request) {
-      if (request == 'GET /last') last.complete();
-      if (request != 'GET /health') return;
-      looks++;
-      owui.hold = held.future;
-      if (!asked.isCompleted) asked.complete();
+      if (request == 'GET /last') return last.complete();
+      requests.add(request);
+      if (request != 'GET /health' || asked.isCompleted) return;
+      owui
+        ..gatewayStatus = null
+        ..hold = held.future;
+      asked.complete();
     };
     owui.chats.startServer();
     for (var question = 0; question < 3; question++) {
@@ -145,14 +148,18 @@ void main() {
           .then((response) => response.drain<void>(), onError: (_) {}),
     );
     await last.future;
-    check(looks).equals(1);
+    check(requests).deepEquals(['GET /api/config', 'GET /health']);
 
     owui
       ..onRequest = null
-      ..hold = null
-      ..gatewayStatus = null;
-    final back = told();
+      ..hold = null;
+    final found = told();
     held.complete();
+    await found;
+    // That look had its config from what answered at first; the next one's is
+    // the server's.
+    final back = told();
+    await status();
     await back;
     check(await status()).equals(ServerReachability.reachable);
   });
@@ -167,6 +174,46 @@ void main() {
     final next = await servers.status();
     check(next.activeServerId).equals(id);
     check(next.reachability).equals(ServerReachability.reachable);
+  });
+
+  test('what a look at one account\'s server finds late is not said of the '
+      'next account\'s, gone as well', () async {
+    owui.chats.stopServer();
+    await coreLooks();
+    final held = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    final asked = Completer<void>();
+    owui
+      ..hold = held.future
+      ..onHeld = asked
+      ..chats.startServer();
+    check(await status()).equals(ServerReachability.unreachable);
+    await asked.future;
+
+    final other = await FakeOwuiAuthServer.start(users: _users);
+    addTearDown(other.close);
+    final id = await signIn(other, 'Shed');
+    other.chats.stopServer();
+    await coreLooks();
+    heard.clear();
+
+    owui.hold = null;
+    held.complete();
+    // By the end of a request of the test's own, the one held before it has
+    // been answered.
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    final request = await client.getUrl(Uri.parse('${owui.url}/last'));
+    await (await request.close()).drain<void>();
+    await pumpEventQueue();
+
+    check(heard).isEmpty();
+    final next = await servers.status();
+    check(next.activeServerId).equals(id);
+    check(next.reachability).equals(ServerReachability.unreachable);
+    check(next.version).isNull();
   });
 
   test('without a network the server is asked: one on this computer still '

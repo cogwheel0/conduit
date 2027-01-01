@@ -392,9 +392,10 @@ void main() {
 
       // Long before the rhythm's next probe, most of a minute away.
       var before = server.probes;
-      while (server.probes == before) {
+      for (var second = 0; second < 61 && server.probes == before; second++) {
         async.elapse(const Duration(seconds: 1));
       }
+      check(server.probes).equals(before + 1);
       before = server.probes;
       container.read(ready.notifier).value = true;
       async.elapse(const Duration(seconds: 1));
