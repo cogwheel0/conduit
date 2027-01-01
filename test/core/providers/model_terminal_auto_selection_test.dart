@@ -107,6 +107,24 @@ void main() {
       expect(container.read(selectedTerminalIdProvider), 'model-terminal');
     });
 
+    test('the next account starts from the default terminal, not from the last '
+        'one\'s pick being gone', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(modelTerminalAutoSelectionProvider);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(_model('code-model', terminalId: 'model-terminal'));
+      await _flushMicrotasks();
+      container.read(selectedTerminalIdProvider.notifier).set('other');
+
+      container.invalidate(selectedTerminalIdProvider);
+      container.read(chatPicksSessionProvider.notifier).newConversation();
+      await _flushMicrotasks();
+
+      expect(container.read(selectedTerminalIdProvider), 'model-terminal');
+    });
+
     test('a model\'s default terminal goes with it on a switch to a model '
         'with none', () async {
       final container = ProviderContainer();
@@ -211,6 +229,16 @@ void main() {
     String? selected(ProviderContainer container) =>
         container.read(selectedTerminalIdProvider);
 
+    /// The server's copy of the open chat has [terminal] now.
+    Future<void> keptNow(ProviderContainer container, String terminal) async {
+      final chat = container.read(activeConversationProvider)!;
+      container
+          .read(activeConversationProvider.notifier)
+          .set(chat.copyWith(metadata: {kChatMachineMetadataKey: terminal}));
+      await _flushMicrotasks();
+      await _flushMicrotasks();
+    }
+
     test('opens on it once the terminals are read, over the model\'s, and the '
         'next chat is as it would be', () async {
       final container = app();
@@ -278,6 +306,39 @@ void main() {
       container.read(selectedTerminalIdProvider.notifier).set('sparebox');
       container.read(selectedModelProvider.notifier).set(model);
       await _flushMicrotasks();
+      expect(selected(container), 'sparebox');
+    });
+
+    test('keeps one picked by hand that is the same again, and not one that was '
+        'refused', () async {
+      final container = app();
+      listed.complete([_buildBox, _spareBox]);
+      await open(container, 'tide', 'sparebox');
+      expect(selected(container), 'sparebox');
+      final pick = container.read(selectedTerminalIdProvider.notifier).set;
+      pick('buildbox');
+      pick('sparebox');
+      await keptNow(container, 'buildbox');
+      expect(selected(container), 'sparebox');
+
+      await open(container, 'ferry', 'sparebox');
+      final picks = container.read(terminalPicksProvider.notifier);
+      Future<void> refused(String id) => expectLater(
+        picks.pick(id, show: pick, find: () => throw StateError('no')),
+        throwsStateError,
+      );
+      await refused('buildbox');
+      expect(selected(container), 'sparebox');
+      await keptNow(container, 'buildbox');
+      expect(selected(container), 'buildbox');
+
+      // One refused after one that was taken goes back to that.
+      await Future.wait([
+        picks.pick('sparebox', show: pick, find: () => null),
+        refused('other'),
+      ]);
+      expect(selected(container), 'sparebox');
+      await keptNow(container, 'other');
       expect(selected(container), 'sparebox');
     });
 
@@ -506,6 +567,11 @@ class _Terminals extends Fake implements TerminalService {
 
   @override
   Future<List<TerminalServerInfo>> getAvailableServers() => _read();
+
+  @override
+  Future<Map<String, dynamic>> updateDirectTerminalSelection(
+    String? selectedSelectionId,
+  ) async => {};
 }
 
 class _Account extends Notifier<int> {

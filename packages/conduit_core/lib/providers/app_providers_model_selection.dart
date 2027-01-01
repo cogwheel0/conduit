@@ -464,7 +464,7 @@ final class TerminalChoice {
   /// terminal per turn.
   bool _kept = false;
 
-  // The terminal as last set there. A change since is the user's choice,
+  // The terminal as last seen there. A change since is the user's choice,
   // none included, which switches of model keep, as on Open WebUI 0.12.5;
   // otherwise each model's default applies, none included.
   String? _lastApplied;
@@ -477,7 +477,28 @@ final class TerminalChoice {
   /// Whether [selected], the terminal now, was picked in this chat by hand.
   bool isByHand(String? selected) =>
       _kept && (_chosen && !_ofAgent || selected != _lastApplied);
+
+  /// Counts [selected] as the user's, unless it is as it was left there.
+  void _note(String? selected) {
+    if (selected == _lastApplied) return;
+    _chosen = true;
+    _choice = selected;
+    _ofAgent = false;
+    _lastApplied = selected;
+  }
+
+  /// Whose the terminal now is, for a pick that is refused to go [back] to.
+  TerminalStanding get standing =>
+      (chosen: _chosen, choice: _choice, ofAgent: _ofAgent);
+
+  void back(TerminalStanding standing) {
+    _chosen = standing.chosen;
+    _choice = standing.choice;
+    _ofAgent = standing.ofAgent;
+  }
 }
+
+typedef TerminalStanding = ({bool chosen, String? choice, bool ofAgent});
 
 final terminalChoiceProvider = Provider<TerminalChoice>(
   (_) => TerminalChoice(),
@@ -523,11 +544,7 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
         ? own.id
         : folder?.selectionId ?? extractModelTerminalId(model);
     final current = ref.read(selectedTerminalIdProvider);
-    if (current != kept._lastApplied) {
-      kept._chosen = true;
-      kept._choice = current;
-      kept._ofAgent = false;
-    }
+    kept._note(current);
     // A coding agent runs only on its own terminal, which counts as the
     // user's pick: a later switch of model keeps it, as on Open WebUI.
     final agentTerminal = terminalAgentTerminalId(model);
@@ -591,6 +608,12 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
     () => applyTerminalSelection(ref.read(selectedModelProvider)),
   );
 
+  // As it changes: one picked may be the same again by the time this looks.
+  ref.listen<String?>(
+    selectedTerminalIdProvider,
+    (previous, next) => kept._note(next),
+  );
+
   ref.listen<Model?>(selectedModelProvider, (previous, next) {
     final opening = ref.read(chatPicksSessionProvider);
     Future.microtask(() {
@@ -605,9 +628,10 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
   // Another chat or account starts from the model's default terminal, even
   // when its model is the one already selected, which emits nothing.
   ref.listen<Object>(chatPicksSessionProvider, (previous, next) {
+    // Read first: the last account's goes with it, which nobody picked.
+    kept._lastApplied = ref.read(selectedTerminalIdProvider);
     kept._chosen = false;
     kept._choice = null;
-    kept._lastApplied = ref.read(selectedTerminalIdProvider);
     Future.microtask(applyInOpenChat);
   });
 

@@ -714,7 +714,8 @@ class TerminalPicks extends Notifier<bool> {
     if (picks.out == 0 || !identical(conversation, picks.conversation)) {
       picks
         ..conversation = conversation
-        ..taken = ref.read(selectedTerminalIdProvider);
+        ..taken = ref.read(selectedTerminalIdProvider)
+        ..standing = ref.read(terminalChoiceProvider).standing;
     }
     final before = picks.last;
     final answered = Completer<void>();
@@ -736,13 +737,20 @@ class TerminalPicks extends Notifier<bool> {
       picks
         ..marked = (id: direct)
         ..unread = true;
-      if (identical(conversation, picks.conversation)) picks.taken = picked;
+      if (identical(conversation, picks.conversation)) {
+        picks
+          ..taken = picked
+          ..standing = null;
+      }
     } catch (_) {
       if (current() &&
           picks.out == 1 &&
           identical(conversation, chat()) &&
           ref.read(selectedTerminalIdProvider) == picked) {
         show(picks.taken);
+        if (picks.standing case final standing?) {
+          ref.read(terminalChoiceProvider).back(standing);
+        }
       }
       rethrow;
     } finally {
@@ -770,6 +778,9 @@ final class _AccountPicks {
   /// What was picked in [conversation] as the server last answered.
   String? taken;
   Object? conversation;
+
+  /// Whose [taken] was there before any pick; null where it is one.
+  TerminalStanding? standing;
 
   ({String? id})? marked;
 
