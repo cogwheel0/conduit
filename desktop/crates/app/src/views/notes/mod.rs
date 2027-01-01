@@ -421,4 +421,38 @@ mod tests {
             assert_eq!(opened, stays);
         }
     }
+
+    /// A note copied as conduitd ends is on the clipboard once it is read, from the
+    /// next conduitd, while the same account is in charge.
+    #[gpui_kit::test]
+    fn a_copy_goes_on_with_the_next_conduitd(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::two;
+        for stays in [true, false] {
+            let daemon = crate::views::main_window::chat_menu_tests::chats();
+            let (stores, _, vcx) =
+                crate::views::main_window::chat_menu_tests::bench_on_a_chat(&daemon, cx);
+            vcx.write_to_clipboard(ClipboardItem::new_string("before".into()));
+            daemon.on::<methods::NotesGet>(|_| {
+                Ok(serde_json::json!({"note": {
+                    "summary": {"id": "n1", "title": "Tides", "updatedAtMs": 1},
+                    "markdown": "High at six",
+                }}))
+            });
+            stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            let read = daemon.hold::<methods::NotesGet>();
+            vcx.update(|window, cx| run(&stores, "n1", NoteCommand::Copy, window, cx));
+            vcx.run_until_parked();
+            crate::views::sheet::bench::comes_back(&stores, vcx);
+            if stays {
+                stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+            } else {
+                switch_account(&stores, vcx);
+            }
+            drop(read);
+            vcx.run_until_parked();
+            let copied = vcx.read_from_clipboard().and_then(|c| c.text());
+            let expected = if stays { "High at six" } else { "before" };
+            assert_eq!(copied.as_deref(), Some(expected), "stays {stays}");
+        }
+    }
 }

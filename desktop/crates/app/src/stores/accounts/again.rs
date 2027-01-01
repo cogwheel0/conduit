@@ -12,7 +12,7 @@ use futures::future::{join_all, select};
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
 use super::opening::Opening;
-use super::{AccountChange, AccountsStore, BeforeChange, STORED_FIRST};
+use super::{AccountChange, AccountsStore, BeforeChange, STORED_FIRST, SessionOf};
 use crate::stores::rpc::Rpc;
 
 /// How long the process may take to come back. An account that opens later than
@@ -62,6 +62,12 @@ impl AccountsStore {
     pub fn scope_in_session(&self) -> Option<String> {
         self.known_scope()
             .unwrap_or_else(|| self.session_of.2.clone())
+    }
+
+    /// Who the account session is of. Unlike [`InSession`](super::InSession), the
+    /// same again after conduitd started anew.
+    pub fn session_of(&self) -> SessionOf {
+        self.session_of.clone()
     }
 }
 
