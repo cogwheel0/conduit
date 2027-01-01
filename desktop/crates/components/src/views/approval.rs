@@ -180,8 +180,8 @@ pub struct ApprovalCard {
     /// Who asks ("Hermes · tool call").
     source: SharedString,
     kind: ApprovalKind,
-    /// The chat it came from, and what opens that.
-    from: Option<(SharedString, ClickHandler)>,
+    /// The chat it came from, and what opens that, where it can be.
+    from: Option<(SharedString, Option<ClickHandler>)>,
     /// "1 of 2" when more requests are queued.
     queue: Option<(usize, usize)>,
     /// Which question of one request this is (0-based), when it is one of
@@ -232,7 +232,12 @@ impl ApprovalCard {
         chat: impl Into<SharedString>,
         open: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.from = Some((chat.into(), std::rc::Rc::new(open)));
+        self.from = Some((chat.into(), Some(std::rc::Rc::new(open))));
+        self
+    }
+    /// [`Self::from`], where no window can show that chat.
+    pub fn from_unopened(mut self, chat: impl Into<SharedString>) -> Self {
+        self.from = Some((chat.into(), None));
         self
     }
     pub fn queue(mut self, current: usize, total: usize) -> Self {
@@ -794,6 +799,17 @@ impl RenderOnce for ApprovalCard {
                                     .child(self.title.clone()),
                             )
                             .when_some(self.from.clone(), |d, (chat, open)| {
+                                let Some(open) = open else {
+                                    return d.child(
+                                        div()
+                                            .debug_selector(|| "approval-chat".into())
+                                            .text_size(px(m.control))
+                                            .line_height(relative(1.4))
+                                            .text_color(r.text)
+                                            .truncate()
+                                            .child(chat),
+                                    );
+                                };
                                 d.child(
                                     div()
                                         .flex()

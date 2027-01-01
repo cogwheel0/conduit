@@ -18,7 +18,7 @@ import 'package:conduit_core/utils/read_settled.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../l10n/app_localizations_en.dart';
-import '../../../shared/utils/chat_copying.dart';
+import '../../../shared/utils/chat_action_notices.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';

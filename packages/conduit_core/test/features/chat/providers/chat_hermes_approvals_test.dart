@@ -5,6 +5,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
@@ -213,13 +214,13 @@ void main() {
 
       expect(
         await resolveHermesApproval(container, first, choice: 'once'),
-        isFalse,
+        HermesDecisionAnswerOutcome.failed,
       );
       expect(hermes.sent, isEmpty);
       expect(_stateOf(container), 'pending');
       expect(
         await resolveHermesApproval(container, second, choice: 'once'),
-        isTrue,
+        HermesDecisionAnswerOutcome.answered,
       );
       expect(_stateOf(container), 'approved');
     });
@@ -352,7 +353,7 @@ void main() {
         choice: 'session',
       );
 
-      expect(taken, isTrue);
+      expect(taken, HermesDecisionAnswerOutcome.answered);
       expect(hermes.sent.single, (
         runId: 'run-1',
         approvalId: 'approval-1',
@@ -402,7 +403,7 @@ void main() {
         choice: 'once',
       );
 
-      expect(taken, isFalse);
+      expect(taken, HermesDecisionAnswerOutcome.failed);
       expect(hermes.sent, isEmpty);
       expect(_stateOf(container), 'pending');
     });
@@ -431,7 +432,7 @@ void main() {
           choice: 'once',
         );
 
-        expect(taken, isFalse, reason: code);
+        expect(taken, HermesDecisionAnswerOutcome.settled, reason: code);
         // Offering it again could only fail the same way.
         expect(_stateOf(container), 'settled', reason: code);
       }
@@ -456,9 +457,121 @@ void main() {
         choice: 'once',
       );
 
-      expect(taken, isFalse);
+      expect(taken, HermesDecisionAnswerOutcome.failed);
       expect(_stateOf(container), 'pending');
     });
+
+    test('says that nothing is known of an answer that may have arrived, and '
+        'takes the same one again', () async {
+      final request = RequestOptions(path: '/v1/runs/run-1/approval');
+      final hermes = _Hermes()
+        ..refusal = DioException(
+          requestOptions: request,
+          type: DioExceptionType.receiveTimeout,
+        );
+      final container = _open([
+        _asking(executionGeneration: 7),
+      ], service: hermes);
+      _startRun(container);
+      HermesPendingApproval waiting() => pendingHermesApprovalOf(
+        container,
+        container.read(chatMessagesProvider).single,
+      )!;
+
+      expect(
+        await resolveHermesApproval(container, waiting(), choice: 'session'),
+        HermesDecisionAnswerOutcome.unsure,
+      );
+      expect(_stateOf(container), 'unsure');
+      expect(waiting().unsure, isTrue);
+      expect(waiting().given, 'session');
+      expect(waiting().takesOnce, isTrue);
+
+      expect(
+        await resolveHermesApproval(container, waiting(), choice: 'deny'),
+        HermesDecisionAnswerOutcome.unsure,
+      );
+      expect(hermes.sent, hasLength(1));
+
+      // Sent again, it never went out: nothing more is known of the first.
+      hermes.refusal = DioException(
+        requestOptions: request,
+        type: DioExceptionType.connectionTimeout,
+      );
+      expect(
+        await resolveHermesApproval(container, waiting(), choice: 'session'),
+        HermesDecisionAnswerOutcome.failed,
+      );
+      expect(waiting().unsure, isTrue);
+      expect(waiting().given, 'session');
+      expect(
+        await resolveHermesApproval(container, waiting(), choice: 'deny'),
+        HermesDecisionAnswerOutcome.unsure,
+      );
+      expect(hermes.sent, hasLength(2));
+
+      // It had arrived.
+      hermes.refusal = HermesApiException(
+        requestOptions: request,
+        statusCode: 409,
+        code: HermesApiErrorCode.approvalNotPending,
+      );
+      expect(
+        await resolveHermesApproval(
+          container,
+          waiting(),
+          choice: waiting().given!,
+        ),
+        HermesDecisionAnswerOutcome.settled,
+      );
+      expect(hermes.sent.map((sent) => sent.choice), everyElement('session'));
+      expect(hermes.sent, hasLength(3));
+      expect(_stateOf(container), 'settled');
+    });
+
+    test("no answer goes out after it to a run that names no approval, not even "
+        'the same one', () async {
+      final hermes = _Hermes()
+        ..refusal = DioException(
+          requestOptions: RequestOptions(path: '/v1/runs/run-1/approval'),
+          type: DioExceptionType.receiveTimeout,
+        );
+      final container = _open([_asking()], service: hermes);
+      _startRun(container);
+      for (final choice in ['once', 'once', 'deny']) {
+        expect(
+          await resolveHermesApproval(
+            container,
+            pendingHermesApprovalOf(
+              container,
+              container.read(chatMessagesProvider).single,
+            )!,
+            choice: choice,
+          ),
+          HermesDecisionAnswerOutcome.unsure,
+        );
+      }
+      expect(hermes.sent, hasLength(1));
+      expect(_stateOf(container), 'unsure');
+    });
+
+    for (final (state, id, after) in [
+      // A reconnect has an approval asked again that is being answered.
+      ('resolving', 'approval-1', 'resolving'),
+      // Hermes waits still: the answer didn't arrive.
+      ('unsure', 'approval-1', 'pending'),
+      // The run's next one.
+      ('resolving', 'run-1', 'pending'),
+    ]) {
+      test('asked again, an approval that was $state is $after ($id)', () {
+        final asked = applyHermesRunEventForTest(
+          _asking(state: state, id: id),
+          HermesApprovalRequested(approvalId: id, summary: 'Clean it'),
+          runId: 'run-1',
+        );
+        expect((asked.metadata![kHermesApprovalMeta] as Map)['state'], after);
+      });
+    }
 
     test('sends a restored approval only once', () async {
       // A restored approval is answered through its gateway session. Read
@@ -489,6 +602,7 @@ void main() {
           'approvalId': 'approval-1',
           'runId': 'run-1',
           'storedSessionId': 'session-1',
+          'given': 'once',
           'choices': const <String>['once', 'deny'],
         },
       });
@@ -517,9 +631,31 @@ void main() {
         choice: 'once',
       );
 
-      expect(taken, isFalse);
+      expect(taken, HermesDecisionAnswerOutcome.failed);
       expect(requests, isEmpty);
       expect(_stateOf(container), 'resolving');
+
+      // One of which nothing is known stays so where it can't go out again.
+      final unsure = _open(
+        [restored('unsure')],
+        service: desktop,
+        conversation: markNativeHermesConversation(
+          _chat(metadata: {'hermesSessionId': 'session-1'}),
+        ),
+      );
+      expect(
+        await resolveHermesApproval(
+          unsure,
+          pendingHermesApprovalOf(
+            unsure,
+            unsure.read(chatMessagesProvider).single,
+          )!,
+          choice: 'once',
+        ),
+        HermesDecisionAnswerOutcome.failed,
+      );
+      expect(requests, isNotEmpty);
+      expect(_stateOf(unsure), 'unsure');
     });
   });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
+import 'package:conduit_core/features/chat/services/answer_arrival.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
@@ -328,12 +329,14 @@ final class ChatPromptsService {
     }
     final submission = answers.submission();
     if (held.stored case final pending?) {
-      await _resolve(
-        request.chatId,
-        held,
-        pending,
-        OpenWebUiToolCallAction.answer,
-        submission,
+      return AcceptedResult(
+        accepted: await _resolve(
+          request.chatId,
+          held,
+          pending,
+          OpenWebUiToolCallAction.answer,
+          submission,
+        ),
       );
     } else {
       _drop(request.chatId);
@@ -350,12 +353,14 @@ final class ChatPromptsService {
       return const AcceptedResult(accepted: false);
     }
     if (held.stored case final pending?) {
-      await _resolve(
-        request.chatId,
-        held,
-        pending,
-        openWebUiDecisionAction(held.prompt, request.approved),
-        null,
+      return AcceptedResult(
+        accepted: await _resolve(
+          request.chatId,
+          held,
+          pending,
+          openWebUiDecisionAction(held.prompt, request.approved),
+          null,
+        ),
       );
     } else {
       _drop(request.chatId);
@@ -423,7 +428,8 @@ final class ChatPromptsService {
     return const ChatPromptElicitResult(accepted: true);
   }
 
-  Future<void> _resolve(
+  /// False where the server had settled it before, which takes the card, too.
+  Future<bool> _resolve(
     String chatId,
     _Held held,
     OpenWebUiPendingToolPrompt pending,
@@ -444,8 +450,11 @@ final class ChatPromptsService {
       );
     }
     held.resolving = true;
+    var taken = true;
     try {
       await resolve(chatId, pending, action, answers);
+    } on PromptAlreadySettled {
+      taken = false;
     } on Object {
       held.resolving = false;
       rethrow;
@@ -454,6 +463,7 @@ final class ChatPromptsService {
     // whatever id the chat has now.
     final now = _held.entries.where((e) => identical(e.value, held)).firstOrNull;
     if (now != null) _drop(now.key);
+    return taken;
   }
 
   /// [chatId]'s prompt goes; a live one that waited behind it takes its
