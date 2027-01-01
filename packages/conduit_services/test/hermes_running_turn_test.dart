@@ -1245,4 +1245,65 @@ void main() {
       (await shown()).skip(4),
     ).deepEquals([('user', 'And the ropes?', false), ('assistant', '', true)]);
   });
+
+  for (final steps in [1, 2]) {
+    test('gives way to one that waited, $steps steps stored by then', () async {
+      begins();
+      if (steps == 2) rows.add(row(15, 'assistant', 'Now the ropes.'));
+      Map<String, Object?> next(String status) => {
+        ...startedRow('adm-2', 'And the oars?'),
+        'sequence': 2,
+        'status': status,
+      };
+      pending.add(next('queued'));
+      await open();
+      final first = await event(ConduitEvents.turnStarted);
+      told.clear();
+
+      rows.add(row(16, 'assistant', 'The list is tidy.'));
+      frame('message.complete', {'text': 'The list is tidy.'});
+      pending = [next('queued')];
+      frame('session.info', {'running': false, 'pending': pending});
+      rows.add(row(17, 'user', 'And the oars?'));
+      pending = [next('started')];
+      gateway.frame({
+        'type': 'message.start',
+        'session_id': 'stored-1',
+        'admission_id': 'adm-2',
+        'payload': <String, Object?>{},
+      });
+      frame('session.info', {'running': true, 'pending': pending});
+      final second = await event(
+        ConduitEvents.turnStarted,
+        (it) => it['messageId'] != first.payload['messageId'],
+      );
+      await asksNoMore();
+      final both = [
+        ('user', 'Tidy the boat shed list.', false),
+        (
+          'assistant',
+          'I will look at it first.\n\n${steps == 2 ? 'Now the ropes.\n\n' : ''}'
+              'The list is tidy.',
+          false,
+        ),
+        ('user', 'And the oars?', false),
+      ];
+      check((await shown()).skip(2)).deepEquals([...both, ('assistant', '', true)]);
+      check(of(ConduitEvents.turnStarted)).length.equals(1);
+
+      running = false;
+      pending = [];
+      rows.add(row(18, 'assistant', 'Under the bench.'));
+      frame('message.complete', {'text': 'Under the bench.'});
+      frame('session.info', {'running': false, 'pending': <Object?>[]});
+      await event(
+        ConduitEvents.turnFinished,
+        (it) => it['messageId'] == second.payload['messageId'],
+      );
+      check(
+        (await shown()).skip(2),
+      ).deepEquals([...both, ('assistant', 'Under the bench.', false)]);
+      check(turns.isRunning(_chat)).isFalse();
+    });
+  }
 }

@@ -107,6 +107,10 @@ final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   /// in its chat, with an answer that says so.
   final Set<String> inChat = {};
 
+  /// Where the turn that ended last in each session is stored, by runtime id, until the
+  /// next one begins.
+  final Map<String, HermesTurnRows> ended = {};
+
   /// What comes of the turns that began by themselves, for who follows them.
   final List<HermesHeldEvents> held = [];
 
@@ -448,8 +452,15 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     _queues.held
       ..forEach((held) => held.add(event))
       ..removeWhere((held) => !held.open);
-    if (event.type != 'message.start' || !_rpc.sessionAuthority) return;
     final runtime = event.sessionId;
+    if (event.type == 'message.complete' && runtime != null) {
+      _queues.ended.remove(runtime);
+      if (hermesTurnRows(event.payload['persisted_turn']) case final rows?) {
+        _queues.ended[runtime] = rows;
+      }
+    }
+    if (event.type != 'message.start' || !_rpc.sessionAuthority) return;
+    final before = _queues.ended.remove(runtime);
     final listing = _queues[runtime];
     final turn = listing?.turns
         .where((turn) => turn.id == event.admissionId)
@@ -474,6 +485,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
           socket: _rpc.socketGeneration,
           queuedHere: here,
           events: events,
+          before: before,
         ),
       );
     }
