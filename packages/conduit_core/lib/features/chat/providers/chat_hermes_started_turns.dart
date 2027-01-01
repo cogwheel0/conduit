@@ -8,6 +8,10 @@ final _followed = Expando<HermesStartedTurn>();
 /// Stop ends one at Hermes.
 final followedHermesAnswersProvider = Provider<Map<String, bool>>((_) => {});
 
+/// What stops each of [followedHermesAnswersProvider] at Hermes, and says whether it did.
+final _followedHermesStopsProvider =
+    Provider<Map<String, Future<bool> Function()>>((_) => {});
+
 /// The turn of a message queued here that Hermes began last, in the chat open where this
 /// is read. Each is its own event: no two are equal.
 final class HermesTurnBegunHere {
@@ -71,6 +75,11 @@ Future<bool>? _stopHermesSessionTurn(
   Conversation? chat,
   ChatMessage answer,
 ) {
+  final followed = ref.read(_followedHermesStopsProvider)[answer.id]
+      as Future<bool> Function()?;
+  if (followed != null) {
+    return followed().then((stopped) => stopped || _isRefused(ref));
+  }
   final session = chat?.metadata['hermesSessionId'];
   final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
   return isNativeHermesConversation(chat) &&
@@ -87,14 +96,18 @@ Future<bool>? _stopHermesSessionTurn(
                   scope: 'hermes/cancel',
                   data: {'errorType': error.runtimeType.toString()},
                 );
-                final refused = ref.read(
-                  hermesStopsRefusedProvider.notifier,
-                ) as HermesStopsRefused;
-                refused._add();
-                return false;
+                return _isRefused(ref);
               },
             )
       : null;
+}
+
+/// Counts a Stop that was refused; false. With its chat closed, nobody is left to tell.
+bool _isRefused(dynamic ref) {
+  if (ref.mounted as bool) {
+    (ref.read(hermesStopsRefusedProvider.notifier) as HermesStopsRefused)._add();
+  }
+  return false;
 }
 
 /// What [chat] hears of its Hermes: another one in use, and turns that begin there.
@@ -213,9 +226,14 @@ void _followHermesTurn(
   final cancelToken = CancelToken();
   // Already running at Hermes, so also before this device follows it. It can be another
   // device's: nothing but a Stop ends it there.
+  var isStopped = false;
+  final stops = ref.read(_followedHermesStopsProvider)
+    ..[answerId] = () async => isStopped = await service.stopTurn(started);
   unawaited(
     cancelToken.whenCancel.then((ended) async {
-      if (ended.error == kHermesTurnStopped) await service.stopTurn(started);
+      if (ended.error == kHermesTurnStopped && !isStopped) {
+        await service.stopTurn(started);
+      }
     }),
   );
   unawaited(
@@ -237,6 +255,9 @@ void _followHermesTurn(
         scope: 'hermes/transport',
         data: {'errorType': error.runtimeType.toString()},
       );
-    }).whenComplete(() => followed.remove(answerId)),
+    }).whenComplete(() {
+      followed.remove(answerId);
+      stops.remove(answerId);
+    }),
   );
 }

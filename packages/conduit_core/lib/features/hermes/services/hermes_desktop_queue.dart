@@ -640,19 +640,21 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     follows: started,
   );
 
-  /// Stops [started] at Hermes, followed or not.
-  Future<void> stopTurn(HermesStartedTurn started) async {
+  /// Stops [started] at Hermes, followed or not, and says whether that did.
+  Future<bool> stopTurn(HermesStartedTurn started) async {
     try {
       await _canonicalInterrupt(
         await _resume(started.storedId),
         admissionId: started.turn.id,
       );
+      return true;
     } catch (error) {
       DebugLogger.warning(
         'started-turn-not-stopped',
         scope: 'hermes/queue',
         data: {'errorType': error.runtimeType.toString()},
       );
+      return false;
     }
   }
 
