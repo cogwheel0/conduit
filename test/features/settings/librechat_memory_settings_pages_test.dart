@@ -435,6 +435,7 @@ final class _Surface extends SettingsSurface {
     AppLocalizations l10n,
     String message, {
     bool isError = false,
+    bool foreignWords = false,
   }) async => said.add(message);
 }
 
