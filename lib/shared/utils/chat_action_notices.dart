@@ -83,6 +83,7 @@ VoidCallback? _start(
       // Taken away before, by the answer.
       duration: const Duration(minutes: 5),
       whileMeant: () => underWay.contains(asked),
+      untilDone: true,
     );
   });
   late final ProviderSubscription<Object> owner;

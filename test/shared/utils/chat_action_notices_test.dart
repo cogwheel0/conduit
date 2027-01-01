@@ -8,6 +8,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/chat_action_notices.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -93,7 +94,7 @@ void main() {
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: body),
+          home: AdaptiveScaffold(body: body),
         ),
       ),
     );
@@ -137,7 +138,18 @@ void main() {
     testWidgets('what is said of $what, and holds back none of the '
         'next one\'s', (tester) async {
       final said = find.text(message);
-      final app = await pump(tester, const SizedBox(key: Key('page')));
+      var sent = 0;
+      final app = await pump(
+        tester,
+        Align(
+          key: const Key('page'),
+          alignment: Alignment.bottomCenter,
+          child: TextButton(
+            onPressed: () => sent++,
+            child: const Text('Send'),
+          ),
+        ),
+      );
       final context = tester.element(find.byKey(const Key('page')));
 
       // Before anything is said of it.
@@ -165,6 +177,11 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       expect(said, findsOne);
+      // What is at the bottom of the page doesn't wait for it.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send'));
+      expect(sent, 1);
 
       // While it is said.
       switchTo(app, 'harbour');
