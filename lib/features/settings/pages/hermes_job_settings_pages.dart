@@ -24,13 +24,12 @@ import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../automations/scheduled_task_format.dart';
 import '../../hermes/services/hermes_schedule_text.dart';
-import '../../hermes/widgets/hermes_job_delivery_field.dart'
-    show describeHermesJobDelivery, hermesDeliveryOptionLabel;
-import '../../hermes/widgets/hermes_job_editor.dart' show hermesJobCatchUpLabel;
+import '../../hermes/widgets/hermes_job_labels.dart';
 import '../../hermes/widgets/hermes_session_tile.dart'
     show openHermesSessionReading;
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
+import 'hermes_job_field_refusal.dart';
 import 'hermes_page_ids.dart';
 
 /// Prefix of a scheduled agent's page; its URI-encoded id follows.
@@ -541,13 +540,13 @@ NativeSheetDetailConfig buildHermesJobEditorPage(
     prompt: draft.prompt,
     schedule: draft.schedule,
   );
-  String? errorText(HermesJobFieldError? error, int maximum) =>
-      switch (draft.showErrors ? error : null) {
-        null => null,
-        HermesJobFieldError.required => l10n.requiredFieldHelper,
-        HermesJobFieldError.tooLong => l10n.hermesJobTooLong(maximum),
-        HermesJobFieldError.invalidSchedule => l10n.hermesJobScheduleInvalid,
-      };
+  NativeSheetItemConfig? refusal(
+    String field,
+    HermesJobFieldError? error,
+    int max,
+  ) => draft.showErrors
+      ? hermesJobFieldRefusal(l10n, '$pageId-$field', error, max)
+      : null;
   return NativeSheetDetailConfig(
     id: pageId,
     title: draft.jobId == null
@@ -577,33 +576,30 @@ NativeSheetDetailConfig buildHermesJobEditorPage(
           NativeSheetItemConfig(
             id: hermesJobRowId('name', key),
             title: l10n.name,
-            subtitle: errorText(errors.name, kMaxHermesJobNameCharacters),
             sfSymbol: 'textformat',
             kind: NativeSheetItemKind.textField,
             value: draft.name,
             placeholder: l10n.hermesJobNameHint,
           ),
+          ?refusal('name', errors.name, kMaxHermesJobNameCharacters),
           NativeSheetItemConfig(
             id: hermesJobRowId('prompt', key),
             title: l10n.hermesJobPromptLabel,
-            subtitle: errorText(errors.prompt, kMaxHermesJobPromptCharacters),
             sfSymbol: 'text.bubble',
             kind: NativeSheetItemKind.multilineTextField,
             value: draft.prompt,
             placeholder: l10n.hermesJobPromptHint,
           ),
+          ?refusal('prompt', errors.prompt, kMaxHermesJobPromptCharacters),
           NativeSheetItemConfig(
             id: hermesJobRowId('schedule', key),
             title: l10n.hermesJobScheduleLabel,
-            subtitle: errorText(
-              errors.schedule,
-              kMaxHermesJobScheduleCharacters,
-            ),
             sfSymbol: 'clock',
             kind: NativeSheetItemKind.textField,
             value: draft.schedule,
             placeholder: l10n.hermesJobScheduleHint,
           ),
+          ?refusal('schedule', errors.schedule, kMaxHermesJobScheduleCharacters),
         ],
       ),
       if (scheduling)
