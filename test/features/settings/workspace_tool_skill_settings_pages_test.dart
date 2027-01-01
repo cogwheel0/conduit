@@ -477,6 +477,18 @@ void main() {
       check(rig.closed).deepEquals([_newTool]);
     });
 
+    testWidgets('a typed id is drawn over the one made from the name', (
+      tester,
+    ) async {
+      final rig = await pump(tester);
+      for (final (page, row) in [(_newTool, _toolRow), (_newSkill, _skillRow)]) {
+        await rig.open(page);
+        await rig.change(row('name'), 'Moon Phase');
+        await rig.change(row('id'), 'phase');
+        check(rig.row(page, row('id'))!.value).equals('phase');
+      }
+    });
+
     testWidgets('saves nothing with no source', (tester) async {
       final tools = _Tools();
       final rig = await pump(tester, tools: tools);

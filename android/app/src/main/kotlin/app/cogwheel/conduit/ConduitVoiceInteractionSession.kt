@@ -192,6 +192,7 @@ class ConduitVoiceInteractionSession(context: Context) : VoiceInteractionSession
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
             intent.putExtra(AssistantLaunchAction.EXTRA_START_VOICE_CALL, true)
+            intent.putExtra(AssistantLaunchAction.EXTRA_BY_ASSISTANT, true)
             android.util.Log.d("ConduitVoiceSession", "Voice call flag attached")
 
             context.startActivity(intent)

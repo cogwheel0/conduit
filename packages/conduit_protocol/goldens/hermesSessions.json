@@ -22,5 +22,7 @@
     }
   ],
   "archivedFailed": false,
-  "hiddenScheduledRuns": 4
+  "hiddenScheduledRuns": 4,
+  "canGroupByProject": false,
+  "projectsTooOld": false
 }

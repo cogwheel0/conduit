@@ -19,6 +19,9 @@ internal data class AssistantLaunchAction(
     companion object {
         const val EXTRA_START_VOICE_CALL = "start_voice_call"
         const val EXTRA_START_NEW_CHAT = "start_new_chat"
+
+        /** The assistant asks, not a Quick Settings tile. */
+        const val EXTRA_BY_ASSISTANT = "by_assistant"
         const val EXTRA_FOCUS_COMPOSER = "focus_composer"
         const val EXTRA_SCREEN_CONTEXT = "screen_context"
         const val EXTRA_SCREENSHOT_PATH = "screenshot_path"
@@ -29,6 +32,7 @@ internal data class AssistantLaunchAction(
         private val extras = listOf(
             EXTRA_START_VOICE_CALL,
             EXTRA_START_NEW_CHAT,
+            EXTRA_BY_ASSISTANT,
             EXTRA_FOCUS_COMPOSER,
             EXTRA_SCREEN_CONTEXT,
             EXTRA_SCREENSHOT_PATH
@@ -53,7 +57,13 @@ internal data class AssistantLaunchAction(
             val screenshotPath = intent.getStringExtra(EXTRA_SCREENSHOT_PATH)
             return when {
                 intent.getBooleanExtra(EXTRA_START_VOICE_CALL, false) ->
-                    AssistantLaunchAction("startVoiceCall", null)
+                    AssistantLaunchAction(
+                        "startVoiceCall",
+                        mapOf(
+                            "byAssistant" to
+                                intent.getBooleanExtra(EXTRA_BY_ASSISTANT, false)
+                        )
+                    )
                 intent.getBooleanExtra(EXTRA_START_NEW_CHAT, false) ->
                     AssistantLaunchAction(
                         "startNewChat",

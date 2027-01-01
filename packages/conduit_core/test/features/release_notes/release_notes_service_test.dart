@@ -48,17 +48,18 @@ void main() {
     check(decision.currentVersion).equals('dev');
   });
 
-  test('older version shows all baked notes since last seen version', () {
+  test('older version shows all baked notes since last seen version, '
+      'newest first', () {
     final decision = service.evaluate(
       currentVersion: '3.4.0',
       lastSeenVersion: '3.3.1',
-      notes: [note('3.4.0'), note('3.3.2'), note('3.3.1')],
+      notes: [note('3.3.1'), note('3.3.2'), note('3.4.0')],
     );
 
     check(decision.type).equals(ReleaseNotesDecisionType.show);
     check(decision.previousVersion).equals('3.3.1');
     check(decision.notes.map((release) => release.version))
-        .deepEquals(['3.3.2', '3.4.0']);
+        .deepEquals(['3.4.0', '3.3.2']);
   });
 
   test('missing baked note still advances current version', () {

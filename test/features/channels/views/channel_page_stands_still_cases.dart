@@ -192,7 +192,7 @@ void _standsStill() {
         tester,
       ) async {
         await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
-          final (container, _, _) = await opened(tester, 500);
+          final (container, _, _) = await opened(tester, 540);
           Map<int, Rect> rows() => {
             for (var hour = 17; hour >= 0; hour--)
               if (find.byKey(ValueKey('m-$hour')).evaluate().isNotEmpty)

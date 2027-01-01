@@ -10,6 +10,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, leaveAllHermesAnswersRunning;
@@ -61,6 +62,8 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
+    show HermesDesktopEvent;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart';
@@ -78,6 +81,9 @@ import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/features/hermes/models/hermes_project.dart';
+import 'package:conduit_core/features/hermes/services/hermes_project_places_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
 
 import 'package:conduit_core/providers/host_ports.dart';
@@ -92,6 +98,7 @@ export 'package:conduit_core/features/hermes/models/hermes_run_key.dart';
 export 'package:conduit_core/features/hermes/providers/hermes_jobs.dart';
 
 part 'hermes_connection_save.dart';
+part 'hermes_projects.dart';
 part 'hermes_session_changes.dart';
 part 'hermes_session_lists.dart';
 
@@ -2958,27 +2965,6 @@ Map<String, String>? alignHermesForkedMessageIds(
   return mapping;
 }
 
-/// Where [config]'s set-aside chats are kept: its saved connection (none
-/// for one saved before connections had ids), its endpoint, and on the
-/// Desktop Gateway its profile. Session ids belong to one server and
-/// profile, so an endpoint edited or a profile switched looks up none of the
-/// other's chats, and finds them again when switched back.
-String hermesSetAsideScope(HermesConfig config) => jsonEncode([
-  config.connectionId ?? '',
-  HermesConfigController.connectionEndpoint(config.baseUrl) ?? config.baseUrl,
-  if (config.mode == HermesBackendMode.desktopGateway) config.desktopProfile,
-]);
-
-/// Whether set-aside [scope] belongs to saved connection [connectionId].
-bool hermesSetAsideScopeOfConnection(String scope, String connectionId) {
-  try {
-    final parts = jsonDecode(scope);
-    return parts is List && parts.isNotEmpty && parts.first == connectionId;
-  } catch (_) {
-    return false;
-  }
-}
-
 /// The latest title known here for each session of the Hermes connection
 /// [service] serves: from the session lists read, renames made here, and the
 /// titles a Desktop gateway announces, whichever came last. A plain map in
@@ -3072,10 +3058,12 @@ class HermesSessionsController
           .firstOrNull;
       if (open != null) adoptHermesSessionTitle(ref, open.id, open.title);
     }
-    return hermesReadFrom(service, [
+    final listed = hermesReadFrom(service, [
       for (final session in sessions)
         if (!session.archived && !session.hidden) session,
     ]);
+    if (!replaced) ref.read(hermesProjectsProvider.notifier)._listed(service, listed);
+    return listed;
   }
 
   /// Pins or unpins [session].
