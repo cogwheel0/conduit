@@ -205,6 +205,72 @@ void main() {
     });
   }
 
+  // A window can press both while its chat is still read.
+  for (final (edits, authority, stopFirst) in [
+    for (final edits in [false, true])
+      for (final authority in [false, true])
+        for (final stopFirst in [false, true]) (edits, authority, stopFirst),
+  ]) {
+    test('while its chat opens, ${edits ? 'an edit' : 'a regenerate'} '
+        '${stopFirst ? 'pressed after Stop goes out' : 'that Stop follows sends nothing'}'
+        '${authority ? ' to a session authority' : ''}', () async {
+      final (:runtime, :gateway, :hermes, :turns, :told, :agent, :before, :scope) =
+          await _opened(authority: authority);
+      final model = await agent.future;
+      // Another process, which has the chat not open yet.
+      final fresh = TurnsService(runtime.container, EventBus(), hermes: hermes);
+      addTearDown(fresh.dispose);
+      final opening = (
+        matches: (Object? _) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      gateway.holds['GET /api/sessions/sess-1/messages?order=latest'] = opening;
+      final read = fresh.holdScope(chat);
+      await opening.arrived.future;
+      Future<void> ask() => check(
+        edits
+            ? fresh.edit(
+                EditTurn(
+                  chatId: chat,
+                  messageId: before.first.id,
+                  text: 'Which wind?',
+                  model: model,
+                ),
+              )
+            : fresh.regenerate(
+                RegenerateTurn(
+                  chatId: chat,
+                  messageId: before.last.id,
+                  model: model,
+                ),
+              ),
+      ).throws<RpcError>(
+        // This Hermes refuses what it gets.
+        (it) => it
+            .has((it) => it.args['reason'], 'reason')
+            .equals(stopFirst ? null : 'stopped'),
+      );
+      final Future<void> stopped, ended;
+      if (stopFirst) {
+        stopped = fresh.stop(chat);
+        ended = ask();
+      } else {
+        ended = ask();
+        stopped = fresh.stop(chat);
+      }
+      await pumpEventQueue();
+      opening.release.complete();
+      await read;
+      await stopped;
+      await ended;
+      await pumpEventQueue();
+      check(gateway.paramsOf('prompt.submit')).length.equals(stopFirst ? 1 : 0);
+      if (!stopFirst) check(gateway.paramsOf('session.mutate')).isEmpty();
+      fresh.releaseScope(chat);
+    });
+  }
+
   // The Mac's Stop. Hermes keeps the question and its answer, as it hears of nothing.
   for (final (edits, authority, at) in [
     for (final edits in [false, true])
@@ -258,7 +324,7 @@ void main() {
       ]).isEmpty();
       check(told).isEmpty();
       check(turns.isRunning(chat)).isFalse();
-    }, timeout: const Timeout(Duration(seconds: 20)));
+    });
   }
 
   test('a regenerate ends where Hermes\'s settings change before it is sent', () async {
@@ -291,7 +357,7 @@ void main() {
     await ended;
     check(turns.isRunning(chat)).isFalse();
     check(gateway.paramsOf('prompt.submit')).isEmpty();
-  }, timeout: const Timeout(Duration(seconds: 20)));
+  });
 
   test('a regenerate whose model switch is declined ends with the note on it, and '
       'the chat goes on', () async {
@@ -309,5 +375,5 @@ void main() {
     check(told).contains('turn.completed');
     check(turns.isRunning(chat)).isFalse();
     check(gateway.paramsOf('prompt.submit')).isEmpty();
-  }, timeout: const Timeout(Duration(seconds: 20)));
+  });
 }

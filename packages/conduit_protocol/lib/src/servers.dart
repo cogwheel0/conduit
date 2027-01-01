@@ -220,6 +220,10 @@ enum ServerAddressProblemCode {
   /// Not tried: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+
+  /// The server's device turned this one away on the tailnet.
+  tailscaleNotAllowed,
+
   /// Not tried: a list of saved servers could not be read.
   savedServersUnread,
   notOpenWebUi,
@@ -602,7 +606,8 @@ abstract class ServerAddressEditResult with _$ServerAddressEditResult {
 }
 
 /// Payload of `servers.changed`: a saved server's name or addresses
-/// changed, or which of them is in use. Fetch `servers.addresses.list`.
+/// changed, or which of them is in use (fetch `servers.addresses.list`), or
+/// whether the core can reach it (`servers.status`).
 @freezed
 abstract class ServersChanged with _$ServersChanged {
   const factory ServersChanged({String? serverId}) = _ServersChanged;

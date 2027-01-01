@@ -1742,6 +1742,7 @@ class HermesSettingsPages extends SettingsPageModule {
         tailscaleAlwaysNotConnected: l10n.tailscaleAlwaysNotConnected,
         tailscaleAlwaysNotInBuild: l10n.tailscaleAlwaysNotInBuild,
         tailscaleAlwaysNoRoute: l10n.tailscaleAlwaysNoRoute,
+        tailscaleNotAllowed: l10n.tailscaleNotAllowed,
         savedServersUnread: l10n.savedServersUnread,
         persistenceFailed: l10n.directConnectionSaveFailed,
         activationFailed: l10n.hermesOnboardingFailed,

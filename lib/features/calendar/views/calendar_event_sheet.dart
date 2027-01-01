@@ -212,7 +212,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final zone = ref.watch(calendarZoneProvider);
-    ref.watch(calendarAgendaProvider);
+    final agenda = ref.watch(calendarAgendaProvider);
     final state = _state;
     final calendar = state.calendar;
     final shown = state.shown;
@@ -277,6 +277,14 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
             key: const Key('calendar-event-gone'),
             style: theme.bodySmall?.copyWith(color: theme.error),
           )
+        : state.unsure
+        ? agenda.isLoading || loading
+              ? null
+              : Text(
+                  l10n.calendarLoadFailed,
+                  key: const Key('calendar-event-unsure'),
+                  style: theme.bodySmall?.copyWith(color: theme.textSecondary),
+                )
         : !canEdit && !loading
         ? Text(
             invited

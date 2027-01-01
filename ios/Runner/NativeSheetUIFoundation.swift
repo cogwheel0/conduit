@@ -168,9 +168,16 @@ final class NativeSheetTheme {
             tableView.reloadData()
         } else if let collectionView = view as? UICollectionView {
             collectionView.backgroundColor = background
+            // Read again, a list has nothing chosen: a month would lose its day's mark.
+            let chosen = collectionView.indexPathsForSelectedItems ?? []
             collectionView.reloadData()
+            for item in chosen {
+                collectionView.selectItem(at: item, animated: false, scrollPosition: [])
+            }
         } else if let noResults = view as? NativeSheetNoResultsLabel {
             noResults.textColor = secondaryForeground
+        } else if let notice = view as? NativeSheetNoticeCard {
+            notice.applyTheme()
         }
 
         view.setNeedsDisplay()

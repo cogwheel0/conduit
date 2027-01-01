@@ -709,6 +709,7 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
       'SSO navigation request: ${webViewOriginForLog(url?.toString())}',
       scope: 'auth/sso',
     );
+    if (leadsToAnotherApp(url)) return NavigationActionPolicy.CANCEL;
     final stopped = await _gate?.stops(
       request,
       stop,

@@ -6100,6 +6100,7 @@
   "serverTakesHttpsOnly": "Este servidor solo acepta mensajes en su dirección https. Cambia su dirección en Ajustes › Cuentas › Direcciones.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
+  "tailscaleNotAllowed": "Conduit no tiene permiso para acceder a este servidor a través de tu tailnet. Revisa las reglas de acceso del tailnet.",
   "savedServersUnread": "Conduit no puede conectarse porque no pudo leer tu lista de servidores guardados: reinicia Conduit o cambia el Enrutamiento Tailscale de este servidor a Solo directo.",
   "webPageServersUnread": "No se puede mostrar esta página porque Conduit no pudo leer tu lista de servidores guardados. Reinicia Conduit.",
   "tailscaleAlwaysNotSavedNotConnected": "Sin cambios: Siempre necesita Tailscale, y Tailscale no está conectado.",

@@ -14,6 +14,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/socket_service.dart' show SocketService;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -52,6 +53,12 @@ final class _MayBeAway implements HttpClientAdapter {
   /// Holds back the answer to the next request for the settings, as they are then.
   Completer<void> Function()? holdNext;
 
+  /// A proxy in front of it answers in its place.
+  bool badGateway = false;
+
+  /// Every request so far.
+  int asked = 0;
+
   /// Only its `/api/config` can't be read.
   bool configAway = false;
 
@@ -66,6 +73,8 @@ final class _MayBeAway implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    asked++;
+    if (badGateway) return ResponseBody.fromString('<html></html>', 502);
     await silent?.future;
     final config = options.path.endsWith('/api/config');
     if (_away || config && configAway) {
@@ -94,6 +103,32 @@ final class _MayBeAway implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) => _server.close(force: force);
+}
+
+/// The live connection to the server of account [id], and what the host tells of it.
+final class _Socket implements SocketService {
+  _Socket(String id, this._events)
+    : serverConfig = ServerConfig(
+        id: id,
+        name: 'Interface',
+        url: 'https://example.test',
+      );
+
+  final EventBus _events;
+
+  @override
+  final ServerConfig serverConfig;
+
+  @override
+  bool isConnected = false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  void says({required bool connected}) {
+    isConnected = connected;
+    _events.emit(ConduitEventSpecs.socketHealth, null);
+  }
 }
 
 /// `settings.interface` and `settings.setInterface` over an Open WebUI
@@ -388,6 +423,158 @@ void main() {
     );
     server.away = false;
     await off.future;
+  });
+
+  group('started without the server, which is back before the app finds itself '
+      'offline', () {
+    late _MayBeAway server;
+    late _Socket socket;
+    late CoreSettingsService settings;
+    late ProviderContainer container;
+    late String inUse;
+    late int told;
+    late Completer<void> word;
+    setUp(() async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      for (final account in ['harbour', 'orchard']) {
+        await keepInterfaceSettings(account, const InterfaceSettings());
+      }
+      server = _MayBeAway(const {
+        'ui': <String, dynamic>{'widescreenMode': true, 'speechAutoSend': true},
+      });
+      inUse = 'harbour';
+      final events = EventBus();
+      socket = _Socket('harbour', events);
+      container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith((ref) {
+            final api = ApiService(
+              serverConfig: ServerConfig(
+                id: inUse,
+                name: 'Interface',
+                url: 'https://example.test',
+              ),
+              workerManager: WorkerManager(),
+              authToken: 'account-a',
+            );
+            api.dio.httpClientAdapter = server;
+            return api;
+          }),
+          isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
+          socketServiceProvider.overrideWithValue(socket),
+        ],
+      );
+      addTearDown(container.dispose);
+      // As the host holds it.
+      container.listen(isOnlineProvider, (_, _) {});
+      told = 0;
+      word = Completer<void>();
+      events.attach('window', (envelope) {
+        if (envelope.event != ConduitEvents.settingsInterfaceChanged) return;
+        told++;
+        word.complete();
+        word = Completer<void>();
+      });
+      settings = CoreSettingsService(container, events: events);
+      addTearDown(settings.dispose);
+    });
+
+    Future<void> startsWithout(void Function(bool away) goes) async {
+      goes(true);
+      final kept = await settings.interface();
+      await pumpEventQueue();
+      check((kept.keptOnly, kept.widescreenMode)).equals((true, false));
+      check(told).equals(0);
+    }
+
+    for (final (how, goes) in [
+      ('it refused connections', (bool away) => server.away = away),
+      ('a proxy answered for it', (bool away) => server.badGateway = away),
+    ]) {
+      test('$how: the settings are read as the live connection is up, and told '
+          'once', () async {
+        await startsWithout(goes);
+        socket.says(connected: false);
+        goes(false);
+        final first = word.future;
+        socket.says(connected: true);
+        await first;
+        final said = await settings.interface();
+        check([said.keptOnly, said.widescreenMode, said.speechAutoSend])
+            .deepEquals([false, true, true]);
+        await pumpEventQueue();
+        final asked = server.asked;
+        socket
+          ..says(connected: true)
+          ..says(connected: false)
+          ..says(connected: true);
+        await pumpEventQueue();
+        check(told, because: 'said in this run').equals(1);
+        check(server.asked).equals(asked);
+      });
+    }
+
+    test('while it still fails, only a connection asks, no heartbeat', () async {
+      await startsWithout((away) => server.badGateway = away);
+      final asked = server.asked;
+      socket.says(connected: true);
+      await pumpEventQueue();
+      final once = server.asked;
+      check(once).isGreaterThan(asked);
+      socket
+        ..says(connected: true)
+        ..says(connected: true);
+      await pumpEventQueue();
+      check(server.asked).equals(once);
+      check(told).equals(0);
+    });
+
+    test('found offline meanwhile, the windows hear no more than without the '
+        'live connection', () async {
+      await startsWithout((away) => server.away = away);
+      server.reachable = (now) => container.read(_online.notifier).now = now;
+      server.away = true;
+      await pumpEventQueue();
+      final online = word.future;
+      server.away = false;
+      await online;
+      final first = word.future;
+      socket.says(connected: true);
+      // As a window does.
+      unawaited(settings.interface());
+      await first;
+      // Another read of this run, after those two.
+      await settings.interface();
+      await pumpEventQueue();
+      check(told, because: 'online, and the first word').equals(2);
+    });
+
+    test('the live connection of another account than the one in use says '
+        'nothing', () async {
+      await startsWithout((away) => server.away = away);
+      inUse = 'orchard';
+      container.invalidate(apiServiceProvider);
+      server.away = false;
+      final asked = server.asked;
+      socket.says(connected: true);
+      await pumpEventQueue();
+      check(server.asked).equals(asked);
+      check(told).equals(0);
+      // Asked for now, it still is the other one's.
+      server.away = true;
+      check((await settings.interface()).keptOnly).isTrue();
+      await pumpEventQueue();
+      server.away = false;
+      final before = server.asked;
+      socket
+        ..says(connected: false)
+        ..says(connected: true);
+      await pumpEventQueue();
+      check(server.asked).equals(before);
+      check(told).equals(0);
+      check((await settings.interface()).keptOnly).isTrue();
+    });
   });
 
   test('a window hears that the server has answered in this run, also where '

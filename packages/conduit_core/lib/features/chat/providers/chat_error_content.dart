@@ -100,6 +100,7 @@ String? _ownErrorText(Object e) {
         kTailscaleNotConnectedMessage,
       ChatBackendNotReady.tailscaleNotInBuild => kTailscaleNotInBuildMessage,
       ChatBackendNotReady.tailscaleNoRoute => kTailscaleNoRouteMessage,
+      ChatBackendNotReady.tailscaleNotAllowed => kTailscaleNotAllowedMessage,
       ChatBackendNotReady.savedServersUnread => kSavedServersUnreadMessage,
       _ => null,
     };

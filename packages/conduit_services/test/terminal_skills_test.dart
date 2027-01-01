@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -15,6 +16,8 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -29,6 +32,8 @@ final class _Web implements HttpClientAdapter {
   /// A terminal of the person's own, by its address.
   final String own;
   final asked = <RequestOptions>[];
+  bool terminalsFail = false;
+  bool ownIsOn = true;
 
   /// The machine skills were asked of, and for which chat.
   List<(String, Object?)> get machines => [
@@ -71,7 +76,7 @@ final class _Web implements HttpClientAdapter {
               'url': own,
               'name': 'Own shell',
               'key': 'k',
-              'enabled': true,
+              'enabled': ownIsOn,
               'config': {'enable': true},
             },
           ],
@@ -107,11 +112,16 @@ final class _Web implements HttpClientAdapter {
       '/api/v1/terminals/loom/skills' => [
         {'id': 'terminal:weave', 'name': 'Weave'},
       ],
+      final path when path.endsWith('/api/config') => {
+        'features': {'desktop': true, 'browser': true},
+      },
       _ => const <String, Object?>{},
     };
     return ResponseBody.fromString(
       jsonEncode(body),
-      200,
+      terminalsFail && options.uri.path.startsWith('/api/v1/terminals')
+          ? 503
+          : 200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },
@@ -129,6 +139,14 @@ final class _NoFolders extends Folders {
 
 const _tide = Model(id: 'tide', name: 'Tide');
 final _hermes = hermesSyntheticModel();
+
+/// The chats with a coding agent, on a terminal of its own.
+const agents = {
+  'agent-in-shed': 'agent:quay:claude-code:tide',
+  'agent-alone': 'agent:loom:claude-code:tide',
+  'lost-agent-in-shed': 'agent:gone:claude-code:tide',
+  'unlisted-agent-in-shed': 'agent:quay:claude-code:tide',
+};
 
 final class _Models extends Models {
   @override
@@ -154,13 +172,28 @@ final class _Tide extends SelectedModel {
   Model? build() => _tide;
 }
 
-Conversation _chat(String id, {String? folderId}) => Conversation(
+Conversation _chat(String id, {String? folderId, String? model}) => Conversation(
   id: id,
   title: 'Tides',
   createdAt: DateTime.utc(2026),
   updatedAt: DateTime.utc(2026),
   folderId: folderId,
+  model: model,
 );
+
+final class _NothingKept implements OptimizedStorageService {
+  @override
+  Future<List<Tool>> getLocalTools() async => const [];
+
+  @override
+  Future<void> saveLocalTools(List<Tool> tools) async {}
+
+  @override
+  Future<bool> getReviewerMode() async => false;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 final class _Quay extends SelectedTerminalId {
   @override
@@ -171,6 +204,8 @@ void main() {
   late _Web web;
   late ComposerService composer;
   late ProviderContainer container;
+  late TerminalsService terminals;
+  late ComputerRpcService computer;
   late List<String> askedOwn;
 
   setUp(() async {
@@ -204,10 +239,13 @@ void main() {
         isAuthenticatedProvider2.overrideWithValue(true),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         foldersProvider.overrideWith(_NoFolders.new),
+        optimizedStorageServiceProvider.overrideWithValue(_NothingKept()),
+        userPermissionsProvider.overrideWith((ref) => <String, dynamic>{}),
         selectedTerminalIdProvider.overrideWith(_Quay.new),
         terminalSkillsSupportedProvider.overrideWithValue(true),
         modelsProvider.overrideWith(_Models.new),
         selectedModelProvider.overrideWith(_Tide.new),
+        computerEnabledProvider.overrideWithValue(true),
       ],
     );
     addTearDown(container.dispose);
@@ -220,10 +258,15 @@ void main() {
               folderId: switch (id) {
                 'in-shed' => 'shed',
                 'in-yard' => 'yard',
+                'in-attic' => 'attic',
+                _ when id.endsWith('agent-in-shed') => 'shed',
                 _ => null,
               },
+              model: agents[id],
             ),
       modelNow: (id) async => switch (id) {
+        'unlisted-agent-in-shed' => throw StateError('no list'),
+        _ when agents.containsKey(id) => agents[id]!,
         'on-quiet' => 'quiet',
         'on-hermes' => _hermes.id,
         'refused' => throw StateError('its model is gone'),
@@ -231,6 +274,16 @@ void main() {
       },
     );
     await container.read(modelsProvider.future);
+    terminals = TerminalsService(
+      container,
+      fixedMachineOf: composer.fixedMachineOf,
+    );
+    addTearDown(terminals.dispose);
+    computer = ComputerRpcService(
+      container,
+      fixedMachineOf: composer.fixedMachineOf,
+    );
+    addTearDown(computer.dispose);
   });
 
   test('a search that names no chat lists the server\'s alone', () async {
@@ -374,4 +427,95 @@ void main() {
           .deepEquals([if (made != null) 'terminal:$made']);
     });
   }
+
+  for (final (what, chat, machine) in [
+    (
+      'a saved chat, one made for each chat',
+      const ComposerOptionsQuery(chatId: 'in-yard'),
+      const FolderTerminal(id: 'kiln', name: 'Kiln'),
+    ),
+    (
+      'a saved chat, one for all',
+      const ComposerOptionsQuery(chatId: 'in-shed'),
+      const FolderTerminal(id: 'loom', name: 'Loom room'),
+    ),
+    (
+      'a new chat, one made for each chat: not yet',
+      const ComposerOptionsQuery(folderId: 'yard'),
+      const FolderTerminal(name: 'kiln'),
+    ),
+    (
+      'a saved chat, one the account can\'t use',
+      const ComposerOptionsQuery(chatId: 'in-attic'),
+      const FolderTerminal(name: 'gone'),
+    ),
+  ]) {
+    test('the message box names its folder\'s machine in $what', () async {
+      check((await composer.options(chat)).folderTerminal).equals(machine);
+    });
+  }
+
+  test('in a saved chat the folder\'s machine is taken as usable while the '
+      'terminals can\'t be read', () async {
+    web.terminalsFail = true;
+    check(
+      (await composer.options(const ComposerOptionsQuery(chatId: 'in-yard')))
+          .folderTerminal,
+    ).equals(const FolderTerminal(id: 'kiln', name: 'kiln'));
+  });
+
+  for (final (what, chatId, chosen, machine) in [
+    ('in a folder with a machine for all', 'in-shed', true, 'loom'),
+    ('in a folder with one for each chat', 'in-yard', true, 'kiln'),
+    ('in such a folder, with none chosen', 'in-shed', false, 'loom'),
+    // As before there were folders with machines.
+    ('in no folder', 'chat-1', true, 'quay'),
+    ('in no folder, with none chosen', 'chat-1', false, null),
+    ('in a folder whose machine is gone', 'in-attic', true, 'quay'),
+    ('in such a folder, with none chosen', 'in-attic', false, null),
+    // Its folder may hold it to another.
+    ('that can\'t be read', 'unread', true, null),
+    ('with an agent, in a folder with another', 'agent-in-shed', false, 'quay'),
+    ('with an agent, unlisted', 'unlisted-agent-in-shed', false, 'quay'),
+    ('with an agent, another chosen', 'agent-alone', true, 'loom'),
+    ('with an agent whose own is gone', 'lost-agent-in-shed', true, null),
+  ]) {
+    test('a file an answer shows and Computer are on the machine of a chat '
+        '$what: $machine', () async {
+      web.ownIsOn = false;
+      if (!chosen) {
+        container.read(selectedTerminalIdProvider.notifier).clear();
+      }
+      check((await terminals.servers(chatId)).selectedId).equals(machine);
+      check(await computer.status(chatId)).equals(
+        ComputerStatus(
+          enabled: true,
+          desktop: machine != null,
+          browser: machine != null,
+        ),
+      );
+      check([
+        for (final it in web.asked)
+          if (it.uri.pathSegments case [
+            _,
+            _,
+            'terminals',
+            final id,
+            'api',
+            'config',
+          ])
+            id,
+      ]).deepEquals([?machine]);
+    });
+  }
+
+  test(
+    'with none chosen, no Computer is offered on one that is switched on',
+    () async {
+      container.read(selectedTerminalIdProvider.notifier).clear();
+      check(await computer.status('chat-1'))
+          .equals(const ComputerStatus(enabled: true));
+      check(askedOwn).isEmpty();
+    },
+  );
 }

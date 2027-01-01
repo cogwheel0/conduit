@@ -302,7 +302,10 @@ final class SentMessage {
   }
 
   Future<void> _tell(SentWords Function(SentWords words) more) async {
-    if (_over) return;
+    if (!_over) await _write(more);
+  }
+
+  Future<void> _write(SentWords Function(SentWords words) more) async {
     await Future.wait([
       for (final row in _rows)
         () {
@@ -375,9 +378,13 @@ final class SentMessage {
   /// Its server's own history shows that it never got it: its words are in the draft
   /// at once, as any that were not sent.
   Future<void> neverTaken() async {
-    await _tell((words) => words.at(null));
-    await putBack();
+    await _write((words) => words.at(null));
+    notSent();
+    if (!_messages._closing) await _readAgain?.call();
   }
+
+  /// Nobody knows yet whether Hermes has it: its history will say.
+  bool isOpen = false;
 
   /// [notSent], and in the draft again at once.
   Future<void> putBack() async {

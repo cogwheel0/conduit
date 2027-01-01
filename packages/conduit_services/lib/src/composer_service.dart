@@ -40,9 +40,16 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesConfigProvider,
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
-    show isTerminalAgentModel, isTerminalAgentModelId;
+    show
+        isTerminalAgentModel,
+        isTerminalAgentModelId,
+        parseTerminalAgentModelId;
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
-    show TerminalServerInfo, terminalPageScopeId;
+    show
+        HalfReadTerminalServers,
+        TerminalServerInfo,
+        isSavedTerminalChatScopeId,
+        terminalPageScopeId;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         folderMachineFor,
@@ -295,6 +302,7 @@ final class ComposerService {
     final folderTerminal = await _folderTerminal(
       chatId == null ? query.folderId : conversation?.folderId,
       account,
+      chatId: chatId,
     );
     // Where this message's files go is the core's to say; the composer draws
     // it and holds no rule of its own. Not known -- the chat named but not
@@ -539,12 +547,14 @@ final class ComposerService {
   /// The machine [folderId]'s folder holds its chats to (Open WebUI 0.13.5),
   /// as the chat's turns use it ([chatFolderMachineProvider]). The server's
   /// folder list carries no folder settings, so the folder is read again
-  /// first; its cached settings stand when that fails or is slow. [servers]
-  /// are those the chat may use, where they are known; else those a new one
-  /// may.
+  /// first; its cached settings stand when that fails or is slow. It is one of
+  /// [servers], those the chat may use, where the caller has them. Else they are
+  /// read: for the saved chat [chatId] its own, as it may use some that a new one
+  /// may not.
   Future<FolderTerminal?> _folderTerminal(
     String? folderId,
     AccountScope account, {
+    String? chatId,
     List<TerminalServerInfo>? servers,
   }) async {
     if (folderId == null || folderId.isEmpty || !account.isCurrent) {
@@ -588,10 +598,23 @@ final class ComposerService {
     } on Object {
       return null;
     }
+    if (folderMachineFor(folder, null) == null) return null;
     try {
-      // A list that failed is tried again meanwhile: nothing to wait for.
-      if (servers == null &&
-          !_container.read(terminalAvailableServersProvider).retrying) {
+      if (servers != null) {
+        // Known.
+      } else if (chatId != null && isSavedTerminalChatScopeId(chatId)) {
+        final service = _container.read(terminalServiceProvider);
+        final listed = await service?.getAvailableServers().timeout(
+          _folderReadWait,
+        );
+        // Half a list doesn't say that the machine is gone.
+        if (listed is! HalfReadTerminalServers) {
+          servers = listed
+              ?.where((server) => server.isAvailableForChatScope(chatId))
+              .toList();
+        }
+        // A list that failed is tried again meanwhile: nothing to wait for.
+      } else if (!_container.read(terminalAvailableServersProvider).retrying) {
         servers = await readFirstAnswer(
           _container,
           terminalAvailableServersProvider,
@@ -606,6 +629,44 @@ final class ComposerService {
   }
 
   static const _folderReadWait = Duration(seconds: 3);
+
+  /// The machine that the saved chat [chatId] is held to: a coding agent's own,
+  /// wherever the chat is, as its turns run there ([terminalIdForModelRequest]), or
+  /// else its folder's. Null where neither is, and where the account can't use the
+  /// folder's: the terminal chosen for chats counts then. A chat that can't be read
+  /// is `unread`: it may be held to a machine, so no other may be taken for it.
+  Future<({String? id, bool unread})> fixedMachineOf(String chatId) async {
+    if (!isSavedTerminalChatScopeId(chatId)) return (id: null, unread: false);
+    final account = AccountScope.capture(_container);
+    final read = await _conversation(chatId);
+    if (read.unread) return (id: null, unread: true);
+    final folder = await _folderTerminal(
+      read.chat?.folderId,
+      account,
+      chatId: chatId,
+    );
+    // An agent has its conversation to itself: no other chat can be one's.
+    final saved = read.chat?.model;
+    final agents = folder != null || isTerminalAgentModelId(saved)
+        ? await _agentTerminalIn(chatId, saved: saved)
+        : null;
+    return (
+      id: account.isCurrent ? agents ?? folder?.id : null,
+      unread: false,
+    );
+  }
+
+  /// The terminal of the coding agent that a turn in [chatId] runs with, if any:
+  /// while that can't be said, of the one the chat was [saved] with.
+  Future<String?> _agentTerminalIn(String chatId, {String? saved}) async {
+    String? model;
+    try {
+      model = await _modelNow?.call(chatId);
+    } on Object {
+      model = saved;
+    }
+    return parseTerminalAgentModelId(model)?.terminalId;
+  }
 
   /// Whether a voice call may start with [model]: the core's admission, as
   /// the phone's launcher reads it. Hermes' secrets load at start; a Hermes

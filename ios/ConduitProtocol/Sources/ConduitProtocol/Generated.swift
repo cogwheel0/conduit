@@ -16205,9 +16205,10 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// again, so only Remove is offered.
   public var parentGone: Bool
   /// Why it waits, when that is its server being set to always use
-  /// Tailscale while Tailscale can't reach it, or a list of saved servers
-  /// that could not be read: the refusal's `reason` (`off`, `needsLogin`,
-  /// `notInBuild`, `noRoute`, `savedServersUnread`, …), as an `RpcError` of
+  /// Tailscale while Tailscale can't reach it, its device turning this one
+  /// away on the tailnet, or a list of saved servers that could not be read:
+  /// the refusal's `reason` (`off`, `needsLogin`, `notInBuild`, `noRoute`,
+  /// `notAllowed`, `savedServersUnread`, …), as an `RpcError` of
   /// `net.tailscaleNotConnected` names it. A screen then says that instead
   /// of waiting for the server to be reachable. Null otherwise, and while
   /// the refusal is still pending (the node starting).
@@ -37322,25 +37323,30 @@ public struct NotePageDto: Codable, Equatable, Sendable {
 }
 
 /// Params for `notes.get` and `notes.discardDraft`: the note, and the page (by
-/// default the main page). [accountId]: as in [NoteRef].
+/// default the main page). [accountId]: as in [NoteRef]. With [newest] `notes.get`
+/// asks the server before it takes the note stored here.
 public struct NoteOpen: Codable, Equatable, Sendable {
   public var id: String
   public var pageId: String?
+  public var newest: Bool
   public var accountId: String?
 
   public init(
     id: String,
     pageId: String? = nil,
+    newest: Bool = false,
     accountId: String? = nil
   ) {
     self.id = id
     self.pageId = pageId
+    self.newest = newest
     self.accountId = accountId
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case pageId
+    case newest
     case accountId
   }
 
@@ -37348,6 +37354,7 @@ public struct NoteOpen: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.newest = try container.decodeIfPresent(Bool.self, forKey: .newest) ?? false
     self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
@@ -37355,6 +37362,7 @@ public struct NoteOpen: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encode(self.newest, forKey: .newest)
     try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
@@ -41530,6 +41538,8 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
   /// Not tried: the server is set to Always use Tailscale, which has no route
   /// to its address.
   case tailscaleAlwaysNoRoute
+  /// The server's device turned this one away on the tailnet.
+  case tailscaleNotAllowed
   /// Not tried: a list of saved servers could not be read.
   case savedServersUnread
   case notOpenWebUi
@@ -41577,6 +41587,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case "tailscaleAlwaysNotConnected": self = .tailscaleAlwaysNotConnected
     case "tailscaleAlwaysNotInBuild": self = .tailscaleAlwaysNotInBuild
     case "tailscaleAlwaysNoRoute": self = .tailscaleAlwaysNoRoute
+    case "tailscaleNotAllowed": self = .tailscaleNotAllowed
     case "savedServersUnread": self = .savedServersUnread
     case "notOpenWebUi": self = .notOpenWebUi
     case "serverUnavailable": self = .serverUnavailable
@@ -41620,6 +41631,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case .tailscaleAlwaysNotConnected: return "tailscaleAlwaysNotConnected"
     case .tailscaleAlwaysNotInBuild: return "tailscaleAlwaysNotInBuild"
     case .tailscaleAlwaysNoRoute: return "tailscaleAlwaysNoRoute"
+    case .tailscaleNotAllowed: return "tailscaleNotAllowed"
     case .savedServersUnread: return "savedServersUnread"
     case .notOpenWebUi: return "notOpenWebUi"
     case .serverUnavailable: return "serverUnavailable"
@@ -42575,7 +42587,8 @@ public struct ServerAddressEditResult: Codable, Equatable, Sendable {
 }
 
 /// Payload of `servers.changed`: a saved server's name or addresses
-/// changed, or which of them is in use. Fetch `servers.addresses.list`.
+/// changed, or which of them is in use (fetch `servers.addresses.list`), or
+/// whether the core can reach it (`servers.status`).
 public struct ServersChanged: Codable, Equatable, Sendable {
   public var serverId: String?
 
@@ -53288,7 +53301,8 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   /// tailnet address while inbuilt Tailscale is on) and the node is not
   /// ready, or has no route to a server set to Always, so the request was not
   /// sent. `args.reason` says why: starting, needsLogin, error, off,
-  /// notInBuild or noRoute; or savedServersUnread, when a list of saved
+  /// notInBuild or noRoute; notAllowed, when the server's device turned this
+  /// one away on the tailnet; or savedServersUnread, when a list of saved
   /// servers that may hold a server set to Always could not be read.
   ///
   /// `net.tailscaleNotConnected`
@@ -59194,8 +59208,8 @@ public enum EventNames {
   /// added, switched to, signed in to or removed, from any window. Payload
   /// [AccountsChanged].
   public static let accountsChanged = "accounts.changed"
-  /// A saved server's name or addresses changed, or which address is in
-  /// use. Payload [ServersChanged].
+  /// A saved server's name or addresses changed, which address is in use, or
+  /// whether the core can reach it. Payload [ServersChanged].
   public static let serversChanged = "servers.changed"
   public static let notesChanged = "notes.changed"
   public static let channelsMessage = "channels.message"
@@ -59461,8 +59475,8 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `accounts.changed`.
   case accountsChanged(AccountsChanged)
-  /// A saved server's name or addresses changed, or which address is in
-  /// use. Payload [ServersChanged].
+  /// A saved server's name or addresses changed, which address is in use, or
+  /// whether the core can reach it. Payload [ServersChanged].
   ///
   /// `servers.changed`.
   case serversChanged(ServersChanged)
@@ -62358,7 +62372,7 @@ let wireEntries: [UInt64] = [
   0x9c6e3bc238e4, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
-  0xa626f3d0f16a, // dto NoteOpen
+  0x4b5c8ba30674, // dto NoteOpen
   0x63507e5d4803, // dto NotePageDto
   0x8289b9fcb4a9, // dto NotePin
   0x3b4558ffda3a, // dto NoteQuery
@@ -62772,7 +62786,7 @@ let wireEntries: [UInt64] = [
   0x027c505b0b19, // enum ServerAddressChangeOutcome
   0x429edb4e4a1f, // enum ServerAddressCheckOutcome
   0x04ce5f581eea, // enum ServerAddressConfirmation
-  0x11fdfb5cd1d5, // enum ServerAddressProblemCode
+  0xbfab9e33081b, // enum ServerAddressProblemCode
   0x70925fd4cc34, // enum ServerReachability
   0xbebd540032cc, // enum ServerWrittenKind
   0xf014df815a68, // enum SettingsKeyboard

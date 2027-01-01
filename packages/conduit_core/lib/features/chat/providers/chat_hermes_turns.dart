@@ -732,6 +732,13 @@ Future<void>? _requireAnsweringBackendReady(
   });
 }
 
+/// [_hermesMessageTransportId] where it is [message]'s own. A gateway names the
+/// session, and with it every answer of it.
+String? _hermesTurnId(Ref ref, ChatMessage message) =>
+    ref.read(hermesApiServiceProvider) is HermesApiService
+    ? _hermesMessageTransportId(message)
+    : null;
+
 String? _hermesMessageTransportId(ChatMessage message) {
   for (final key in const <String>['hermesResponseId', 'hermesRunId']) {
     final value = message.metadata?[key];
@@ -1757,6 +1764,11 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // even after a stop sealed its reply: only the marker leaves it then.
   void markPromptAccepted() {
     taken = true;
+    if (forceNewSession) {
+      (ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore)
+          .dropOldest()
+          .ignore();
+    }
     // Its own record: a newer edit of the question can have its id by now.
     kept?.safe().ignore();
     ChatMessage accepted(ChatMessage message) =>
@@ -2057,7 +2069,23 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           );
           return;
         }
+        if (forceNewSession) {
+          await _keepTurnsBefore(
+            ref,
+            service,
+            owner._conversationSnapshot,
+            connectionIdentity: documentTrustConnectionIdentity,
+            toSessionId: createdSessionId,
+            before: existingMessages,
+            isAhead: true,
+          );
+        }
         if (cancelled()) {
+          _forgetTurnsBefore(
+            ref,
+            documentTrustConnectionIdentity,
+            createdSessionId,
+          );
           _deleteLateHermesSessionBestEffort(
             service,
             createdSessionId,
@@ -2309,6 +2337,16 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
             }
             rethrow;
           }
+        }
+        if (responseCreatedSession && forceNewSession) {
+          await _keepTurnsBefore(
+            ref,
+            service,
+            owner._conversationSnapshot,
+            connectionIdentity: documentTrustConnectionIdentity,
+            toSessionId: establishedSessionId,
+            before: existingMessages,
+          );
         }
         sessionId = establishedSessionId;
         _bindHermesSessionToConversation(
@@ -3109,57 +3147,4 @@ void _retryHermesProjectionPersistenceAfterAdoption(
       );
     }
   }());
-}
-
-/// A REST copy's earlier messages live only on this device (see
-/// [HermesCopiedHistoryStore]). When the copy moves to another session (a
-/// new Responses chain's, or one Hermes moved its chain to), they follow it
-/// with the turns the copy stored: Hermes gives the new session neither, so
-/// reopening it would drop them. When those turns are over the bound a copy
-/// may keep, the earlier messages alone follow. Throws when none can be kept
-/// for the new session.
-Future<void> _carryHermesCopiedHistory(
-  dynamic ref,
-  HermesApiService service, {
-  required String connectionIdentity,
-  required String fromSessionId,
-  required String toSessionId,
-}) async {
-  final store =
-      ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore;
-  final saved = await store.load(
-    connectionIdentity: connectionIdentity,
-    sessionId: fromSessionId,
-  );
-  if (saved == null) return;
-  // The copy's own turns join them when they can be read; without them
-  // the earlier messages still follow, rather than none.
-  List<Map<String, dynamic>> own = const [];
-  try {
-    own = await service.getSessionMessages(fromSessionId);
-  } catch (error) {
-    DebugLogger.warning(
-      'copied-history-carry-read-failed',
-      scope: 'hermes/sessions',
-      data: {'errorType': error.runtimeType.toString()},
-    );
-  }
-  final merged = mergeHermesCopiedHistory(saved, own);
-  final kept = await store.save(
-    connectionIdentity: connectionIdentity,
-    sessionId: toSessionId,
-    messages: merged,
-  );
-  if (kept.isNotEmpty || merged.isEmpty) return;
-  // The newest of the copy's own messages alone is over the bound, so none
-  // was kept: the earlier messages are, without the copy's own turns.
-  DebugLogger.warning('copied-history-carry-trimmed', scope: 'hermes/sessions');
-  final earlier = await store.save(
-    connectionIdentity: connectionIdentity,
-    sessionId: toSessionId,
-    messages: saved,
-  );
-  if (earlier.isEmpty && saved.isNotEmpty) {
-    throw StateError("Hermes could not keep this chat's earlier messages.");
-  }
 }
