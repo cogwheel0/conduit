@@ -1,12 +1,11 @@
 //! A connection's switch.
 
 use conduit_daemon::RpcError;
-use conduit_protocol::{DirectEnable, ErrorCode, NoticeLevel, methods};
+use conduit_protocol::{DirectEnable, ErrorCode, methods};
 use gpui_kit::{AsyncWindowContext, Context, WeakEntity, Window};
 
 use super::{DirectPane, Writes};
-use crate::l10n::{ActiveL10n as _, L10n};
-use crate::stores::accounts::InSession;
+use crate::l10n::L10n;
 use crate::views::direct::form::save_error;
 
 /// Why a switch went back. Nobody typed an address here to check, and a server that
@@ -46,8 +45,7 @@ impl DirectPane {
         self.writes.enabled += 1;
         let asked = self.writes;
         let session = self.stores.session.clone();
-        let toasts = self.stores.toasts.clone();
-        let asked_in = InSession::now(&self.stores.accounts, cx);
+        let refusal = self.refusal(cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -90,12 +88,7 @@ impl DirectPane {
                 if let Err(e) = result
                     && said.unwrap_or(true)
                 {
-                    let _ = cx.update(|_, cx| {
-                        if asked_in.lasts(cx) {
-                            let text = switch_error(&e, cx.l10n());
-                            toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
-                        }
-                    });
+                    refusal.tell(|l| switch_error(&e, l), cx);
                 }
             },
         )

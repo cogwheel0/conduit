@@ -99,6 +99,8 @@ pub struct DirectPane {
     history_confirmed: Option<bool>,
     /// History switches sent and not yet answered.
     history_out: u32,
+    /// Those pressed, by number: only the last one's refusal is told.
+    history_pressed: u64,
     writes: Writes,
     enabled_pressed: Pressed,
     mcp_pressed: Pressed,
@@ -126,6 +128,7 @@ impl DirectPane {
             reloading: false,
             history_confirmed: None,
             history_out: 0,
+            history_pressed: 0,
             writes: Writes::default(),
             enabled_pressed: Pressed::default(),
             mcp_pressed: Pressed::default(),
@@ -378,6 +381,8 @@ impl DirectPane {
             self.history_confirmed = self.list.as_ref().map(|l| l.local_history);
         }
         self.history_out += 1;
+        self.history_pressed += 1;
+        let number = self.history_pressed;
         self.writes.history += 1;
         let asked = self.writes;
         if let Some(l) = self.list.as_mut() {
@@ -389,7 +394,8 @@ impl DirectPane {
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
-                let _ = this.update(cx, |s, cx| {
+                let refused = result.is_err();
+                let last = this.update(cx, |s, cx| {
                     s.history_out = s.history_out.saturating_sub(1);
                     s.writes.history += 1;
                     match result {
@@ -413,14 +419,16 @@ impl DirectPane {
                             {
                                 l.local_history = confirmed;
                             }
-                            if s.history_out == 0 {
-                                refusal.tell(|l| l.desktop_model_control_not_saved(), cx);
-                            }
                             s.refresh_quietly(cx);
                         }
                     }
                     cx.notify();
+                    s.history_pressed == number
                 });
+                // With the pane gone, nothing newer was pressed that could be told.
+                if refused && last.unwrap_or(true) {
+                    refusal.tell(|l| l.desktop_model_control_not_saved(), cx);
+                }
             },
         )
         .detach();
@@ -458,18 +466,18 @@ impl DirectPane {
             let refusal = self.refusal(cx);
             cx.spawn_in(
                 window,
-                async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                    let result = call.await;
-                    let _ = this.update(cx, |s, cx| {
-                        match result {
-                            Ok(w) => s.search = Some(w),
-                            Err(e) => {
-                                log::warn!("webSearch.set: {}", e.code);
-                                refusal.tell(|l| l.desktop_model_control_not_saved(), cx);
-                            }
-                        }
-                        cx.notify();
-                    });
+                async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| match call.await {
+                    Ok(w) => {
+                        let _ = this.update(cx, |s, cx| {
+                            s.search = Some(w);
+                            cx.notify();
+                        });
+                    }
+                    Err(e) => {
+                        log::warn!("webSearch.set: {}", e.code);
+                        refusal.tell(|l| l.desktop_model_control_not_saved(), cx);
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    }
                 },
             )
             .detach();
@@ -487,18 +495,18 @@ impl DirectPane {
         let refusal = self.refusal(cx);
         cx.spawn_in(
             window,
-            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    match result {
-                        Ok(o) => s.options = Some(o),
-                        Err(e) => {
-                            log::warn!("direct options: {}", e.code);
-                            refusal.tell(words, cx);
-                        }
-                    }
-                    cx.notify();
-                });
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| match call.await {
+                Ok(o) => {
+                    let _ = this.update(cx, |s, cx| {
+                        s.options = Some(o);
+                        cx.notify();
+                    });
+                }
+                Err(e) => {
+                    log::warn!("direct options: {}", e.code);
+                    refusal.tell(words, cx);
+                    let _ = this.update(cx, |_, cx| cx.notify());
+                }
             },
         )
         .detach();

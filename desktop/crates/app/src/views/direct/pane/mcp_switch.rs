@@ -77,7 +77,7 @@ impl DirectPane {
                 });
                 // With the pane gone, nothing newer was pressed that could be told.
                 if refused && last.unwrap_or(true) {
-                    let _ = cx.update(|_, cx| refusal.tell(|l| l.direct_mcp_save_failed(), cx));
+                    refusal.tell(|l| l.direct_mcp_save_failed(), cx);
                 }
             },
         )
