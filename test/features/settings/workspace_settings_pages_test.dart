@@ -707,6 +707,7 @@ void main() {
       await rig.change(_modelRow('name'), 'Café Guide 3.5');
       check(id()).equals('cafe-guide-35');
       await rig.change(_modelRow('id'), 'guide');
+      check(id()).equals('guide');
       await rig.change(_modelRow('name'), 'Harbour Guide');
       await rig.change(_modelRow('base'), 'base-1');
       check(id()).equals('guide');
@@ -1635,6 +1636,8 @@ void main() {
 
       await rig.change(_promptRow('name'), 'Weekend Plans');
       await rig.change(_promptRow('command'), '/weekend');
+      check(rig.row(_newPrompt, _promptRow('command'))!.value)
+          .equals('/weekend');
       await rig.change(_promptRow('content'), 'Plan a weekend.');
       await rig.change(_promptRow('save'));
 

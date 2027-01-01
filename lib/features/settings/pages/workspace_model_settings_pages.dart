@@ -1188,9 +1188,13 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
           when value is String && !editor.readOnly:
         final before = editor.edited;
         editor.text = _withText(editor.text, field, value);
-        if (field == 'id') editor.idTyped = true;
-        final names = field == 'name' && editor.isCreate && !editor.idTyped;
-        if (names) {
+        // Drawn anew: the page can show the id its name made.
+        final drawsId =
+            field == 'id' ||
+            field == 'name' && editor.isCreate && !editor.idTyped;
+        if (field == 'id') {
+          editor.idTyped = true;
+        } else if (drawsId) {
           final id = WorkspacePromptCommand.slugify(value);
           editor.text = _withText(editor.text, 'id', id);
         }
@@ -1205,7 +1209,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
           'builtin',
         }.contains(field)) {
           if (before != editor.edited) await _showEdited(l10n, editor);
-        } else if (names || field == 'name' && !before) {
+        } else if (drawsId || field == 'name' && !before) {
           await _applyEditor(l10n, editor, withPages: false);
         }
       case 'base' when value is String && !editor.readOnly:
