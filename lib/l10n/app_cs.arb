@@ -4731,10 +4731,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model byl smazán.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nová znalostní báze",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4758,10 +4754,6 @@
   "workspaceKnowledgeSaveFailed": "Znalostní bázi se nepodařilo uložit.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Znalostní báze byla smazána.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Smazat znalostní bázi",
   "@workspaceKnowledgeDelete": {
@@ -5097,10 +5089,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt byl smazán",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt byl uložen",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -5290,10 +5278,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Dovednost byla smazána",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importovat dovednosti",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -5334,7 +5318,6 @@
   "workspaceToolContentRequired": "Před uložením přidejte zdrojový kód Python.",
   "workspaceToolWarning": "Nástroje na serveru spouštějí libovolný kód Python. Přidávejte jen kód z důvěryhodných zdrojů.",
   "workspaceToolSaved": "Nástroj byl uložen",
-  "workspaceToolDeleted": "Nástroj byl smazán",
   "workspaceToolSaveFailed": "Nástroj se nepodařilo uložit.",
   "workspaceToolManageAccess": "Spravovat přístup",
   "workspaceToolClone": "Duplikovat",

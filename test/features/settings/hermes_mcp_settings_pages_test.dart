@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_toolset.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_switches.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -1260,12 +1261,19 @@ void main() {
 
     // Hermes removed it, though the open chats could not be told.
     hermes.failOnce.add('reload.mcp');
+    final gate = hermes.gates['mcp.servers.remove'] = Completer<void>();
     await rig.change(hermesMcpRowId('remove', 'tides'), true);
+    // Pressed once more meanwhile, it is the same removal.
+    final again = container
+        .read(hermesSwitchesProvider)
+        .removeMcpServer(hermes.service, 'tides', shows: () {});
+    gate.complete();
     await rig.frames();
     check(hermes.calls('mcp.servers.remove')).length.equals(1);
     check(rig.titles(hermesMcpPageId))
       ..not((it) => it.contains('tides'))
       ..contains(_l10n.hermesMcpNotReloaded);
+    check(await again).isFalse();
     await hermes.dispose();
   });
 

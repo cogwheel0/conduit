@@ -74,18 +74,18 @@ class HermesSwitches {
     String name, {
     required void Function() shows,
   }) async {
-    var reloaded = true;
     await mcpRemovals.press(
       name,
       send: () async {
+        _notReloaded.remove(name);
         try {
           await service.removeMcpServer(name);
         } on HermesMcpNotReloadedException {
-          reloaded = false;
+          _notReloaded.add(name);
         }
       },
       shows: shows,
     );
-    return reloaded;
+    return !_notReloaded.contains(name);
   }
 }

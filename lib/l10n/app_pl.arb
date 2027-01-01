@@ -5600,10 +5600,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model usunięty.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nowa baza wiedzy",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -5627,10 +5623,6 @@
   "workspaceKnowledgeSaveFailed": "Nie można zapisać bazy wiedzy.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Baza wiedzy usunięta.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Usuń bazę wiedzy",
   "@workspaceKnowledgeDelete": {
@@ -5966,10 +5958,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt usunięty",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt zapisany",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -6159,10 +6147,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Umiejętność usunięta",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importuj umiejętności",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -6250,10 +6234,6 @@
   "workspaceToolSaved": "Narzędzie zapisane",
   "@workspaceToolSaved": {
     "description": "Confirmation that a tool was saved."
-  },
-  "workspaceToolDeleted": "Narzędzie usunięte",
-  "@workspaceToolDeleted": {
-    "description": "Confirmation that a tool was deleted."
   },
   "workspaceToolSaveFailed": "Nie można zapisać narzędzia.",
   "@workspaceToolSaveFailed": {

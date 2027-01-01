@@ -4731,10 +4731,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model bol odstránený.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nová znalostná báza",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4758,10 +4754,6 @@
   "workspaceKnowledgeSaveFailed": "Znalostnú bázu sa nepodarilo uložiť.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Znalostná báza bola odstránená.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Odstrániť znalostnú bázu",
   "@workspaceKnowledgeDelete": {
@@ -5097,10 +5089,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt bol odstránený",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt bol uložený",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -5290,10 +5278,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Zručnosť bola odstránená",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importovať zručnosti",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -5334,7 +5318,6 @@
   "workspaceToolContentRequired": "Pred uložením pridajte zdrojový kód Python.",
   "workspaceToolWarning": "Nástroje na serveri spúšťajú ľubovoľný kód Python. Pridávajte iba kód z dôveryhodných zdrojov.",
   "workspaceToolSaved": "Nástroj bol uložený",
-  "workspaceToolDeleted": "Nástroj bol odstránený",
   "workspaceToolSaveFailed": "Nástroj sa nepodarilo uložiť.",
   "workspaceToolManageAccess": "Spravovať prístup",
   "workspaceToolClone": "Duplikovať",

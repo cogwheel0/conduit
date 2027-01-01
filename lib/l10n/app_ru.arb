@@ -2595,10 +2595,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Модель удалена.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Новая база знаний",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2622,10 +2618,6 @@
   "workspaceKnowledgeSaveFailed": "Не удалось сохранить базу знаний.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "База знаний удалена.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Удалить базу знаний",
   "@workspaceKnowledgeDelete": {
@@ -2961,10 +2953,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Промпт удалён",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Промпт сохранён",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3154,10 +3142,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Навык удалён",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Импортировать навыки",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3198,7 +3182,6 @@
   "workspaceToolContentRequired": "Перед сохранением добавьте исходный код на Python.",
   "workspaceToolWarning": "Инструменты выполняют на сервере произвольный код на Python. Добавляйте код только из надёжных источников.",
   "workspaceToolSaved": "Инструмент сохранён",
-  "workspaceToolDeleted": "Инструмент удалён",
   "workspaceToolSaveFailed": "Не удалось сохранить инструмент.",
   "workspaceToolManageAccess": "Управление доступом",
   "workspaceToolClone": "Дублировать",

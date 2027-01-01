@@ -2582,10 +2582,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "模型已刪除。",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "新增知識庫",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2609,10 +2605,6 @@
   "workspaceKnowledgeSaveFailed": "無法儲存知識庫。",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "知識庫已刪除。",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "刪除知識庫",
   "@workspaceKnowledgeDelete": {
@@ -2948,10 +2940,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "提示詞已刪除",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "提示詞已儲存",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3141,10 +3129,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "技能已刪除",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "匯入技能",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3185,7 +3169,6 @@
   "workspaceToolContentRequired": "儲存前請新增 Python 原始碼。",
   "workspaceToolWarning": "工具會在伺服器上執行任意 Python 程式碼。請只新增來自可信來源的程式碼。",
   "workspaceToolSaved": "工具已儲存",
-  "workspaceToolDeleted": "工具已刪除",
   "workspaceToolSaveFailed": "無法儲存工具。",
   "workspaceToolManageAccess": "管理存取權",
   "workspaceToolClone": "複製",

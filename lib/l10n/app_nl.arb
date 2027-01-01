@@ -2581,10 +2581,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model verwijderd.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nieuwe kennisbank",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2608,10 +2604,6 @@
   "workspaceKnowledgeSaveFailed": "De kennisbank kon niet worden opgeslagen.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Kennisbank verwijderd.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Kennisbank verwijderen",
   "@workspaceKnowledgeDelete": {
@@ -2947,10 +2939,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt verwijderd",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt opgeslagen",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3140,10 +3128,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Vaardigheid verwijderd",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Vaardigheden importeren",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3184,7 +3168,6 @@
   "workspaceToolContentRequired": "Voeg Python-broncode toe voordat je opslaat.",
   "workspaceToolWarning": "Tools voeren willekeurige Python-code uit op de server. Voeg alleen code toe uit bronnen die je vertrouwt.",
   "workspaceToolSaved": "Tool opgeslagen",
-  "workspaceToolDeleted": "Tool verwijderd",
   "workspaceToolSaveFailed": "Kan de tool niet opslaan.",
   "workspaceToolManageAccess": "Toegang beheren",
   "workspaceToolClone": "Dupliceren",
