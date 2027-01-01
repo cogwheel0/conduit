@@ -519,8 +519,9 @@ void main() {
       check(shown().$2).equals(without.$2);
       await pumpEventQueue();
       check(removals).length.equals(1);
-      check(await controller.addMembers(userIds: ['user-6']))
-          .equals(ChannelMemberMutationResult.busy);
+      final added = controller.addMembers(userIds: ['user-6']);
+      await pumpEventQueue();
+      check(removals).length.equals(1);
 
       // A list read meanwhile still has them.
       await controller.reload();
@@ -544,6 +545,11 @@ void main() {
       check(shown().$1).deepEquals(['user-1', 'user-2', 'user-4', 'user-5']);
       check(shown().$2).equals(4);
       check(phases).deepEquals({ChannelMembersPhase.ready});
+
+      await pumpEventQueue();
+      check(removals).length.equals(3);
+      removals.last.complete(_json(true));
+      check(await added).equals(ChannelMemberMutationResult.done);
     });
   });
 }

@@ -277,37 +277,37 @@ impl MembersSheet {
         self.busy = true;
         cx.notify();
         let _ = window;
-        self._load = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    s.busy = false;
-                    match result {
-                        Ok(change) => {
-                            s.adopt(change.page);
-                            if change.result == ChannelMemberChangeResult::Done {
-                                let text = cx.l10n().desktop_channel_members_added();
-                                s.toast(NoticeLevel::Success, text, cx);
-                                // The field empties on the next frame (it needs
-                                // the window).
-                                s.clear_search = true;
-                                s.mode = Mode::Members;
-                                s.chosen.clear();
-                                s.end_search();
-                                s.load(String::new(), false, cx);
-                            } else {
-                                s.failed(change_failure(change.result, cx.l10n()));
-                            }
-                        }
-                        Err(e) => {
-                            log::warn!("channels.addMembers: {e}");
-                            s.failed(cx.l10n().channel_members_change_failed());
+        // No list read, nor a removal, ends it.
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                s.busy = false;
+                match result {
+                    Ok(change) => {
+                        s.adopt(change.page);
+                        if change.result == ChannelMemberChangeResult::Done {
+                            let text = cx.l10n().desktop_channel_members_added();
+                            s.toast(NoticeLevel::Success, text, cx);
+                            // The field empties on the next frame (it needs
+                            // the window).
+                            s.clear_search = true;
+                            s.mode = Mode::Members;
+                            s.chosen.clear();
+                            s.end_search();
+                            s.load(String::new(), false, cx);
+                        } else {
+                            s.failed(change_failure(change.result, cx.l10n()));
                         }
                     }
-                    cx.notify();
-                });
-            }),
-        );
+                    Err(e) => {
+                        log::warn!("channels.addMembers: {e}");
+                        s.failed(cx.l10n().channel_members_change_failed());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Asks, then `channels.removeMember`: they leave the list at once, and are
@@ -944,8 +944,31 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(shown(vcx), ("ada cy".to_string(), Some(2)));
         sheet.read_with(vcx, |s, _| assert!(s.error.is_some()));
+
+        // Somebody is added while the second removal is out.
+        let added = serde_json::json!({"result": "done", "page": page(&["ada", "cy", "dee"])});
+        daemon.on::<methods::ChannelsAddMembers>(move |_| Ok(added.clone()));
+        let adding = daemon.hold::<methods::ChannelsAddMembers>();
+        let dee = AccessPrincipal {
+            r#type: "user".into(),
+            id: "dee".into(),
+            name: "Dee".into(),
+            email: None,
+        };
+        vcx.update(|window, cx| {
+            sheet.update(cx, |s, cx| {
+                s.toggle_chosen(dee, cx);
+                s.add(window, cx)
+            })
+        });
+        vcx.run_until_parked();
         held.release();
         vcx.run_until_parked();
         assert_eq!(shown(vcx), ("ada cy".to_string(), Some(2)));
+        adding.release();
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| {
+            assert!(!s.busy && s.chosen.is_empty(), "the adding was forgotten")
+        });
     }
 }

@@ -561,7 +561,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
   );
 
   /// Removes one user, who leaves the list at once and is back in it where that
-  /// fails. It waits for a change that runs.
+  /// fails.
   Future<ChannelMemberMutationResult> removeMember(String userId) async {
     if (!ref.mounted) return ChannelMemberMutationResult.ownerChanged;
     // The web client disables removing yourself.
@@ -590,22 +590,15 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
           );
         },
         send: () async {
-          while (_change != null) {
-            await _change;
-          }
-          if (!ref.mounted) {
-            result = ChannelMemberMutationResult.ownerChanged;
-          } else {
-            result = await _mutate(
-              (api, snapshot) => api.removeChannelMembers(
-                _owner.channelId,
-                userIds: [userId],
-                authSnapshot: snapshot,
-              ),
-              admits: (_) => true,
-              readAgain: _readAgain,
-            );
-          }
+          result = await _mutate(
+            (api, snapshot) => api.removeChannelMembers(
+              _owner.channelId,
+              userIds: [userId],
+              authSnapshot: snapshot,
+            ),
+            admits: (_) => true,
+            readAgain: _readAgain,
+          );
           if (result != ChannelMemberMutationResult.done) {
             throw StateError('The member was not removed.');
           }
@@ -651,17 +644,22 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
     }
   }
 
+  /// Makes one change after the other: this one waits for the one that runs.
   Future<ChannelMemberMutationResult> _mutate(
     Future<void> Function(ApiService api, ApiAuthSnapshot snapshot) send, {
     required bool Function(ChannelMemberManagement management) admits,
     Future<void> Function()? readAgain,
   }) async {
+    while (_change != null) {
+      await _change;
+    }
+    if (!ref.mounted) return ChannelMemberMutationResult.ownerChanged;
     final ended = Completer<void>();
-    _change ??= ended.future;
+    _change = ended.future;
     try {
       return await _mutateNow(send, admits: admits, readAgain: readAgain);
     } finally {
-      if (identical(_change, ended.future)) _change = null;
+      _change = null;
       ended.complete();
     }
   }
@@ -675,7 +673,6 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
       _retire();
       return ChannelMemberMutationResult.ownerChanged;
     }
-    if (state.mutating) return ChannelMemberMutationResult.busy;
     state = state.copyWith(mutating: true);
 
     final denied = await _authorize(admits);
