@@ -22,6 +22,7 @@ use gpui_kit::{
     WeakEntity, Window, div, px, relative,
 };
 
+use super::saved_behind::Filled;
 use super::{color_dot, confirm_delete, format};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
@@ -101,6 +102,37 @@ impl EventSheet {
                 });
             }),
         );
+    }
+
+    /// The change `filled` is of this event was refused: shown as it was stored, before
+    /// it has been read again. An occurrence of a series had its own times all along.
+    pub(super) fn goes_back(&mut self, filled: &Filled, cx: &mut Context<Self>) {
+        let Some(detail) = self.detail.as_mut() else {
+            return;
+        };
+        if filled.key.as_ref() != Some(&self.key) {
+            return;
+        }
+        let stored = &filled.editor.fields;
+        let some = |text: &String| Some(text.clone()).filter(|text| !text.is_empty());
+        detail.item.title.clone_from(&stored.title);
+        detail.item.location = some(&stored.location);
+        detail.description = some(&stored.description);
+        detail.attendee_count = stored.attendees.len() as i64;
+        detail.repeat.clone_from(&stored.repeat);
+        if !filled.editor.series {
+            detail.item.recurring = false;
+            detail.item.all_day = stored.all_day;
+            detail.item.start = stored.start.clone();
+            detail.item.end.clone_from(&stored.end);
+            detail.item.last_day.clone_from(&stored.end);
+        }
+        let calendar = (filled.editor.calendars.iter()).find(|c| c.id == stored.calendar_id);
+        if let Some(calendar) = calendar {
+            detail.calendar_name = Some(calendar.name.clone());
+            detail.calendar_color.clone_from(&calendar.color);
+        }
+        cx.notify();
     }
 
     /// An answer is on its way, from this sheet or an earlier one of the event.
