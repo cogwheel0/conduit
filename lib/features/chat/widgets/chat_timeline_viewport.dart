@@ -557,6 +557,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// It is looked for in the messages after that one, though the chat is open.
   bool _walksOn = false;
 
+  /// How far the search for the place has come, in the messages after its first.
+  ChatScrollAnchor? _walkedTo;
+
   /// The answer another version was chosen of, until the next touch: what was
   /// pressed for it is held, wherever its words go.
   ({String row, bool below})? _pressed;
@@ -1885,7 +1888,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
 
   void _restoreInitialPosition() {
     final ownerGeneration = widget.ownerGeneration;
-    final saved = widget.initialAnchor;
+    // The message it began with can be out of reach by now.
+    final saved = _messageIdSet.contains(_walkedTo?.messageId)
+        ? _walkedTo
+        : widget.initialAnchor;
     if (_messageIds.isEmpty) {
       // The transcript can arrive asynchronously, with or without a saved
       // anchor. Keep settlement unresolved so a later message-list update can
@@ -1962,6 +1968,8 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           : _settleInitialLatestPosition(ownerGeneration);
       return;
     }
+    // What is on screen on the way is no place to hold: that would undo the next step.
+    _freeAnchor = null;
     final lead = _leadOf(saved.messageId);
     _awaitedPlace = _isTooShortFor(saved) ? saved : null;
     final isHiddenTooLong = !_walksOn && _opening?.isActive == false;
@@ -1998,6 +2006,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         offsetWithinMessage: saved.offsetForContentHeight(height) + height,
         continuesIn: saved.continuesIn.sublist(1),
       );
+      _walkedTo = next;
       _scheduleInitialPositionCallback(
         () => _settleInitialSavedAnchor(next, ownerGeneration),
       );
@@ -2021,7 +2030,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     final inset = viewport.top + widget.topContentInset;
     final delta =
-        _fromWordsAtTop(saved, inset) ??
+        _fromWordsAtTop(inset) ??
         rect.top +
             lead -
             inset -
@@ -2054,18 +2063,23 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     );
   }
 
-  /// How far the words of [widget.initialWords] are from where they were, in the rows
-  /// that [saved] is in or after. Each has a foot of its own, which the distance takes
-  /// for a part of the answer: it leads no further than to them.
-  double? _fromWordsAtTop(ChatScrollAnchor saved, double inset) {
-    final at = widget.initialWords;
-    if (at == null) return null;
-    for (final id in [saved.messageId, ...saved.continuesIn]) {
-      final (row, rect) = (_mountedRows[id], _rowRect(id));
-      if (row == null || rect == null) break;
-      if (at.words.topIn(row) case final inRow?) {
-        return rect.top + inRow - inset - at.offset;
+  /// How far the words of [widget.initialWords] are from where they were. Read as several
+  /// messages an answer is higher or lower than it was as one, so the distance can lead to
+  /// one before or after theirs: of all there are, those nearest to it are the ones.
+  double? _fromWordsAtTop(double inset) {
+    final (at, first) = (widget.initialWords, widget.initialAnchor);
+    if (at == null || first == null) return null;
+    for (final itsFirst in [true, false]) {
+      double? nearest;
+      for (final id in [first.messageId, ...first.continuesIn]) {
+        final (row, rect) = (_mountedRows[id], _rowRect(id));
+        if (row == null || rect == null) continue;
+        final inRow = at.words.topIn(row, itsFirst: itsFirst);
+        if (inRow == null) continue;
+        final by = rect.top + inRow - inset - at.offset;
+        if (nearest == null || by.abs() < nearest.abs()) nearest = by;
       }
+      if (nearest != null) return nearest;
     }
     return null;
   }
@@ -2135,6 +2149,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     if (!_ownsInitialPosition(ownerGeneration) || _awaitsText()) return;
     _invalidateInitialPositionCallback();
     _walksOn = false;
+    _walkedTo = null;
     if (_isOlderCopy(_messageIds)) _awaitedPlace = widget.initialAnchor;
     _freeAnchor = _captureVisibleMaintenanceAnchor()?.recovering(
       _centerRecoveryPending,
@@ -2153,6 +2168,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _pressed = null;
     _awaitedPlace = null;
     _walksOn = false;
+    _walkedTo = null;
     _freeAnchor = null;
   }
 

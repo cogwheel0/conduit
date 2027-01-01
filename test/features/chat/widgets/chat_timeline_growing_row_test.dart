@@ -460,6 +460,44 @@ void main() {
     check(_onScreen(tester)['step $steps']).isNotNull().isCloseTo(40, 1);
   });
 
+  testWidgets('a chat opens at a place many steps down once a step on the way has its '
+      'text', (tester) async {
+    const steps = 12;
+    late BuildContext waited;
+    await _openRows(
+      tester,
+      steps + 2,
+      (index) => index == 0
+          ? _short(index)
+          : index == 5
+          ? _Coming(
+              hasText: false,
+              child: Builder(
+                builder: (context) {
+                  waited = context;
+                  return const SizedBox(height: 300, child: Text('step 5'));
+                },
+              ),
+            )
+          : SizedBox(height: index == 1 ? 6000 : 300, child: Text('step $index')),
+      place: ChatScrollAnchor(
+        messageId: 'message-1',
+        offsetWithinMessage: -6000 - 300.0 * 5 - 20,
+        continuesIn: [for (var i = 2; i <= steps + 1; i++) 'message-$i'],
+      ),
+      settles: false,
+    );
+    for (var frame = 0; frame < 30; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    check(_onScreen(tester)['step 5']).equals(60);
+    AnswerComesNotification(waited).dispatch(waited);
+    await tester.pump();
+    AnswerWholeNotification(waited).dispatch(waited);
+    await tester.pumpAndSettle();
+    check(_onScreen(tester)['step 7']).isNotNull().isCloseTo(40, 1);
+  });
+
   /// Whether the list still counts on blocks of some answer.
   bool blocksCome(WidgetTester tester) => tester
       .widgetList<ChatTimelineSliverList>(

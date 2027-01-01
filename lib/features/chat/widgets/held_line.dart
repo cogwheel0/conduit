@@ -154,8 +154,9 @@ class HeldLine {
       (box: null, words: words, line: line, top: top),
   ]);
 
-  /// Where [top] is in [row] now, or null when none of the words are left.
-  double? topIn(RenderObject row) {
+  /// Where [top] is in [row] now, or null when none of the words are left, or with
+  /// [itsFirst] not the first of them.
+  double? topIn(RenderObject row, {bool itsFirst = false}) {
     final first = _found.first;
     // All of them: a box can hold the same words from another place by now.
     if (_found.every((text) => _isStill(text, row))) {
@@ -170,7 +171,7 @@ class HeldLine {
       for (final (words, box, top) in now)
         if (words == text.words) top + _lineTop(box, text.line) - text.top,
     ];
-    for (final text in _found) {
+    for (final text in itsFirst ? [first] : _found) {
       final moves = movesOf(text);
       if (moves.isEmpty) continue;
       // The same words can be there twice: those around them tell which.
@@ -211,7 +212,8 @@ class _HeldSpot extends HeldLine {
   final bool below;
 
   @override
-  double? topIn(RenderObject row) => HeldLine._spotTop(row, 0, below);
+  double? topIn(RenderObject row, {bool itsFirst = false}) =>
+      HeldLine._spotTop(row, 0, below);
 }
 
 /// Words on screen, and where they are from the list's top inset.

@@ -632,6 +632,105 @@ void _hermesBegins() {
     });
   }
 
+  // Read again, an answer with steps is less high than it was written here: then the place is
+  // in a later step by its distance, or past them all.
+  for (final (left, above) in [(5, 260), (4, 90)]) {
+    testWidgets('a reader at the end of step $left of 12 written here is there again as Hermes '
+        'has a message for each', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Conversation tides(List<ChatMessage> messages) =>
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: const {'hermesSessionId': 'tides'},
+            ),
+          );
+      const tool = ChatStatusUpdate(
+        action: 'hermes_tool_terminal',
+        description: 'terminal',
+        done: true,
+      );
+      final parts = [
+        [
+          for (var i = 0; i < 25; i++)
+            '## Section $i\n\nmark0l${i}x ${'The lamp burns. ' * 12}',
+        ].join('\n\n'),
+        for (var n = 1; n <= 12; n++)
+          [
+            '## mark${n}l0x',
+            'mark${n}l1x ${'Its rope is coiled. ' * 4}',
+          ].join('\n\n'),
+      ];
+      final question = said('q', 'user', 'markAskedx tides?')
+          .copyWith(metadata: const {kHermesRowIdMeta: 1});
+      try {
+        active.set(
+          tides([
+            question,
+            said('a', 'assistant', ['Before. ' * above, ...parts].join('\n\n'))
+                .copyWith(model: 'hermes', statusHistory: List.filled(12, tool)),
+          ]),
+        );
+        await _settle(tester);
+        double? top() => _lines(tester)['mark${left + 1}l0x'];
+        for (var i = 0; i < 400 && top() == null; i++) {
+          await tester.drag(
+            find.byType(ChatTimelineViewport),
+            const Offset(0, 400),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await tester.drag(
+          find.byType(ChatTimelineViewport),
+          Offset(0, 150 - (top() ?? 150)),
+        );
+        await _settle(tester);
+        final next = top();
+        check(next).isNotNull().isLessThan(200);
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        active.set(
+          tides([
+            question.copyWith(id: 'new-q'),
+            for (final (n, part) in parts.indexed)
+              said('new-$n', 'assistant', part).copyWith(
+                model: 'hermes',
+                metadata: {kHermesRowIdMeta: n * 2 + 2},
+                statusHistory: [if (n < 12) tool],
+              ),
+          ]),
+        );
+        await _settle(tester);
+        // The gap between two steps is a little smaller.
+        check(top()).isNotNull().isCloseTo(next!, 15);
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
+  }
+
   testWidgets('a question sent in a chat that was left at its end stays at the top after a '
       'short answer, whatever is measured', (tester) async {
     final (:app, :close) = await _open(tester, realCore: true);
