@@ -499,6 +499,10 @@
           "icon": "hermes"
         },
         {
+          "text": "Different from before: the Notes tab is called Library if your account may use artifacts, and your notes are still in it. With Open WebUI 0.13.4 or newer, a chat opens on the terminal it was left on in the browser. New chats start on the Default Model you set in Settings, whatever you chose when you set Conduit up. If notifications are on in your account, Conduit may ask once whether this device may show them.",
+          "icon": "polish"
+        },
+        {
           "text": "Answers: words come steadily instead of in jumps, with every server and model. After the last word, nothing moves any more, and earlier messages no longer go missing for a moment when you ask again or edit a question. An answer you started on another device goes on in the open chat. Formulas are drawn in a model's thinking, too, and Copy with Thinking is in an answer's More menu.",
           "icon": "polish"
         },
@@ -519,7 +523,7 @@
           "icon": "direct"
         },
         {
-          "text": "Hermes: an answer goes on when you close the app, and is there when you come back, with Stop and with what Hermes asks you. What it says before it uses a tool stays in the answer, and so does its thinking, if your Hermes shows it. Rooms with something new have a dot. When your sign-in at a Hermes with a login page has ended, the app offers Sign In Again.",
+          "text": "Hermes: an answer goes on when you close the app, and is there when you come back, with Stop and with what Hermes asks you. What it says before it uses a tool stays in the answer, and so does its thinking, if your Hermes shows it. Rooms with something new have a dot. When your sign-in at a Hermes with a login page has ended, the app offers Sign In Again. If you choose another Hermes connection, an answer goes on at the one you leave, and can cost tokens there.",
           "icon": "hermes"
         }
       ]

@@ -61,7 +61,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, AnyElement, App, Bounds, Context, ElementId, Entity, FocusHandle, FollowMode,
     FontWeight, ListAlignment, ListState, PathBuilder, Pixels, Point, Role, SharedString,
-    Subscription, Window, anchored, canvas, deferred, div, list, point, px, size,
+    Subscription, WeakFocusHandle, Window, anchored, canvas, deferred, div, list, point, px, size,
 };
 
 use super::CitationTarget;
@@ -187,7 +187,7 @@ pub struct Transcript {
     focus: FocusHandle,
     /// What had focus when last drawn: Tab moving onto a row's buttons
     /// scrolls that row into view.
-    last_focus: Option<FocusHandle>,
+    last_focus: Option<WeakFocusHandle>,
     /// Whether the edges fade by painting the content colour over them
     /// (exactly an alpha fade on the opaque chat column). Off where the
     /// surface is translucent and the window masks GPUI's layer instead
@@ -1727,10 +1727,11 @@ impl Transcript {
     /// been laid out is scrolled to first.
     fn reveal_focused(&mut self, window: &Window, cx: &App) {
         let focused = window.focused(cx);
-        if focused == self.last_focus {
+        let now = focused.as_ref().map(FocusHandle::downgrade);
+        if now == self.last_focus {
             return;
         }
-        self.last_focus = focused.clone();
+        self.last_focus = now;
         if focused.is_none() || !self.focus.contains_focused(window, cx) {
             return;
         }

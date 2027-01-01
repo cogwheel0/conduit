@@ -4,10 +4,14 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
+    show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatStreamClientProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatSyncEngineProvider;
+import 'package:conduit_core/database/local_conversation_loader.dart'
+    show readStoredConversation;
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -276,6 +280,49 @@ void main() {
     libreChat.finished('answer', 'At noon and at midnight.');
     await until(() => heard(ConduitEvents.chatsChanged).isNotEmpty);
     expect(await answers(), ['At noon and at midnight.']);
+  });
+
+  test('a new chat whose first reads fail after its answer is read again, and '
+      'then the window is told', () async {
+    await signedInAgain();
+    await runtime.container.read(libreChatModelCatalogProvider.future);
+    final sending = turns.send(
+      const SendTurn(
+        model: FakeLibreChatChat.model,
+        text: 'Which ridge is dry?',
+      ),
+    );
+    await libreChat.streamOpened;
+    libreChat
+      ..created('asked', 'Which ridge is dry?')
+      ..text('ridge', 'The north');
+    final sent = await sending;
+    subscribeWindow(events, turns, 'window', [sent.chatId]);
+    libreChat.fake.addConversation(
+      sent.chatId,
+      title: 'Ridges',
+      messageList: [
+        {...message('question', 'Which ridge is dry?'), 'messageId': 'asked'},
+        {...message('ridge', 'The north one.'), 'parentMessageId': 'asked'},
+      ],
+    );
+    var reads = 0;
+    libreChat.fake.on('GET', '/api/messages/${sent.chatId}', (_, match) {
+      if (++reads <= 8) return FakeLibreChatResponse.json({}, statusCode: 500);
+      return FakeLibreChatResponse.json(libreChat.fake.messages[sent.chatId]);
+    });
+    bool told(EventEnvelope e) =>
+        e.event == ConduitEvents.chatsChanged &&
+        e.payload['chatId'] == sent.chatId;
+    final before = window.where(told).length;
+    libreChat.finished('ridge', 'The north one.');
+    await until(() => window.where(told).length > before);
+
+    final kept = await readStoredConversation(runtime.container, sent.chatId);
+    expect(kept?.messages.map((m) => m.content), [
+      'Which ridge is dry?',
+      'The north one.',
+    ]);
   });
 
   test('one that another device stopped is not waited for', () async {

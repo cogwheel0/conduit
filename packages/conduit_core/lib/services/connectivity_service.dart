@@ -31,6 +31,10 @@ part 'connectivity_service.g.dart';
 /// - [offline]: No network or server unreachable
 enum ConnectivityStatus { online, offline }
 
+/// The status, and whether it is so because the server failed its checks
+/// ([ConnectivityService.serverFailedItsChecks]).
+typedef ServerStanding = ({ConnectivityStatus status, bool failedItsChecks});
+
 /// A request a proxy turned away from [server], and the connection it was
 /// sent over when known; see [ConnectivityService.routeRejections].
 typedef RouteRejection = ({Uri server, ServerConfig? connection});
@@ -67,6 +71,7 @@ class ConnectivityService {
   final Random _random;
 
   final _statusController = StreamController<ConnectivityStatus>.broadcast();
+  final _standingController = StreamController<ServerStanding>.broadcast();
   StreamSubscription<bool>? _connectivitySubscription;
   StreamSubscription<Uri>? _transportFailureSubscription;
   StreamSubscription<Uri>? _successfulTrafficSubscription;
@@ -106,6 +111,15 @@ class ConnectivityService {
   static const Duration _probeConnectTimeout = Duration(seconds: 5);
 
   Stream<ConnectivityStatus> get statusStream => _statusController.stream;
+
+  /// [standing] as it changes, which it can while the status stays offline.
+  Stream<ServerStanding> get standings => _standingController.stream;
+  ServerStanding get standing =>
+      (status: _currentStatus, failedItsChecks: serverFailedItsChecks);
+  ServerStanding _toldStanding = (
+    status: ConnectivityStatus.online,
+    failedItsChecks: false,
+  );
   ConnectivityStatus get currentStatus => _currentStatus;
   int get lastLatencyMs => _lastLatencyMs;
   bool get isOnline => _currentStatus == ConnectivityStatus.online;
@@ -114,7 +128,9 @@ class ConnectivityService {
   /// taken to be so for want of a network, without which one on this computer
   /// still answers.
   bool get serverFailedItsChecks =>
-      !isOnline && _consecutiveFailures >= _failuresUntilOffline;
+      !isOnline &&
+      _hasNetworkInterface &&
+      _consecutiveFailures >= _failuresUntilOffline;
   bool get isAppForeground => _isAppForeground;
   bool get isOfflineSuppressed => _isOfflineSuppressed;
 
@@ -502,6 +518,9 @@ class ConnectivityService {
     if (newStatus == ConnectivityStatus.online) {
       _offlineSuppressedUntil = null;
     }
+    if (!_standingController.isClosed && standing != _toldStanding) {
+      _standingController.add(_toldStanding = standing);
+    }
   }
 
   void _cancelNoNetworkGrace() {
@@ -690,6 +709,7 @@ class ConnectivityService {
     if (!_statusController.isClosed) {
       _statusController.close();
     }
+    unawaited(_standingController.close());
   }
 
   void _onLifecyclePhase(AppLifecyclePhase phase) {
@@ -976,6 +996,22 @@ class ConnectivityStatusNotifier extends _$ConnectivityStatusNotifier {
 
     // Return current status immediately (starts as online)
     return service.currentStatus;
+  }
+}
+
+/// How the server in use stands ([ConnectivityService.standing]).
+final serverStandingProvider =
+    NotifierProvider<ServerStandingNotifier, ServerStanding>(
+      ServerStandingNotifier.new,
+    );
+
+final class ServerStandingNotifier extends Notifier<ServerStanding> {
+  @override
+  ServerStanding build() {
+    final service = ref.watch(connectivityServiceProvider);
+    final changes = service.standings.listen((standing) => state = standing);
+    ref.onDispose(changes.cancel);
+    return service.standing;
   }
 }
 

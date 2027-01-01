@@ -9,8 +9,6 @@ import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../models/release_note.dart';
 
-const double _releaseFooterHeight = Spacing.xl + TouchTarget.comfortable;
-
 /// The glyph for a release-note icon name, or null for a name with none
 /// (`hermes` draws [releaseNoteIconAsset] instead).
 IconData? releaseNoteIcon(String? name) {
@@ -112,8 +110,16 @@ class ReleaseNotesSheet extends StatelessWidget {
         height: sheetHeight,
         child: Stack(
           children: [
+            const PositionedDirectional(
+              start: 0,
+              end: 0,
+              bottom: 0,
+              child: ConduitChromeGradientFade.bottom(
+                contentHeight: TouchTarget.comfortable,
+                fadeHeight: Spacing.md,
+              ),
+            ),
             Positioned.fill(
-              bottom: _releaseFooterHeight,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -138,28 +144,14 @@ class ReleaseNotesSheet extends StatelessWidget {
                       compact: useCompactSupport,
                     ),
                   ),
+                  _StaggeredReveal(
+                    index: revealIndex,
+                    child: _ReleaseFooter(
+                      doneLabel: l10n.releaseNotesDoneButton,
+                      onClose: onClose,
+                    ),
+                  ),
                 ],
-              ),
-            ),
-            const PositionedDirectional(
-              start: 0,
-              end: 0,
-              bottom: 0,
-              child: ConduitChromeGradientFade.bottom(
-                contentHeight: TouchTarget.comfortable,
-                fadeHeight: Spacing.md,
-              ),
-            ),
-            PositionedDirectional(
-              start: 0,
-              end: 0,
-              bottom: 0,
-              child: _StaggeredReveal(
-                index: revealIndex,
-                child: _ReleaseFooter(
-                  doneLabel: l10n.releaseNotesDoneButton,
-                  onClose: onClose,
-                ),
               ),
             ),
           ],

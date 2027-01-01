@@ -196,78 +196,6 @@ final class _Export extends WorkspaceExportController {
   }
 }
 
-final class _Rig {
-  _Rig(this.tester, this.container, this.surface, this.export);
-
-  final WidgetTester tester;
-  final ProviderContainer container;
-  final _Surface surface;
-  final _Export export;
-
-  T module<T extends SettingsPageModule>() =>
-      container.read(settingsPageModulesProvider).whereType<T>().single;
-
-  SettingsPageModule _owner(String id) => container
-      .read(settingsPageModulesProvider)
-      .firstWhere((module) => module.ownsPage(id));
-
-  NativeSheetDetailConfig page(String id) =>
-      container.read(settingsPagesProvider)[id]!;
-
-  List<NativeSheetItemConfig> rows(String id) {
-    final detail = page(id);
-    return [...detail.items, for (final s in detail.sections) ...s.items];
-  }
-
-  NativeSheetItemConfig? row(String pageId, String rowId) =>
-      rows(pageId).where((row) => row.id == rowId).firstOrNull;
-
-  Iterable<String> titles(String pageId) => rows(pageId).map((r) => r.title);
-
-  List<String> get closed => [
-    for (final MapEntry(:key, :value)
-        in container.read(settingsPagesProvider).closeRequests.entries)
-      for (var i = 0; i < value; i++) key,
-  ];
-
-  Future<void> open(String id) async {
-    if (!container.read(settingsPagesProvider).contains(id)) {
-      container.read(settingsPagesProvider.notifier).register([
-        buildNativeLoadingDetail(l10n: _l10n, id: id, title: ''),
-      ]);
-    }
-    await settle(_owner(id).hydrate(id, _l10n));
-  }
-
-  /// A row change, handed to the modules as the controller does.
-  Future<void> change(
-    String id, [
-    Object? value = true,
-    AppLocalizations? l10n,
-  ]) => settle(() async {
-    for (final module in container.read(settingsPageModulesProvider)) {
-      if (await module.handleChange(id, value, l10n ?? _l10n)) return;
-    }
-  }());
-
-  void leave(String id) => _owner(id).pageLeft(id);
-
-  Future<void> settle(Future<Object?> work) async {
-    var done = false;
-    unawaited(work.whenComplete(() => done = true));
-    for (var round = 0; round < 60 && !done; round++) {
-      await tester.pump(const Duration(milliseconds: 10));
-    }
-    for (var round = 0; round < 3; round++) {
-      await tester.pump(const Duration(milliseconds: 10));
-    }
-    await work;
-  }
-}
-
-String _modelRow(String field, [String? key, String? extra]) =>
-    workspaceRowId('model-$field', key ?? workspaceNewKey, extra);
-
 void main() {
   late ApiService api;
 
@@ -716,6 +644,13 @@ void main() {
       await rig.change(_modelRow('name'), 'Harbour Guide');
       await rig.change(_modelRow('base'), 'base-1');
       check(id()).equals('guide');
+
+      // Done with the id, the page was drawn while these waited their turn.
+      for (final field in ['description', 'system', 'name']) {
+        await rig.change(_modelRow(field), 'Of the tides');
+        check(rig.row(_newModel, _modelRow(field))!.value)
+            .equals('Of the tides');
+      }
     });
 
     testWidgets('saves nothing while a required field is empty', (
@@ -1644,6 +1579,8 @@ void main() {
       check(rig.row(_newPrompt, _promptRow('command'))!.value)
           .equals('/weekend');
       await rig.change(_promptRow('content'), 'Plan a weekend.');
+      check(rig.row(_newPrompt, _promptRow('content'))!.value)
+          .equals('Plan a weekend.');
       await rig.change(_promptRow('save'));
 
       check(prompts.created.single.command).equals('weekend');

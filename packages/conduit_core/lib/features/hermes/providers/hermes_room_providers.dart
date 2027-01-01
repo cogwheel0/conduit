@@ -62,7 +62,7 @@ class HermesShowRoomsNotifier extends Notifier<bool> {
   Future<void> set(bool value) async {
     state = value;
     try {
-      await PreferencesStore.put(PreferenceKeys.hermesShowRooms, value);
+      await PreferencesStore.putOrKeep(PreferenceKeys.hermesShowRooms, value);
     } catch (_) {
       if (ref.mounted) state = build();
       rethrow;

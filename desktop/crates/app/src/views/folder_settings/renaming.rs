@@ -280,7 +280,7 @@ mod tests {
         let held = daemon.hold::<methods::FoldersUpdate>();
         let settings = open(vcx).expect("Folder Settings");
         settings.update_in(vcx, |s, window, cx| {
-            s.set_icon(Some("rocket".into()), cx);
+            s.set_icon(Some("rocket".into()), window, cx);
             s.save(window, cx);
         });
         vcx.run_until_parked();
@@ -351,7 +351,7 @@ mod tests {
             open(vcx)
                 .expect("Folder Settings")
                 .update_in(vcx, |s, window, cx| {
-                    s.set_icon(Some("rocket".into()), cx);
+                    s.set_icon(Some("rocket".into()), window, cx);
                     s.save(window, cx);
                 });
             vcx.run_until_parked();
