@@ -9,11 +9,13 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_transport_dispatch.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -671,6 +673,66 @@ void main() {
       });
     });
   }
+
+  test('an answer whose stream breaks off is still written at its server: the chat '
+      'read again has it running', () {
+    return onFakeTime(() async {
+      final page = await _Page.open(
+        others: false,
+        socket: FakeSocketInjector(),
+      );
+      final container = page.container;
+      try {
+        check(container.read(activeChatIdsProvider)).contains(_chat);
+        await dispatchChatTransport(
+          ref: container,
+          session: ChatCompletionSession.httpStream(
+            messageId: 'm1',
+            conversationId: _chat,
+            byteStream: Stream<List<int>>.error(StateError('the line is gone')),
+            abort: () async {},
+          ),
+          assistantMessageId: 'm1',
+          modelId: 'model',
+          modelItem: const {'id': 'model'},
+          activeConversationId: _chat,
+          api: container.read(apiServiceProvider)!,
+          socketService: container.read(socketServiceProvider),
+          workerManager: container.read(workerManagerProvider),
+          webSearchEnabled: false,
+          imageGenerationEnabled: false,
+          isBackgroundFlow: false,
+          modelUsesReasoning: false,
+          toolsEnabled: false,
+          isTemporary: false,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        check(page.messages.last.isStreaming).isFalse();
+
+        await Future<void>.delayed(const Duration(seconds: 2));
+        page.save([('Robin?', true), ('robin and', false)]);
+        await page.pull();
+        final stored = assembleConversation(
+          (await page.db.chatsDao.getChat(_chat))!,
+          await page.db.messagesDao.getForChat(_chat),
+        );
+        check(stored.messages.last.content).equals('robin and');
+        const me = FakeOpenWebUiServer.userId;
+        final shown = withAnswerServerWrites(
+          container,
+          _chat,
+          stored.messages,
+          ownerId: me,
+        );
+        check(shown.last.isStreaming).isTrue();
+        check(
+          storedReplyFacts(shown, userId: me, ownerId: me, states: const {}),
+        ).equals((answering: true, stop: true));
+      } finally {
+        await page.close();
+      }
+    });
+  });
 
   for (final others in [false, true]) {
     test('opening a chat that only counts as answering ends that, unless its last '

@@ -166,7 +166,7 @@ class ActiveChatIds extends _$ActiveChatIds {
 
   /// A mark to take before asking the server, for [setAll]'s `since`, for
   /// [clear] or for [endedSince].
-  int mark() => _seq;
+  int mark() => ++_seq;
 
   /// Whether the server said after [mark] that nothing runs in [chatId]: what it was
   /// asked before then is older.
@@ -220,6 +220,10 @@ class ActiveChatIds extends _$ActiveChatIds {
     if (since == null) _changedAt.clear();
     _endedHere.retainAll(next);
     final ended = since == null ? const <String>{} : state.difference(next);
+    // As old as the question: it says nothing of what was asked later ([endedSince]).
+    for (final id in ended) {
+      _changedAt[id] = since!;
+    }
     state = next;
     _keepOnlyTasks(next.contains);
     if (!_idle.isClosed) ended.forEach(_idle.add);
