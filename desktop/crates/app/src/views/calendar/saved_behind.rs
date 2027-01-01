@@ -70,7 +70,6 @@ fn offer_again(stores: Stores, filled: Filled, text: String, asked_in: InSession
     };
     let about = format!("calendar-save:{}", filled.editor.token);
     let (toasts, said) = (stores.toasts.clone(), text.clone());
-    let quits = sheet::quit_waits(cx);
     let reopen = move |cx: &mut App| -> bool {
         let (stores, filled, said) = (stores.clone(), filled.clone(), said.clone());
         let main = |cx: &App| cx.try_global::<crate::AppState>()?.main_window;
@@ -95,13 +94,21 @@ fn offer_again(stores: Stores, filled: Filled, text: String, asked_in: InSession
             again(cx);
         })
     });
+    let notice = move |cx: &mut App| {
+        toasts.update(cx, |t, cx| {
+            t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
+        })
+    };
     // Nobody would see a notice of an app that is quitting, unless another form keeps it.
-    if quits && !sheet::is_open(cx) && reopen(cx) {
-        return;
+    if sheet::quit_waits(cx) && !sheet::holds_quit(cx) {
+        sheet::make_way(cx, move |cx| {
+            if !reopen(cx) {
+                notice(cx)
+            }
+        });
+    } else {
+        notice(cx)
     }
-    toasts.update(cx, |t, cx| {
-        t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
-    });
 }
 
 #[cfg(test)]
@@ -134,7 +141,7 @@ mod tests {
     }
 
     /// Quit waits for a change on its way. Refused then, the form is there again as it was
-    /// filled in, and the app stays.
+    /// filled in, and the app stays, also where an event was opened meanwhile.
     #[gpui_kit::test]
     fn quit_waits_for_a_change_and_a_refusal_keeps_the_app(cx: &mut gpui_kit::TestAppContext) {
         use std::{cell::Cell, rc::Rc};
@@ -144,7 +151,9 @@ mod tests {
         let form = |vcx: &mut gpui_kit::VisualTestContext| {
             vcx.update(|_, cx| sheet::current::<EventEditor>(cx))
         };
-        for refused in [false, true] {
+        for (refused, event) in [(false, false), (true, false), (true, true)] {
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
             let s = stores.clone();
             vcx.update(|window, cx| {
                 super::super::editor::open(s, Some("ev".into()), None, window, cx)
@@ -175,6 +184,16 @@ mod tests {
             });
             vcx.run_until_parked();
             assert_eq!(quits.get(), 0, "it didn't wait");
+            if event {
+                vcx.update(|window, cx| {
+                    super::super::event_sheet::open(stores.clone(), "ev".into(), window, cx)
+                });
+                vcx.run_until_parked();
+                assert!(
+                    vcx.update(|_, cx| sheet::current::<EventSheet>(cx))
+                        .is_some()
+                );
+            }
             held.release();
             vcx.run_until_parked();
             assert_eq!(quits.get(), usize::from(!refused));
