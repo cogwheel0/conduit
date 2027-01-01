@@ -56,6 +56,14 @@ VoidCallback? startChatTitle(BuildContext context, String id) => _start(
   AppLocalizations.of(context)!.generatingTitle,
 );
 
+/// [startChatCopy] for temporary chat [id] being saved: all of it goes to the server.
+VoidCallback? startChatSave(BuildContext context, String id) => _start(
+  context,
+  (ChatAction.save, id),
+  personInChargeProvider,
+  AppLocalizations.of(context)!.saving,
+);
+
 final _hermesConnectionInUse = hermesConfigProvider.select<Object>(
   hermesConnectionIdentity,
 );

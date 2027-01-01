@@ -551,6 +551,84 @@ void main() {
       removals.last.complete(_json(true));
       check(await added).equals(ChannelMemberMutationResult.done);
     });
+
+    test('a member whose removal fails once another search is shown is in that '
+        'only where it finds them', () async {
+      for (final (query, found, reads) in [
+        ('003', ['user-3'], true),
+        ('002', ['user-2'], true),
+        ('002', <String>[], false),
+      ]) {
+        var refused = false;
+        final removal = Completer<ResponseBody>();
+        late final _Harness harness;
+        harness = await _Harness.open(
+          directory: _people(1, 5),
+          channel: _groupChannel(),
+          handler: (request) => request.method == 'POST'
+              ? removal.future
+              : refused && !reads
+              ? _json({'detail': 'away'}, statusCode: 500)
+              : harness.serve(request),
+        );
+        final controller = harness.controller();
+        await harness.settled();
+        final pending = controller.removeMember('user-2');
+        await controller.setQuery(query);
+        refused = true;
+        removal.complete(_json({'detail': 'no'}, statusCode: 403));
+        check(await pending).equals(ChannelMemberMutationResult.denied);
+        if (query == '003') check(harness.state().members).length.equals(1);
+        await pumpEventQueue();
+        final state = harness.state();
+        check(
+          because: query,
+          [for (final member in state.members) member.id],
+        ).deepEquals(found);
+        // A list that may lack them is one to try again.
+        check(state.phase).equals(
+          reads ? ChannelMembersPhase.ready : ChannelMembersPhase.failed,
+        );
+        if (reads) check(state.total).equals(1);
+      }
+    });
+
+    test('a read that takes the place of one for a member who may be missing, and '
+        'fails, leaves a list to try again', () async {
+      final removals = <Completer<ResponseBody>>[];
+      final recovery = Completer<ResponseBody>();
+      var reads = 0;
+      var refused = false;
+      late final _Harness harness;
+      harness = await _Harness.open(
+        directory: _people(1, 5),
+        channel: _groupChannel(),
+        handler: (request) {
+          if (request.method == 'POST') {
+            removals.add(Completer<ResponseBody>());
+            return removals.last.future;
+          }
+          if (!refused) return harness.serve(request);
+          return ++reads == 1
+              ? recovery.future
+              : _json({'detail': 'away'}, statusCode: 500);
+        },
+      );
+      final controller = harness.controller();
+      await harness.settled();
+      final first = controller.removeMember('user-2');
+      final second = controller.removeMember('user-3');
+      await controller.setQuery('00');
+      refused = true;
+      removals.single.complete(_json({'detail': 'no'}, statusCode: 403));
+      check(await first).equals(ChannelMemberMutationResult.denied);
+      await pumpEventQueue();
+      removals.last.complete(_json(true));
+      check(await second).equals(ChannelMemberMutationResult.done);
+      await pumpEventQueue();
+      check(reads).equals(2);
+      check(harness.state().phase).equals(ChannelMembersPhase.failed);
+    });
   });
 }
 
@@ -714,11 +792,20 @@ class _Harness {
   ChannelMembersState state() =>
       container.read(channelMembersControllerProvider(owner));
 
+  /// The first page has come, or its read failed.
   Future<void> settled() async {
-    for (var i = 0; i < 50; i++) {
-      await pumpEventQueue();
-      if (state().phase != ChannelMembersPhase.loading) return;
-    }
+    final done = Completer<void>();
+    final watch = container.listen(channelMembersControllerProvider(owner), (
+      _,
+      now,
+    ) {
+      if (now.phase != ChannelMembersPhase.loading && !done.isCompleted) {
+        done.complete();
+      }
+    }, fireImmediately: true);
+    await done.future;
+    watch.close();
+    await pumpEventQueue();
   }
 }
 

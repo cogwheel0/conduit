@@ -154,7 +154,12 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
     if (words.isEmpty || _saving) return;
     final l10n = AppLocalizations.of(context)!;
     final report = Navigator.of(context, rootNavigator: true).context;
-    setState(() => _saving = true);
+    // Listed with its new words at once, it needs its editor only if that fails.
+    final atOnce = _queue.showsEditsAtOnce;
+    setState(() {
+      _saving = true;
+      if (atOnce) _editing = null;
+    });
     // An id is one edit's: saved again with other words, it is a new edit,
     // or Hermes would answer for the first and these would be lost.
     if (words != _editWords) _editId = null;
@@ -167,12 +172,14 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
       switch (result?.outcome) {
         case HermesQueueOutcome.done:
           break;
-        case null || HermesQueueOutcome.unknown:
+        case null:
           _giveBack(words, onlyIntoEmpty: true);
         case final HermesQueueOutcome outcome:
           final given = _intoBox(words);
           if (!report.mounted) break;
-          final notice = _editNotice(l10n, outcome, copy: !given)!;
+          final notice =
+              _editNotice(l10n, outcome, copy: !given) ??
+              l10n.hermesQueueEditUnknown;
           if (given) {
             AdaptiveSnackBar.show(
               report,
@@ -205,13 +212,18 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
       }
       return;
     }
-    setState(() => _saving = false);
+    setState(() {
+      _saving = false;
+      if (atOnce && result?.outcome != HermesQueueOutcome.done) _editing = turn;
+    });
+    if (result?.outcome == HermesQueueOutcome.done) {
+      ConduitHaptics.success();
+      _cancelEdit();
+      return;
+    }
     // Another connection: the sheet closes on it, giving the words back.
     if (result == null || _editing?.id != turn.id) return;
     switch (result.outcome) {
-      case HermesQueueOutcome.done:
-        ConduitHaptics.success();
-        _cancelEdit();
       case HermesQueueOutcome.unknown:
         setState(() => _editId = result.submissionId);
       case final outcome:
@@ -448,7 +460,8 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
                             icon: Platform.isIOS
                                 ? CupertinoIcons.pencil
                                 : Icons.edit_outlined,
-                            onPressed: removing || _editing != null
+                            onPressed:
+                                removing || _saving || _editing != null
                                 ? null
                                 : () => _startEdit(turn),
                           ),

@@ -587,6 +587,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   Future<void> askForHeldNotes() => _askForHeldNotes(ref);
   final _heldNotesAsked = <String?, Future<void>>{};
 
+  /// By database, the refused new notes sent once more since the notes were last off.
+  final _refusedNotesAsked = Expando<Set<int>>();
+
   Future<void> _drainOutbox({
     bool retries = true,
     bool freed = false,
@@ -1295,11 +1298,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         );
         askForHeldNotes().ignore();
         // Before the outbox: a note whose delete goes out there was held.
-        final listed = noteAdapter.listedIds;
-        if (listed.isNotEmpty) {
-          final held = await db.notesDao.heldNoteDates();
-          notesLacking = listed.difference(held.keys.toSet());
-        }
+        notesLacking = await _notesLacking(db, noteAdapter.listedIds);
         DebugLogger.log(
           'note-cycle-done',
           scope: 'sync/notes',
@@ -1311,6 +1310,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           },
         );
         if (noteResult.success && _cycleStillBound(cycleEpoch, 'note-pins')) {
+          await noteAdapter.sendRefusedAgain(_refusedNotesAsked, clock);
           await noteAdapter.readPinsFurtherDown();
         }
       } catch (error, stackTrace) {

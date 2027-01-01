@@ -116,6 +116,9 @@ class HermesChatQueueController extends Notifier<List<HermesQueuedTurn>?> {
       !ref.mounted ||
       !identical(ref.read(hermesApiServiceProvider), service);
 
+  /// Whether an edit shows in the list at once: not while Hermes is out of reach.
+  bool get showsEditsAtOnce => _service?.queueIsListed(storedId) ?? false;
+
   /// Saves [text] as queued turn [turnId]'s words; the gateway queues the
   /// edit last, under a new id. Pass the [submissionId] an
   /// [HermesQueueOutcome.unknown] answered with to save the same edit
