@@ -70,6 +70,9 @@ final class UiRequestsService implements UiRequestPort {
   final Map<String, ({UiRequest request, Completer<UiResponse> answer})>
   _pending = <String, ({UiRequest request, Completer<UiResponse> answer})>{};
 
+  /// LibreChat's cards whose answer is on its way ([answerIsOver]).
+  final Map<String, UiRequest> _sending = <String, UiRequest>{};
+
   /// Chats' new ids by their old ones (`route.remap`).
   final Map<String, String> _moved = <String, String>{};
 
@@ -86,6 +89,7 @@ final class UiRequestsService implements UiRequestPort {
     _pending.updateAll(
       (_, entry) => (request: _named(entry.request), answer: entry.answer),
     );
+    _sending.updateAll((_, request) => _named(request));
   }
 
   /// [request] with its chat's id of today.
@@ -132,8 +136,29 @@ final class UiRequestsService implements UiRequestPort {
     if (entry == null || entry.answer.isCompleted) return false;
     _answeredByWindow.add(response.requestId);
     entry.answer.complete(response);
-    _publishSettled(response.requestId);
+    if (_isSent(entry.request)) {
+      _sending[response.requestId] = entry.request;
+    } else {
+      _publishSettled(response.requestId);
+    }
     return true;
+  }
+
+  /// Whether the answer to [request] goes to LibreChat now: to its only card, or to
+  /// the last of several, which are sent together. The card stays until that is over.
+  static bool _isSent(UiRequest request) {
+    if (request.kind != UiRequestKind.libreChatToolCall &&
+        request.kind != UiRequestKind.libreChatQuestion) {
+      return false;
+    }
+    final progress = request.messageArgs['progress']?.split('/');
+    return progress == null || progress.first == progress.last;
+  }
+
+  /// Takes LibreChat's card [requestId] away, if it stayed while its answer was on its
+  /// way: that was taken, or the card is put again.
+  void answerIsOver(String requestId) {
+    if (_sending.remove(requestId) != null) _publishSettled(requestId);
   }
 
   /// Settles everything with its default once no window is left to ask.
@@ -311,7 +336,9 @@ final class UiRequestsService implements UiRequestPort {
   /// [actionId] is the pause's own (`detail.actionId`): the same for every
   /// card of one pause and each time one is put again, another for another
   /// run's pause, so a window keeps what was typed for a card only with it.
-  Future<({String choice, String? text, bool answered})> askLibreChatPause({
+  /// Once the answer is sent, or is not to be, [answerIsOver] is told of [requestId].
+  Future<({String requestId, String choice, String? text, bool answered})>
+  askLibreChatPause({
     required String chatId,
     required LibreChatPauseCard card,
     String? actionId,
@@ -374,7 +401,12 @@ final class UiRequestsService implements UiRequestPort {
         until: until,
       ),
     };
-    return (choice: response.choice, text: response.text, answered: answered);
+    return (
+      requestId: response.requestId,
+      choice: response.choice,
+      text: response.text,
+      answered: answered,
+    );
   }
 
   /// Asks whether an MCP App in a chat may call one of its server's tools,
@@ -712,7 +744,9 @@ final class UiRequestsService implements UiRequestPort {
       until?.then((_) {
         _held.remove(request.requestId);
         _deadlines.remove(request.requestId)?.cancel();
-        if (_pending.remove(request.requestId) == null) return;
+        if (_pending.remove(request.requestId) == null) {
+          return answerIsOver(request.requestId);
+        }
         _publishSettled(request.requestId);
         if (!answer.isCompleted) {
           answer.complete(
@@ -785,8 +819,12 @@ final class UiRequestsService implements UiRequestPort {
 
   /// Takes back, now, the cards of a paused LibreChat reply in [chatId]
   /// still waiting, each answered with its default (which decides nothing):
-  /// every window is told before anything the caller puts next.
+  /// every window is told before anything the caller puts next. So do those whose
+  /// answer is on its way.
   void withdrawLibreChatCards(String chatId) {
+    for (final MapEntry(key: id, value: request) in _sending.entries.toList()) {
+      if (request.messageArgs['chatId'] == chatId) answerIsOver(id);
+    }
     final waiting = [
       for (final open in _pending.values)
         if ((open.request.kind == UiRequestKind.libreChatToolCall ||

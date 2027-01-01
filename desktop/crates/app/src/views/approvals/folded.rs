@@ -377,13 +377,12 @@ mod tests {
                 }
             });
             vcx.run_until_parked();
-            let held = b.daemon.hold::<methods::UiRespond>();
+            // The daemon has the answer at once, and settles it once that was sent.
             b.view.update(vcx, |v, cx| assert!(v.allow(cx), "{id}"));
             vcx.run_until_parked();
             let sending = "Sending your answer…".to_string();
             let folded = answer.map(|words| (Some(words.to_string()), sending, false));
             assert_eq!(shown(&b, vcx), folded, "{id}");
-            held.release();
             (b.stores.ui_requests).update(vcx, |u, cx| u.on_settled(id, cx));
             vcx.run_until_parked();
         }

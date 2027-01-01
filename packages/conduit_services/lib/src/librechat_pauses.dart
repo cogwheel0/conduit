@@ -84,39 +84,43 @@ Future<LibreChatPauseOutcome> answerLibreChatPause(
       typed: typed,
       until: until,
     );
-    if (over || !asking()) return LibreChatPauseOutcome.left;
-    // Every window went, or the card was taken back: nothing was decided,
-    // and the card is put again once a window is there.
-    if (!reply.answered) continue;
-    final before = unconfirmed;
-    if (before != null && reply.choice != UiRequestDetail.again) continue;
-    final step = before == null
-        ? await _take(pause, card, reply.choice, reply.text)
-        : await pause.sendAgain();
-    switch (step) {
-      case LibreChatPauseStep.sent:
-        return LibreChatPauseOutcome.resumed;
-      case LibreChatPauseStep.settled:
-        return LibreChatPauseOutcome.left;
-      case LibreChatPauseStep.unsure:
-        unconfirmed = (
-          failed: pause.failed,
-          unsure: true,
-          again: true,
-          given: before == null ? _given(card, reply) : before.given,
-        );
-        problem = null;
-      case LibreChatPauseStep.next ||
-          LibreChatPauseStep.failed ||
-          LibreChatPauseStep.stale ||
-          LibreChatPauseStep.busy:
-        problem = null;
-        typed = null;
-      case LibreChatPauseStep.notAllowed ||
-          LibreChatPauseStep.invalidArguments ||
-          LibreChatPauseStep.empty:
-        problem = step;
-        typed = reply.text;
+    try {
+      if (over || !asking()) return LibreChatPauseOutcome.left;
+      // Every window went, or the card was taken back: nothing was decided,
+      // and the card is put again once a window is there.
+      if (!reply.answered) continue;
+      final before = unconfirmed;
+      if (before != null && reply.choice != UiRequestDetail.again) continue;
+      final step = before == null
+          ? await _take(pause, card, reply.choice, reply.text)
+          : await pause.sendAgain();
+      switch (step) {
+        case LibreChatPauseStep.sent:
+          return LibreChatPauseOutcome.resumed;
+        case LibreChatPauseStep.settled:
+          return LibreChatPauseOutcome.left;
+        case LibreChatPauseStep.unsure:
+          unconfirmed = (
+            failed: pause.failed,
+            unsure: true,
+            again: true,
+            given: before == null ? _given(card, reply) : before.given,
+          );
+          problem = null;
+        case LibreChatPauseStep.next ||
+            LibreChatPauseStep.failed ||
+            LibreChatPauseStep.stale ||
+            LibreChatPauseStep.busy:
+          problem = null;
+          typed = null;
+        case LibreChatPauseStep.notAllowed ||
+            LibreChatPauseStep.invalidArguments ||
+            LibreChatPauseStep.empty:
+          problem = step;
+          typed = reply.text;
+      }
+    } finally {
+      windows.answerIsOver(reply.requestId);
     }
   }
   return LibreChatPauseOutcome.left;
@@ -125,7 +129,7 @@ Future<LibreChatPauseOutcome> answerLibreChatPause(
 /// What a card says was answered to [card]: the decision, or what was said.
 String? _given(
   LibreChatPauseCard card,
-  ({String choice, String? text, bool answered}) reply,
+  ({String requestId, String choice, String? text, bool answered}) reply,
 ) => switch (card) {
   LibreChatToolCard() =>
     reply.choice == LibreChatToolDecision.respond.name

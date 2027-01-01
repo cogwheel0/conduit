@@ -21,15 +21,24 @@ void main() {
   late List<UiRequest> asked;
   late StreamController<UiRequest> cards;
 
+  /// The cards on screen in the window.
+  late Set<String> shown;
+
   setUp(() {
     events = _Bus();
     windows = UiRequestsService(events);
     asked = <UiRequest>[];
     cards = StreamController<UiRequest>.broadcast();
     addTearDown(cards.close);
+    shown = <String>{};
     events.attach('w1', (envelope) {
+      if (envelope.event == ConduitEvents.uiSettled) {
+        shown.remove(envelope.payload['requestId']);
+      }
       if (envelope.event != ConduitEvents.uiRequest) return;
       final request = UiRequest.fromJson(envelope.payload);
+      expect(shown, isEmpty, reason: 'two cards at once');
+      shown.add(request.requestId);
       asked.add(request);
       cards.add(request);
     });
@@ -49,6 +58,7 @@ void main() {
     LibreChatPendingAction action, {
     Completer<void>? ended,
     Object? Function()? failWith,
+    Future<void>? held,
   }) {
     final over = ended ?? Completer<void>();
     addTearDown(() {
@@ -65,6 +75,7 @@ void main() {
       resume: ({decisions, answers}) async {
         sent.add(decisions);
         sentAnswers.add(answers);
+        await held;
         final failure = failWith?.call();
         if (failure != null) throw failure;
       },
@@ -261,6 +272,65 @@ void main() {
     expect(later.detail['question'], first.detail['question']);
     expect(later.detail['actionId'], 'act-9', reason: 'another run\'s pause');
   });
+
+  for (final (name, action, choice, text) in [
+    ('a question', _question, 'answer', 'Ridge'),
+    ('a tool call', _toolCall(const ['approve', 'reject']), 'approve', null),
+    ('the last of two tool calls', _twoCalls, 'approve', null),
+  ]) {
+    for (final end in ['is taken', 'is refused', 'is left with its turn']) {
+      test('$name stays while its answer is on its way, until that $end',
+          () async {
+        final held = Completer<void>();
+        final ended = Completer<void>();
+        Object? failure = end == 'is refused' ? StateError('no') : null;
+        var card = nextCard();
+        final (:outcome, :decisions, :answers) = pause(
+          action,
+          ended: ended,
+          failWith: () => failure,
+          held: held.future,
+        );
+        var request = await card;
+        if (request.messageArgs['progress'] == '1/2') {
+          card = nextCard();
+          answer(request, 'approve');
+          request = await card;
+        }
+        answer(request, choice, text);
+        await pumpEventQueue();
+        expect(decisions, hasLength(1));
+        expect(shown, {request.requestId});
+        expect(
+          windows.respond(
+            UiResponse(requestId: request.requestId, choice: choice),
+          ),
+          isFalse,
+          reason: 'answered twice',
+        );
+
+        if (end == 'is left with its turn') {
+          ended.complete();
+          await pumpEventQueue();
+          expect(shown, isEmpty);
+          held.complete();
+          await outcome;
+          return;
+        }
+        if (end == 'is refused') card = nextCard();
+        held.complete();
+        if (end == 'is refused') {
+          final again = await card;
+          expect(again.detail['failed'], isTrue);
+          expect(shown, {again.requestId});
+          failure = null;
+          answer(again, choice, text);
+        }
+        expect(await outcome, LibreChatPauseOutcome.resumed);
+        expect(shown, isEmpty);
+      });
+    }
+  }
 
   test('an answer that may have arrived is said on the card with what was given, '
       'and only the same one goes again, also once that failed', () async {
