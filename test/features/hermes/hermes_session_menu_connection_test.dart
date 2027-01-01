@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/hermes/widgets/hermes_session_tile.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -25,37 +27,45 @@ class _NoChat extends ActiveConversationNotifier {
 
 /// The session list, recording each change that reaches it.
 class _Sessions extends HermesSessionsController {
-  _Sessions(this.calls);
+  _Sessions(this.calls, [this.answer]);
 
   final List<String> calls;
+
+  /// Hermes's answer, where that is waited for.
+  final Completer<void>? answer;
+
+  Future<void> _call(String name) async {
+    calls.add(name);
+    await answer?.future;
+  }
 
   @override
   Future<List<HermesSessionSummary>> build() async => const [];
 
   @override
-  Future<void> setPinned(HermesSessionSummary session, bool pinned) async =>
-      calls.add('pin');
+  Future<void> setPinned(HermesSessionSummary session, bool pinned) =>
+      _call('pin');
 
   @override
-  Future<void> setArchived(HermesSessionSummary session, bool archived) async =>
-      calls.add('archive');
+  Future<void> setArchived(HermesSessionSummary session, bool archived) =>
+      _call('archive');
 
   @override
-  Future<void> setHidden(HermesSessionSummary session, bool hidden) async =>
-      calls.add('hide');
+  Future<void> setHidden(HermesSessionSummary session, bool hidden) =>
+      _call('hide');
 
   @override
   Future<String?> fork(String id) async {
-    calls.add('fork');
+    await _call('fork');
     return null;
   }
 
   @override
-  Future<void> rename(String id, String title) async => calls.add('rename');
+  Future<void> rename(String id, String title) => _call('rename');
 
   @override
   Future<bool> delete(String id, {void Function()? onAsked}) async {
-    calls.add('delete');
+    await _call('delete');
     return true;
   }
 }
@@ -78,6 +88,50 @@ class _Config extends HermesConfigController {
 
   void use(String name, {String key = 'synthetic-key'}) =>
       state = _of(name, key);
+}
+
+/// The menu of a session's row, its item [label] to be chosen.
+Future<ConduitContextMenuAction> _item(
+  WidgetTester tester,
+  ProviderContainer container,
+  String label,
+) async {
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(
+          body: HermesSessionTile(
+            session: HermesSessionSummary(
+              id: 'stored-1',
+              title: 'Synthetic picnic',
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return tester
+      .widget<ConduitContextMenu>(find.byType(ConduitContextMenu))
+      .actions
+      .singleWhere((action) => action.label == label);
+}
+
+ProviderContainer _app(_Sessions sessions) {
+  final container = ProviderContainer(
+    overrides: [
+      hermesConfigProvider.overrideWith(() => _Config('harbour')),
+      hermesSessionsProvider.overrideWith(() => sessions),
+      activeConversationProvider.overrideWith(_NoChat.new),
+      isChatStreamingProvider.overrideWith((ref) => false),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
 }
 
 void main() {
@@ -106,38 +160,8 @@ void main() {
                   'there, and it says so',
         (tester) async {
           final calls = <String>[];
-          final container = ProviderContainer(
-            overrides: [
-              hermesConfigProvider.overrideWith(() => _Config('harbour')),
-              hermesSessionsProvider.overrideWith(() => _Sessions(calls)),
-              activeConversationProvider.overrideWith(_NoChat.new),
-              isChatStreamingProvider.overrideWith((ref) => false),
-            ],
-          );
-          addTearDown(container.dispose);
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: MaterialApp(
-                theme: AppTheme.light(TweakcnThemes.t3Chat),
-                localizationsDelegates: conduitLocalizationsDelegates,
-                supportedLocales: AppLocalizations.supportedLocales,
-                home: const Scaffold(
-                  body: HermesSessionTile(
-                    session: HermesSessionSummary(
-                      id: 'stored-1',
-                      title: 'Synthetic picnic',
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          final open = tester
-              .widget<ConduitContextMenu>(find.byType(ConduitContextMenu))
-              .actions
-              .singleWhere((action) => action.label == label);
+          final container = _app(_Sessions(calls));
+          final open = await _item(tester, container, label);
           Future<void> switched() async {
             final config =
                 container.read(hermesConfigProvider.notifier) as _Config;
@@ -164,6 +188,46 @@ void main() {
           await tester.pumpAndSettle(const Duration(seconds: 5));
         },
       );
+    }
+  }
+
+  for (final MapEntry(key: label, value: (answer, said)) in changes.entries) {
+    for (final (works, other) in [
+      (false, true),
+      (false, false),
+      if (label == _en.hermesSessionHide) ...[(true, true), (true, false)],
+    ]) {
+      testWidgets('how $label ended, ${works ? 'done' : 'failed'}, is told '
+          '${other ? 'no more once another connection is' : 'while its '
+                    'connection is'} in use', (tester) async {
+        final calls = <String>[];
+        final held = Completer<void>();
+        final container = _app(_Sessions(calls, held));
+        final open = await _item(tester, container, label);
+        final done = open.onSelected();
+        await tester.pumpAndSettle();
+        if (answer != null) {
+          if (label == _en.rename) {
+            await tester.enterText(find.byType(TextField).last, 'Regatta');
+          }
+          await tester.tap(find.text(answer).last);
+          await tester.pumpAndSettle();
+        }
+        expect(calls, hasLength(1));
+        if (other) {
+          (container.read(hermesConfigProvider.notifier) as _Config).use(
+            'orchard',
+          );
+        }
+        works ? held.complete() : held.completeError(StateError('away'));
+        await done;
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          find.text(works ? _en.hermesSessionHiddenNotice : said),
+          other ? findsNothing : findsOneWidget,
+        );
+        await tester.pumpAndSettle(const Duration(seconds: 5));
+      });
     }
   }
 }
