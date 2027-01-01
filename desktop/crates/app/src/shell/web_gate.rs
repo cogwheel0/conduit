@@ -13,12 +13,21 @@ use crate::views::chat::held_page::{HeldPage, Web, hold_at};
 pub const PLAIN_HTTP: &str = "NSAllowsArbitraryLoadsInWebContent";
 
 /// The hosts that macOS lets plain http go to without the key, as patterns: names
-/// without a dot, `.local` ones, and this Mac.
-const WITHOUT_THE_KEY: [&str; 4] = [
+/// without a dot, `.local` ones, this Mac, and the private and link-local addresses.
+/// Each was tried; Tailscale's (100.64.0.0/10) are not among them.
+const WITHOUT_THE_KEY: [&str; 12] = [
     "[^.:/?#@]+",
     r"[^:/?#@]+\.local",
     r"127\.[0-9]+\.[0-9]+\.[0-9]+",
+    r"10\.[0-9]+\.[0-9]+\.[0-9]+",
+    r"172\.1[6-9]\.[0-9]+\.[0-9]+",
+    r"172\.2[0-9]\.[0-9]+\.[0-9]+",
+    r"172\.3[01]\.[0-9]+\.[0-9]+",
+    r"192\.168\.[0-9]+\.[0-9]+",
+    r"169\.254\.[0-9]+\.[0-9]+",
     r"\[::1\]",
+    r"\[f[cd][0-9a-f][0-9a-f]:[0-9a-f:]*\]",
+    r"\[fe[89ab][0-9a-f]:[0-9a-f:]*\]",
 ];
 
 /// The content rules that leave plain http as it is without the key.
@@ -201,6 +210,16 @@ mod tests {
                 "{name}: {code}"
             );
         }
+    }
+
+    /// The rules that the phones have too: the core's test goes through the addresses.
+    #[test]
+    fn plain_http_is_held_by_the_rules_the_phones_have() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../packages/conduit_core/test/fixtures/web_embed/plain_http.json"
+        ))
+        .unwrap();
+        assert_eq!(super::plain_http_rules(), fixture["rules"]);
     }
 
     /// The one key the sign-in needs, and not the one for all the app loads.
