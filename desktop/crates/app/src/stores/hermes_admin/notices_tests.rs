@@ -181,3 +181,32 @@ fn an_answer_is_told_only_under_its_own_connection(cx: &mut TestAppContext) {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// That Hermes had its answer already is told under that Hermes alone.
+#[gpui_kit::test]
+fn an_answer_too_late_is_told_under_its_own_connection(cx: &mut TestAppContext) {
+    use gpui_kit::AppContext as _;
+    use methods::HermesConnectionsActivate;
+
+    use crate::stores::ui_requests::UiRequestsEvent;
+    use crate::views::approvals::ApprovalsView;
+    use crate::views::sheet::bench::hermes;
+    for (switches, told) in [(true, 0), (false, 1)] {
+        let (daemon, stores, vcx) = bench(cx);
+        (stores.hermes_admin).update(vcx, |a, cx| a.adopt_connections(hermes("a"), cx));
+        let _view =
+            vcx.update(|window, cx| cx.new(|cx| ApprovalsView::new(stores.clone(), window, cx)));
+        daemon.once::<HermesConnectionsActivate>(Ok(hermes("b")));
+        let switch = daemon.hold::<HermesConnectionsActivate>();
+        if switches {
+            vcx.update(|_, cx| super::activate(&stores, "b", cx));
+        }
+        (stores.ui_requests).update(vcx, |_, cx| {
+            cx.emit(UiRequestsEvent::HermesSettledElsewhere)
+        });
+        drop(switch);
+        vcx.run_until_parked();
+        let notices = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+        assert_eq!(notices, told, "switches {switches}");
+    }
+}

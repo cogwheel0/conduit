@@ -57,7 +57,7 @@ use crate::stores::composer::{
     is_hermes_agent_id,
 };
 use crate::stores::connection::ConnectionEvent;
-use crate::stores::hermes_admin::follow::unless_left;
+use crate::stores::hermes_admin::{Opened, follow::unless_left};
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
@@ -883,6 +883,19 @@ impl ChatPane {
         self.stores
             .toasts
             .update(cx, |t, cx| t.show(level, text, cx));
+    }
+
+    /// The Hermes connection in use, as this chat asks something of it.
+    fn opened(&self, cx: &App) -> Opened {
+        self.stores.hermes_admin.read(cx).opened()
+    }
+
+    /// [`Self::toast`] of what was asked of a Hermes chat while `opened` was in use: not
+    /// under the next one, and only once a switch on its way has ended.
+    fn toast_of_hermes(&self, opened: &Opened, level: NoticeLevel, text: String, cx: &mut App) {
+        let toasts = self.stores.toasts.clone();
+        let say = move |cx: &mut App| toasts.update(cx, |t, cx| t.show(level, text, cx));
+        unless_left(&self.stores, opened, say, cx);
     }
 
     /// Chat › Show Branches…, and the version list's Show All Branches…:
@@ -2835,6 +2848,7 @@ impl ChatPane {
                 let hermes = chat.store.read(cx).hermes.clone();
                 let task = hermes.update(cx, |h, cx| h.ask(&action, &arg, Some(text), cx));
                 let words = self.went_out(text.to_string(), used, cx);
+                let opened = self.opened(cx);
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
                     if result.is_err() {
@@ -2848,7 +2862,7 @@ impl ChatPane {
                             log::warn!("hermes.work.ask: {e}");
                             if this.refused_come_home(words, &e, window, cx) {
                                 let message = cx.l10n().desktop_action_failed();
-                                this.toast(NoticeLevel::Warning, message, cx);
+                                this.toast_of_hermes(&opened, NoticeLevel::Warning, message, cx);
                             }
                         }
                     });
@@ -2927,7 +2941,7 @@ impl ChatPane {
                 focus: (!focus.is_empty()).then_some(focus),
                 typed: words.as_ref().map(|words| words.text().to_string()),
             });
-        let opened = self.stores.hermes_admin.read(cx).opened();
+        let opened = self.opened(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             if result.is_err() {
@@ -2958,11 +2972,7 @@ impl ChatPane {
                 } else {
                     NoticeLevel::Info
                 };
-                let toasts = this.stores.toasts.clone();
-                let say = move |cx: &mut App| {
-                    toasts.update(cx, |t, cx| t.show(level, lines.join(" "), cx))
-                };
-                unless_left(&this.stores, &opened, say, cx);
+                this.toast_of_hermes(&opened, level, lines.join(" "), cx);
             });
         })
         .detach();
@@ -3045,6 +3055,7 @@ impl ChatPane {
             .store
             .update(cx, |s, cx| s.steer(text.clone(), mentions, mode, cx));
         let words = self.went_out(text, used, cx);
+        let opened = self.opened(cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             if result.is_err() {
@@ -3065,7 +3076,7 @@ impl ChatPane {
                 };
                 if let Some(message) = failure {
                     if this.come_home(words, window, cx) {
-                        this.toast(NoticeLevel::Warning, message, cx);
+                        this.toast_of_hermes(&opened, NoticeLevel::Warning, message, cx);
                     }
                 } else {
                     (this.composer).update(cx, |c, cx| c.message_taken(&words.used, cx));
@@ -4825,18 +4836,7 @@ impl ChatPane {
                     let id = task.id.clone();
                     let pane = cx.entity().downgrade();
                     std::rc::Rc::new(move |_, cx| {
-                        let done = hermes.update(cx, |h, cx| h.dismiss(&id, cx));
-                        let pane = pane.clone();
-                        cx.spawn(async move |cx: &mut gpui_kit::AsyncApp| {
-                            if let Err(e) = done.await {
-                                log::warn!("hermes.work.dismiss: {e}");
-                                let _ = pane.update(cx, |p, cx| {
-                                    let message = cx.l10n().desktop_action_failed();
-                                    p.toast(NoticeLevel::Warning, message, cx);
-                                });
-                            }
-                        })
-                        .detach();
+                        let _ = pane.update(cx, |p, cx| p.dismiss_side_task(&hermes, &id, cx));
                     })
                 };
                 crate::views::chat::hermes_work::side_task_card(task, i, dismiss, &l10n, &t)
