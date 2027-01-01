@@ -56,6 +56,15 @@ impl Again {
     }
 }
 
+impl AccountsStore {
+    /// [`Self::scope_key`], and while the list is read again the one of the account
+    /// session, which goes on until a list tells of another.
+    pub fn scope_in_session(&self) -> Option<String> {
+        self.known_scope()
+            .unwrap_or_else(|| self.session_of.2.clone())
+    }
+}
+
 /// A change on its way to the daemon.
 pub(super) struct Sent {
     pub(super) rpc: Rpc,
