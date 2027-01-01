@@ -513,22 +513,6 @@ void main() {
       check(shown(container, gateway)).deepEquals({'one': true});
       check(gateway.unread).deepEquals({'one': true});
     });
-
-    test('of a session on screen, and it is not read again for that', () async {
-      final gateway = _Gateway({'open': false})..hold = Completer<void>();
-      final container = start(gateway)
-        ..listen(hermesShownSessionsReadProvider, (_, _) {});
-      await listed(container);
-      container.read(shownHermesSessionsProvider.notifier).show('page', 'open');
-      final marking = setUnread(container, 'open', true);
-      await pumpEventQueue();
-      check(shown(container, gateway)).deepEquals({'open': true});
-      gateway.hold!.complete();
-      await marking;
-      await pumpEventQueue();
-      check(gateway.marks).deepEquals([('open', true)]);
-      check(shown(container, gateway)).deepEquals({'open': true});
-    });
   });
 
   test('a mark that lands as another connection comes into use is '
@@ -590,13 +574,23 @@ void main() {
         ..listen(hermesShownSessionsReadProvider, (_, _) {});
       final shown = container.read(shownHermesSessionsProvider.notifier)
         ..show('page', 'open');
-      final session = (await container.read(hermesSessionsProvider.future))
-          .single;
-      await container
-          .read(hermesSessionsProvider.notifier)
-          .setUnread(session, true);
+      await listed(container);
+      final held = gateway.hold = Completer<void>();
+      final marking = setUnread(container, 'open', true);
+      await pumpEventQueue();
+      // It shows so before the gateway has answered, too.
+      check(
+        hermesSessionRowsOf(
+          gateway,
+          container.read(hermesSessionsProvider),
+          archived: false,
+        ).single.unread,
+      ).equals(true);
+      held.complete();
+      await marking;
       container.invalidate(hermesSessionsProvider);
       await pumpEventQueue();
+      check(gateway.marks).deepEquals([('open', true)]);
       check(await listed(container)).deepEquals({'open': true});
 
       shown

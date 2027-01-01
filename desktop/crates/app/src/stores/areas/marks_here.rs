@@ -52,21 +52,22 @@ impl MarksHere {
         }
     }
 
-    /// Everything that shows as unread, which does so no longer.
-    pub fn take(&mut self) -> HashSet<String> {
-        let mut ids = std::mem::take(&mut self.unread);
+    /// Hermes is asked to mark every session read, as [`Self::ask`] does for one:
+    /// those marked here, each with its mark's number.
+    pub fn ask_all_read(&mut self) -> Vec<(String, u64)> {
+        let mut ids = self.unread.clone();
         ids.extend(self.out.iter().map(|(_, id, _)| id.clone()));
-        ids.retain(|id| {
-            let newest = self.out.iter().rev().find(|(_, of, _)| of == id);
-            newest.is_none_or(|(_, _, unread)| *unread)
-        });
-        self.out.clear();
-        ids
+        ids.into_iter()
+            .map(|id| {
+                let number = self.ask(&id, false);
+                (id, number)
+            })
+            .collect()
     }
 
-    /// `id`, of what [`Self::take`] gave, is unread after all; what was asked of it since
-    /// stands.
-    pub fn back(&mut self, id: &str) {
-        self.unread.insert(id.to_string());
+    /// Nothing is marked here any more; the numbers go on.
+    pub fn clear(&mut self) {
+        self.unread.clear();
+        self.out.clear();
     }
 }

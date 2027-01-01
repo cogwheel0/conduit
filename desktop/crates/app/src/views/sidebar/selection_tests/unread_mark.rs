@@ -78,9 +78,10 @@ fn a_chat_on_screen_marked_unread_shows_its_mark(cx: &mut TestAppContext) {
 /// selection, shows the dot and says "Unread", until the chat is opened again.
 #[gpui_kit::test]
 fn the_open_hermes_chat_marked_unread_shows_it_on_its_selected_row(cx: &mut TestAppContext) {
+    use crate::stores::connection::ConnectionEvent;
     use crate::views::hermes_sessions::{self, HermesCommand};
     use conduit_components::views::sidebar::{RowMark, chat_row_label, row_mark};
-    use conduit_protocol::{HermesSessionRef, HermesSessions, methods};
+    use conduit_protocol::{Event, HermesChanged, HermesSessionRef, HermesSessions, methods};
     let listed = |unread: bool| -> HermesSessions {
         serde_json::from_value(serde_json::json!({"sessions": [{
             "id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times", "unread": unread,
@@ -91,7 +92,8 @@ fn the_open_hermes_chat_marked_unread_shows_it_on_its_selected_row(cx: &mut Test
     daemon.returns::<methods::HermesSessionsUpdate>(listed(true));
     let (stores, view, vcx) = bench_on(daemon.clone(), cx);
     let item = AreaItem::HermesSession("s1".into());
-    (stores.areas).update(vcx, |a, cx| a.adopt_hermes(listed(false), cx));
+    daemon.returns::<methods::HermesSessions>(listed(false));
+    (stores.areas).update(vcx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
     (stores.navigation).update(vcx, |n, cx| n.open_item(item.clone(), cx));
     vcx.run_until_parked();
     let shows = |vcx: &mut VisualTestContext| {
@@ -109,14 +111,23 @@ fn the_open_hermes_chat_marked_unread_shows_it_on_its_selected_row(cx: &mut Test
         id: "s1".into(),
         connection: None,
     };
+    let held = daemon.hold::<methods::HermesSessionsUpdate>();
     vcx.update(|window, cx| {
         hermes_sessions::run(&stores, &s1, HermesCommand::MarkUnread, window, cx)
     });
     vcx.run_until_parked();
-    assert_eq!(
-        shows(vcx),
-        (RowMark::Unread, "Ferry times, Unread".to_string())
-    );
+    // While Hermes is asked, the daemon tells of its list, which has the mark.
+    daemon.returns::<methods::HermesSessions>(listed(true));
+    stores.connection.update(vcx, |_, cx| {
+        let event = Event::HermesChanged(HermesChanged { connection: None });
+        cx.emit(ConnectionEvent::Daemon(Box::new(event)))
+    });
+    vcx.run_until_parked();
+    let marked = (RowMark::Unread, "Ferry times, Unread".to_string());
+    assert_eq!(shows(vcx), marked, "it waited for the answer");
+    held.release();
+    vcx.run_until_parked();
+    assert_eq!(shows(vcx), marked);
 
     daemon.returns::<methods::HermesSessionsUpdate>(listed(false));
     view.update(vcx, |s, cx| s.open_hermes_item(item, cx));
@@ -181,4 +192,52 @@ fn a_refused_mark_leaves_a_later_one_of_the_open_hermes_chat(cx: &mut TestAppCon
         vcx.run_until_parked();
         assert_eq!(shows(vcx), dot, "{case}");
     }
+}
+
+/// Ordering: the open chat, marked unread, is marked read, then Mark All as Read is
+/// pressed, and Hermes refuses both: its dot is back.
+#[gpui_kit::test]
+fn a_mark_and_mark_all_refused_bring_the_open_chats_dot_back(cx: &mut TestAppContext) {
+    use crate::views::hermes_sessions::{self, HermesCommand};
+    use conduit_protocol::{HermesSessionRef, HermesSessions, methods};
+    let daemon = FakeDaemon::new();
+    let (stores, _, vcx) = bench_on(daemon.clone(), cx);
+    daemon.returns::<methods::HermesSessionsUpdate>(HermesSessions::default());
+    let run = |command, vcx: &mut VisualTestContext| {
+        let s1 = HermesSessionRef {
+            id: "s1".into(),
+            connection: None,
+        };
+        vcx.update(|window, cx| hermes_sessions::run(&stores, &s1, command, window, cx));
+        vcx.run_until_parked();
+    };
+    let marked = |vcx: &mut VisualTestContext| {
+        (stores.areas).read_with(vcx, |a, _| a.hermes_unread_while_open("s1"))
+    };
+    run(HermesCommand::MarkUnread, vcx);
+    assert!(marked(vcx));
+
+    let refused = || {
+        Err(conduit_daemon::protocol::error(
+            "rpc.serverError",
+            "refused",
+        ))
+    };
+    daemon.once::<methods::HermesSessionsUpdate>(refused());
+    let one = daemon.hold::<methods::HermesSessionsUpdate>();
+    daemon.once::<methods::HermesMarkAllRead>(Err(conduit_daemon::protocol::error(
+        "rpc.serverError",
+        "refused",
+    )));
+    let all = daemon.hold::<methods::HermesMarkAllRead>();
+    run(HermesCommand::MarkRead, vcx);
+    let _asked = (stores.areas).update(vcx, |a, cx| a.mark_all_hermes_read(cx));
+    vcx.run_until_parked();
+    assert!(!marked(vcx));
+    all.release();
+    vcx.run_until_parked();
+    assert!(!marked(vcx), "the mark still out went with the refused one");
+    one.release();
+    vcx.run_until_parked();
+    assert!(marked(vcx), "its dot is gone for good");
 }

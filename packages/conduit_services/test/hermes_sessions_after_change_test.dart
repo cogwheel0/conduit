@@ -310,82 +310,79 @@ void main() {
       ]);
     });
 
-    test('while Hermes is asked, the windows read the last list with the '
-        'change, and once it refuses, the list it has', () async {
-      listing([
-        {'id': 'stored-1', 'title': 'Ferry times'},
-        {'id': 'stored-2', 'title': 'Tide tables'},
-      ]);
-      final told = <Object?>[];
-      final events = EventBus()
-        ..attach('window', (envelope) => told.add(envelope.event));
-      final (_, hermes) = await listedOnce(phone: false, events: events);
-      gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) =>
-          (409, {'detail': 'synthetic refusal'});
-      final hold = gateway.holds['PATCH /api/sessions/stored-1'] = (
-        matches: (_) => true,
-        arrived: Completer<void>(),
-        release: Completer<void>(),
-      );
-      addTearDown(() {
-        if (!hold.release.isCompleted) hold.release.complete();
+    /// What the windows' lists hold: the conversations and the archived ones,
+    /// each with whether it has its dot.
+    List<List<Object?>> dots(HermesSessions answer) => [
+      for (final half in [answer.sessions, answer.archived])
+        [for (final session in half) (session.id, session.unread)],
+    ];
+
+    for (final (what, change, asked) in [
+      (
+        'an archive',
+        const HermesSessionUpdate(id: 'stored-1', archived: true),
+        [
+          [('stored-2', false)],
+          [('stored-1', false)],
+        ],
+      ),
+      (
+        'a mark of unread, of the open chat,',
+        const HermesSessionUpdate(id: 'stored-1', unread: true),
+        [
+          [('stored-1', true), ('stored-2', false)],
+          <Object?>[],
+        ],
+      ),
+    ]) {
+      test('while Hermes is asked for $what the windows read the last list with '
+          'it, and once it refuses, the list it has', () async {
+        listing([
+          {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
+          {'id': 'stored-2', 'title': 'Tide tables', 'unread': false},
+        ]);
+        final told = <Object?>[];
+        final events = EventBus()
+          ..attach('window', (envelope) => told.add(envelope.event));
+        final (_, hermes) = await listedOnce(phone: false, events: events);
+        hermes.setShown('w1/main', 'local:hermes_stored-1');
+        await pumpEventQueue();
+        gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) =>
+            (409, {'detail': 'synthetic refusal'});
+        final hold = gateway.holds['PATCH /api/sessions/stored-1'] = (
+          matches: (_) => true,
+          arrived: Completer<void>(),
+          release: Completer<void>(),
+        );
+        addTearDown(() {
+          if (!hold.release.isCompleted) hold.release.complete();
+        });
+        told.clear();
+
+        final changing = expectLater(hermes.update(change), throwsA(anything));
+        await hold.arrived.future;
+        expect(told, contains(ConduitEvents.hermesChanged));
+        int reads() => gateway.restCalls
+            .where(
+              (call) => call.$1 == 'GET' && call.$2.path == '/api/sessions',
+            )
+            .length;
+        final before = reads();
+        expect(dots(await hermes.sessions()), asked);
+        expect(reads(), before);
+
+        told.clear();
+        hold.release.complete();
+        await changing;
+        await pumpEventQueue();
+        expect(told, contains(ConduitEvents.hermesChanged));
+        expect(dots(await hermes.sessions()), [
+          [('stored-1', false), ('stored-2', false)],
+          <Object?>[],
+        ]);
+        expect(reads(), greaterThan(before));
       });
-      told.clear();
-
-      final archiving = expectLater(
-        hermes.update(const HermesSessionUpdate(id: 'stored-1', archived: true)),
-        throwsA(anything),
-      );
-      await hold.arrived.future;
-      expect(told, contains(ConduitEvents.hermesChanged));
-      int reads() => gateway.restCalls
-          .where((call) => call.$1 == 'GET' && call.$2.path == '/api/sessions')
-          .length;
-      final before = reads();
-      expect(halves(await hermes.sessions()), [
-        ['stored-2'],
-        ['stored-1'],
-      ]);
-      expect(reads(), before);
-
-      told.clear();
-      hold.release.complete();
-      await archiving;
-      await pumpEventQueue();
-      expect(told, contains(ConduitEvents.hermesChanged));
-      expect(halves(await hermes.sessions()), [
-        ['stored-1', 'stored-2'],
-        <String>[],
-      ]);
-      expect(reads(), greaterThan(before));
-    });
-
-    test('a mark of unread is in the windows\' list while Hermes is asked, and '
-        'no longer once it refuses', () async {
-      listing([
-        {'id': 'stored-1', 'title': 'Ferry times', 'unread': false},
-      ]);
-      final (_, hermes) = await listedOnce(phone: false);
-      gateway.rest['PATCH /api/sessions/stored-1'] = (_, _) =>
-          (409, {'detail': 'synthetic refusal'});
-      final hold = gateway.holds['PATCH /api/sessions/stored-1'] = (
-        matches: (_) => true,
-        arrived: Completer<void>(),
-        release: Completer<void>(),
-      );
-      addTearDown(() {
-        if (!hold.release.isCompleted) hold.release.complete();
-      });
-      final marking = expectLater(
-        hermes.update(const HermesSessionUpdate(id: 'stored-1', unread: true)),
-        throwsA(anything),
-      );
-      await hold.arrived.future;
-      expect((await hermes.sessions()).sessions.single.unread, isTrue);
-      hold.release.complete();
-      await marking;
-      expect((await hermes.sessions()).sessions.single.unread, isFalse);
-    });
+    }
 
     /// Ordering: a pin is out when a rename of the same session lands; the
     /// pin's answer keeps the new title.

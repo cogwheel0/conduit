@@ -66,9 +66,8 @@ struct HermesMarkAll {
     /// The sessions unread when it began: they show as read until it
     /// answers.
     held: std::collections::HashSet<String>,
-    /// The sessions marked unread here when it began (their dot shows while
-    /// open): kept for those it could not mark.
-    unread_here: std::collections::HashSet<String>,
+    /// The sessions marked here when it began, each with this mark's number.
+    marks: Vec<(String, u64)>,
 }
 
 #[derive(Default)]
@@ -233,7 +232,7 @@ impl AreasStore {
                 .filter(|s| s.unread == Some(true))
                 .map(|s| s.id.clone())
                 .collect(),
-            unread_here: self.hermes_unread_here.take(),
+            marks: self.hermes_unread_here.ask_all_read(),
         });
         if let Some(mut sessions) = self.hermes.take() {
             self.hold_marking(&mut sessions);
@@ -262,19 +261,16 @@ impl AreasStore {
                                 .filter(|s| s.unread == Some(true))
                                 .map(|s| s.id.as_str())
                                 .collect();
-                            for id in mark
-                                .unread_here
-                                .iter()
-                                .filter(|id| still.contains(&id.as_str()))
-                            {
-                                s.hermes_unread_here.back(id);
+                            for (id, number) in &mark.marks {
+                                let kept = !still.contains(&id.as_str());
+                                s.hermes_mark_ended(*number, kept);
                             }
                             s.adopt_hermes(marked.sessions.clone(), cx);
                         }
                         Err(e) => {
                             log::warn!("hermes.markAllRead: {e}");
-                            for id in &mark.unread_here {
-                                s.hermes_unread_here.back(id);
+                            for (_, number) in &mark.marks {
+                                s.hermes_mark_ended(*number, false);
                             }
                             s.refresh(Area::Hermes, cx);
                         }
@@ -361,7 +357,10 @@ impl AreasStore {
                 self.hermes_asked = false;
                 self.hermes_hidden = None;
                 self.hermes_hidden_known.clear();
-                self.hermes_unread_here.take();
+                // Mark All as Read, still out, ends the marks made before it.
+                if self.hermes_mark_all.is_none() {
+                    self.hermes_unread_here.clear();
+                }
             }
             Area::Terminal => {
                 self.terminals = None;
