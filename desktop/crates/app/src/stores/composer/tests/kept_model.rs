@@ -1437,3 +1437,25 @@ fn a_look_at_an_unread_new_chat_begins_nothing(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(shown(&store, cx).as_deref(), Some("later"));
 }
+
+/// Nor does one in which everything was deleted again, where its draft couldn't be read.
+#[gpui_kit::test]
+fn words_deleted_from_an_unread_new_chat_begin_nothing(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store) = disk.run(&["first", "later"], cx);
+    go_to(&store, "a", "", cx);
+    daemon.once::<methods::DraftsGet>(Err(RpcError::new(conduit_protocol::ErrorCode::Timeout)));
+    new_chat(&store, None, "", cx);
+    assert!(!store.read_with(cx, |s, _| s.draft_reading()));
+    write(&store, "When is it", cx);
+    write(&store, "", cx);
+    go_to(&store, "a", "", cx);
+    disk.offer(&daemon, &["later", "first"]);
+    let read = daemon.hold::<methods::DraftsGet>();
+    new_chat(&store, None, "", cx);
+    assert!(store.read_with(cx, |s, _| s.draft_reading()));
+    assert_eq!(shown(&store, cx).as_deref(), Some("later"));
+    read.release();
+    cx.run_until_parked();
+    assert_eq!(shown(&store, cx).as_deref(), Some("later"));
+}

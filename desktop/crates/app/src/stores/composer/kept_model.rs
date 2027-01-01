@@ -289,8 +289,15 @@ impl ComposerStore {
     /// Something left the box. With the last of it the model that it was begun under
     /// gives way, and the one shown then is asked what it takes.
     pub(super) fn box_emptied(&mut self, cx: &mut Context<Self>) {
-        let begun = (self.place()).is_some_and(|place| self.kept_models.begun.contains_key(&place));
-        if begun && !self.box_holds() && self.models_settled() {
+        if self.box_holds() {
+            return;
+        }
+        let place = self.place();
+        let Some(begun) = place.and_then(|place| self.kept_models.begun.get_mut(&place)) else {
+            return;
+        };
+        begun.sure = false;
+        if self.models_settled() {
             self.ask_shown_models_options(cx);
         }
     }
