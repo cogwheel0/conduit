@@ -4018,6 +4018,7 @@
   "chatMoveRefused": "服务器未移动“{title}”。对话已回到原来的位置。",
   "chatDeleteRefused": "服务器未删除“{title}”。对话已回到你的对话列表。",
   "chatGoneFromServer": "“{title}”已不在服务器上，因此更改未保存到服务器。",
+  "folderChangesRefused": "服务器未接受对多个文件夹的更改。",
   "chatChangesRefused": "服务器未接受对多个对话的更改。",
   "noteDeleteRefused": "Conduit 无法删除“{title}”。只有可以编辑该笔记的人才能删除它。",
   "notePages": "页面",

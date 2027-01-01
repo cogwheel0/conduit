@@ -36,7 +36,8 @@ import 'package:conduit_core/sync/outbox_drainer.dart'
     show OutboxDeferralException;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -212,6 +213,24 @@ class _Messages extends ChatMessagesNotifier {
 
   @override
   void setMessages(List<ChatMessage> messages) => state = messages;
+}
+
+/// Counts how often an op is read by its seq, as who waits for it does.
+class _OpReads extends QueryInterceptor {
+  int count = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.contains('"outbox_ops"') &&
+        statement.contains('"seq" = ?')) {
+      count++;
+    }
+    return super.runSelect(executor, statement, args);
+  }
 }
 
 class _Quiet extends SyncEngine {
@@ -440,8 +459,7 @@ Future<Object?> _unreachable() async => throw StateError('unreachable');
 void main() {
   late AppDatabase db;
 
-  setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+  Future<void> seed() async {
     await db
         .into(db.chats)
         .insert(
@@ -466,6 +484,11 @@ void main() {
             payload: '{}',
           ),
         );
+  }
+
+  setUp(() async {
+    db = AppDatabase(NativeDatabase.memory());
+    await seed();
   });
 
   tearDown(() => db.close());
@@ -548,32 +571,56 @@ void main() {
   }
 
   test('a turn waits ten seconds for the change of its folder, and not for one '
-      'that was put off', () {
+      'that was put off, before it or meanwhile', () {
     onFakeTime(() async {
+      await db.close();
+      final reads = _OpReads();
+      db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+      await seed();
       final change = await changeFolder();
-      Future<Duration> took() async {
-        final started = clock.now();
+      Future<_Server> ask() async {
         final server = _Server([() async => _plain]);
         final container = await open(_waiting, server);
-        await Future.any([
-          server.asked.future,
-          _turns.first.run(container, const []),
-        ]);
-        check(server.completions).length.equals(1);
-        return clock.now().difference(started);
+        unawaited(_turns.first.run(container, const []));
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+        return server;
       }
 
-      check(await took()).equals(const Duration(seconds: 10));
-      await (db.update(
-        db.outboxOps,
-      )..where((op) => op.seq.equals(change.seq))).write(
-        OutboxOpsCompanion(
-          nextAttemptAt: Value(
-            clock.now().millisecondsSinceEpoch ~/ 1000 + 3600,
-          ),
-        ),
-      );
-      check(await took()).equals(Duration.zero);
+      Future<void> due(int seconds) =>
+          (db.update(
+            db.outboxOps,
+          )..where((op) => op.seq.equals(change.seq))).write(
+            OutboxOpsCompanion(
+              nextAttemptAt: Value(
+                clock.now().millisecondsSinceEpoch ~/ 1000 + seconds,
+              ),
+            ),
+          );
+
+      final waits = await ask();
+      await Future<void>.delayed(const Duration(milliseconds: 9990));
+      check(waits.completions).isEmpty();
+      // The connection came back: due again, and not tried.
+      await due(0);
+      await Future<void>.delayed(Duration.zero);
+      check(waits.completions).isEmpty();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      check(waits.completions).length.equals(1);
+
+      // Nobody looks at the change any more.
+      final before = reads.count;
+      check(before).isGreaterThan(0);
+      await due(0);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      check(reads.count).equals(before);
+
+      final meanwhile = await ask();
+      check(meanwhile.completions).isEmpty();
+      await due(3600);
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      check(meanwhile.completions).length.equals(1);
+
+      check((await ask()).completions).length.equals(1);
     });
   });
 

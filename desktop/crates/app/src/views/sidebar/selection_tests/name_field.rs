@@ -97,3 +97,46 @@ fn a_name_the_server_finds_taken_is_in_the_field_again(cx: &mut TestAppContext) 
         assert_eq!(told, 0, "said a second time");
     }
 }
+
+/// Ordering: a name is taken, here or as the server says, another account signs in while
+/// that is said, and it is closed. The name is in no field of the next account.
+#[gpui_kit::test]
+fn a_taken_name_is_not_offered_to_the_next_account(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::other;
+    use conduit_protocol::methods;
+    for (name, switched) in [("Recipes", true), ("Garden", true), ("Recipes", false)] {
+        let daemon = two_chats_and_a_folder();
+        daemon.on::<methods::FoldersCreate>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "resource.conflict",
+                "taken",
+            ))
+        });
+        let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::HeldAnswers::default()));
+        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |s, window, cx| {
+            s.edit_name(
+                NameTarget::NewFolder { parent: None },
+                name.into(),
+                window,
+                cx,
+            );
+            s.commit_rename(window, cx);
+        });
+        vcx.run_until_parked();
+        if switched {
+            stores.accounts.update(vcx, |a, cx| a.adopt(other(), cx));
+            vcx.run_until_parked();
+        }
+        let said = vcx.update(|_, cx| {
+            let held = cx.global_mut::<crate::shell::sheet::HeldAnswers>();
+            held.0.pop().expect("the alert")
+        });
+        said.send(true).unwrap();
+        vcx.run_until_parked();
+        let field = view.read_with(vcx, |s, _| s.rename_input());
+        assert_eq!(field.is_none(), switched, "{name}");
+    }
+}

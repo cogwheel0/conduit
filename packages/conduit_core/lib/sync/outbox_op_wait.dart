@@ -9,8 +9,12 @@ import 'package:drift/drift.dart';
 
 extension OutboxOpWait on OutboxDao {
   /// Completes once [op], as it was read, is done, has failed or was tried
-  /// once more, or once [orUntil] completes.
-  Future<void> untilTried(OutboxOp op, {required Future<void> orUntil}) async {
+  /// once more, or once [orUntil] completes; also once it is [orPutOff].
+  Future<void> untilTried(
+    OutboxOp op, {
+    required Future<void> orUntil,
+    bool orPutOff = false,
+  }) async {
     final tried = Completer<void>();
     void end([Object? _]) {
       if (!tried.isCompleted) tried.complete();
@@ -22,7 +26,8 @@ extension OutboxOpWait on OutboxDao {
         // manual retry) moves that without trying anything.
         if (now == null ||
             now.status == OutboxStatus.failed ||
-            now.attempts != op.attempts) {
+            now.attempts != op.attempts ||
+            orPutOff && !_isDue(now)) {
           end();
         }
       },
@@ -53,17 +58,18 @@ extension OutboxOpWait on OutboxDao {
               )
               ..orderBy([(op) => OrderingTerm.desc(op.seq)]))
             .get();
-    final seconds =
-        clock.now().millisecondsSinceEpoch ~/ Duration.millisecondsPerSecond;
     for (final op in ops) {
       if (decodeOutboxPayload(op.payload)['data'] is! Map) continue;
-      final due =
-          op.status == OutboxStatus.inFlight ||
-          (op.nextAttemptAt ?? 0) <= seconds;
-      return due ? op : null;
+      return _isDue(op) ? op : null;
     }
     return null;
   }
+
+  /// Whether [op] is being sent, or can be now.
+  static bool _isDue(OutboxOp op) =>
+      op.status == OutboxStatus.inFlight ||
+      (op.nextAttemptAt ?? 0) <=
+          clock.now().millisecondsSinceEpoch ~/ Duration.millisecondsPerSecond;
 
   /// Has parked op [seq] sent again, as if it had not been tried.
   Future<void> sendAgain(int seq) =>

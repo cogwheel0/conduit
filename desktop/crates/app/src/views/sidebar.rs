@@ -5587,14 +5587,17 @@ impl SidebarView {
             l.desktop_folder_name_taken_message(),
             l.ok(),
         );
+        let began = crate::stores::accounts::InSession::now(&self.stores.accounts, cx);
         let ask = present_sheet(window, spec, cx);
         let window_handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             ask.await;
             window_handle
                 .update(cx, |_, window, cx| {
-                    this.update(cx, |s, cx| s.edit_name(target, name, window, cx))
-                        .ok();
+                    if began.lasts(cx) {
+                        this.update(cx, |s, cx| s.edit_name(target, name, window, cx))
+                            .ok();
+                    }
                 })
                 .ok();
         })

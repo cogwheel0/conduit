@@ -4018,6 +4018,7 @@
   "chatMoveRefused": "Tu servidor no movió «{title}». La conversación vuelve a estar donde estaba.",
   "chatDeleteRefused": "Tu servidor no eliminó «{title}». La conversación vuelve a estar en tus conversaciones.",
   "chatGoneFromServer": "«{title}» ya no está en tu servidor, así que el cambio no se guardó allí.",
+  "folderChangesRefused": "Tu servidor no aceptó cambios en varias carpetas.",
   "chatChangesRefused": "Tu servidor no aceptó cambios en varias conversaciones.",
   "noteDeleteRefused": "Conduit no pudo eliminar «{title}». Solo pueden eliminar la nota quienes pueden editarla.",
   "notePages": "Páginas",

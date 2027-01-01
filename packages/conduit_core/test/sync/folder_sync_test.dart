@@ -47,10 +47,20 @@ class _RefusesPrompts extends FakeSyncApiClient implements FolderReads {
   final asked = <Object?>[];
   bool refuses = true;
 
+  /// Runs once: as the folder is read, and as its next change is sent.
+  Future<void> Function()? whileRead;
+  Future<void> Function()? whileSent;
+
   @override
-  Future<Map<String, dynamic>?> folderData(String id) async =>
-      server.getFolders().singleWhere((f) => f['id'] == id)['data']
-          as Map<String, dynamic>?;
+  Future<Map<String, dynamic>?> folderData(String id) async {
+    final data =
+        server.getFolders().singleWhere((f) => f['id'] == id)['data']
+            as Map<String, dynamic>?;
+    final run = whileRead;
+    whileRead = null;
+    await run?.call();
+    return data;
+  }
 
   @override
   Future<Map<String, dynamic>?> updateFolder(
@@ -58,8 +68,11 @@ class _RefusesPrompts extends FakeSyncApiClient implements FolderReads {
     String? name,
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
-  }) {
+  }) async {
     asked.add(data);
+    final run = whileSent;
+    whileSent = null;
+    await run?.call();
     if (refuses) {
       throw const SyncTerminalException(statusCode: 403, message: 'refused');
     }
@@ -603,7 +616,7 @@ void main() {
       await db.foldersDao.replaceServerFolders(server.getFolders());
       final refusing = _RefusesPrompts(server);
       final told = <FolderRefusal>[];
-      final session = Object();
+      var session = Object();
       OutboxDrainer drainer({bool settles = true}) => OutboxDrainer(
         db: db,
         clock: clock,
@@ -644,23 +657,52 @@ void main() {
           dataPatch: {key: value},
         ),
       );
-      Future<Object?> prompt() async =>
-          folderFromRow((await db.foldersDao.getFolder('p'))!)
-              .data?['system_prompt'];
+      Future<Map<String, dynamic>> data() async =>
+          folderFromRow((await db.foldersDao.getFolder('p'))!).data!;
+      Future<Object?> prompt() async => (await data())['system_prompt'];
 
       // Set aside by a version that didn't know what to do with it.
       await save('system_prompt', 'Refused');
       await drainer(settles: false).drain();
       check(await prompt()).equals('Refused');
 
+      // Another session comes into use while the folder's lock is waited for.
       final settling = drainer();
+      final lock = Completer<void>();
+      refusing.whileRead = () async =>
+          unawaited(folderLocks.runExclusive('p', () => lock.future));
+      final draining = settling.drain();
+      await pumpEventQueue();
+      session = Object();
+      lock.complete();
+      await draining;
+      check(await prompt()).equals('Refused');
+      check(told).isEmpty();
+      check(await db.select(db.outboxOps).get()).length.equals(1);
+
+      // The models are changed here before the refusal is settled.
+      clock.now += 3600;
+      refusing.whileRead = () async {
+        await save('model_ids', ['m-b']);
+        refusing.refuses = false;
+        refusing.whileSent = () async {
+          check(await data()).deepEquals({
+            'system_prompt': 'As it was',
+            'model_ids': ['m-b'],
+          });
+          check((await db.foldersDao.getFolder('p'))!.dirty).isTrue();
+        };
+      };
       await settling.drain();
+      check(refusing.whileSent).isNull();
+      check(refusing.asked.last).isA<Map<String, dynamic>>().deepEquals({
+        'model_ids': ['m-b'],
+      });
       check(await prompt()).equals('As it was');
       check((await db.foldersDao.getFolder('p'))!.dirty).isFalse();
       check(told.single.name).equals('Project');
       check(told.single.data).deepEquals({'system_prompt': 'Refused'});
 
-      refusing.refuses = false;
       await save('system_prompt', 'Taken');
       await settling.drain();
       check(await prompt()).equals('Taken');
@@ -668,7 +710,7 @@ void main() {
           .isA<Map<String, dynamic>>()
           .deepEquals({
             'system_prompt': 'Taken',
-            'model_ids': ['m-a'],
+            'model_ids': ['m-b'],
           });
       check(told).length.equals(1);
     });

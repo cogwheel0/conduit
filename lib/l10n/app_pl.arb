@@ -7875,6 +7875,10 @@
       "title": {"type": "String"}
     }
   },
+  "folderChangesRefused": "Serwer nie przyjął zmian w kilku folderach.",
+  "@folderChangesRefused": {
+    "description": "One notice in place of many, when the server refused changes to more than three folders at once."
+  },
   "chatChangesRefused": "Serwer nie przyjął zmian w kilku czatach.",
   "noteDeleteRefused": "Conduit nie mógł usunąć „{title}”. Notatkę mogą usunąć tylko osoby, które mogą ją edytować.",
   "@noteDeleteRefused": {

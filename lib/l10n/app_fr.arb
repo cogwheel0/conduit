@@ -4018,6 +4018,7 @@
   "chatMoveRefused": "Votre serveur n'a pas déplacé « {title} ». Le chat est de nouveau là où il était.",
   "chatDeleteRefused": "Votre serveur n'a pas supprimé « {title} ». Le chat est de nouveau dans vos chats.",
   "chatGoneFromServer": "« {title} » n'est plus sur votre serveur, la modification n'y a donc pas été enregistrée.",
+  "folderChangesRefused": "Votre serveur n'a pas accepté des modifications de plusieurs dossiers.",
   "chatChangesRefused": "Votre serveur n'a pas accepté des modifications de plusieurs chats.",
   "noteDeleteRefused": "Conduit n'a pas pu supprimer « {title} ». Seules les personnes qui peuvent modifier la note peuvent la supprimer.",
   "notePages": "Pages",

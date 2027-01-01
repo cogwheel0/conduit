@@ -6167,6 +6167,7 @@
   "chatMoveRefused": "Server nepřesunul chat „{title}“. Je zase tam, kde byl.",
   "chatDeleteRefused": "Server nesmazal chat „{title}“. Je zase mezi vašimi chaty.",
   "chatGoneFromServer": "Chat „{title}“ už na serveru není, proto se tam změna neuložila.",
+  "folderChangesRefused": "Server nepřijal změny několika složek.",
   "chatChangesRefused": "Server nepřijal změny několika chatů.",
   "noteDeleteRefused": "Conduit nemohl smazat „{title}“. Poznámku mohou smazat jen lidé, kteří ji mohou upravovat.",
   "notePages": "Stránky",

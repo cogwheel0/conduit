@@ -5861,6 +5861,7 @@
   "chatMoveRefused": "サーバーが「{title}」を移動しませんでした。チャットは元の場所に戻りました。",
   "chatDeleteRefused": "サーバーが「{title}」を削除しませんでした。チャットは一覧に戻りました。",
   "chatGoneFromServer": "「{title}」はサーバーにもうないため、変更はサーバーに保存されませんでした。",
+  "folderChangesRefused": "サーバーが複数のフォルダの変更を受け付けませんでした。",
   "chatChangesRefused": "サーバーが複数のチャットの変更を受け付けませんでした。",
   "noteDeleteRefused": "「{title}」を削除できませんでした。ノートを削除できるのは、編集できる人だけです。",
   "notePages": "ページ",

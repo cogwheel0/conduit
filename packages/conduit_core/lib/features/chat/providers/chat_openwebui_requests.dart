@@ -241,10 +241,18 @@ Future<void> _untilFolderChangeSent(
   final change = await db.outboxDao.dueFolderData(folder);
   if (change == null) return;
   final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+  final waited = Completer<void>();
+  final deadline = Timer(_folderChangeWait, waited.complete);
   engine.drainNowForDatabase(db).ignore();
-  await db.outboxDao
-      .untilTried(change, orUntil: Completer<void>().future)
-      .timeout(_folderChangeWait, onTimeout: () {});
+  try {
+    await db.outboxDao.untilTried(
+      change,
+      orUntil: waited.future,
+      orPutOff: true,
+    );
+  } finally {
+    deadline.cancel();
+  }
 }
 
 // Pre-seed an assistant skeleton message (with a given id or a new one) and

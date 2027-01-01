@@ -66,16 +66,25 @@ class RefusedFolderChanges {
       _ => null,
     };
     final there = await reads?.folderData(folderId);
-    if (session == null || !identical(_session(), session)) {
-      throw const RefusalUnconfirmed();
+    void requireSession() {
+      if (session == null || !identical(_session(), session)) {
+        throw const RefusalUnconfirmed();
+      }
     }
+
+    requireSession();
     final name = await _locks.runExclusive(
       folderId,
-      () => _db.foldersDao.putServerDataBack(
-        folderId,
-        there,
-        refusedSeq: op.seq,
-      ),
+      () => _db.transaction(() async {
+        final name = await _db.foldersDao.putServerDataBack(
+          folderId,
+          there,
+          refusedSeq: op.seq,
+        );
+        // Undone: the change waits for the session in use now.
+        requireSession();
+        return name;
+      }),
     );
     if (name == null || !identical(_session(), session)) return;
     _tell?.call((

@@ -16,7 +16,8 @@ import '../../../shared/services/navigation_service.dart';
 ///
 /// The first sync after an outage can bring many refusals: those that come
 /// close together are said as one, which names the chat when it is only one.
-/// Two chats of the same title count as one: the sentence is true of both. What
+/// Two chats of the same title count as one: the sentence is true of both. Folders
+/// are named while they are few, as what was written in them is kept nowhere. What
 /// nobody would see (the app is in the background, or has no screen yet) waits,
 /// and is dropped once its session has ended or another account is in charge
 /// ([chatRefusalOwnerProvider]).
@@ -31,6 +32,9 @@ class ChatRefusalNotices {
 
   static const _together = Duration(seconds: 2);
   static const _titleLength = 40;
+
+  /// How many folders one notice names.
+  static const _foldersNamed = 3;
 
   final UiRequestPort _requests;
   final Object Function() _owner;
@@ -85,7 +89,10 @@ class ChatRefusalNotices {
     _waiting.clear();
     _folders.clear();
     final sentences = [
-      for (final name in folders) l10n.folderChangeRefused(name),
+      if (folders.length > _foldersNamed)
+        l10n.folderChangesRefused
+      else
+        for (final name in folders) l10n.folderChangeRefused(_cut(name)),
       if (said.isNotEmpty)
         {for (final (_, title) in said) title}.length > 1
             ? l10n.chatChangesRefused
@@ -111,16 +118,19 @@ class ChatRefusalNotices {
       ? ChatRefusal.changed
       : refusals.single;
 
+  static String _cut(String name) {
+    final characters = name.characters;
+    return characters.length <= _titleLength
+        ? name
+        : '${characters.take(_titleLength - 1).toString().trimRight()}…';
+  }
+
   static String _sentence(
     AppLocalizations l10n,
     ChatRefusal refusal,
     String title,
   ) {
-    final whole = chatTitleText(l10n, title).trim();
-    final characters = whole.characters;
-    final name = characters.length <= _titleLength
-        ? whole
-        : '${characters.take(_titleLength - 1).toString().trimRight()}…';
+    final name = _cut(chatTitleText(l10n, title).trim());
     return switch (refusal) {
       ChatRefusal.changed => l10n.chatChangeRefused(name),
       ChatRefusal.moved => l10n.chatMoveRefused(name),

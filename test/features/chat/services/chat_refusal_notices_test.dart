@@ -54,6 +54,29 @@ void main() {
     addTearDown(notices.dispose);
   }
 
+  testWidgets('a few folders are named, each name cut, and many are said as '
+      'one', (tester) async {
+    await start(tester);
+    final long = 'Trip ${'on ' * 40}';
+    for (final name in ['Trips', 'Boats', long]) {
+      notices.addFolder(name);
+    }
+    await tester.pump(quiet);
+    final lines = requests.said.single.split('\n');
+    expect(lines.take(2), [
+      en.folderChangeRefused('Trips'),
+      en.folderChangeRefused('Boats'),
+    ]);
+    expect(lines, hasLength(3));
+    expect(lines.last.length, lessThan(en.folderChangeRefused('').length + 41));
+
+    for (var i = 0; i < 4; i++) {
+      notices.addFolder('Folder $i');
+    }
+    await tester.pump(quiet);
+    expect(requests.said.last, en.folderChangesRefused);
+  });
+
   testWidgets('a folder is said by name, to its own session only', (
     tester,
   ) async {

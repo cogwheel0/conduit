@@ -8,8 +8,8 @@ A new subscriber gets no replay, except what is still open: on each
 not yet closed. A `notes.changed` that says a note could not be deleted, and
 that no window heard, goes to the first session that subscribes to it, once,
 if the note's account is still in charge; otherwise nothing is said. The same
-goes for a `chats.changeRefused`, which is published once for each change of a
-chat the server refused.
+goes for a `chats.changeRefused` and a `folders.changeRefused`, each published
+once for a change of a chat or of a folder that the server refused.
 Read other initial state explicitly. A scoped event uses the named scope, all
 others are unscoped unless directed to one session.
 

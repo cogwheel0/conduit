@@ -192,6 +192,9 @@ fn send(stores: Stores, before: String, chosen: Chosen, update: FolderUpdate, cx
                     (Some(name), Some(e)) if e.code.as_str() == "resource.conflict" => {
                         l10n.folder_name_taken(name.trim())
                     }
+                    (_, Some(e)) if e.code == conduit_protocol::ErrorCode::ServerError => {
+                        not_changed_text(e, &before, l10n)
+                    }
                     _ => l10n.desktop_folder_edit_refused(&before),
                 };
                 offer_again(stores, text, chosen, update.id, asked, cx);
@@ -239,7 +242,8 @@ pub(super) fn offer_again(
         })
     });
     // Nobody would see a notice of an app that is quitting.
-    if cx.default_global::<OnTheirWay>().quits.get() > 0 && !sheet::is_open(cx) {
+    let quits = cx.try_global::<OnTheirWay>().map_or(0, |o| o.quits.get());
+    if quits > 0 && !sheet::is_open(cx) {
         return (run.0)(cx);
     }
     toasts.update(cx, |t, cx| {
@@ -318,6 +322,18 @@ mod tests {
         };
         let quits = Rc::new(Cell::new(0));
         vcx.update(|window, _| window.activate_window());
+        // A refused prompt is said before the first name or icon is sent.
+        vcx.update(|_, cx| {
+            let chosen = Chosen::default();
+            offer_again(
+                stores.clone(),
+                "Refused".into(),
+                chosen,
+                "f2".into(),
+                None,
+                cx,
+            )
+        });
         // (Quit comes while it is on its way, it is refused)
         for (quit, refused) in [(true, false), (false, true), (true, true)] {
             daemon.returns::<methods::FoldersGet>(folder("Trips"));
@@ -357,6 +373,13 @@ mod tests {
             // Without a Quit, or with one long over, the notice offers the sheet.
             let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len()) - told;
             assert_eq!(told, usize::from(refused && !quit));
+            if told > 0 {
+                let said = stores
+                    .toasts
+                    .read_with(vcx, |t, _| t.toasts.last().unwrap().message.clone());
+                let why = vcx.update(|_, cx| cx.l10n().folder_change_refused("Trips"));
+                assert_eq!(said, why, "the notice and the sheet say different things");
+            }
             let Some(settings) = open(vcx) else {
                 assert!(!(refused && quit), "the sheet is not back");
                 continue;

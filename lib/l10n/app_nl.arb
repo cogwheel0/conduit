@@ -4017,6 +4017,7 @@
   "chatMoveRefused": "Je server heeft “{title}” niet verplaatst. De chat staat weer waar hij stond.",
   "chatDeleteRefused": "Je server heeft “{title}” niet verwijderd. De chat staat weer bij je chats.",
   "chatGoneFromServer": "“{title}” staat niet meer op je server, dus de wijziging is daar niet bewaard.",
+  "folderChangesRefused": "Je server heeft wijzigingen van meerdere mappen niet geaccepteerd.",
   "chatChangesRefused": "Je server heeft wijzigingen van meerdere chats niet geaccepteerd.",
   "noteDeleteRefused": "Conduit kon “{title}” niet verwijderen. Alleen wie de notitie mag bewerken, kan haar verwijderen.",
   "notePages": "Pagina's",

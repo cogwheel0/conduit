@@ -8653,6 +8653,10 @@
       "title": {"type": "String"}
     }
   },
+  "folderChangesRefused": "Your server didn't accept changes to several folders.",
+  "@folderChangesRefused": {
+    "description": "One notice in place of many, when the server refused changes to more than three folders at once."
+  },
   "chatChangesRefused": "Your server didn't accept changes to several chats.",
   "@chatChangesRefused": {
     "description": "One notice in place of many, when the server refused changes to several chats at once."
