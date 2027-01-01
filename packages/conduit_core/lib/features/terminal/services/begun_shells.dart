@@ -46,6 +46,7 @@ final class BegunShells {
   }
 
   void _write(TerminalServerInfo server, List<(String, String)> shells) {
+    if (isClearedAccountPreferenceKey(_key)) return;
     final kept = _read();
     shells.isEmpty
         ? kept.remove(server.actionToken)

@@ -50,9 +50,10 @@ Future<List<TerminalListedShell>> listTerminalShells(
 }) async {
   final database = read(appDatabaseProvider);
   final client = read(syncApiClientProvider);
+  final page = terminalRequestSessionId(server, terminalPageScopeId);
 
   Future<(TerminalShellOrigin, String?)> originOf(String id) async {
-    if (id.isEmpty || id == terminalProxySessionId(terminalPageScopeId)) {
+    if (id.isEmpty || id == page) {
       return (TerminalShellOrigin.noChat, null);
     }
     if (id.startsWith('channel:') ||

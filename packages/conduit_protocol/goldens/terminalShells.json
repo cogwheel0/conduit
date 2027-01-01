@@ -11,5 +11,6 @@
       "chatTitle": "Tide tables",
       "chatKind": "saved"
     }
-  ]
+  ],
+  "onlyBegunHere": true
 }

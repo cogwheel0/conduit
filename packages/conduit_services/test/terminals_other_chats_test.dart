@@ -217,6 +217,7 @@ void main() {
     }
     check(asked).deepEquals(['new', 'join mine', 'join mine']);
     check(await listed()).deepEquals(['mine top']);
+    check((await terminals.shells(attached.handle)).onlyBegunHere).isTrue();
 
     asked.clear();
     for (final id in ["somebody's", 'mine']) {

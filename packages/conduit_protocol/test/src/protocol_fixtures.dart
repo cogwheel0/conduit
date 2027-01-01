@@ -1403,6 +1403,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         chatKind: TerminalShellChat.saved,
       ),
     ],
+    onlyBegunHere: true,
   ),
   'terminalShellRef': const TerminalShellRef(handle: 'h1', shellId: 's-1'),
   'terminalHandleRef': const TerminalHandleRef(handle: 'h1'),

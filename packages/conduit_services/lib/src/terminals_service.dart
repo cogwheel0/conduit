@@ -752,6 +752,7 @@ final class TerminalsService {
           sessionScopeId: h.scopeId,
         );
         return TerminalShells(
+          onlyBegunHere: h.server.isDirect,
           shells: <TerminalShellDto>[
             for (final TerminalListedShell(:shell, :origin, :title) in live)
               TerminalShellDto(
