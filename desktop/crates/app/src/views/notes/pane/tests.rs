@@ -41,6 +41,7 @@ pub(crate) mod bench {
             path: "/tmp/take.wav".into(),
             page: page.into(),
             account: pane.account_of_note(cx),
+            refusals: 0,
         }
     }
 

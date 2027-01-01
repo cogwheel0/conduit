@@ -16,6 +16,7 @@ final class HermesListNews<Began> {
     this._container,
     this._announce, {
     required this._begins,
+    required this._isRunning,
     required this._isArchived,
   }) {
     _news = _container.listen(
@@ -30,6 +31,8 @@ final class HermesListNews<Began> {
   /// Notes what a read that begins now will be weighed against.
   final Began Function() _begins;
 
+  final bool Function(String id) _isRunning;
+
   /// Whether the windows list session [id] as archived.
   final bool Function(String id) _isArchived;
   late final ProviderSubscription<({int count, Set<String>? named})> _news;
@@ -37,7 +40,23 @@ final class HermesListNews<Began> {
   /// The read that a window was told of, and when, until one has asked for it.
   ({Began began, DateTime toldAt})? _read;
 
+  /// The sessions that the windows were last told run.
+  final Set<String> _toldRunning = {};
+
   void dispose() => _news.close();
+
+  /// Whether session [id] runs, as the windows are told now.
+  bool tellsRunning(String id) {
+    final runs = _isRunning(id);
+    runs ? _toldRunning.add(id) : _toldRunning.remove(id);
+    return runs;
+  }
+
+  /// Announces that session [id] runs no more, where the windows have it running: a
+  /// Stop is told before Hermes has stopped.
+  void ranOut(String id) {
+    if (_toldRunning.contains(id) && !_isRunning(id)) _announce();
+  }
 
   /// The read made a moment ago for the window that asks now: the list isn't
   /// asked for again. What changed since had it dropped, and it is read anew

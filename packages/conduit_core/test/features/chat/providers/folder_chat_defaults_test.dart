@@ -940,7 +940,8 @@ void main() {
 
         if (defaultFirst) {
           await byDefault();
-          check(c.read(selectedModelProvider)).identicalTo(_fallback);
+          // Not shown: words written under it would keep the folder's away.
+          check(c.read(selectedModelProvider)).isNull();
         }
         final turn = Future.value(chatTurnModel(c, null));
         await settle();

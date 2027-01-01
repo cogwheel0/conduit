@@ -2044,12 +2044,13 @@ class RpcSession {
           open.id,
           pageId: open.pageId,
           newest: open.newest,
+          from: open.accountId,
         ),
       ),
     );
     _on(ConduitMethodSpecs.notesSave, (r) => _requireNotes().save(r));
     _on(ConduitMethodSpecs.notesDelete, (ref) async {
-      await _requireNotes().delete(ref.id);
+      await _requireNotes().delete(ref.id, from: ref.accountId);
       return const DeletedResult(deleted: true);
     });
     _on(
@@ -2059,6 +2060,7 @@ class RpcSession {
             note: await _requireNotes().discardDraft(
               open.id,
               pageId: open.pageId,
+              from: open.accountId,
             ),
           ),
     );
@@ -2071,7 +2073,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.notesDetach, (r) => _requireNotes().detach(r));
     _on(
       ConduitMethodSpecs.notesRecordings,
-      (ref) => _requireNotes().recordings(ref.id),
+      (ref) => _requireNotes().recordings(ref.id, from: ref.accountId),
     );
     _on(
       ConduitMethodSpecs.notesAddRecording,

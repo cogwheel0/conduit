@@ -207,6 +207,23 @@ void main() {
     });
   }
 
+  test('a stored note is shown to the account that the request names, and to '
+      'no other', () async {
+    await expectLater(
+      notes.get('tides', from: 'server-b'),
+      throwsA(
+        isA<RpcError>().having((e) => e.args['reason'], 'reason', 'account'),
+      ),
+    );
+    await pumpEventQueue();
+    expect(api.asked, 0);
+    expect(told, isEmpty);
+    expect(
+      (await notes.get('tides', from: 'server-a'))!.markdown,
+      'High at six.',
+    );
+  });
+
   test('the newest is the server\'s, though one is stored', () async {
     final newest = notes.get('tides', newest: true);
     await pumpEventQueue();

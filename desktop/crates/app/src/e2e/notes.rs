@@ -166,6 +166,7 @@ async fn stored_markdown(id: &str, cx: &mut AsyncApp) -> String {
             id: id.to_string(),
             page_id: None,
             newest: false,
+            account_id: None,
         },
         cx,
     )
@@ -1005,6 +1006,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         let deleted = call::<methods::NotesDelete>(
             &NoteRef {
                 id: reading.clone(),
+                account_id: None,
             },
             cx,
         )

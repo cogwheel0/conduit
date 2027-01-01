@@ -37,6 +37,10 @@ impl NotePane {
         // This save is the retry any failed one waited for.
         self.retrying = false;
         if self.hold {
+            // A deleted note has nothing to save: whoever waits for it hears so.
+            if self.discarded {
+                self.settle(cx);
+            }
             return;
         }
         for recording in std::mem::take(&mut self.recordings_held) {
@@ -419,6 +423,7 @@ impl NotePane {
             id: self.id.clone(),
             page_id: Some(self.page_id.clone()),
             newest: false,
+            account_id: self.opened_under.clone(),
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
