@@ -64,8 +64,15 @@ void main() {
     addTearDown(accounts.dispose);
     auth = AuthService(runtime.container);
     addTearDown(auth.dispose);
-    chats = ChatsService(runtime.container, events: events, pause: (_) async {})
-      ..turns = turns;
+    // The checks' short waits pass at once. The deadline of a sending never comes:
+    // what waits for that is not answered while the server holds it.
+    chats = ChatsService(
+      runtime.container,
+      events: events,
+      pause: (wait) async {
+        if (wait >= const Duration(seconds: 1)) await Completer<void>().future;
+      },
+    )..turns = turns;
     addTearDown(chats.dispose);
   });
 

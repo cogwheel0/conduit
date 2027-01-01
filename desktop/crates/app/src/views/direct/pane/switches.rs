@@ -3,7 +3,7 @@
 use conduit_protocol::{DirectEnable, NoticeLevel, methods};
 use gpui_kit::{AsyncWindowContext, Context, WeakEntity, Window};
 
-use super::DirectPane;
+use super::{DirectPane, Writes};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::accounts::InSession;
 use crate::views::direct::form::save_error;
@@ -27,7 +27,8 @@ impl DirectPane {
                 id: id.clone(),
                 enabled: on,
             });
-        let asked = self.history_writes;
+        self.writes.enabled += 1;
+        let asked = self.writes;
         let session = self.stores.session.clone();
         let toasts = self.stores.toasts.clone();
         let asked_in = InSession::now(&self.stores.accounts, cx);
@@ -46,15 +47,25 @@ impl DirectPane {
                         s.enabled_pressed.confirmed(&id, c.enabled);
                     }
                     let last = s.enabled_pressed.answered(&id, number);
+                    s.writes.enabled += 1;
                     match &result {
+                        Ok(list) if last.is_some() => {
+                            let enabled = s.writes.enabled;
+                            s.adopt_list(list.clone(), Writes { enabled, ..asked });
+                        }
                         Ok(list) => s.adopt_list(list.clone(), asked),
                         Err(_) => {
                             if let Some(said) = last {
                                 s.show_enabled(&id, said);
-                                // It may have gone through all the same.
-                                s.refresh_quietly(cx);
                             }
                         }
+                    }
+                    // Refused, it may have gone through all the same; and which of two
+                    // went through last is not said by the order of their answers.
+                    if (result.is_err() || last.is_none())
+                        && s.enabled_pressed.pressed(&id).is_none()
+                    {
+                        s.refresh_quietly(cx);
                     }
                     cx.notify();
                     last.is_some()
@@ -141,5 +152,52 @@ mod tests {
         vcx.run_until_parked();
         assert!(shown(vcx), "refused");
         assert_eq!(toasts.read_with(vcx, |t, _| t.toasts.len()), 1);
+    }
+
+    /// Answered, it stays: an older press answered after it, or a list asked for before
+    /// it, does not turn it back.
+    #[gpui_kit::test]
+    fn an_answered_switch_is_not_turned_back(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.returns::<methods::DirectReload>(list(true));
+        daemon.returns::<methods::DirectList>(list(true));
+        daemon.on::<methods::DirectSetEnabled>(|sent| {
+            Ok(serde_json::to_value(list(sent["enabled"] == true)).unwrap())
+        });
+        let (pane, vcx) = cx.add_window_view(move |window, cx| DirectPane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            pane.read_with(vcx, |p, _| p.list.as_ref().unwrap().connections[0].enabled)
+        };
+        let press = |on: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            pane.update_in(vcx, |p, window, cx| {
+                p.set_enabled("kiln".into(), on, window, cx)
+            });
+        };
+        let read = daemon.hold::<methods::DirectList>();
+        pane.update(vcx, |p, cx| p.refresh_quietly(cx));
+        vcx.run_until_parked();
+        press(false, vcx);
+        vcx.run_until_parked();
+        assert!(!shown(vcx), "answered");
+        read.release();
+        vcx.run_until_parked();
+        assert!(!shown(vcx), "a list asked for before the press");
+
+        let held = daemon.hold::<methods::DirectSetEnabled>();
+        let _read = daemon.hold::<methods::DirectList>();
+        press(false, vcx);
+        press(true, vcx);
+        held.release_newest();
+        vcx.run_until_parked();
+        assert!(shown(vcx), "the newer press, answered first");
+        held.release();
+        vcx.run_until_parked();
+        assert!(shown(vcx), "the older press's answer");
     }
 }

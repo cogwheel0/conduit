@@ -38,21 +38,19 @@ extension _ChatsServiceOnServer on ChatsService {
   Future<void> _confirmBranch(
     String chatId,
     _BranchChoice choice,
-    Future<String> Function() select,
+    Future<void> Function(ChatBranchStands stands) select,
     AccountScope account,
   ) async {
+    bool stands(String chatId, String? shown) =>
+        identical(_lastChosen[chatId], choice) &&
+        (shown == null || choice.messages.contains(shown));
     Future<bool> goneOn(String current) async {
-      if ((turns?.isRunning(current) ?? false) ||
-          (_lastChosen[current] ?? choice.leaf) != choice.leaf) {
-        return true;
-      }
+      if (turns?.isRunning(current) ?? false) return true;
       final stored = await _container
           .read(appDatabaseProvider)
           ?.chatsDao
           .getChat(current);
-      final shown = stored?.currentMessageId;
-      return !account.isCurrent ||
-          shown != null && !choice.messages.contains(shown);
+      return !account.isCurrent || !stands(current, stored?.currentMessageId);
     }
 
     for (var attempt = 0; attempt < 3; attempt++) {
@@ -84,14 +82,23 @@ extension _ChatsServiceOnServer on ChatsService {
       // The choice is made again only for the account that made it: under
       // another, the chat is not there to choose in.
       if (!account.isCurrent || await goneOn(current)) return;
+      var made = false;
       try {
-        await select();
+        await select(
+          ({
+            required chatId,
+            required current,
+            required messageIds,
+            required leafId,
+          }) => made = stands(chatId, current),
+        );
       } on Object {
         // The choice landed before this. Under another account the core
         // refuses to make it again, which is no failure of the choice.
         if (!account.isCurrent) return;
         rethrow;
       }
+      if (!made || !account.isCurrent) return;
       await _changedHere(current);
       await _drain();
     }

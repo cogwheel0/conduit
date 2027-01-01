@@ -128,6 +128,8 @@ final class ChatBranchGraph {
 
   bool contains(String messageId) => _nodes.containsKey(messageId);
 
+  Set<String> get messageIds => _nodes.keys.toSet();
+
   /// The leaf selecting [messageId] leads to: from it, always the last child.
   String? leafBelow(String messageId) => deepestLastChildId<_Node>(
     messageId,
@@ -251,6 +253,16 @@ final class ChatBranchSiblings {
 
   bool contains(String candidateId) => ids.contains(candidateId);
 }
+
+/// Whether the branch ending at [leafId] is to be made the active one of [chatId],
+/// whose current message is [current] and which has [messageIds]. Asked under the
+/// chat's lock, right before the write: nothing changes the chat in between.
+typedef ChatBranchStands = bool Function({
+  required String chatId,
+  required String? current,
+  required Set<String> messageIds,
+  required String leafId,
+});
 
 /// Top-level so a worker isolate can run it.
 ChatBranchGraph parseChatBranchGraphWorker(Map<String, dynamic> envelope) =>
@@ -394,11 +406,13 @@ final class ChatBranchService {
   ///
   /// One locked unit: the owner and the running-response check, the graph read,
   /// the leaf resolution and the transactional write. A running response on the
-  /// chat blocks it, and it never stops one.
+  /// chat blocks it, and it never stops one. Where [stands] says no, nothing is
+  /// written.
   Future<ChatBranchSelection> selectBranch({
     required String chatId,
     required String messageId,
     String? alternativeTo,
+    ChatBranchStands? stands,
   }) async {
     _requireOwner();
     if (await _needsBody(chatId)) await _materialize(chatId);
@@ -419,6 +433,19 @@ final class ChatBranchService {
       final leafId = graph.leafBelow(messageId);
       if (leafId == null) {
         throw const ChatBranchException(ChatBranchFailure.messageNotFound);
+      }
+      if (stands != null) {
+        final current = (await database.chatsDao.getChat(
+          chatId,
+        ))?.currentMessageId;
+        if (!stands(
+          chatId: chatId,
+          current: current,
+          messageIds: graph.messageIds,
+          leafId: leafId,
+        )) {
+          return ChatBranchSelection(leafId: current ?? leafId, changed: false);
+        }
       }
       final written = await database.chatsDao.patchChatCurrentMessageWithOutbox(
         chatId,

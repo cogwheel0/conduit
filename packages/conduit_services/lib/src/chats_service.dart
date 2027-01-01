@@ -64,7 +64,7 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
 import 'package:conduit_core/features/chat/providers/openwebui_ran_out_questions.dart';
 import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
-    show ChatBranchException, ChatBranchFailure;
+    show ChatBranchException, ChatBranchFailure, ChatBranchStands;
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     show serverWrittenRows;
@@ -2015,7 +2015,7 @@ final class ChatsService {
     _refuseWhileAnswering(request.chatId);
     _refuseWhileAnswering(loadedAs);
     var conversation = await _loadFor(account, loadedAs);
-    Future<String> select() async {
+    Future<void> select(ChatBranchStands stands) async {
       // Made again after a drain, which moves a chat made here to its
       // server id: the chat as it goes now.
       final chatId = await _current(request.chatId);
@@ -2024,23 +2024,29 @@ final class ChatsService {
         conversation = await _loadFor(account, chatId);
       }
       try {
-        return (await selectChatBranch(
+        await selectChatBranch(
           _container,
           conversation: conversation,
           messageId: request.messageId,
           alternativeTo: request.alternativeTo,
-        )).leafId;
+          stands: stands,
+        );
       } on ChatBranchException catch (error) {
         throw branchError(error);
       }
     }
 
-    final leaf = await select();
-    final choice = _BranchChoice(leaf, {
-      for (final node in (await tree(loadedAs)).nodes) node.id,
+    late final _BranchChoice choice;
+    await select(({
+      required chatId,
+      required current,
+      required messageIds,
+      required leafId,
+    }) {
+      choice = _lastChosen[chatId] = _BranchChoice(leafId, messageIds);
+      return true;
     });
     if (!account.isCurrent) return null;
-    _lastChosen[loadedAs] = choice.leaf;
     _inBackground(
       _drain().then(
         (_) => _confirmBranch(request.chatId, choice, select, account),
@@ -2058,8 +2064,8 @@ final class ChatsService {
     return get(chatId);
   }
 
-  /// The message last made current in each chat by a choice here.
-  final Map<String, String> _lastChosen = <String, String>{};
+  /// The last choice made here in each chat. One without a server id takes none.
+  final Map<String, _BranchChoice> _lastChosen = <String, _BranchChoice>{};
 
   final Set<Future<void>> _background = <Future<void>>{};
 
@@ -2086,10 +2092,12 @@ final class ChatsService {
     final database = _container.read(appDatabaseProvider);
     if (database == null) return;
     try {
-      await _container
-          .read(syncEngineProvider.notifier)
-          .drainNowForDatabase(database)
-          .timeout(const Duration(seconds: 5));
+      await Future.any<void>([
+        _container
+            .read(syncEngineProvider.notifier)
+            .drainNowForDatabase(database),
+        _pause(const Duration(seconds: 5)),
+      ]);
     } on Object catch (error) {
       DebugLogger.error('drain-failed', scope: 'daemon/chats', error: error);
     }
