@@ -49,6 +49,7 @@ use crate::views::chat::transcript::Transcript;
 use crate::views::chat_pane::earlier::{Asker, send_asking};
 use crate::views::chat_pane::send_refusal::{action_failure_text, or_by_code, send_failure_text};
 use crate::views::chat_pane::{daemon_uploader, follow_daemon_http};
+use crate::views::talks_to::TalksTo;
 
 /// The connection subscription key for the Quick Ask window's chat.
 pub const SUBSCRIPTION_KEY: &str = "quick-ask";
@@ -201,7 +202,10 @@ impl QuickAskView {
             // The call button: ready while no call is on and a model is
             // chosen.
             cx.observe(&stores.call, |this, _, cx| this.sync_call(cx)),
-            cx.observe(&composer_store, |this, _, cx| this.sync_call(cx)),
+            cx.observe(&composer_store, |this, _, cx| {
+                this.sync_offline(cx);
+                this.sync_call(cx)
+            }),
             cx.observe(&stores.navigation, |this, _, cx| this.file_new_chat(cx)),
             cx.subscribe(&stores.connection, |this, _, event, cx| {
                 this.on_connection(event, cx)
@@ -599,7 +603,8 @@ impl QuickAskView {
     }
 
     fn sync_offline(&mut self, cx: &mut Context<Self>) {
-        let waits = crate::views::status::send_waits_for(&self.stores, cx);
+        let to = TalksTo::of_chat(&self.stores, self.composer_store.read(cx), cx);
+        let waits = crate::views::status::send_waits_for(&self.stores, to, cx);
         let offline = waits.is_some();
         // No pill over Quick Ask: the banner's word stays beside Send, and
         // its tooltip says why.

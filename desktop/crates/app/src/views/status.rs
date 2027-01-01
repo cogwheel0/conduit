@@ -24,12 +24,15 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::connection::{ConnectionStore, Diagnostics, KeychainFailure, Status};
 use crate::stores::session::SessionStore;
+use crate::views::talks_to::TalksTo;
 
 /// What Send waits for, if for anything of the connection: that there is one, and that
-/// the core that came back says whose page the window shows.
-pub fn send_waits_for(stores: &Stores, cx: &App) -> Option<Status> {
+/// the core that came back says whose page the window shows. A message to something on
+/// this computer waits for no network.
+pub fn send_waits_for(stores: &Stores, to: TalksTo, cx: &App) -> Option<Status> {
     let connection = stores.connection.read(cx);
-    if !connection.is_connected() || connection.online() == Some(false) {
+    let no_network = connection.online() == Some(false) && to != TalksTo::Here;
+    if !connection.is_connected() || no_network {
         return Some(connection.status(true, None));
     }
     let coming_back = stores.session.read(cx).is_coming_back(cx);
