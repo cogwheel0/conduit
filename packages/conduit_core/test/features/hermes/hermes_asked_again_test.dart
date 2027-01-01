@@ -384,7 +384,8 @@ void main() {
 
   for (final retries in [false, true]) {
     test('an edit that the API server took only after it was stopped is '
-        '${retries ? 'over once its retry is answered' : 'not in the message box'}',
+        '${retries ? 'over once its retry is answered' : 'in the message box '
+              "again, as its chat hasn't got it"}',
         () async {
       final api = _ApiServer();
       final chat = await _Chat.opened(api: api);
@@ -416,13 +417,68 @@ void main() {
         check(chat.app.read(sentMessagesProvider).of('u2')).isNull();
       }
 
+      check(chat.session).equals(retries ? 'made-1' : 'stored-1');
       const id = 'local:hermes_stored-1';
       chat.app.read(activeConversationProvider.notifier).set(null);
       await pumpEventQueue();
-      check(await store.read(scope, id)).isNull();
+      final draft = await store.read(scope, id);
+      retries
+          ? check(draft).isNull()
+          : check(draft).isNotNull().contains('Ice?');
       check(await store.hasUnsettledEdits(scope, id)).isFalse();
     });
   }
+
+  test('an edit that is stopped where the API server names no session for it is in '
+      'the message box again', () async {
+    final api = _ApiServer()..namesSession = false;
+    final chat = await _Chat.opened(api: api);
+    chat.asksWithPicture();
+    final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+    final sent = chat.edit('Ice?');
+    await pumpEventQueue();
+    check(chat.app.read(sentMessagesProvider).of('u2'))
+        .isNotNull()
+        .has((it) => it.isOpen, 'taken')
+        .isTrue();
+    await chat.app.read(stopGenerationSettledProvider)();
+    await sent;
+    await pumpEventQueue();
+    check(chat.session).equals('stored-1');
+
+    chat.app.read(activeConversationProvider.notifier).set(null);
+    await pumpEventQueue();
+    check(await store.read(scope, 'local:hermes_stored-1'))
+        .isNotNull()
+        .contains('Ice?');
+  });
+
+  test('an edit that is stopped as its chat gets ready to move to the session made '
+      'for it is in the message box again', () async {
+    final api = _ApiServer();
+    final chat = await _Chat.opened(api: api);
+    chat.asksWithPicture();
+    final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+    final begins = api.holdResponse = Completer<void>();
+    final sent = chat.edit('Ice?');
+    await pumpEventQueue();
+    final read = api.holdRead = Completer<void>();
+    begins.complete();
+    await pumpEventQueue();
+    check(chat.app.read(sentMessagesProvider).of('u2')!.isOpen).isTrue();
+    check(chat.session).equals('stored-1');
+    await chat.app.read(stopGenerationSettledProvider)();
+    read.complete();
+    await sent;
+    await pumpEventQueue();
+    check(chat.session).equals('stored-1');
+
+    chat.app.read(activeConversationProvider.notifier).set(null);
+    await pumpEventQueue();
+    check(await store.read(scope, 'local:hermes_stored-1'))
+        .isNotNull()
+        .contains('Ice?');
+  });
 
   test('the words of a stopped edit are gone once it is undone', () async {
     final chat = await _Chat.opened(authority: true);

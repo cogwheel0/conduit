@@ -179,6 +179,9 @@ class _ApiServer extends HermesApiService {
     return stored[id] ?? const [];
   }
 
+  /// Whether its responses say which session they made.
+  bool namesSession = true;
+
   /// When set, the next response begins once it completes.
   Completer<void>? holdResponse;
 
@@ -206,8 +209,9 @@ class _ApiServer extends HermesApiService {
       );
     }
     turn = StreamController<HermesRunEvent>();
+    final session = 'made-${++_sessions}';
     return HermesResponseStream(
-      sessionId: 'made-${++_sessions}',
+      sessionId: namesSession ? session : null,
       events: turn.stream,
     );
   }

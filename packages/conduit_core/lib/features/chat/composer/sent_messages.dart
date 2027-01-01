@@ -415,12 +415,6 @@ final class SentMessage {
   /// Nobody has it, and it is seen nowhere: its words are in the draft when that
   /// is read next.
   void notSent() {
-    // Its server has an edit whose session nobody learned of: no history can say so
-    // later.
-    if (_acceptedIn.isNotEmpty && _rows.every((row) => row.words.edit == null)) {
-      safe().ignore();
-      return;
-    }
     if (!_end() || _inQueue) return;
     _letBack();
   }
@@ -435,7 +429,6 @@ final class SentMessage {
   /// Its server's own history shows that it never got it: its words are in the draft
   /// at once, as any that were not sent.
   Future<void> neverTaken() async {
-    _acceptedIn.clear();
     await _write((words) => words.at(null));
     notSent();
     if (!_messages._closing) await _readAgain?.call();

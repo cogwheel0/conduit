@@ -2283,10 +2283,6 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           baselineServerMessageIds = null;
         }
         final responseCreatedSession = responseStartsNewChain;
-        // Known only now: from here on that session says whether it has the edit.
-        if (responseCreatedSession) {
-          await _editGoesInto(ref, kept, establishedSessionId, null);
-        }
         if (responseCreatedSession && documentTrustConnectionIdentity != null) {
           try {
             await HermesLocalDocumentTrustStore.prepareNewSession(
@@ -2356,6 +2352,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           );
         }
         sessionId = establishedSessionId;
+        // Once stopped, the chat stays in the session it is in.
+        final moves = responseCreatedSession && !cancelled();
         _bindHermesSessionToConversation(
           ref,
           model: model,
@@ -2371,6 +2369,10 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           ownerMessages: ownerMessages,
           sendHandle: sendHandle,
         );
+        // From here on that session says whether it has the edit.
+        if (moves) {
+          await _editGoesInto(ref, kept, establishedSessionId, null);
+        }
         if (responseCreatedSession) {
           ref.invalidate(hermesSessionsProvider);
           // Its session comes from the run itself: nothing to wait for, and
