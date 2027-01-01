@@ -1344,6 +1344,9 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   bool anotherFollows = false;
   void finishFound() {
     final missed = !hasFinished && !completionDoneHandled && !anotherFollows;
+    if (!hasFinished && (activeConversationId?.isNotEmpty ?? false)) {
+      onChatActiveChanged?.call(activeConversationId, false);
+    }
     wrappedFinishStreaming();
     if (missed) {
       onFoundFinished?.call(
