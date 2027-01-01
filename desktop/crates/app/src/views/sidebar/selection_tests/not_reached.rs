@@ -128,6 +128,56 @@ fn a_failed_duplicate_says_whether_the_server_was_reached(cx: &mut TestAppContex
     }
 }
 
+/// What became of a copy or of a title, heard once another account is in charge, is
+/// not told to that one: it would speak of a chat that account never had.
+#[gpui_kit::test]
+fn what_became_of_a_listed_chat_is_told_to_its_own_account_alone(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    let refused = || conduit_daemon::protocol::error("net.serverError", "x");
+    let mut wrong = vec![];
+    for asked in ["duplicate", "title", "title, none"] {
+        for switched in [false, true] {
+            let daemon = FakeDaemon::new();
+            let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+            let answer = if asked == "duplicate" {
+                daemon.once::<methods::ChatsClone>(Err(refused()));
+                let answer = daemon.hold::<methods::ChatsClone>();
+                view.update(vcx, |s, cx| s.duplicate("chat-a", cx));
+                answer
+            } else {
+                let none = || serde_json::from_value(serde_json::json!({"outcome": "none"}));
+                daemon.once::<methods::ChatsGenerateTitle>(if asked == "title" {
+                    Err(refused())
+                } else {
+                    Ok(none().unwrap())
+                });
+                let answer = daemon.hold::<methods::ChatsGenerateTitle>();
+                view.update(vcx, |s, cx| s.generate_title("chat-a", cx));
+                answer
+            };
+            vcx.run_until_parked();
+            let calls = daemon.calls::<methods::ChatsClone>().len()
+                + daemon.calls::<methods::ChatsGenerateTitle>().len();
+            assert_eq!(calls, 1, "{asked}: not asked");
+            if switched {
+                let other = list(vec![
+                    account("a", "Avery", false, true),
+                    account("b", "Blake", true, true),
+                ]);
+                stores.accounts.update(vcx, |a, cx| a.adopt(other, cx));
+                vcx.run_until_parked();
+            }
+            answer.release();
+            vcx.run_until_parked();
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            if told != usize::from(!switched) {
+                wrong.push(format!("{asked}, switched {switched}: {told} told"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Hermes's Mark All as Read refused is told under its own connection.
 #[gpui_kit::test]
 fn a_refused_mark_all_is_told_under_its_own_connection(cx: &mut TestAppContext) {

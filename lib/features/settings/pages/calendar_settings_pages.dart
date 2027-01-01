@@ -40,6 +40,10 @@ final class _EventView {
   /// As the agenda has it: with a change that was refused since, as it was before.
   CalendarEventModel event;
   CalendarEventModel? fresh;
+
+  /// Counts the reads of it: an older one's answer that comes late says nothing any
+  /// more.
+  int reads = 0;
   CalendarEventDetail detail = CalendarEventDetail.skipped;
   final replies = CalendarReplies();
 
@@ -583,9 +587,12 @@ class CalendarSettingsPages extends SettingsPageModule {
     final over = view.changing && !changing;
     view.changing = changing;
     if (!over) return;
+    final owner = _owner;
     // What was read before can be what was refused.
     view
-      ..event = _listed(view.event.key) ?? view.event
+      ..event = owner == null
+          ? view.event
+          : _notifier.afterChange(view.event, owner: owner)
       ..fresh = null;
     final l10n = _l10n;
     if (l10n == null || !view.snapshot(_data).shouldFetch) return;
@@ -612,18 +619,19 @@ class CalendarSettingsPages extends SettingsPageModule {
   Future<void> _loadEvent(AppLocalizations l10n, _EventView view) async {
     final owner = _owner;
     if (owner == null) return;
+    final read = ++view.reads;
+    bool counts() =>
+        _current(owner) &&
+        identical(_events[view.event.key], view) &&
+        read == view.reads;
     try {
       final fetched = await _notifier.fetchEvent(view.event.id, owner: owner);
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
+      if (!counts()) return;
       view
         ..fresh = fetched
         ..detail = CalendarEventDetail.fresh;
     } on DioException catch (error) {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
+      if (!counts()) return;
       final status = error.response?.statusCode;
       // What was read before can be what was refused.
       view
@@ -631,9 +639,7 @@ class CalendarSettingsPages extends SettingsPageModule {
         ..detail = CalendarEventDetail.failure(status);
       if (view.detail.refreshAgenda) unawaited(_load(l10n));
     } catch (_) {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
+      if (!counts()) return;
       // The account changed or the calendar became unavailable: nothing
       // here may be shown as fresh, and the actions refuse on their own.
       view
@@ -1002,7 +1008,6 @@ class CalendarSettingsPages extends SettingsPageModule {
       );
     } catch (error) {
       if (!_notifier.isCurrentOwner(owner)) return;
-      _putBack(l10n, draft.original!);
       if (_owner == null && !NativeSheetBridge.instance.settingsSheetOpen) {
         tellCalendarEventNotSaved(_ref.container, owner, draft, error);
         return;
@@ -1029,17 +1034,6 @@ class CalendarSettingsPages extends SettingsPageModule {
       );
       if (answer == 'edit') await _editAgain(l10n, owner, draft);
     }
-  }
-
-  /// A page of [stored] that was opened in the days its change would have moved it
-  /// to: those have it no more, and it is where it was.
-  void _putBack(AppLocalizations l10n, CalendarEventModel stored) {
-    final view = _events[stored.key];
-    if (view == null || stored.isRecurring || _listed(stored.key) != null) {
-      return;
-    }
-    view.event = stored;
-    unawaited(_drawEvent(l10n, view));
   }
 
   /// Opens the form of [draft]'s event as it was filled in: here while the

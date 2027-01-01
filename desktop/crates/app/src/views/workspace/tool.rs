@@ -17,7 +17,7 @@ use conduit_protocol::{
 use gpui_kit::component::input::{Editor, EditorState, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Role, SharedString, Subscription,
+    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Role, ScrollHandle, Subscription,
     Task, WeakEntity, Window, div, px, relative,
 };
 
@@ -111,6 +111,9 @@ pub struct ToolEditor {
     initial: ToolForm,
     id_typed: bool,
     submitted: bool,
+    /// Counts the Saves refused for what is missing or wrong: each comes into view.
+    refusals: u64,
+    scroll: ScrollHandle,
     saving: bool,
     failure: Option<String>,
     listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
@@ -197,6 +200,8 @@ impl ToolEditor {
             initial: ToolForm::default(),
             id_typed: false,
             submitted: false,
+            refusals: 0,
+            scroll: ScrollHandle::new(),
             saving: false,
             failure: None,
             listed: Default::default(),
@@ -319,6 +324,13 @@ impl ToolEditor {
         let l = cx.l10n().clone();
         let (a, b, c) = self.errors(true, &l, cx);
         a.is_none() && b.is_none() && c.is_none()
+    }
+
+    /// Whether the server loads a tool from an address for this account: an
+    /// admin's alone.
+    fn loads_addresses(&self, cx: &App) -> bool {
+        let pane = self.pane.upgrade();
+        pane.is_some_and(|p| p.read(cx).access.as_ref().is_some_and(|a| a.admin))
     }
 
     /// Import from URL…: a GitHub address; the tool it holds fills the form
@@ -479,6 +491,7 @@ impl ItemEditor for ToolEditor {
         }
         self.submitted = true;
         if !self.valid(cx) {
+            self.refusals += 1;
             cx.notify();
             return;
         }
@@ -559,6 +572,8 @@ impl ItemEditor for ToolEditor {
 
 impl Render for ToolEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
+        let attempt = self.refusals;
         let t = cx.conduit().clone();
         let r = t.roles;
         let l = cx.l10n().clone();
@@ -569,11 +584,15 @@ impl Render for ToolEditor {
         let view = cx.entity().downgrade();
         let mut body: Vec<AnyElement> = vec![];
         let mut basics = vec![
-            forms::field(
+            forms::field_answered(
                 l.desktop_workspace_tool_name(),
                 &self.name,
                 None,
-                name_error.map(Into::into),
+                forms::Answer {
+                    error: name_error.map(Into::into),
+                    attempt,
+                },
+                false,
                 window,
                 cx,
             )
@@ -581,11 +600,15 @@ impl Render for ToolEditor {
         ];
         if creating {
             basics.push(
-                forms::field(
+                forms::field_answered(
                     l.desktop_workspace_tool_id(),
                     &self.tool_id,
                     Some(l.desktop_workspace_tool_id_hint().into()),
-                    id_error.map(Into::into),
+                    forms::Answer {
+                        error: id_error.map(Into::into),
+                        attempt,
+                    },
+                    false,
                     window,
                     cx,
                 )
@@ -663,9 +686,13 @@ impl Render for ToolEditor {
                             .overflow_hidden()
                             .child(code),
                         content_error
-                            .map(SharedString::from)
-                            .or_else(|| Some(l.workspace_tool_warning().into())),
+                            .is_none()
+                            .then(|| l.workspace_tool_warning().into()),
                         cx,
+                    )
+                    .children(
+                        content_error
+                            .map(|e| forms::part_error("tool-content-error", e, attempt, cx)),
                     )
                     .into_any_element(),
                 ],
@@ -738,7 +765,7 @@ impl Render for ToolEditor {
                 );
             }
         }
-        if creating && writable {
+        if creating && writable && self.loads_addresses(cx) {
             let import = view.clone();
             body.push(
                 div()
@@ -786,7 +813,7 @@ impl Render for ToolEditor {
                 unread: self.unread().cloned(),
                 listed: self.listed.clone(),
                 failure: self.failure.clone(),
-                scroll: None,
+                scroll: Some(self.scroll.clone()),
             },
             self.pane.clone(),
             body,
@@ -843,6 +870,28 @@ mod tests {
                 "the id field names another item than the one made"
             );
         });
+    }
+
+    /// Only an admin's server loads a tool from an address.
+    #[gpui_kit::test]
+    fn import_from_url_is_offered_to_an_admin_alone(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::workspace::editor::bench;
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Tools, window, cx)
+        });
+        for admin in [false, true] {
+            pane.update_in(page, |p, window, cx| {
+                p.access = Some(conduit_protocol::WorkspaceAccess {
+                    admin,
+                    ..bench::manages_all()
+                });
+                p.open_now(WorkspaceSection::Tools, None, window, cx);
+            });
+            page.run_until_parked();
+            let offered = page.debug_bounds("tool-import-url-button").is_some();
+            assert_eq!(offered, admin);
+        }
     }
 
     /// A new tool asks before its edits go, whichever field they are in.

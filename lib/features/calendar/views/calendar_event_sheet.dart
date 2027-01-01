@@ -58,6 +58,10 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
   CalendarEventDetail _detail = CalendarEventDetail.skipped;
   CalendarEventModel? _fresh;
 
+  /// Counts the reads of the event: an older one's answer that comes late says
+  /// nothing any more.
+  int _reads = 0;
+
   /// The event as the agenda has it: with a change that was refused since, as it
   /// was before.
   late CalendarEventModel _listed = widget.event;
@@ -96,13 +100,9 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
   void _followChange() {
     final changing = _notifier.isChanging(widget.event.id);
     if (_changing && !changing) {
-      final items = _notifier.agendaOf(widget.owner)?.items;
-      _listed =
-          items
-              ?.whereType<CalendarEventModel>()
-              .where((event) => event.key == widget.event.key)
-              .firstOrNull ??
-          _listed;
+      _listed = _notifier.afterChange(_listed, owner: widget.owner);
+      // What was read before can be what was refused.
+      _fresh = null;
       if (_state.shouldFetch) unawaited(_loadDetail());
     }
     _changing = changing;
@@ -112,18 +112,19 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
   /// already authorized and turns editing off; the agenda is refreshed so what
   /// the account can see is up to date.
   Future<void> _loadDetail() async {
+    final read = ++_reads;
     try {
       final fetched = await _notifier.fetchEvent(
         _event.id,
         owner: widget.owner,
       );
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       setState(() {
         _fresh = fetched;
         _detail = CalendarEventDetail.fresh;
       });
     } on DioException catch (error) {
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       final status = error.response?.statusCode;
       // What was read before can be what was refused.
       setState(() {
@@ -134,7 +135,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     } catch (_) {
       // The account changed or the calendar became unavailable: nothing here
       // may be shown as fresh, and the actions refuse on their own.
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       setState(() {
         _fresh = null;
         _detail = CalendarEventDetail.failed;
@@ -187,30 +188,35 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
       _fetchingForEdit = true;
       _error = null;
     });
+    final read = ++_reads;
     CalendarEventModel stored;
     try {
       // The stored event, never an occurrence: an occurrence's start is not the
       // series' start, and a series is edited as a whole.
       stored = await _notifier.fetchEvent(_event.id, owner: widget.owner);
     } catch (error) {
-      if (mounted) {
-        setState(() {
-          _fetchingForEdit = false;
-          _error = calendarErrorText(
-            l10n,
-            error,
-            fallback: l10n.calendarEventLoadFailed,
-          );
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _fetchingForEdit = false;
+        if (read != _reads) return;
+        _error = calendarErrorText(
+          l10n,
+          error,
+          fallback: l10n.calendarEventLoadFailed,
+        );
+      });
+      if (read != _reads) return _edit();
       return;
     }
     if (!mounted) return;
     setState(() {
       _fetchingForEdit = false;
+      if (read != _reads) return;
       _fresh = stored;
       _detail = CalendarEventDetail.fresh;
     });
+    // Read again since, the form is to have what is there now.
+    if (read != _reads) return _edit();
     if (!_state.canEdit) return;
     final saved = await showCalendarEventEditor(
       context,

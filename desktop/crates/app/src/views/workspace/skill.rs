@@ -5,7 +5,6 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::announce::Says as _;
 use conduit_components::views::kit::{Segment, Segmented, Switch};
 use conduit_components::views::markdown::text_view;
 use conduit_protocol::{
@@ -16,8 +15,8 @@ use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Role, Subscription, Task, WeakEntity,
-    Window, div, px,
+    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, ScrollHandle, Subscription, Task,
+    WeakEntity, Window, div, px,
 };
 
 use super::WorkspacePane;
@@ -53,6 +52,9 @@ pub struct SkillEditor {
     initial: SkillForm,
     id_typed: bool,
     submitted: bool,
+    /// Counts the Saves refused for what is missing: each comes into view.
+    refusals: u64,
+    scroll: ScrollHandle,
     saving: bool,
     failure: Option<String>,
     listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
@@ -132,6 +134,8 @@ impl SkillEditor {
             initial: SkillForm::default(),
             id_typed: false,
             submitted: false,
+            refusals: 0,
+            scroll: ScrollHandle::new(),
             saving: false,
             failure: None,
             listed: Default::default(),
@@ -341,6 +345,7 @@ impl ItemEditor for SkillEditor {
         }
         self.submitted = true;
         if !self.valid(cx) {
+            self.refusals += 1;
             cx.notify();
             return;
         }
@@ -428,6 +433,8 @@ impl ItemEditor for SkillEditor {
 
 impl Render for SkillEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
+        let attempt = self.refusals;
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
         let writable = self.writable();
@@ -435,11 +442,15 @@ impl Render for SkillEditor {
         let (name_error, id_error, content_error) = self.errors(false, &l, cx);
         let form = self.form(cx);
         let mut basics = vec![
-            forms::field(
+            forms::field_answered(
                 l.desktop_workspace_skill_name(),
                 &self.name,
                 None,
-                name_error.map(Into::into),
+                forms::Answer {
+                    error: name_error.map(Into::into),
+                    attempt,
+                },
+                false,
                 window,
                 cx,
             )
@@ -447,11 +458,15 @@ impl Render for SkillEditor {
         ];
         if creating {
             basics.push(
-                forms::field(
+                forms::field_answered(
                     l.desktop_workspace_skill_id(),
                     &self.skill_id,
                     None,
-                    id_error.map(Into::into),
+                    forms::Answer {
+                        error: id_error.map(Into::into),
+                        attempt,
+                    },
+                    false,
                     window,
                     cx,
                 )
@@ -560,14 +575,7 @@ impl Render for SkillEditor {
                         )
                         .child(content)
                         .when_some(content_error, |d, e| {
-                            d.child(
-                                div()
-                                    .id("skill-content-error")
-                                    .role(Role::Alert)
-                                    .text_size(px(t.metrics.small))
-                                    .text_color(t.roles.danger)
-                                    .says(e),
-                            )
+                            d.child(forms::part_error("skill-content-error", e, attempt, cx))
                         })
                         .into_any_element(),
                 ],
@@ -606,7 +614,7 @@ impl Render for SkillEditor {
                 unread: self.unread().cloned(),
                 listed: self.listed.clone(),
                 failure: self.failure.clone(),
-                scroll: None,
+                scroll: Some(self.scroll.clone()),
             },
             self.pane.clone(),
             body,

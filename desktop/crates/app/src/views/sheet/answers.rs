@@ -134,8 +134,9 @@ pub(super) fn to_show(part: Bounds<Pixels>, scroll: &ScrollHandle) -> Pixels {
 }
 
 /// Laid over an answer in a form: tells [`show_answers`] of a new one. `attempt` is that
-/// of [`conduit_components::announce::LiveText::attempt`], and `of` what tells it from
-/// others of one parent.
+/// of [`conduit_components::announce::LiveText::attempt`]: one that counts tells by
+/// itself what is new, whatever was asked meanwhile. `of` tells it from others of one
+/// parent.
 pub(crate) fn answer_place(
     of: impl Into<ElementId>,
     text: SharedString,
@@ -218,7 +219,10 @@ impl Element for AnswerPlace {
             return;
         };
         let now = &self.now;
-        let Asked(asked, by) = cx.try_global().copied().unwrap_or_default();
+        let Asked(mut asked, by) = cx.try_global().copied().unwrap_or_default();
+        if now.1 > 0 {
+            asked = 0;
+        }
         let here = by.is_none_or(|by| by == window.window_handle().window_id());
         let new = window.with_element_state(id, |before: Option<Shown>, _| {
             let same =

@@ -403,6 +403,15 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
                 : NavigationActionPolicy.ALLOW;
           case WebSignInNavigation.callback when action.isForMainFrame:
             unawaited(_complete(shown, url));
+          case WebSignInNavigation.block
+              when action.isForMainFrame &&
+                  !_finishing &&
+                  !leadsToAnotherApp(action.request.url):
+            DebugLogger.warning(
+              'tool-sign-in-navigation-blocked',
+              scope: 'tools/sign-in',
+            );
+            _fail(null, why: _network);
           case WebSignInNavigation.callback || WebSignInNavigation.block:
             break;
         }

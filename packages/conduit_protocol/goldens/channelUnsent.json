@@ -1,0 +1,16 @@
+{
+  "message": {
+    "id": "sending-1",
+    "channelId": "c1",
+    "content": "Later then",
+    "pinned": false,
+    "replyCount": 0,
+    "createdAtMs": 3,
+    "reactions": [],
+    "mine": true,
+    "senderKey": "",
+    "senderKind": "user",
+    "display": "",
+    "files": []
+  }
+}

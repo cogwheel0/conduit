@@ -863,6 +863,7 @@
   "desktopNoteAudioPosition": "Позиция воспроизведения",
   "desktopWorkspaceKnowledgeViewAll": "Все",
   "desktopWorkspaceLoadFailed": "Не удалось загрузить рабочую область.",
+  "desktopWorkspaceModelOptionsUnread": "Не удалось загрузить то, что может использовать эта модель.",
   "desktopWorkspaceModelActions": "Действия",
   "desktopWorkspaceModelActivate": "Активировать",
   "desktopWorkspaceModelCapabilities": "Возможности",

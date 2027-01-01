@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::announce::{Priority, live_text};
+use conduit_components::announce::{Priority, Says as _, live_text};
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::with_alpha;
 use conduit_components::views::kit::{Button, ClickHandler, IconButton, bare_input, field_frame};
@@ -444,6 +444,30 @@ fn field_with(
             let of = ("field-answer", state.entity_id());
             crate::views::sheet::answer_place(of, error, attempt)
         }))
+}
+
+/// What is wrong with a part of a form that isn't a [`field`], under it. What Save was
+/// refused for comes into view; `attempt` counts those (see [`field_answered`]), and
+/// with none yet it only says what was typed.
+pub fn part_error(
+    id: impl Into<ElementId>,
+    message: impl Into<SharedString>,
+    attempt: u64,
+    cx: &App,
+) -> gpui_kit::Stateful<Div> {
+    let message = message.into();
+    let place = (attempt > 0)
+        .then(|| crate::views::sheet::answer_place("answer-place", message.clone(), attempt));
+    div()
+        .id(id)
+        .debug_selector(|| "part-error".into())
+        .relative()
+        .children(place)
+        .role(Role::Alert)
+        .text_size(px(cx.conduit().metrics.small))
+        .text_color(cx.conduit().roles.danger)
+        .says(message.clone())
+        .child(live_text("live", Some(message), Priority::High).attempt(attempt))
 }
 
 /// A form-level error that stands there from the start: no answer to anything.
