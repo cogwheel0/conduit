@@ -41,11 +41,24 @@ final class _OneAnswer {
 extension _EndsAfterAnswer on ChatVoiceModeController {
   /// Ends a call for one answer whose reply is over, unless it was heard to
   /// its end and asks the person something. Says whether it does.
-  bool _endedWithAnswer({required bool heard}) {
+  bool _endedWithAnswer(Ref ref, {required bool heard}) {
     if (_oneAnswer == null) return false;
-    final asks = heard && asksBack(_visibleAssistantText() ?? '');
+    final asks =
+        heard &&
+        (asksBack(_visibleAssistantText() ?? '') || _asksInALineOfHermes(ref));
     if (!asks) _inBackground(stop(), 'one-answer');
     return !asks;
+  }
+
+  /// Such a question needs no question mark.
+  bool _asksInALineOfHermes(Ref ref) {
+    final message = _activeAssistantMessage();
+    return message != null &&
+        endsWithQuestionOfHermes(
+          message.content,
+          chatId: ref.read(activeConversationProvider)?.id,
+          model: message.model,
+        );
   }
 
   void _followOneAnswer(RealtimeCallState realtime, int token) =>

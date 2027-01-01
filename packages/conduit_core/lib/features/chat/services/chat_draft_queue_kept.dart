@@ -23,6 +23,20 @@ class QueueLacksOne extends Notifier<bool> {
   void _set(bool lacks) => state = lacks;
 }
 
+/// Whether a message waits to be sent in the conversation on screen: here, or
+/// at the Desktop Gateway of a Hermes chat.
+final activeChatHasWaitingMessageProvider = Provider.autoDispose<bool>(
+  _activeChatHasWaitingMessage,
+);
+
+bool _activeChatHasWaitingMessage(Ref ref) {
+  final drafts = ref.watch(activeChatDraftQueueProvider)?.drafts;
+  if (drafts != null && drafts.isNotEmpty) return true;
+  final atGateway = ref.watch(hermesOpenChatQueueIdProvider);
+  return atGateway != null &&
+      (ref.watch(hermesChatQueueProvider(atGateway))?.isNotEmpty ?? false);
+}
+
 /// The queue's share of a chat scope (see `chatSessionScopeOverrides`): the
 /// queue itself and everything derived from the scope's chat, made again in
 /// the scope so they follow its conversation and answer, not the root's.
@@ -30,6 +44,10 @@ List<Override> chatSessionScopedDraftQueueOverrides() => <Override>[
   chatMainAnswerActiveProvider.overrideWith(_chatMainAnswerActive),
   chatDraftQueueOfferProvider.overrideWith(_chatDraftQueueOffer),
   activeChatDraftQueueProvider.overrideWith(_activeChatDraftQueue),
+  hermesOpenChatQueueIdProvider.overrideWith(hermesOpenChatQueueId),
+  activeChatHasWaitingMessageProvider.overrideWith(
+    _activeChatHasWaitingMessage,
+  ),
   chatsAwaitingCopyProvider.overrideWith(ChatsAwaitingCopy.new),
   queueAwaitsCopyProvider.overrideWith(_queueAwaitsCopy),
   chatDraftQueueProvider.overrideWith(ChatDraftQueueController.new),

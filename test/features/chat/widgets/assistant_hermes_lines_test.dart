@@ -108,7 +108,7 @@ void main() {
           overrides: [
             textToSpeechControllerProvider.overrideWith(_Silent.new),
             streamingHapticsEnabledProvider.overrideWithValue(false),
-            activeChatHasDraftsProvider.overrideWith((ref) => ref.watch(waits)),
+            activeChatHasWaitingMessageProvider.overrideWith((ref) => ref.watch(waits)),
           ],
           child: MaterialApp(
             theme: AppTheme.light(TweakcnThemes.t3Chat),

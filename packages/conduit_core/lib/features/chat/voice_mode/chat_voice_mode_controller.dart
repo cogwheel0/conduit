@@ -19,7 +19,7 @@ import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show answerWordsAlone;
+    show answerWordsAlone, endsWithQuestionOfHermes;
 import 'package:conduit_core/voice/hold_to_talk.dart';
 import 'package:conduit_core/voice/voice_session.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
@@ -2128,7 +2128,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (!_isCurrent(token) || !_awaitingAssistant) {
       return;
     }
-    if (_endedWithAnswer(heard: playedOut)) return;
+    if (_endedWithAnswer(ref, heard: playedOut)) return;
 
     _awaitingAssistant = false;
     _speech?.drop();

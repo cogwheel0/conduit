@@ -10,7 +10,11 @@ import 'package:conduit_core/services/semantic_message_builder.dart'
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show fencedCodeBlocks, fencedCodeLines, readableHermesLines;
+    show
+        endsWithHermesQuestion,
+        fencedCodeBlocks,
+        fencedCodeLines,
+        readableHermesLines;
 
 /// Metadata key of what a Hermes agent thought on the way to its answer: a
 /// list of `{at, text}`, [at] being the place in the message's own text.
@@ -291,6 +295,14 @@ String answerWordsAlone(
 }) => isAnswerOfHermes(chatId, model)
     ? readableHermesLines(text, streaming: streaming)
     : text;
+
+/// Whether an answer, as its backend wrote it, ends with a question that Hermes
+/// wrote for its own app's widgets.
+bool endsWithQuestionOfHermes(
+  String text, {
+  required String? chatId,
+  required String? model,
+}) => isAnswerOfHermes(chatId, model) && endsWithHermesQuestion(text);
 
 /// Whether an answer by [model] in chat [chatId] is Hermes's.
 bool isAnswerOfHermes(String? chatId, String? model) =>

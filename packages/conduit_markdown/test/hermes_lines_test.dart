@@ -128,6 +128,23 @@ void main() {
     });
   }
 
+  test('an answer that ends with such a line asks, whatever it offers', () {
+    for (final (text, asks) in [
+      ('At six.\n\n::confirm{title="Go out then"}\n', true),
+      (_choice, true),
+      ('::multiselect{title="Which piers" options="North|South"}', true),
+      ('::form{title="Trip" q1="Which pier"}', true),
+      ('$_choice\n\nSay so if you need more.', false),
+      ('::preview{file="tides.html"}', false),
+      ('Write `::confirm{title="Go?"}`', false),
+      ('```\n::confirm{title="Go?"}\n```', false),
+      ('<think>::confirm{title="Go?"}</think>', false),
+      ('At six.', false),
+    ]) {
+      check(because: text, endsWithHermesQuestion(text)).equals(asks);
+    }
+  });
+
   for (final MapEntry(key: text, value: read) in _cases.entries) {
     test(read == null ? 'stays: $text' : 'reads: $text', () {
       check(readableHermesLines(text)).equals(read ?? text);

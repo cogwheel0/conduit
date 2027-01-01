@@ -57,6 +57,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesActiveConnectionIdProvider;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
@@ -247,12 +248,6 @@ final activeChatDraftQueueProvider = Provider<ChatDraftQueue?>(
 
 ChatDraftQueue? _activeChatDraftQueue(Ref ref) =>
     _queueForActive(ref.watch, ref.watch(chatDraftQueueProvider));
-
-/// Whether the conversation on screen has a message waiting to be sent.
-final activeChatHasDraftsProvider = Provider<bool>(
-  (ref) =>
-      ref.watch(activeChatDraftQueueProvider)?.drafts.isNotEmpty ?? false,
-);
 
 final chatDraftQueueProvider =
     NotifierProvider<ChatDraftQueueController, List<ChatDraftQueue>>(

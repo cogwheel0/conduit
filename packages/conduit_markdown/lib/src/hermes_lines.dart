@@ -115,6 +115,24 @@ HermesLineQuestion? hermesLineQuestion(String text) {
   return question;
 }
 
+/// Whether [text], a finished answer of Hermes's, ends with a line that asks
+/// something, also one that [hermesLineQuestion] has no answers for.
+bool endsWithHermesQuestion(String text) {
+  if (!text.contains('::')) return false;
+  final last = answerParts(
+    text,
+  ).where((part) => part.source.trim().isNotEmpty).lastOrNull;
+  if (last == null || last.kind != AnswerPartKind.text) return false;
+  final source = last.source.trimRight();
+  final line = _line
+      .allMatches(source)
+      .where((match) => match.end == source.length)
+      .firstOrNull;
+  return line != null &&
+      _asking.contains(line[1]) &&
+      offsetsInCode(source, [line.start]).isEmpty;
+}
+
 /// Whether the line of [text] that [match] is on is a table's row.
 bool _inTable(String text, Match match) {
   final row = match.start == 0

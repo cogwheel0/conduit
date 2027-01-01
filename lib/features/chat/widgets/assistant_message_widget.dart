@@ -122,7 +122,7 @@ import '../providers/assistant_response_builder_provider.dart';
 
 import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
-    show activeChatHasDraftsProvider;
+    show activeChatHasWaitingMessageProvider;
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_choices.dart'
@@ -1771,6 +1771,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         children.add(_buildFollowUpSuggestions(activeFollowUps));
       }
       if (question != null) {
+        children.add(const SizedBox(height: Spacing.xs));
         children.add(
           HermesAnswerButtons(
             key: ValueKey('answers|${_markdownStateScopeId()}'),
@@ -2018,7 +2019,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           isLast: widget.showFollowUps,
           finished: _responseCompleted,
           readOnly: widget.readOnly,
-          waiting: () => ref.watch(activeChatHasDraftsProvider),
+          waiting: () => ref.watch(activeChatHasWaitingMessageProvider),
         );
 
   String _followUpStateScopeId() => 'follow-ups|${_markdownStateScopeId()}';

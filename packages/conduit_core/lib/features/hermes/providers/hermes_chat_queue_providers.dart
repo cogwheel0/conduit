@@ -14,7 +14,11 @@ import 'package:conduit_core/utils/debug_logger.dart';
 /// The Hermes session whose gateway queue the open chat shows: a Hermes
 /// chat sent to a Desktop Gateway, the chats whose busy messages Send Next
 /// queues there. Null for every other chat.
-final hermesOpenChatQueueIdProvider = Provider.autoDispose<String?>((ref) {
+final hermesOpenChatQueueIdProvider = Provider.autoDispose<String?>(
+  hermesOpenChatQueueId,
+);
+
+String? hermesOpenChatQueueId(Ref ref) {
   if (!isHermesDesktopComposer(ref.watch, ref.watch(selectedModelProvider))) {
     return null;
   }
@@ -25,7 +29,7 @@ final hermesOpenChatQueueIdProvider = Provider.autoDispose<String?>((ref) {
       return id is String && id.isNotEmpty ? id : null;
     }),
   );
-});
+}
 
 /// A Hermes chat's turns queued on its Desktop Gateway, by stored session
 /// id, as the gateway lists them ([HermesDesktopQueue]); nothing is kept
