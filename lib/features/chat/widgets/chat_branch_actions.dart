@@ -71,7 +71,8 @@ String sharedChatCopyFailureMessage(
   ChatBranchFailure.forkForbidden => l10n.chatDuplicateForbidden,
   ChatBranchFailure.offline => l10n.unableToConnectServer,
   ChatBranchFailure.forkFailed ||
-  ChatBranchFailure.forkUnsupported => chatActionFailed(
+  ChatBranchFailure.forkUnsupported ||
+  ChatBranchFailure.unavailable => chatActionFailed(
     l10n,
     error,
     l10n.hermesContinueInCopyFailed,

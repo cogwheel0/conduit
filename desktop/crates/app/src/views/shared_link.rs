@@ -330,7 +330,7 @@ fn clone_failure_text(e: &conduit_daemon::RpcError, l10n: &L10n) -> String {
     match copy_refusal(e) {
         Some("forkForbidden") => l10n.chat_duplicate_forbidden(),
         Some("offline") => l10n.desktop_couldnt_reach_server(),
-        None | Some("forkFailed" | "forkUnsupported") => {
+        None | Some("forkFailed" | "forkUnsupported" | "unavailable") => {
             crate::views::words::failed_or_not_reached(
                 e,
                 l10n.hermes_continue_in_copy_failed(),
@@ -379,6 +379,11 @@ mod tests {
                 "rpc.unauthorized",
                 "forkForbidden",
                 l10n.chat_duplicate_forbidden(),
+            ),
+            (
+                "capability.unsupported",
+                "unavailable",
+                l10n.hermes_continue_in_copy_failed(),
             ),
             (
                 "resource.notFound",

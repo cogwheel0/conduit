@@ -649,9 +649,10 @@ void main() {
     }
     // Nothing that helps a person.
     owui.chats.actionRefusal = const {};
-    for (final (_, name, length) in (await refusals()).values) {
-      expect((name, length), (null, null));
-    }
+    expect(await refusals(), {
+      for (final name in actions.keys)
+        name: (ConduitErrorCodes.serverError, null, null),
+    });
   });
 
   test('Duplicate is refused while the chat answers, as the app reports '

@@ -70,6 +70,7 @@ void main() {
       (ChatBranchFailure.forkForbidden, l10n.chatDuplicateForbidden),
       (ChatBranchFailure.forkFailed, l10n.hermesContinueInCopyFailed),
       (ChatBranchFailure.forkUnsupported, l10n.hermesContinueInCopyFailed),
+      (ChatBranchFailure.unavailable, l10n.hermesContinueInCopyFailed),
       (ChatBranchFailure.offline, l10n.unableToConnectServer),
       (ChatBranchFailure.forkSourceMissing, l10n.chatForkSourceMissing),
     ]) {
