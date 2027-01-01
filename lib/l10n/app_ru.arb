@@ -5672,6 +5672,11 @@
     }
   },
   "hermesShowScheduledRunsAction": "Показать",
+  "hermesGroupByProject": "Группировать по проектам",
+  "hermesGroupByProjectDescription": "Ваши чаты Hermes показываются под проектом, к которому они относятся.",
+  "hermesGroupByProjectNeedsGateway": "Требуется подключение Desktop Gateway.",
+  "hermesNoProject": "Без проекта",
+  "hermesProjectsTooOld": "Обновите Hermes, чтобы группировать чаты по проектам.",
   "voiceCallLibreChatUnavailable": "Голосовые звонки недоступны в чатах LibreChat.",
   "voiceCallModelRequired": "Перед началом голосового звонка выберите модель.",
   "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},

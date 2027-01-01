@@ -13771,6 +13771,26 @@
   "@hermesShowScheduledRunsAction": {
     "description": "Button on the row that says scheduled runs are hidden from the Hermes chat list; turns Show Scheduled Runs back on."
   },
+  "hermesGroupByProject": "Group by Project",
+  "@hermesGroupByProject": {
+    "description": "Switch in the menu over the Hermes chat list, and in Hermes settings, that lists the chats under the Hermes project they belong to. A Hermes project is a named workspace of one or more folders."
+  },
+  "hermesGroupByProjectDescription": "Your Hermes chats stand under the project they belong to.",
+  "@hermesGroupByProjectDescription": {
+    "description": "Explains the Group by Project switch in Hermes settings."
+  },
+  "hermesGroupByProjectNeedsGateway": "Needs a Desktop Gateway connection.",
+  "@hermesGroupByProjectNeedsGateway": {
+    "description": "Shown in Hermes settings beside Group by Project, which can't be switched on, when the connection in use is not a Desktop Gateway. Keep 'Desktop Gateway' untranslated."
+  },
+  "hermesNoProject": "No Project",
+  "@hermesNoProject": {
+    "description": "Heading in the Hermes chat list, grouped by project, over the chats that belong to none."
+  },
+  "hermesProjectsTooOld": "Update Hermes to group chats by project.",
+  "@hermesProjectsTooOld": {
+    "description": "Quiet line in the Hermes chat list, which Group by Project was switched on for: the Hermes server is too old to say which project a chat belongs to."
+  },
   "voiceCallLibreChatUnavailable": "Voice calls aren't available in LibreChat chats.",
   "@voiceCallLibreChatUnavailable": {
     "description": "Shown when the voice call button is used in a LibreChat chat, which has no voice calls."
