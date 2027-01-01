@@ -156,6 +156,7 @@ import 'personal_valves_sheet.dart';
 import 'model_suggestion_overlay.dart';
 import 'prompt_suggestion_overlay.dart';
 import 'retry_notice.dart';
+import 'not_sent_notice.dart' show whileChatShown;
 import 'skill_suggestion_overlay.dart';
 import 'voice_input_refusal_notice.dart';
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
@@ -2132,6 +2133,18 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     return model != null && isLibreChatModel(model);
   }
 
+  /// Says which of the skills in the box the model it goes to can't use.
+  void _tellSkillsLeftOut() {
+    final names = skillsLeftOut(_controller.mentions, _model(ref.read));
+    if (names.isEmpty) return;
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!
+          .composerSkillsLeftOut(names.join(', ')),
+      whileMeant: whileChatShown(context),
+    );
+  }
+
   bool get _openWebUiSkillsAvailable =>
       composerSkillsAvailable(ref.read, _model(ref.read));
 
@@ -3934,6 +3947,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     ref.listen<Model?>(selectedModelProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
+      if (mentionsGoAsMarkup(previous)) _tellSkillsLeftOut();
       // A LibreChat model takes no `@` mention: a model list already open
       // closes.
       if (_currentPromptCommand.startsWith('@') && !_modelMentionsAvailable) {

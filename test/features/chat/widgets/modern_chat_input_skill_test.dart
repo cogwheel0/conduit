@@ -67,7 +67,7 @@ void main() {
   });
 
   testWidgets('a skill picked before switching to a Direct model goes out as '
-      'the text shown', (tester) async {
+      'the text shown, which is said', (tester) async {
     final sent = <String>[];
     await _pumpComposer(
       tester,
@@ -95,6 +95,14 @@ void main() {
       ).single,
     );
     await tester.pump();
+    await tester.pump();
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(ModernChatInput)),
+    )!;
+    expect(
+      find.text(l10n.composerSkillsLeftOut('Code Review')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
     await tester.pump();

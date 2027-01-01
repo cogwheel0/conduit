@@ -69,6 +69,7 @@ mod pins;
 mod same_drafts;
 mod search;
 mod settings;
+mod skills_left_out;
 mod terminal_skills;
 mod whose;
 pub use aside::RequestTicket;
@@ -970,6 +971,8 @@ pub enum ComposerEvent {
     /// stays out of the next message, whose model takes none
     /// ([`ComposerStore::context_left_out`]): Send waits for its removal.
     ContextLeftOut { names: Vec<String> },
+    /// Skills picked that the message's model can't use: their names go as text.
+    SkillsLeftOut { names: Vec<String> },
     /// The context left out goes with the message again, or is gone: what
     /// [`Self::ContextLeftOut`] said goes too.
     ContextBack,
@@ -1101,6 +1104,7 @@ pub struct ComposerStore {
     /// The names [`ComposerEvent::ContextLeftOut`] last said, while it
     /// stands.
     context_said: Option<Vec<String>>,
+    skills_said: Vec<String>,
     /// Failed reads of a verdict in a row, and the wait before the next:
     /// the selected model's ([`VERDICT_SELECTED`]) and the `@` model's
     /// ([`VERDICT_MENTION`]), each its own.
@@ -1462,6 +1466,7 @@ impl ComposerStore {
             _options: None,
             route_pending: false,
             context_said: None,
+            skills_said: vec![],
             verdict_failures: [0, 0],
             verdict_said: false,
             _verdict_retry: [None, None],

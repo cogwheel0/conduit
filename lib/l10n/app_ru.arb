@@ -6115,6 +6115,7 @@
   "chatShareUnavailableHermes": "У чатов Hermes нет ссылок для общего доступа.",
   "chatShareUnavailableReadOnly": "Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться.",
   "chatShareUnavailableUnsent": "Этого чата ещё нет на вашем сервере. Поделиться им можно будет, когда он там появится.",
+  "composerSkillsLeftOut": "Эта модель не может использовать навыки из Open WebUI, поэтому они отправляются обычным текстом: {names}",
   "chatContextNotTaken": "Эта модель не может использовать заметки, знания и веб-страницы. Удалите их, чтобы отправить.",
   "visualizationFallbackTitle": "Визуализация",
   "visualizationDrawingPreview": "Рисуется предпросмотр…",

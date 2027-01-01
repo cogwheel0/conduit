@@ -362,3 +362,40 @@ fn another_model_while_the_menu_is_open_takes_its_own_machine(cx: &mut TestAppCo
     wait(cx);
     assert_eq!(names(&view, cx), ["Of egret"]);
 }
+
+/// A skill picked before the model was changed to one that can't use it is said, once,
+/// and again after a model between that could.
+#[gpui_kit::test]
+fn a_skill_the_model_cannot_use_is_said(cx: &mut TestAppContext) {
+    let daemon = daemon_with(Ok(serde_json::json!({"items": []})));
+    let (view, cx, _) = typed("Go $", &daemon, cx);
+    cx.simulate_keystrokes("enter");
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    let said = Rc::new(RefCell::new(vec![]));
+    let told = said.clone();
+    let _watch = cx.update(|_, cx| {
+        cx.subscribe(&store, move |_, event, cx| {
+            told.borrow_mut()
+                .extend(crate::views::chat::composer_notices::composer_notice(
+                    cx.l10n(),
+                    event,
+                ));
+        })
+    });
+    let goes_to = |skills: bool, cx: &mut VisualTestContext| {
+        daemon.returns::<conduit_protocol::methods::ComposerOptions>(ComposerOptions {
+            skills,
+            ..Default::default()
+        });
+        // As the daemon answers for the model chosen: none counts before that.
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        said.borrow_mut().split_off(0)
+    };
+    assert!(goes_to(true, cx).is_empty());
+    let text = L10n::new("en").composer_skills_left_out("Tide Tables");
+    assert_eq!(goes_to(false, cx), std::slice::from_ref(&text));
+    assert!(goes_to(false, cx).is_empty(), "said twice");
+    assert!(goes_to(true, cx).is_empty());
+    assert_eq!(goes_to(false, cx), [text]);
+}

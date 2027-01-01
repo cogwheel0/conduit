@@ -6078,6 +6078,7 @@
   "chatShareUnavailableHermes": "Le chat di Hermes non hanno link da condividere.",
   "chatShareUnavailableReadOnly": "Questa chat appartiene a qualcun altro, quindi non puoi condividerla.",
   "chatShareUnavailableUnsent": "Questa chat non è ancora sul tuo server. Potrai condividerla quando ci sarà.",
+  "composerSkillsLeftOut": "Questo modello non può usare le skill di Open WebUI, quindi vengono inviate come testo semplice: {names}",
   "chatContextNotTaken": "Questo modello non può usare note, conoscenze o pagine web. Rimuovile per inviare.",
   "visualizationFallbackTitle": "Visualizzazione",
   "visualizationDrawingPreview": "Disegno dell’anteprima…",

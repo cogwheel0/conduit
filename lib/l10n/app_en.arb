@@ -14870,6 +14870,15 @@
   "@chatShareUnavailableUnsent": {
     "description": "Said in place of the share options when Share Chat is asked for a chat started offline that waits on the device until its Open WebUI server has made it. No link can exist before that."
   },
+  "composerSkillsLeftOut": "This model can't use skills from Open WebUI, so these are sent as plain text: {names}",
+  "@composerSkillsLeftOut": {
+    "description": "Notice at the message box when a skill was picked with $ and the model is then changed to one that can't use it (a Hermes, LibreChat, Direct or Apple model). The message can be sent, but the skill does nothing. {names} is the list of the skills' names, joined with commas. 'Open WebUI' is a product name; keep it.",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "chatContextNotTaken": "This model can't use notes, knowledge or web pages. Remove them to send.",
   "@chatContextNotTaken": {
     "description": "Shown when a message is not sent because notes, knowledge or web pages are attached (with #, the + menu, Share or Shortcuts) and the model it goes to cannot use them: a LibreChat model, a Hermes agent, or a Direct or Apple model on the device. The draft and its attachments stay. Not tied to one screen: any send that is refused for this reason shows it."
