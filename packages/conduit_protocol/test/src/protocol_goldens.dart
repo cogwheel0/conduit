@@ -2982,6 +2982,44 @@ const Map<String, String> protocolGoldens = <String, String>{
     "senderKind": "user",
     "display": "",
     "files": []
+  },
+  "unsent": [
+    {
+      "message": {
+        "id": "sending-1",
+        "channelId": "c1",
+        "content": "Later then",
+        "parentId": "m1",
+        "pinned": false,
+        "replyCount": 0,
+        "createdAtMs": 3,
+        "reactions": [],
+        "mine": true,
+        "senderKey": "",
+        "senderKind": "user",
+        "display": "",
+        "files": []
+      },
+      "afterMs": 1
+    }
+  ]
+}''',
+
+  'channelUnsent': r'''
+{
+  "message": {
+    "id": "sending-1",
+    "channelId": "c1",
+    "content": "Later then",
+    "pinned": false,
+    "replyCount": 0,
+    "createdAtMs": 3,
+    "reactions": [],
+    "mine": true,
+    "senderKey": "",
+    "senderKind": "user",
+    "display": "",
+    "files": []
   }
 }''',
 
