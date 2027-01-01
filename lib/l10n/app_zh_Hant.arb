@@ -1331,7 +1331,7 @@
   },
   "agentMachineOnly": "此代理在 {machine} 上執行",
   "@agentMachineOnly": {
-    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
     "placeholders": {
       "machine": {
         "type": "String",

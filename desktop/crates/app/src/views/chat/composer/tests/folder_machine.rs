@@ -1,4 +1,4 @@
-//! The machine that a chat's folder fixes, in the + menu as AppKit shows it.
+//! The machine that a chat is held to, in the + menu as AppKit shows it.
 
 use conduit_protocol::{FolderTerminal, TerminalServerDto};
 
@@ -52,22 +52,28 @@ fn items(options: ComposerOptions, cx: &mut TestAppContext) -> Vec<(String, bool
         .collect()
 }
 
-/// It is ticked, not the one chosen for chats, and none can be chosen.
+/// It is ticked, not the one chosen for chats, and none can be chosen; the line over
+/// them says whether its folder or its agent holds the chat there.
 #[gpui_kit::test]
-fn the_machine_a_folder_fixes_is_ticked_and_none_can_be_chosen(cx: &mut TestAppContext) {
-    for (fixed, ticked) in [
+fn the_machine_a_chat_is_held_to_is_ticked_and_none_can_be_chosen(cx: &mut TestAppContext) {
+    let l10n = L10n::new("en");
+    for (held, ticked) in [
         (None, Some("Quay")),
-        (Some((Some("loom"), "Loom room")), Some("Loom room")),
-        (Some((Some("ferry"), "Ferry")), Some("Ferry")),
+        (Some((Some("loom"), "Loom room", false)), Some("Loom room")),
+        (Some((Some("ferry"), "Ferry", false)), Some("Ferry")),
+        (Some((Some("loom"), "Loom room", true)), Some("Loom room")),
         // Made for each chat, and not there yet, or one the account can't use.
-        (Some((None, "kiln")), None),
+        (Some((None, "kiln", false)), None),
+        (Some((None, "kiln", true)), None),
     ] {
         let options = ComposerOptions {
             context: true,
-            folder_terminal: fixed.map(|(id, name): (Option<&str>, &str)| FolderTerminal {
-                id: id.map(String::from),
-                name: name.into(),
-                of_agent: false,
+            folder_terminal: held.map(|(id, name, of_agent): (Option<&str>, &str, bool)| {
+                FolderTerminal {
+                    id: id.map(String::from),
+                    name: name.into(),
+                    of_agent,
+                }
             }),
             ..Default::default()
         };
@@ -76,9 +82,15 @@ fn the_machine_a_folder_fixes_is_ticked_and_none_can_be_chosen(cx: &mut TestAppC
             let row = items.iter().find(|(label, ..)| label == name);
             assert_eq!(
                 row.map(|(_, chosen, on)| (*chosen, *on)),
-                Some((fixed.is_none(), ticked == Some(name))),
-                "{name} with {fixed:?}"
+                Some((held.is_none(), ticked == Some(name))),
+                "{name} with {held:?}"
             );
+        }
+        let says = |line: String| items.iter().any(|(label, ..)| *label == line);
+        for name in ["Loom room", "Ferry", "kiln"] {
+            let is = |agent: bool| held.is_some_and(|(_, it, of)| it == name && of == agent);
+            assert_eq!(says(l10n.folder_machine_only(name)), is(false), "{held:?}");
+            assert_eq!(says(l10n.agent_machine_only(name)), is(true), "{held:?}");
         }
     }
 }
