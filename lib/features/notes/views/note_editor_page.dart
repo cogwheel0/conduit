@@ -23,6 +23,7 @@ import 'package:conduit_core/database/daos/outbox_https_only.dart'
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/database/app_database.dart';
 
+import 'package:conduit_core/auth/sign_in_failure.dart' show isOpenWebUiError;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 
@@ -41,6 +42,7 @@ import 'package:conduit_core/features/notes/services/note_attachments_controller
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show SpeechAccountChangedException;
 import 'package:conduit_core/features/notes/services/note_dictation.dart';
+import 'package:conduit_core/features/notes/services/note_conflict_copy.dart';
 import 'package:conduit_core/features/notes/services/note_editor_persistence.dart';
 import 'package:conduit/features/notes/utils/note_editor_address.dart';
 import 'package:conduit/features/notes/utils/note_file_download.dart'
@@ -96,6 +98,8 @@ import '../widgets/note_editor_theme.dart';
 import '../widgets/note_file_attachment.dart';
 import '../widgets/note_floating_actions.dart';
 
+part 'note_editor_copy.dart';
+part 'note_editor_opening.dart';
 part 'note_editor_page_formatting.dart';
 part 'note_editor_stored_words.dart';
 
@@ -174,8 +178,23 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
 
   bool get _unsent => _persistence.dirty || _draftStored;
 
+  var _copy = NoteConflictCopy();
+
+  /// Runs while somebody writes here, or did a moment ago ([kNoteRest]).
+  Timer? _rest;
+
+  /// The note has another text, which shows once the writing rests.
+  bool _awaitsRest = false;
+
   /// The server refused to show the note (403), which is not a missing note.
   bool _loadForbidden = false;
+
+  /// The note shown when the server refused it: only for the words written in it,
+  /// until these are kept or given up.
+  String? _unreadableId;
+
+  /// Its server is being asked for the note shown as it is stored here.
+  bool _readingBehind = false;
 
   /// The note isn't on the device, and its server was not reached for it.
   bool _loadNotReached = false;
@@ -345,6 +364,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
             setState(() {
               _standing = null;
               _note = note;
+              _endRest();
+              _copy = NoteConflictCopy();
               _pageId = kNoteMainPageId;
               _linkBase = _pageMarkdown(note);
               _persistence.recovered(
@@ -450,6 +471,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   void dispose() {
     _address.dispose();
     _persistence.cancel();
+    _rest?.cancel();
     unawaited(sendRestingNotes(_container));
     _voiceSub?.cancel();
     _recovery.dispose();
@@ -565,6 +587,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         _titleController.text = copy.title;
       }
       _note = copy;
+      _endRest();
+      _copy = NoteConflictCopy();
       _pageId = kNoteMainPageId;
       _linkBase = stored;
       if (!same) {
@@ -698,6 +722,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     });
     // Taking the stored title is no edit to save.
     _persistence.cancel();
+    _endRest();
+    await _nameCopy(note.id);
   }
 
   /// The note as stored now, or null without a database (or a stored copy).
@@ -779,6 +805,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       }
     });
     unawaited(_followStanding());
+    unawaited(_followStored());
   }
 
   /// Whether the note shown is closed to edits, though it may be edited by now.
@@ -806,6 +833,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       return;
     }
     if (!_persistence.dirty) {
+      // The answer on its way brings the right, too.
+      if (_readingBehind) return;
       _persistence.writeRefused = false;
       return _loadNote();
     }
@@ -820,146 +849,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (!_persistence.writeRefused) await _saveNote();
   }
 
-  Future<void> _loadNote() async {
-    setState(() {
-      _isLoading = true;
-      _loadNotReached = false;
-      _loadFailed = false;
-    });
-
-    try {
-      // The kept answer may be from before a change made elsewhere. A note the
-      // server doesn't know yet has none but that.
-      if (!widget.noteId.startsWith('local:')) {
-        ref.invalidate(noteByIdProvider(widget.noteId));
-      }
-      final note = await _readNoteById(widget.noteId);
-      if (mounted && note != null) await _readStanding(note.id);
-      if (mounted) {
-        // The provider may have rebuilt for another account while loading; its
-        // note is not this page's to show.
-        if (!_isOpenSessionCurrent) {
-          setState(() {
-            _isLoading = false;
-            _sessionChanged = true;
-          });
-          return;
-        }
-        if (note == null) {
-          return _showNoNote(reached: ref.read(isOnlineProvider));
-        }
-        _showNote(note);
-      }
-    } catch (e) {
-      if (mounted) {
-        // A refusal is not a deleted note: say so, and show nothing else.
-        if (e is DioException && e.response?.statusCode == 403) {
-          setState(() {
-            _isLoading = false;
-            _loadForbidden = true;
-          });
-          return;
-        }
-        if (noteServerNotReached(e)) return _showNoNote(reached: false);
-        final gone =
-            e is DioException && e.response?.statusCode == 404 ||
-            await noteDeletedHere(ref.read(appDatabaseProvider), widget.noteId);
-        if (!mounted) return;
-        setState(() {
-          _isLoading = false;
-          _loadFailed = !gone;
-        });
-      }
-    }
-  }
-
-  /// Read before the note is shown: what is said of it has its place then.
-  Future<void> _readStanding(String id) async {
-    final standing = storedNoteStandingProvider(id);
-    _standingSub?.close();
-    _standingSub = ref.listenManual(standing, (_, _) {});
-    try {
-      await ref.read(standing.future);
-    } catch (_) {}
-  }
-
-  void _showNote(Note note) {
-    setState(() {
-      _note = note;
-      _titleController.text = note.title;
-      _settlePage(note);
-      _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
-      _persistence.tookStored(
-        _contentMarkdown,
-        title: note.title,
-        stored: _pageMarkdown(note),
-      );
-      _linkBase = _pageMarkdown(note);
-      _updateWordCount();
-      _isLoading = false;
-      _persistence.dirty = false;
-    });
-    unawaited(_attachments.loadPending());
-    _standingSub?.close();
-    _standingSub = ref.listenManual(
-      storedNoteStandingProvider(note.id),
-      (_, next) => _onStanding(next.value),
-      fireImmediately: true,
-    );
-  }
-
-  /// There is no note to show. With its server not [reached] it may be there
-  /// all the same, unless it was deleted here.
-  Future<void> _showNoNote({required bool reached}) async {
-    final gone =
-        reached ||
-        await noteDeletedHere(ref.read(appDatabaseProvider), widget.noteId);
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _loadNotReached = !gone;
-    });
-  }
-
-  Future<Note?> _readNoteById(String noteId) {
-    final provider = noteByIdProvider(noteId);
-    // An invalidated provider keeps its previous value or error while it
-    // recomputes (e.g. right after this note was saved), so only a state that
-    // is no longer loading is the result for this opening.
-    final current = ref.read(provider);
-    if (!current.isLoading) {
-      if (current.hasValue) {
-        return Future<Note?>.value(current.value);
-      }
-      if (current.hasError) {
-        return Future<Note?>.error(
-          current.error ?? StateError('Failed to load note'),
-        );
-      }
-    }
-
-    final completer = Completer<Note?>();
-    ProviderSubscription<AsyncValue<Note?>>? subscription;
-
-    void completeFromState(AsyncValue<Note?> state) {
-      if (completer.isCompleted || state.isLoading) return;
-      if (state.hasValue) {
-        completer.complete(state.value);
-      } else if (state.hasError) {
-        completer.completeError(
-          state.error ?? StateError('Failed to load note'),
-        );
-      }
-    }
-
-    subscription = ref.listenManual<AsyncValue<Note?>>(
-      provider,
-      (_, next) => completeFromState(next),
-      fireImmediately: true,
-    );
-
-    return completer.future.whenComplete(() => subscription?.close());
-  }
+  void _rebuild(VoidCallback change) => setState(change);
 
   void _onContentChanged() {
     if (!mounted || _isLoading || _note == null || _readOnly) return;
@@ -971,6 +861,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (!_persistence.dirty) {
       setState(() => _persistence.dirty = true);
     }
+    _wroteNow();
     _debounceSave();
     _updateWordCount();
   }
@@ -1036,6 +927,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     final note = _note;
     if (note == null || !mounted) return;
     final write = _writeSnapshot();
+    NoteCopyFill? copy;
+    var wroteText = false;
     try {
       final result = await _persistence.save(
         write: write,
@@ -1050,6 +943,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         readDraft: _draftSnapshot,
         persist: (edit) {
           if (mounted) setState(() {});
+          wroteText = edit.namesText;
           return persistNoteUpdate(
             ref,
             noteId: widget.noteId,
@@ -1061,6 +955,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
             dataFrom: edit.merge,
             pageId: edit.pageId,
             seen: edit.seen,
+            onCopy: (filled) => copy = filled,
             authEpoch: _openAuthEpoch,
             accountId: _openUserId,
             isStillOpen: () => mounted,
@@ -1069,6 +964,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         accept: (stored) {
           _takeStoredNote(stored);
           _showFileLinksOf(stored);
+          if (copy case final copy?) _savedBeside(copy, wroteText: wroteText);
         },
         readStored: _readStoredNote,
         missing: (stored) {
@@ -1086,6 +982,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       if (result == NoteSaveResult.failed) {
         await _recovery.followGone(_recoverySession);
       }
+      await _followStored();
     } catch (error, stackTrace) {
       _logFailure('note-save-failed', error, stackTrace);
       if (mounted) {
@@ -1217,6 +1114,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       final result = await generateNoteTitle(_container, _contentMarkdown);
       if (!mounted) return;
       switch (result.outcome) {
+        // It would be saved nowhere.
+        case NoteAiOutcome.done when _readOnly:
+          if (_note != null) _showError(l10n.failedToGenerateTitle);
         case NoteAiOutcome.done:
           _titleController.text = result.text!;
           ConduitHaptics.mediumImpact();
@@ -1252,6 +1152,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         return;
       }
       switch (result.outcome) {
+        // It would be saved nowhere.
+        case NoteAiOutcome.done when _readOnly:
+          if (_note != null) _showError(l10n.failedToEnhanceNote);
         case NoteAiOutcome.done:
           // On Open WebUI 0.12.5 files are attached by links in the text; one
           // the model left out is put back, as enhancing detaches nothing.
@@ -2084,10 +1987,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                             ),
                           ),
                           const SizedBox(width: Spacing.sm),
-                          Text(
-                            l10n.generatingTitle,
-                            style: titleTextStyle.copyWith(
-                              color: conduitTheme.textSecondary,
+                          Flexible(
+                            child: Text(
+                              l10n.generatingTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: titleTextStyle.copyWith(
+                                color: conduitTheme.textSecondary,
+                              ),
                             ),
                           ),
                         ],
@@ -2739,8 +2646,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
             _linkBase = text;
             _persistence.dirty = false;
             _persistence.cancel();
+            _endRest();
             _updateWordCount();
           });
+          if (stored != null) unawaited(_nameCopy(stored.id));
           if (pageRemoved && mounted) {
             AdaptiveSnackBar.show(
               context,
@@ -3089,13 +2998,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       return l10n.noteAccessRevokedNotice;
     }
     if (_persistence.pageMissing) return l10n.notePageMissingNotice;
+    if (_tellsCopy) {
+      return _copy.shown ? l10n.noteCopyKept : l10n.noteShownInCopy;
+    }
     return switch (noteWriteAccess(note, accountId: _openUserId)) {
       NoteWriteAccess.allowed => null,
       NoteWriteAccess.denied => switch (_sharedOwnerName(note)) {
         final String owner => l10n.libraryNoteSharedBy(owner),
         null => l10n.noteReadOnlyNotice,
       },
-      NoteWriteAccess.unknown => l10n.noteAccessUnverifiedNotice,
+      NoteWriteAccess.unknown =>
+        _readingBehind ? null : l10n.noteAccessUnverifiedNotice,
     };
   }
 
@@ -3212,6 +3125,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       unawaited(_discardStoredDraft());
       return;
     }
+    if (_unreadableId != null && _unreadableId == _note?.id) {
+      return setState(() {
+        _draftFailed = false;
+        _persistence.discard(_recovery.forgetPendingRetry);
+        _closeRefused();
+      });
+    }
     setState(() {
       _draftFailed = false;
       _persistence.discard(_recovery.forgetPendingRetry);
@@ -3230,19 +3150,26 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     });
   }
 
-  Widget _buildAccessNotice(String notice) => NoteAccessNotice(
-    notice: notice,
-    icon: switch ((Platform.isIOS, _isGone)) {
-      (true, true) => CupertinoIcons.info,
-      (true, false) => CupertinoIcons.lock,
-      (false, true) => Icons.info_outline,
-      (false, false) => Icons.lock_outline,
-    },
-    onSaveAsOwn: _savingAsOwnNote ? null : _saveDraftAsOwnNote,
-    onDiscard: _savingAsOwnNote ? null : _discardDraft,
-    offersDraft: _offersDraft,
-    failed: _draftFailed,
-  );
+  Widget _buildAccessNotice(String notice) {
+    final l10n = AppLocalizations.of(context)!;
+    final copyKept = notice == l10n.noteCopyKept;
+    final informs = _isGone || copyKept || notice == l10n.noteShownInCopy;
+    return NoteAccessNotice(
+      notice: notice,
+      icon: switch ((Platform.isIOS, informs)) {
+        (true, true) => CupertinoIcons.info,
+        (true, false) => CupertinoIcons.lock,
+        (false, true) => Icons.info_outline,
+        (false, false) => Icons.lock_outline,
+      },
+      onSaveAsOwn: _savingAsOwnNote ? null : _saveDraftAsOwnNote,
+      onDiscard: _savingAsOwnNote ? null : _discardDraft,
+      offersDraft: _offersDraft,
+      onOpenCopy: copyKept ? _openCopy : null,
+      onCopyKnown: _dismissCopy,
+      failed: _draftFailed,
+    );
+  }
 
   /// Whether there are words that only this page has, to keep or to discard.
   bool get _offersDraft =>

@@ -15,6 +15,8 @@ class NoteAccessNotice extends StatelessWidget {
     required this.failed,
     required this.onSaveAsOwn,
     required this.onDiscard,
+    required this.onOpenCopy,
+    required this.onCopyKnown,
   });
 
   final String notice;
@@ -27,6 +29,10 @@ class NoteAccessNotice extends StatelessWidget {
   final bool failed;
   final VoidCallback? onSaveAsOwn;
   final VoidCallback? onDiscard;
+
+  /// Opens the note's conflict copy, where the notice is about that.
+  final VoidCallback? onOpenCopy;
+  final VoidCallback onCopyKnown;
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +105,27 @@ class NoteAccessNotice extends StatelessWidget {
                     isCompact: true,
                     isSecondary: true,
                     onPressed: onDiscard,
+                  ),
+                ],
+              ),
+            ] else if (onOpenCopy != null) ...[
+              const SizedBox(height: Spacing.sm),
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
+                children: [
+                  ConduitButton(
+                    key: const ValueKey<String>('note-open-copy'),
+                    text: l10n.noteOpenCopy,
+                    isCompact: true,
+                    onPressed: onOpenCopy,
+                  ),
+                  ConduitButton(
+                    key: const ValueKey<String>('note-copy-known'),
+                    text: l10n.done,
+                    isCompact: true,
+                    isSecondary: true,
+                    onPressed: onCopyKnown,
                   ),
                 ],
               ),

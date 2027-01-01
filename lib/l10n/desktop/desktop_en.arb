@@ -621,18 +621,6 @@
   "@desktopNoteLoadFailed": {
     "description": "Shown in the note's pane when it could not be read."
   },
-  "desktopNoteShownInCopy": "The text shown here is in a conflict copy. The note itself has the other version.",
-  "@desktopNoteShownInCopy": {
-    "description": "In the footer of an open note, in place of 'Saved', while somebody writes in it: the note was changed on another device too, the text on screen was kept in a conflict copy, and the note holds the other device's text, which shows once the writing rests. Use the words of desktopNoteCopyKept."
-  },
-  "desktopNoteCopyKept": "This note was changed in two places. The other version is in a conflict copy.",
-  "@desktopNoteCopyKept": {
-    "description": "Quiet line in an open note's pane, with Open Copy and Done: the note was changed here and on another device, and the text that isn't shown was kept as a note of its own. It can be either one's text. Use the words of the note list's badge 'Conflict copy' (noteConflictCopyBadge)."
-  },
-  "desktopNoteOpenCopy": "Open Copy",
-  "@desktopNoteOpenCopy": {
-    "description": "Button beside desktopNoteCopyKept: opens the conflict copy. Title Case."
-  },
   "desktopNoteUnsavedTitle": "Keep your changes to “{title}”?",
   "@desktopNoteUnsavedTitle": {
     "description": "Title of the alert when a note whose changes could not be saved is left; title is the note's title.",

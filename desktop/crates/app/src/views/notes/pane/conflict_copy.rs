@@ -29,14 +29,15 @@ impl ConflictCopy {
         self.holds_shown = false;
     }
 
-    /// The text shown stays for now, though `detail` may have another: `apart`. A line
-    /// that shows already stays with its copy; a first one waits for the other text.
+    /// The text shown stays for now, though `detail` may have another: `apart`. A copy
+    /// filled with it is told of once that other text shows.
     pub(super) fn named_while_written(&mut self, detail: &NoteDetail, apart: bool) {
-        if self.shown() {
+        // Deleted again, it holds nothing.
+        let holds = apart && detail.conflict_copy_fill > self.fill.max(self.told);
+        if self.is_news() && !holds {
             self.named(detail);
         } else {
-            // Deleted again, it holds nothing.
-            self.holds_shown = apart && detail.conflict_copy_fill > self.fill.max(self.told);
+            self.holds_shown = holds;
         }
     }
 
@@ -46,6 +47,10 @@ impl ConflictCopy {
     }
 
     pub(super) fn shown(&self) -> bool {
+        self.is_news() && !self.holds_shown
+    }
+
+    fn is_news(&self) -> bool {
         self.fill
             .zip(self.told)
             .is_some_and(|(fill, told)| fill > told)
