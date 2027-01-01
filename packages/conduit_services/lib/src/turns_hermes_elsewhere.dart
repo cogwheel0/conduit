@@ -65,6 +65,7 @@ extension _HermesElsewhere on TurnsService {
   /// said while Hermes was out of reach: it stores them, in a moment at the latest.
   Future<void> _fillHermesHoles(_ChatSession session, String id) async {
     final service = _container.read(hermesApiServiceProvider);
+    if (service == null) return;
     bool wanted() =>
         !_disposed &&
         !session.scope.isDisposed &&
@@ -75,10 +76,12 @@ extension _HermesElsewhere on TurnsService {
       try {
         final rows = await _hermes?.transcript(id, reload: true);
         if (rows == null || !wanted()) return;
-        session.scope.container
-            .read(chatMessagesProvider.notifier)
-            .setMessages(_withHermesTurns(session, id, rows));
-        _announce(hermesChatId(id));
+        if (hermesHolesAreFilledBy(session.scope.container, rows)) {
+          session.scope.container
+              .read(chatMessagesProvider.notifier)
+              .setMessages(_withHermesTurns(session, id, rows));
+          _announce(hermesChatId(id));
+        }
       } on Object catch (error) {
         DebugLogger.warning(
           'missed-words-not-read',

@@ -329,8 +329,9 @@ final class HermesReach extends HermesRunEvent {
   final bool reached;
 }
 
-/// Whether words of the answer were said while Hermes was out of reach and have not come
-/// since: then only what it stores is whole. Told at once: a Stop hears no more events.
+/// Words of the answer are [missed] from here on, said while Hermes was out of reach, or
+/// those last missed come now. While some are, only what Hermes stores is whole. Told at
+/// once: a Stop hears no more events.
 final class HermesWordsMissed extends HermesRunEvent {
   const HermesWordsMissed({required this.missed});
 

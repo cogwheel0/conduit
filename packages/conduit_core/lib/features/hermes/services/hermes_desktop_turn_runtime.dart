@@ -172,7 +172,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     // From where words are missing, until they are back or given up. What came since is
     // held till then, over every try: told before, it would hide the hole.
     ({int? seq, String? epoch, bool hadGap})? missing;
-    var wordsMissed = false;
     // The socket dropped again while a reconciliation ran: another follows.
     var droppedAgain = false;
     final eventsBeforePromptAcknowledgement = Queue<HermesDesktopEvent>();
@@ -555,7 +554,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             if (missed == null && droppedAgain) return;
             if (missed != null) {
               isWhole = !heldOverflowed;
-              if (isWhole) unrecoveredGap = gapBefore;
+              if (isWhole) {
+                unrecoveredGap = gapBefore;
+                // Before what comes back: that can end the turn.
+                controller.add(const HermesWordsMissed(missed: false));
+              }
               for (final event in missed) {
                 if (terminal) break;
                 handleEvent(event, replayed: true);
@@ -564,9 +567,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           }
           replayEpoch = epochNow;
           if (heldOverflowed) unrecoveredGap = true;
-          if (!isWhole) wordsMissed = true;
           missing = null;
-          if (!wordsMissed) controller.add(const HermesWordsMissed(missed: false));
           releaseHeld();
           if (terminal) return;
           binding = reconciled.binding;

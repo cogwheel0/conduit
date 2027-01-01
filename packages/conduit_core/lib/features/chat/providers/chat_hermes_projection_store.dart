@@ -75,7 +75,16 @@ final class _HermesRunProjection {
 
   /// What finds the turn in a transcript ([HermesKeptTurn]).
   Set<int> turnRowIds = const <int>{};
-  bool hasHoles = false;
+  List<int> holes = const [];
+
+  /// Words are missing after what there is now, or those last missed are back.
+  void wordsMissed(bool missed) {
+    if (missed) {
+      holes = [...holes, contentBuffer.length];
+    } else if (holes.isNotEmpty) {
+      holes = holes.sublist(0, holes.length - 1);
+    }
+  }
   ChatMessage? question;
   int lastRowBefore = 0;
   int askedSinceRow = 0;
@@ -124,7 +133,7 @@ final class _HermesRunProjection {
       HermesKeptTurn(
         answer: message,
         finished: finalized,
-        hasHoles: hasHoles,
+        holes: holes,
         rows: turnRowIds,
         question: finalized && takenOff ? null : question,
         after: lastRowBefore,
@@ -223,21 +232,34 @@ final class _HermesProjectionPersistenceContext {
   final bool databaseRequiresLifetimeLease;
 }
 
-/// Whether one of the answers that [container]'s chat shows lacks words that Hermes
-/// stores: nobody has read them there yet.
-bool hermesAnswersHaveHoles(ProviderContainer container) {
+List<_HermesRunProjection> _hermesAnswersWithHoles(ProviderContainer container) {
   final shown = {
     for (final message in container.read(chatMessagesProvider)) message.id,
   };
-  return container
-      .read(_hermesRunProjectionStoreProvider)
-      ._finalized
-      .any(
-        (projection) =>
-            projection.hasHoles &&
-            !projection.recoveryDelivered &&
-            shown.contains(projection.message.id),
-      );
+  return [
+    for (final projection
+        in container.read(_hermesRunProjectionStoreProvider)._finalized)
+      if (projection.holes.isNotEmpty &&
+          !projection.recoveryDelivered &&
+          shown.contains(projection.message.id))
+        projection,
+  ];
+}
+
+/// Whether one of the answers that [container]'s chat shows lacks words that Hermes
+/// stores: nobody has read them there yet.
+bool hermesAnswersHaveHoles(ProviderContainer container) =>
+    _hermesAnswersWithHoles(container).isNotEmpty;
+
+/// Whether [rows], the chat's session as it is stored, have all of those answers as far
+/// as they came here.
+bool hermesHolesAreFilledBy(ProviderContainer container, List<ChatMessage> rows) {
+  final turns = [
+    for (final projection in _hermesAnswersWithHoles(container))
+      projection.keptTurn(at: null, takenOff: false),
+  ];
+  final found = joinHermesKeptTurns(rows, turns).found;
+  return turns.every((turn) => found[turn]?.whole ?? false);
 }
 
 /// Whether answer [answerId] of chat [chatId] is being written here.

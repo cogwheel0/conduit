@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show HermesSessionSummary;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesApiServiceProvider;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
@@ -993,10 +995,23 @@ void main() {
   }
 
   // Hermes no longer has what was said meanwhile, but stores the answer whole.
-  for (final (atEnd, stops) in [(false, false), (true, false), (false, true)]) {
+  // What it stores first, as it is asked at once after a Stop.
+  for (final (atEnd, stops, first) in [
+    (false, false, null),
+    (true, false, null),
+    (false, true, null),
+    (false, true, 'nothing'),
+    (false, true, ''),
+    (false, true, 'Bell 1 rings. Bell 2'),
+  ]) {
     test('begun in the open chat, it is whole after ${stops ? 'a Stop' : 'its end'} '
-        'where words were missed ${atEnd ? 'at its end' : 'in its middle'}',
-        () async {
+        'where words were missed ${atEnd ? 'at its end' : 'in its middle'}'
+        '${switch (first) {
+          null => '',
+          'nothing' => ', and the turn is not stored yet',
+          '' => ', and the answer is not stored yet',
+          _ => ', and the answer is stored in part',
+        }}', () async {
       await beginsInTheOpenChat();
       gateway.answers['session.events.since'] = (_) => {
         'epoch': 'epoch-1',
@@ -1008,10 +1023,29 @@ void main() {
         'status': running ? 'started' : 'terminal',
       };
       const whole = 'Bell 1 rings. Bell 2 rings. Bell 3 rings.';
+      final seen = <String>[];
       void over() {
         running = false;
         pending = [];
-        rows.add(row(14, 'assistant', whole));
+        if (first == null) {
+          rows.add(row(14, 'assistant', whole));
+          return;
+        }
+        final asked = rows.last;
+        if (first == 'nothing') {
+          rows.remove(asked);
+        } else if (first.isNotEmpty) {
+          rows.add(row(14, 'assistant', first));
+        }
+        asRead = () {
+          // Never fewer words than before.
+          asRead = () async {
+            seen.add((await shown()).last.$2);
+            rows
+              ..removeWhere((it) => (it['id']! as int) > 12)
+              ..addAll([asked, row(14, 'assistant', whole)]);
+          };
+        };
       }
 
       if (atEnd) over();
@@ -1040,8 +1074,49 @@ void main() {
         ('user', 'Ring the bells.', false),
         ('assistant', whole, false),
       ]);
+      check(seen).deepEquals([if (first != null) 'Bell 1 rings. Bell 3 rings.']);
     });
   }
+
+  test('begun in the open chat, its chat stays as it is where Hermes is switched off '
+      'before the missed words are read', () async {
+    await beginsInTheOpenChat();
+    gateway.answers['session.events.since'] = (_) => {
+      'epoch': 'epoch-1',
+      'truncated': true,
+      'events': const <Object?>[],
+    };
+    gateway.answers['prompt.receipt'] = (_) => {
+      'admission_id': 'adm-1',
+      'status': 'started',
+    };
+    final again = asked('session.events.since', answers: true);
+    await gateway.dropSockets();
+    await again;
+    await asksNoMore();
+    final off = hermes.saveSettings(
+      HermesSettingsEdit(
+        enabled: false,
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        desktopAuthKind: 'legacyToken',
+      ),
+    );
+    await event(ConduitEvents.turnFinished);
+    await off;
+    await pumpEventQueue();
+    final scope = await turns.holdScope(_chat);
+    addTearDown(() => turns.releaseScope(_chat));
+    check([
+      for (final message in scope.read(chatMessagesProvider))
+        (message.role, message.content),
+    ]).deepEquals([
+      ('user', 'Which boats are in?'),
+      ('assistant', 'All but one.'),
+      ('user', 'Ring the bells.'),
+      ('assistant', 'Bell 1 rings.'),
+    ]);
+  });
 
   for (final (what, followed) in [
     ('a turn that was there', false),

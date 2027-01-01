@@ -11,7 +11,7 @@ final class HermesKeptTurn {
   const HermesKeptTurn({
     required this.answer,
     required this.finished,
-    this.hasHoles = false,
+    this.holes = const [],
     this.rows = const <int>{},
     this.question,
     this.after = 0,
@@ -23,9 +23,9 @@ final class HermesKeptTurn {
   final ChatMessage answer;
   final bool finished;
 
-  /// Words of it did not come here: what is stored is the answer, once it is there to
-  /// its end.
-  final bool hasHoles;
+  /// Where in [answer]'s words some did not come here. What is stored is the answer,
+  /// once it has all that did.
+  final List<int> holes;
 
   /// The rows Hermes stored the turn in, as its receipt names them; empty
   /// before the turn ends, and from a Hermes that names none.
@@ -100,6 +100,20 @@ joinHermesKeptTurns(List<ChatMessage> messages, List<HermesKeptTurn> turns) {
   ]) {
     final shownAt = _shownAt(messages, turn);
     final (:held, :whole) = _find(messages, turn);
+    if (_hasHoles(turn) && !whole && shownAt == null) {
+      // Not stored as far as it was heard: that stays, in its place.
+      final asked = _askedIn(messages, turn).lastOrNull;
+      if (asked != null) {
+        final rows = _answerAround(messages, asked + 1, turn);
+        for (final index in rows) {
+          shown[index] = const [];
+        }
+        taken.addAll(rows);
+        shown[asked] = [messages[asked], turn.answer];
+        found[turn] = (answer: turn.answer, whole: false);
+        continue;
+      }
+    }
     if (held.isEmpty || held.any(taken.contains)) {
       if (shownAt != null) {
         shown[shownAt] = [turn.answer];
@@ -302,9 +316,11 @@ HermesKeptTurn _running(HermesKeptTurn turn) => HermesKeptTurn(
 bool _brokeOff(HermesKeptTurn turn) =>
     turn.finished && (turn.answer.error?.turnMayHaveRun ?? false);
 
+bool _hasHoles(HermesKeptTurn turn) => turn.finished && turn.holes.isNotEmpty;
+
 /// Whether more of [turn], which is over here, can be stored than was heard.
 bool _isUnheard(HermesKeptTurn turn) =>
-    turn.finished && turn.hasHoles || _brokeOff(turn);
+    _hasHoles(turn) || _brokeOff(turn);
 
 /// Where [messages] have a question that can be the one of [turn]. The first only,
 /// where it is known what was there before.
@@ -338,11 +354,34 @@ List<int>? _unheardEnd(List<ChatMessage> messages, HermesKeptTurn turn) {
       _answerAround(messages, index + 1, turn),
   ].where((held) {
     final rows = [for (final index in held) messages[index]];
-    return known || !shown || turn.hasHoles || _goesOnFrom(turn.answer, rows);
+    if (!shown) return true;
+    if (_hasHoles(turn)) return _hasAllHeard(rows, turn);
+    return known || _goesOnFrom(turn.answer, rows);
   }).toList();
   if (answers.length != 1) return null;
   final ended = _hasEnd([for (final index in answers.single) messages[index]]);
   return ended ? answers.single : null;
+}
+
+/// Whether [rows] have all that was heard of [turn], what lies between its holes in one
+/// piece each: read too early, they don't reach as far yet.
+bool _hasAllHeard(List<ChatMessage> rows, HermesKeptTurn turn) {
+  String letters(String text) => text.replaceAll(RegExp(r'\s+'), '');
+  final stored = letters(rows.map((row) => row.content).join());
+  final words = turn.answer.content;
+  final cuts = [
+    0,
+    for (final hole in turn.holes) hole.clamp(0, words.length),
+    words.length,
+  ]..sort();
+  var from = 0;
+  for (var i = 1; i < cuts.length; i++) {
+    final piece = letters(words.substring(cuts[i - 1], cuts[i]));
+    final at = stored.indexOf(piece, from);
+    if (at < 0) return false;
+    from = at + piece.length;
+  }
+  return _holdTools(rows, turn.answer);
 }
 
 /// Where [messages], a session's transcript, have [question], which was asked
