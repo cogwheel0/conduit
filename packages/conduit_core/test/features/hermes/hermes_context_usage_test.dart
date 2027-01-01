@@ -21,6 +21,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../support/on_fake_time.dart';
+
 /// `session.usage` as a legacy v0.23 gateway answers it (synthetic).
 const Map<String, Object?> _legacyUsage = {
   'model': 'synthetic-model',
@@ -583,7 +585,7 @@ void main() {
 
     // Its end could go unseen (a socket down then, a new runtime id), and
     // the wait, and the sheet's disabled Compact, lasted until close.
-    test('a background compaction is waited for until its deadline', () async {
+    fakeTimeTest('a background compaction is waited for until its deadline', () async {
       final gateway = _Gateway()
         ..answers['session.compress'] = {
           'status': 'pending',

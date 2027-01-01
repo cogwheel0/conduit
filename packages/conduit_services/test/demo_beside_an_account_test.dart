@@ -35,6 +35,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/demo_mode.dart';
 import 'package:conduit_core/providers/primary_account_switcher.dart';
+import 'package:conduit_core/testing/still_time.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
@@ -47,7 +48,6 @@ import 'support/fake_librechat_chat.dart';
 import 'support/fake_openai.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/step_clock.dart';
-import 'support/still_time.dart';
 
 /// The ways in which a demo is over for good.
 final _waysOut = <(String, Future<void> Function(ProviderContainer))>[

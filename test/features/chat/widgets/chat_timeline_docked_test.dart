@@ -15,6 +15,7 @@ void main() {
   Future<void> show(
     WidgetTester tester, {
     required bool follows,
+    bool? atEnd,
     double card = 0,
     double box = _box,
     int rows = 12,
@@ -30,7 +31,7 @@ void main() {
             messageIds: [
               for (var i = 0; i < rows; i++) i == 70 ? center : 'message-$i',
             ],
-            restsAtEnd: !follows,
+            restsAtEnd: atEnd ?? !follows,
             topContentInset: 60,
             bottomPadding: box + card,
             dockedHeight: card,
@@ -292,6 +293,66 @@ void main() {
       });
     }
   }
+
+  for (final (what, others, over, stays) in [
+    ('is held as the answer below gets shorter', 0, null, true),
+    ('is not held any more once nothing was to get shorter', 0, 0, false),
+    ('is held though a later one was given up', 1, 1, true),
+    ('is held though an earlier one was given up', 1, 0, true),
+  ]) {
+    testWidgets('a place above an answer that is asked for again $what', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(411, 914)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      answer.value = 500;
+      await show(tester, follows: false, atEnd: false);
+      final before = top(tester);
+      final holds = [
+        for (var i = 0; i <= others; i++) list.holdPlaceAbove('message-11'),
+      ];
+      if (over != null) {
+        // The second time says nothing of another one.
+        holds[over]();
+        holds[over]();
+        await tester.pump();
+      }
+      answer.value = 200;
+      await tester.pumpAndSettle();
+      check(top(tester)).equals(stays ? before : 914 - _box - 200);
+      for (final held in holds) {
+        held();
+      }
+      await tester.pumpAndSettle();
+      check(top(tester)).equals(stays ? before : 914 - _box - 200);
+    });
+  }
+
+  testWidgets('a place held and let go of again leaves the room that another has', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(411, 914)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    answer.value = 500;
+    await show(tester, follows: false, atEnd: false);
+    final before = top(tester);
+    final held = list.holdPlaceAbove('message-11');
+    answer.value = 200;
+    await tester.pumpAndSettle();
+    check(top(tester)).equals(before);
+    list.holdPlaceAbove('message-11')();
+    await tester.pumpAndSettle();
+    answer.value = 210;
+    await tester.pumpAndSettle();
+    check(top(tester)).equals(before);
+    held();
+    await tester.pumpAndSettle();
+    check(top(tester)).equals(before);
+  });
 
   testWidgets('the room under a chat gets no larger by pulling at it', (
     tester,
