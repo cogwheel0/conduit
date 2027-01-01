@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -79,7 +80,20 @@ void main() {
     addTearDown(accounts.dispose);
     servers = ServersService(runtime.container, events: events);
     addTearDown(servers.dispose);
+    // A sign-in has the chats pulled a moment later: begun before the server goes,
+    // that would ask it, or have its answer, in the middle of a test.
+    final pulls = Completer<void>();
+    owui.onRequest = (request) {
+      if (request == 'GET /api/v1/chats/' && !pulls.isCompleted) {
+        pulls.complete();
+      }
+    };
     await signIn(owui, 'Lab');
+    await pulls.future;
+    owui.onRequest = null;
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .requestPull(reason: 'test');
     check(await status()).equals(ServerReachability.reachable);
     heard = [];
     addTearDown(
