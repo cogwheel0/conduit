@@ -438,13 +438,18 @@ final class ChatsService {
     if (_ownsBlockParser) _blockParser.close();
   }
 
-  ToolLineChats? _toolLines;
+  ProviderSubscription<Object?>? _toolLines;
 
-  void _announceToolLines() => _toolLines = ToolLineChats(
-    _container,
-    (id) =>
-        _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: id)),
-  );
+  /// Whether a chat was read with a line about a tool since the windows were last
+  /// told to read theirs again.
+  bool _readToolLine = false;
+
+  void _announceToolLines() =>
+      _toolLines = whenToolLinesChange(_container, () {
+        if (!_readToolLine) return;
+        _readToolLine = false;
+        _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
+      });
 
   StreamSubscription<RemapEvent>? _remaps;
 
@@ -3440,7 +3445,7 @@ final class ChatsService {
           ],
         ),
     ];
-    _toolLines?.read(chatId, read);
+    _readToolLine |= read.any((message) => nameTools(message.blocks));
     return read;
   }
 

@@ -49,6 +49,33 @@ extension _TurnColumns on TurnsService {
   List<MessageBlockDto> _told(List<MessageBlockDto> blocks) =>
       withToolLines(blocks, () => knownTools(_container));
 
+  /// The running answers with a line about a tool are told again, as are the
+  /// columns beside them that are over: a window keeps those until the last ends.
+  void _tellToolLines() {
+    for (final session in _sessions) {
+      final turn = session.turn;
+      if (turn == null || turn.finished || turn.expiring) continue;
+      for (final blocks in [
+        if (turn.told?.end case final end?)
+          _blocksOf(session, end)
+        else if (turn.hasParsedBlocks)
+          _lastBlocks(session, turn),
+        for (final MapEntry(key: id, value: column) in turn.companions.entries)
+          if (column.end case final end?)
+            _blocksOf(session, end)
+          else if (column.hasParsedBlocks)
+            _lastCompanionBlocks(session, turn, id),
+      ]) {
+        if (blocks == null || !nameTools(blocks.blocks)) continue;
+        _events.emit(
+          ConduitEventSpecs.turnBlocks,
+          blocks,
+          scope: turn.chatId,
+        );
+      }
+    }
+  }
+
   /// The blocks [turn]'s answer was last read as.
   TurnBlocks _lastBlocks(_ChatSession session, _Turn turn) => TurnBlocks(
     chatId: turn.chatId,

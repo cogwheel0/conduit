@@ -348,6 +348,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _closeEndedBy(AccountChange.chatsAccount, reason: 'account-changed');
         _forgetTemporaryEndedBy(AccountChange.chatsAccount);
       }),
+      whenToolLinesChange(_container, _tellToolLines),
       // The terminal the account selects (`terminal.select`) is every open
       // chat's from then on: whichever way its next turn goes out (typed,
       // a queued batch, words in a call), its tools run there.

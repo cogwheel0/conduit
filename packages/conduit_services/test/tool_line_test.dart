@@ -8,6 +8,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show ToolsList, toolsListProvider;
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/tool.dart';
@@ -145,14 +146,61 @@ void main() {
     heard.clear();
     tools.show(needsSignIn: true);
     check(changed()).isEmpty();
-    // Signed in: the server's words again, and the windows read the chat anew.
+    // Signed in: the server's words again, and the windows read their chats anew.
     tools.show(needsSignIn: false);
-    check(changed()).deepEquals([_chatId]);
+    check(changed()).deepEquals([null]);
     check(await read()).deepEquals([plain, plain]);
     // And once a sign-in is over.
     heard.clear();
     tools.show(needsSignIn: true);
-    check(changed()).deepEquals([_chatId]);
+    check(changed()).deepEquals([null]);
     check(await read()).deepEquals([told, plain]);
+
+    // A column that is over, beside one that is still written.
+    ChatMessage column(int slot, {required bool writing}) =>
+        answer(writing: writing).copyWith(
+          id: 'slot-$slot',
+          metadata: {'parentId': 'q1', kMessageModelIdxMetadataKey: slot},
+        );
+    for (final over in [0, 1]) {
+      messages.setMessages([question]);
+      messages.setMessages([
+        question,
+        for (final slot in [0, 1]) column(slot, writing: true),
+      ]);
+      messages.setMessages([
+        question,
+        for (final slot in [0, 1]) column(slot, writing: slot != over),
+      ]);
+      Map<String, List<String?>> columns(List<EventEnvelope> to) => {
+        for (final event in to)
+          if (event.event == ConduitEvents.turnBlocks)
+            TurnBlocks.fromJson(event.payload).messageId: lines(
+              TurnBlocks.fromJson(event.payload).blocks,
+            ),
+      };
+      check(columns(heard)['slot-$over']).isNotNull().deepEquals([told, plain]);
+      heard.clear();
+      tools.show(needsSignIn: false);
+      check(columns(heard)['slot-$over'])
+          .isNotNull()
+          .deepEquals([plain, plain]);
+      // And in a window that comes later.
+      final late = <EventEnvelope>[];
+      events.attach('late', late.add);
+      subscribeWindow(events, turns, 'late', [_chatId]);
+      check(columns(late)).deepEquals({
+        'slot-0': [plain, plain],
+        'slot-1': [plain, plain],
+      });
+      events.detach('late');
+      tools.show(needsSignIn: true);
+      check(columns(heard)['slot-$over']).isNotNull().deepEquals([told, plain]);
+      messages.setMessages([
+        question,
+        for (final slot in [0, 1]) column(slot, writing: false),
+      ]);
+      heard.clear();
+    }
   });
 }

@@ -17,8 +17,8 @@ bool _isToolLine(MessageStatusDto line) => line.action == 'tool_connection';
 /// tool's, while the person is not signed in to it ([toolLeftOutForSignIn]). Any
 /// other line stays as the server wrote it.
 ///
-/// Told as the blocks leave, not as they are read: a sign-in changes it, and
-/// the message's own blocks stay as they are.
+/// Told as the blocks leave, not as they are read: a sign-in changes it. Blocks
+/// that were kept as they left are told anew, whatever they said then.
 List<MessageBlockDto> withToolLines(
   List<MessageBlockDto> blocks,
   Iterable<Tool> Function() tools,
@@ -31,9 +31,12 @@ List<MessageBlockDto> withToolLines(
       ChatStatusUpdate(action: line.action, description: line.description),
       known,
     );
-    return tool == null
-        ? line
-        : line.copyWith(phrase: StatusPhrase.toolLeftOut, tool: tool.name);
+    if (tool != null) {
+      return line.copyWith(phrase: StatusPhrase.toolLeftOut, tool: tool.name);
+    }
+    return line.phrase == StatusPhrase.toolLeftOut
+        ? line.copyWith(phrase: null, tool: null)
+        : line;
   }
 
   return [
@@ -48,35 +51,21 @@ List<MessageBlockDto> withToolLines(
 List<Tool> knownTools(ProviderContainer container) =>
     container.read(toolsListProvider).value ?? const <Tool>[];
 
-/// The chats read with a line about a tool the server could not reach. Calls
-/// [changed] for each when the tools that want a sign-in are others, or are
-/// known at last: such a line ([withToolLines]) is not the same any more.
-final class ToolLineChats {
-  ToolLineChats(ProviderContainer container, void Function(String id) changed) {
-    // Weak, as only such a line asks for the tools.
-    _watch = container.listen<AsyncValue<List<Tool>>>(toolsListProvider, (
-      previous,
-      next,
-    ) {
-      if (next.hasValue && _wanting(previous) != _wanting(next)) {
-        _chats.forEach(changed);
-      }
-    }, weak: true);
-  }
-
-  final _chats = <String>{};
-  late final ProviderSubscription<Object?> _watch;
-
-  void read(String chatId, Iterable<ChatMessageDto> messages) {
-    if (messages.any((message) => nameTools(message.blocks))) {
-      _chats.add(chatId);
-    }
-  }
-
-  void close() => _watch.close();
-
-  static String _wanting(AsyncValue<List<Tool>>? tools) => [
+/// Calls [changed] when the tools that want a sign-in are others, or are known at
+/// last: the lines of [withToolLines] are not the same any more.
+ProviderSubscription<Object?> whenToolLinesChange(
+  ProviderContainer container,
+  void Function() changed,
+) {
+  String wanting(AsyncValue<List<Tool>>? tools) => [
     for (final tool in tools?.value ?? const <Tool>[])
       if (tool.needsSignIn) '${tool.id} ${tool.name}',
   ].join('\n');
+  // Weak, as only such a line asks for the tools.
+  return container.listen<AsyncValue<List<Tool>>>(toolsListProvider, (
+    previous,
+    next,
+  ) {
+    if (next.hasValue && wanting(previous) != wanting(next)) changed();
+  }, weak: true);
 }
