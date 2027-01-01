@@ -1027,11 +1027,15 @@ void main() {
       }
     }
 
-    for (final mayEdit in [false, true]) {
-      testWidgets('an event read for its form before its change was over is not '
-          'taken for the later read, which was ${mayEdit ? 'not ' : ''}refused', (
-        tester,
-      ) async {
+    for (final (later, fails) in [
+      ('refused', false),
+      ('answered', false),
+      ('answered', true),
+      ('still out', false),
+    ]) {
+      testWidgets('an event read for its form before its change was over, which '
+          '${fails ? 'fails' : 'is answered'} late, is not taken for the later '
+          'read, which was $later', (tester) async {
         // It never settles while a read is out.
         Future<void> frames() async {
           for (var frame = 0; frame < 30; frame++) {
@@ -1052,23 +1056,48 @@ void main() {
         final edit = find.byKey(const Key('calendar-event-edit'));
         await tester.tap(edit);
         await frames();
+        final slow = Completer<void>();
         session.wire
-          ..holdEventReads = null
-          ..denyDetail = !mayEdit
-          // Changed elsewhere since.
-          ..events = [eventJson('ev-mine', 'cal-mine', title: 'Elsewhere')];
+          ..holdEventReads = later == 'still out' ? slow : null
+          ..denyDetail = later == 'refused';
+        // Changed elsewhere since, for the slow read only after it began.
+        void elsewhere() => session.wire.events = [
+          eventJson('ev-mine', 'cal-mine', title: 'Elsewhere'),
+        ];
+        if (later != 'still out') elsewhere();
         gate.complete();
         await frames();
         expect(session.wire.eventReads('ev-mine'), hasLength(reads + 2));
-        expect(edit, mayEdit ? findsOneWidget : findsNothing);
+        final opens = later != 'refused';
+        expect(edit, opens ? findsOneWidget : findsNothing);
 
-        session.wire.denyDetail = false;
-        forForm.complete();
+        elsewhere();
+        session.wire
+          ..holdEventReads = null
+          ..denyDetail = false;
+        fails ? forForm.completeError(StateError('away')) : forForm.complete();
         await tester.pumpAndSettle();
-        expect(find.byKey(_save), mayEdit ? findsOneWidget : findsNothing);
+        slow.complete();
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('calendar-event-error'), skipOffstage: false),
+          findsNothing,
+        );
+        expect(find.byKey(_save), opens ? findsOneWidget : findsNothing);
         expect(
           find.widgetWithText(ConduitInput, 'Elsewhere'),
-          mayEdit ? findsOneWidget : findsNothing,
+          opens ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(CalendarEventSheet, skipOffstage: false),
+            matching: find.text(
+              opens ? 'Elsewhere' : 'Planning',
+              skipOffstage: false,
+            ),
+            skipOffstage: false,
+          ),
+          findsOneWidget,
         );
       });
     }

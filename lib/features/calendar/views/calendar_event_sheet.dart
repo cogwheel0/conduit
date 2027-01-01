@@ -188,34 +188,35 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
       _fetchingForEdit = true;
       _error = null;
     });
-    final reads = _reads;
+    final read = ++_reads;
     CalendarEventModel stored;
     try {
       // The stored event, never an occurrence: an occurrence's start is not the
       // series' start, and a series is edited as a whole.
       stored = await _notifier.fetchEvent(_event.id, owner: widget.owner);
     } catch (error) {
-      if (mounted) {
-        setState(() {
-          _fetchingForEdit = false;
-          _error = calendarErrorText(
-            l10n,
-            error,
-            fallback: l10n.calendarEventLoadFailed,
-          );
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _fetchingForEdit = false;
+        if (read != _reads) return;
+        _error = calendarErrorText(
+          l10n,
+          error,
+          fallback: l10n.calendarEventLoadFailed,
+        );
+      });
+      if (read != _reads) return _edit();
       return;
     }
     if (!mounted) return;
     setState(() {
       _fetchingForEdit = false;
-      if (reads != _reads) return;
+      if (read != _reads) return;
       _fresh = stored;
       _detail = CalendarEventDetail.fresh;
     });
-    // Read again since, the event is that one's, and so is its form.
-    if (reads != _reads) return _edit();
+    // Read again since, the form is to have what is there now.
+    if (read != _reads) return _edit();
     if (!_state.canEdit) return;
     final saved = await showCalendarEventEditor(
       context,
