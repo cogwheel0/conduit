@@ -90,16 +90,13 @@ HermesLineQuestion? hermesLineQuestion(String text) {
   for (final part in answerParts(text)) {
     if (part.kind != AnswerPartKind.text) continue;
     final source = part.source;
-    final opens = _opens.allMatches(source).toList();
-    final inCode = offsetsInCode(source, [for (final line in opens) line.start]);
-    opens.removeWhere((line) => inCode.contains(line.start));
+    final opens = _opensOf(source);
     for (final line in opens) {
       if (!_asking.contains(line[0]!.substring(2))) continue;
       final match = _line.matchAsPrefix(source, line.start);
       if (question != null ||
           match == null ||
-          _inTable(source, match) ||
-          _insideAnother(source, opens, line.start)) {
+          !_standsAlone(source, opens, match)) {
         return null;
       }
       question = switch (_read(match[1]!, match[2]!)) {
@@ -128,10 +125,23 @@ bool endsWithHermesQuestion(String text) {
       .allMatches(source)
       .where((match) => match.end == source.length)
       .firstOrNull;
-  return line != null &&
-      _asking.contains(line[1]) &&
-      offsetsInCode(source, [line.start]).isEmpty;
+  if (line == null || !_asking.contains(line[1])) return false;
+  final opens = _opensOf(source);
+  return opens.any((open) => open.start == line.start) &&
+      _standsAlone(source, opens, line);
 }
+
+/// Where the lines of [text] begin, but for those in code.
+List<RegExpMatch> _opensOf(String text) {
+  final opens = _opens.allMatches(text).toList();
+  final inCode = offsetsInCode(text, [for (final line in opens) line.start]);
+  return opens..removeWhere((line) => inCode.contains(line.start));
+}
+
+/// Whether [line] can ask: it is not in a table's row, nor in the words of another
+/// of the lines that begin at [opens].
+bool _standsAlone(String text, List<RegExpMatch> opens, Match line) =>
+    !_inTable(text, line) && !_insideAnother(text, opens, line.start);
 
 /// Whether the line of [text] that [match] is on is a table's row.
 bool _inTable(String text, Match match) {

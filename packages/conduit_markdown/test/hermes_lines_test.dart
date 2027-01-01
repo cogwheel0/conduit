@@ -139,6 +139,9 @@ void main() {
       ('Write `::confirm{title="Go?"}`', false),
       ('```\n::confirm{title="Go?"}\n```', false),
       ('<think>::confirm{title="Go?"}</think>', false),
+      ('| Pier | Ask |\n|---|---|\n| North | ::confirm{title="Go?"}', false),
+      ('''::note{text="Read ::confirm{title='Go?'}''', false),
+      ('''Read "::note{a}" first.\n::confirm{title="Go?"}''', true),
       ('At six.', false),
     ]) {
       check(because: text, endsWithHermesQuestion(text)).equals(asks);
