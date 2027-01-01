@@ -1048,6 +1048,42 @@ void main() {
       }
     }
 
+    testWidgets('an event read for its form before its change was over is not '
+        'taken for the later read', (tester) async {
+      // It never settles while a read is out.
+      Future<void> frames() async {
+        for (var frame = 0; frame < 30; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      final session = await pumpCalendar(tester);
+      await openEdit(tester);
+      await typeInto(tester, 'calendar-editor-title', 'Renamed');
+      final gate = session.wire.holdWrites = Completer<void>();
+      session.wire.rejectWrites = (status: 500, detail: 'No');
+      await tapSave(tester);
+      await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
+      await tester.pumpAndSettle();
+      final reads = session.wire.eventReads('ev-mine').length;
+      final forForm = session.wire.holdEventReads = Completer<void>();
+      final edit = find.byKey(const Key('calendar-event-edit'));
+      await tester.tap(edit);
+      await frames();
+      session.wire.holdEventReads = null;
+      session.wire.denyDetail = true;
+      gate.complete();
+      await frames();
+      expect(session.wire.eventReads('ev-mine'), hasLength(reads + 2));
+      expect(edit, findsNothing);
+
+      session.wire.denyDetail = false;
+      forForm.complete();
+      await tester.pumpAndSettle();
+      expect(edit, findsNothing);
+      expect(find.byKey(_save), findsNothing);
+    });
+
     testWidgets('an event opened in the days it was moved to is where it was once '
         'that is refused, also where it cannot be read again', (tester) async {
       final session = await pumpCalendar(tester);

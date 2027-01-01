@@ -45,6 +45,9 @@ final class CalendarService {
   /// The invitation answered last.
   ({String key, CalendarEventModel event, cal.CalendarOwner owner})? _answered;
 
+  /// The event opened last, as the agenda had it.
+  ({CalendarEventModel event, cal.CalendarOwner owner})? _opened;
+
   cal.CalendarAgenda get _notifier =>
       _container.read(cal.calendarAgendaProvider.notifier);
   time.CalendarZone get _zone => _container.read(cal.calendarZoneProvider);
@@ -141,6 +144,9 @@ final class CalendarService {
   Future<CalendarEventDetail> event(CalendarItemRef ref) async {
     final data = await _requireData();
     final item = _item(data, ref.key);
+    if (_itemOrNull(data, ref.key) case final CalendarEventModel event) {
+      _opened = (event: event, owner: _owner());
+    }
     final day = _firstDayOf(item, data);
     final dto = _itemDto(item, day, data);
     switch (item) {
@@ -456,6 +462,12 @@ final class CalendarService {
 
   CalendarAgendaItem _item(cal.CalendarAgendaData data, String key) {
     if (_itemOrNull(data, key) case final item?) return item;
+    // Opened in the days it was moved to, which was refused since: those before that.
+    if (_opened case (:final event, :final owner)
+        when event.key == key && _notifier.isCurrentOwner(owner)) {
+      final before = _notifier.afterChange(event, owner: owner);
+      if (!identical(before, event)) return before;
+    }
     throw RpcError(
       code: ConduitErrorCodes.notFound,
       args: const <String, String>{'reason': 'notFound'},

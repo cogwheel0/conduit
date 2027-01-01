@@ -188,6 +188,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
       _fetchingForEdit = true;
       _error = null;
     });
+    final reads = _reads;
     CalendarEventModel stored;
     try {
       // The stored event, never an occurrence: an occurrence's start is not the
@@ -209,6 +210,8 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     if (!mounted) return;
     setState(() {
       _fetchingForEdit = false;
+      // Read again since, that says what the event is.
+      if (reads != _reads) return;
       _fresh = stored;
       _detail = CalendarEventDetail.fresh;
     });
