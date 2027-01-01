@@ -71,8 +71,24 @@ pub fn hold_quit(cx: &mut App) -> Held {
     }
     let (answered, answer) = oneshot::channel();
     let changes = cx.default_global::<OnTheirWay>().changes.clone();
+    unanswered(&changes);
     changes.borrow_mut().push(answer.shared());
     Held(answered)
+}
+
+/// Whether the sheet down now keeps the app: Quit would not close it without asking.
+pub fn holds_quit(cx: &mut App) -> bool {
+    super::holding_sheet(cx).is_some()
+}
+
+/// Closes the sheet down now, if any, and runs `then` once it has gone. Quit waits for that.
+pub fn make_way(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
+    let held = hold_quit(cx);
+    super::dismiss(cx);
+    super::once_sheet_window_gone(cx, move |cx| {
+        let _held = held;
+        then(cx)
+    });
 }
 
 /// Whether a Quit waits for one of them now: what it was refused for is shown at once, and

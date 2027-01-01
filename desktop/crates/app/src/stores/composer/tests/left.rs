@@ -226,3 +226,37 @@ fn an_unsent_message_joins_what_was_left(cx: &mut TestAppContext) {
     show(&store, chat("a"), cx);
     assert_eq!(names(&store, cx), ["a.txt", "sent.txt"]);
 }
+
+/// A new chat is of any model: after a sign-out of Hermes its words stay, and a file
+/// that was held for an agent there is held again for the next connection. In the main
+/// window, and in Quick Ask, which keeps no draft.
+#[gpui_kit::test]
+fn a_new_chats_file_is_held_again_after_a_hermes_sign_out(cx: &mut TestAppContext) {
+    for key in [new_chat(None), None] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::DraftsGet>(conduit_protocol::Draft::default());
+        models_by_chat(&daemon, &[("", &["hermes:agent:default"])]);
+        hermes_files_options(&daemon, true);
+        let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
+        let (rpc, upload) = (daemon.rpc(), routed_uploader(asked.clone()));
+        let store = cx.new(|_| ComposerStore::new(rpc, Some(upload)).with_converter(None));
+        if key.is_some() {
+            show(&store, key.clone(), cx);
+        }
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        add(&store, "Tide table.txt", cx);
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 1, "{key:?}");
+        let seen = events(&store, cx);
+
+        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        cx.run_until_parked();
+        assert_eq!(names(&store, cx), ["Tide table.txt"], "{key:?}");
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 2, "{key:?}");
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.file_ids(), ["hermes-local:held-Tide table.txt"]);
+        });
+        let emptied = (seen.lock().unwrap()).contains(&ComposerEvent::DraftSwitched);
+        assert!(!emptied, "{key:?}");
+    }
+}

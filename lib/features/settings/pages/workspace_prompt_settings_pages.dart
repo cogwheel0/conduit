@@ -23,6 +23,7 @@ import '../../workspace/widgets/workspace_access_grants.dart'
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'workspace_access_settings_pages.dart';
+import 'workspace_item_delete.dart';
 import 'workspace_page_ids.dart';
 import 'workspace_settings_pages.dart' show workspaceSectionCapabilities;
 import 'workspace_tags_section.dart';
@@ -1289,11 +1290,20 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
   ) async {
     final summary = editor.summary;
     if (summary == null || !editor.writeAccess) return;
-    final ok = await _operate(l10n, editor, () => _notifier.delete(summary.id));
-    if (!ok) return;
+    if (editor.busy || !_current(editor)) return;
+    final session = editor.session!;
+    final deletion = _notifier.delete(summary.id);
     _editors.remove(editor.key);
     _access.forget(editor.key);
-    await _surface.closeDetail('$workspacePromptPagePrefix${editor.key}');
+    await closeDeletedItem(
+      _surface,
+      l10n,
+      pageId: '$workspacePromptPagePrefix${editor.key}',
+      name: summary.name,
+      id: WorkspacePromptCommand.display(summary.command),
+      deletion: deletion,
+      stillIn: () => session.isCurrent(_ref),
+    );
   }
 
   WorkspacePromptHistoryEntry? _entry(

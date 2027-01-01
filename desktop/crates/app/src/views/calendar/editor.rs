@@ -70,6 +70,8 @@ pub enum Boundary {
 pub struct EventEditor {
     stores: Stores,
     focus: FocusHandle,
+    /// The agenda's item it was opened for; None for a new event.
+    key: Option<String>,
     pub editor: Option<CalendarEditor>,
     pub fields: Option<CalendarEventFields>,
     /// What stops a save, as the daemon last said.
@@ -125,6 +127,7 @@ impl EventEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut this = Self::empty(stores, window, cx);
+        this.key = filled.key;
         let stored = filled.editor.fields.clone();
         let typed = CalendarEditor {
             fields: filled.fields,
@@ -191,6 +194,7 @@ impl EventEditor {
         Self {
             stores,
             focus: cx.focus_handle(),
+            key: None,
             editor: None,
             fields: None,
             issues: vec![],
@@ -227,6 +231,7 @@ impl EventEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.key.clone_from(&key);
         let call = self
             .rpc(cx)
             .call::<methods::CalendarEditor>(&CalendarEditorOpen { key, day });
@@ -561,6 +566,7 @@ impl EventEditor {
         };
         if !editor.is_new && self.checked && self.issues.is_empty() {
             let filled = Filled {
+                key: self.key.clone(),
                 editor: editor.clone(),
                 fields,
                 start: self.pending_start.clone(),

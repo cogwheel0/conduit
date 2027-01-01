@@ -1443,13 +1443,12 @@ class HermesJobSettingsPages extends SettingsPageModule {
     }
   }
 
-  /// Runs [action] for job [jobId], saying how it went; the job's rows
+  /// Runs [action] for job [jobId], saying where it failed; the job's rows
   /// wait meanwhile. Returns whether it went through.
   Future<bool> _mutate(
     String jobId,
     Future<void> Function() action, {
     required String failureMessage,
-    String? successMessage,
   }) async {
     if (_busy.contains(jobId)) return false;
     final api = _ref.read(hermesApiServiceProvider);
@@ -1476,11 +1475,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
     // say nothing of this request, and its rows are not this one's to free.
     if (visit != _connectionVisit) return false;
     _busy.remove(jobId);
-    if (!succeeded) {
-      _notice = failureMessage;
-    } else if (successMessage != null) {
-      _notice = successMessage;
-    }
+    if (!succeeded) _notice = failureMessage;
     await _applyShown();
     return succeeded;
   }
@@ -1507,6 +1502,28 @@ class HermesJobSettingsPages extends SettingsPageModule {
     if (said == null || visit != _connectionVisit) return;
     _notice = said;
     await _applyShown();
+  }
+
+  HermesJob? _job(String id) => _ref
+      .read(hermesJobsProvider)
+      .value
+      ?.where((job) => job.id == id)
+      .firstOrNull;
+
+  Future<void> _delete(AppLocalizations l10n, String jobId) async {
+    final visit = _connectionVisit;
+    final refused = l10n.deleteRefused(_job(jobId)?.displayName ?? jobId);
+    final sent = _ref.read(hermesJobsProvider.notifier).delete(jobId)..ignore();
+    _notice = null;
+    await _surface.closeDetail(hermesJobPageId(jobId));
+    try {
+      await sent;
+    } catch (_) {
+      if (visit != _connectionVisit) return;
+      if (!_listShown) return _surface.say(l10n, refused, isError: true);
+      _notice = refused;
+      await _applyShown();
+    }
   }
 
   Future<void> _runNow(AppLocalizations l10n, String jobId) async {
@@ -1556,12 +1573,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
     // client replaced on the same connection (a token refresh) still does.
     bool switched() => visit != _connectionVisit;
     // The run its page shows as Stop is pressed.
-    final run = _ref
-        .read(hermesJobsProvider)
-        .value
-        ?.where((job) => job.id == jobId)
-        .firstOrNull
-        ?.liveRunId;
+    final run = _job(jobId)?.liveRunId;
     _stopping[jobId] = null;
     _notice = null;
     _syncPolling();
@@ -1662,13 +1674,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
         // Not awaited: Settings hands over the next press once this is done.
         unawaited(_setEnabled(l10n, jobId, enabled));
       case 'delete':
-        final deleted = await _mutate(
-          jobId,
-          () => _ref.read(hermesJobsProvider.notifier).delete(jobId),
-          failureMessage: l10n.hermesJobDeleteFailed,
-          successMessage: l10n.hermesJobDeleted,
-        );
-        if (deleted) await _surface.closeDetail(hermesJobPageId(jobId));
+        unawaited(_delete(l10n, jobId));
       case 'open-run' when extra != null:
         await _openRun(jobId, extra);
       case 'name' || 'prompt' || 'schedule' when value is String:

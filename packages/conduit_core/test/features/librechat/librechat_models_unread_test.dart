@@ -234,6 +234,27 @@ void main() {
       ).equals(VoiceCallEligibilityReason.backendUnsupported);
   });
 
+  fakeTimeTest('the first read, begun before the server was back, is not the answer of '
+      'a new try', () async {
+    final reads = <Completer<List<Model>>>[];
+    final c = app([
+      libreChatModelCatalogProvider.overrideWith((ref) {
+        reads.add(Completer());
+        return reads.last.future;
+      }),
+    ]);
+    c.listen(libreChatModelCatalogProvider, (_, _) {});
+    check(reads).length.equals(1);
+    final again = readAccountModelsAnew(c.read, limit: kDefaultModelWait);
+    reads.single.completeError(Exception('refused'));
+    await pumpEventQueue();
+    check(reads).length.equals(2);
+    reads.last.complete(const [
+      Model(id: 'librechat:model:Ollama/llama3.2', name: 'llama3.2'),
+    ]);
+    check(await again).isTrue();
+  });
+
   test('a new chat waits five seconds for models that do not come', () {
     onFakeTime(() async {
       final c = app([

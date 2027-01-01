@@ -23,6 +23,7 @@ use conduit_protocol::{
 use gpui_kit::{AsyncApp, Context, EventEmitter, WeakEntity};
 use serde_json::Value;
 
+use super::hermes_admin::Opened;
 use super::rpc::Rpc;
 
 /// What a request's card shows. Server and agent text arrives as prose in
@@ -291,7 +292,7 @@ pub fn shown_with(request: &UiRequest, chat: Option<&str>) -> bool {
 }
 
 /// The chat `request` names, whether or not it shows with that one only.
-fn named_chat(request: &UiRequest) -> Option<&str> {
+pub fn named_chat(request: &UiRequest) -> Option<&str> {
     (request.detail.get("chatId").and_then(Value::as_str))
         .or_else(|| request.message_args.get("chatId").map(String::as_str))
         .filter(|id| !id.is_empty())
@@ -659,8 +660,9 @@ pub enum UiRequestsEvent {
     /// A request arrived (the window raises itself and announces it).
     Arrived(String),
     /// A Hermes question was answered elsewhere or expired before this
-    /// window's answer arrived: it was not sent.
-    HermesSettledElsewhere,
+    /// window's answer arrived: it was not sent. With the connection in use as it was
+    /// answered here.
+    HermesSettledElsewhere(Opened),
 }
 
 pub struct UiRequestsStore {
@@ -678,6 +680,9 @@ pub struct UiRequestsStore {
     pub hermes_failed: HashMap<String, Option<RpcError>>,
     /// The chat Quick Ask has: its questions are asked there.
     quick_chat: Option<String>,
+    /// What the chat of each waiting request was called when it was last listed: no
+    /// chats are while an account signs in.
+    chat_names: HashMap<String, String>,
 }
 
 impl EventEmitter<UiRequestsEvent> for UiRequestsStore {}
@@ -692,7 +697,16 @@ impl UiRequestsStore {
             error_for: None,
             hermes_failed: HashMap::new(),
             quick_chat: None,
+            chat_names: HashMap::new(),
         }
+    }
+
+    pub fn chat_name(&self, request_id: &str) -> Option<&str> {
+        self.chat_names.get(request_id).map(String::as_str)
+    }
+
+    pub fn keep_chat_name(&mut self, request_id: &str, name: String) {
+        self.chat_names.insert(request_id.to_string(), name);
     }
 
     pub fn set_quick_chat(&mut self, chat: Option<String>, cx: &mut Context<Self>) {
@@ -751,6 +765,7 @@ impl UiRequestsStore {
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.queue.clear();
         self.answering.clear();
+        self.chat_names.clear();
         cx.notify();
     }
 
@@ -791,6 +806,7 @@ impl UiRequestsStore {
     pub fn on_settled(&mut self, request_id: &str, cx: &mut Context<Self>) {
         self.answering.remove(request_id);
         self.hermes_failed.remove(request_id);
+        self.chat_names.remove(request_id);
         let before = self.queue.len();
         self.queue.retain(|r| r.request_id != request_id);
         if self.queue.len() != before {
@@ -847,12 +863,13 @@ impl UiRequestsStore {
     /// `value` of a password, secret, reply or set-up card. The card stays
     /// (answering) until `ui.settled`; an answer that did not arrive leaves
     /// it to be given again, saying so. A password or secret is passed on
-    /// and not kept.
+    /// and not kept. `opened` is the connection in use.
     pub fn answer_hermes(
         &mut self,
         request_id: &str,
         answers: Vec<HermesClarifyAnswer>,
         value: Option<String>,
+        opened: Opened,
         cx: &mut Context<Self>,
     ) {
         // Settled (or never here): there is nothing to answer.
@@ -881,7 +898,7 @@ impl UiRequestsStore {
                     // `ui.settled` takes the card away.
                     Ok(r) if r.status == HermesDecisionStatus::Answered => {}
                     Ok(r) if r.status == HermesDecisionStatus::Settled => {
-                        cx.emit(UiRequestsEvent::HermesSettledElsewhere);
+                        cx.emit(UiRequestsEvent::HermesSettledElsewhere(opened));
                         s.on_settled(&id, cx);
                     }
                     Ok(_) => {
@@ -1303,7 +1320,13 @@ mod tests {
         let store = cx.new(|_| UiRequestsStore::new(daemon.rpc()));
         store.update(cx, |s, cx| {
             s.on_request(request("s", UiRequestKind::HermesSecret, &[]), cx);
-            s.answer_hermes("s", vec![], Some("synthetic-value".into()), cx);
+            s.answer_hermes(
+                "s",
+                vec![],
+                Some("synthetic-value".into()),
+                Opened::default(),
+                cx,
+            );
         });
         cx.run_until_parked();
         // Not taken: the card stays, saying so, to be answered again.
@@ -1313,7 +1336,7 @@ mod tests {
             assert_eq!(s.queue.len(), 1);
         });
         store.update(cx, |s, cx| {
-            s.answer_hermes("s", vec![], Some("again".into()), cx)
+            s.answer_hermes("s", vec![], Some("again".into()), Opened::default(), cx)
         });
         cx.run_until_parked();
         store.read_with(cx, |s, _| {

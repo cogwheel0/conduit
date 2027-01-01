@@ -523,14 +523,16 @@ fn hermes_as(name: &str, stores: &Stores, vcx: &mut VisualTestContext) {
 }
 
 /// What was written in a Hermes chat goes with the connection it was written under: it
-/// can be a sign-out. Any other chat's stays.
+/// can be a sign-out. Any other chat's stays, and a new chat's.
 #[gpui_kit::test]
 fn what_is_unsent_in_a_hermes_chat_goes_with_its_connection(cx: &mut TestAppContext) {
-    for (chat, stays) in [("local:hermes_s1", false), ("chat-a", true)] {
+    for (chat, stays) in [("local:hermes_s1", false), ("chat-a", true), ("", true)] {
         let (_daemon, stores, view, vcx, _temp) = bench(cx);
         hermes_as("run:1", &stores, vcx);
         view.update_in(vcx, |v, window, cx| {
-            v.open_chat(chat.into(), window, cx);
+            if !chat.is_empty() {
+                v.open_chat(chat.into(), window, cx);
+            }
             v.composer_store
                 .update(cx, |c, cx| c.adopt_attachments(vec![uploaded("q.txt")], cx));
             v.composer

@@ -9,15 +9,16 @@ use super::{HermesAdminStore, Opened, close_other_connections_page};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 
-type Say = Box<dyn FnOnce(&mut App)>;
+pub(super) type Say = Box<dyn FnOnce(&mut App)>;
 
 /// The connection picked last, while the switch to it is on its way.
 #[derive(Default)]
 pub(super) struct Picked {
     id: Option<String>,
     presses: u64,
-    /// What came meanwhile of things asked of a connection being left.
-    to_tell: Vec<(Opened, Say)>,
+    /// What came meanwhile, of things asked of a connection being left or, with none,
+    /// whatever comes of the switch.
+    to_tell: Vec<(Option<Opened>, Say)>,
 }
 
 impl HermesAdminStore {
@@ -56,7 +57,17 @@ impl HermesAdminStore {
 
     /// Told once the switch on its way has ended, if `opened` is in use then.
     pub(super) fn tell_later(&mut self, opened: Opened, say: Say) {
-        self.picked.to_tell.push((opened, say));
+        self.picked.to_tell.push((Some(opened), say));
+    }
+
+    /// Whether a switch to another connection is on its way.
+    pub fn switching(&self) -> bool {
+        self.leaves(&self.opened())
+    }
+
+    /// Runs `say` once the switch on its way has ended, whatever came of it.
+    pub fn once_switched(&mut self, say: Say) {
+        self.picked.to_tell.push((None, say));
     }
 
     /// Another picked since stays marked. Returns whether none was.
@@ -103,7 +114,10 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
         });
         cx.update(|cx| {
             for (opened, say) in to_tell {
-                unless_left(&stores, &opened, say, cx);
+                match opened {
+                    Some(opened) => unless_left(&stores, &opened, say, cx),
+                    None => say(cx),
+                }
             }
             if refused && newest {
                 (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));

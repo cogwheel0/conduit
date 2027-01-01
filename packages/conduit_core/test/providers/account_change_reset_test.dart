@@ -4,6 +4,7 @@ import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
@@ -48,17 +49,23 @@ void main() {
   }
 
   test('an account change drops what names the account and keeps an open '
-      'on-device chat', () {
+      "on-device chat and the device's own MCP servers", () {
     final c = container();
     final onDevice = _chat('direct-local:sample', ChatStorageKind.directLocal);
     c.read(activeConversationProvider.notifier).set(onDevice);
     c.read(pendingFolderIdProvider.notifier).set('folder-1');
     c.read(isLoadingConversationProvider.notifier).set(true);
     c.read(selectedModelProvider.notifier).set(const Model(id: 'm', name: 'M'));
+    c.read(selectedToolIdsProvider.notifier).set([
+      'calculator',
+      'direct_server:0',
+      'local_mcp:lantern',
+    ]);
 
     resetOpenWebUiAccountState(c);
 
     check(c.read(activeConversationProvider)).equals(onDevice);
+    check(c.read(selectedToolIdsProvider)).deepEquals(['local_mcp:lantern']);
     check(c.read(pendingFolderIdProvider)).isNull();
     check(c.read(isLoadingConversationProvider)).isFalse();
     check(c.read(selectedModelProvider)).isNull();
