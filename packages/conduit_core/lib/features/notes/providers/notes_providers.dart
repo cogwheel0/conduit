@@ -90,18 +90,24 @@ Note _noteFromListEntry(NoteListEntry entry) {
 }
 
 /// What became of [raw] here; null where it could not be stored.
+/// Under the note's lock: a send of it that is under way goes by the row as it was.
+/// [readerId] is asked once the lock is there.
 Future<NoteMergeKind?> _persistServerNoteRow(
   AppDatabase db,
+  NoteLocks locks,
   Map<String, dynamic> raw, {
   required String noteId,
-  String? readerId,
+  required String? Function() readerId,
   int? readAt,
 }) async {
   try {
-    final merged = await db.notesDao.mergeServerNote(
-      serverRaw: raw,
-      readerId: readerId,
-      readAt: readAt,
+    final merged = await locks.runExclusive(
+      noteId,
+      () => db.notesDao.mergeServerNote(
+        serverRaw: raw,
+        readerId: readerId(),
+        readAt: readAt,
+      ),
     );
     return merged.kind;
   } catch (error, stackTrace) {
@@ -861,12 +867,14 @@ class NotesList extends _$NotesList with HeldForAccount<List<Note>> {
             },
           }
         : raw;
+    final readerId = ref.read(currentUserProvider2)?.id;
     unawaited(
       _persistServerNoteRow(
         db,
+        ref.read(noteLocksProvider),
         stored,
         noteId: note.id,
-        readerId: ref.read(currentUserProvider2)?.id,
+        readerId: () => readerId,
       ),
     );
   }
@@ -949,9 +957,10 @@ Future<Note?> noteById(Ref ref, String asked) async {
     // read the note; a response for a replaced session is not.
     final merged = await _persistServerNoteRow(
       db,
+      ref.read(noteLocksProvider),
       json,
       noteId: id,
-      readerId: isOpeningAccount() ? userId : null,
+      readerId: () => isOpeningAccount() ? userId : null,
       readAt: readAt,
     );
     if (!isOpeningAccount()) return null;

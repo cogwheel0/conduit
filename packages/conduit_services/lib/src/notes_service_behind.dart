@@ -16,17 +16,10 @@ extension _ReadBehind on NotesService {
     final id = shown.id;
     if (id.startsWith('local:')) return;
     final key = (account.preferenceAccount, id);
-    _behind[key] ??=
+    if (_behind.containsKey(key)) return;
+    _shownBehind[key] = _saidRow(shown);
+    _behind[key] =
         () async {
-              (String, String?, NoteWriteAccess) said(NoteRow row) => (
-                row.title,
-                row.data,
-                noteRowWriteAccess(
-                  row,
-                  accountId: _container.read(currentUserProvider2)?.id,
-                ),
-              );
-              final before = said(shown);
               var there = true;
               try {
                 _container.invalidate(noteByIdProvider(id));
@@ -47,7 +40,10 @@ extension _ReadBehind on NotesService {
               final now = await db.notesDao.getNote(id);
               if (!account.isCurrent) return;
               if (!there) _askFirst.add(key);
-              if (!there || now == null || now.deleted || said(now) != before) {
+              if (!there ||
+                  now == null ||
+                  now.deleted ||
+                  _saidRow(now) != _shownBehind[key]) {
                 _changed(id);
               }
             }()
@@ -58,8 +54,31 @@ extension _ReadBehind on NotesService {
                 error: error,
               );
             })
-            .whenComplete(() => _behind.remove(key));
+            .whenComplete(() {
+              _behind.remove(key);
+              _shownBehind.remove(key);
+            });
   }
+
+  /// Note [id] was saved here as [saved]: while its server is still asked, that is
+  /// no change of the server's.
+  void _savedMeanwhile(AccountScope account, Note saved) {
+    final key = (account.preferenceAccount, saved.id);
+    if (_behind.containsKey(key)) _shownBehind[key] = _said(saved);
+  }
+
+  String _saidRow(NoteRow row) => _said(Note.fromJson(noteRowToServer(row)));
+
+  /// What a window shows of [note].
+  String _said(Note note) => jsonEncode([
+    note.title,
+    note.data.toJson(),
+    for (final page in note.data.pages) page.toJson(),
+    noteWriteAccess(
+      note,
+      accountId: _container.read(currentUserProvider2)?.id,
+    ).name,
+  ]);
 
   bool _forbidden(Object error) => switch (error) {
     ApiError(type: ApiErrorType.authorization) => true,
