@@ -18,6 +18,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
+import 'package:conduit_core/features/notes/services/note_before_attach.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
 import 'package:conduit_core/models/file_info.dart';
@@ -967,7 +968,19 @@ class NoteAttachmentsController {
         enqueue: true,
       );
     });
-    await noteLocks.runExclusive(resolvedId, attach);
+    final ApiService? api = _container.read(apiServiceProvider);
+    await noteLocks.runExclusive(resolvedId, () async {
+      if (api != null && canCommit()) {
+        await readNoteBeforeAttach(
+          db,
+          api,
+          resolvedId,
+          accountId: accountId,
+          stillWanted: canCommit,
+        );
+      }
+      await attach();
+    });
     if (!noteAvailable || !canCommit()) return null;
 
     final NoteRow? row = await db.notesDao.getNote(resolvedId);
