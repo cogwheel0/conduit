@@ -123,7 +123,7 @@ class DeletionReconcile {
     required SyncClock clock,
     void Function(String chatId)? onPurged,
     bool Function(String chatId)? boxHolds,
-    void Function(String title)? onChangeLost,
+    void Function(String chatId, String title)? onChangeLost,
   }) : _client = client,
        _db = db,
        _locks = locks,
@@ -139,9 +139,9 @@ class DeletionReconcile {
   /// which holds them in memory.
   final bool Function(String chatId)? _boxHolds;
 
-  /// Told the title of each chat let go with a change that was still to be
+  /// Told of each chat let go with a change that was still to be
   /// sent.
-  final void Function(String title)? _onChangeLost;
+  final void Function(String chatId, String title)? _onChangeLost;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -379,7 +379,7 @@ class DeletionReconcile {
         }
         purged++;
         _onPurged?.call(id);
-        if (lost case final title?) _onChangeLost?.call(title);
+        if (lost case final title?) _onChangeLost?.call(id, title);
         DebugLogger.log(
           'reconcile-purged',
           scope: 'sync/reconcile',

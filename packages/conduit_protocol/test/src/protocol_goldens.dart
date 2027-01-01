@@ -7700,8 +7700,9 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'chatChangeRefused': r'''
 {
-  "refusal": "moved",
-  "title": "Tide tables"
+  "refusal": "changed",
+  "title": "Tide tables",
+  "settingsOf": "chat-7c1f0b2a"
 }''',
 
   'folderChangeRefused': r'''

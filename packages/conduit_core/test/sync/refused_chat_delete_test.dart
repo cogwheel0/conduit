@@ -94,7 +94,7 @@ void main() {
             locks: locks,
             pull: pull,
             session: () => session,
-            tell: (refusal, title) => told.add((refusal, title)),
+            tell: (refusal, _, title) => told.add((refusal, title)),
           ),
         ),
       ],

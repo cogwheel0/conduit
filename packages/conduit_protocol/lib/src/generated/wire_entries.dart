@@ -213,7 +213,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto ChannelUnsentDto': 0xc13380fd65bc,
   'dto ChannelUser': 0x8219208b22be,
   'dto ChatAbilities': 0x243ba0b41570,
-  'dto ChatChangeRefused': 0x2ee814e793ca,
+  'dto ChatChangeRefused': 0x751d3f83ff63,
   'dto ChatCompacted': 0x99fdf8c7f301,
   'dto ChatCurrent': 0xea0d36c628ae,
   'dto ChatDataSummary': 0xc04c4715e8de,
