@@ -3906,7 +3906,10 @@ impl ChatPane {
             .read(cx)
             .settings()
             .computer_enabled;
-        let selected = self.stores.areas.read(cx).terminal_selected.clone();
+        let selected = match &self.composer_store.read(cx).options.chat_terminal {
+            Some(own) => own.id.clone(),
+            None => self.stores.areas.read(cx).terminal_selected.clone(),
+        };
         let key = (chat_id.clone(), enabled, selected, self.computer_revision);
         if self.computer_key.as_ref() == Some(&key) {
             return;
