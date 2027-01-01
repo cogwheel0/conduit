@@ -2590,6 +2590,18 @@
   "@noteConflictCopyBadge": {
     "description": "Badge label shown on a conflict-copy note in the list and editor so the user understands two copies of the note exist."
   },
+  "noteShownInCopy": "The text shown here is in a conflict copy. The note itself has the other version.",
+  "@noteShownInCopy": {
+    "description": "In an open note, while somebody writes in it: the note was changed on another device too, the text on screen was kept in a conflict copy, and the note holds the other device's text, which shows once the writing rests. In the Mac app it stands in the footer in place of 'Saved'. Use the words of noteCopyKept."
+  },
+  "noteCopyKept": "This note was changed in two places. The other version is in a conflict copy.",
+  "@noteCopyKept": {
+    "description": "Quiet notice in an open note, with noteOpenCopy and Done: the note was changed here and on another device, and the text that isn't shown was kept as a note of its own. It can be either one's text. Use the words of the note list's badge 'Conflict copy' (noteConflictCopyBadge)."
+  },
+  "noteOpenCopy": "Open Copy",
+  "@noteOpenCopy": {
+    "description": "Button beside noteCopyKept: opens the conflict copy. Title Case."
+  },
   "createFirstNoteHint": "Capture an idea, task, or reference.",
   "@createFirstNoteHint": {
     "description": "Hint text encouraging user to create their first note."
@@ -3801,6 +3813,16 @@
   "terminalNoServersConfigured": "No terminal servers available.",
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
+  },
+  "agentMachineOnly": "This agent runs on {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
   },
   "folderMachineOnly": "Only {machine} can be used in this folder",
   "@folderMachineOnly": {
@@ -8816,6 +8838,10 @@
   "@chatForkForbidden": {
     "description": "Shown when the server refuses to fork a chat because the account may not import chats."
   },
+  "chatDuplicateForbidden": "Your account can't duplicate chats.",
+  "@chatDuplicateForbidden": {
+    "description": "Shown when the server refuses to copy a chat (Duplicate Chat, or Clone Chat on a shared chat) because the account may not import chats."
+  },
   "chatForkSourceMissing": "The server no longer has this chat.",
   "@chatForkSourceMissing": {
     "description": "Shown when the server no longer has the chat that was to be forked."
@@ -8834,6 +8860,10 @@
   "@codeInterpreterDescription": {"description": "Subtitle for the Code interpreter composer action explaining that code runs on the server."},
   "codeInterpreterBrowserEngine": "This server runs code in the web browser, which Conduit can't do yet.",
   "@codeInterpreterBrowserEngine": {"description": "Shown on the disabled Code interpreter composer action when the server leaves running code to the web browser, which the app cannot do yet. Plain words, with no engine's name."},
+  "codeInterpreterTerminalOn": "Turn off the terminal first",
+  "@codeInterpreterTerminalOn": {
+    "description": "Why the code interpreter can't be turned on in the composer's + menu: a terminal is on, which the model uses instead. Short, as it has one line. Use the words of chatCompareNeedsMessage."
+  },
   "codeInterpreterUnavailable": "Not available for this server, account, or model.",
   "@codeInterpreterUnavailable": {
     "description": "Subtitle of the code interpreter option when the server, the account or the selected model cannot run it."
@@ -11296,6 +11326,10 @@
   "libreChatDuplicateChat": "Duplicate Chat",
   "@libreChatDuplicateChat": {
     "description": "Chat menu action that copies a LibreChat or Open WebUI chat into a new chat on the server."
+  },
+  "chatCopying": "Duplicating…",
+  "@chatCopying": {
+    "description": "Notice while the server makes a copy of a chat or a Hermes session: after Duplicate Chat, Branch in New Chat or Fork. It goes as the copy opens. Use the verb of libreChatDuplicateChat."
   },
   "libreChatCopyFailed": "Couldn't copy the chat. Check your connection and try again.",
   "@libreChatCopyFailed": {

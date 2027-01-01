@@ -1827,8 +1827,8 @@ void main() {
 
       await openEditor(tester, container);
       expect(
-        find.byType(FleatherEditor),
-        findsNothing,
+        contentController(tester).document.toPlainText(),
+        contains('Saved reopen proof'),
         reason: 'the retained pre-save note is not what the page opened with',
       );
 

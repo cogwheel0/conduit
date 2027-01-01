@@ -282,12 +282,20 @@ pub fn only_its_start() -> impl Fn(&str) -> bool {
 pub trait PageView {
     /// Sets content rules (a rule list's JSON), then says whether they are.
     fn set_rules(&self, rules: &str, done: Box<dyn FnOnce(bool)>);
-    fn load(&self, html: &str);
+    fn load(&self, page: &Page);
+}
+
+/// What a [`HeldPage`] shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Page {
+    Html(String),
+    /// The page at an address.
+    At(String),
 }
 
 enum Stage {
     /// The rules are on their way; the page to load after them.
-    Waiting(Option<String>),
+    Waiting(Option<Page>),
     Held,
     Refused,
 }
@@ -320,8 +328,8 @@ impl<V: PageView + 'static> HeldPage<V> {
                 let before = shared.stage.replace(next);
                 if !set {
                     let _ = tx.send(());
-                } else if let Stage::Waiting(Some(html)) = before {
-                    shared.view.load(&html);
+                } else if let Stage::Waiting(Some(page)) = before {
+                    shared.view.load(&page);
                 }
             }),
         );
@@ -331,14 +339,23 @@ impl<V: PageView + 'static> HeldPage<V> {
         }
     }
 
-    /// Loads `html`, or keeps it (the last one) until the rules are set.
+    /// Loads `html`, or keeps it (the last page asked for) until the rules are set.
     pub fn load(&self, html: &str) {
+        self.show(Page::Html(html.to_string()));
+    }
+
+    /// As [`Self::load`], for the page at `address`.
+    pub fn go(&self, address: &str) {
+        self.show(Page::At(address.to_string()));
+    }
+
+    fn show(&self, page: Page) {
         let mut stage = self.shared.stage.borrow_mut();
         match &mut *stage {
-            Stage::Waiting(page) => *page = Some(html.to_string()),
+            Stage::Waiting(next) => *next = Some(page),
             Stage::Held => {
                 drop(stage);
-                self.shared.view.load(html);
+                self.shared.view.load(&page);
             }
             Stage::Refused => {}
         }
@@ -351,7 +368,7 @@ impl<V: PageView + 'static> HeldPage<V> {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{Web, hold, hold_at, load_at};
+pub use mac::{Web, hold_at};
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -362,12 +379,12 @@ mod mac {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
-    use objc2_foundation::{NSString, NSURL};
+    use objc2_foundation::{NSString, NSURL, NSURLRequest};
     use objc2_web_kit::{WKUserContentController, WKWebView};
     use serde_json::Value;
     use wry::WebViewExtMacOS as _;
 
-    use super::{HeldPage, PageView};
+    use super::{HeldPage, Page, PageView};
 
     pub struct Web {
         pub view: Retained<WKWebView>,
@@ -376,12 +393,9 @@ mod mac {
         pub address: Option<String>,
     }
 
-    /// Holds `webview` to `rules`: its pages load through what this returns.
-    pub fn hold(webview: &wry::WebView, rules: &Value) -> HeldPage<Web> {
-        hold_at(None, webview, rules)
-    }
-
-    /// [`hold`], with its pages loaded at `address`.
+    /// Holds `webview` to `rules`, an array of them, and to
+    /// [`crate::shell::web_gate::PLAIN_HTTP`]: its pages load through what this
+    /// returns, at `address`. Called by the gate alone.
     pub fn hold_at(
         address: Option<String>,
         webview: &wry::WebView,
@@ -395,15 +409,6 @@ mod mac {
             },
             rules,
         )
-    }
-
-    /// Loads `html` in `view` as the page at `address`, or as a blank page.
-    pub fn load_at(view: &WKWebView, html: &str, address: Option<&str>) {
-        let base = address.and_then(|a| NSURL::URLWithString(&NSString::from_str(a)));
-        // SAFETY: as wry's own `load_html`.
-        unsafe {
-            view.loadHTMLString_baseURL(&NSString::from_str(html), base.as_deref());
-        }
     }
 
     /// A name no other list has, in this process or another. WebKit writes a
@@ -422,56 +427,94 @@ mod mac {
     }
 
     impl PageView for Web {
+        /// The rule for plain http is a list of its own: what one list lets through
+        /// says nothing to another.
         fn set_rules(&self, rules: &str, done: Box<dyn FnOnce(bool)>) {
-            // SAFETY: WebKit's class method, on the main thread.
-            let store: Option<Retained<AnyObject>> =
-                unsafe { msg_send![class!(WKContentRuleListStore), defaultStore] };
-            let Some(store) = store else {
-                log::error!("web view: no place for its content rules");
-                done(false);
-                return;
-            };
-            let name = list_name();
             let content = self.content.clone();
-            let done = Cell::new(Some(done));
-            let compiled = {
-                let (store, name) = (store.clone(), name.clone());
-                RcBlock::new(move |list: *mut AnyObject, _error: *mut AnyObject| {
-                    if list.is_null() {
-                        log::error!("web view: its content rules could not be set");
+            let rules = rules.to_string();
+            let plain = crate::shell::web_gate::plain_http_rules().to_string();
+            add_list(
+                self.content.clone(),
+                &plain,
+                Box::new(move |set| {
+                    if set && rules != "[]" {
+                        add_list(content, &rules, done);
                     } else {
-                        // SAFETY: the compiled list, alive for this call; the
-                        // controller keeps it. WebKit answers on the main thread.
-                        let _: () = unsafe { msg_send![&*content, addContentRuleList: list] };
+                        done(set);
                     }
-                    // The list in use keeps its content; only the file goes.
-                    let removed = RcBlock::new(|_error: *mut AnyObject| {});
-                    // SAFETY: as below.
-                    let _: () = unsafe {
-                        msg_send![
-                            &*store,
-                            removeContentRuleListForIdentifier: &*name,
-                            completionHandler: &*removed
-                        ]
-                    };
-                    if let Some(done) = done.take() {
-                        done(!list.is_null());
-                    }
-                })
-            };
-            // SAFETY: WebKit on the main thread; the store copies the block.
-            unsafe {
-                let _: () = msg_send![
-                    &*store,
-                    compileContentRuleListForIdentifier: &*name,
-                    encodedContentRuleList: &*NSString::from_str(rules),
-                    completionHandler: &*compiled
-                ];
-            }
+                }),
+            );
         }
 
-        fn load(&self, html: &str) {
-            load_at(&self.view, html, self.address.as_deref());
+        fn load(&self, page: &Page) {
+            let url = |a: &str| NSURL::URLWithString(&NSString::from_str(a));
+            // SAFETY: as wry's own `load_html` and `load_url`.
+            unsafe {
+                match page {
+                    Page::Html(html) => {
+                        let base = self.address.as_deref().and_then(url);
+                        self.view
+                            .loadHTMLString_baseURL(&NSString::from_str(html), base.as_deref());
+                    }
+                    Page::At(address) => {
+                        if let Some(url) = url(address) {
+                            self.view.loadRequest(&NSURLRequest::requestWithURL(&url));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Adds the content `rules` to a web view's `content`, then says whether it did.
+    fn add_list(
+        content: Retained<WKUserContentController>,
+        rules: &str,
+        done: Box<dyn FnOnce(bool)>,
+    ) {
+        // SAFETY: WebKit's class method, on the main thread.
+        let store: Option<Retained<AnyObject>> =
+            unsafe { msg_send![class!(WKContentRuleListStore), defaultStore] };
+        let Some(store) = store else {
+            log::error!("web view: no place for its content rules");
+            done(false);
+            return;
+        };
+        let name = list_name();
+        let done = Cell::new(Some(done));
+        let compiled = {
+            let (store, name) = (store.clone(), name.clone());
+            RcBlock::new(move |list: *mut AnyObject, _error: *mut AnyObject| {
+                if list.is_null() {
+                    log::error!("web view: its content rules could not be set");
+                } else {
+                    // SAFETY: the compiled list, alive for this call; the
+                    // controller keeps it. WebKit answers on the main thread.
+                    let _: () = unsafe { msg_send![&*content, addContentRuleList: list] };
+                }
+                // The list in use keeps its content; only the file goes.
+                let removed = RcBlock::new(|_error: *mut AnyObject| {});
+                // SAFETY: as below.
+                let _: () = unsafe {
+                    msg_send![
+                        &*store,
+                        removeContentRuleListForIdentifier: &*name,
+                        completionHandler: &*removed
+                    ]
+                };
+                if let Some(done) = done.take() {
+                    done(!list.is_null());
+                }
+            })
+        };
+        // SAFETY: WebKit on the main thread; the store copies the block.
+        unsafe {
+            let _: () = msg_send![
+                &*store,
+                compileContentRuleListForIdentifier: &*name,
+                encodedContentRuleList: &*NSString::from_str(rules),
+                completionHandler: &*compiled
+            ];
         }
     }
 }
@@ -579,8 +622,9 @@ mod tests {
         fn set_rules(&self, _: &str, done: Done) {
             *self.asked.borrow_mut() = Some(done);
         }
-        fn load(&self, html: &str) {
-            self.loaded.borrow_mut().push(html.into());
+        fn load(&self, page: &Page) {
+            let (Page::Html(page) | Page::At(page)) = page;
+            self.loaded.borrow_mut().push(page.into());
         }
     }
 
@@ -589,7 +633,7 @@ mod tests {
         let view = FakeView::default();
         let page = HeldPage::new(view.clone(), &host_rules(&[], &[]));
         page.load("light");
-        page.load("dark");
+        page.go("dark");
         assert!(view.loaded.borrow().is_empty());
         view.answer(true);
         assert_eq!(*view.loaded.borrow(), ["dark"], "the last one, once");

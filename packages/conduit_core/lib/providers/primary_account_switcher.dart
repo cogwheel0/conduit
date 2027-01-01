@@ -1,6 +1,7 @@
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
     show endAccountCallsProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -103,14 +104,25 @@ final primaryBootRecoveryProvider = FutureProvider<void>((ref) async {
 
 /// Whether routing holds the splash screen for startup's recovery of the
 /// primary account, so it never picks an account that a switch cut short
-/// left half-moved. Only a change left unfinished, or a parked Open WebUI,
-/// gives the recovery anything to do; otherwise routing does not wait.
+/// left half-moved. Only a change left unfinished, a parked Open WebUI, or an
+/// account that may never have signed in gives the recovery anything to do;
+/// otherwise routing does not wait.
 final primaryBootRecoveryPendingProvider = Provider<bool>((ref) {
   final unsettled =
       PrimarySwitchIntent.read() != null ||
-      (PreferencesStore.getBool(PreferenceKeys.openWebUiParked) ?? false);
+      (PreferencesStore.getBool(PreferenceKeys.openWebUiParked) ?? false) ||
+      _activeWasNeverUsed(ref);
   return unsettled && ref.watch(primaryBootRecoveryProvider).isLoading;
 });
+
+/// Whether the active Open WebUI account was never in use, as far as its summary
+/// tells: the app can have ended as it was being added. Storage knows whether it
+/// has signed in.
+bool _activeWasNeverUsed(Ref ref) {
+  final active = PreferencesStore.getString(PreferenceKeys.activeServerId);
+  return active != null &&
+      !ref.read(openWebUiAccountSummariesProvider).containsKey(active);
+}
 
 /// Moves the Chats tab between an Open WebUI account and a LibreChat one.
 ///
@@ -232,6 +244,10 @@ final class PrimaryAccountSwitcher {
     }
   }
 
+  /// The account last chosen to sign in to since the app started: its sign-in may
+  /// still be under way.
+  String? _signingIn;
+
   /// Makes [config] the Open WebUI account to sign in to: see
   /// [AuthStateManager.selectUnauthenticatedServerConfig]. One not saved
   /// before is the account of the addition in progress, which Cancel may
@@ -254,6 +270,7 @@ final class PrimaryAccountSwitcher {
         }
       }
       await _ref.read(keepWaitingMessagesProvider)();
+      _signingIn = config.id;
       return endingDemo(
         _ref.container,
         () => _ref
@@ -826,8 +843,9 @@ final class PrimaryAccountSwitcher {
     return result;
   }
 
-  /// Finishes or undoes a switch a previous run left unfinished, and takes
-  /// Open WebUI back when it was left parked with nothing in charge.
+  /// Finishes or undoes a switch a previous run left unfinished, takes Open
+  /// WebUI back when it was left parked with nothing in charge, and leaves an
+  /// account whose sign-in the previous run ended in.
   Future<void> recoverAtStart() => _afterLastSwitch(_recoverAtStart);
 
   Future<void> _recoverAtStart() async {
@@ -864,7 +882,7 @@ final class PrimaryAccountSwitcher {
     );
     switch (decision) {
       case PrimaryBootRecovery.none:
-        return;
+        return _leaveUnfinishedAddition(registry.activeId);
       case PrimaryBootRecovery.completeSwitch:
         await _complete(intent!.to, openWebUiAccounts);
       case PrimaryBootRecovery.revertSwitch:
@@ -877,6 +895,31 @@ final class PrimaryAccountSwitcher {
             .switchTo(id, force: true);
     }
     await PrimarySwitchIntent.clear();
+  }
+
+  /// Leaves the active Open WebUI account as Cancel on its sign-in page does,
+  /// where that was never finished: to LibreChat account [libreChat] if that has
+  /// the chats, otherwise to an account that is signed in. Without one the
+  /// sign-in goes on.
+  Future<void> _leaveUnfinishedAddition(String? libreChat) async {
+    if (!_activeWasNeverUsed(_ref)) return;
+    final storage = _ref.read(optimizedStorageServiceProvider);
+    final added = await storage.getEffectiveActiveServerId();
+    if (added == null || added == _signingIn || await _signedInOnce(added)) {
+      return;
+    }
+    if (_ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+      if (libreChat == null) return;
+      await _cancelAddition(
+        added,
+        backTo: libreChat,
+        stillAdding: () => true,
+      );
+    } else if ((await storage.accountIdsWithSession()).isNotEmpty) {
+      await _ref
+          .read(openWebUiAccountsControllerProvider)
+          .dropPendingAccount(added);
+    }
   }
 
   /// Switches to [target]; an Open WebUI one no longer saved falls back to

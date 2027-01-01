@@ -302,6 +302,7 @@ fn fit(height: f32, first: bool, room: Option<f32>, window: &Window, cx: &App) {
 impl Render for AddAccountSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
         if self.room.is_some() {
             conduit_components::window::title_bar_dark(window, t.dark, &self.title_dark);
         }

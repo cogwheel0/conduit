@@ -31,6 +31,12 @@ const _testServer = ServerConfig(
   isActive: true,
 );
 
+const _otherServer = ServerConfig(
+  id: 'server-2',
+  name: 'Quay',
+  url: 'https://quay.example',
+);
+
 PlatformPccStatus _appleStatus(PlatformPccAvailability availability) =>
     PlatformPccStatus(
       availability: availability,
@@ -128,6 +134,34 @@ void main() {
       semantics.dispose();
     }
   });
+
+  for (final (who, accounts) in [
+    ('the accounts that are signed in', [_testServer, _otherServer]),
+    ('none where nobody is', [_testServer]),
+  ]) {
+    testWidgets('the Welcome page that Back leads to offers $who', (
+      tester,
+    ) async {
+      final harness = AdaptiveAuthHarness(
+        server: _testServer,
+        platform: TargetPlatform.android,
+        savedAccounts: accounts,
+      );
+      addTearDown(harness.dispose);
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.backendChooser),
+      );
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(const Key('sign-in-accounts'));
+      if (accounts.length == 1) return expect(row, findsNothing);
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('Saved accounts'), findsOneWidget);
+    });
+  }
 
   testWidgets('debug chooser shows every backend on unsupported platforms', (
     tester,

@@ -27,7 +27,7 @@ part 'messages_dao.g.dart';
 /// Message row accessor (CDT-RFC-001 §6, §10.2).
 @DriftAccessor(tables: [Messages, Chats])
 class MessagesDao extends DatabaseAccessor<AppDatabase>
-    with _$MessagesDaoMixin {
+    with _$MessagesDaoMixin, LastingWatches {
   MessagesDao(super.db);
 
   static const int _semanticSiblingRowCap = 200;
@@ -163,6 +163,11 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
   Stream<MessageRowWindow> watchActiveBranchWindow(
     String chatId, {
     int limit = kChatTranscriptPageSize,
+  }) => lastingWatch(() => _watchActiveBranchWindow(chatId, limit: limit));
+
+  Stream<MessageRowWindow> _watchActiveBranchWindow(
+    String chatId, {
+    required int limit,
   }) {
     final safeLimit = limit.clamp(1, 500).toInt();
     return customSelect(
@@ -574,6 +579,23 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
       readsFrom: {messages},
     ).getSingle();
     return row.read<bool>('found');
+  }
+
+  /// Whether a question of chat [chatId] was put back here (`questionsPutBack`)
+  /// while the server, by what is known of its copy, has it in a loop still.
+  Future<bool> serverHasLoop(String chatId) async {
+    final moved = await customSelect(
+      'SELECT id, server_print FROM messages WHERE chat_id = ? '
+      "AND role = 'user' AND instr(server_print || char(10), "
+      "' ' || coalesce(parent_id, '') || char(10)) = 0",
+      variables: [Variable.withString(chatId)],
+    ).get();
+    for (final row in moved) {
+      final print = row.read<String>('server_print').split('\n').first;
+      final parent = print.split(' ').last;
+      if (await _leadsTo(chatId, row.read('id'), parent)) return true;
+    }
+    return false;
   }
 
   /// What [first], the first message of a turn, follows: a stored one what it

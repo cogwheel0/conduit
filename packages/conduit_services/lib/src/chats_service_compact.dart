@@ -30,6 +30,7 @@ extension ChatsServiceCompact on ChatsService {
   /// summary through any save.
   Future<ChatCompacted> compact(CompactChat request) async {
     final account = AccountScope.capture(_container);
+    final own = _container.read(appDatabaseProvider);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -52,6 +53,10 @@ extension ChatsServiceCompact on ChatsService {
           debugMessage: 'that chat cannot be compacted',
         );
       }
+      // The server compacts its own copy. A save of that may not come after.
+      final putBack = await _current(chatId);
+      account.require('compacting the chat');
+      await sendQuestionsPutBack(_container, own, putBack, untilOver: true);
       await _drain();
       account.require('compacting the chat');
       _refuseWhileAnswering(chatId);
@@ -114,7 +119,8 @@ extension ChatsServiceCompact on ChatsService {
         }
         if (error.response != null || !sameAccount()) {
           throw RpcError(
-            code: ConduitErrorCodes.serverError,
+            code: failedOrNotReachedCode(error),
+            args: saidArgs(serverSaid(error)),
             debugMessage: 'the chat could not be compacted: ${error.message}',
           );
         }
@@ -124,7 +130,7 @@ extension ChatsServiceCompact on ChatsService {
         );
         if (!after.entries.any((e) => before[e.key] != e.value)) {
           throw RpcError(
-            code: ConduitErrorCodes.serverError,
+            code: failedOrNotReachedCode(error),
             debugMessage: 'no reply to the compaction: ${error.message}',
           );
         }

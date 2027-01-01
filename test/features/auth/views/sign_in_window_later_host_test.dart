@@ -158,6 +158,67 @@ void main() {
     });
   }
 
+  for (final (:name, clears: _, :page) in windows) {
+    testWidgets('$name keeps the page it shows when that asks for another app', (
+      tester,
+    ) async {
+      final rig = WebSignInRig(server);
+      InAppWebViewPlatform.instance = rig.webViews;
+      await tester.pumpWidget(rig.app(page));
+      Future<void> wait() async {
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await wait();
+      final view = tester
+          .widget<InAppWebView>(find.byType(InAppWebView))
+          .platform
+          .params;
+      const provider = 'https://idp.example.org/authorize';
+      final controller = InAppWebViewController.fromPlatform(
+        platform: _Controller()..url = WebUri(provider),
+      );
+      view.onLoadStart?.call(controller, WebUri(provider));
+      view.onLoadStop!(controller, WebUri(provider));
+      await wait();
+      expect(find.byType(InAppWebView), findsOneWidget);
+      final helper = WebUri('passkey-helper://sign-in');
+      check(
+        await view.shouldOverrideUrlLoading!(
+          controller,
+          NavigationAction(
+            request: URLRequest(url: helper),
+            isForMainFrame: true,
+          ),
+        ),
+      ).equals(NavigationActionPolicy.CANCEL);
+      for (final (type, description) in [
+        // iOS, of the navigation cancelled here, and of one it can't load.
+        (
+          WebResourceErrorType.UNKNOWN,
+          'domain=WebKitErrorDomain, code=102, interrupted',
+        ),
+        (WebResourceErrorType.UNSUPPORTED_SCHEME, 'unsupported URL'),
+      ]) {
+        view.onReceivedError!(
+          controller,
+          WebResourceRequest(url: helper, isForMainFrame: true),
+          WebResourceError(type: type, description: description),
+        );
+        await wait();
+        expect(
+          find.byType(InAppWebView),
+          findsOneWidget,
+          reason: description,
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+      await wait();
+    });
+  }
+
   // #2240: a list of saved servers that can't be read refuses every page.
   for (final (:name, clears: _, :page) in windows) {
     testWidgets('$name says that the saved servers could not be read, at each '

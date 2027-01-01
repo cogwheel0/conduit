@@ -118,6 +118,7 @@ impl OllamaModels {
         if self.busy.contains(model) {
             return;
         }
+        crate::views::sheet::asked(cx);
         self.busy.insert(model.to_string());
         self.error = None;
         cx.notify();

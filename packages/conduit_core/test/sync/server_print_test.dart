@@ -703,6 +703,8 @@ void main() {
               .length,
     }..removeWhere((_, writes) => writes == 0);
     check(found).deepEquals({
+      // An upgrade's, which looped_chats_sync_test.dart runs.
+      'app_database.dart': 1,
       'chats_dao.dart': 18,
       'messages_dao.dart': 5,
       'server_prints.dart': 3,

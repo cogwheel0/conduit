@@ -1,5 +1,30 @@
 part of 'hermes_desktop_canonical_test.dart';
 
+/// An OpenWebUI chat whose latest reply came from Hermes session
+/// `local-1`.
+final class _MixedChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => Conversation(
+    id: 'owui-chat-1',
+    title: 'Tides',
+    createdAt: DateTime.utc(2030),
+    updatedAt: DateTime.utc(2030),
+  );
+}
+
+final class _MixedMessages extends ChatMessagesNotifier {
+  @override
+  List<ChatMessage> build() => [
+    ChatMessage(
+      id: 'reply-1',
+      role: 'assistant',
+      content: 'Working on it.',
+      timestamp: DateTime.utc(2030),
+      metadata: const {'hermesSessionId': 'local-1'},
+    ),
+  ];
+}
+
 final class _MockWebSocketChannel extends Mock implements WebSocketChannel {}
 
 final class _MockWebSocketSink extends Mock implements WebSocketSink {}

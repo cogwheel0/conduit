@@ -194,6 +194,9 @@ Future<void> _retireRefusedRead(
         !identical(ref.read(openWebUiAuthSessionEpochProvider), authEpoch)) {
       return;
     }
+    // Nor may it be written in: words stored here that it will never get are
+    // offered back then ([noteRowHoldsUnsentDraft]).
+    await db.notesDao.storeNoteAccessProjection(noteId, writeAccess: false);
     await db.notesDao.retireNoteReadEvidence(noteId, accountId: userId);
   });
 }
@@ -996,7 +999,9 @@ Future<Note?> noteById(Ref ref, String asked) async {
         error is DioException &&
         error.response?.statusCode == 404 &&
         isOpenWebUiError(error.response)) {
-      unawaited(ref.read(syncEngineProvider.notifier).letGoneNotesGo());
+      unawaited(
+        ref.read(syncEngineProvider.notifier).letGoneNotesGo(found: id),
+      );
     }
     if (cachedNote != null && _canUseCachedNoteAfterDetailError(error)) {
       // `cachedNote` was read before the await; if the session switched during

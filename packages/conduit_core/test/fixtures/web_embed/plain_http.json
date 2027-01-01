@@ -1,0 +1,246 @@
+{
+  "rules": [
+    {
+      "trigger": {
+        "url-filter": "^http://"
+      },
+      "action": {
+        "type": "block"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://[^.:/?#@]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://[^:/?#@]+\\.local(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://127\\.[0-9]+\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://10\\.[0-9]+\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://172\\.1[6-9]\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://172\\.2[0-9]\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://172\\.3[01]\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://192\\.168\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://169\\.254\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://\\[::1\\](:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://\\[f[cd][0-9a-f][0-9a-f]:[0-9a-f:]*\\](:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^http://\\[fe[89ab][0-9a-f]:[0-9a-f:]*\\](:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://"
+      },
+      "action": {
+        "type": "block"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://[^.:/?#@]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://[^:/?#@]+\\.local(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://127\\.[0-9]+\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://10\\.[0-9]+\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://172\\.1[6-9]\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://172\\.2[0-9]\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://172\\.3[01]\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://192\\.168\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://169\\.254\\.[0-9]+\\.[0-9]+(:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://\\[::1\\](:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://\\[f[cd][0-9a-f][0-9a-f]:[0-9a-f:]*\\](:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    },
+    {
+      "trigger": {
+        "url-filter": "^ws://\\[fe[89ab][0-9a-f]:[0-9a-f:]*\\](:[0-9]+)?/"
+      },
+      "action": {
+        "type": "ignore-previous-rules"
+      }
+    }
+  ],
+  "loads": [
+    "http://127.0.0.1:8080/",
+    "http://127.0.0.2:8080/",
+    "http://[::1]:8080/",
+    "http://localhost:8080/",
+    "http://quay:8080/",
+    "http://quay.local:8080/",
+    "http://a.quay.local:8080/",
+    "http://10.255.255.1:8080/",
+    "http://172.16.255.1:8080/",
+    "http://172.29.255.1:8080/",
+    "http://172.31.255.1:8080/",
+    "http://192.168.255.77:8080/",
+    "http://169.254.77.77:8080/",
+    "http://[fd00::77]:8080/",
+    "http://[fc12:3::77]:8080/",
+    "http://[fe80::77]:8080/",
+    "http://[febf::77]:8080/"
+  ],
+  "blocked": [
+    "http://11.255.255.1:8080/",
+    "http://172.15.255.1:8080/",
+    "http://172.32.255.1:8080/",
+    "http://192.169.1.1:8080/",
+    "http://100.64.255.1:8080/",
+    "http://198.51.100.1:8080/",
+    "http://[fec0::77]:8080/",
+    "http://[2001:db8::77]:8080/",
+    "http://ferry.localhost:8080/",
+    "http://quay.home.lan:8080/",
+    "http://ferry.example.:8080/",
+    "http://10.1.1.1.example:8080/",
+    "http://192.168.1.1@ferry.example:8080/"
+  ]
+}

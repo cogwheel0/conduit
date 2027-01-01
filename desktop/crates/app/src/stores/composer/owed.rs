@@ -11,8 +11,11 @@ use super::lasting::Held;
 use super::*;
 
 mod gone;
+mod hermes;
 mod returned;
 mod waited;
+
+pub(super) use hermes::TakenUnder;
 
 /// Whose message something is. In New Chat what came from outside has the box
 /// beside the draft ([`aside`]).
@@ -72,6 +75,7 @@ pub(super) struct Owed {
     /// The messages that came back into a draft (`Draft.returned`), until the daemon
     /// knows that this one has them: each save of the draft names them.
     came_back: HashMap<DraftKey, Vec<String>>,
+    hermes: hermes::HermesDrafts,
 }
 
 /// The seconds until a draft that could not be read is asked for again; the
@@ -305,6 +309,7 @@ impl ComposerStore {
             return;
         }
         let (home, saved, scope) = (key.clone(), words.to_string(), self.scope);
+        let hermes = self.hermes_of(key);
         // They are in these words, or were taken out of them.
         let returned = self.owed.came_back.get(key).cloned().unwrap_or_default();
         let call = self.rpc.call::<methods::DraftsSave>(&DraftSave {
@@ -321,7 +326,7 @@ impl ComposerStore {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
                 // Another account's by now.
-                Ok(_) if s.scope != scope => {}
+                Ok(_) if s.scope != scope || s.hermes_of(&home) != hermes => {}
                 // Words nothing stores stay owed, which keeps them while the app
                 // runs: another person's chat. Not a temporary one, which leaves
                 // nothing behind.
@@ -437,7 +442,7 @@ impl ComposerStore {
 
     /// The box was left before it got the message `text`, with what that `used`.
     pub fn box_left(&mut self, way: WayHome, text: &str, used: OneShot, cx: &mut Context<Self>) {
-        if self.takes_back(&used) {
+        if self.takes_back(&used) && !self.is_of_gone_hermes(Some(&way.home), &used) {
             // It can have its server's id by now.
             let (home, has) = (self.owed.now(&way.home), way.has);
             self.let_go_once_stored(way, cx);
@@ -691,6 +696,10 @@ impl ComposerStore {
         has: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.is_of_gone_hermes(Some(&key), &used) {
+            self.let_go_left(used, cx);
+            return self.can_be_back_from_hermes(cx);
+        }
         // What is picked in them is stored with the words.
         let words = DraftWords::new(text, &used.mentions);
         let mut used = used.with_mentions(vec![]).with_along(Along::default());
@@ -822,13 +831,17 @@ impl ComposerStore {
         if !home.outside && (self.draft_reading.is_some() || self.draft_unknown) {
             return;
         }
+        self.read_once_more(cx);
         if let Some(held) = self.owed.unsent.remove(&home) {
             self.put_draft(held, cx);
         }
     }
 
     /// An unsent message goes, with what it `used`: nothing holds its files on.
-    pub fn let_go(&self, used: &OneShot, cx: &mut Context<Self>) {
+    pub fn let_go(&mut self, used: &OneShot, cx: &mut Context<Self>) {
+        if used.scope == self.scope && self.is_of_gone_hermes(None, used) {
+            self.can_be_back_from_hermes(cx);
+        }
         if self.takes_back(used) {
             self.release_unsent(&used.attachments, cx);
         } else {
@@ -838,9 +851,10 @@ impl ComposerStore {
         }
     }
 
-    /// Whether `used` is of the account in charge.
+    /// Whether `used` is of the account in charge, and of a Hermes chat only under the
+    /// connection of now.
     pub fn takes_back(&self, used: &OneShot) -> bool {
-        used.scope == self.scope
+        used.scope == self.scope && !self.is_of_gone_hermes(None, used)
     }
 
     /// Another account: nothing owed in the last one is saved or shown there.
@@ -868,7 +882,7 @@ impl ComposerStore {
             folder_id: key.folder_id.clone(),
         });
         let key = key.clone();
-        let scope = self.scope;
+        let (scope, hermes) = (self.scope, self.hermes_of(&key));
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let read = call.await;
             // From where nothing is stored come words the core gave back.
@@ -886,12 +900,13 @@ impl ComposerStore {
                 .as_ref()
                 .is_ok_and(|words| is_unsent(words, items.as_deref()));
             let _ = this.update(cx, |s, cx| {
-                // Another account's by now.
-                if s.scope != scope {
+                // Another account's or Hermes connection's by now.
+                if s.scope != scope || s.hermes_of(&key) != hermes {
                     return;
                 }
                 let key = s.owed.now(&key);
                 s.first_read_from(&kept_in);
+                s.hermes_can_hold_more(&key);
                 match (&mut stored, returned) {
                     (Ok(words), true) => {
                         let text = words.to_string();

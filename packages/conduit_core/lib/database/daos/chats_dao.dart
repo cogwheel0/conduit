@@ -153,7 +153,7 @@ extension ChatServerCopy on ChatRow {
 
 @DriftAccessor(tables: [Chats, Messages])
 class ChatsDao extends DatabaseAccessor<AppDatabase>
-    with _$ChatsDaoMixin, ChatEnvelopeChanges, ChatTitleClock {
+    with _$ChatsDaoMixin, ChatEnvelopeChanges, ChatTitleClock, LastingWatches {
   ChatsDao(super.db);
 
   final _taskEventVersions = <String, int>{};
@@ -367,48 +367,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     notifyUpdates({TableUpdate.onTable(chats, kind: UpdateKind.update)});
   }
 
-  /// [read]'s result now and after each change to the chats, made after the
-  /// change, as drift's `watch()` does, and given [readStatesStored] from
-  /// when it was made. A result a later change made stale is dropped.
-  Stream<T> _watchChats<T>(Future<T> Function(int readStatesStored) read) {
-    late final StreamController<T> controller;
-    StreamSubscription<Set<TableUpdate>>? changes;
-    var reading = false;
-    var changed = false;
-    Future<void> readLatest() async {
-      if (reading) {
-        changed = true;
-        return;
-      }
-      reading = true;
-      try {
-        do {
-          changed = false;
-          final stored = _readStatesStored;
-          try {
-            final result = await read(stored);
-            if (!changed && !controller.isClosed) controller.add(result);
-          } catch (error, stackTrace) {
-            if (!changed && !controller.isClosed) {
-              controller.addError(error, stackTrace);
-            }
-          }
-        } while (changed && !controller.isClosed);
-      } finally {
-        reading = false;
-      }
-    }
-
-    controller = StreamController<T>(
-      onListen: () {
-        changes = tableUpdates(TableUpdateQuery.onTable(chats))
-            .listen((_) => readLatest(), onDone: controller.close);
-        readLatest();
-      },
-      onCancel: () => changes?.cancel(),
-    );
-    return controller.stream;
-  }
+  /// [read]'s result now and after each change to the chats, given
+  /// [readStatesStored] from when it was made.
+  Stream<T> _watchChats<T>(Future<T> Function(int readStatesStored) read) =>
+      readAfterEach(
+        () => tableUpdates(TableUpdateQuery.onTable(chats)),
+        () => read(_readStatesStored),
+      );
 
   /// Pin, archive and owner of every non-tombstoned chat with a server id.
   Future<Map<String, ({bool pinned, bool archived, String? userId})>>

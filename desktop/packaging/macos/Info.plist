@@ -80,6 +80,15 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Conduit turns what you dictate into text on this Mac when you choose On This Mac in Settings › Voice.</string>
 
+	<!-- A server's sign-in page opens in a web view, and a server at home often
+	     has no https, as on the phones. Every other web view stays off plain
+	     http: shell/web_gate.rs. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
+
 	<!-- {{USER_LOCATION}}: asked only for a prompt that names it, while the
 	     Open WebUI account's location setting is on; translated in each
 	     <lang>.lproj/InfoPlist.strings (native_strings.py infoplist). -->

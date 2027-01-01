@@ -2330,6 +2330,18 @@
   "@noteConflictCopyBadge": {
     "description": "Badge label shown on a conflict-copy note in the list and editor so the user understands two copies of the note exist."
   },
+  "noteShownInCopy": "Tekst widoczny tutaj jest w kopii konfliktowej. Sama notatka ma drugą wersję.",
+  "@noteShownInCopy": {
+    "description": "In an open note, while somebody writes in it: the note was changed on another device too, the text on screen was kept in a conflict copy, and the note holds the other device's text, which shows once the writing rests. In the Mac app it stands in the footer in place of 'Saved'. Use the words of noteCopyKept."
+  },
+  "noteCopyKept": "Ta notatka została zmieniona w dwóch miejscach. Druga wersja jest w kopii konfliktowej.",
+  "@noteCopyKept": {
+    "description": "Quiet notice in an open note, with noteOpenCopy and Done: the note was changed here and on another device, and the text that isn't shown was kept as a note of its own. It can be either one's text. Use the words of the note list's badge 'Conflict copy' (noteConflictCopyBadge)."
+  },
+  "noteOpenCopy": "Otwórz kopię",
+  "@noteOpenCopy": {
+    "description": "Button beside noteCopyKept: opens the conflict copy. Title Case."
+  },
   "createFirstNoteHint": "Dotknij przycisku +, aby utworzyć pierwszą notatkę.",
   "@createFirstNoteHint": {
     "description": "Hint text encouraging user to create their first note."
@@ -3409,6 +3421,16 @@
   "terminalNoServersConfigured": "Brak dostępnych serwerów terminala.",
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
+  },
+  "agentMachineOnly": "Ten agent działa na {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
   },
   "folderMachineOnly": "W tym folderze można używać tylko {machine}",
   "@folderMachineOnly": {
@@ -7957,12 +7979,17 @@
   "chatBranchMessageMissing": "Ta wersja nie jest już dostępna.",
   "chatForkOffline": "Połącz się z internetem, aby rozgałęzić ten czat.",
   "chatForkForbidden": "Twoje konto nie może rozgałęziać czatów.",
+  "chatDuplicateForbidden": "Twoje konto nie może duplikować czatów.",
   "chatForkSourceMissing": "Serwer nie ma już tego czatu.",
   "chatForkUnsupported": "Ten serwer nie może rozgałęziać czatów.",
   "chatForkFailed": "Nie udało się rozgałęzić tego czatu. Spróbuj ponownie.",
   "codeInterpreter": "Interpreter kodu",
   "codeInterpreterDescription": "Uruchamiaj kod na serwerze, aby analizować dane i tworzyć pliki.",
   "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce internetowej, czego Conduit jeszcze nie potrafi.",
+  "codeInterpreterTerminalOn": "Najpierw wyłącz terminal",
+  "@codeInterpreterTerminalOn": {
+    "description": "Why the code interpreter can't be turned on in the composer's + menu: a terminal is on, which the model uses instead. Short, as it has one line. Use the words of chatCompareNeedsMessage."
+  },
   "codeInterpreterUnavailable": "Niedostępny dla tego serwera, konta lub modelu.",
   "folderProjectSettings": "Ustawienia folderu",
   "folderProjectSettingsDescription": "Wartości domyślne dla nowych czatów w tym folderze. Serwer stosuje jego wiedzę i prompt systemowy do każdego czatu w nim.",
@@ -9281,6 +9308,10 @@
     }
   },
   "libreChatDuplicateChat": "Duplikuj czat",
+  "chatCopying": "Duplikowanie…",
+  "@chatCopying": {
+    "description": "Notice while the server makes a copy of a chat or a Hermes session: after Duplicate Chat, Branch in New Chat or Fork. It goes as the copy opens. Use the verb of libreChatDuplicateChat."
+  },
   "libreChatCopyFailed": "Nie udało się skopiować czatu. Sprawdź połączenie i spróbuj ponownie.",
   "libreChatMemoryKeyLabel": "Klucz",
   "libreChatMemoryKeyHint": "np. preferencje",

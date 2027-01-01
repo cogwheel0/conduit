@@ -41,6 +41,7 @@ import 'package:riverpod/riverpod.dart';
 import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_service.dart' show hermesSessionOf;
+import 'hermes_words.dart';
 import 'ui_requests_service.dart';
 
 /// Opens (or joins) the live scope of a chat and keeps it open until
@@ -576,9 +577,29 @@ final class HermesCardsService {
     }
     final service = _desktop();
     return _sideTask(
-      await _guard(() => service.askAside(sessionId, kind, text)),
+      await _sendWords(
+        request.chatId,
+        request.typed ?? '/${kind.name} $text',
+        () => service.askAside(sessionId, kind, text),
+      ),
     );
   }
+
+  /// Keeps the words of a command until Hermes took them (`DraftsService.keepWords`).
+  Future<KeptWords?> Function(String chatId, String words)? keepsWords;
+
+  /// [_guard] for a command with [words] of the user's, as they were typed.
+  Future<T> _sendWords<T>(
+    String chatId,
+    String words,
+    Future<T> Function() send, {
+    bool Function(T result)? took,
+  }) => sendHermesWords(
+    HermesConnectionThen(_container, _connection),
+    keepsWords?.call(chatId, words),
+    () => _guard(send),
+    took: took ?? (_) => true,
+  );
 
   OkResult dismiss(HermesSideTaskRef request) {
     final sessionId = _sessionOf(request.chatId);
@@ -755,12 +776,23 @@ final class HermesCardsService {
       );
     }
     final focus = request.focus?.trim();
-    final result = await _guard(
-      () => service.compactSession(
-        sessionId,
-        focus: focus == null || focus.isEmpty ? null : focus,
-      ),
+    Future<core.HermesCompactResult> compacts() => service.compactSession(
+      sessionId,
+      focus: focus == null || focus.isEmpty ? null : focus,
     );
+    final typed = request.typed;
+    final result = typed == null
+        ? await _guard(compacts)
+        : await _sendWords(
+            request.chatId,
+            typed,
+            compacts,
+            took: (result) => switch (result.outcome) {
+              core.HermesCompactOutcome.aborted ||
+              core.HermesCompactOutcome.busy => false,
+              _ => true,
+            },
+          );
     return HermesCompactResultDto(
       outcome: switch (result.outcome) {
         core.HermesCompactOutcome.compacted => HermesCompactOutcome.compacted,
@@ -1176,8 +1208,15 @@ final class HermesCardsService {
       offer.answering = false;
     }
     if (!current()) {
+      // Hermes tells every window that a question is settled before it replies to
+      // the answer that settled it: the card can go by our own. Not one that is
+      // asked again by now, which that answer does not settle.
       return HermesDecisionResult(
-        status: offer.done
+        status:
+            outcome == HermesDecisionAnswerOutcome.answered &&
+                offer.turn == turn
+            ? HermesDecisionStatus.answered
+            : offer.done
             ? HermesDecisionStatus.settled
             : HermesDecisionStatus.failed,
       );

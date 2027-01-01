@@ -35,6 +35,21 @@ extension _SocketReconnect on SocketService {
     _resumeReconnectInFlight = false;
   }
 
+  /// A connection that ended though this app did not end it says as much of
+  /// the server as a request that failed: nothing else may be asked of it for
+  /// minutes.
+  void _endedWith(Object? reason) {
+    if (_disposed ||
+        !_mayMaintainTransport ||
+        reason == 'io client disconnect') {
+      return;
+    }
+    ConnectivityService.reportTransportFailure(
+      ServerTlsHttpClientFactory.parseBaseUri(serverConfig.url),
+    );
+    if (reason == 'io server disconnect') _reconnectAfterServerClose();
+  }
+
   /// Socket.IO leaves it to the client to connect again after the server ended
   /// the connection. Open WebUI does that when an administrator changes the
   /// user's role or groups, and when the sign-in it was made with has expired.
@@ -42,7 +57,6 @@ extension _SocketReconnect on SocketService {
   /// At once the first time, as its web client does. A server that goes on
   /// ending connections is asked less and less often.
   void _reconnectAfterServerClose() {
-    if (_disposed || !_mayMaintainTransport) return;
     final connectedAt = _connectedAt;
     if (connectedAt != null &&
         _now().difference(connectedAt) >= _steadyConnection) {

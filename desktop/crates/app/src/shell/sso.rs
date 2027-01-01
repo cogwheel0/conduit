@@ -61,21 +61,24 @@ pub enum SsoOutcome {
     TimedOut,
     /// No page: a list of saved servers could not be read.
     ServersUnread,
+    /// A page of the sign-in could not be loaded.
+    NotLoaded,
     Failed(String),
 }
 
 impl SsoOutcome {
     /// What a form says of a window that failed: that the saved servers can't be
-    /// read, else its own words, `otherwise`.
+    /// read or its page not be loaded, else its own words, `otherwise`.
     pub fn why(&self, otherwise: String, l10n: &crate::l10n::L10n) -> String {
         match self {
             Self::ServersUnread => l10n.desktop_embed_servers_unread(),
+            Self::NotLoaded => l10n.desktop_sign_in_page_not_loaded(),
             _ => otherwise,
         }
     }
 }
 
-/// Why a sign-in window is not opened, or ends, before its page shows.
+/// Why a sign-in window is not opened, or ends, without its page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoPage {
     /// A list of saved servers could not be read, so no page may load: one of
@@ -83,12 +86,15 @@ pub enum NoPage {
     ServersUnread,
     /// The Tailscale rule could not be read, or attached.
     Rule(String),
+    /// WebKit could not load a page of the sign-in.
+    NotLoaded,
 }
 
 impl From<NoPage> for SsoOutcome {
     fn from(why: NoPage) -> Self {
         match why {
             NoPage::ServersUnread => Self::ServersUnread,
+            NoPage::NotLoaded => Self::NotLoaded,
             NoPage::Rule(why) => Self::Failed(why),
         }
     }
@@ -98,6 +104,7 @@ impl From<NoPage> for DashboardOutcome {
     fn from(why: NoPage) -> Self {
         match why {
             NoPage::ServersUnread => Self::ServersUnread,
+            NoPage::NotLoaded => Self::Failed("its page was not loaded".into()),
             NoPage::Rule(why) => Self::Failed(why),
         }
     }
@@ -111,6 +118,7 @@ impl std::fmt::Debug for SsoOutcome {
             Self::Cancelled => f.write_str("Cancelled"),
             Self::TimedOut => f.write_str("TimedOut"),
             Self::ServersUnread => f.write_str("ServersUnread"),
+            Self::NotLoaded => f.write_str("NotLoaded"),
             Self::Failed(why) => f.debug_tuple("Failed").field(why).finish(),
         }
     }
@@ -553,6 +561,7 @@ mod macos {
 
     pub(super) use super::first_page::{Page, Shown};
 
+    mod load_failure;
     pub(super) mod proxy_sign_in_window;
     pub(crate) mod tailscale_proxy;
     pub(super) mod web_sign_in_window;
@@ -662,13 +671,21 @@ mod macos {
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 let shown = tailscale_proxy::open_first_page(
                     webview.raw(),
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, refuse, cx);
+                tailscale_proxy::follow(
+                    webview.raw(),
+                    start.clone(),
+                    routing.clone(),
+                    shown,
+                    commits,
+                    refuse,
+                    cx,
+                );
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -903,13 +920,21 @@ mod macos {
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 let shown = tailscale_proxy::open_first_page(
                     webview.raw(),
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, refuse, cx);
+                tailscale_proxy::follow(
+                    webview.raw(),
+                    start.clone(),
+                    routing.clone(),
+                    shown,
+                    commits,
+                    refuse,
+                    cx,
+                );
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -1112,13 +1137,21 @@ mod macos {
             let webview = cx.new(|cx| {
                 let webview = WebView::build(builder, window, cx)
                     .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 let shown = tailscale_proxy::open_first_page(
                     webview.raw(),
                     tailscale_proxy_cfg.as_ref(),
                     &plan.login_url,
                 );
-                tailscale_proxy::follow(plan.login_url.clone(), None, shown, commits, refuse, cx);
+                tailscale_proxy::follow(
+                    webview.raw(),
+                    plan.login_url.clone(),
+                    None,
+                    shown,
+                    commits,
+                    refuse,
+                    cx,
+                );
                 webview
             });
             cx.new(|_| SsoWindow {

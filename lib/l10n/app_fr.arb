@@ -1329,6 +1329,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "Cet agent s’exécute sur {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "Seul {machine} peut être utilisé dans ce dossier",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -3225,6 +3235,9 @@
   "workspaceValveEnabled": "Activé",
   "workspaceValveDisabled": "Désactivé",
   "noteConflictCopyBadge": "Copie en conflit",
+  "noteShownInCopy": "Le texte affiché ici se trouve dans une copie en conflit. La note elle-même contient l’autre version.",
+  "noteCopyKept": "Cette note a été modifiée à deux endroits. L’autre version se trouve dans une copie en conflit.",
+  "noteOpenCopy": "Ouvrir la copie",
   "noteConflictCopySuffix": " (copie en conflit)",
   "notificationChannelDescription": "Notifier lorsqu'une personne envoie un message dans un canal ou un MP.",
   "notificationChannelMessagesDescription": "Réponses, messages de canal et réponses terminées",
@@ -4099,12 +4112,14 @@
   "chatBranchMessageMissing": "Cette version n'est plus disponible.",
   "chatForkOffline": "Connectez-vous à Internet pour créer une branche de ce chat.",
   "chatForkForbidden": "Votre compte ne peut pas créer de branches de chats.",
+  "chatDuplicateForbidden": "Votre compte ne peut pas dupliquer de discussions.",
   "chatForkSourceMissing": "Le serveur n'a plus ce chat.",
   "chatForkUnsupported": "Ce serveur ne peut pas créer de branches de chats.",
   "chatForkFailed": "Impossible de créer une branche de ce chat. Réessayez.",
   "codeInterpreter": "Interpréteur de code",
   "codeInterpreterDescription": "Exécutez du code sur le serveur pour analyser des données et créer des fichiers.",
   "codeInterpreterBrowserEngine": "Ce serveur exécute le code dans le navigateur web, ce que Conduit ne peut pas encore faire.",
+  "codeInterpreterTerminalOn": "Désactivez d'abord le terminal",
   "codeInterpreterUnavailable": "Non disponible pour ce serveur, ce compte ou ce modèle.",
   "folderProjectSettings": "Réglages du dossier",
   "folderProjectSettingsDescription": "Valeurs par défaut des nouvelles discussions de ce dossier. Le serveur applique ses connaissances et son prompt système à chaque discussion.",
@@ -4920,6 +4935,7 @@
   "libreChatChangeServer": "Utiliser un autre serveur",
   "libreChatSessionEnded": "Votre session sur {server} a pris fin. Reconnectez-vous.",
   "libreChatDuplicateChat": "Dupliquer la discussion",
+  "chatCopying": "Duplication…",
   "libreChatCopyFailed": "Impossible de copier la discussion. Vérifiez votre connexion et réessayez.",
   "libreChatMemoryKeyLabel": "Clé",
   "libreChatMemoryKeyHint": "ex. preferences",

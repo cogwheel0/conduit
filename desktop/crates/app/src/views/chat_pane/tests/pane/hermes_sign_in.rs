@@ -59,7 +59,8 @@ fn card(pane: &Entity<ChatPane>, vcx: &VisualTestContext) -> hermes_sign_in::Car
 
 /// The card's message is sent again after the sign-in it opened, and the words
 /// written since stay. Not after one given up or refused, or one another connection took the
-/// place of, nor where the chat was left; and never from the sidebar.
+/// place of, whose box is another one, too, nor where the chat was left; and never from the
+/// sidebar.
 #[gpui_kit::test]
 fn only_the_cards_own_sign_in_sends_its_message_again(cx: &mut TestAppContext) {
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,7 +123,9 @@ fn only_the_cards_own_sign_in_sends_its_message_again(cx: &mut TestAppContext) {
         assert_eq!(told, usize::from(case == Case::Refused), "{case:?}");
         if case != Case::ChatLeft {
             let words = composer.read_with(vcx, |c, cx| c.text(cx).to_string());
-            assert_eq!(words, "And the tide after?", "{case:?}");
+            let stay = case != Case::AnotherConnection;
+            assert_eq!(words == "And the tide after?", stay, "{case:?}");
+            assert_eq!(words.is_empty(), !stay, "{case:?}");
         }
     }
 }

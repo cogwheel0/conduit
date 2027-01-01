@@ -7882,6 +7882,16 @@ const Map<String, String> protocolGoldens = <String, String>{
           "snippet": "Twice a day."
         }
       ]
+    },
+    {
+      "description": "Failed to connect to MCP server 'ferry'",
+      "phrase": "toolLeftOut",
+      "tool": "Ferry desk",
+      "action": "tool_connection",
+      "done": true,
+      "queries": [],
+      "links": [],
+      "details": []
     }
   ]
 }''',
@@ -12841,7 +12851,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "local:hermes_s-4f2a",
   "kind": "btw",
-  "text": "Which day had the museum?"
+  "text": "Which day had the museum?",
+  "typed": "/btw Which day had the museum?"
 }''',
 
   'hermesSideTaskRef': r'''
@@ -13075,7 +13086,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'hermesCompact': r'''
 {
   "chatId": "local:hermes_s-4f2a",
-  "focus": "the pier schedule"
+  "focus": "the pier schedule",
+  "typed": "/compress the pier schedule"
 }''',
 
   'hermesCompactResult': r'''
@@ -15059,7 +15071,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatInFolder": false,
   "folderTerminal": {
     "id": "buildbox",
-    "name": "Build box"
+    "name": "Build box",
+    "ofAgent": false
   }
 }''',
 
@@ -15098,14 +15111,16 @@ const Map<String, String> protocolGoldens = <String, String>{
   "ownEffortControl": false,
   "chatInFolder": false,
   "folderTerminal": {
-    "name": "Kiln box"
+    "name": "Kiln box",
+    "ofAgent": false
   }
 }''',
 
   'folderTerminal': r'''
 {
   "id": "buildbox",
-  "name": "Build box"
+  "name": "Build box",
+  "ofAgent": false
 }''',
 
   'automationSummaryAgent': r'''

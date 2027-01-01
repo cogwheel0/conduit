@@ -92,13 +92,14 @@ class ConnectivityService {
   Future<void>? _healthCheckFuture;
   bool _activeHealthCheckSatisfiesForce = false;
 
+  static const int _failuresUntilOffline = 3;
   static const Duration _healthyProbeInterval = Duration(minutes: 2);
   static const Duration _recentTrafficWindow = Duration(minutes: 1);
   // Recovery latency ceiling after a server blip. Sockets are suspended while
   // offline and only resume on a successful probe, so this bound is the
-  // worst-case realtime outage once the server is back; keep it at the healthy
-  // probe interval rather than letting exponential backoff stretch further.
-  static const Duration _maximumFailureBackoff = Duration(minutes: 2);
+  // worst-case realtime outage once the server is back. It is a socket's own
+  // ceiling between two tries, a minute, once spread.
+  static const Duration _maximumFailureBackoff = Duration(seconds: 50);
   // The rhythm instead while the account has work waiting to be sent.
   static const Duration _workWaitingProbeInterval = Duration(seconds: 30);
   static const Duration _probeDeadline = Duration(seconds: 6);
@@ -108,6 +109,12 @@ class ConnectivityService {
   ConnectivityStatus get currentStatus => _currentStatus;
   int get lastLatencyMs => _lastLatencyMs;
   bool get isOnline => _currentStatus == ConnectivityStatus.online;
+
+  /// Whether the server failed its checks: out of reach itself, and not only
+  /// taken to be so for want of a network, without which one on this computer
+  /// still answers.
+  bool get serverFailedItsChecks =>
+      !isOnline && _consecutiveFailures >= _failuresUntilOffline;
   bool get isAppForeground => _isAppForeground;
   bool get isOfflineSuppressed => _isOfflineSuppressed;
 
@@ -197,15 +204,20 @@ class ConnectivityService {
   }
 
   /// A server that cannot be reached is probed sooner while the account has
-  /// work waiting to be sent to it. Only a timer the rhythm set moves:
-  /// polling that is stopped (no network, in the background) stays stopped,
-  /// and a probe asked for sooner keeps its time.
+  /// work waiting to be sent to it, the first time at once: it may be back
+  /// already, and nothing is sent before that is known. Only a timer the
+  /// rhythm set moves: polling that is stopped (no network, in the
+  /// background) stays stopped, and a probe asked for sooner keeps its time.
   void _setWorkWaiting(bool waiting) {
     if (_workWaits == waiting) return;
     _workWaits = waiting;
     if (_consecutiveFailures == 0 || !(_pollTimer?.isActive ?? false)) return;
     if (waiting) {
-      _scheduleNextCheck(retainEarlierDeadline: true);
+      _scheduleNextCheck(
+        delay: const Duration(seconds: 1),
+        force: true,
+        retainEarlierDeadline: true,
+      );
     } else if (_pollIsSooner && !_pollForcesProbe) {
       _scheduleNextCheck();
     }
@@ -291,15 +303,12 @@ class ConnectivityService {
     if (_consecutiveFailures == 0) {
       return _withJitter(_healthyProbeInterval, fraction: 0.15);
     }
-    if (_workWaits) {
-      return _withJitter(_workWaitingProbeInterval, fraction: 0.2);
-    }
-    final exponent = min(_consecutiveFailures - 1, 4);
-    final milliseconds = min(
-      const Duration(seconds: 30).inMilliseconds * pow(2, exponent),
-      _maximumFailureBackoff.inMilliseconds,
-    ).toInt();
-    return _withJitter(Duration(milliseconds: milliseconds), fraction: 0.2);
+    // As a socket tries again: soon after a restart, then less and less often.
+    final backoff = Duration(seconds: 1 << min(_consecutiveFailures, 6));
+    final ceiling = _workWaits
+        ? _workWaitingProbeInterval
+        : _maximumFailureBackoff;
+    return _withJitter(backoff < ceiling ? backoff : ceiling, fraction: 0.2);
   }
 
   Duration _withJitter(Duration duration, {required double fraction}) {
@@ -374,8 +383,7 @@ class ConnectivityService {
     } else {
       _consecutiveFailures++;
       // Require more consecutive failures to reduce false negatives.
-      // Switch to offline only after >= 3 consecutive failures.
-      if (_consecutiveFailures >= 3) {
+      if (_consecutiveFailures >= _failuresUntilOffline) {
         _updateStatus(ConnectivityStatus.offline);
       } else {
         // Confirm transient failures promptly before presenting offline UI.
