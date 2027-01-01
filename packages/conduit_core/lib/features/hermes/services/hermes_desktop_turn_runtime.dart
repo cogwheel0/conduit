@@ -690,6 +690,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
       reconcileAfterDisconnect();
     });
+    // Set once `prompt.submit` is sent; before it, an error is the slash
+    // command's, and no turn of this prompt's can run.
+    var submitting = false;
     Future<void> interruptTurn() async {
       // A followed one is ended by [HermesDesktopQueue.stopTurn] alone.
       if (follows != null || hermesTurnIsLeft(cancelToken)) return;
@@ -707,7 +710,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         }
       } catch (_) {
         final isStop = cancelToken?.cancelError?.error == kHermesTurnStopped;
-        if (isStop && !stopFailed.isCompleted) stopFailed.complete();
+        if (isStop && submitting && !stopFailed.isCompleted) {
+          stopFailed.complete();
+        }
       }
     }
 
@@ -896,9 +901,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
     }
     Set<String> promptBaseline = const {};
-    // Set once `prompt.submit` is sent; before it, an error is the slash
-    // command's.
-    var submitting = false;
     try {
       if (!slashResolved && text.trimLeft().startsWith('/')) {
         final slash = await _dispatchSlash(binding.runtimeId, text.trim());

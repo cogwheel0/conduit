@@ -44,14 +44,19 @@ extension _HermesElsewhere on TurnsService {
 
   /// Whether [shown], a page, ends in an answer that Hermes may not have finished, and
   /// [rows], its copy, don't have that to its end. It may not even have the question.
+  /// Others can have asked more there since.
   static bool _mayLack(List<ChatMessage> rows, List<ChatMessage> shown) {
     if (shown.lastOrNull?.error?.turnMayHaveRun != true) return false;
     final asked = shown.where((message) => message.role == 'user');
-    final has = rows.where((message) => message.role == 'user');
-    return asked.isEmpty ||
-        has.length < asked.length ||
-        !hermesSameQuestion(has.last, asked.last) ||
-        !hermesRowsEndInWords(rows);
+    if (asked.isEmpty) return true;
+    final turns = rows.splitBefore((message) => message.role == 'user').where(
+      (turn) => turn.first.role == 'user',
+    );
+    final turn = turns
+        .skip(asked.length - 1)
+        .where((turn) => hermesSameQuestion(turn.first, asked.last))
+        .firstOrNull;
+    return turn == null || !hermesRowsEndInWords(turn);
   }
 
   /// Reads session [id] again after an undo elsewhere, or for an answer that was left
@@ -61,6 +66,8 @@ extension _HermesElsewhere on TurnsService {
     String id,
   ) async {
     final chatId = hermesChatId(id);
+    // Undone elsewhere, it lacks what it has no more.
+    final shortened = service.isTranscriptShortened(id);
     // What was read before has the turn still.
     _hermes?.forget(id);
     try {
@@ -76,7 +83,11 @@ extension _HermesElsewhere on TurnsService {
         return;
       }
       final session = _sessionOf(chatId);
-      if (session != null && _mayLack(rows, session.scope.messages)) return;
+      if (session != null &&
+          !shortened &&
+          _mayLack(rows, session.scope.messages)) {
+        return;
+      }
       if (session != null &&
           !session.root &&
           !session.scope.isDisposed &&

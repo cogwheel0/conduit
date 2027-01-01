@@ -56,8 +56,17 @@ void _stoppedHereCases(
       now().rows.add(row(13, 'user', 'Ring the bells.'));
       return {'admission_id': 'adm-9', 'status': 'started'};
     };
-    void tells(int seq, String type, [Map<String, Object?> payload = const {}]) =>
-        gateway.frame({...numbered(seq, type, payload), 'admission_id': 'adm-9'});
+    final frames = <Map<String, Object?>>[];
+    gateway.answers['session.events.since'] = (_) => {
+      'epoch': 'epoch-1',
+      'truncated': false,
+      'events': [...frames],
+    };
+    void tells(int seq, String type, [Map<String, Object?> payload = const {}]) {
+      frames.add({...numbered(seq, type, payload), 'admission_id': 'adm-9'});
+      gateway.frame(frames.last);
+    }
+
     await open();
     final scope = await now().turns.holdScope(_chat);
     addTearDown(() => now().turns.releaseScope(_chat));
@@ -110,6 +119,7 @@ void _stoppedHereCases(
       'pending': [startedRow('adm-9', 'Ring the bells.')],
     });
     await event(ConduitEvents.turnStarted);
+    await says('Bell 1 rings. Bell 2 rings.');
     runs(const []);
     now().rows.add(row(14, 'assistant', 'Bell 1 rings. Bell 2 rings.'));
     tells(13, 'message.complete', {'text': 'Bell 1 rings. Bell 2 rings.'});
@@ -123,10 +133,47 @@ void _stoppedHereCases(
     check(last().error).isNull();
   });
 
-  for (final (isShown, arrived) in [(true, true), (false, true), (true, false)]) {
+  test('asked for here, stopped with its end not known, and then undone on another '
+      'device, it goes here too', () async {
+    final (scope, tells) = await asksHere();
+    final gateway = now().gateway;
+    gateway.answers['prompt.cancel'] = (_) => const FakeRpcRefusal(5000, 'busy');
+    now().told.clear();
+    await now().turns.stop(_chat);
+    ChatMessage last() => scope.read(chatMessagesProvider).last;
+    if (last().error == null) {
+      await now().arrivals.stream.firstWhere((_) => last().error != null);
+    }
+    check(last().error!.turnMayHaveRun).isTrue();
+    await asksNoMore();
+
+    runs(const []);
+    tells(11, 'session.info', {'running': false, 'pending': <Object?>[]});
+    await asksNoMore();
+    check((await shown()).skip(2)).deepEquals([
+      ('user', 'Ring the bells.', false),
+      ('assistant', 'Bell 1 rings.', false),
+    ]);
+    now().rows.removeRange(2, now().rows.length);
+    gateway.event('stored-1', 'session.updated', {
+      'revision': 9,
+      'execution_generation': 2,
+      'rewound_count': 1,
+    });
+    await asksNoMore();
+    check((await shown()).skip(2)).isEmpty();
+  });
+
+  for (final (isShown, arrived, goesOn) in [
+    (true, true, false),
+    (false, true, false),
+    (true, false, false),
+    (true, true, true),
+  ]) {
     test('asked for here and stopped while Hermes is away, '
         '${arrived ? 'it is there whole' : 'and never there, it stays as it is'} once '
-        "Hermes is back, ended meanwhile, ${isShown ? '' : 'not '}shown then", () async {
+        "Hermes is back, ended meanwhile, ${isShown ? '' : 'not '}shown then"
+        "${goesOn ? ', and something else asked there since' : ''}", () async {
       final (scope, _) = await asksHere();
       final gateway = now().gateway;
       ChatMessage last() => scope.read(chatMessagesProvider).last;
@@ -142,6 +189,12 @@ void _stoppedHereCases(
       runs(const []);
       if (arrived) {
         now().rows.add(row(14, 'assistant', 'Bell 1 rings. Bell 2 rings.'));
+        if (goesOn) {
+          now().rows.addAll([
+            row(15, 'user', 'And the gong?'),
+            row(16, 'assistant', 'It is quiet.'),
+          ]);
+        }
       } else {
         now().rows.removeLast();
       }
@@ -158,6 +211,10 @@ void _stoppedHereCases(
           arrived ? 'Bell 1 rings. Bell 2 rings.' : 'Bell 1 rings.',
           false,
         ),
+        if (goesOn) ...[
+          ('user', 'And the gong?', false),
+          ('assistant', 'It is quiet.', false),
+        ],
       ]);
       check(last().error?.turnMayHaveRun).equals(arrived ? null : true);
     });
