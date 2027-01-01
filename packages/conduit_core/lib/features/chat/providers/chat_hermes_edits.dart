@@ -497,7 +497,7 @@ Future<void> _askHermesAgain(
   final store =
       ref.read(_hermesRunProjectionStoreProvider) as _HermesRunProjectionStore;
   final chat = chatMutationOwnerScopeForConversation(active);
-  store.asks(chat);
+  final asks = store.asks(chat);
   var goesOut = false;
   var hasIt = false;
   // Whether only the session's history can say that it has it.
@@ -593,8 +593,8 @@ Future<void> _askHermesAgain(
         ? _hermesRunOf(ref, active, answer.id)
         : null;
     if (isOpen && (shown() ?? run?.message)?.error != null) {
-      final asks = store.asksIn(chat);
-      bool isNewest() => store.asksIn(chat) == asks;
+      // Its own run is counted once more.
+      bool isNewest() => store.asksIn(chat) == asks + 1;
       kept?.isOpen = true;
       final (:has, isAway: _) = await _hermesHistoryHas(service, active, cut!);
       if (isNewest()) kept?.isOpen = has == null;

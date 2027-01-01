@@ -245,7 +245,7 @@ final class _HermesRunProjectionStore {
   /// How many questions were asked from here in the chat of [ownerConversationId].
   int asksIn(String ownerConversationId) => _asks[ownerConversationId] ?? 0;
 
-  void asks(String ownerConversationId) =>
+  int asks(String ownerConversationId) =>
       _asks[ownerConversationId] = asksIn(ownerConversationId) + 1;
 
   _HermesRunProjection begin(

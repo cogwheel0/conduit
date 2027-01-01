@@ -402,39 +402,49 @@ void main() {
     },
   );
 
-  for (final (stopFirst, editWaits) in [
-    (false, false),
-    (true, false),
-    (true, true),
+  for (final (what, regenerates, stopFirst, waits) in [
+    ('an edit', false, false, false),
+    ('an edit', false, true, false),
+    ('an edit', false, true, true),
+    ('a regenerate', true, false, false),
+    ('a regenerate', true, true, false),
   ]) {
     step(
-      'an edit ${stopFirst ? 'pressed after Stop goes out' : 'before Stop sends nothing'}'
-      '${editWaits ? ', also one that waits itself' : ''}'
+      '$what ${stopFirst ? 'pressed after Stop goes out' : 'before Stop sends nothing'}'
+      '${waits ? ', also one that waits itself' : ''}'
       ', while the chat of the one pressed first is still looked up',
       () async {
         await signIn('ada@example.com', 'pw-ada');
         final (old, now) = await movedChat();
-        final question = (await chats.get(now))!.messages.first.id;
+        final [question, answer] = (await chats.get(now))!.messages;
         final sent = provider.requests.length;
         final gate = moves.held = Completer<void>();
         moves.asked = Completer<void>();
-        Future<Object?> edit(String id) => turns
-            .edit(
-              EditTurn(
-                chatId: id,
-                messageId: question,
-                text: 'Which drawer?',
-                model: model,
-              ),
-            )
-            .then<Object?>((it) => it, onError: (Object e) => e);
+        Future<Object?> ask(String id) =>
+            (regenerates
+                    ? turns.regenerate(
+                        RegenerateTurn(
+                          chatId: id,
+                          messageId: answer.id,
+                          model: model,
+                        ),
+                      )
+                    : turns.edit(
+                        EditTurn(
+                          chatId: id,
+                          messageId: question.id,
+                          text: 'Which drawer?',
+                          model: model,
+                        ),
+                      ))
+                .then<Object?>((it) => it, onError: (Object e) => e);
         final Future<void> stopped;
-        final Future<Object?> edited;
+        final Future<Object?> asked;
         if (stopFirst) {
-          final models = editWaits ? await holdModels() : null;
+          final models = waits ? await holdModels() : null;
           stopped = turns.stop(old);
           await moves.asked.future;
-          edited = edit(now);
+          asked = ask(now);
           if (models != null) {
             await pumpEventQueue();
             moves.held = null;
@@ -443,14 +453,14 @@ void main() {
             models.complete();
           }
         } else {
-          edited = edit(old);
+          asked = ask(old);
           await moves.asked.future;
           stopped = turns.stop(now);
         }
         moves.held = null;
         if (!gate.isCompleted) gate.complete();
         await stopped;
-        final end = await edited;
+        final end = await asked;
         if (stopFirst) {
           expect(end, isA<SendTurnAccepted>());
           await finished(
@@ -464,6 +474,31 @@ void main() {
       },
     );
   }
+
+  step('an edit that waits as Stop is pressed sends nothing, though its chat moves '
+      'after that', () async {
+    await signIn('ada@example.com', 'pw-ada');
+    final old = await localChat();
+    final question = (await chats.get(old))!.messages.first.id;
+    final sent = provider.requests.length;
+    final models = await holdModels();
+    final edited = turns
+        .edit(
+          EditTurn(
+            chatId: old,
+            messageId: question,
+            text: 'Which drawer?',
+            model: model,
+          ),
+        )
+        .then<Object?>((it) => it, onError: (Object e) => e);
+    await pumpEventQueue();
+    await turns.stop(old);
+    await move(old);
+    models.complete();
+    expect(((await edited)! as RpcError).args['reason'], 'stopped');
+    expect(provider.requests.length, sent);
+  });
 
   step(
     'a regenerate and an edit by the old id answer in the moved chat',

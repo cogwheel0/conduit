@@ -91,10 +91,9 @@ final class _PendingTurn {
   bool taken = false;
   int askedAt = 0;
 
-  /// It was asked at press [asked] ([TurnsService._presses]), and starts once taken.
-  /// A Stop of its chat since then, pressed at [stopped], takes it back.
+  /// It was asked again at press [asked] ([TurnsService._presses]). A Stop of its chat
+  /// since then, pressed at [stopped], takes it back.
   void askedAgain(int asked, {required int? stopped}) {
-    startsOnceTaken = true;
     askedAt = asked;
     if (asked < (stopped ?? 0)) drop.complete();
   }

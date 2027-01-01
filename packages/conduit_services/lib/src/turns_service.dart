@@ -2236,7 +2236,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         modelId: model.id,
         userMessageId: target.userMessage.id,
         // Until Hermes has it, the old answer can come back.
-        startsOnceTaken: hermesSessionOf(request.chatId) == null ? null : asked,
+        startsOnceTaken: hermesSessionOf(request.chatId) != null,
+        askedAgainAt: asked,
         start: (_) async {
           final pending = session.pending;
           await regenerateHistoricalMessageById(
@@ -2464,7 +2465,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         refuseIfBusy: true,
         modelId: model.id,
         userMessageId: null,
-        startsOnceTaken: asked,
+        startsOnceTaken: true,
+        askedAgainAt: asked,
         start: (_) async {
           final pending = session.pending;
           final bool sent;
@@ -3037,7 +3039,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_moved(chatId) case final moved?) {
       try {
         chatId = await moved;
-        if (pressed > (_stops[chatId] ?? 0)) _stops[chatId] = pressed;
+        _stopsAt(chatId, pressed);
         _continueAsks[chatId]?.stopped = true;
       } on RpcError {
         // Another account in charge: nothing of the asker's to stop.
@@ -3653,7 +3655,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool continues = false,
     bool refuseIfBusy = false,
     bool regenerates = false,
-    int? startsOnceTaken,
+    bool startsOnceTaken = false,
+    int? askedAgainAt,
     Future<void> Function()? onAdmitted,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -3706,6 +3709,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         continues: continues,
         regenerates: regenerates,
         startsOnceTaken: startsOnceTaken,
+        askedAgainAt: askedAgainAt,
         start: start,
       );
     } finally {
@@ -3725,7 +3729,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required String? assistantMessageId,
     bool continues = false,
     bool regenerates = false,
-    int? startsOnceTaken,
+    bool startsOnceTaken = false,
+    int? askedAgainAt,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
     )
@@ -3755,8 +3760,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // known by its id from the start.
     pending.assistantMessageId = assistantMessageId;
     pending.continues = continues;
-    if (startsOnceTaken != null) {
-      pending.askedAgain(startsOnceTaken, stopped: _stops[session.chatId]);
+    pending.startsOnceTaken = startsOnceTaken;
+    if (askedAgainAt != null) {
+      pending.askedAgain(askedAgainAt, stopped: _stops[session.chatId]);
     }
     pending.queues =
         _container.read(primaryAccountProvider).kind ==
@@ -5520,6 +5526,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// not begun yet, does not.
   final Map<String?, int> _stops = {};
 
+  void _stopsAt(String chatId, int pressed) =>
+      _stops.update(chatId, (at) => at > pressed ? at : pressed, ifAbsent: () => pressed);
+
   /// Opens [chatId]'s scope ([_sessionFor]), held once by the caller.
   Future<_ChatSession> _openSession(
     String? chatId,
@@ -5863,6 +5872,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_continueAsks.remove(fromId) case final ask?) {
       _continueAsks[toId] = ask;
     }
+    if (_stops.remove(fromId) case final pressed?) _stopsAt(toId, pressed);
     for (final session in _sessions) {
       if (session.turn case final turn? when turn.chatId == fromId) {
         turn.chatId = toId;
