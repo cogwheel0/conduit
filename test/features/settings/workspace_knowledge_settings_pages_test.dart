@@ -316,6 +316,9 @@ void main() {
 
       await rig.change(_row('name'), 'Trail Notes');
       await rig.change(_row('description'), 'Hiking guides');
+      // Handed over together, each is drawn.
+      check(rig.row(_newBase, _row('description'))!.value)
+          .equals('Hiking guides');
       await rig.change(_row('save'));
 
       check(knowledge.created.single.name).equals('Trail Notes');
@@ -969,6 +972,11 @@ void main() {
         _formRow('content', WorkspaceKnowledgeForms.text, ''),
         'Bring water.',
       );
+      check(
+        rig
+            .row(text, _formRow('content', WorkspaceKnowledgeForms.text, ''))!
+            .value,
+      ).isA<String>().isNotEmpty();
       final done = _formRow('done', WorkspaceKnowledgeForms.text, '');
       browser.failure = _sentOnToHttps();
       await rig.change(done);
