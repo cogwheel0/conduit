@@ -402,6 +402,66 @@ void main() {
         .equals('The old one');
   });
 
+  for (final arrives in [false, true]) {
+    test('a form whose answer goes out as the connection is lost is '
+        '${arrives ? 'done where Hermes has it' : 'asked again where Hermes has it not'}',
+        () async {
+      var listed = <Map<String, Object?>>[
+        {
+          'id': 'srq-1',
+          'method': 'clarify',
+          'params': {
+            'session_id': 'stored-1',
+            'questions': [
+              {'qid': 'q0', 'question': 'Which list?'},
+            ],
+          },
+        },
+      ];
+      final resumes = gateway.answers['session.resume']!;
+      gateway.answers['session.resume'] = (params) => {
+        ...resumes(params)! as Map<String, Object?>,
+        'open_requests': listed,
+      };
+      begins();
+      await open();
+      Future<String> answered(int shown) async {
+        await event(
+          ConduitEvents.uiRequest,
+          (_) => of(ConduitEvents.uiRequest).length >= shown,
+        );
+        final card = UiRequest.fromJson(
+          of(ConduitEvents.uiRequest).last.payload,
+        );
+        check(card.messageCode).equals('hermes.clarify');
+        final given = cards.answer(
+          HermesDecisionAnswer(
+            requestId: card.requestId,
+            answers: const [
+              HermesClarifyAnswer(questionId: 'q0', answer: 'The old one'),
+            ],
+          ),
+        );
+        if (arrives) listed = [];
+        await given;
+        await event(
+          ConduitEvents.uiSettled,
+          (it) => it['requestId'] == card.requestId,
+        );
+        return card.requestId;
+      }
+
+      final first = await answered(1);
+      await gateway.dropSockets();
+      if (arrives) {
+        await asksNoMore();
+        check(of(ConduitEvents.uiRequest)).length.equals(1);
+        return;
+      }
+      check(await answered(2)).not((it) => it.equals(first));
+    });
+  }
+
   test('is stopped at Hermes by Stop, once', () async {
     begins(waits: [approval]);
     await open();

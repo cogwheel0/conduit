@@ -220,12 +220,14 @@ extension _HermesElsewhere on TurnsService {
     // The rows as last read, with what the turn has said since.
     List<ChatMessage> Function()? shown;
     var said = const <String>[];
+    // As last read, also where older rows are drawn: a question can be answered since.
+    var waits = const <HermesPendingDesktopDecision>[];
     void Function()? says;
     StreamSubscription<List<String>>? words;
     // Null where there is nothing to show of it.
     Future<List<ChatMessage>?> read({required bool atEnd}) async {
       // Asked first: that is what attaches the session, and has its state.
-      final waits = await service.pendingDecisionsForSession(sessionId);
+      waits = await service.pendingDecisionsForSession(sessionId);
       if (!stands() || !atEnd && !_hermesRuns(service, sessionId)) return null;
       ran = true;
       final began = service.runningTurnFor(sessionId);
