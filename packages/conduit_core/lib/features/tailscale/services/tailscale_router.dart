@@ -1269,11 +1269,10 @@ final class _NodeWaitingHttpClient implements HttpClient {
     }
     Future<HttpClientRequest> opened() =>
         zone.isEmpty ? open() : runZoned(open, zoneValues: zone);
-    final carried = runZoned(
-      () => _asks(url, _router._status.carries),
-      zoneValues: zone,
-    );
-    return carried ? _router._notAllowed.open(url, opened) : opened();
+    // Without a node, no redirect leads through one either.
+    return _router._status.hasProxyReady
+        ? _router._notAllowed.open(opened)
+        : opened();
   }
 
   /// Whether [says] holds for where the rule sends [url].
@@ -1413,7 +1412,9 @@ final class _NodeWaitingHttpClient implements HttpClient {
   @override
   set findProxy(String Function(Uri url)? f) {
     _findProxy = f;
-    _inner.findProxy = f;
+    _inner.findProxy = f == null
+        ? null
+        : RequestHops.noting(f, (route) => _router._status.carries(route));
   }
 
   @override

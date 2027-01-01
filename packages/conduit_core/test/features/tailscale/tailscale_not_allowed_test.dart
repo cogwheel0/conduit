@@ -14,6 +14,9 @@ import 'package:test/test.dart';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/auth/address_check_client.dart'
+    show refuseSignInPageOfAlways;
+import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 
 void main() {
@@ -28,6 +31,8 @@ void main() {
       'Conduit-Tailscale-Not-Reached: failed\r\nContent-Length: 0\r\n\r\n';
   const serverFailed = 'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n';
   late String answer;
+  // What one host answers, or the tunnel to it, instead of [answer].
+  final answers = <String, String>{};
   // Where a tunnel leads; none is refused as [answer] says.
   int? tunnelTo;
   late TailscaleRouter router;
@@ -35,6 +40,7 @@ void main() {
 
   setUp(() async {
     answer = refusal;
+    answers.clear();
     tunnelTo = null;
     final proxy = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(proxy.close);
@@ -46,9 +52,14 @@ void main() {
           if (server case final server?) return server.add(bytes);
           heard.write(latin1.decode(bytes));
           if (!'$heard'.contains('\r\n\r\n')) return;
+          final asked = '$heard'.split(' ')[1].replaceFirst('http://', '');
           final tunnel = '$heard'.startsWith('CONNECT ') ? tunnelTo : null;
           heard.clear();
-          if (tunnel == null) return socket.write(answer);
+          if (tunnel == null) {
+            return socket.write(
+              answers[asked.split(RegExp('[:/]')).first] ?? answer,
+            );
+          }
           server = await Socket.connect(InternetAddress.loopbackIPv4, tunnel);
           server!.listen(socket.add, onDone: socket.destroy, onError: (_) {});
           socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
@@ -194,6 +205,82 @@ void main() {
       check(router.originsNotAllowed).isEmpty();
     },
   );
+
+  // Each address of the request, and whether the node takes it there; the last
+  // one turns it away, or claims to.
+  group('over a request that is sent on', () {
+    const a = 'http://100.64.0.1/', b = 'http://100.64.0.2/';
+    const c = 'http://100.64.0.3/', secure = 'https://100.64.0.3/';
+
+    for (final (name, hops, refusedAt) in [
+      ('by the node, to the node', [a, c], c),
+      ('by the node, to a tunnel', [a, secure], secure),
+      ('by the node, twice', [a, b, c], c),
+      ('by the node, to this computer', [a, 'here'], null),
+      ('by this computer, to the node', ['here', c], c),
+      ('by this computer, to a tunnel', ['here', secure], secure),
+    ]) {
+      test('is its last address\'s ($name)', () async {
+        // Turned away before, as is remembered.
+        for (final hop in hops.where((hop) => hop.startsWith('http:'))) {
+          await errorOf(() => get(hop));
+        }
+        final here = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => here.close(force: true));
+        final urls = [
+          for (final hop in hops)
+            hop == 'here' ? 'http://127.0.0.1:${here.port}/' : hop,
+        ];
+        here.listen((request) {
+          final response = request.response..contentLength = 0;
+          if (hops.first == 'here') {
+            response
+              ..statusCode = 302
+              ..headers.set('Location', urls[1]);
+          } else {
+            response.headers.set(
+              'Conduit-Tailscale-Not-Reached',
+              'not-allowed',
+            );
+          }
+          response.close();
+        });
+        for (final (at, url) in urls.indexed) {
+          answers[Uri.parse(url).host] = at + 1 < urls.length
+              ? 'HTTP/1.1 302 Found\r\nLocation: ${urls[at + 1]}\r\n'
+                    'Content-Length: 0\r\n\r\n'
+              : url.startsWith('https')
+              ? tunnelRefusal
+              : refusal;
+        }
+
+        if (refusedAt == null) {
+          check(await get(urls.first)).equals(200);
+        } else {
+          final error = await errorOf(() => get(urls.first));
+          isNotAllowed(check(error));
+          check('${(error as TailscaleRouteRefused).uri}').equals(refusedAt);
+        }
+        check(router.originsNotAllowed).deepEquals({
+          if (refusedAt != null) tailscaleOriginKey(Uri.parse(refusedAt)),
+        });
+      });
+    }
+  });
+
+  test('keeps no sign-in page shut: the page asks anew', () async {
+    final container = ProviderContainer(
+      overrides: [tailscaleRouterProvider.overrideWithValue(router)],
+    );
+    addTearDown(container.dispose);
+    router.setServerOverrides([
+      (url: url, routing: ServerTailscaleRouting.always),
+    ]);
+    await errorOf(() => get('$url/health'));
+    check(router.alwaysRefusalFor(Uri.parse(url)))
+        .equals(TailscaleRefusalReason.notAllowed);
+    check(() => refuseSignInPageOfAlways(container, url)).returnsNormally();
+  });
 
   test('is forgotten with the node that said it', () async {
     await errorOf(() => get('$url/health'));

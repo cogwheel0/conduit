@@ -50,7 +50,11 @@ void main() {
       ]) {
         final error = backendRefusal(reason, model: 'direct:rig:tide');
         check(error.code).equals(ConduitErrorCodes.tailscaleNotConnected);
-        check(error.args).deepEquals({'reason': wire, 'routing': 'always'});
+        check(error.args).deepEquals({
+          'reason': wire,
+          // Of any server, not only one set to Always.
+          if (wire != 'notAllowed') 'routing': 'always',
+        });
         check(backendRefusalReason(error)).equals(reason);
       }
     });

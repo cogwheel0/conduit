@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -39,58 +40,123 @@ final class TailscaleNotAllowed {
 
   void clear() => _origins.clear();
 
-  /// The request to [url] that [open] opens through the node. It fails with a
-  /// refusal when the device there turned it away.
+  /// The request that [open] opens, wherever it goes. It fails with a refusal
+  /// where the device at its last address turned it away.
   Future<HttpClientRequest> open(
-    Uri url,
     Future<HttpClientRequest> Function() open,
   ) async {
-    Never fail(Uri at) {
-      turnedAway(at);
-      throw witnessed(
-        TailscaleRouteRefused(TailscaleRefusalReason.notAllowed, uri: at),
-      );
-    }
-
+    final hops = RequestHops._();
     final HttpClientRequest request;
     try {
-      request = await open();
+      request = await runZoned(open, zoneValues: {_hopsKey: hops});
     } on HttpException catch (error) {
-      if (error.message.contains(_tunnelNotAllowed)) fail(url);
+      _failed(hops, error);
       rethrow;
     }
-    return _TellingRequest(request, (response) async {
-      // Where it was sent on to, which only an answer of its server does.
-      final at = response.redirects.fold(
-        url,
-        (from, redirect) => from.resolveUri(redirect.location),
-      );
-      if (response.redirects.isNotEmpty) gotThrough(url);
-      final notReached = at.isScheme('https')
-          ? null
-          : response.headers.value(_notReachedHeader);
-      if (notReached == null) gotThrough(at);
-      if (notReached != _notAllowed) return response;
-      await response.drain<void>();
-      fail(at);
-    });
+    return _TellingRequest(
+      request,
+      (response) => _answered(hops, response),
+      (error) => _failed(hops, error),
+    );
+  }
+
+  Future<HttpClientResponse> _answered(
+    RequestHops hops,
+    HttpClientResponse response,
+  ) async {
+    _sentOn(hops);
+    final last = hops._last;
+    // Off the node, the header is whatever the server there says.
+    if (last == null || !last.throughNode) return response;
+    final notReached = last.url.isScheme('https')
+        ? null
+        : response.headers.value(_notReachedHeader);
+    if (notReached == null) gotThrough(last.url);
+    if (notReached != _notAllowed) return response;
+    await response.drain<void>();
+    _refuse(last.url);
+  }
+
+  void _failed(RequestHops hops, Object error) {
+    _sentOn(hops);
+    final last = hops._last;
+    if (last != null &&
+        last.throughNode &&
+        error is HttpException &&
+        error.message.contains(_tunnelNotAllowed)) {
+      _refuse(last.url);
+    }
+  }
+
+  /// Each address but the last answered: that it is somewhere else.
+  void _sentOn(RequestHops hops) {
+    final last = hops._last;
+    if (last == null) return;
+    final end = tailscaleOriginKey(last.url);
+    for (final hop in hops._all) {
+      // The last one is asked twice where the node wants its password first.
+      if (hop.throughNode && tailscaleOriginKey(hop.url) != end) {
+        gotThrough(hop.url);
+      }
+    }
+  }
+
+  Never _refuse(Uri url) {
+    turnedAway(url);
+    throw witnessed(
+      TailscaleRouteRefused(TailscaleRefusalReason.notAllowed, uri: url),
+    );
   }
 }
 
+final Object _hopsKey = Object();
+
+/// The addresses a request went to, one after the other. `dart:io` follows a
+/// redirect by itself, and asks the client's proxy rule about each address:
+/// that is where they are noted, in the zone the request was opened in.
+final class RequestHops {
+  RequestHops._();
+
+  /// [rule], a client's, which notes where it is asked about. [carries] says
+  /// whether what it answers leads through the node.
+  static String Function(Uri url) noting(
+    String Function(Uri url) rule,
+    bool Function(String route) carries,
+  ) => (url) {
+    final route = rule(url);
+    final hops = Zone.current[_hopsKey] as RequestHops?;
+    hops?._all.add((url: url, throughNode: carries(route)));
+    return route;
+  };
+
+  final List<({Uri url, bool throughNode})> _all = [];
+
+  ({Uri url, bool throughNode})? get _last => _all.lastOrNull;
+}
+
 final class _TellingRequest implements HttpClientRequest {
-  _TellingRequest(this._inner, this._tell);
+  _TellingRequest(this._inner, this._tell, this._failed);
 
   final HttpClientRequest _inner;
   final Future<HttpClientResponse> Function(HttpClientResponse response) _tell;
+
+  /// Throws in place of the error, or returns.
+  final void Function(Object error) _failed;
   Future<HttpClientResponse>? _told;
 
-  Future<HttpClientResponse> _answer(HttpClientResponse response) =>
-      _told ??= _tell(response);
+  Future<HttpClientResponse> _answer(Future<HttpClientResponse> answer) =>
+      answer.then(
+        (response) => _told ??= _tell(response),
+        onError: (Object error, StackTrace stack) {
+          _failed(error);
+          Error.throwWithStackTrace(error, stack);
+        },
+      );
 
   @override
-  Future<HttpClientResponse> close() => _inner.close().then(_answer);
+  Future<HttpClientResponse> close() => _answer(_inner.close());
   @override
-  Future<HttpClientResponse> get done => _inner.done.then(_answer);
+  Future<HttpClientResponse> get done => _answer(_inner.done);
 
   @override
   bool get bufferOutput => _inner.bufferOutput;

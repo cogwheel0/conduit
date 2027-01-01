@@ -61,7 +61,11 @@ enum LibreChatSignInIssue {
   /// Not sent: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+
+  /// The server's device turned the connection away: the tailnet's access
+  /// rules don't let this app in there.
   tailscaleNotAllowed,
+
   /// Not sent: a list of saved servers could not be read.
   savedServersUnread,
 }

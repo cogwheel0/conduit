@@ -145,9 +145,14 @@ String failureDetail(Object error, {required AnswerSource source}) {
   return withoutKeys(text, sensitiveValues: source.secrets) ?? '';
 }
 
-/// As a request to the connection would be refused.
-RpcError _outOfReach(TailscaleRefusalReason reason) =>
-    tailscaleRefusalRpcError(TailscaleRouteRefused(reason, always: true))!;
+/// As a request to the connection would be refused. A device turns one away
+/// however its server is routed, so that says nothing of it.
+RpcError _outOfReach(TailscaleRefusalReason reason) => tailscaleRefusalRpcError(
+  TailscaleRouteRefused(
+    reason,
+    always: reason != TailscaleRefusalReason.notAllowed,
+  ),
+)!;
 
 /// The reason [backendRefusal] made [error] of, or null for any other error.
 ChatBackendNotReady? backendRefusalReason(RpcError error) =>
