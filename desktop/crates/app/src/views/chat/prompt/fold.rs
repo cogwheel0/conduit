@@ -71,7 +71,7 @@ impl PromptCard {
     }
 
     /// The answer the card is folded to, and whether nothing says that it arrived.
-    fn fold(&self, cx: &App) -> Option<(PromptGiven, bool)> {
+    pub(super) fn fold(&self, cx: &App) -> Option<(PromptGiven, bool)> {
         let store = self.store.as_ref()?.read(cx);
         let given = store.prompt_given.clone()?;
         let unsure = store.prompt_unsure && !store.prompt_busy;
