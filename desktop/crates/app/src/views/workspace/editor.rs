@@ -700,6 +700,58 @@ mod tests {
         }
     }
 
+    /// What is missing in a new item, in a window too low for its form: in view on Save,
+    /// whichever end of the form it is at.
+    #[gpui_kit::test]
+    fn what_is_missing_comes_into_view(cx: &mut gpui_kit::TestAppContext) {
+        use super::super::EditorView::*;
+        use crate::views::sheet::bench::drawn;
+        use conduit_protocol::methods;
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::WorkspaceCapabilities>(bench::manages_all());
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
+        });
+        page.simulate_resize(gpui_kit::size(px(800.), px(260.)));
+        drawn(page);
+        let mut missed = vec![];
+        for section in [WorkspaceSection::Prompts, WorkspaceSection::Skills] {
+            for (filled, place, down) in [
+                ("name", "part-error", 0.),
+                ("content", "field-refused", -4000.),
+            ] {
+                pane.update_in(page, |p, window, cx| {
+                    p.section = section;
+                    p.editors.remove(&section);
+                    p.open_now(section, None, window, cx);
+                    let words = "Bring a map.\n".repeat(if filled == "name" { 1 } else { 40 });
+                    match &p.editors[&section] {
+                        Prompt(e) => e.update(cx, |e, cx| e.set_field(filled, &words, window, cx)),
+                        Skill(e) => e.update(cx, |e, cx| e.set_field(filled, &words, window, cx)),
+                        _ => unreachable!(),
+                    }
+                });
+                drawn(page);
+                page.simulate_event(gpui_kit::ScrollEvent {
+                    position: gpui_kit::point(px(780.), px(150.)),
+                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(down))),
+                    ..Default::default()
+                });
+                drawn(page);
+                pane.update_in(page, |p, window, cx| {
+                    p.editors[&section].clone().save(window, cx)
+                });
+                drawn(page);
+                let said = page.debug_bounds(place).expect(place);
+                let end = page.debug_bounds("workspace-editor-bar").unwrap().top();
+                if said.top() < px(0.) || said.bottom() > end {
+                    missed.push(format!("{section:?} {place}: {said:?} over {end:?}"));
+                }
+            }
+        }
+        assert!(missed.is_empty(), "{missed:#?}");
+    }
+
     /// However long the form is, a save that failed says so in view.
     #[gpui_kit::test]
     fn a_save_that_fails_says_so_in_view(cx: &mut gpui_kit::TestAppContext) {

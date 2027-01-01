@@ -13,7 +13,6 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::announce::{Priority, Says as _, live_text};
 use conduit_components::assets::{IconName, icon};
 use conduit_components::views::focus::{ControlExt as _, Ring};
 use conduit_components::views::kit::{Button, IconButton, Switch, field_fill, field_fill_hover};
@@ -77,6 +76,8 @@ pub struct EventEditor {
     pub issues: Vec<String>,
     /// Save was pressed: every issue shows.
     pub attempted: bool,
+    /// Counts the Saves refused for an issue: each is heard and comes into view.
+    refusals: u64,
     pub changed: bool,
     pub saving: bool,
     pub failure: Option<String>,
@@ -194,6 +195,7 @@ impl EventEditor {
             fields: None,
             issues: vec![],
             attempted: false,
+            refusals: 0,
             changed: false,
             saving: false,
             failure: None,
@@ -599,6 +601,7 @@ impl EventEditor {
                     }
                     Ok(state) => {
                         s.attempted = true;
+                        s.refusals += 1;
                         s.issues = state.issues;
                     }
                     Err(e) => {
@@ -776,20 +779,11 @@ impl EventEditor {
                 );
                 let mut row = forms::form_row(label, control, cx);
                 if self.issue("endBeforeStart") {
+                    let said = l.calendar_end_before_start();
                     row = row.child(
-                        div()
-                            .id("calendar-editor-end-error")
-                            .role(Role::Alert)
+                        forms::part_error("calendar-editor-end-error", said, self.refusals, cx)
                             .px(px(12.))
-                            .pb(px(8.))
-                            .text_size(px(cx.conduit().metrics.small))
-                            .text_color(cx.conduit().roles.danger)
-                            .says(SharedString::from(l.calendar_end_before_start()))
-                            .child(live_text(
-                                "live",
-                                Some(l.calendar_end_before_start().into()),
-                                Priority::High,
-                            )),
+                            .pb(px(8.)),
                     );
                 }
                 rows.push(row.into_any_element());
@@ -1110,11 +1104,16 @@ impl Render for EventEditor {
             body.push(
                 forms::form_group(
                     vec![
-                        forms::field(
+                        forms::field_answered(
                             l.calendar_field_title(),
                             &self.title,
                             None,
-                            show("titleRequired").then(|| l.calendar_title_required().into()),
+                            forms::Answer {
+                                error: show("titleRequired")
+                                    .then(|| l.calendar_title_required().into()),
+                                attempt: self.refusals,
+                            },
+                            false,
                             window,
                             cx,
                         )
@@ -1194,19 +1193,15 @@ impl Render for EventEditor {
                     cx,
                 ));
                 if show("calendarRequired") {
+                    let said = l.calendar_calendar_required();
                     calendar_group = calendar_group.child(
-                        div()
-                            .id("calendar-editor-calendar-error")
-                            .role(Role::Alert)
-                            .px(px(12.))
-                            .text_size(px(t.metrics.small))
-                            .text_color(r.danger)
-                            .says(SharedString::from(l.calendar_calendar_required()))
-                            .child(live_text(
-                                "live",
-                                Some(l.calendar_calendar_required().into()),
-                                Priority::High,
-                            )),
+                        forms::part_error(
+                            "calendar-editor-calendar-error",
+                            said,
+                            self.refusals,
+                            cx,
+                        )
+                        .px(px(12.)),
                     );
                 }
             }
@@ -1294,6 +1289,8 @@ mod tests {
     use crate::shell::date_picker::{AutoPick, WallClock};
     use crate::stores::rpc::fake::FakeDaemon;
     use crate::views::sheet::bench::bench;
+
+    mod refused;
 
     fn wall(day: i64, hour: i64, minute: i64) -> CalendarWallTime {
         CalendarWallTime {
