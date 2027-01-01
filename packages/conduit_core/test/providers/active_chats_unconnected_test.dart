@@ -27,6 +27,9 @@ class _Socket implements SocketService {
   @override
   bool isConnected = false;
 
+  /// Takes an event as the server sends it.
+  late SocketChatEventHandler tell;
+
   @override
   ServerConfig get serverConfig => _server;
 
@@ -39,7 +42,10 @@ class _Socket implements SocketService {
     bool keepsAliveInBackground = false,
     SocketReplayGapCallback? onReplayGap,
     required SocketChatEventHandler handler,
-  }) => SocketEventSubscription(() {}, handlerId: 'test');
+  }) {
+    tell = handler;
+    return SocketEventSubscription(() {}, handlerId: 'test');
+  }
 
   @override
   Stream<void> get onReconnect => const Stream.empty();
@@ -204,6 +210,46 @@ void main() {
       check(api.asked).isEmpty();
       check(api.activityAsked.toSet()).deepEquals({'c1'});
       check(app.chats.endedHere).isEmpty();
+    });
+  });
+
+  test('the server\'s word that nothing runs in a chat is told, also when its '
+      'mark went with the answer, and a mark that is only cleared is not', () {
+    onFakeTime(() async {
+      socket.isConnected = true;
+      final app = await answering();
+      final idle = <String>[];
+      app.chats.idle.listen(idle.add);
+
+      // The list says that no answer runs, while the server still makes the
+      // title and the follow-ups.
+      app.chats.answerEnded('c1');
+      await pass(4);
+      check(app.marked()).isEmpty();
+      check(idle).deepEquals(['c1']);
+      await pass(45);
+      check(idle).deepEquals(['c1']);
+      socket.tell({
+        'chat_id': 'c1',
+        'data': {
+          'type': 'chat:active',
+          'data': {'active': false},
+        },
+      }, null);
+      check(idle).deepEquals(['c1', 'c1']);
+
+      // A new list without it says so too, an account change does not.
+      app.chats
+        ..setActive('c2')
+        ..setAll({}, since: app.chats.mark());
+      check(idle.removeLast()).equals('c2');
+      app.chats
+        ..setActive('c2')
+        ..clear(app.chats.mark())
+        ..setActive('c2')
+        ..setAll({});
+      check(app.marked()).isEmpty();
+      check(idle).deepEquals(['c1', 'c1']);
     });
   });
 
