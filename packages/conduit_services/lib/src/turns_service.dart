@@ -453,6 +453,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// is told in, where one started since.
   final _lookingElsewhere = <String, Completer<void>>{};
   final _toldElsewhere = <String>{};
+  final _queuedAsTold = <String, List<QueuedDraftDto>>{};
   final Set<String> _startedMeanwhile = <String>{};
 
   /// The LibreChat chats of those to look in once more: a look that began offline,
@@ -1570,6 +1571,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request = request.copyWith(chatId: await moved);
     }
     _refuseDeleted(request.chatId);
+    if (_untilLookedAt(request.chatId, account) case final looking?) {
+      await looking;
+    }
     _admitOpenChat(request);
     // A chat other than a Hermes session's is stored on its server, files
     // and all: a file held for the gateway never goes into one.

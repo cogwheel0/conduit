@@ -19,7 +19,8 @@ extension _AnswersElsewhere on TurnsService {
   }
 
   /// The windows hear that [chatId] is answering before its copy is read, which can
-  /// take seconds: until [_followIn] is over, its queue says so, and Stop is offered.
+  /// take seconds: until [_followIn] is over, its queue says so, and Stop and the queue
+  /// are offered.
   void _tellOf(String chatId) {
     if (_toldElsewhere.add(chatId)) _publishAnswering(chatId);
   }
@@ -39,10 +40,47 @@ extension _AnswersElsewhere on TurnsService {
   }
 
   /// [state], of a chat the windows were told is answering ([_tellOf]).
-  QueueState _asTold(QueueState state) =>
-      !state.answering && _toldElsewhere.contains(state.chatId)
-      ? state.copyWith(answering: true, stop: true)
-      : state;
+  QueueState _asTold(QueueState state) {
+    if (_queuedAsTold[state.chatId] case final drafts?) {
+      state = state.copyWith(drafts: [...state.drafts, ...drafts]);
+    }
+    return !state.answering && _toldElsewhere.contains(state.chatId)
+        ? state.copyWith(answering: true, stop: true, offer: true)
+        : state;
+  }
+
+  /// [_untilLookedAt] for a message that is queued: it stands in the queue meanwhile,
+  /// as one that can't be changed.
+  Future<void> _queuedUntilLookedAt(QueueAdd request) async {
+    final chatId = request.chatId;
+    final text = composerWireText(request.text, request.mentions, model: null);
+    final drafts = _queuedAsTold[chatId] ??= [];
+    final draft = QueuedDraftDto(
+      id: 'told-${identityHashCode(request)}',
+      text: text,
+      shownText: shownTextOf(text),
+      context: request.context,
+      frozen: true,
+    );
+    drafts.add(draft);
+    _publishAnswering(chatId);
+    try {
+      await _untilLookedAt(chatId, AccountScope.capture(_container));
+    } finally {
+      drafts.remove(draft);
+      if (drafts.isEmpty) _queuedAsTold.remove(chatId);
+    }
+  }
+
+  /// Done once the chat is read that [_tellOf] told of: what is sent or queued there
+  /// before goes by the answer then, or by there being none. Null where nothing was told:
+  /// whoever asks goes on in the same moment.
+  Future<void>? _untilLookedAt(String? chatId, AccountScope account) =>
+      _toldElsewhere.contains(chatId)
+      ? _lookingElsewhere[chatId]?.future.then(
+          (_) => account.require('the chat was read'),
+        )
+      : null;
 
   /// Stops the answer [_tellOf] told of: at the server now, and here once it is known
   /// which one that is. Null where none was told of, which is known without a wait: any
@@ -301,6 +339,28 @@ extension _AnswersElsewhere on TurnsService {
     }
   }
 
+  /// Nothing was sent from [session]'s chat here, so it may have no model, and no
+  /// message is queued without: the one its window shows, else the one that [answers].
+  Future<void> _giveModel(_ChatSession session, String? answers) async {
+    final scope = session.scope.container;
+    bool lacksOne() =>
+        !session.scope.isDisposed && scope.read(selectedModelProvider) == null;
+    if (!lacksOne()) return;
+    try {
+      final model =
+          await _shownModel(session) ??
+          (answers == null ? null : await _resolveModel(answers));
+      if (model != null && lacksOne()) _choose(scope, model, keepContext: true);
+    } on Object catch (error) {
+      // The queue is not offered then.
+      DebugLogger.warning(
+        'answer-elsewhere-no-model',
+        scope: 'daemon/turns',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   Future<void> _lookIn(String chatId) async {
     // The server also lists what it does after an answer, as making a title:
     // only its copy says whether one is being written.
@@ -317,10 +377,13 @@ extension _AnswersElsewhere on TurnsService {
     try {
       if (TurnsService._busy(session) || !_events.watches(chatId)) return;
       session.followsElsewhere = true;
-      await followAnswerIn(
-        session.scope.container.read(chatMessagesProvider.notifier),
-        chat,
-      );
+      await (
+        followAnswerIn(
+          session.scope.container.read(chatMessagesProvider.notifier),
+          chat,
+        ),
+        _giveModel(session, chat.messages.lastOrNull?.model),
+      ).wait;
       if (session.scope.isDisposed) return;
       _project(session);
       if (!TurnsService._busy(session)) session.followsElsewhere = false;

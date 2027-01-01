@@ -427,10 +427,101 @@ void main() {
       );
       final asked = await clock.during(turns.queueRead(chatId));
       expect(asked.stop, by == 'user-ada');
+      // And so is the queue.
+      expect(asked.offer, by == 'user-ada');
       owui.chats.holdChatReads = null;
       read.complete();
       await end(ends);
       await clock.during(syncAtRest(runtime));
+    });
+  }
+
+  test('a message queued while a stored chat is read is once in its queue for '
+      'who asks for that', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    await clock.during(
+      runtime.container.read(syncEngineProvider.notifier).pullChatNow(chatId),
+    );
+    show();
+    final read = Completer<void>();
+    owui.chats
+      ..chatReadAsked = Completer<void>()
+      ..holdChatReads = read;
+    final ends = askedElsewhere();
+    await clock.during(owui.chats.chatReadAsked.future);
+    owui.chats.holdChatReads = null;
+    final queued = turns.queueAddStored(
+      const QueueAdd(chatId: chatId, text: 'And the cellar?'),
+    );
+    expect(turns.hasScope(chatId), isFalse);
+    final asked = await clock.during(turns.queueRead(chatId));
+    expect([for (final draft in asked.drafts) draft.text], ['And the cellar?']);
+    expect((asked.answering, asked.stop, asked.offer), (true, true, true));
+    read.complete();
+    await clock.during(queued);
+    await end(ends);
+    await until(() => owui.chats.completions.isNotEmpty);
+    await clock.during(syncAtRest(runtime));
+  });
+
+  for (final runs in [true, false]) {
+    test('a message written while the chat is read waits for that, and then '
+        '${runs ? 'for the answer' : 'for nothing, as only a title is made'}', () async {
+      SendTurn message(String text) =>
+          SendTurn(chatId: chatId, model: 'kettle-model', text: text);
+      owui.chats.seed(chatId, userId: 'user-ada');
+      show();
+      final read = Completer<void>();
+      owui.chats
+        ..chatReadAsked = Completer<void>()
+        ..holdChatReads = read;
+      final ends = owui.chats.runElsewhere(chatId);
+      if (!runs) stored()['done'] = true;
+      owui.chats.chatActive(chatId, active: true);
+      await clock.during(owui.chats.chatReadAsked.future);
+      owui.chats.holdChatReads = null;
+
+      var settled = 0;
+      final sent = turns.send(message('And the pantry?'))
+        ..whenComplete(() => settled++).ignore();
+      final queued = turns.queueAddStored(
+        const QueueAdd(chatId: chatId, text: 'And the cellar?'),
+      )..whenComplete(() => settled++).ignore();
+      await clock.during(pumpEventQueue(times: 50));
+      expect(settled, 0);
+      expect(owui.chats.completions, isEmpty);
+      // It is in the queue for whoever wrote it.
+      List<Object?> waiting() => [
+        for (final draft in heard(ConduitEvents.queueChanged).last.payload['drafts'] as List)
+          (draft as Map)['text'],
+      ];
+      expect(waiting(), ['And the cellar?']);
+
+      final refusedAsBusy = throwsA(
+        isA<RpcError>().having((e) => e.code, 'code', ConduitErrorCodes.conflict),
+      );
+      read.complete();
+      if (runs) {
+        await expectLater(clock.during(sent), refusedAsBusy);
+        final queue = await clock.during(queued);
+        expect(queue.drafts.single.text, 'And the cellar?');
+        expect(queue.drafts.single.frozen, isFalse);
+        expect(waiting(), ['And the cellar?']);
+        expect(owui.chats.completions, isEmpty);
+        await end(ends);
+        await until(() => owui.chats.completions.isNotEmpty);
+        await clock.during(syncAtRest(runtime));
+        expect(owui.chats.completions, hasLength(1));
+      } else {
+        // One that is sent goes out. There is no queue to go into: who wrote the
+        // other has the words again.
+        await expectLater(clock.during(queued), throwsA(isA<RpcError>()));
+        expect(waiting(), isEmpty);
+        await end(ends);
+        await clock.during(sent);
+        expect(owui.chats.completions, hasLength(1));
+        await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
+      }
     });
   }
 

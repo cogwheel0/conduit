@@ -311,6 +311,68 @@ fn a_held_message_outlasts_what_passes(cx: &mut TestAppContext) {
     }
 }
 
+/// Sent in a folder's new chat before the folder has said its model: that shows, and the
+/// message goes once, with the folder's model or else the account's. Where there is
+/// neither, the servers are asked for one as ever.
+#[gpui_kit::test]
+fn a_message_waits_for_its_folders_model(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    let both = || conduit_protocol::ModelList {
+        models: ["k", "folders"]
+            .map(|id| serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap())
+            .into(),
+        selected_id: Some("k".into()),
+        ..Default::default()
+    };
+    let sent = || daemon.calls::<methods::TurnsSend>();
+    for (at, (found, list, model)) in [
+        (Some("folders"), both(), Some("folders")),
+        (None, both(), Some("k")),
+        (None, listed(None), None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        daemon.returns::<methods::ModelsList>(list);
+        daemon.returns::<methods::FoldersDraftModel>(
+            serde_json::from_value(
+                serde_json::json!({"folderId": "f1", "modelIds": Vec::from_iter(found)}),
+            )
+            .unwrap(),
+        );
+        let folder = daemon.hold::<methods::FoldersDraftModel>();
+        stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+        vcx.run_until_parked();
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+        vcx.run_until_parked();
+        write(&pane, "Any herons?", vcx);
+        press_send(&pane, vcx);
+        press_send(&pane, vcx);
+        assert_eq!(sent().len(), at, "{found:?}, too soon");
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            vcx.debug_bounds("composer-sending").is_some(),
+            "nothing shows that the press was taken"
+        );
+        let refreshed = daemon.calls::<methods::ModelsRefresh>().len();
+        folder.release();
+        vcx.run_until_parked();
+        let Some(model) = model else {
+            assert_eq!(sent().len(), at);
+            assert!(daemon.calls::<methods::ModelsRefresh>().len() > refreshed);
+            let unread = vcx.update(|_, cx| cx.l10n().voice_call_models_unread());
+            assert!(told(&stores, vcx).contains(&unread));
+            continue;
+        };
+        let sent = sent();
+        assert_eq!(sent.len(), at + 1, "{found:?}");
+        assert_eq!(sent[at]["model"], model);
+        assert_eq!(sent[at]["folderId"], "f1");
+    }
+}
+
 /// The folder says that it has no model while the list asked for is still out: that
 /// one is waited for.
 #[gpui_kit::test]
@@ -350,6 +412,63 @@ fn a_folder_without_a_model_waits_for_the_list(cx: &mut TestAppContext) {
     let sent = daemon.calls::<methods::TurnsSend>();
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(sent[0]["text"], "Any herons?");
+}
+
+/// Out of an open chat the list of the new one is asked for just after its folder's model:
+/// whichever comes first, the message goes once both are there, once.
+#[gpui_kit::test]
+fn a_folders_message_waits_for_the_first_list_too(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    daemon.returns::<methods::ModelsList>(listed(Some("k")));
+    for (at, (found, folder_first)) in [
+        (None, true),
+        (None, false),
+        (Some("k"), true),
+        (Some("k"), false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let case = format!("{found:?}, folder first: {folder_first}");
+        daemon.returns::<methods::FoldersDraftModel>(
+            serde_json::from_value(
+                serde_json::json!({"folderId": "f1", "modelIds": Vec::from_iter(found)}),
+            )
+            .unwrap(),
+        );
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        let folder = daemon.hold::<methods::FoldersDraftModel>();
+        let list = daemon.hold::<methods::ModelsList>();
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+        vcx.run_until_parked();
+        write(&pane, "Any herons?", vcx);
+        press_send(&pane, vcx);
+        let (first, second) = match folder_first {
+            true => (folder, list),
+            false => (list, folder),
+        };
+        first.release();
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::TurnsSend>().len(),
+            at,
+            "{case}, too soon"
+        );
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            vcx.debug_bounds("composer-sending").is_some(),
+            "{case}, given up"
+        );
+        second.release();
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sent.len(), at + 1, "{case}");
+        assert_eq!(sent[at]["text"], "Any herons?");
+        assert_eq!(sent[at]["model"], "k");
+    }
 }
 
 /// Another area opened while the message waits is leaving the chat, also where somebody

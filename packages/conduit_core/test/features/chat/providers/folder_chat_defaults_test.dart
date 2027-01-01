@@ -38,6 +38,7 @@ import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 import 'lost_direct_model_test.dart' show localId;
+import '../../../support/on_fake_time.dart';
 
 part 'folder_chat_defaults_fakes.dart';
 
@@ -739,6 +740,28 @@ void main() {
         });
       }
     }
+
+    fakeTimeTest('a host waits so long for a new list, then the one at hand '
+        'says', () async {
+      for (final (saved, found) in [
+        (['m-new', 'm-b'], ['m-b']),
+        (['m-new'], <String>[]),
+      ]) {
+        modelsGate = Completer()..complete(_offered);
+        final c = await draftIn(saved: saved);
+        await c.read(modelsProvider.future);
+        (c.read(modelsProvider.notifier) as _GatedModels).gate = Completer();
+        c.invalidate(modelsProvider);
+        final draft = await resolveFolderDefaultModels(
+          c,
+          'f-1',
+          patience: kFolderModelWait,
+        );
+        check([for (final model in draft.usable) model.id]).deepEquals(found);
+        // Nobody knows yet that it is gone.
+        check(draft.missing).isFalse();
+      }
+    });
 
     test('a host\'s lookup of the defaults answers none once another '
         'account signs in', () async {

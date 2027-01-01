@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         folderDefaultModelCandidates,
         openWebUiChatSettingsAccessProvider,
+        kFolderModelWait,
         resolveFolderDefaultModels;
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show OpenWebUiNotConnectedException, openWebUiAccountGone;
@@ -260,11 +261,16 @@ final class FolderSettingsService {
   }
 
   /// What a new chat in the folder starts on: the core's own resolution, so
-  /// the window shows the model the first turn will run on.
+  /// the window shows the model the first turn will run on. A message waits for this, so
+  /// it waits no longer for a list of models than on the phones.
   Future<FolderDraftModel> draftModel(String folderId) async {
     final resolved = await asOpenWebUiSession(
       "the folder's models were read",
-      () => resolveFolderDefaultModels(_container, folderId),
+      () => resolveFolderDefaultModels(
+        _container,
+        folderId,
+        patience: kFolderModelWait,
+      ),
     );
     return FolderDraftModel(
       folderId: folderId,
