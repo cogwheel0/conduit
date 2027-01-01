@@ -82,6 +82,12 @@ final class _HermesSentTurn {
 
   /// The gateway's id for it; null when it was not taken.
   final Completer<String?> admitted = Completer<String?>();
+
+  /// Taken out of the queue before it went to the gateway.
+  final Completer<void> takenBack = Completer<void>();
+
+  /// Whether the gateway can have it: then only that takes it out.
+  bool isOut = false;
 }
 
 /// Each session's listing, by runtime id.
@@ -156,24 +162,35 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
       sessionId;
 
   /// Shows [text] in [sessionId]'s queue, where that is listed, while [submit]
-  /// takes it there under [submissionId], which gives the gateway's id for it.
-  Future<void> _whileSent(
+  /// takes it there under [submissionId], which gives the gateway's id for it. Before
+  /// that it waits for [ready], and is taken there only if [submit]'s argument says so as
+  /// it goes: it can be taken back until then. False where it was.
+  Future<bool> _whileSent(
     String sessionId,
     String submissionId,
-    String text,
-    Future<String?> Function() submit,
-  ) async {
+    String text, {
+    required Future<void> Function() ready,
+    required Future<String?> Function(bool Function() goesOut) submit,
+  }) async {
     final queue = _queueOf(sessionId);
     if (queuedTurnsFor(queue) == null) {
-      await submit();
-      return;
+      await ready();
+      await submit(() => true);
+      return true;
     }
     final sent = _HermesSentTurn(submissionId, text);
     (_queues.sent[queue] ??= []).add(sent);
     _queueChanges.add(queue);
     try {
-      sent.admitted.complete(await submit() ?? submissionId);
+      await Future.any([ready(), sent.takenBack.future]);
+      final id = sent.takenBack.isCompleted
+          ? null
+          : await submit(() => sent.isOut = !sent.takenBack.isCompleted);
+      if (sent.takenBack.isCompleted) return false;
+      sent.admitted.complete(id ?? submissionId);
+      return true;
     } on Object {
+      if (sent.takenBack.isCompleted) return false;
       sent.admitted.complete(null);
       _forgetSent(queue, (turn) => identical(turn, sent));
       if (!_queueChanges.isClosed) _queueChanges.add(queue);
@@ -185,9 +202,10 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     // Sent again under the same submission id after a lost answer, the
     // prompt is still queued once.
     final submissionId = const Uuid().v4();
-    return _fromHere(storedId, submissionId, () => _whileSent(storedId, submissionId, text, () async {
-      await _behindQuestions(storedId);
+    await _fromHere(storedId, submissionId, () => _whileSent(storedId, submissionId, text,
+        ready: () => _behindQuestions(storedId), submit: (goesOut) async {
       final binding = await _resume(storedId);
+      if (!goesOut()) return null;
       if (!_canonical) {
         await _queueByWords(storedId, binding, text);
         return null;
@@ -214,7 +232,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
         if (!error.deliveryAmbiguous) rethrow;
         return submit((await _resumeSnapshot(storedId, refresh: true)).binding);
       }
-    }));
+    }), (went) => went);
   }
 
   /// Runs [queues], which queues submission [id] from here: until then no list has it.
@@ -273,6 +291,21 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     sent.removeWhere(test);
     if (sent.isEmpty) _queues.sent.remove(queue);
     return sent.length != before;
+  }
+
+  /// Takes the shown turn [turnId] out again where it waits here still. False where the
+  /// gateway can have it.
+  bool _takeBack(String storedId, String turnId) {
+    final queue = _queueOf(storedId);
+    final sent = _queues.sent[queue]
+        ?.where((sent) => sent.turn.id == turnId && !sent.isOut)
+        .firstOrNull;
+    if (sent == null) return false;
+    sent.takenBack.complete();
+    sent.admitted.complete(null);
+    _forgetSent(queue, (turn) => identical(turn, sent));
+    _queueChanges.add(queue);
+    return true;
   }
 
   /// The gateway's id for the shown turn [turnId], waited for while it is on
@@ -784,6 +817,7 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     String storedId,
     String turnId,
   ) async {
+    if (_takeBack(storedId, turnId)) return HermesQueueOutcome.done;
     final admitted = await _admittedId(storedId, turnId);
     if (admitted == null) return HermesQueueOutcome.gone;
     turnId = admitted;
