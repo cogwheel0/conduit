@@ -130,7 +130,7 @@ class AdaptiveTextField extends StatelessWidget {
         inputFormatters: inputFormatters,
       );
     }
-    return CupertinoTextField(
+    final field = CupertinoTextField(
       controller: controller,
       focusNode: focusNode,
       placeholder: maybePlaceholderClearOfCaret(
@@ -178,6 +178,26 @@ class AdaptiveTextField extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(8),
           ),
+    );
+    final error = decoration?.errorText;
+    // A filled field always has the column, so that it keeps its focus as an
+    // error comes and goes.
+    if (error == null && decoration?.filled != true) return field;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        field,
+        if (error != null)
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: Text(error, style: decoration?.errorStyle),
+            ),
+          ),
+      ],
     );
   }
 
