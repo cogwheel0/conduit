@@ -1,4 +1,4 @@
-//! A changed event is saved once its form has closed: the agenda has the change at once.
+//! An event is saved once its form has closed: the agenda has it, or its change, at once.
 //! Refused, a notice says so, and its button opens the form as it was filled in.
 
 use conduit_protocol::{
@@ -41,8 +41,15 @@ pub(super) fn send(stores: &Stores, filled: Filled, cx: &mut App) {
         let _on_its_way = on_its_way;
         let result = call.await;
         cx.update(|cx| {
+            // The agenda's item that was a new event, and is there no more.
+            let not_made = (result.as_ref().err())
+                .and_then(|e| e.args.get("notMade"))
+                .filter(|_| asked_in.lasts(cx))
+                .cloned();
             // Opened meanwhile, an event shows as it was to be, and a series when it was.
-            if let Some(open) = sheet::current::<EventSheet>(cx) {
+            let open = sheet::current::<EventSheet>(cx)
+                .filter(|open| Some(&open.read(cx).key) != not_made.as_ref());
+            if let Some(open) = open {
                 open.update(cx, |s, cx| {
                     // The next account can have the same event open.
                     if !matches!(&result, Ok(state) if state.saved) && asked_in.lasts(cx) {
@@ -61,6 +68,17 @@ pub(super) fn send(stores: &Stores, filled: Filled, cx: &mut App) {
                     format::failure_text(e, failed, &l)
                 }
             };
+            let mut filled = filled;
+            if let Some(key) = not_made {
+                // Open to be changed, its form can still make it.
+                let form = sheet::current::<EventEditor>(cx).filter(|e| e.read(cx).is_of(&key));
+                if let Some(form) = form {
+                    return form.update(cx, |e, cx| e.was_not_made(text, cx));
+                }
+                filled.editor.is_new = true;
+                filled.editor.series = false;
+                filled.key = Some(key);
+            }
             if asked_in.lasts(cx) {
                 offer_again(stores, filled, text, asked_in, cx);
             }
@@ -71,11 +89,8 @@ pub(super) fn send(stores: &Stores, filled: Filled, cx: &mut App) {
 
 fn offer_again(stores: Stores, filled: Filled, text: String, asked_in: InSession, cx: &mut App) {
     let l = cx.l10n();
-    let label = if filled.editor.series {
-        l.calendar_edit_series_title()
-    } else {
-        l.calendar_edit_event_title()
-    };
+    let label = format::editor_title(Some(&filled.editor), l);
+    let gone = filled.key.clone().filter(|_| filled.editor.is_new);
     let about = format!("calendar-save:{}", filled.editor.token);
     let (toasts, said) = (stores.toasts.clone(), text.clone());
     let reopen = move |cx: &mut App| -> bool {
@@ -116,6 +131,11 @@ fn offer_again(stores: Stores, filled: Filled, text: String, asked_in: InSession
             }
         });
     } else {
+        // The sheet of an event that is there no more has nothing to show.
+        let open = sheet::current::<EventSheet>(cx);
+        if open.is_some_and(|open| Some(&open.read(cx).key) == gone.as_ref()) {
+            sheet::dismiss(cx);
+        }
         notice(cx)
     }
 }
@@ -145,8 +165,118 @@ mod tests {
             } else {
                 json!([])
             };
-            Ok(json!({"fields": p["fields"], "changed": true, "issues": issues}))
+            // As the form of each token was opened: the tests type a title, if anything.
+            let opened = match p["token"].as_str() {
+                Some("new") => "",
+                Some("change") => "Seed fair",
+                _ => "Seed swap",
+            };
+            let changed = p["fields"]["title"] != opened || !p["movedStart"].is_null();
+            Ok(json!({"fields": p["fields"], "changed": changed, "issues": issues}))
         });
+    }
+
+    /// The form of a new event goes with Save. Refused, the notice leads back to it; the
+    /// event's own sheet, opened meanwhile, goes, and a form that is changing it stays, to
+    /// make it from there. Saved there without a change, it is the only copy all the same.
+    #[gpui_kit::test]
+    fn a_new_event_is_made_behind_its_form(cx: &mut gpui_kit::TestAppContext) {
+        let as_it_was = "its form, saved as it was";
+        for opened in ["nothing", "its sheet", "its form", as_it_was] {
+            let (daemon, stores, vcx) = bench(cx);
+            editing(&daemon);
+            daemon.on::<methods::CalendarEditor>(|p| {
+                Ok(json!({
+                    "token": if p["key"].is_null() { "new" } else { "change" },
+                    "isNew": p["key"].is_null(), "calendars": [],
+                    "fields": {
+                        "title": if p["key"].is_null() { "" } else { "Seed fair" },
+                        "calendarId": "c", "repeat": "none",
+                        "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+                    },
+                }))
+            });
+            daemon.on::<methods::CalendarEvent>(|_| {
+                Ok(json!({
+                    "item": {
+                        "key": "own", "kind": "event", "id": "own", "title": "Seed fair",
+                        "calendarId": "c", "time": {"kind": "range"},
+                        "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+                    },
+                    "status": "fresh",
+                }))
+            });
+            let mut refused = conduit_daemon::RpcError::internal("no");
+            refused.args.insert("notMade".into(), "own".into());
+            if opened == as_it_was {
+                // The refusal is the last save's to tell.
+                let saved = json!({"saved": true, "fields": {
+                    "title": "Seed fair", "calendarId": "c", "repeat": "none",
+                    "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+                }});
+                daemon.once::<methods::CalendarSave>(Ok(serde_json::from_value(saved).unwrap()));
+            }
+            daemon.once::<methods::CalendarSave>(Err(refused));
+            let form = |vcx: &mut gpui_kit::VisualTestContext| {
+                vcx.update(|_, cx| sheet::current::<EventEditor>(cx))
+            };
+            let s = stores.clone();
+            vcx.update(|window, cx| super::super::editor::open(s, None, None, window, cx));
+            vcx.run_until_parked();
+            let held = daemon.hold::<methods::CalendarSave>();
+            let editor = form(vcx).expect("the form");
+            editor.update_in(vcx, |e, window, cx| {
+                e.type_title("Seed fair", window, cx);
+                e.save(window, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::CalendarSave>().len(), 1);
+            assert!(form(vcx).is_none(), "the form waits");
+
+            let s = stores.clone();
+            vcx.update(|window, cx| match opened {
+                "its sheet" => super::super::event_sheet::open(s, "own".into(), window, cx),
+                "nothing" => {}
+                _ => super::super::editor::open(s, Some("own".into()), None, window, cx),
+            });
+            vcx.run_until_parked();
+            assert_eq!(vcx.update(|_, cx| sheet::is_open(cx)), opened != "nothing");
+            if opened == as_it_was {
+                let editor = form(vcx).expect("the event's form");
+                editor.update_in(vcx, |e, window, cx| e.save(window, cx));
+                vcx.run_until_parked();
+            }
+            let asked = daemon.calls::<methods::CalendarSave>().len();
+            held.release();
+            vcx.run_until_parked();
+
+            let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+            if opened == "its form" {
+                assert!(toasts.is_empty(), "told twice");
+            } else {
+                assert!(!vcx.update(|_, cx| sheet::is_open(cx)), "{opened} stays");
+                let again = toasts[0].retry.clone().expect("a button");
+                vcx.update(|window, cx| {
+                    window.activate_window();
+                    (again.0)(cx)
+                });
+                vcx.run_until_parked();
+            }
+            let editor = form(vcx).expect("the form");
+            editor.update_in(vcx, |e, window, cx| {
+                assert_eq!(e.fields.as_ref().unwrap().title, "Seed fair");
+                assert!(e.editor.as_ref().unwrap().is_new);
+                assert!(e.failure.is_some());
+                assert!(sheet::SheetBody::unsaved(&*e, cx), "Quit would lose it");
+                daemon.on::<methods::CalendarSave>(|p| {
+                    Ok(json!({"fields": p["fields"], "saved": true}))
+                });
+                e.save(window, cx)
+            });
+            vcx.run_until_parked();
+            assert!(form(vcx).is_none());
+            assert_eq!(daemon.calls::<methods::CalendarSave>().len(), asked + 1);
+        }
     }
 
     /// Quit waits for a change on its way. Refused then, the form is there again as it was
