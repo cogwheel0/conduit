@@ -78,10 +78,9 @@ fn a_chat_on_screen_marked_unread_shows_its_mark(cx: &mut TestAppContext) {
 /// selection, shows the dot and says "Unread", until the chat is opened again.
 #[gpui_kit::test]
 fn the_open_hermes_chat_marked_unread_shows_it_on_its_selected_row(cx: &mut TestAppContext) {
-    use crate::stores::connection::ConnectionEvent;
     use crate::views::hermes_sessions::{self, HermesCommand};
     use conduit_components::views::sidebar::{RowMark, chat_row_label, row_mark};
-    use conduit_protocol::{Event, HermesChanged, HermesSessionRef, HermesSessions, methods};
+    use conduit_protocol::{HermesSessionRef, HermesSessions, methods};
     let listed = |unread: bool| -> HermesSessions {
         serde_json::from_value(serde_json::json!({"sessions": [{
             "id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times", "unread": unread,
@@ -116,13 +115,11 @@ fn the_open_hermes_chat_marked_unread_shows_it_on_its_selected_row(cx: &mut Test
         hermes_sessions::run(&stores, &s1, HermesCommand::MarkUnread, window, cx)
     });
     vcx.run_until_parked();
-    // While Hermes is asked, the daemon tells of its list, which has the mark.
+    // While Hermes is asked, the daemon's list is read again, which has the mark.
     daemon.returns::<methods::HermesSessions>(listed(true));
-    stores.connection.update(vcx, |_, cx| {
-        let event = Event::HermesChanged(HermesChanged { connection: None });
-        cx.emit(ConnectionEvent::Daemon(Box::new(event)))
-    });
+    (stores.areas).update(vcx, |a, cx| a.refresh(Area::Hermes, cx));
     vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 2);
     let marked = (RowMark::Unread, "Ferry times, Unread".to_string());
     assert_eq!(shows(vcx), marked, "it waited for the answer");
     held.release();
