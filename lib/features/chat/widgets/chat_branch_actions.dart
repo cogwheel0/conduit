@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/chat_copying.dart';
 import '../../../shared/utils/not_reached_message.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
 
@@ -212,6 +213,22 @@ Future<void> forkChatFromMessage(
   final container = ProviderScope.containerOf(context, listen: false);
   final conversation = container.read(activeConversationProvider);
   if (conversation == null) return;
+  final copied = startChatCopy(context, conversationScopedId(conversation));
+  if (copied == null) return;
+  try {
+    await _forkChat(context, container, conversation, messageId, copied);
+  } finally {
+    copied();
+  }
+}
+
+Future<void> _forkChat(
+  BuildContext context,
+  ProviderContainer container,
+  Conversation conversation,
+  String messageId,
+  VoidCallback copied,
+) async {
   final l10n = AppLocalizations.of(context)!;
   final report = Navigator.of(context, rootNavigator: true).context;
   if (isLibreChatConversation(conversation)) {
@@ -245,6 +262,7 @@ Future<void> forkChatFromMessage(
           .read(conversationSelectionProvider.notifier)
           .select(copy);
       if (selection.disposition == ConversationSelectionDisposition.failed) {
+        copied();
         if (!report.mounted) return;
         AdaptiveSnackBar.show(
           report,
@@ -256,6 +274,7 @@ Future<void> forkChatFromMessage(
       if (selection.disposition != ConversationSelectionDisposition.committed) {
         return;
       }
+      copied();
       if (!report.mounted) return;
       AdaptiveSnackBar.show(
         report,
@@ -264,6 +283,7 @@ Future<void> forkChatFromMessage(
         duration: const Duration(seconds: 3),
       );
     } catch (error) {
+      copied();
       if (!report.mounted) return;
       AdaptiveSnackBar.show(
         report,
@@ -281,6 +301,7 @@ Future<void> forkChatFromMessage(
       messageId: messageId,
       owner: owner,
     );
+    copied();
     if (!report.mounted) return;
     AdaptiveSnackBar.show(
       report,
@@ -289,6 +310,7 @@ Future<void> forkChatFromMessage(
       duration: const Duration(seconds: 3),
     );
   } on ChatBranchException catch (error) {
+    copied();
     if (!report.mounted) return;
     AdaptiveSnackBar.show(
       report,

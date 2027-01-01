@@ -38,6 +38,7 @@ use super::session::coming_back::Following;
 use super::session::{Backend, Route};
 
 mod hermes_connection;
+pub use hermes_connection::once_hermes_read;
 mod offered;
 mod terminal_pick;
 pub use offered::{go_order, visible_areas, workspace_sections};

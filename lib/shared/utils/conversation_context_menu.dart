@@ -8,6 +8,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/utils/chat_copying.dart';
 import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit/shared/widgets/measure_size.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
@@ -381,6 +382,8 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   }
 
   Future<void> duplicateConversation() async {
+    final copied = startChatCopy(context, selectionId);
+    if (copied == null) return;
     final failed = l10n.libreChatCopyFailed;
     // The copy opens unless the user has moved on (another chat, another
     // account, or a chat still opening) while it was made: it is then only
@@ -439,6 +442,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       final result = await ref
           .read(conversationSelectionProvider.notifier)
           .select(copy);
+      copied();
       switch (result.disposition) {
         case ConversationSelectionDisposition.committed:
           NavigationService.router.go(Routes.chat);
@@ -452,6 +456,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           break;
       }
     } on ChatBranchException catch (error) {
+      copied();
       if (!context.mounted) return;
       await _showConversationError(
         context,
@@ -464,8 +469,11 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         error,
       );
     } catch (error) {
+      copied();
       if (!context.mounted) return;
       await _showConversationError(context, failed, error);
+    } finally {
+      copied();
     }
   }
 

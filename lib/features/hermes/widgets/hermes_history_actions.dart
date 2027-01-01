@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/utils/chat_copying.dart';
 import '../../../shared/utils/ui_utils.dart';
 import 'hermes_session_tile.dart' show openHermesSession;
 
@@ -69,6 +70,8 @@ Future<void> branchHermesChatFromMessage(
   // A chat chosen while the branch is made wins: the branch waits in the
   // list.
   final navigation = ref.read(hermesSessionNavigationEpochProvider);
+  final copied = startHermesSessionCopy(context, sessionId);
+  if (copied == null) return;
   try {
     final branch = await ref
         .read(hermesSessionsProvider.notifier)
@@ -90,6 +93,7 @@ Future<void> branchHermesChatFromMessage(
       transcript: branch.transcript,
     );
   } catch (error) {
+    copied();
     DebugLogger.error(
       'branch-from-message-failed',
       scope: 'hermes/sessions',
@@ -98,6 +102,8 @@ Future<void> branchHermesChatFromMessage(
     if (report.mounted) {
       UiUtils.showMessage(report, l10n.hermesBranchFailed, isError: true);
     }
+  } finally {
+    copied();
   }
 }
 

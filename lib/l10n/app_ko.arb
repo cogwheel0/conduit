@@ -4686,6 +4686,7 @@
   "libreChatChangeServer": "다른 서버 사용",
   "libreChatSessionEnded": "{server}의 세션이 종료되었습니다. 다시 로그인하세요.",
   "libreChatDuplicateChat": "채팅 복제",
+  "chatCopying": "복제 중…",
   "libreChatCopyFailed": "채팅을 복사하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
   "libreChatMemoryKeyLabel": "키",
   "libreChatMemoryKeyHint": "예: preferences",

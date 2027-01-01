@@ -4920,6 +4920,7 @@
   "libreChatChangeServer": "Anderen Server verwenden",
   "libreChatSessionEnded": "Deine Sitzung auf {server} ist abgelaufen. Melde dich erneut an.",
   "libreChatDuplicateChat": "Chat duplizieren",
+  "chatCopying": "Wird dupliziert…",
   "libreChatCopyFailed": "Der Chat konnte nicht kopiert werden. Prüfe deine Verbindung und versuche es erneut.",
   "libreChatMemoryKeyLabel": "Schlüssel",
   "libreChatMemoryKeyHint": "z. B. vorlieben",

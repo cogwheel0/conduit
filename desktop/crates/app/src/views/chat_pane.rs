@@ -1452,6 +1452,10 @@ impl ChatPane {
             .update(cx, |n, cx| n.open(chat_id, cx));
     }
 
+    pub fn toasts(&self) -> Entity<crate::stores::toasts::ToastStore> {
+        self.stores.toasts.clone()
+    }
+
     /// Branch in New Chat made `chat_id`: it opens, and says so.
     pub fn open_forked(&mut self, chat_id: String, cx: &mut Context<Self>) {
         self.stores
