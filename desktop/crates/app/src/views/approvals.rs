@@ -45,7 +45,7 @@ use crate::stores::Stores;
 use crate::stores::hermes_admin::follow::tell;
 use crate::stores::ui_requests::{
     Answer, Card, InputKind, LibreChatDecision, LibreChatQuestion, LibreChatTool, PauseProblem,
-    Place, UiRequestsEvent, UiRequestsStore, allow, card, deny, edited_arguments_valid,
+    Place, UiRequestsEvent, UiRequestsStore, allow, card, deny, edited_arguments_valid, named_chat,
 };
 use crate::views::chat::blocks::{is_tool_id, tool_display_name};
 use crate::views::forms;
@@ -404,6 +404,12 @@ impl ApprovalsView {
 
     fn top(&self, cx: &App) -> Option<UiRequest> {
         self.at(cx, |store, place| store.top_at(place).cloned())
+    }
+
+    /// The chat of the question its card shows, under its id of today.
+    pub fn card_chat(&self, cx: &App) -> Option<String> {
+        let top = self.top(cx)?;
+        Some(self.stores.router.read(cx).resolve(named_chat(&top)?))
     }
 
     /// `request_id` while it is still waiting, and shown with the chat open.

@@ -33,7 +33,9 @@ pub fn on_screen(cx: &mut App) -> OnScreen {
     let main_shown = (state.main_view.as_ref())
         .is_some_and(|m| m.read(cx).chat_pane.read(cx).window_on_screen());
     // Quick Ask draws no banners.
-    out.banner_seen = main_shown || state.setup_window.is_some();
+    let setup = (state.setup_window.clone()).filter(|(w, _)| cx.windows().contains(w));
+    let main = state.main_view.clone();
+    out.banner_seen = main_shown || setup.is_some();
     #[cfg(all(target_os = "macos", not(test)))]
     {
         use crate::shell::macos::{app_is_active, is_key, ns_window};
@@ -63,6 +65,12 @@ pub fn on_screen(cx: &mut App) -> OnScreen {
     out.main_chat = main_chat(navigation.read(cx));
     out.main_channel = match navigation.read(cx).selected_item() {
         Some(crate::stores::navigation::AreaItem::Channel(id)) => Some(id.clone()),
+        _ => None,
+    };
+    out.card_chat = match (setup, main) {
+        // Its banners would be beside the card, whichever window is the key one.
+        (Some((_, setup)), _) if out.app_active => setup.read(cx).card_chat(cx),
+        (None, Some(main)) if out.main_key => main.read(cx).approvals.read(cx).card_chat(cx),
         _ => None,
     };
     out
