@@ -186,6 +186,16 @@ final class _Surface extends SettingsSurface {
 
   final asked = <String>[];
   String? answer;
+  final said = <String>[];
+
+  @override
+  Future<void> say(
+    AppLocalizations l10n,
+    String message, {
+    bool isError = false,
+    bool foreignWords = false,
+    bool Function()? whileMeant,
+  }) async => said.add(message);
 
   /// Holds each page update, when a test sets it.
   Completer<void>? gate;
@@ -461,40 +471,46 @@ void main() {
       check(models.queries).deepEquals(['orbit']);
     });
 
-    testWidgets('a row change is not sent once another account signed in '
-        'while the row was drawn busy', (tester) async {
-      final models = _Models([_writableModel()]);
-      final rig = await pump(tester, models: models);
-      await rig.open(modelsPage);
-      final gate = rig.surface.gate = Completer<void>();
+    for (final switched in [false, true]) {
+      testWidgets('a delete from the list takes the row at once and hands over '
+          'the next press; refused, it is said by name '
+          '${switched ? 'to nobody else' : 'over the list'}', (tester) async {
+        final models = _Models([_writableModel()])
+          ..deleteGate = Completer<void>();
+        final rig = await pump(tester, models: models);
+        await rig.open(modelsPage);
+        final name = rig.row(modelsPage, _model1)!.title;
 
-      final deleting = rig.module<WorkspaceSettingsPages>().handleChange(
-        workspaceRowId('list-delete', 'models', 'model-1'),
-        true,
-        _l10n,
-      );
-      await tester.pump(const Duration(milliseconds: 20));
-      rig.container
-          .read(_signedInProvider.notifier)
-          .use(
-            const User(
-              id: 'user-2',
-              username: 'grace',
-              email: 'grace@example.com',
-              role: 'user',
-            ),
-          );
-      await tester.pump(const Duration(milliseconds: 20));
-      rig.surface.gate = null;
-      gate.complete();
-      await rig.settle(deleting);
+        var done = false;
+        unawaited(
+          rig
+              .module<WorkspaceSettingsPages>()
+              .handleChange(
+                workspaceRowId('list-delete', 'models', 'model-1'),
+                true,
+                _l10n,
+              )
+              .then((_) => done = true),
+        );
+        await rig.settle(Future<void>.value());
+        check(done).isTrue();
+        check(models.deleted).deepEquals(['model-1']);
+        check(rig.row(modelsPage, _model1)).isNull();
+        check(rig.page(modelsPage).announcement).isNull();
 
-      check(models.deleted).isEmpty();
-      // Its row, drawn busy, is ready again.
-      final row = rig.row(modelsPage, workspaceModelPageId('model-1'))!;
-      check(row.pending).not((it) => it.equals(true));
-      check(row.rowActions).isNotEmpty();
-    });
+        if (switched) {
+          rig.container
+              .read(_signedInProvider.notifier)
+              .use(_grace);
+        }
+        models.deleteGate!.completeError(StateError('refused'));
+        await rig.settle(Future<void>.value());
+        check(rig.surface.said).deepEquals([
+          if (!switched) _l10n.deleteRefused(name),
+        ]);
+        if (!switched) check(rig.row(modelsPage, _model1)).isNotNull();
+      });
+    }
 
     testWidgets('a row menu deletes or switches off its model', (tester) async {
       final models = _Models([_writableModel()]);
@@ -590,14 +606,7 @@ void main() {
         picker: () async {
           rig.container
               .read(_signedInProvider.notifier)
-              .use(
-                const User(
-                  id: 'user-2',
-                  username: 'grace',
-                  email: 'grace@example.com',
-                  role: 'user',
-                ),
-              );
+              .use(_grace);
           return jsonEncode([
             {'id': 'imported-1', 'name': 'Imported One'},
           ]);
@@ -635,14 +644,7 @@ void main() {
 
       // Another account signs in while the first item imports, then the
       // first account again.
-      signedIn.use(
-        const User(
-          id: 'user-2',
-          username: 'grace',
-          email: 'grace@example.com',
-          role: 'user',
-        ),
-      );
+      signedIn.use(_grace);
       await tester.pump(const Duration(milliseconds: 20));
       signedIn.use(_user());
       await tester.pump(const Duration(milliseconds: 20));
@@ -689,14 +691,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
       rig.container
           .read(_signedInProvider.notifier)
-          .use(
-            const User(
-              id: 'user-2',
-              username: 'grace',
-              email: 'grace@example.com',
-              role: 'user',
-            ),
-          );
+          .use(_grace);
       await tester.pump(const Duration(milliseconds: 20));
       rig.surface.gate = null;
       gate.complete();
@@ -936,14 +931,7 @@ void main() {
 
       rig.container
           .read(_signedInProvider.notifier)
-          .use(
-            const User(
-              id: 'user-2',
-              username: 'grace',
-              email: 'grace@example.com',
-              role: 'user',
-            ),
-          );
+          .use(_grace);
       rig.leave(_newModel);
       await rig.open(_newModel);
 
@@ -1025,14 +1013,7 @@ void main() {
 
       rig.container
           .read(_signedInProvider.notifier)
-          .use(
-            const User(
-              id: 'user-2',
-              username: 'grace',
-              email: 'grace@example.com',
-              role: 'user',
-            ),
-          );
+          .use(_grace);
       rig.leave(_newModel);
       await rig.open(_newModel);
       firstRead.complete();
@@ -1078,14 +1059,7 @@ void main() {
 
       rig.container
           .read(_signedInProvider.notifier)
-          .use(
-            const User(
-              id: 'user-2',
-              username: 'grace',
-              email: 'grace@example.com',
-              role: 'user',
-            ),
-          );
+          .use(_grace);
       await rig.open(_model1);
 
       check(rig.row(_model1, _modelRow('name', _model1Key))?.value)
@@ -1121,14 +1095,7 @@ void main() {
 
       rig.container
           .read(_signedInProvider.notifier)
-          .use(
-            const User(
-              id: 'user-2',
-              username: 'grace',
-              email: 'grace@example.com',
-              role: 'user',
-            ),
-          );
+          .use(_grace);
       // Settings forgets what it drew once another account signs in, and
       // the pages still on screen ask for themselves again.
       rig.container.read(settingsPagesProvider.notifier).clear();
@@ -1504,14 +1471,7 @@ void main() {
           check(rig.surface.drawn.last).equals(editorPage);
           rig.container
               .read(_signedInProvider.notifier)
-              .use(
-                const User(
-                  id: 'user-2',
-                  username: 'grace',
-                  email: 'grace@example.com',
-                  role: 'user',
-                ),
-              );
+              .use(_grace);
           await tester.pump(const Duration(milliseconds: 20));
           final before = rig.surface.drawn.length;
           rig.surface.gate = null;
@@ -1780,14 +1740,7 @@ void main() {
 
       rig.container
           .read(_signedInProvider.notifier)
-          .use(
-            const User(
-              id: 'user-2',
-              username: 'grace',
-              email: 'grace@example.com',
-              role: 'user',
-            ),
-          );
+          .use(_grace);
       // Settings forgets what it drew once another account signs in, and
       // the pages still on screen ask for themselves again.
       rig.container.read(settingsPagesProvider.notifier).clear();
@@ -1825,14 +1778,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
       rig.container
           .read(_signedInProvider.notifier)
-          .use(
-            const User(
-              id: 'user-2',
-              username: 'grace',
-              email: 'grace@example.com',
-              role: 'user',
-            ),
-          );
+          .use(_grace);
       await tester.pump(const Duration(milliseconds: 20));
       rig.surface.gate = null;
       gate.complete();
@@ -2012,14 +1958,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 20));
           rig.container
               .read(_signedInProvider.notifier)
-              .use(
-                const User(
-                  id: 'user-2',
-                  username: 'grace',
-                  email: 'grace@example.com',
-                  role: 'user',
-                ),
-              );
+              .use(_grace);
           await tester.pump(const Duration(milliseconds: 20));
           final before = rig.surface.drawn.length;
           rig.surface.gate = null;

@@ -51,6 +51,8 @@ void main() {
   tearDown(() {
     NativeSheetBridge.instance.debugIsIOSOverride = null;
     NativeSheetBridge.instance.debugResetThemeCache();
+    // The profile menu opens Settings, which the app tells its notices by.
+    NativeSheetBridge.instance.debugSettingsSheetOpen = false;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockDecodedMessageHandler<Object?>(_setThemeChannel, null);

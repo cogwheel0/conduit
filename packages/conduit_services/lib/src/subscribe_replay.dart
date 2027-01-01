@@ -38,10 +38,5 @@ void sendStillOpen(
       events.emitTo(sessionId, changed, refused);
     }
   }
-  const chatRefused = ConduitEventSpecs.chatsChangeRefused;
-  if (events.wantedBy(sessionId, chatRefused.name, null)) {
-    for (final refused in chatRefusals?.takeOwed() ?? const []) {
-      events.emitTo(sessionId, chatRefused, refused);
-    }
-  }
+  chatRefusals?.sendOwed(events, sessionId);
 }

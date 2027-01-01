@@ -413,6 +413,8 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
     NativeSheetBridge.instance.debugIsIOSOverride = true;
+    // A notice shows in the app's window only while no Settings sheet is over it.
+    NativeSheetBridge.instance.debugSettingsSheetOpen = false;
   });
 
   tearDown(() {

@@ -448,10 +448,17 @@ void main() {
         await tester.pumpWidget(_buildHarness(source: '<p>x</p>', open: true));
         await tester.pump();
         await tester.pump();
-        final scripts = tester
+        final view = tester
             .widget<InAppWebView>(find.byType(InAppWebView))
             .platform
-            .params
+            .params;
+        // On an iPhone it is kept from plain http before it has its page.
+        final onIPhone = platform == TargetPlatform.iOS;
+        check(view.initialSettings!.contentBlockers!.isNotEmpty)
+            .equals(onIPhone);
+        check(view.initialData != null).equals(onIPhone);
+        view.onLoadStart!(_LatePage(), null);
+        final scripts = view
             .initialUserScripts!
             .where(
               (script) =>

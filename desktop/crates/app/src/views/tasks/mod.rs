@@ -306,7 +306,7 @@ impl TasksPane {
         let id = id.to_string();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
             if ask.await {
-                cx.update(|cx| tasks.update(cx, |t, cx| t.delete(&id, cx)));
+                cx.update(|cx| tasks.update(cx, |t, cx| t.delete(&id, &name, cx)));
             }
         })
         .detach();
@@ -948,7 +948,6 @@ impl TasksPane {
                 .into_any_element();
         };
         let progress = store.progress.get(&id).cloned();
-        let busy = store.busy;
         let runs = store.runs.clone();
         let runs_more = store.runs_more;
         let runs_loading = store.runs_loading;
@@ -1006,7 +1005,7 @@ impl TasksPane {
                                     l.scheduled_task_active_label(),
                                     summary.active,
                                 )
-                                .disabled(busy || running)
+                                .disabled(running)
                                 .on_click(Rc::new({
                                     let on = summary.active;
                                     move |_, _, cx| {
@@ -1026,7 +1025,7 @@ impl TasksPane {
                     .child(
                         Button::new("tasks-run", l.scheduled_task_run_now())
                             .icon(IconName::Play)
-                            .disabled(running || busy)
+                            .disabled(running)
                             .on_click(Rc::new(move |_, _, cx| {
                                 let id = run_id.clone();
                                 let _ = run_e.update(cx, |p, cx| p.run(&id, cx));
@@ -1044,7 +1043,6 @@ impl TasksPane {
                     .child(
                         Button::new("tasks-delete", l.desktop_delete_ellipsis())
                             .danger()
-                            .disabled(busy)
                             .on_click(Rc::new(move |_, window, cx| {
                                 let id = delete_id.clone();
                                 let _ = delete_e.update(cx, |p, cx| p.delete(&id, window, cx));

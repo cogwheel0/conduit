@@ -797,8 +797,7 @@ void main() {
         });
       }
 
-      testWidgets('a deleted task stays deleted but does not close the '
-          'page for the new account', (tester) async {
+      testWidgets('a deleted task is not told to the new one', (tester) async {
         final session = await pumpAutomations(tester);
         await session.open(_pageA);
         final hold = session.wire.hold(
@@ -808,12 +807,13 @@ void main() {
 
         final change = session.module.handleChange(_row('delete'), true, _l10n);
         await reach(tester, hold);
+        expect(session.closed, [_pageA]);
         session.switchAccount();
         hold.release();
         await session.settle(change);
 
         expect(session.wire.where('DELETE', '/a/delete'), hasLength(1));
-        expect(session.closed, isEmpty);
+        expect(find.textContaining('Digest'), findsNothing);
       });
     });
 
@@ -847,6 +847,7 @@ void main() {
           _l10n,
         );
         await reach(tester, hold);
+        expect(session.closed, [_ownA]);
         await session.leave(_ownA);
 
         if (reopened == 'before') await session.open(_ownA);
@@ -854,7 +855,7 @@ void main() {
         await session.settle(change);
         if (reopened == 'after') await session.open(_ownA);
 
-        expect(session.closed, isEmpty);
+        expect(session.closed, [_ownA]);
         for (final page in [_pageA, _ownA]) {
           expect(session.titles(page), [_l10n.scheduledTasksNotFound]);
         }

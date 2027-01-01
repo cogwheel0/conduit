@@ -2,6 +2,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, isChatStreamingProvider;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show undoLastHermesTurn;
+import 'package:conduit_core/features/hermes/models/hermes_config.dart'
+    show hermesConnectionIdentity;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -13,7 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/utils/chat_copying.dart';
+import '../../../shared/utils/chat_action_notices.dart';
 import '../../../shared/utils/ui_utils.dart';
 import 'hermes_session_tile.dart' show openHermesSession;
 
@@ -115,18 +117,31 @@ Future<void> undoLastHermesTurnInChat(BuildContext context) async {
   // the app's providers, not the reply's.
   final report = Navigator.of(context, rootNavigator: true).context;
   final providers = ProviderScope.containerOf(context, listen: false);
+  final sessionId = providers
+      .read(activeConversationProvider)
+      ?.metadata['hermesSessionId'];
+  if (sessionId is! String) return;
+  final ended = startHermesUndo(context, sessionId);
+  if (ended == null) return;
+  // Another connection has nothing to hear of it.
+  Object connection() =>
+      hermesConnectionIdentity(providers.read(hermesConfigProvider));
+  final asked = connection();
+  bool isTold() => report.mounted && connection() == asked;
   try {
     final undone = await undoLastHermesTurn(providers);
-    if (undone && report.mounted) {
+    ended();
+    if (undone && isTold()) {
       UiUtils.showMessage(report, l10n.hermesUndoLastTurnDone);
     }
   } catch (error) {
+    ended();
     DebugLogger.error(
       'undo-last-turn-failed',
       scope: 'hermes/sessions',
       data: {'errorType': error.runtimeType.toString()},
     );
-    if (report.mounted) {
+    if (isTold()) {
       UiUtils.showMessage(report, l10n.hermesUndoLastTurnFailed, isError: true);
     }
   }
