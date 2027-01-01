@@ -211,6 +211,7 @@ impl FormSheet {
     }
 
     pub fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy || !self.filled(cx) {
             return;
         }

@@ -73,7 +73,7 @@ class NoteMergeWriteResult {
 /// `attachedDatabase.outboxDao` whose `enqueue` opens no transaction of its own.
 @DriftAccessor(tables: [Notes])
 class NotesDao extends DatabaseAccessor<AppDatabase>
-    with _$NotesDaoMixin, _NoteReads {
+    with _$NotesDaoMixin, _NoteReads, LastingWatches {
   NotesDao(super.db);
 
   static const Uuid _uuid = Uuid();
@@ -105,7 +105,9 @@ AND (
   /// Note [id] as it is stored, and each time a note changes; null for none.
   /// Not a query's own `watch`: that leaves a timer behind when it is left,
   /// which a widget test does not end with.
-  Stream<NoteRow?> watchNote(String id) => Stream.multi((out) {
+  Stream<NoteRow?> watchNote(String id) => lastingWatch(() => _watchNote(id));
+
+  Stream<NoteRow?> _watchNote(String id) => Stream.multi((out) {
     Future<void> read() async {
       try {
         out.add(await getNote(id));

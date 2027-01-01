@@ -14,9 +14,11 @@ import '../../../core/services/haptic_service.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../l10n/app_localizations_en.dart';
+import '../../../shared/utils/chat_copying.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
@@ -163,13 +165,29 @@ class HermesSessionTile extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     String owner,
-  ) {
-    return runHermesSessionAction(
+  ) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final copied = startHermesSessionCopy(context, session.id);
+    if (copied == null) return;
+    await runHermesSessionAction(
       context,
       AppLocalizations.of(context)!.hermesSessionForkFailed,
-      () {
-        requireHermesSessionOwner(ref, owner);
-        return ref.read(hermesSessionsProvider.notifier).fork(session.id);
+      () async {
+        try {
+          requireHermesSessionOwner(ref, owner);
+          final copy = await ref
+              .read(hermesSessionsProvider.notifier)
+              .fork(session.id);
+          if (copy == null) return;
+          // It is made, and there once the list, read again for it, has it.
+          try {
+            await readFirstAnswer(container, hermesSessionsProvider);
+          } catch (_) {
+            // The list says itself that it could not be read.
+          }
+        } finally {
+          copied();
+        }
       },
     );
   }

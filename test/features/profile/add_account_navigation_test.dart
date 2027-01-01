@@ -217,7 +217,11 @@ void main() {
   testWidgets('leaves the sign-in pages for chat when the sign-in lands '
       'back in the account it was added from', (tester) async {
     PreferencesStore.debugOverride(
-      InMemoryKeyValueStore({PreferenceKeys.activeServerId: _added.id}),
+      InMemoryKeyValueStore({
+        PreferenceKeys.activeServerId: _active.id,
+        // It was in use before.
+        PreferenceKeys.openWebUiAccountSummaries: '{"${_active.id}": {}}',
+      }),
     );
     addTearDown(PreferencesStore.debugReset);
     container.read(openWebUiDuplicateAccountReconcilerProvider);
@@ -226,6 +230,7 @@ void main() {
     await tester.pumpAndSettle();
     // The first attempt makes the new account active, signed out.
     active = _added;
+    await PreferencesStore.put(PreferenceKeys.activeServerId, _added.id);
     auth = AuthNavigationState.needsLogin;
     router.refresh();
     await tester.pumpAndSettle();

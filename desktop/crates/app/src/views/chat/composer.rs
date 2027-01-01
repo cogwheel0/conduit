@@ -1377,6 +1377,7 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let used = used.refused_by(error);
         if !self.composer.read(cx).takes_back(&used) {
             self.message_kept(&used, cx);
             self.composer.update(cx, |c, cx| c.let_go(&used, cx));
@@ -3381,6 +3382,7 @@ pub fn join_dictated(base: &str, words: &str) -> String {
 fn code_interpreter_reason(block: &str, l10n: &crate::l10n::L10n) -> String {
     match block {
         "unsupportedEngine" => l10n.code_interpreter_browser_engine(),
+        "terminalActive" => l10n.code_interpreter_terminal_on(),
         _ => l10n.code_interpreter_unavailable(),
     }
 }

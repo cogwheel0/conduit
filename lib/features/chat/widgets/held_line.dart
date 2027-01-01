@@ -219,6 +219,14 @@ bool _visitTexts(
   double top,
   bool Function(RenderParagraph text, double top) visit,
 ) {
+  // A code block is marked again while its row is laid out: what it measures then is of
+  // the last time, which only a debug build refuses to say.
+  var isMarked = false;
+  assert(() {
+    isMarked = box.debugNeedsLayout;
+    return true;
+  }());
+  if (isMarked) return true;
   if (box is RenderParagraph) return visit(box, top);
   var more = true;
   // Leaves out what is there and not shown.

@@ -29,13 +29,14 @@ use conduit_protocol::{
     ComputerView, ComputerViewState, Event, StopTurn, events, methods,
 };
 use futures::StreamExt as _;
-use futures::channel::mpsc;
+use futures::channel::{mpsc, oneshot};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Action, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, Focusable as _, FontWeight,
-    Global, Role, SharedString, Subscription, Task, Window, WindowBounds, div, px, size,
+    Global, Role, SharedString, Subscription, Task, WeakEntity, Window, WindowBounds, div, px,
+    size,
 };
 use gpui_webview::WebView;
 use serde_json::json;
@@ -121,6 +122,19 @@ pub struct OpenComputer(
 
 impl Global for OpenComputer {}
 
+/// Loads the viewer's page. The answer comes where its rules can't be set, and the page
+/// is not loaded then.
+type LoadPage = Box<dyn Fn(&App) -> Option<oneshot::Receiver<()>>>;
+
+/// The viewer's page, as the window gets it.
+struct Viewer {
+    /// None in a test.
+    webview: Option<Entity<WebView>>,
+    load: LoadPage,
+    /// What the page says, and (`Err`) that it has loaded.
+    notes: mpsc::UnboundedReceiver<Result<ViewerNote, ()>>,
+}
+
 pub struct ComputerWindow {
     stores: Stores,
     target: ComputerTarget,
@@ -147,9 +161,13 @@ pub struct ComputerWindow {
     can_back: bool,
     can_forward: bool,
     tabs: Vec<ComputerTab>,
-    webview: Entity<WebView>,
+    webview: Option<Entity<WebView>>,
+    load_page: LoadPage,
     /// The page has loaded: the viewer can start.
     loaded: bool,
+    /// Its rules could not be set: the next open loads it anew.
+    page_refused: bool,
+    _page_rules: Option<Task<()>>,
     address: Entity<InputState>,
     shortcut: Entity<InputState>,
     shortcut_open: bool,
@@ -160,6 +178,131 @@ pub struct ComputerWindow {
 }
 
 impl ComputerWindow {
+    fn new(
+        stores: Stores,
+        target: ComputerTarget,
+        status: ComputerStatus,
+        port: Option<u16>,
+        viewer: Viewer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut notes = viewer.notes;
+        let address = cx.new(|cx| InputState::new(window, cx));
+        let shortcut = cx.new(|cx| InputState::new(window, cx));
+        let preferred = if status.desktop && port.is_none() {
+            ComputerSurfaceKind::Desktop
+        } else {
+            ComputerSurfaceKind::Browser
+        };
+        let working = matches!(&target, ComputerTarget::Chat(chat) if chat_streaming(chat, cx));
+        let events = cx.spawn(async move |this, cx| {
+            while let Some(note) = notes.next().await {
+                let alive = this
+                    .update(cx, |w: &mut ComputerWindow, cx| match note {
+                        Ok(note) => w.on_viewer(note, cx),
+                        Err(()) => {
+                            w.loaded = true;
+                            w.start_viewer(cx);
+                        }
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        });
+        if let ComputerTarget::Chat(chat) = &target {
+            stores.connection.update(cx, |c, _| {
+                c.subscribe(
+                    "computer",
+                    &[events::TURN_STARTED, events::TURN_FINISHED],
+                    vec![chat.clone()],
+                )
+            });
+        }
+        let subscriptions = vec![
+            cx.observe(&stores.app_settings, |w: &mut ComputerWindow, s, cx| {
+                let on = s.read(cx).settings().computer_enabled;
+                if on != w.computer_setting {
+                    w.computer_setting = on;
+                    if matches!(w.target, ComputerTarget::Terminal(_)) {
+                        w.load_status(cx);
+                    }
+                }
+            }),
+            cx.subscribe(
+                &stores.connection,
+                |w: &mut ComputerWindow, _, e: &ConnectionEvent, cx| {
+                    if let ConnectionEvent::Daemon(event) = e {
+                        match event.as_ref() {
+                            Event::TurnStarted(t) if w.target.driven_by(&t.chat_id) => {
+                                w.set_working(true, cx)
+                            }
+                            Event::TurnFinished(t) if w.target.driven_by(&t.chat_id) => {
+                                w.set_working(false, cx)
+                            }
+                            _ => {}
+                        }
+                    }
+                },
+            ),
+            cx.subscribe(&address, |w: &mut ComputerWindow, _, e: &InputEvent, cx| {
+                if let InputEvent::PressEnter { .. } = e {
+                    w.navigate(cx);
+                }
+            }),
+            cx.subscribe(
+                &shortcut,
+                |w: &mut ComputerWindow, _, e: &InputEvent, cx| {
+                    if let InputEvent::PressEnter { .. } = e {
+                        w.send_shortcut(cx);
+                    }
+                },
+            ),
+        ];
+        let mut w = ComputerWindow {
+            stores: stores.clone(),
+            target: target.clone(),
+            browser: BrowserMemory::for_port(port),
+            computer_setting: stores.app_settings.read(cx).settings().computer_enabled,
+            status,
+            surface: preferred,
+            view: None,
+            phase: Phase::Connecting,
+            working,
+            stopping: false,
+            controlling: false,
+            zoomed: false,
+            audio_available: false,
+            audio_on: false,
+            desktop_site: false,
+            lower_data: false,
+            url: String::new(),
+            title: String::new(),
+            can_back: false,
+            can_forward: false,
+            tabs: vec![],
+            webview: viewer.webview,
+            load_page: viewer.load,
+            loaded: false,
+            page_refused: false,
+            _page_rules: None,
+            address,
+            shortcut,
+            shortcut_open: false,
+            generation: 0,
+            _tasks: vec![events],
+            _subscriptions: subscriptions,
+        };
+        w.load_page(cx);
+        w.open_surface(None, false, cx);
+        if matches!(target, ComputerTarget::Terminal(_)) {
+            w.load_status(cx);
+        }
+        w
+    }
+
     pub fn phase(&self) -> &Phase {
         &self.phase
     }
@@ -181,14 +324,41 @@ impl ComputerWindow {
     }
 
     fn eval(&self, js: &str, cx: &App) {
-        if let Err(e) = self.webview.read(cx).raw().evaluate_script(js) {
+        let Some(webview) = &self.webview else { return };
+        if let Err(e) = webview.read(cx).raw().evaluate_script(js) {
             log::warn!("computer viewer: {e}");
         }
+    }
+
+    fn load_page(&mut self, cx: &mut Context<Self>) {
+        self.page_refused = false;
+        self._page_rules = (self.load_page)(cx).map(|refused| {
+            cx.spawn(async move |this: WeakEntity<Self>, cx| {
+                if refused.await.is_ok() {
+                    this.update(cx, |w, cx| w.page_cannot_load(cx)).ok();
+                }
+            })
+        });
+    }
+
+    /// Without its page the window shows nothing: it says so, with Retry, and keeps
+    /// no view open.
+    fn page_cannot_load(&mut self, cx: &mut Context<Self>) {
+        self.page_refused = true;
+        // An open still under way ends its view when it lands.
+        self.generation += 1;
+        self.close_view(cx);
+        self.phase = Phase::Unavailable;
+        self.controlling = false;
+        cx.notify();
     }
 
     /// Opens the selected surface (or, for the Browser, `tab` / a new
     /// tab), closing the view before it.
     fn open_surface(&mut self, tab: Option<String>, new_tab: bool, cx: &mut Context<Self>) {
+        if self.page_refused {
+            self.load_page(cx);
+        }
         self.generation += 1;
         let generation = self.generation;
         self.close_view(cx);
@@ -1035,7 +1205,7 @@ impl Render for ComputerWindow {
                     .flex_1()
                     .min_h_0()
                     .bg(r.content)
-                    .child(self.webview.clone())
+                    .children(self.webview.clone())
                     .children(overlay),
             )
     }
@@ -1110,7 +1280,7 @@ fn open_target(
     options.window_min_size = Some(size(px(560.), px(420.)));
     let opened_for = target.clone();
     let opened = open_window_clear_root(options, cx, move |window, cx| {
-        let (tx, mut rx) = mpsc::unbounded::<Result<ViewerNote, ()>>();
+        let (tx, rx) = mpsc::unbounded::<Result<ViewerNote, ()>>();
         let (ipc, loaded) = (tx.clone(), tx);
         let builder = wry::WebViewBuilder::new()
             .with_incognito(true)
@@ -1132,123 +1302,14 @@ fn open_target(
                 }
             });
         let webview = cx.new(|cx| {
-            let webview =
-                WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
-            crate::shell::web_media::guard(webview.raw());
-            webview
+            WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS")
         });
-        load_viewer(&webview, cx);
-        let address = cx.new(|cx| InputState::new(window, cx));
-        let shortcut = cx.new(|cx| InputState::new(window, cx));
-        let preferred = if status.desktop && port.is_none() {
-            ComputerSurfaceKind::Desktop
-        } else {
-            ComputerSurfaceKind::Browser
+        let viewer = Viewer {
+            load: load_viewer(webview.clone()),
+            webview: Some(webview),
+            notes: rx,
         };
-        let working = matches!(&target, ComputerTarget::Chat(chat) if chat_streaming(chat, cx));
-        cx.new(|cx| {
-            let events = cx.spawn(async move |this, cx| {
-                while let Some(note) = rx.next().await {
-                    let alive = this
-                        .update(cx, |w: &mut ComputerWindow, cx| match note {
-                            Ok(note) => w.on_viewer(note, cx),
-                            Err(()) => {
-                                w.loaded = true;
-                                w.start_viewer(cx);
-                            }
-                        })
-                        .is_ok();
-                    if !alive {
-                        break;
-                    }
-                }
-            });
-            if let ComputerTarget::Chat(chat) = &target {
-                stores.connection.update(cx, |c, _| {
-                    c.subscribe(
-                        "computer",
-                        &[events::TURN_STARTED, events::TURN_FINISHED],
-                        vec![chat.clone()],
-                    )
-                });
-            }
-            let subscriptions = vec![
-                cx.observe(&stores.app_settings, |w: &mut ComputerWindow, s, cx| {
-                    let on = s.read(cx).settings().computer_enabled;
-                    if on != w.computer_setting {
-                        w.computer_setting = on;
-                        if matches!(w.target, ComputerTarget::Terminal(_)) {
-                            w.load_status(cx);
-                        }
-                    }
-                }),
-                cx.subscribe(
-                    &stores.connection,
-                    |w: &mut ComputerWindow, _, e: &ConnectionEvent, cx| {
-                        if let ConnectionEvent::Daemon(event) = e {
-                            match event.as_ref() {
-                                Event::TurnStarted(t) if w.target.driven_by(&t.chat_id) => {
-                                    w.set_working(true, cx)
-                                }
-                                Event::TurnFinished(t) if w.target.driven_by(&t.chat_id) => {
-                                    w.set_working(false, cx)
-                                }
-                                _ => {}
-                            }
-                        }
-                    },
-                ),
-                cx.subscribe(&address, |w: &mut ComputerWindow, _, e: &InputEvent, cx| {
-                    if let InputEvent::PressEnter { .. } = e {
-                        w.navigate(cx);
-                    }
-                }),
-                cx.subscribe(
-                    &shortcut,
-                    |w: &mut ComputerWindow, _, e: &InputEvent, cx| {
-                        if let InputEvent::PressEnter { .. } = e {
-                            w.send_shortcut(cx);
-                        }
-                    },
-                ),
-            ];
-            let mut w = ComputerWindow {
-                stores: stores.clone(),
-                target: target.clone(),
-                browser: BrowserMemory::for_port(port),
-                computer_setting: stores.app_settings.read(cx).settings().computer_enabled,
-                status,
-                surface: preferred,
-                view: None,
-                phase: Phase::Connecting,
-                working,
-                stopping: false,
-                controlling: false,
-                zoomed: false,
-                audio_available: false,
-                audio_on: false,
-                desktop_site: false,
-                lower_data: false,
-                url: String::new(),
-                title: String::new(),
-                can_back: false,
-                can_forward: false,
-                tabs: vec![],
-                webview,
-                loaded: false,
-                address,
-                shortcut,
-                shortcut_open: false,
-                generation: 0,
-                _tasks: vec![events],
-                _subscriptions: subscriptions,
-            };
-            w.open_surface(None, false, cx);
-            if matches!(target, ComputerTarget::Terminal(_)) {
-                w.load_status(cx);
-            }
-            w
-        })
+        cx.new(|cx| ComputerWindow::new(stores, target, status, port, viewer, window, cx))
     });
     match opened {
         Ok((handle, view)) => {
@@ -1283,42 +1344,27 @@ fn chat_streaming(chat_id: &str, cx: &App) -> bool {
         .is_some_and(|s| s.chat_id() == chat_id && s.is_streaming())
 }
 
-/// Loads the viewer page with mobile's origin (`loadHTMLString:baseURL:`).
-fn load_viewer(webview: &Entity<WebView>, cx: &App) {
-    #[cfg(target_os = "macos")]
-    {
-        use objc2_foundation::{NSString, NSURL};
-        use wry::WebViewExtMacOS as _;
-        let view = webview.read(cx).raw().webview();
-        let html = NSString::from_str(&document());
-        let base = NSURL::URLWithString(&NSString::from_str(&format!("{ORIGIN}/index.html")));
-        // SAFETY: a plain WKWebView load on the main thread.
-        unsafe {
-            let _ = view.loadHTMLString_baseURL(&html, base.as_deref());
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = webview.read(cx).raw().load_html(&document());
-    }
+/// Loads the viewer page into `webview`, with mobile's origin, each time it is called.
+#[cfg(target_os = "macos")]
+fn load_viewer(webview: Entity<WebView>) -> LoadPage {
+    let held = std::cell::RefCell::new(None);
+    Box::new(move |cx| {
+        let address = format!("{ORIGIN}/index.html");
+        let page = crate::shell::web_gate::shut_to(webview.read(cx).raw(), Some(&address), None);
+        page.load(&document());
+        let refused = page.refused();
+        *held.borrow_mut() = Some(page);
+        refused
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn load_viewer(webview: Entity<WebView>) -> LoadPage {
+    Box::new(move |cx| {
+        crate::shell::web_gate::load(webview.read(cx).raw(), &document());
+        None
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A tab the window asked for by name that still waits to be taken over
-    /// is not activated again: the window would ask for ever.
-    #[test]
-    fn a_named_tab_still_waiting_is_unavailable_not_reselected() {
-        assert_eq!(
-            view_phase(ComputerViewState::Inactive, true),
-            Phase::BrowserUnavailable
-        );
-        assert_eq!(
-            view_phase(ComputerViewState::Inactive, false),
-            Phase::Inactive
-        );
-        assert_eq!(view_phase(ComputerViewState::Empty, false), Phase::Empty);
-    }
-}
+mod tests;

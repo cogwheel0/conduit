@@ -204,6 +204,9 @@
   "chatQueuedSnackBar": "Nachricht eingereiht. Sie wird gesendet, sobald der Server erreichbar ist.",
   "noteConflictCopySuffix": " (Konfliktkopie)",
   "noteConflictCopyBadge": "Konfliktkopie",
+  "noteShownInCopy": "Der hier gezeigte Text ist in einer Konfliktkopie. Die Notiz selbst hat die andere Version.",
+  "noteCopyKept": "Diese Notiz wurde an zwei Stellen geändert. Die andere Version ist in einer Konfliktkopie.",
+  "noteOpenCopy": "Kopie öffnen",
   "ok": "OK",
   "inputField": "Eingabefeld",
   "checkConnection": "Verbindung prüfen",
@@ -1330,6 +1333,16 @@
   "terminalNoServersConfigured": "Keine Terminal-Server verfügbar.",
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
+  },
+  "agentMachineOnly": "Dieser Agent läuft auf {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
   },
   "folderMachineOnly": "In diesem Ordner kann nur {machine} verwendet werden",
   "@folderMachineOnly": {
@@ -4099,12 +4112,14 @@
   "chatBranchMessageMissing": "Diese Version ist nicht mehr verfügbar.",
   "chatForkOffline": "Geh online, um diesen Chat abzuzweigen.",
   "chatForkForbidden": "Dein Konto kann keine Chats abzweigen.",
+  "chatDuplicateForbidden": "Dein Konto kann keine Chats duplizieren.",
   "chatForkSourceMissing": "Der Server hat diesen Chat nicht mehr.",
   "chatForkUnsupported": "Dieser Server kann keine Chats abzweigen.",
   "chatForkFailed": "Der Chat konnte nicht abgezweigt werden. Versuche es erneut.",
   "codeInterpreter": "Code-Interpreter",
   "codeInterpreterDescription": "Führe Code auf dem Server aus, um Daten zu analysieren und Dateien zu erstellen.",
   "codeInterpreterBrowserEngine": "Dieser Server führt Code im Webbrowser aus, was Conduit noch nicht kann.",
+  "codeInterpreterTerminalOn": "Schalte zuerst das Terminal aus",
   "codeInterpreterUnavailable": "Für diesen Server, dieses Konto oder dieses Modell nicht verfügbar.",
   "folderProjectSettings": "Ordnereinstellungen",
   "folderProjectSettingsDescription": "Standardwerte für neue Chats in diesem Ordner. Der Server wendet Wissen und System-Prompt auf jeden Chat darin an.",
@@ -4920,6 +4935,7 @@
   "libreChatChangeServer": "Anderen Server verwenden",
   "libreChatSessionEnded": "Deine Sitzung auf {server} ist abgelaufen. Melde dich erneut an.",
   "libreChatDuplicateChat": "Chat duplizieren",
+  "chatCopying": "Wird dupliziert…",
   "libreChatCopyFailed": "Der Chat konnte nicht kopiert werden. Prüfe deine Verbindung und versuche es erneut.",
   "libreChatMemoryKeyLabel": "Schlüssel",
   "libreChatMemoryKeyHint": "z. B. vorlieben",

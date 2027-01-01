@@ -9,7 +9,7 @@
 //! in-app web view (`onPermissionRequest` → DENY, and flutter_inappwebview's
 //! default is DENY), so the Mac does too.
 //!
-//! [`guard`] runs after every web view is built: it puts the app's decision
+//! [`guard`] runs after every web view is built ([`super::web_gate`]): it puts the app's decision
 //! ([`decision`]) on wry's delegate class (once, for every wry web view,
 //! built before or after), and if that class ever cannot be found, gives
 //! that web view a delegate of the app's own that only denies. A call's page
@@ -32,9 +32,9 @@ pub fn decision(call_page: bool, scheme: Option<&str>, main_frame: bool, kind: i
     if call_microphone { GRANT } else { DENY }
 }
 
-/// Puts the app's media decision on `webview` (see the module). Call it
-/// right after building any web view.
-pub fn guard(webview: &wry::WebView) {
+/// Puts the app's media decision on `webview` (see the module). The gate every web
+/// view goes through calls it ([`super::web_gate`]).
+pub(super) fn guard(webview: &wry::WebView) {
     #[cfg(target_os = "macos")]
     mac::guard(webview);
     #[cfg(not(target_os = "macos"))]
@@ -359,7 +359,7 @@ pub(crate) mod mac {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -382,7 +382,7 @@ mod tests {
     /// [text] without its comments, so a comment naming the guard (a TODO)
     /// never counts as one: line comments and block comments outside
     /// string literals become blanks.
-    fn code_only(text: &str) -> String {
+    pub(crate) fn code_only(text: &str) -> String {
         let mut out = String::with_capacity(text.len());
         let mut chars = text.chars().peekable();
         let mut in_string = false;
@@ -448,44 +448,5 @@ mod tests {
         let code = code_only(text);
         assert!(!code.contains("web_media::guard("), "{code}");
         assert!(code.contains("b(\"//\")"), "{code}");
-    }
-
-    /// Every place the app builds a web view puts the media policy on it.
-    #[test]
-    fn every_web_view_the_app_builds_is_guarded() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut unguarded = vec![];
-        let mut stack = vec![root];
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    stack.push(path);
-                    continue;
-                }
-                if path.extension().is_none_or(|e| e != "rs")
-                    || path.ends_with("web_media.rs")
-                    // Builds one without the guard on purpose, to check
-                    // that wry's own delegate denies too.
-                    || path.ends_with("web_media_fixture.rs")
-                {
-                    continue;
-                }
-                let text = code_only(&std::fs::read_to_string(&path).unwrap());
-                let builds = text.matches("build_as_child(").count()
-                    + text.matches("WebView::build(").count();
-                let guards = text.matches("web_media::guard(").count();
-                if builds > guards {
-                    unguarded.push(format!(
-                        "{} ({builds} builds, {guards} guards)",
-                        path.display()
-                    ));
-                }
-            }
-        }
-        assert!(
-            unguarded.is_empty(),
-            "web views built without the media policy: {unguarded:#?}"
-        );
     }
 }

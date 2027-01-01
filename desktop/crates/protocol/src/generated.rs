@@ -3740,6 +3740,10 @@ pub enum StatusPhrase {
     HermesToolFailed,
     #[serde(rename = "processing")]
     Processing,
+    /// The answer went without `MessageStatusDto.tool`, which the user is not
+    /// signed in to. The description is the server's own line for it.
+    #[serde(rename = "toolLeftOut")]
+    ToolLeftOut,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -3752,11 +3756,12 @@ pub enum StatusPhrase {
 pub struct MessageStatusDto {
     /// What the line reads, worded as Open WebUI's client words it.
     pub description: String,
-    /// When `description` is core's own wording rather than Open WebUI's:
-    /// which, for the window to word in its own language.
+    /// When `description` is core's own wording rather than Open WebUI's, or
+    /// core has better words than the server's: which, for the window to word in
+    /// its own language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<StatusPhrase>,
-    /// The tool `hermesToolFailed` names.
+    /// The tool `hermesToolFailed` or `toolLeftOut` names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     /// How many sources `sourcesRetrieved` found.
@@ -8039,9 +8044,10 @@ pub struct ComposerOptions {
     /// a Hermes or a LibreChat one, and for a chat that is open already.
     #[serde(default)]
     pub chat_in_folder: bool,
-    /// The machine the chat's folder holds every chat in it to (Open WebUI
-    /// 0.13.5), which its turns run on whatever the account selects: the
-    /// Terminal section offers no other. Null when the folder fixes none.
+    /// The machine the chat's turns run on whatever the account selects, so the
+    /// Terminal section offers no other: a coding agent's own, or the one that the
+    /// chat's folder holds every chat in it to (Open WebUI 0.13.5). Null where a
+    /// terminal can be chosen, as in a new chat in which an agent was only picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_terminal: Option<FolderTerminal>,
 }
@@ -8153,17 +8159,21 @@ pub struct ComparisonFeaturesDto {
     pub images: Vec<String>,
 }
 
-/// A folder's machine, which every chat in the folder runs on.
+/// The one machine a chat's turns run on: the one its folder fixes, or its coding
+/// agent's own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderTerminal {
     /// The terminal (as `terminal.select` names it) the chat runs on; null
-    /// when the account cannot use the folder's machine, so its turns run on
-    /// none.
+    /// when the account cannot use the machine, so its turns run on none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// The machine's name, else its id.
     pub name: String,
+    /// It is the coding agent's own, whatever the folder fixes: say that the agent
+    /// runs there, and not that the folder allows no other.
+    #[serde(default)]
+    pub of_agent: bool,
 }
 
 /// A knowledge base, as the `#` menu lists it.
@@ -13073,6 +13083,9 @@ pub struct HermesSideTaskStart {
     /// `btw` or `background`.
     pub kind: String,
     pub text: String,
+    /// The command as it stood in the message box (`/bg Which tide?`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
 }
 
 /// Params for `hermes.work.dismiss`: one of `chatId`'s side tasks.
@@ -13408,6 +13421,10 @@ pub struct HermesCompact {
     /// What the summary should keep in view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<String>,
+    /// The command as it stood in the message box. Null for a compaction asked for
+    /// elsewhere, whose `focus` is none of the chat's draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
 }
 
 /// How a compaction ended.
@@ -35598,7 +35615,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8cb1f28bb27b, // dto FolderSettings
     0x105354c0ec86, // dto FolderSummary
     0x8acf7a519949, // dto FolderTagCountDto
-    0x8df501de5742, // dto FolderTerminal
+    0xb469a183286f, // dto FolderTerminal
     0x66d8252ec0d6, // dto FolderUpdate
     0x465a7f0cbd88, // dto ForkChat
     0x97f67676516f, // dto GeneratedTitle
@@ -35630,7 +35647,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5fbfd4741a38, // dto HermesCheckpointsQuery
     0xcf69904b7599, // dto HermesClarifyAnswer
     0xf1d9953860b8, // dto HermesCommandDto
-    0xd15b674368ec, // dto HermesCompact
+    0x2400ec379ec2, // dto HermesCompact
     0xa742ce0dd02b, // dto HermesCompactResultDto
     0x1f41ff58507c, // dto HermesCompleteRequest
     0x004dceb26e22, // dto HermesCompletionDto
@@ -35737,7 +35754,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x16df770505e8, // dto HermesSettingsEdit
     0x64354808cd8d, // dto HermesSideTaskDto
     0x4dcf2148e5a9, // dto HermesSideTaskRef
-    0xf24ac119be39, // dto HermesSideTaskStart
+    0x4aec7b0b86ef, // dto HermesSideTaskStart
     0xde9306a25447, // dto HermesSignInRequest
     0xbf3e730f95b5, // dto HermesSkillDto
     0xce2ed7597959, // dto HermesStatus
@@ -36292,7 +36309,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5d0d2e31c709, // enum SpeechPlayerState
     0x16ac4a37b6d9, // enum SpeechReportKind
     0x6228b8f8629b, // enum SpeechStatus
-    0xc77ca7a6fdd3, // enum StatusPhrase
+    0x9d198fd196b5, // enum StatusPhrase
     0x1cf32c08e7af, // enum SubAgentOutcome
     0xf259e274e111, // enum TerminalFileOp
     0x5776ee96e3cc, // enum TerminalPortsOpen

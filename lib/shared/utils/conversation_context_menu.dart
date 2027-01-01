@@ -8,7 +8,8 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
-import 'package:conduit/shared/utils/not_reached_message.dart';
+import 'package:conduit/shared/utils/chat_copying.dart';
+import 'package:conduit/shared/utils/server_said_text.dart';
 import 'package:conduit/shared/widgets/measure_size.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -381,7 +382,9 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   }
 
   Future<void> duplicateConversation() async {
-    final failed = l10n.libreChatCopyFailed;
+    final copied = startChatCopy(context, selectionId);
+    if (copied == null) return;
+    final failed = l10n.hermesContinueInCopyFailed;
     // The copy opens unless the user has moved on (another chat, another
     // account, or a chat still opening) while it was made: it is then only
     // listed.
@@ -439,6 +442,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       final result = await ref
           .read(conversationSelectionProvider.notifier)
           .select(copy);
+      copied();
       switch (result.disposition) {
         case ConversationSelectionDisposition.committed:
           NavigationService.router.go(Routes.chat);
@@ -452,20 +456,24 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           break;
       }
     } on ChatBranchException catch (error) {
+      copied();
       if (!context.mounted) return;
       await _showConversationError(
         context,
         switch (error.reason) {
           ChatBranchFailure.responseRunning => l10n.chatBranchWaitForResponse,
           ChatBranchFailure.responseWaiting => l10n.chatBranchWaitForSend,
-          ChatBranchFailure.forkForbidden => l10n.chatForkForbidden,
+          ChatBranchFailure.forkForbidden => l10n.chatDuplicateForbidden,
           _ => failed,
         },
         error,
       );
     } catch (error) {
+      copied();
       if (!context.mounted) return;
       await _showConversationError(context, failed, error);
+    } finally {
+      copied();
     }
   }
 
@@ -1017,7 +1025,8 @@ Future<void> _confirmAndDeleteConversation(
   }
 }
 
-/// Says [message], or that the server was not reached when [error] is that.
+/// Says [message] with what the server said of it, or that the server was not
+/// reached when [error] is that.
 Future<void> _showConversationError(
   BuildContext context,
   String message, [
@@ -1030,7 +1039,7 @@ Future<void> _showConversationError(
     context,
     title: l10n.errorMessage,
     content: Text(
-      failedOrNotReached(l10n, error, message),
+      chatActionFailed(l10n, error, message),
       style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
     ),
     actions: [

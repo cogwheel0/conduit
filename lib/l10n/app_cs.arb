@@ -3056,6 +3056,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "Tento agent běží na {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "V této složce lze použít jen {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -5374,6 +5384,9 @@
   "workspaceValveEnabled": "Zapnuto",
   "workspaceValveDisabled": "Vypnuto",
   "noteConflictCopyBadge": "Konfliktní kopie",
+  "noteShownInCopy": "Zde zobrazený text je v konfliktní kopii. Samotná poznámka má druhou verzi.",
+  "noteCopyKept": "Tato poznámka byla změněna na dvou místech. Druhá verze je v konfliktní kopii.",
+  "noteOpenCopy": "Otevřít kopii",
   "noteConflictCopySuffix": " (konfliktní kopie)",
   "notificationChannelDescription": "Upozornit, když někdo pošle zprávu v kanálu nebo přímou zprávu.",
   "notificationChannelMessagesDescription": "Odpovědi, zprávy kanálu a dokončené odpovědi",
@@ -6248,12 +6261,14 @@
   "chatBranchMessageMissing": "Tato verze už není dostupná.",
   "chatForkOffline": "Pro rozvětvení tohoto chatu se připojte k internetu.",
   "chatForkForbidden": "Váš účet nemůže rozvětvovat chaty.",
+  "chatDuplicateForbidden": "Váš účet nemůže duplikovat chaty.",
   "chatForkSourceMissing": "Server už tento chat nemá.",
   "chatForkUnsupported": "Tento server nemůže rozvětvovat chaty.",
   "chatForkFailed": "Chat se nepodařilo rozvětvit. Zkuste to znovu.",
   "codeInterpreter": "Interpret kódu",
   "codeInterpreterDescription": "Spouštějte kód na serveru pro analýzu dat a vytváření souborů.",
   "codeInterpreterBrowserEngine": "Tento server spouští kód ve webovém prohlížeči, což Conduit zatím neumí.",
+  "codeInterpreterTerminalOn": "Nejprve vypněte terminál",
   "codeInterpreterUnavailable": "Pro tento server, účet nebo model není dostupný.",
   "folderProjectSettings": "Nastavení složky",
   "folderProjectSettingsDescription": "Výchozí hodnoty pro nové chaty v této složce. Server na každý chat v ní použije její znalosti a systémový prompt.",
@@ -7069,6 +7084,7 @@
   "libreChatChangeServer": "Použít jiný server",
   "libreChatSessionEnded": "Vaše relace na {server} skončila. Přihlaste se znovu.",
   "libreChatDuplicateChat": "Duplikovat chat",
+  "chatCopying": "Duplikuji…",
   "libreChatCopyFailed": "Chat se nepodařilo zkopírovat. Zkontrolujte připojení a zkuste to znovu.",
   "libreChatMemoryKeyLabel": "Klíč",
   "libreChatMemoryKeyHint": "např. preference",

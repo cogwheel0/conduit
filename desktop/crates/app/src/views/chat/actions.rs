@@ -306,12 +306,23 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             let Some(pane) = ctx.pane.clone() else {
                 return;
             };
-            let task = store.update(cx, |s, cx| s.fork(&ctx.target, cx));
-            let Ok(task) = task else {
+            let Ok(source) = store.read_with(cx, |s, _| s.chat_id().to_string()) else {
                 return;
             };
+            let Ok(toasts) = pane.read_with(cx, |p, _| p.toasts()) else {
+                return;
+            };
+            let Some(copying) = toasts.update(cx, |t, cx| t.start_copy(&source, cx)) else {
+                return;
+            };
+            let task = store.update(cx, |s, cx| s.fork(&ctx.target, cx));
             cx.spawn(async move |cx| {
-                if let Some(forked) = task.await {
+                let forked = match task {
+                    Ok(task) => task.await,
+                    Err(_) => None,
+                };
+                toasts.update(cx, |t, cx| t.done(copying, cx));
+                if let Some(forked) = forked {
                     let _ = pane.update(cx, |p, cx| p.open_forked(forked.chat_id, cx));
                 }
             })

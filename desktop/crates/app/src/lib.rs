@@ -48,6 +48,8 @@ pub mod intents;
 pub mod keymap;
 pub mod l10n;
 pub mod menus;
+#[cfg(all(target_os = "macos", feature = "harness"))]
+pub mod plain_http_fixture;
 pub mod prefs;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod rooms_fixture;
@@ -621,23 +623,20 @@ pub fn run() {
     // A scripted launch (a pass, the capture, a fixture) never asks for a
     // permission: see `scripted`.
     scripted::set(scripted::requested(&args));
-    // The web views' media policy in real web views (tests/web_media.rs).
+    // Real web views, each for the test of its name (tests/web_media.rs, ...).
     #[cfg(all(target_os = "macos", feature = "harness"))]
-    if web_media_fixture::requested(&args) {
-        web_media_fixture::run();
-        return;
-    }
-    // A page a model made, in a real web view (tests/artifact_page.rs).
-    #[cfg(all(target_os = "macos", feature = "harness"))]
-    if artifact_page_fixture::requested(&args) {
-        artifact_page_fixture::run();
-        return;
-    }
-    // A chart's page in a real web view (tests/chart_page.rs).
-    #[cfg(all(target_os = "macos", feature = "harness"))]
-    if chart_page_fixture::requested(&args) {
-        chart_page_fixture::run();
-        return;
+    for (requested, run) in [
+        (
+            web_media_fixture::requested as fn(&[String]) -> bool,
+            web_media_fixture::run as fn(),
+        ),
+        (plain_http_fixture::requested, plain_http_fixture::run),
+        (artifact_page_fixture::requested, artifact_page_fixture::run),
+        (chart_page_fixture::requested, chart_page_fixture::run),
+    ] {
+        if requested(&args) {
+            return run();
+        }
     }
     // The sidebar and palette over canned data (tests/a11y.rs, perf).
     #[cfg(all(target_os = "macos", feature = "harness"))]

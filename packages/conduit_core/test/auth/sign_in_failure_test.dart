@@ -113,6 +113,19 @@ void main() {
         .equals(SignInFailure.unreachable);
     check(classifySignInFailure('DioException [connection timeout]: timeout'))
         .equals(SignInFailure.timedOut);
+    // As the app's client words it, with no word of the socket's.
+    for (final (type, failure) in [
+      (DioExceptionType.connectionError, SignInFailure.unreachable),
+      (DioExceptionType.connectionTimeout, SignInFailure.timedOut),
+      (DioExceptionType.badResponse, SignInFailure.failed),
+    ]) {
+      final error = DioException(
+        requestOptions: RequestOptions(path: '/api/v1/auths/signin'),
+        type: type,
+        error: 'ApiError(type: network)',
+      );
+      check(because: '$error', classifySignInFailure('$error')).equals(failure);
+    }
   });
 
   test('a sign-out unfinished on the device reads as that, worded or as '

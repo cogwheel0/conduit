@@ -9,7 +9,7 @@ part 'composer_drafts_dao.g.dart';
 
 @DriftAccessor(tables: [ComposerDrafts])
 class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
-    with _$ComposerDraftsDaoMixin {
+    with _$ComposerDraftsDaoMixin, LastingWatches {
   ComposerDraftsDao(super.db);
 
   /// The scope of words the sync gave back to a chat's draft (the question

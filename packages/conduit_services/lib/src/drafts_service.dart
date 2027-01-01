@@ -51,6 +51,7 @@ import 'composer_wire.dart' show contextToDto;
 import 'draft_items_service.dart';
 import 'draft_mentions.dart';
 import 'hermes_service.dart';
+import 'hermes_words.dart' show KeptWords;
 import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
@@ -474,6 +475,60 @@ final class DraftsService {
     }
     return Draft(text: text ?? '');
   }
+
+  /// [keepSent] for [words] of the Hermes chat [chatId] that go out by another call than
+  /// a send: a command as it was typed, or what a steer says. They are kept as they are.
+  /// The chat's draft can still say what they were typed from a moment before, and that
+  /// is taken out of it; what is attached there stays. The app's own composer keeps its
+  /// words itself.
+  Future<KeptWords?> keepWords(
+    String chatId,
+    String words, [
+    List<ComposerMentionDto> mentions = const [],
+  ]) async {
+    if (!_windowsPickModels || demoIsOn(_container.read)) return null;
+    try {
+      final draft = await contextFor(chatId, null);
+      final store = draft.store;
+      if (store == null) return null;
+      final stored = await store.readAll(draft.scope, draft.chatId);
+      final typedFrom = stored.text.trim();
+      final fromDraft = typedFrom.isNotEmpty && _isTypedFrom(words, typedFrom);
+      final sent = _container
+          .read(sentMessagesProvider)
+          .keep(
+            draft,
+            words,
+            model: StoredComposerModel.undecided,
+            plain: true,
+            withItems: false,
+            takes: fromDraft,
+            typedFrom: typedFrom,
+            picked: DraftMentions.encode(
+              words,
+              words == stored.text
+                  ? DraftMentions.of(stored.items, stored.text)
+                  : mentions,
+            ),
+          );
+      await sent?.stored;
+      return sent == null ? null : (sent: sent, fromDraft: fromDraft);
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'sent-words-not-kept',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return null;
+    }
+  }
+
+  /// Whether a box that said [draft] can say [words] a moment later: more was typed, or a
+  /// command put before it, or another one.
+  static bool _isTypedFrom(String words, String draft) =>
+      words.replaceFirst(_command, '').startsWith(draft.replaceFirst(_command, ''));
+
+  static final _command = RegExp(r'^/\S*(\s+|$)');
 
   /// Keeps the message that [request] sends until it is safe, and has it out of
   /// the windows' draft it was written in ([SendTurn.fromDraft]) in the same

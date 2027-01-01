@@ -8,7 +8,7 @@ use conduit_protocol::{ErrorCode, MessageBlockDto, ModelList, QueueState};
 use crate::l10n::L10n;
 use crate::stores::chat::{ChatAction, EarlierMessages};
 use crate::stores::composer::{find_model, model_label};
-use crate::views::chat::error_words::failure_lines;
+use crate::views::chat::error_words::{failure_lines, with_server_words};
 use crate::views::words::tailscale_always_words;
 
 /// The send's refusal `args`: a comparison the core refused names its
@@ -139,7 +139,8 @@ fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
 /// What the window says when the chat's `action` failed: a send in the words
 /// above, any other that a file stopped (Regenerate) by that file's reason,
 /// or one that names a `model` and no reason (the chat's is gone), else
-/// [`super::failure_text`]'s.
+/// [`super::failure_text`]'s. Under a branch the server refused stands what it
+/// said, with its `name`.
 pub fn action_failure_text(
     action: ChatAction,
     reason: Option<&str>,
@@ -154,7 +155,16 @@ pub fn action_failure_text(
         (_, None) if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
         _ => known_words(args, l10n).or_else(|| not_ready_text(reason, l10n)),
     }
-    .unwrap_or_else(|| super::failure_text(action, reason, l10n))
+    .unwrap_or_else(|| {
+        let said = super::failure_text(action, reason, l10n);
+        match args.get("name") {
+            Some(name) if said == l10n.chat_fork_failed() => {
+                let words = args.get("detail").map(String::as_str);
+                with_server_words(said, Some(name), words, l10n)
+            }
+            _ => said,
+        }
+    })
 }
 
 /// Why a queue's batch was refused: in the app's words for a reason it knows
@@ -419,6 +429,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A branch the server refused says what it said; one the app has a sentence for
+    /// says that alone.
+    #[test]
+    fn a_refused_branch_says_what_the_server_said() {
+        let l10n = L10n::new("en");
+        let said = |reason: &str| {
+            let args = BTreeMap::from([
+                ("reason".to_string(), reason.to_string()),
+                ("name".to_string(), "Harbour".to_string()),
+                ("detail".to_string(), "No tides today.".to_string()),
+            ]);
+            action_failure_text(ChatAction::Fork, Some(reason), &args, None, &l10n)
+        };
+        let words = l10n.answer_error_server_says("Harbour", "No tides today.");
+        let failed = l10n.chat_fork_failed();
+        assert_eq!(said("forkFailed"), format!("{failed}\n{words}"));
+        assert_eq!(said("forkForbidden"), l10n.chat_fork_forbidden());
     }
 
     /// Continue Response refused for want of the account's settings says so;

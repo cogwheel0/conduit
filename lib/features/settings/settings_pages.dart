@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/native_sheet_bridge.dart';
+import '../../core/services/native_sheet_page.dart';
 import '../../core/utils/native_sheet_utils.dart';
 import '../../l10n/app_localizations.dart';
 import '../../shared/services/navigation_service.dart';
@@ -206,6 +207,10 @@ class SettingsSurface {
     _ref.read(settingsPagesProvider.notifier).requestClose(detailId);
     await NativeSheetBridge.instance.closeDetail(detailId);
   }
+
+  /// Opens page [detailId], drawn before, over the page the sheet shows, as a row
+  /// that leads there would. Returns whether the sheet was open to do it.
+  Future<bool> openDetail(String detailId) => openNativeSheetPage(detailId);
 
   /// Asks before a connection's credentials go unencrypted to its server.
   Future<bool> confirmPlainHttp(AppLocalizations l10n) async =>

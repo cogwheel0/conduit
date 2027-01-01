@@ -202,6 +202,7 @@ impl CreateRoomSheet {
     }
 
     pub fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if !self.ready(cx) {
             return;
         }
@@ -703,6 +704,7 @@ impl RoomInfoSheet {
     /// Saves the name (`hermes.rooms.rename`) and the purpose, notes and
     /// who answers (`hermes.rooms.saveContext`), each only when changed.
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.refuse_if_stale(cx) || !self.can_save(cx) {
             return;
         }

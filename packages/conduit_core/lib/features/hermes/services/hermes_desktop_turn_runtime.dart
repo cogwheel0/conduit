@@ -553,7 +553,15 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             // Asked again on the next socket.
             if (missed == null && droppedAgain) return;
             if (missed != null) {
-              isWhole = !heldOverflowed;
+              // Nobody told of a turn that ran meanwhile, such as one that waited:
+              // the chat is read again for it.
+              final others = missed.any(
+                (event) =>
+                    event.type == 'message.start' &&
+                    event.admissionId != null &&
+                    event.admissionId != admissionId,
+              );
+              isWhole = !heldOverflowed && !others;
               if (isWhole) {
                 unrecoveredGap = gapBefore;
                 // Before what comes back: that can end the turn.

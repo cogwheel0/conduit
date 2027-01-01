@@ -45,7 +45,7 @@ bool isCurrentNoteEditorSession(
 /// say) this bails without persisting, so the old editor's note is never
 /// written into a newly active account. [isStillOpen] is the editor's
 /// `mounted`: with it false the notes list is not touched. Empty [data], with
-/// nothing from [dataFrom], is a rename.
+/// nothing from [dataFrom], is a rename. Without a [title] the note keeps its own.
 ///
 /// With a database, [dataFrom] builds a further patch from the stored note's
 /// data inside the note lock (over [data]), so an edit of a list such as the
@@ -66,7 +66,7 @@ Future<Note?> persistNoteUpdate(
   String? writeId,
   required Object? api,
   required AppDatabase? db,
-  required String title,
+  required String? title,
   required Map<String, dynamic> data,
   Map<String, dynamic> Function(Map<String, dynamic> existing)? dataFrom,
   String? pageId,

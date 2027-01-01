@@ -119,9 +119,13 @@ final class _Web implements HttpClientAdapter {
     };
     return ResponseBody.fromString(
       jsonEncode(body),
-      terminalsFail && options.uri.path.startsWith('/api/v1/terminals')
-          ? 503
-          : 200,
+      switch (options.uri.path) {
+        '/api/v1/folders/fog' || '/api/v1/folders/mist' => 503,
+        '/api/v1/folders/nowhere' => 404,
+        final path when terminalsFail && path.startsWith('/api/v1/terminals') =>
+          503,
+        _ => 200,
+      },
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },
@@ -134,7 +138,8 @@ final class _Web implements HttpClientAdapter {
 
 final class _NoFolders extends Folders {
   @override
-  Future<List<Folder>> build() async => const [];
+  // Listed, as the server's list does, without what it is set to.
+  Future<List<Folder>> build() async => const [Folder(id: 'mist', name: 'Mist')];
 }
 
 const _tide = Model(id: 'tide', name: 'Tide');
@@ -144,6 +149,7 @@ final _hermes = hermesSyntheticModel();
 const agents = {
   'agent-in-shed': 'agent:quay:claude-code:tide',
   'agent-alone': 'agent:loom:claude-code:tide',
+  'agent-in-fog': 'agent:quay:claude-code:tide',
   'lost-agent-in-shed': 'agent:gone:claude-code:tide',
   'unlisted-agent-in-shed': 'agent:quay:claude-code:tide',
 };
@@ -259,6 +265,9 @@ void main() {
                 'in-shed' => 'shed',
                 'in-yard' => 'yard',
                 'in-attic' => 'attic',
+                'in-fog' || 'agent-in-fog' => 'fog',
+                'in-mist' => 'mist',
+                'in-nowhere' => 'nowhere',
                 _ when id.endsWith('agent-in-shed') => 'shed',
                 _ => null,
               },
@@ -360,6 +369,12 @@ void main() {
           null,
         ),
         (
+          'a saved chat in a folder that can\'t be read: none either',
+          const ComposerOptionsQuery(chatId: 'in-fog'),
+          null,
+          null,
+        ),
+        (
           'a model whose terminal is switched off: none',
           const ComposerOptionsQuery(modelId: 'quiet'),
           null,
@@ -449,8 +464,40 @@ void main() {
       const ComposerOptionsQuery(chatId: 'in-attic'),
       const FolderTerminal(name: 'gone'),
     ),
+    (
+      'a chat with an agent, in a folder with another',
+      ComposerOptionsQuery(
+        chatId: 'agent-in-shed',
+        modelId: agents['agent-in-shed'],
+      ),
+      const FolderTerminal(id: 'quay', name: 'Quay', ofAgent: true),
+    ),
+    (
+      'a chat with an agent, in no folder',
+      ComposerOptionsQuery(chatId: 'agent-alone', modelId: agents['agent-alone']),
+      const FolderTerminal(id: 'loom', name: 'Loom room', ofAgent: true),
+    ),
+    (
+      'a chat with an agent whose own is gone',
+      ComposerOptionsQuery(
+        chatId: 'lost-agent-in-shed',
+        modelId: agents['lost-agent-in-shed'],
+      ),
+      const FolderTerminal(name: 'gone', ofAgent: true),
+    ),
+    // Another terminal chosen there leads to its agents.
+    (
+      'a new chat where an agent was picked',
+      ComposerOptionsQuery(modelId: agents['agent-alone']),
+      null,
+    ),
+    (
+      'the same in a folder',
+      ComposerOptionsQuery(folderId: 'shed', modelId: agents['agent-in-shed']),
+      const FolderTerminal(id: 'quay', name: 'Quay', ofAgent: true),
+    ),
   ]) {
-    test('the message box names its folder\'s machine in $what', () async {
+    test('the message box names the machine in $what', () async {
       check((await composer.options(chat)).folderTerminal).equals(machine);
     });
   }
@@ -475,6 +522,10 @@ void main() {
     ('in such a folder, with none chosen', 'in-attic', false, null),
     // Its folder may hold it to another.
     ('that can\'t be read', 'unread', true, null),
+    ('in a folder that can\'t be read', 'in-fog', true, null),
+    ('in one listed whose settings can\'t be', 'in-mist', true, null),
+    ('in a folder that is gone', 'in-nowhere', true, 'quay'),
+    ('with an agent, in one that can\'t be read', 'agent-in-fog', false, 'quay'),
     ('with an agent, in a folder with another', 'agent-in-shed', false, 'quay'),
     ('with an agent, unlisted', 'unlisted-agent-in-shed', false, 'quay'),
     ('with an agent, another chosen', 'agent-alone', true, 'loom'),

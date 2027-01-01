@@ -1329,6 +1329,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "此代理在 {machine} 上執行",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "此資料夾中只能使用 {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -3225,6 +3235,9 @@
   "workspaceValveEnabled": "已啟用",
   "workspaceValveDisabled": "已停用",
   "noteConflictCopyBadge": "衝突副本",
+  "noteShownInCopy": "此處顯示的文字保留在衝突副本中。筆記本身是另一個版本。",
+  "noteCopyKept": "此筆記在兩處遭到更動。另一個版本保留在衝突副本中。",
+  "noteOpenCopy": "打開副本",
   "noteConflictCopySuffix": "（衝突副本）",
   "notificationChannelDescription": "當有人在頻道或私訊中傳送訊息時通知。",
   "notificationChannelMessagesDescription": "回覆、頻道訊息和已完成的回應",
@@ -4099,12 +4112,14 @@
   "chatBranchMessageMissing": "該版本已無法使用。",
   "chatForkOffline": "請連線後再為此聊天建立分支。",
   "chatForkForbidden": "你的帳戶無法為聊天建立分支。",
+  "chatDuplicateForbidden": "你的帳戶無法複製對話。",
   "chatForkSourceMissing": "伺服器上已沒有此聊天。",
   "chatForkUnsupported": "此伺服器無法為聊天建立分支。",
   "chatForkFailed": "無法為此聊天建立分支，請再試一次。",
   "codeInterpreter": "程式碼解譯器",
   "codeInterpreterDescription": "在伺服器上執行程式碼，以分析資料並產生檔案。",
   "codeInterpreterBrowserEngine": "此伺服器在網頁瀏覽器中執行程式碼，Conduit 尚不支援。",
+  "codeInterpreterTerminalOn": "請先關閉終端機",
   "codeInterpreterUnavailable": "此伺服器、帳戶或模型無法使用。",
   "folderProjectSettings": "資料夾設定",
   "folderProjectSettingsDescription": "此資料夾中新聊天的預設設定。伺服器會對其中的每個聊天套用其知識庫與系統提示詞。",
@@ -4920,6 +4935,7 @@
   "libreChatChangeServer": "使用其他伺服器",
   "libreChatSessionEnded": "你在 {server} 上的工作階段已結束。請重新登入。",
   "libreChatDuplicateChat": "複製對話",
+  "chatCopying": "正在複製…",
   "libreChatCopyFailed": "無法複製對話。請檢查網路連線後再試一次。",
   "libreChatMemoryKeyLabel": "鍵",
   "libreChatMemoryKeyHint": "例如 preferences",

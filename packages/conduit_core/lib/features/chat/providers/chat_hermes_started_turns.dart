@@ -155,10 +155,18 @@ void _followHermesTurn(
   if (storedId is! String || !service.isSameChat(storedId, started.storedId)) {
     return;
   }
-  final existing = ref.read(chatMessagesProvider);
-  // The answer before it was under way as the chat was opened, and is read once it
-  // is over: that shows this turn, too.
-  if (isRestoredHermesDesktopRunningMessage(existing.lastOrNull)) return;
+  var existing = ref.read(chatMessagesProvider);
+  final notifier = ref.read(chatMessagesProvider.notifier);
+  // The turn before it ran as the chat was opened, and no run here wrote its answer.
+  final unwritten = isRestoredHermesDesktopRunningMessage(existing.lastOrNull);
+  if (unwritten) {
+    // A host that follows it reads the chat for this one, too.
+    if (isHermesRunningAnswer(existing.last)) return;
+    existing = notifier._messages = hermesMessagesThrough(
+      hermesMessagesOnceOver(existing),
+      started.before,
+    );
+  }
 
   final selected = ref.read(selectedModelProvider);
   final model = selected != null && isHermesModel(selected)
@@ -192,7 +200,6 @@ void _followHermesTurn(
       if (model.name.trim().isNotEmpty) 'modelName': model.name.trim(),
     },
   );
-  final notifier = ref.read(chatMessagesProvider.notifier);
   if (parentId != null) {
     notifier.updateMessageById(
       parentId,
@@ -217,6 +224,11 @@ void _followHermesTurn(
         ._begins(
           HermesTurnBegunHere(questionId: question.id, answerId: answerId),
         );
+  }
+  if (unwritten) {
+    unawaited(
+      _readAnswerBefore(ref, service, storedId, question.id, started.before),
+    );
   }
   // It runs already: a watch that its run asks for only now can come after its end.
   // Then the push stays silent, and the app has to tell of it.
@@ -260,4 +272,77 @@ void _followHermesTurn(
       stops.remove(answerId);
     }),
   );
+}
+
+/// Puts the answer before question [questionId] there as Hermes has stored it: it was
+/// written while no run here told of it. Where it can't be read, the words so far stay.
+Future<void> _readAnswerBefore(
+  ProviderContainer ref,
+  HermesDesktopApiService service,
+  String storedId,
+  String questionId,
+  HermesTurnRows? turn,
+) async {
+  try {
+    final from =
+        turn?.asked ??
+        hermesLastQuestionRow(
+          ref
+              .read(chatMessagesProvider)
+              .takeWhile((message) => message.id != questionId),
+        );
+    if (from == null) return;
+    final rows = await _hermesRowsFrom(service, storedId, from);
+    final messages = ref.read(chatMessagesProvider);
+    final asked = messages.indexWhere((message) => message.id == questionId);
+    if (asked < 0 || !identical(ref.read(hermesApiServiceProvider), service)) {
+      return;
+    }
+    final before = messages.sublist(0, asked);
+    final stored = hermesMessagesToChatMessages(
+      rows,
+      modelId: messages[asked].model ?? kHermesDefaultModelId,
+      sensitiveValues: hermesSentSecrets(service),
+    );
+    ref.read(chatMessagesProvider.notifier)._messages = [
+      ...withHermesAnswerRead(
+        before,
+        stored,
+        question: messages[asked],
+        turn: turn,
+      ),
+      ...messages.skip(asked),
+    ];
+  } catch (error) {
+    DebugLogger.warning(
+      'answer-before-not-read',
+      scope: 'hermes/transport',
+      data: {'errorType': error.runtimeType.toString()},
+    );
+  }
+}
+
+/// The rows of session [storedId] from row [from] on, and some before it. A page can be
+/// shorter than one answer with its steps, and begins at its first question.
+Future<List<Map<String, dynamic>>> _hermesRowsFrom(
+  HermesDesktopApiService service,
+  String storedId,
+  int from,
+) async {
+  var page = await service.getSessionMessagesPage(storedId);
+  var rows = page.messages;
+  bool isThere() => rows.any((row) => hermesTranscriptRowId(row) == from);
+  while (!isThere() && page.hasOlder) {
+    page = await service.getSessionMessagesPage(
+      storedId,
+      offset: page.nextOffset ?? 0,
+      cursor: page.nextCursor,
+      before: page.nextCursor == null ? hermesOldestRowId(rows) : null,
+    );
+    final joined = prependHermesOlderTranscriptPage(rows, page);
+    if (joined.reset || joined.keptOlder.isEmpty) break;
+    rows = joined.raw;
+  }
+  if (!isThere()) throw StateError('The question is not in the transcript.');
+  return rows;
 }

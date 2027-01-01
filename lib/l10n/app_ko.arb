@@ -1101,6 +1101,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "이 에이전트는 {machine}에서 실행됩니다",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "이 폴더에서는 {machine}만 사용할 수 있습니다",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -2997,6 +3007,9 @@
   "workspaceValveEnabled": "사용",
   "workspaceValveDisabled": "사용 안 함",
   "noteConflictCopyBadge": "충돌 복사본",
+  "noteShownInCopy": "여기에 표시된 내용은 충돌 복사본에 있습니다. 메모 자체에는 다른 버전이 있습니다.",
+  "noteCopyKept": "이 메모가 두 곳에서 변경되었습니다. 다른 버전은 충돌 복사본에 있습니다.",
+  "noteOpenCopy": "복사본 열기",
   "noteConflictCopySuffix": " (충돌 복사본)",
   "notificationChannelDescription": "누군가 채널이나 DM에서 메시지를 보내면 알립니다.",
   "notificationChannelMessagesDescription": "답장, 채널 메시지 및 완료된 응답",
@@ -3865,12 +3878,14 @@
   "chatBranchMessageMissing": "해당 버전은 더 이상 사용할 수 없습니다.",
   "chatForkOffline": "이 채팅을 분기하려면 온라인 상태여야 합니다.",
   "chatForkForbidden": "이 계정으로는 채팅을 분기할 수 없습니다.",
+  "chatDuplicateForbidden": "이 계정으로는 채팅을 복제할 수 없습니다.",
   "chatForkSourceMissing": "서버에 더 이상 이 채팅이 없습니다.",
   "chatForkUnsupported": "이 서버에서는 채팅을 분기할 수 없습니다.",
   "chatForkFailed": "이 채팅을 분기하지 못했습니다. 다시 시도하세요.",
   "codeInterpreter": "코드 인터프리터",
   "codeInterpreterDescription": "서버에서 코드를 실행해 데이터를 분석하고 파일을 만듭니다.",
   "codeInterpreterBrowserEngine": "이 서버는 웹 브라우저에서 코드를 실행하는데, Conduit은 아직 이를 지원하지 않습니다.",
+  "codeInterpreterTerminalOn": "먼저 터미널을 끄세요",
   "codeInterpreterUnavailable": "이 서버, 계정 또는 모델에서는 사용할 수 없습니다.",
   "folderProjectSettings": "폴더 설정",
   "folderProjectSettingsDescription": "이 폴더의 새 채팅에 적용되는 기본값입니다. 서버가 폴더 안의 모든 채팅에 지식과 시스템 프롬프트를 적용합니다.",
@@ -4686,6 +4701,7 @@
   "libreChatChangeServer": "다른 서버 사용",
   "libreChatSessionEnded": "{server}의 세션이 종료되었습니다. 다시 로그인하세요.",
   "libreChatDuplicateChat": "채팅 복제",
+  "chatCopying": "복제 중…",
   "libreChatCopyFailed": "채팅을 복사하지 못했습니다. 연결을 확인하고 다시 시도하세요.",
   "libreChatMemoryKeyLabel": "키",
   "libreChatMemoryKeyHint": "예: preferences",

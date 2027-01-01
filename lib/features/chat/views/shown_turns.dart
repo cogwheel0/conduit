@@ -4,6 +4,8 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 
 import '../widgets/answer_words.dart';
+import '../widgets/chat_timeline_viewport.dart'
+    show ChatTimelineViewportController;
 
 /// Who moves the transcript: a new question on its way to the top, the chat's
 /// end, or the reader.
@@ -16,6 +18,37 @@ bool isUnfinishedAnswer(ChatMessage? answer) =>
     (answer.isStreaming ||
         answer.metadata?[kMessageServerUnfinishedMetadataKey] == true ||
         answer.metadata?[kEndUnknownMetadataKey] == true);
+
+/// Whether a chat that opened at the place it was left at stands at its end there, until
+/// somebody scrolls. That is so where the page shows no way to the end.
+class KeptPlace {
+  bool _untouched = false;
+  bool _isFound = false;
+  bool _isEnd = false;
+
+  bool get isEnd => _untouched && _isEnd;
+
+  void opens({required bool atPlace}) {
+    _untouched = atPlace;
+    _isFound = _isEnd = false;
+  }
+
+  void touched() => _untouched = false;
+
+  /// The page shows its end, or not ([atEnd]), and [chat] found the place, or misses it:
+  /// then it opened at its end. That is for good where its messages have other ids with
+  /// each read, as Hermes's do. An older copy has the place only later, and counts for
+  /// nothing then. Returns whether the chat is at its end now, with the place found.
+  bool shows(ChatTimelineViewportController chat, {required bool atEnd}) {
+    final isFound = chat.hasOpened;
+    if (!_untouched || !isFound && !chat.missesPlace) return false;
+    // What comes below later takes nobody from the end, and what goes can show it.
+    final wasEnd = _isEnd && _isFound == isFound;
+    _isFound = isFound;
+    _isEnd = wasEnd || atEnd;
+    return isFound && atEnd && !wasEnd;
+  }
+}
 
 /// Whether a chat page at the chat's end goes along with what grows there, by
 /// the rows it shows.

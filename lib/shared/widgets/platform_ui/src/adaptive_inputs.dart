@@ -171,12 +171,29 @@ class AdaptiveTextField extends StatelessWidget {
       padding: padding ?? const EdgeInsets.all(12),
       decoration:
           cupertinoDecoration ??
+          _filledBox(decoration) ??
           BoxDecoration(
             color: CupertinoColors.tertiarySystemBackground.resolveFrom(
               context,
             ),
             borderRadius: BorderRadius.circular(8),
           ),
+    );
+  }
+
+  /// The fill and outline of [decoration], where it has both: the system's own fill is
+  /// white on a white page.
+  static BoxDecoration? _filledBox(InputDecoration? decoration) {
+    final border = decoration?.errorText == null
+        ? decoration?.enabledBorder
+        : decoration?.errorBorder;
+    if (decoration?.filled != true || border is! OutlineInputBorder) {
+      return null;
+    }
+    return BoxDecoration(
+      color: decoration!.fillColor,
+      border: Border.fromBorderSide(border.borderSide),
+      borderRadius: border.borderRadius,
     );
   }
 

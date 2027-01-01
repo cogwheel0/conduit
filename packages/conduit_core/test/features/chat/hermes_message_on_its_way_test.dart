@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -14,7 +15,9 @@ import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
     show answerGoesAgain;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/left_in_box.dart';
+import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
@@ -35,6 +38,8 @@ import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart' show keptFile;
+import 'package:conduit_core/services/stored_file_names.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -167,6 +172,29 @@ final class _ApiServer extends _Hermes {
     HermesTokenDelta('Low at six.'),
     HermesRunDone(),
   ]);
+
+  /// A question with pictures, which makes a session of its own.
+  @override
+  Future<HermesResponseStream> streamResponseWithReasoning(
+    HermesChatInput input, {
+    String? instructions,
+    String? sessionId,
+    String? conversation,
+    String? previousResponseId,
+    List<Map<String, dynamic>>? conversationHistory,
+    String? reasoningEffort,
+    CancelToken? cancelToken,
+  }) async {
+    final session = newSession();
+    await take('', session);
+    return HermesResponseStream(
+      sessionId: session,
+      events: Stream.fromIterable(const [
+        HermesTokenDelta('Low at six.'),
+        HermesRunDone(),
+      ]),
+    );
+  }
 }
 
 /// Over the Desktop Gateway.
@@ -218,6 +246,15 @@ final class _OpenAccess extends OpenWebUiDatabaseAccessNotifier {
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
 }
 
+final class _Storage extends NoNativeShareStaging {
+  _Storage(this.kept);
+
+  final Directory kept;
+
+  @override
+  Future<Directory?> keptRoot() async => kept;
+}
+
 final class _Off extends WebSearchEnabledNotifier {
   @override
   bool build() => false;
@@ -246,6 +283,12 @@ void main() {
       late _Hermes hermes;
       late ProviderContainer app;
 
+      /// The files that a draft or a message names.
+      Future<List<String>> named() async => [
+        for (final item in await onDevice.composerItemsDao.everyPayload())
+          ...StoredComposerItem.fileNames(item),
+      ];
+
       void start() {
         app = ProviderContainer(
           overrides: [
@@ -263,6 +306,9 @@ void main() {
             webSearchEnabledProvider.overrideWith(_Off.new),
             imageGenerationEnabledProvider.overrideWith(_NoImages.new),
             codeInterpreterEnabledProvider.overrideWith(_NoCode.new),
+            storedFileNamesProvider.overrideWithValue(
+              () async => {...await named()},
+            ),
           ],
         )
           ..read(hermesConfigProvider)
@@ -508,6 +554,86 @@ void main() {
 
         final draft = check(await draftAfterRestart(from)).isNotNull();
         draft.contains(r'Pack the kite.\n\nAnd when is it high?');
+      });
+
+      Future<void> storesIn(Directory folder) async {
+        final host = ShareStagingPort.hostDefault;
+        ShareStagingPort.hostDefault = _Storage(folder);
+        addTearDown(() async {
+          ShareStagingPort.hostDefault = host;
+          await folder.delete(recursive: true);
+        });
+      }
+
+      // More than is read at a time.
+      final tide = List.generate(400000, (i) => i % 251);
+      final picture = {
+        'type': 'image',
+        'name': 'tide.png',
+        'url': 'data:image/png;base64,${base64.encode(tide)}',
+      };
+
+      test('an edit that Hermes has not got has its question\'s pictures in the '
+          'message box, and nothing else of it', () async {
+        await storesIn(await Directory.systemTemp.createTemp('conduit_support_'));
+        final from = await asked();
+        final question = app.read(chatMessagesProvider).first.copyWith(
+          files: [
+            picture,
+            {'type': 'image', 'url': 'data:image/jpeg;base64,AQID'},
+            {'type': 'image', 'url': 'https://hermes.example/moon.png'},
+            {'type': 'image', 'url': 'data:image/png,broken'},
+            {'type': 'file', 'source': 'hermes_local', 'name': 'log.pdf'},
+          ],
+        );
+        final kept = keepEditedMessage(app, 'And high?', question: question)!
+          ..goesOut(question.id, const EditPlace.inside(row: 999, seen: 1000));
+        await kept.told;
+
+        check(await draftAfterRestart(from)).isNotNull().contains('And high?');
+        final files = [
+          for (final item in await ComposerDraftStore(
+            onDevice,
+          ).readItems(from.scope, from.chatId))
+            StoredComposerItem.decode(item)! as StoredComposerFile,
+        ];
+        check([
+          for (final file in files) (file.name, file.size, file.isImage),
+        ]).deepEquals([('tide.png', tide.length, true), ('image-2.jpg', 3, true)]);
+        final List<int> stored = await (await keptFile(
+          files.first.kept!,
+        ))!.readAsBytes();
+        check(stored).deepEquals(tide);
+      });
+
+      test('an edit goes out once the pictures of its question are kept, and '
+          'nothing is once it is answered', () async {
+        final folder = await Directory.systemTemp.createTemp('conduit_support_');
+        await storesIn(folder);
+        final from = await asked();
+        List<String> files() => [
+          for (final file in folder.listSync(recursive: true).whereType<File>())
+            file.uri.pathSegments.last,
+        ];
+        app
+            .read(chatMessagesProvider.notifier)
+            .updateMessageById(
+              app.read(chatMessagesProvider).first.id,
+              (question) => question.copyWith(files: [picture]),
+            );
+        final editing = edit('And when is it high?');
+        await hermes.asked.future;
+        check(await named()).length.equals(1);
+        check(files()).deepEquals(await named());
+        final kept = app
+            .read(sentMessagesProvider)
+            .of(app.read(chatMessagesProvider).first.id)!;
+        hermes.answer.complete();
+        await editing;
+        await from.store!.flush();
+        check(await named()).isEmpty();
+        await kept.safe();
+        check(files()).isEmpty();
       });
 
       test('nor is it lost when its chat cannot be read yet', () async {
