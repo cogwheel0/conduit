@@ -555,17 +555,55 @@ class WebhookSettingsPages extends SettingsPageModule {
           );
         }
       case 'delete' when target != null:
-        if (await _run(
-          l10n,
-          pageId,
-          target,
-          draft,
-          (owner) => _targets.remove(target.id, owner: owner),
-        )) {
-          await _leave(pageId, draft);
-        }
+        await _delete(l10n, pageId, target, draft);
     }
     return true;
+  }
+
+  /// The destination and its page are gone at once. Refused, it is in the list
+  /// again, and the reason is told.
+  Future<void> _delete(
+    AppLocalizations l10n,
+    String pageId,
+    NotificationTarget target,
+    WebhookDraft draft,
+  ) async {
+    final owner = _owner;
+    if (owner == null || !_targets.isCurrentOwner(owner)) {
+      return _say(
+        l10n,
+        pageId,
+        target,
+        draft,
+        l10n.notificationTargetsAccountChanged,
+      );
+    }
+    final deletion = _targets.remove(target.id, owner: owner)..ignore();
+    unawaited(() async {
+      try {
+        await deletion;
+      } catch (error) {
+        bool stillIn() => _targets.isCurrentOwner(owner);
+        if (!stillIn()) return;
+        await _surface.applyDetail(
+          buildWebhookListPage(l10n, data: _data, loading: false),
+        );
+        await _surface.say(
+          l10n,
+          error is NotificationTargetsUnavailableException
+              ? l10n.notificationTargetsUnavailable
+              : withServerSaid(
+                  l10n,
+                  l10n.deleteRefused(target.id),
+                  serverSaid(error),
+                ),
+          isError: true,
+          foreignWords: true,
+          whileMeant: stillIn,
+        );
+      }
+    }());
+    await _leave(pageId, draft);
   }
 
   Future<void> _save(

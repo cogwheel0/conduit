@@ -466,6 +466,38 @@ void main() {
       check(data.events).isEmpty();
     });
 
+    test('a deleted destination is gone at once, also of a list read meanwhile, '
+        'and back where that is refused', () async {
+      for (final refused in [true, false]) {
+        final session = await _Session.start();
+        addTearDown(session.dispose);
+        await session.container.read(notificationTargetsProvider.future);
+        final notifier = session.container.read(
+          notificationTargetsProvider.notifier,
+        );
+        final owner = notifier.captureOwner()!;
+        Iterable<String> listed() => session.container
+            .read(notificationTargetsProvider)
+            .requireValue
+            .targets
+            .map((target) => target.id);
+        final answer = session.server.holdDelete = Completer<void>();
+        final deleting = notifier.remove('ops', owner: owner)..ignore();
+        check(listed()).isEmpty();
+        await notifier.refresh(owner: owner);
+        check(listed()).isEmpty();
+        refused
+            ? answer.completeError(StateError('refused'))
+            : answer.complete();
+        if (refused) {
+          await check(deleting).throws<Object>();
+          check(listed()).deepEquals(['ops']);
+        } else {
+          await deleting;
+        }
+      }
+    });
+
     test('a write that lands but cannot be read back keeps the list and '
         'marks it stale', () async {
       final session = await _Session.start();
@@ -672,6 +704,7 @@ final class _Server implements HttpClientAdapter {
   /// Holds each write's answer while set; [writeAsked] completes as the
   /// first one waits.
   Completer<void>? holdWrite;
+  Completer<void>? holdDelete;
   final writeAsked = Completer<void>();
   int listStatus = 200;
   int eventsStatus = 200;
@@ -710,6 +743,7 @@ final class _Server implements HttpClientAdapter {
           ? _json(body)
           : _json({'detail': 'unavailable'}, listStatus);
     }
+    if (options.method == 'DELETE') await holdDelete?.future;
     if (path.endsWith('/test') || options.method == 'DELETE') {
       return _json({'ok': true});
     }

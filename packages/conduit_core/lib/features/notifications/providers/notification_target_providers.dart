@@ -10,6 +10,7 @@ import 'package:conduit_core/features/notifications/models/notification_target.d
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/unanswered_deletes.dart';
 import 'package:conduit_core/services/api_service.dart';
 
 part 'notification_target_providers.g.dart';
@@ -133,6 +134,13 @@ Duration? _doNotRetryTargetsLoad(int retryCount, Object error) => null;
 class NotificationTargets extends _$NotificationTargets {
   int _loadGeneration = 0;
 
+  /// The destinations being deleted, for [_deletesOf].
+  var _deletes = _noDeletes();
+  OpenWebUiCacheOwnershipSnapshot? _deletesOf;
+
+  static UnansweredDeletes<String, NotificationTarget> _noDeletes() =>
+      UnansweredDeletes((target) => target.id);
+
   @override
   Future<NotificationTargetsData> build() async {
     // A build settles the state itself: a reload begun before it is
@@ -146,6 +154,11 @@ class NotificationTargets extends _$NotificationTargets {
     final apiAlive = ref.watch(apiServiceProvider.select((a) => a != null));
     final owner = apiAlive ? captureOwner() : null;
     if (owner == null) return const NotificationTargetsData();
+    final before = _deletesOf;
+    if (before == null || !openWebUiCacheOwnershipIsCurrent(ref, before)) {
+      _deletes = _noDeletes();
+      _deletesOf = owner._ownership;
+    }
 
     final data = await _load(owner);
     if (!_isCurrent(owner)) return const NotificationTargetsData();
@@ -235,14 +248,39 @@ class NotificationTargets extends _$NotificationTargets {
     return target;
   }
 
+  /// Deletes a destination: gone at once, and back in its place where that is
+  /// refused, which throws.
   Future<void> remove(
     String targetId, {
     required NotificationTargetsOwner owner,
   }) async {
-    final operation = await _admit(owner);
-    await operation._api.deleteNotificationTarget(
+    if (!_isCurrent(owner)) throw NotificationTargetsOwnerChangedException();
+    final deletes = _deletes;
+    await deletes.press(
       targetId,
-      authSnapshot: operation._auth,
+      send: () async {
+        final operation = await _admit(owner);
+        await operation._api.deleteNotificationTarget(
+          targetId,
+          authSnapshot: operation._auth,
+        );
+      },
+      shows: () {
+        final current = state.value;
+        if (current == null ||
+            !_isCurrent(owner) ||
+            !identical(deletes, _deletes)) {
+          return;
+        }
+        final left = deletes.left(deletes.back(targetId, current.targets));
+        state = AsyncData(
+          NotificationTargetsData(
+            targets: left,
+            events: current.events,
+            stale: current.stale,
+          ),
+        );
+      },
     );
     await _reload(owner);
   }
@@ -354,7 +392,11 @@ class NotificationTargets extends _$NotificationTargets {
     final targets = await operation._api.getNotificationTargets(
       authSnapshot: operation._auth,
     );
-    return NotificationTargetsData(targets: targets, events: await catalog);
+    final events = await catalog;
+    return NotificationTargetsData(
+      targets: _isCurrent(owner) ? _deletes.left(targets) : targets,
+      events: events,
+    );
   }
 
   /// Replaces the list with the server's, unless a newer load (or a build)

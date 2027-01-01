@@ -37,6 +37,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'drawn_switch.dart';
 
+part 'workspace_prompt_live_cases.dart';
 part 'workspace_settings_pages_fakes.dart';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
@@ -2029,8 +2030,8 @@ void main() {
             .contains(_l10n.workspacePromptHistoryDiffNameChanged);
       });
 
-      testWidgets('a version that could not be made live says so on its '
-          'page', (tester) async {
+      testWidgets('a version is marked live at once; one that could not be made '
+          'live no longer, and says so on its page', (tester) async {
         final prompts = _Prompts()
           ..versions = versions
           ..liveError = StateError('refused');
@@ -2043,12 +2044,7 @@ void main() {
         await rig.open(history);
         final version = workspacePromptVersionPageId(_prompt1Key, 'v1');
         await rig.open(version);
-
-        await rig.change(_promptRow('version-live', _prompt1Key, 'v1'));
-
-        check(rig.page(version).announcement)
-            .equals(_l10n.workspacePromptSaveFailed);
-        check(rig.titles(version)).contains(_l10n.workspacePromptSaveFailed);
+        await _refusedLive(tester, rig, prompts, history, version);
       });
 
       testWidgets('a deleted version is gone at once, and back in its place '
