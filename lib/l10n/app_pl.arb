@@ -5215,6 +5215,22 @@
   "@workspaceLoadFailed": {
     "description": "Error message shown when the Workspace fails to load."
   },
+  "workspaceModelKnowledgeUnread": "Nie można wczytać wiedzy.",
+  "@workspaceModelKnowledgeUnread": {
+    "description": "On the model editor's page that chooses them: the knowledge bases could not be read; Retry reads them again."
+  },
+  "workspaceModelSkillsUnread": "Nie można wczytać umiejętności.",
+  "@workspaceModelSkillsUnread": {
+    "description": "On the model editor's page that chooses them: the skills could not be read; Retry reads them again."
+  },
+  "workspaceModelFiltersUnread": "Nie można wczytać filtrów.",
+  "@workspaceModelFiltersUnread": {
+    "description": "On the model editor's page that chooses them: the filter functions could not be read; Retry reads them again."
+  },
+  "workspaceModelActionsUnread": "Nie można wczytać akcji.",
+  "@workspaceModelActionsUnread": {
+    "description": "On the model editor's page that chooses them: the action functions could not be read; Retry reads them again."
+  },
   "workspaceRetry": "Ponów",
   "@workspaceRetry": {
     "description": "Retry button label on the Workspace error state."
@@ -6063,10 +6079,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Ta wersja zostanie usunięta. Tej operacji nie można cofnąć.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Wersja usunięta",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Nie można usunąć aktywnej wersji produkcyjnej.",
   "@workspacePromptHistoryDeleteProduction": {

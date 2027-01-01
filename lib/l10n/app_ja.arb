@@ -4153,6 +4153,10 @@
   "workspaceDenied": "このワークスペースのセクションを管理する権限がありません。",
   "workspaceUnsupported": "このサーバーはワークスペースの管理に対応していません。",
   "workspaceLoadFailed": "ワークスペースを読み込めませんでした。",
+  "workspaceModelKnowledgeUnread": "ナレッジを読み込めませんでした。",
+  "workspaceModelSkillsUnread": "スキルを読み込めませんでした。",
+  "workspaceModelFiltersUnread": "フィルターを読み込めませんでした。",
+  "workspaceModelActionsUnread": "アクションを読み込めませんでした。",
   "workspaceRetry": "再試行",
   "workspaceSearchHint": "ワークスペースのリソースを検索",
   "workspaceLoadMore": "さらに読み込む",
@@ -4876,10 +4880,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "このバージョンのスナップショットを削除します。この操作は取り消せません。",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "バージョンを削除しました",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "公開中の本番バージョンは削除できません。",
   "@workspacePromptHistoryDeleteProduction": {

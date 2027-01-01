@@ -4208,9 +4208,13 @@ impl ChatPane {
             return;
         };
         self.toast(NoticeLevel::Info, l10n.desktop_compact_running(), cx);
+        let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                if this.stores.accounts.read(cx).is_another(&asked) {
+                    return;
+                }
                 let l10n = cx.l10n().clone();
                 let (level, words) = match result {
                     Ok(r) if r.compacted => (NoticeLevel::Success, l10n.hermes_context_compacted()),

@@ -2315,6 +2315,10 @@
   "workspaceDenied": "Du hast keine Berechtigung, diesen Teil des Arbeitsbereichs zu verwalten.",
   "workspaceUnsupported": "Dieser Server unterstützt die Verwaltung des Arbeitsbereichs nicht.",
   "workspaceLoadFailed": "Der Arbeitsbereich konnte nicht geladen werden.",
+  "workspaceModelKnowledgeUnread": "Das Wissen konnte nicht geladen werden.",
+  "workspaceModelSkillsUnread": "Die Skills konnten nicht geladen werden.",
+  "workspaceModelFiltersUnread": "Die Filter konnten nicht geladen werden.",
+  "workspaceModelActionsUnread": "Die Aktionen konnten nicht geladen werden.",
   "workspaceRetry": "Erneut versuchen",
   "workspaceSearchHint": "Ressourcen im Arbeitsbereich suchen",
   "workspaceLoadMore": "Mehr laden",
@@ -3038,10 +3042,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Dieser Versionsstand wird entfernt. Das kann nicht rückgängig gemacht werden.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Version gelöscht",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Die aktive Produktivversion kann nicht gelöscht werden.",
   "@workspacePromptHistoryDeleteProduction": {

@@ -125,7 +125,7 @@ import 'package:conduit_core/features/tether/tether_devices.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
-    show FolderMachine, chatFolderMachineProvider;
+    show FolderMachine, chatFolderMachineProvider, chatOwnTerminalProvider;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
     show expandedFoldersProvider;
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'

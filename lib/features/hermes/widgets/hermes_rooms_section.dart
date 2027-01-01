@@ -6,6 +6,7 @@ import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_lists_return.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart'
     show hermesMarkAllReadProvider;
@@ -66,8 +67,12 @@ class HermesRoomsSection extends ConsumerWidget {
         const <HermesBot>[];
     final canCreate =
         capabilities != null && hermesRoomsCanCreate(capabilities, bots);
+    final returning = ref.watch(hermesListsReturningProvider);
     final failed =
-        tellFailure && (capabilitiesAsync.hasError || roomsAsync.hasError);
+        tellFailure &&
+        (capabilitiesAsync.hasError &&
+                !returning.contains(hermesRoomCapabilitiesProvider) ||
+            roomsAsync.hasError && !returning.contains(hermesRoomsProvider));
     if (rooms.isEmpty && !canCreate && !failed) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }

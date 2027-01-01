@@ -9,6 +9,7 @@ import 'package:conduit/features/terminal/widgets/terminal_tab.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/adaptive_dropdown_field.dart';
+import 'package:conduit/shared/widgets/on_screen_scope.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -28,12 +29,13 @@ void main() {
     bool settle = true,
     Widget shown = const TerminalTab(),
     bool inSheet = false,
+    bool autoConnect = false,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           terminalServiceProvider.overrideWithValue(terminal),
-          terminalAutoConnectProvider.overrideWithValue(false),
+          terminalAutoConnectProvider.overrideWithValue(autoConnect),
         ],
         child: MaterialApp(
           localizationsDelegates: conduitLocalizationsDelegates,
@@ -47,6 +49,62 @@ void main() {
     settle ? await tester.pumpAndSettle() : await tester.pump();
     return ProviderScope.containerOf(tester.element(find.byWidget(shown)));
   }
+
+  testWidgets('a terminal behind a closed sidebar is left alone, and its '
+      'failures are told only to somebody who looks at it', (tester) async {
+    final terminal = _Terminal();
+    final onScreen = ValueNotifier(false);
+    addTearDown(onScreen.dispose);
+    await open(
+      tester,
+      terminal,
+      autoConnect: true,
+      shown: ValueListenableBuilder(
+        valueListenable: onScreen,
+        builder: (_, shown, child) =>
+            OnScreenScope(onScreen: shown, child: child!),
+        child: const TerminalTab(),
+      ),
+    );
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(TerminalTab)),
+    )!;
+    final notice = find.descendant(
+      of: find.byType(SnackBar),
+      matching: find.text(l10n.terminalFailedToConnect),
+    );
+    check(terminal.asked).equals(0);
+    check(find.byType(SnackBar).evaluate()).isEmpty();
+
+    // Opened, it is asked, and says that it can't be reached.
+    terminal.readable = true;
+    onScreen.value = true;
+    await tester.pumpAndSettle();
+    final once = terminal.asked;
+    check(once).isGreaterThan(0);
+    check(terminal.shells).equals(1);
+    check(notice.evaluate()).length.equals(1);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    // Closed and opened again, it goes on as it is.
+    onScreen.value = false;
+    await tester.pumpAndSettle();
+    onScreen.value = true;
+    await tester.pumpAndSettle();
+    check(terminal.asked).equals(once);
+
+    // Closed while it is asked for: nobody is told over the chat.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TerminalTab)),
+    );
+    onScreen.value = false;
+    await tester.pumpAndSettle();
+    container.invalidate(terminalSelectedServerProvider);
+    await tester.pumpAndSettle();
+    check(terminal.shells).equals(2);
+    check(find.byType(SnackBar).evaluate()).isEmpty();
+  });
 
   testWidgets('a folder that could not be read is not called empty', (
     tester,
@@ -274,6 +332,13 @@ class _Terminal extends TerminalService {
   _Terminal() : super(_Api());
 
   bool reachable = false;
+
+  /// Its files and ports are, but no shell opens.
+  bool readable = false;
+
+  /// The requests for a terminal, and for a shell of it.
+  int asked = 0;
+  int shells = 0;
   List<TerminalFileEntry> files = const [];
 
   Future<List<TerminalServerInfo>> Function() servers = () async => [_server];
@@ -281,8 +346,22 @@ class _Terminal extends TerminalService {
   /// The answer to the folder shown, once it is asked for again.
   Completer<List<TerminalFileEntry>>? again;
 
-  Future<T> _answer<T>(T value) async =>
-      reachable ? value : throw StateError('unreachable');
+  Future<T> _answer<T>(T value) async {
+    asked++;
+    return reachable || readable ? value : throw StateError('unreachable');
+  }
+
+  @override
+  String? authTokenForServer(TerminalServerInfo server) => 'token';
+
+  @override
+  Future<TerminalSessionInfo> createSession(
+    TerminalServerInfo server, {
+    required String sessionScopeId,
+  }) async {
+    shells++;
+    throw StateError('unreachable');
+  }
 
   @override
   Future<List<TerminalServerInfo>> getAvailableServers() => servers();

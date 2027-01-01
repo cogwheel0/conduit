@@ -352,7 +352,9 @@ impl LibreChatMemoriesView {
                             Some(list) => {
                                 s.leaving.back(&key, &mut list.memories, |m| &m.key);
                             }
-                            None => s.leaving.gone(&key),
+                            None => {
+                                s.leaving.gone(&key);
+                            }
                         }
                         let l10n = cx.l10n().clone();
                         let sentence = l10n.delete_refused(&key);

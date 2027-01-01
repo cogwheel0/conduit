@@ -2309,6 +2309,10 @@
   "workspaceDenied": "Je hebt geen toestemming om dit onderdeel van de werkruimte te beheren.",
   "workspaceUnsupported": "Deze server ondersteunt geen werkruimtebeheer.",
   "workspaceLoadFailed": "Kan de werkruimte niet laden.",
+  "workspaceModelKnowledgeUnread": "Kan kennis niet laden.",
+  "workspaceModelSkillsUnread": "Kan vaardigheden niet laden.",
+  "workspaceModelFiltersUnread": "Kan filters niet laden.",
+  "workspaceModelActionsUnread": "Kan acties niet laden.",
   "workspaceRetry": "Opnieuw proberen",
   "workspaceSearchHint": "Bronnen in de werkruimte zoeken",
   "workspaceLoadMore": "Meer laden",
@@ -3032,10 +3036,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Deze momentopname van de versie wordt verwijderd. Dit kan niet ongedaan worden gemaakt.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Versie verwijderd",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "De live productieversie kan niet worden verwijderd.",
   "@workspacePromptHistoryDeleteProduction": {
