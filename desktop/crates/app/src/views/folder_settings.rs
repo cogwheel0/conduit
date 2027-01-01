@@ -37,6 +37,7 @@ use crate::views::forms;
 use crate::views::settings::controls;
 use crate::views::sheet::{self, SheetBody};
 
+mod emoji;
 mod knowledge;
 pub mod refused;
 mod renaming;
@@ -87,6 +88,9 @@ pub struct FolderSettingsSheet {
     chosen: Option<renaming::Chosen>,
     name: Entity<InputState>,
     prompt: Entity<TextareaState>,
+    /// An icon that isn't listed, and the emoji the field holds.
+    emoji: Entity<InputState>,
+    emoji_held: String,
     /// Add Knowledge's list, while it is open.
     picker: Option<(Entity<KnowledgePicker>, Subscription)>,
     saving: bool,
@@ -113,6 +117,7 @@ impl FolderSettingsSheet {
         let rpc = stores.connection.read(cx).rpc();
         let l10n = cx.l10n().clone();
         let name = forms::input(l10n.folder_name(), false, window, cx);
+        let emoji = forms::input(l10n.folder_icon_other_hint(), false, window, cx);
         let prompt = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(3, 10)
@@ -129,6 +134,15 @@ impl FolderSettingsSheet {
                         this.name_taken = None;
                         cx.notify();
                     }
+                    InputEvent::PressEnter { .. } => this.save(window, cx),
+                    _ => {}
+                },
+            ),
+            cx.subscribe_in(
+                &emoji,
+                window,
+                |this, _, e: &InputEvent, window, cx| match e {
+                    InputEvent::Change => this.emoji_typed(window, cx),
                     InputEvent::PressEnter { .. } => this.save(window, cx),
                     _ => {}
                 },
@@ -153,6 +167,8 @@ impl FolderSettingsSheet {
             chosen: None,
             name,
             prompt,
+            emoji,
+            emoji_held: String::new(),
             picker: None,
             saving: false,
             failure: None,
@@ -355,6 +371,7 @@ impl FolderSettingsSheet {
         self.edit = edit;
         self.settings = Some(settings);
         self.fill_in_chosen(window, cx);
+        self.show_emoji(window, cx);
         self.knowledge_changed(cx);
     }
 
@@ -445,8 +462,9 @@ impl FolderSettingsSheet {
         .detach();
     }
 
-    pub fn set_icon(&mut self, icon: Option<String>, cx: &mut Context<Self>) {
+    pub fn set_icon(&mut self, icon: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.edit.icon = icon;
+        self.show_emoji(window, cx);
         cx.notify();
     }
 
@@ -617,8 +635,7 @@ impl FolderSettingsSheet {
         }));
         let selected = options
             .iter()
-            .position(|(alias, _, _)| *alias == self.edit.icon)
-            .unwrap_or(0);
+            .position(|(alias, _, _)| *alias == self.edit.icon);
         let count = options.len();
         let view = cx.entity().downgrade();
         let pick_view = view.clone();
@@ -627,7 +644,9 @@ impl FolderSettingsSheet {
             .into_iter()
             .enumerate()
             .map(|(i, (alias, emoji, label))| {
-                let on = i == selected;
+                let on = Some(i) == selected;
+                // With an emoji that isn't listed, Tab still finds the first.
+                let stop = i == selected.unwrap_or(0);
                 let view = view.clone();
                 div()
                     .id(radio_option_id("folder-icon", i, on))
@@ -657,10 +676,10 @@ impl FolderSettingsSheet {
                         div().text_size(px(16.)).child(emoji).into_any_element()
                     })
                     .tip(label, None)
-                    .radio_option_outline(on, 7., cx)
-                    .on_click(move |_, _, cx| {
+                    .radio_option_outline(stop, 7., cx)
+                    .on_click(move |_, window, cx| {
                         let alias = alias.clone();
-                        let _ = view.update(cx, |v, cx| v.set_icon(alias, cx));
+                        let _ = view.update(cx, |v, cx| v.set_icon(alias, window, cx));
                     })
             });
         let group = div()
@@ -672,11 +691,11 @@ impl FolderSettingsSheet {
             .gap(px(6.))
             .children(tiles)
             .radio_group(
-                selected,
+                selected.unwrap_or(0),
                 count,
-                Some(Rc::new(move |i, _, cx| {
+                Some(Rc::new(move |i, window, cx| {
                     let alias = aliases.get(i).cloned().flatten();
-                    let _ = pick_view.update(cx, |v, cx| v.set_icon(alias, cx));
+                    let _ = pick_view.update(cx, |v, cx| v.set_icon(alias, window, cx));
                 })),
                 cx,
             );
@@ -1140,6 +1159,7 @@ impl Render for FolderSettingsSheet {
                         )
                         .into_any_element(),
                         self.icon_row(&settings, &l10n, cx),
+                        self.emoji_row(&l10n, window, cx),
                     ],
                     None,
                     cx,
