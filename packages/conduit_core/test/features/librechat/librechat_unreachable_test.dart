@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/local_conversation_loader.dart'
+    show readStoredConversation;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -69,6 +71,9 @@ void main() {
   late bool lostAtStream;
   late bool warned;
 
+  /// What a turn waited between two tries.
+  late List<int> waits;
+
   setUpAll(() {
     warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -85,6 +90,7 @@ void main() {
     stopWait = Duration.zero;
     resumeState = {};
     lostAtStream = false;
+    waits = [];
     streams = [];
     following = Completer<void>();
     screen = StreamController<bool>();
@@ -154,9 +160,10 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         socketServiceProvider.overrideWithValue(null),
         apiServiceProvider.overrideWithValue(null),
-        libreChatTurnSleepProvider.overrideWithValue(
-          (_) => Future<void>.delayed(Duration.zero),
-        ),
+        libreChatTurnSleepProvider.overrideWithValue((wait) {
+          waits.add(wait.inSeconds);
+          return Future<void>.delayed(Duration.zero);
+        }),
         libreChatStopFallbackProvider.overrideWith((_) => stopWait),
         chatWakelockToggleProvider.overrideWithValue(({
           required bool enable,
@@ -417,6 +424,59 @@ void main() {
     check(await told()).isFalse();
     check(await awake.moveNext()).isFalse();
   });
+
+  for (final back in [true, false]) {
+    test('a new chat that can\'t be read after its reply is asked for again, '
+        '${back ? 'and kept on this device once it can' : 'but not without end'}',
+        () async {
+      await sendMessageWithContainer(container, 'Hi', null);
+      await following.future;
+      fake.addConversation(
+        'c1',
+        messageList: [
+          {
+            'messageId': 'a1',
+            'parentMessageId': '00000000-0000-0000-0000-000000000000',
+            'isCreatedByUser': false,
+            'text': 'Hello.',
+            'createdAt': '2026-10-18T10:00:01.000Z',
+          },
+        ],
+      );
+      var down = true;
+      fake.on('GET', '/api/messages/c1', (request, match) =>
+          down
+              ? _json({}, 500)
+              : FakeLibreChatResponse.json(fake.messages['c1']));
+      final run = container
+          .read(libreChatRunRegistryProvider)
+          .forConversation('c1')!;
+      streams.last.add(
+        utf8.encode(
+          'data: ${jsonEncode({
+            'final': true,
+            'conversation': {'conversationId': 'c1'},
+            'responseMessage': {'messageId': 'a1', 'text': 'Hello.'},
+          })}\n\n',
+        ),
+      );
+      if (back) {
+        await run.done;
+        for (var i = 0; i < 400 && waits.length < 2; i++) {
+          await pumpEventQueue(times: 1);
+        }
+        down = false;
+      }
+      await pumpEventQueue(times: 400);
+
+      check(waits).deepEquals(back ? [1, 2] : [1, 2, 4, 8]);
+      final kept = await readStoredConversation(container, 'c1');
+      check([
+        for (final message in kept?.messages ?? const <ChatMessage>[])
+          message.content,
+      ]).deepEquals([if (back) 'Hello.']);
+    });
+  }
 
   /// Opens a chat whose reply still runs, and loses its server before the
   /// stream says a word. [saved] is what the history has of the reply.
