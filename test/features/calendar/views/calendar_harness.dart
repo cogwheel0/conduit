@@ -252,6 +252,10 @@ final class CalendarWire implements HttpClientAdapter {
   Iterable<RequestOptions> get writes =>
       requests.where((r) => r.method != 'GET');
 
+  Iterable<RequestOptions> eventReads(String id) => requests.where(
+    (r) => r.method == 'GET' && r.uri.path == '/api/v1/calendars/events/$id',
+  );
+
   Iterable<RequestOptions> get agendaRequests =>
       requests.where((r) => r.uri.path == '/api/v1/calendars/events');
 

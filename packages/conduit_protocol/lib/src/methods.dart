@@ -1469,6 +1469,9 @@ abstract final class ConduitMethods {
   static const String channelsMessages = 'channels.messages';
 
   static const String channelsPost = 'channels.post';
+
+  /// Lets go of a message of `channels.messages`' `unsent`.
+  static const String channelsDropUnsent = 'channels.dropUnsent';
   static const String channelsEditMessage = 'channels.editMessage';
   static const String channelsDeleteMessage = 'channels.deleteMessage';
   static const String channelsReact = 'channels.react';

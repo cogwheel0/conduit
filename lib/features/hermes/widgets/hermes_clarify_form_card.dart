@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show HermesDecisionAnswerOutcome;
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -36,8 +38,11 @@ class HermesClarifyFormCard extends StatefulWidget {
   final String? held;
 
   /// Sends the answers of the questions still open, by id (null skips
-  /// one). Resolves to whether Hermes took them.
-  final Future<bool> Function(Map<String, String?> answers) onSubmit;
+  /// one).
+  final Future<HermesDecisionAnswerOutcome> Function(
+    Map<String, String?> answers,
+  )
+  onSubmit;
 
   @override
   State<HermesClarifyFormCard> createState() => _HermesClarifyFormCardState();
@@ -49,6 +54,9 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
   bool _submitting = false;
   bool _sent = false;
   bool _failed = false;
+
+  /// Nothing says whether the answers arrived.
+  bool _unsure = false;
 
   List<HermesClarifyQuestion> get _open =>
       widget.questions.where((question) => !question.locked).toList();
@@ -126,14 +134,18 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
       _submitting = true;
       _failed = false;
     });
-    final sent = await widget.onSubmit(
+    final outcome = await widget.onSubmit(
       hermesClarifyAnswers(widget.questions, _drafts),
     );
     if (!mounted) return;
     setState(() {
       _submitting = false;
-      _sent = sent;
-      _failed = !sent;
+      _sent = outcome == HermesDecisionAnswerOutcome.answered;
+      // An answer sent again that failed says nothing of the first.
+      _unsure =
+          outcome == HermesDecisionAnswerOutcome.unsure ||
+          _unsure && outcome == HermesDecisionAnswerOutcome.failed;
+      _failed = outcome == HermesDecisionAnswerOutcome.failed;
     });
   }
 
@@ -147,6 +159,21 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
           (question) => question.locked || _draft(question).settles(question),
         )
         .length;
+    if (_submitting || _unsure) {
+      return ComposerPromptAnswered(
+        title: l10n.hermesClarificationTitle,
+        answer: [
+          for (final answer in hermesClarifyAnswers(
+            questions,
+            _drafts,
+          ).values)
+            answer ?? l10n.hermesClarifySkip,
+        ].join('\n'),
+        unsure: _unsure && !_submitting,
+        failed: _failed ? widget.held ?? l10n.hermesClarifySendFailed : null,
+        onSendAgain: _submit,
+      );
+    }
     final maxHeight = math.max(
       160.0,
       hermesHeightAboveKeyboard(context) * _kMaxFormHeightFraction,

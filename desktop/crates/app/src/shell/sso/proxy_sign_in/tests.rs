@@ -237,6 +237,7 @@ impl Run {
             Some(WebSignInOutcome::TimedOut) => "timed out".into(),
             Some(WebSignInOutcome::ServersUnread) => "servers unread".into(),
             Some(WebSignInOutcome::NotLoaded) => "not loaded".into(),
+            Some(WebSignInOutcome::Blocked(_)) => "blocked".into(),
             Some(WebSignInOutcome::Failed(_)) => "failed".into(),
         }
     }

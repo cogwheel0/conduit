@@ -124,6 +124,11 @@ final class PreferenceKeys {
   static const String lastSeenReleaseVersion = 'last_seen_release_version_v1';
   static const String releaseNotesExistingInstallAtBootstrap =
       'release_notes_existing_install_at_bootstrap_v1';
+
+  /// Written by 4.5.0 and later, at the first start: whether an older version
+  /// was in use without recording itself was looked at, and is not again.
+  static const String releaseNotesUnrecordedUseChecked =
+      'release_notes_unrecorded_use_checked_v1';
   static const String releaseNotesBannerPreviousVersion =
       'release_notes_banner_previous_version_v1';
   static const String serverVersionWarningDismissed =

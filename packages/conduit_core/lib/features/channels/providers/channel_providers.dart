@@ -311,9 +311,16 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     if (ref.read(activeChannelProvider)?.id == channelId) {
       ref.read(activeChannelProvider.notifier).clear();
     }
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
     return _change<void>(
       over: others,
-      send: send,
+      send: (api) async {
+        await send(api);
+        if (ref.mounted &&
+            identical(ref.read(openWebUiAuthSessionEpochProvider), session)) {
+          await ref.read(channelSendsProvider.notifier).forget(channelId);
+        }
+      },
       taken: (said, _) => others(said),
     );
   }
@@ -717,11 +724,14 @@ class ChannelMessages extends _$ChannelMessages
       _heard = heard;
       return [];
     }
+    // There with the page: what comes after it would move it.
+    final unsent = ref.read(channelSendsProvider.notifier).open(channelId);
     try {
       final rawMessages = await api.getChannelMessages(
         channelId,
         limit: _pageSize,
       );
+      await unsent;
       if (!_ownsRequest(api, authSessionEpoch, generation)) {
         return state.value ?? const <ChannelMessage>[];
       }
@@ -806,6 +816,9 @@ class ChannelMessages extends _$ChannelMessages
       if (older.length < _pageSize) _hasMore = false;
       final latest = state.value ?? const <ChannelMessage>[];
       state = AsyncValue.data(_appendUniqueOlder(latest, older));
+      ref
+          .read(channelSendsProvider.notifier)
+          .read(channelId, null, older);
     } finally {
       if (generation == _requestGeneration) {
         _loadMoreInFlight = false;
@@ -997,12 +1010,14 @@ class ThreadMessages extends _$ThreadMessages
       _buildRequestsInFlight -= 1;
       return [];
     }
+    final unsent = ref.read(channelSendsProvider.notifier).open(channelId);
     try {
       final raw = await api.getMessageThread(
         channelId,
         parentMessageId,
         limit: _pageSize,
       );
+      await unsent;
       if (!_ownsRequest(api, authSessionEpoch, generation)) {
         return state.value ?? const <ChannelMessage>[];
       }
@@ -1092,6 +1107,9 @@ class ThreadMessages extends _$ThreadMessages
       if (older.length < _pageSize) _hasMore = false;
       final latest = state.value ?? const <ChannelMessage>[];
       state = AsyncValue.data(_appendUniqueOlder(latest, older));
+      ref
+          .read(channelSendsProvider.notifier)
+          .read(channelId, parentMessageId, older);
     } finally {
       if (generation == _requestGeneration) {
         _loadMoreInFlight = false;

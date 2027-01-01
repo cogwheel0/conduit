@@ -48,6 +48,8 @@ pub enum PageEnd {
     Replaced,
     /// As [`super::SsoOutcome::ServersUnread`].
     ServersUnread,
+    /// As [`super::SsoOutcome::Blocked`].
+    Blocked(String),
     Failed(String),
 }
 
@@ -56,6 +58,7 @@ impl From<super::NoPage> for PageEnd {
         match why {
             super::NoPage::ServersUnread => Self::ServersUnread,
             super::NoPage::NotLoaded => Self::Failed("its page was not loaded".into()),
+            super::NoPage::Blocked(host) => Self::Blocked(host),
             super::NoPage::Rule(why) => Self::Failed(why),
         }
     }

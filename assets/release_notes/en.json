@@ -492,31 +492,35 @@
     {
       "version": "4.5.0",
       "title": "What's new",
-      "intro": "Hi! What you haven't sent yet is there again after a restart, with its files, and so are messages that were still waiting. You can hold the microphone button while you speak, and new chats can go to a folder of your choice. What Hermes says before it uses a tool now stays in its answer, and on Android, Conduit can take its colors from your wallpaper.",
+      "intro": "Hi! Answers now appear word by word at a steady pace, and the page stays where you are reading, also once an answer has ended. Most of what you press shows at once, even with a slow server. What you haven't sent yet is there again after a restart, with its files. You can hold the microphone button while you speak, and new chats can go to a folder of your choice.",
       "bullets": [
         {
-          "text": "Unsent messages: files, web pages, notes and knowledge you added to a message are still there after a restart, with its words. Messages that waited behind an answer, one that LibreChat or Hermes hadn't received yet, and an edit that hadn't gone out are back in their chat's message box, and go out when you send them. Temporary chats and chats somebody shared with you don't keep them. What you share into Conduit goes below what you shared before and haven't sent.",
-          "icon": "direct"
-        },
-        {
-          "text": "Voice: turn on Hold to Talk in Settings › Voice, and hold the microphone button while you speak. A pause ends nothing. In a Standard call, letting go sends what you said. In dictation, it puts your words into the message box, or sends them if Auto-Send is on. Let go beside the button, and what you said is thrown away. Reading aloud starts sooner with a slow server, and a call says in your language why it can't start or has ended.",
-          "icon": "polish"
-        },
-        {
-          "text": "Open WebUI: choose where new chats go in Settings › Chats › New Chats Go To, or with Use for New Chats in a folder's menu. With Open WebUI 0.13.4 or newer, you can write in a chat somebody shared with you, if they allow replies. When your server's models can't be loaded, a message says so at once. If your sign-in proxy's session has ended, a waiting message says so and offers Sign In to Proxy Again.",
-          "icon": "direct"
-        },
-        {
-          "text": "Hermes: what it says before it uses a tool stays in the answer, and so does its thinking, if your Hermes shows it. What you were writing in a Hermes chat is there again after a restart, Rooms with something new have a dot, and a tool that failed says so in your language. When your sign-in at a Hermes with a login page has ended, the app says so and offers Sign In Again.",
+          "text": "Please read if you use Hermes: in 4.4.0, after you opened a Hermes chat and went back, the next message in the chat you had left went to Hermes, and that chat's whole earlier conversation went along with it. This is fixed, and each chat is on its own model again.",
           "icon": "hermes"
         },
         {
-          "text": "Answers and colors: formulas are drawn in a model's thinking and in links, stay in their list or table, and matrices no longer fall apart. Code blocks in lists and quotes keep their place, and Copy gives code exactly as the answer has it. Copy with Thinking, in an answer's More menu, takes the model's thinking along. On Android 12 and later, Device Colors in Settings › Appearance gives Conduit the colors of your wallpaper.",
+          "text": "Answers: words come steadily instead of in jumps, with every server and model. After the last word, nothing moves any more, and earlier messages no longer go missing for a moment when you ask again or edit a question. An answer you started on another device goes on in the open chat. Formulas are drawn in a model's thinking, too, and Copy with Thinking is in an answer's More menu.",
           "icon": "polish"
         },
         {
-          "text": "Accounts: when your LibreChat server moves to https, sign in there and your account moves along, with its chats and drafts. Switching accounts goes straight to the next one, and messages that wait are in their chats when you come back. Signing out says first when chats or notes that are only on this device will be deleted. If notifications are on in your account and this device was never asked, Conduit asks once whether it may send them.",
+          "text": "At once: your message is in the chat and the message box is empty as you press Send. Pinning, moving, renaming, archiving and deleting chats, changes to folders, and reactions, edits and messages in channels show right away. If your server refuses one, it goes back and the app says so.",
           "icon": "direct"
+        },
+        {
+          "text": "Unsent messages: files, web pages, notes and knowledge you added to a message are still there after a restart, with its words. Messages that waited behind an answer, or that LibreChat or Hermes hadn't received yet, are back in their chat's message box, and go out when you send them. Temporary chats and chats somebody shared with you don't keep them.",
+          "icon": "direct"
+        },
+        {
+          "text": "Voice and colors: turn on Hold to Talk in Settings › Voice, and hold the microphone button while you speak. Letting go sends what you said in a Standard call, and puts it into the message box in dictation. Let go beside the button, and it is thrown away. On Android 12 and later, Device Colors in Settings › Appearance gives Conduit the colors of your wallpaper.",
+          "icon": "polish"
+        },
+        {
+          "text": "Open WebUI and accounts: choose where new chats go in Settings › Chats › New Chats Go To. With Open WebUI 0.13.4 or newer, you can write in a chat somebody shared with you, if they allow replies. When your LibreChat server moves to https, sign in there and your account moves along. A server you reach through Conduit's inbuilt Tailscale answers again after Conduit was in the background. Signing out says first when chats or notes that are only on this device will be deleted.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: an answer goes on when you close the app, and is there when you come back, with Stop and with what Hermes asks you. What it says before it uses a tool stays in the answer, and so does its thinking, if your Hermes shows it. Rooms with something new have a dot. When your sign-in at a Hermes with a login page has ended, the app offers Sign In Again.",
+          "icon": "hermes"
         }
       ]
     }
