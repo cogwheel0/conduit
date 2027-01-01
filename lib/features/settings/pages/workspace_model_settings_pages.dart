@@ -7,6 +7,7 @@ import 'package:conduit_core/features/workspace/editor/workspace_model_editor_st
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_model_draft.dart';
+import 'package:conduit_core/features/workspace/models/workspace_prompt_command.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_model_relationships.dart';
@@ -25,8 +26,10 @@ import '../../workspace/widgets/workspace_access_grants.dart'
     show workspaceAccessSummary;
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
+import 'first_read.dart';
 import 'workspace_access_settings_pages.dart';
 import 'workspace_item_delete.dart';
+import 'workspace_model_labels.dart';
 import 'workspace_page_ids.dart';
 import 'workspace_share_origin.dart';
 import 'workspace_settings_pages.dart'
@@ -61,6 +64,13 @@ final class WorkspaceModelEditor {
   options = {};
   final Set<WorkspaceModelRelationshipKind> optionsLoading = {};
   final Set<WorkspaceModelRelationshipKind> optionsFailed = {};
+  final functions = {
+    for (final kind in WorkspaceModelRelationshipKind.values)
+      kind: FirstRead<List<WorkspaceFunctionRef>>(),
+  };
+
+  /// Typed by hand, a new model's id no longer follows its name.
+  bool idTyped = false;
 
   bool get isCreate => key == workspaceNewKey;
   bool get readOnly => state?.readOnly ?? true;
@@ -77,6 +87,9 @@ final class WorkspaceModelEditor {
   void dispose() {
     state?.dispose();
     state = null;
+    for (final read in functions.values) {
+      read.close();
+    }
   }
 }
 
@@ -97,44 +110,6 @@ WorkspaceModelFieldText _withText(
   params: field == 'params' ? value : text.params,
   builtinTools: field == 'builtin' ? value : text.builtinTools,
 );
-
-/// What model capability [key] is called. A capability a newer server adds
-/// reads as its key.
-String workspaceModelCapabilityLabel(AppLocalizations l10n, String key) =>
-    switch (key) {
-      'vision' => l10n.workspaceModelCapabilityVision,
-      'file_upload' => l10n.workspaceModelCapabilityFileUpload,
-      'web_search' => l10n.webSearch,
-      'image_generation' => l10n.imageGeneration,
-      'code_interpreter' => l10n.codeInterpreter,
-      'citations' => l10n.workspaceModelCapabilityCitations,
-      'usage' => l10n.workspaceModelCapabilityUsage,
-      _ => key,
-    };
-
-String _relationshipTitle(
-  AppLocalizations l10n,
-  WorkspaceModelRelationshipKind kind,
-) => switch (kind) {
-  WorkspaceModelRelationshipKind.knowledge => l10n.workspaceModelKnowledge,
-  WorkspaceModelRelationshipKind.tools => l10n.workspaceModelTools,
-  WorkspaceModelRelationshipKind.skills => l10n.workspaceModelSkills,
-  WorkspaceModelRelationshipKind.filters => l10n.workspaceModelFilters,
-  WorkspaceModelRelationshipKind.defaultFilters =>
-    l10n.workspaceModelDefaultFilters,
-  WorkspaceModelRelationshipKind.actions => l10n.workspaceModelActions,
-};
-
-String _relationshipSymbol(WorkspaceModelRelationshipKind kind) =>
-    switch (kind) {
-      WorkspaceModelRelationshipKind.knowledge => 'books.vertical',
-      WorkspaceModelRelationshipKind.tools => 'wrench.and.screwdriver',
-      WorkspaceModelRelationshipKind.skills => 'graduationcap',
-      WorkspaceModelRelationshipKind.filters =>
-        'line.3.horizontal.decrease.circle',
-      WorkspaceModelRelationshipKind.defaultFilters => 'checklist',
-      WorkspaceModelRelationshipKind.actions => 'bolt',
-    };
 
 String workspaceModelRelationshipPageId(
   WorkspaceModelRelationshipKind kind,
@@ -401,11 +376,11 @@ NativeSheetDetailConfig buildWorkspaceModelPage(
             NativeSheetItemConfig(
               id: workspaceModelRelationshipPageId(kind, key),
               disabled: editor.busy,
-              title: _relationshipTitle(l10n, kind),
+              title: workspaceRelationshipTitle(l10n, kind),
               subtitle: (counts[kind] ?? 0) == 0
                   ? l10n.workspaceModelSelectNone
                   : l10n.workspaceModelSelectCount(counts[kind]!),
-              sfSymbol: _relationshipSymbol(kind),
+              sfSymbol: workspaceRelationshipSymbol(kind),
             ),
         ],
       ),
@@ -638,7 +613,7 @@ NativeSheetDetailConfig buildWorkspaceModelRelationshipPage(
   final offered = {for (final option in options ?? const []) option.id};
   return NativeSheetDetailConfig(
     id: pageId,
-    title: _relationshipTitle(l10n, kind),
+    title: workspaceRelationshipTitle(l10n, kind),
     items: [
       if (state == null ||
           (options == null && editor.optionsLoading.contains(kind)))
@@ -658,7 +633,7 @@ NativeSheetDetailConfig buildWorkspaceModelRelationshipPage(
           workspaceNote(
             '$pageId-empty',
             l10n.workspaceModelRelationshipEmpty,
-            _relationshipSymbol(kind),
+            workspaceRelationshipSymbol(kind),
           ),
         for (final option in options ?? const <WorkspaceRelationshipOption>[])
           NativeSheetItemConfig(
@@ -669,7 +644,7 @@ NativeSheetDetailConfig buildWorkspaceModelRelationshipPage(
             ),
             title: option.label,
             subtitle: option.subtitle,
-            sfSymbol: _relationshipSymbol(kind),
+            sfSymbol: workspaceRelationshipSymbol(kind),
             checked: selected.contains(option.id),
             showsDisclosure: false,
             disabled: locked,
@@ -679,7 +654,7 @@ NativeSheetDetailConfig buildWorkspaceModelRelationshipPage(
             NativeSheetItemConfig(
               id: workspaceRowId('model-relationship', key, '${kind.name}|$id'),
               title: id,
-              sfSymbol: _relationshipSymbol(kind),
+              sfSymbol: workspaceRelationshipSymbol(kind),
               checked: true,
               showsDisclosure: false,
               disabled: locked,
@@ -706,6 +681,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
   final Map<String, WorkspaceModelEditor> _editors = {};
   List<WorkspaceRelationshipOption>? _baseModels;
   WorkspaceSessionIdentity? _baseModelsSession;
+  final _baseModelsRead = FirstRead<List<WorkspaceRelationshipOption>>();
   bool _baseModelsLoading = false;
   bool _baseModelsFailed = false;
 
@@ -874,6 +850,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
       _ref.invalidate(workspaceBaseModelsProvider);
     }
     _baseModelsGeneration++;
+    _baseModelsRead.close();
     _baseModels = null;
     _baseModelsSession = null;
     _baseModelsFailed = false;
@@ -954,24 +931,24 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
     _baseModelsReading = session;
     var stale = false;
     try {
-      final listening = _ref.listen(workspaceBaseModelsProvider, (_, _) {});
-      try {
-        final models = await _ref.read(workspaceBaseModelsProvider.future);
-        // Read for an account since gone, or before the list was forgotten:
-        // not the list to keep.
-        if (session == null ||
-            !session.isCurrent(_ref) ||
-            generation != _baseModelsGeneration) {
-          stale = true;
-        } else {
-          _baseModels = models;
-          _baseModelsSession = session;
-        }
-      } finally {
-        listening.close();
+      final models = await _baseModelsRead.read(
+        _ref,
+        workspaceBaseModelsProvider,
+        later: () => unawaited(_loadBaseModels()),
+      );
+      // Read for an account since gone, or before the list was forgotten:
+      // not the list to keep.
+      if (session == null ||
+          !session.isCurrent(_ref) ||
+          generation != _baseModelsGeneration) {
+        stale = true;
+      } else {
+        _baseModels = models;
+        _baseModelsSession = session;
       }
     } catch (error, stackTrace) {
-      if (generation == _baseModelsGeneration) {
+      if (generation == _baseModelsGeneration &&
+          (session?.isCurrent(_ref) ?? false)) {
         _baseModelsFailed = true;
       } else {
         stale = true;
@@ -1010,7 +987,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
     editor.optionsLoading.add(kind);
     editor.optionsFailed.remove(kind);
     try {
-      final options = await _readOptions(kind);
+      final options = await _readOptions(editor, kind);
       if (!_current(editor)) return;
       editor.options[kind] = options;
     } catch (error, stackTrace) {
@@ -1044,6 +1021,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
   }
 
   Future<List<WorkspaceRelationshipOption>> _readOptions(
+    WorkspaceModelEditor editor,
     WorkspaceModelRelationshipKind kind,
   ) async {
     switch (kind) {
@@ -1089,10 +1067,11 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
       case WorkspaceModelRelationshipKind.filters ||
           WorkspaceModelRelationshipKind.defaultFilters ||
           WorkspaceModelRelationshipKind.actions:
-        final listening = _ref.listen(workspaceFunctionsProvider, (_, _) {});
-        final functions = await _ref
-            .read(workspaceFunctionsProvider.future)
-            .whenComplete(listening.close);
+        final functions = await editor.functions[kind]!.read(
+          _ref,
+          workspaceFunctionsProvider,
+          later: () => unawaited(_loadOptions(editor, kind)),
+        );
         final filters = kind != WorkspaceModelRelationshipKind.actions;
         return [
           for (final item in functions)
@@ -1135,7 +1114,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
               buildNativeLoadingDetail(
                 l10n: l10n,
                 id: workspaceModelRelationshipPageId(kind, key),
-                title: _relationshipTitle(l10n, kind),
+                title: workspaceRelationshipTitle(l10n, kind),
               ),
           if (!known.contains(
             workspaceAccessPageId(WorkspaceSection.models, key),
@@ -1209,6 +1188,12 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
           when value is String && !editor.readOnly:
         final before = editor.edited;
         editor.text = _withText(editor.text, field, value);
+        if (field == 'id') editor.idTyped = true;
+        final names = field == 'name' && editor.isCreate && !editor.idTyped;
+        if (names) {
+          final id = WorkspacePromptCommand.slugify(value);
+          editor.text = _withText(editor.text, 'id', id);
+        }
         state.markDirty();
         // Typed on the Advanced page, the editor under it learns of it.
         if (const {
@@ -1220,7 +1205,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
           'builtin',
         }.contains(field)) {
           if (before != editor.edited) await _showEdited(l10n, editor);
-        } else if (field == 'name' && !before) {
+        } else if (names || field == 'name' && !before) {
           await _applyEditor(l10n, editor, withPages: false);
         }
       case 'base' when value is String && !editor.readOnly:
@@ -1261,8 +1246,6 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
             .firstOrNull;
         if (kind != null) await _loadOptions(editor, kind);
       case 'base-retry':
-        // Read afresh: a failed read is not kept as the answer.
-        _ref.invalidate(workspaceBaseModelsProvider);
         await _loadBaseModels();
       case 'image-pick' when !editor.readOnly:
         await _pickImage(l10n, editor);
