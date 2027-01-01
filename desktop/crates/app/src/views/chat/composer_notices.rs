@@ -22,6 +22,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         }
         ComposerEvent::ToolSignInFailed(_)
         | ComposerEvent::ToolSignInServersUnread
+        | ComposerEvent::ToolSignInBlocked(_)
         | ComposerEvent::ToolSignInBegun => "tool-sign-in",
         ComposerEvent::VerdictUnavailable => "verdict",
         ComposerEvent::HermesFilesRefused => "hermes-files",
@@ -87,6 +88,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             l10n.desktop_attachment_left_out(name)
         }
         ComposerEvent::ToolSignInServersUnread => l10n.desktop_embed_servers_unread(),
+        ComposerEvent::ToolSignInBlocked(host) => l10n.desktop_sign_in_page_blocked(host),
         ComposerEvent::ToolSignInFailed(error) => {
             crate::stores::composer::tool_sign_in::failure_text(l10n, error.as_ref())
         }

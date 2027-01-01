@@ -5622,10 +5622,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model usunięty.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nowa baza wiedzy",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -5649,10 +5645,6 @@
   "workspaceKnowledgeSaveFailed": "Nie można zapisać bazy wiedzy.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Baza wiedzy usunięta.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Usuń bazę wiedzy",
   "@workspaceKnowledgeDelete": {
@@ -5988,10 +5980,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt usunięty",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt zapisany",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -6181,10 +6169,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Umiejętność usunięta",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importuj umiejętności",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -6272,10 +6256,6 @@
   "workspaceToolSaved": "Narzędzie zapisane",
   "@workspaceToolSaved": {
     "description": "Confirmation that a tool was saved."
-  },
-  "workspaceToolDeleted": "Narzędzie usunięte",
-  "@workspaceToolDeleted": {
-    "description": "Confirmation that a tool was deleted."
   },
   "workspaceToolSaveFailed": "Nie można zapisać narzędzia.",
   "@workspaceToolSaveFailed": {
@@ -7257,8 +7237,6 @@
   "hermesJobUpdated": "Zaktualizowano zaplanowane zadanie.",
   "hermesJobDeleteTitle": "Usuń zadanie",
   "hermesJobDeleteMessage": "Usunąć to zaplanowane zadanie? Tej operacji nie można cofnąć.",
-  "hermesJobDeleteFailed": "Nie można usunąć zaplanowanego zadania.",
-  "hermesJobDeleted": "Usunięto zaplanowane zadanie.",
   "hermesJobEditorEditTitle": "Edytuj zadanie",
   "hermesJobNameHint": "Codzienne podsumowanie",
   "hermesJobPromptLabel": "Prompt",
@@ -7871,6 +7849,13 @@
   "personalToolSettingsOwnerChanged": "Zalogowane konto zostało zmienione, więc nic nie zapisano. Otwórz ustawienia ponownie, aby kontynuować.",
   "personalToolSettingsInvalid": "Serwer nie zaakceptował tych wartości.",
   "noteReadOnlyNotice": "Ta notatka jest tylko do odczytu. Możesz ją czytać, ale nie możesz jej zmieniać.",
+  "folderChangeRefused": "Serwer nie przyjął zmiany folderu „{folder}”, więc nie jest tam zapisana.",
+  "@folderChangeRefused": {
+    "description": "Notice when the server refused a change of a folder: its system prompt, its models or its knowledge. The folder is as the server has it again. On the Mac its button opens Folder Settings with what was written, where the sentence stands too.",
+    "placeholders": {
+      "folder": {"type": "String"}
+    }
+  },
   "chatChangeRefused": "Serwer nie przyjął zmiany czatu „{title}”, więc nie jest tam zapisana.",
   "@chatChangeRefused": {
     "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
@@ -7898,6 +7883,10 @@
     "placeholders": {
       "title": {"type": "String"}
     }
+  },
+  "folderChangesRefused": "Serwer nie przyjął zmian w kilku folderach.",
+  "@folderChangesRefused": {
+    "description": "One notice in place of many, when the server refused changes to more than three folders at once."
   },
   "chatChangesRefused": "Serwer nie przyjął zmian w kilku czatach.",
   "noteDeleteRefused": "Conduit nie mógł usunąć „{title}”. Notatkę mogą usunąć tylko osoby, które mogą ją edytować.",
@@ -9299,6 +9288,22 @@
         "example": "3"
       }
     }
+  },
+  "promptAnswerSending": "Wysyłanie odpowiedzi…",
+  "@promptAnswerSending": {
+    "description": "On the card of a question or an approval, below the answer just given, until the server has taken it."
+  },
+  "promptAnswerUnsure": "Nie przyszło żadne potwierdzenie. Nie wiadomo, czy odpowiedź dotarła.",
+  "@promptAnswerUnsure": {
+    "description": "On the card of a question or an approval, below the answer given: the connection ended before the server said that it has it."
+  },
+  "promptAnswerCountsOnce": "Możesz wysłać tę samą odpowiedź ponownie. Liczy się tylko raz.",
+  "@promptAnswerCountsOnce": {
+    "description": "After promptAnswerUnsure, above the button promptAnswerSendAgain."
+  },
+  "promptAnswerSendAgain": "Wyślij ponownie",
+  "@promptAnswerSendAgain": {
+    "description": "Button under promptAnswerCountsOnce: sends the very same answer once more."
   },
   "libreChatAnswerFailed": "Nie udało się wysłać odpowiedzi. Spróbuj ponownie.",
   "libreChatApprovalRespond": "Odpowiedz",

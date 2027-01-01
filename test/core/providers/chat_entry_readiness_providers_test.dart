@@ -6,6 +6,8 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show libreChatAuthNavigationStateProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,6 +66,7 @@ ProviderContainer _container({
   AsyncValue<List<DirectConnectionProfile>> directProfiles =
       const AsyncValue.data(<DirectConnectionProfile>[]),
   HermesConfig hermes = const HermesConfig(),
+  AuthNavigationState libreChat = AuthNavigationState.needsLogin,
 }) {
   final container = ProviderContainer(
     overrides: [
@@ -75,6 +78,7 @@ ProviderContainer _container({
         directProfiles,
       ),
       hermesConfigProvider.overrideWith(() => _FixedHermesConfig(hermes)),
+      libreChatAuthNavigationStateProvider.overrideWithValue(libreChat),
     ],
   );
   addTearDown(container.dispose);
@@ -98,6 +102,27 @@ void main() {
     );
 
     check(container.read(chatEntryReadyProvider)).isTrue();
+  });
+
+  test('an Apple model alone is chat-ready', () {
+    final container = _container(
+      backend: PreferredBackend.direct,
+      directProfiles: AsyncValue.data([
+        DirectConnectionProfile.appleOnDevice(),
+      ]),
+    );
+
+    check(container.read(chatEntryReadyProvider)).isTrue();
+  });
+
+  test('LibreChat in charge waits for its own sign-in alone', () {
+    bool ready(AuthNavigationState libreChat) => _container(
+      backend: PreferredBackend.libreChat,
+      libreChat: libreChat,
+    ).read(chatEntryReadyProvider);
+
+    check(ready(AuthNavigationState.needsLogin)).isFalse();
+    check(ready(AuthNavigationState.authenticated)).isTrue();
   });
 
   test('Direct profiles that are still loading are not chat-ready', () {

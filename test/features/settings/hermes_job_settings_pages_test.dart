@@ -190,6 +190,22 @@ final class _Jobs extends HermesJobsController {
     return fresh;
   }
 
+  /// Holds the answer to a delete, when set.
+  Completer<void>? deleting;
+
+  @override
+  Future<void> delete(String id) async {
+    final before = jobs;
+    publish([...jobs]..removeWhere((job) => job.id == id));
+    try {
+      await deleting?.future;
+    } catch (_) {
+      publish(before);
+      rethrow;
+    }
+  }
+
+  @override
   void publish(List<HermesJob> next) {
     jobs = next;
     state = AsyncData(next);
@@ -1005,6 +1021,24 @@ void main() {
     held.complete();
     await rig.frames();
     check(jobs.toggled).deepEquals([('job-1', false), ('job-1', true)]);
+    rig.leave();
+  });
+
+  testWidgets('a job deleted on its page leaves it at once, and is said by '
+      'name when that is refused', (tester) async {
+    final jobs = _Jobs([_job()])..deleting = Completer<void>();
+    final rig = await _pump(tester, jobs);
+    await rig.open(hermesJobPageId('job-1'));
+    await rig.change('hermes-job.delete:job-1');
+    check(
+      rig.container.read(settingsPagesProvider).closeRequests.keys,
+    ).contains(hermesJobPageId('job-1'));
+    check(rig.row(hermesJobsPageId, hermesJobPageId('job-1'))).isNull();
+
+    jobs.deleting!.completeError(Exception('refused'));
+    await rig.frames();
+    check(rig.listRow).isNotNull();
+    check(rig.notice).equals(_l10n.deleteRefused(_job().displayName));
     rig.leave();
   });
 

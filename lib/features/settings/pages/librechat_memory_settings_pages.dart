@@ -452,9 +452,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
         await _save(l10n, pageId, memory, draft);
       case 'delete'
           when memory != null && _capabilities?.memoryActions.edit == true:
-        await _act(l10n, pageId, memory, draft, () async {
-          await _memories.delete(memory.key);
-        });
+        unawaited(_delete(l10n, pageId, memory.key));
     }
     return true;
   }
@@ -514,6 +512,32 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
         value: edit.value,
       );
     });
+  }
+
+  /// The memory and its page are gone at once; refused, it is in the list again.
+  Future<void> _delete(AppLocalizations l10n, String pageId, String key) async {
+    final account = _accountId;
+    final sent = _memories.delete(key)..ignore();
+    _drafts.remove(pageId);
+    _notices.remove(pageId);
+    await _surface.closeDetail(pageId);
+    try {
+      await sent;
+    } catch (error) {
+      // The list may have been opened for another account since.
+      if (!_sameAccount || _accountId != account) return;
+      await _applyList(l10n);
+      await _surface.say(
+        l10n,
+        libreChatRefusalSentence(
+          l10n,
+          l10n.deleteRefused(key),
+          error,
+          aMessage: false,
+        ),
+        isError: true,
+      );
+    }
   }
 
   /// Runs [action] for the account the list was read for, then goes back

@@ -2592,10 +2592,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "模型已刪除。",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "新增知識庫",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2619,10 +2615,6 @@
   "workspaceKnowledgeSaveFailed": "無法儲存知識庫。",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "知識庫已刪除。",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "刪除知識庫",
   "@workspaceKnowledgeDelete": {
@@ -2958,10 +2950,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "提示詞已刪除",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "提示詞已儲存",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3151,10 +3139,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "技能已刪除",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "匯入技能",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3195,7 +3179,6 @@
   "workspaceToolContentRequired": "儲存前請新增 Python 原始碼。",
   "workspaceToolWarning": "工具會在伺服器上執行任意 Python 程式碼。請只新增來自可信來源的程式碼。",
   "workspaceToolSaved": "工具已儲存",
-  "workspaceToolDeleted": "工具已刪除",
   "workspaceToolSaveFailed": "無法儲存工具。",
   "workspaceToolManageAccess": "管理存取權",
   "workspaceToolClone": "複製",
@@ -3767,8 +3750,6 @@
   "hermesJobUpdated": "排程工作已更新。",
   "hermesJobDeleteTitle": "刪除工作",
   "hermesJobDeleteMessage": "要刪除此排程工作嗎？此操作無法復原。",
-  "hermesJobDeleteFailed": "無法刪除排程工作。",
-  "hermesJobDeleted": "排程工作已刪除。",
   "hermesJobEditorEditTitle": "編輯工作",
   "hermesJobNameHint": "每日摘要",
   "hermesJobPromptLabel": "提示詞",
@@ -4027,10 +4008,12 @@
   "personalToolSettingsOwnerChanged": "已登入的帳號已變更，因此未儲存任何內容。請重新開啟設定後繼續。",
   "personalToolSettingsInvalid": "伺服器未接受這些值。",
   "noteReadOnlyNotice": "此筆記為唯讀。您可以閱讀，但無法變更。",
+  "folderChangeRefused": "伺服器未接受對檔案夾「{folder}」的變更，因此變更未儲存到伺服器。",
   "chatChangeRefused": "伺服器未接受對「{title}」的變更，因此變更未儲存到伺服器。",
   "chatMoveRefused": "伺服器未移動「{title}」。對話已回到原來的位置。",
   "chatDeleteRefused": "伺服器未刪除「{title}」。對話已回到你的對話列表。",
   "chatGoneFromServer": "「{title}」已不在伺服器上，因此變更未儲存到伺服器。",
+  "folderChangesRefused": "伺服器未接受對多個檔案夾的變更。",
   "chatChangesRefused": "伺服器未接受對多個對話的變更。",
   "noteDeleteRefused": "Conduit 無法刪除「{title}」。只有可以編輯該筆記的人才能刪除它。",
   "notePages": "頁面",
@@ -4921,6 +4904,10 @@
   "libreChatMcpConnect": "在 LibreChat 中連線",
   "libreChatApprovalRun": "允許執行 {tool} 嗎？",
   "libreChatQuestionProgress": "第 {current} 個問題，共 {total} 個",
+  "promptAnswerSending": "正在傳送您的回答…",
+  "promptAnswerUnsure": "沒有收到確認。您的回答可能已送達，也可能沒有。",
+  "promptAnswerCountsOnce": "您可以再次傳送同樣的回答，它只會計一次。",
+  "promptAnswerSendAgain": "再次傳送",
   "libreChatAnswerFailed": "無法傳送你的回答，請再試一次。",
   "libreChatApprovalRespond": "回應",
   "libreChatApprovalArguments": "引數（JSON）",

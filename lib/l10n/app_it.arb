@@ -2592,10 +2592,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Modello eliminato.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nuova base di conoscenza",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2619,10 +2615,6 @@
   "workspaceKnowledgeSaveFailed": "Impossibile salvare la base di conoscenza.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Base di conoscenza eliminata.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Elimina base di conoscenza",
   "@workspaceKnowledgeDelete": {
@@ -2958,10 +2950,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt eliminato",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt salvato",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3151,10 +3139,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Skill eliminata",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importa skill",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3195,7 +3179,6 @@
   "workspaceToolContentRequired": "Aggiungi il codice sorgente Python prima di salvare.",
   "workspaceToolWarning": "Gli strumenti eseguono codice Python arbitrario sul server. Aggiungi solo codice da fonti attendibili.",
   "workspaceToolSaved": "Strumento salvato",
-  "workspaceToolDeleted": "Strumento eliminato",
   "workspaceToolSaveFailed": "Impossibile salvare lo strumento.",
   "workspaceToolManageAccess": "Gestisci l'accesso",
   "workspaceToolClone": "Duplica",
@@ -3767,8 +3750,6 @@
   "hermesJobUpdated": "Attività pianificata aggiornata.",
   "hermesJobDeleteTitle": "Elimina attività",
   "hermesJobDeleteMessage": "Eliminare questa attività pianificata? Questa azione non può essere annullata.",
-  "hermesJobDeleteFailed": "Impossibile eliminare l'attività pianificata.",
-  "hermesJobDeleted": "Attività pianificata eliminata.",
   "hermesJobEditorEditTitle": "Modifica attività",
   "hermesJobNameHint": "Riepilogo giornaliero",
   "hermesJobPromptLabel": "Prompt",
@@ -4027,10 +4008,12 @@
   "personalToolSettingsOwnerChanged": "L'account connesso è cambiato, quindi non è stato salvato nulla. Riapri le impostazioni per continuare.",
   "personalToolSettingsInvalid": "Il server non ha accettato questi valori.",
   "noteReadOnlyNotice": "Questa nota è di sola lettura. Puoi leggerla, ma non modificarla.",
+  "folderChangeRefused": "Il tuo server non ha accettato la modifica alla cartella “{folder}”, quindi non è salvata lì.",
   "chatChangeRefused": "Il tuo server non ha accettato la modifica a “{title}”, quindi non è salvata lì.",
   "chatMoveRefused": "Il tuo server non ha spostato “{title}”. La chat è di nuovo dov'era.",
   "chatDeleteRefused": "Il tuo server non ha eliminato “{title}”. La chat è di nuovo tra le tue chat.",
   "chatGoneFromServer": "“{title}” non è più sul tuo server, quindi la modifica non è stata salvata lì.",
+  "folderChangesRefused": "Il tuo server non ha accettato le modifiche a diverse cartelle.",
   "chatChangesRefused": "Il tuo server non ha accettato le modifiche a diverse chat.",
   "noteDeleteRefused": "Conduit non è riuscito a eliminare “{title}”. Solo chi può modificare la nota può eliminarla.",
   "notePages": "Pagine",
@@ -4921,6 +4904,10 @@
   "libreChatMcpConnect": "Connetti in LibreChat",
   "libreChatApprovalRun": "Consentire l’esecuzione di {tool}?",
   "libreChatQuestionProgress": "Domanda {current} di {total}",
+  "promptAnswerSending": "Invio della risposta…",
+  "promptAnswerUnsure": "Non è arrivata nessuna conferma. La tua risposta potrebbe essere arrivata oppure no.",
+  "promptAnswerCountsOnce": "Puoi inviare di nuovo la stessa risposta. Conta una sola volta.",
+  "promptAnswerSendAgain": "Invia di nuovo",
   "libreChatAnswerFailed": "Impossibile inviare la risposta. Riprova.",
   "libreChatApprovalRespond": "Rispondi",
   "libreChatApprovalArguments": "Argomenti (JSON)",

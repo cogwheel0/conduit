@@ -9,6 +9,7 @@ use gpui_kit::{App, AsyncApp, Context, WeakEntity, Window};
 
 use super::ChatPane;
 use crate::l10n::ActiveL10n as _;
+use crate::stores::areas::is_hermes_chat;
 use crate::stores::chat::TurnOptions;
 use crate::stores::composer::{Along, DraftKey, DraftWords, OneShot};
 use crate::stores::toasts::Retry;
@@ -187,6 +188,11 @@ impl ChatPane {
     /// with it.
     pub(super) fn tell_failure(&mut self, text: String, https: bool, cx: &mut Context<Self>) {
         if !self.stores.accounts.read(cx).changing() {
+            let of_hermes =
+                (self.chat.as_ref()).is_some_and(|c| is_hermes_chat(c.store.read(cx).chat_id()));
+            if of_hermes && self.stores.hermes_admin.read(cx).switching() {
+                return self.tell_once_switched(text, cx);
+            }
             return self.tell_refusal(text, https, cx);
         }
         let account = self.account.clone();
@@ -199,6 +205,24 @@ impl ChatPane {
             });
         })
         .detach();
+    }
+
+    /// Says `text` of the open Hermes chat once the switch on its way has ended, if the
+    /// chat is still open. It goes with its connection as a rule. One that stays can be
+    /// asked for more, and may have switched to its connection itself to do it.
+    fn tell_once_switched(&mut self, text: String, cx: &mut Context<Self>) {
+        let Some(asked) = self.chat.as_ref().map(|c| c.store.entity_id()) else {
+            return;
+        };
+        let pane = cx.entity().downgrade();
+        let say = move |cx: &mut App| {
+            let _ = pane.update(cx, |this, cx| {
+                if this.chat.as_ref().map(|c| c.store.entity_id()) == Some(asked) {
+                    this.toast(NoticeLevel::Warning, text, cx);
+                }
+            });
+        };
+        (self.stores.hermes_admin).update(cx, |a, _| a.once_switched(Box::new(say)));
     }
 
     /// Says why something was refused. With Use https where that was for the

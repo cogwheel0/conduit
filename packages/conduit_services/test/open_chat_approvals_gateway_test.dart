@@ -870,7 +870,7 @@ void main() {
                   approval,
                   choice: 'once',
                 ),
-              ).isFalse();
+              ).equals(HermesDecisionAnswerOutcome.failed);
               check(pendingHermesApprovalOf(container, message)).isNull();
             }
             await pumpEventQueue();
@@ -884,9 +884,12 @@ void main() {
         }
       }
 
-      for (final leaves in [true, false]) {
-        test('an approval whose ${leaves ? 'chat is left' : 'card goes'} while '
-            'Hermes\'s session resumes is not sent', () async {
+      for (final (what, leaves, outcome) in [
+        ('whose chat is left', true, HermesDecisionAnswerOutcome.failed),
+        ('whose card goes', false, HermesDecisionAnswerOutcome.failed),
+        ('Hermes settled', null, HermesDecisionAnswerOutcome.settled),
+      ]) {
+        test('an approval $what while its session resumes is not given', () async {
           final container = runtime.container;
           final message = waitingOn(const {
             'state': 'resolved',
@@ -905,7 +908,7 @@ void main() {
               },
             );
           };
-          gateway.answers['request.answer'] = (_) => {'status': 'ok'};
+          gateway.answers['request.answer'] = (_) => {'status': 'expired'};
           var there = true;
           final taking = resolveHermesApproval(
             container,
@@ -915,15 +918,16 @@ void main() {
           );
           await arrived.future;
           check(approvalState()).equals('resolving');
-          if (leaves) {
+          if (leaves ?? false) {
             container.read(activeConversationProvider.notifier).set(other);
           } else {
-            there = false;
+            there = leaves == null;
           }
           held.complete();
-          check(await taking).isFalse();
-          check(answersSent()).isEmpty();
-          if (!leaves) check(approvalState()).equals('pending');
+          check(await taking).equals(outcome);
+          check(answersSent()).length.equals(there && leaves == null ? 1 : 0);
+          if (leaves == false) check(approvalState()).equals('pending');
+          if (leaves == null) check(approvalState()).equals('settled');
         });
       }
 

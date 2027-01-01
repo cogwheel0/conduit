@@ -10,7 +10,7 @@ import 'hermes_approval_cost_chip.dart';
 
 /// Resolution state of a Hermes approval gate, mirrored from the assistant
 /// message's `metadata['hermesApproval']['state']`.
-enum HermesApprovalState { pending, resolving, approved, denied }
+enum HermesApprovalState { pending, resolving, unsure }
 
 /// Composer prompt shown when a Hermes run pauses for human approval.
 ///
@@ -26,6 +26,8 @@ class HermesApprovalCard extends StatelessWidget {
     this.access,
     this.choices = const <String>[],
     this.onChoice,
+    this.given,
+    this.onSendAgain,
     this.cost,
   });
 
@@ -42,6 +44,12 @@ class HermesApprovalCard extends StatelessWidget {
   final List<String> choices;
   final void Function(String choice)? onChoice;
 
+  /// The choice on its way, or the one nothing is known of.
+  final String? given;
+
+  /// [ComposerPromptAnswered.onSendAgain].
+  final VoidCallback? onSendAgain;
+
   /// A paid tool's price and the chat's spend, shown as chips.
   final HermesApprovalCost? cost;
 
@@ -49,13 +57,28 @@ class HermesApprovalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
-    final resolved =
-        state == HermesApprovalState.approved ||
-        state == HermesApprovalState.denied;
     final offered = hermesApprovalChoices(
       choices,
       overLimit: cost?.overLimit == true,
     );
+
+    String label(String choice) => switch (choice) {
+      'once' when offered.isEmpty => l10n.hermesApprovalApproveAction,
+      'once' when kind != null => l10n.hermesApprovalAllowUntilSandboxOff,
+      'once' => l10n.hermesApprovalAllowOnce,
+      'session' => l10n.hermesApprovalAllowSession,
+      'always' => l10n.hermesApprovalAlwaysAllow,
+      'deny' => l10n.hermesApprovalDenyAction,
+      _ => choice,
+    };
+    if (given case final given? when state != HermesApprovalState.pending) {
+      return ComposerPromptAnswered(
+        title: l10n.hermesApprovalRequired,
+        answer: [?summary, label(given)].join('\n'),
+        unsure: state == HermesApprovalState.unsure,
+        onSendAgain: onSendAgain,
+      );
+    }
 
     return ComposerPromptSurface(
       child: Column(
@@ -106,33 +129,14 @@ class HermesApprovalCard extends StatelessWidget {
             HermesApprovalCostChips(cost: cost),
           ],
           const SizedBox(height: Spacing.md),
-          if (resolved)
-            Text(
-              state == HermesApprovalState.approved
-                  ? l10n.hermesApprovalApproved
-                  : l10n.hermesApprovalDenied,
-              style: AppTypography.standard.copyWith(
-                color: state == HermesApprovalState.approved
-                    ? theme.success
-                    : theme.error,
-              ),
-            )
-          else if (offered.isNotEmpty && onChoice != null)
+          if (offered.isNotEmpty && onChoice != null)
             Wrap(
               spacing: Spacing.sm,
               runSpacing: Spacing.sm,
               children: [
                 for (final choice in offered)
                   ConduitButton(
-                    text: switch (choice) {
-                      'once' when kind != null =>
-                        l10n.hermesApprovalAllowUntilSandboxOff,
-                      'once' => l10n.hermesApprovalAllowOnce,
-                      'session' => l10n.hermesApprovalAllowSession,
-                      'always' => l10n.hermesApprovalAlwaysAllow,
-                      'deny' => l10n.hermesApprovalDenyAction,
-                      _ => choice,
-                    },
+                    text: label(choice),
                     isCompact: true,
                     isSecondary: choice == 'deny',
                     onPressed: state == HermesApprovalState.pending
