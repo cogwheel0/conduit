@@ -13,6 +13,7 @@ import '../services/terminal_service.dart';
 import 'terminal_change_notifier.dart';
 import 'terminal_controller_gateways.dart';
 import 'terminal_events_watcher.dart';
+import 'terminal_file_changes.dart';
 import 'terminal_session_controller.dart';
 
 enum TerminalBrowserFailure {
@@ -67,6 +68,8 @@ class TerminalBrowserController with TerminalChangeNotifier {
   final TerminalBrowserPlatformGateway _platformGateway;
   final TerminalContextValidator _isCurrentContext;
   final void Function(TerminalBrowserFailure failure) _onFailure;
+
+  final _changes = TerminalFileChanges();
 
   int _directoryLoadGeneration = 0;
 
@@ -247,8 +250,9 @@ class TerminalBrowserController with TerminalChangeNotifier {
       if (!isCurrentLoad()) {
         return;
       }
-      final files = _gateway.files.answered(place, sequence, entries);
+      var files = _gateway.files.answered(place, sequence, entries);
       if (identical(files, _gateway.files)) return;
+      files = files.showing(_changes.read(place, entries), sequence);
 
       _gateway.setCurrentPath(
         normalizedPath,
@@ -481,6 +485,14 @@ class TerminalBrowserController with TerminalChangeNotifier {
     if (service == null || server == null) {
       return;
     }
+    final context = captureOperationContext();
+    if (context != null) {
+      final coming = _changes.coming(_folderOf(context), path);
+      if (coming != null &&
+          !(await coming && _isCurrentOperationContext(context))) {
+        return;
+      }
+    }
     await loadDirectory(service, server, path: path, updateServerCwd: true);
   }
 
@@ -489,6 +501,11 @@ class TerminalBrowserController with TerminalChangeNotifier {
     TerminalFileEntry entry,
   ) async {
     if (!_isCurrentOperationContext(operationContext)) {
+      return null;
+    }
+    final coming = _changes.coming(_folderOf(operationContext), entry.path);
+    if (coming != null &&
+        !(await coming && _isCurrentOperationContext(operationContext))) {
       return null;
     }
     try {
@@ -532,19 +549,27 @@ class TerminalBrowserController with TerminalChangeNotifier {
     TerminalFileEntry entry,
     String newName,
   ) async {
-    await _runMutation(
+    final name = newName.trim();
+    final destination = joinTerminalPath(
+      operationContext.currentPath,
+      name,
+      directoryResult: entry.isDirectory,
+    );
+    await _changeFiles(
       operationContext,
       failure: TerminalBrowserFailure.rename,
+      from: entry.path,
+      to: TerminalFileEntry(
+        name: name,
+        path: destination,
+        isDirectory: entry.isDirectory,
+        size: entry.size,
+        modifiedAt: entry.modifiedAt,
+      ),
       mutate: () => operationContext.service.moveEntry(
         operationContext.server,
         _pathWithoutTrailingSlash(entry.path),
-        _pathWithoutTrailingSlash(
-          joinTerminalPath(
-            operationContext.currentPath,
-            newName.trim(),
-            directoryResult: entry.isDirectory,
-          ),
-        ),
+        _pathWithoutTrailingSlash(destination),
         sessionScopeId: operationContext.sessionScopeId,
       ),
     );
@@ -554,9 +579,10 @@ class TerminalBrowserController with TerminalChangeNotifier {
     TerminalBrowserOperationContext operationContext,
     TerminalFileEntry entry,
   ) async {
-    await _runMutation(
+    await _changeFiles(
       operationContext,
       failure: TerminalBrowserFailure.delete,
+      from: entry.path,
       mutate: () => operationContext.service.deleteEntry(
         operationContext.server,
         _pathWithoutTrailingSlash(entry.path),
@@ -597,13 +623,23 @@ class TerminalBrowserController with TerminalChangeNotifier {
     TerminalBrowserOperationContext operationContext,
     String folderName,
   ) async {
-    await _runMutation(
+    final name = folderName.trim();
+    await _changeFiles(
       operationContext,
       failure: TerminalBrowserFailure.createFolder,
       requestRefresh: true,
+      to: TerminalFileEntry(
+        name: name,
+        path: joinTerminalPath(
+          operationContext.currentPath,
+          name,
+          directoryResult: true,
+        ),
+        isDirectory: true,
+      ),
       mutate: () => operationContext.service.createDirectory(
         operationContext.server,
-        joinTerminalPath(operationContext.currentPath, folderName.trim()),
+        joinTerminalPath(operationContext.currentPath, name),
         sessionScopeId: operationContext.sessionScopeId,
       ),
     );
@@ -766,6 +802,63 @@ class TerminalBrowserController with TerminalChangeNotifier {
         operationContext.server,
         operationContext.sessionScopeId,
       );
+
+  static Object _folderOf(TerminalBrowserOperationContext context) =>
+      _filesPlace(
+        context.server,
+        context.sessionScopeId,
+        ensureTerminalDirectoryPath(context.currentPath),
+      )!;
+
+  /// Shows the entry at [from] gone and [to] there at once, and asks the server.
+  /// Refused, or without an answer, the list is as it was last read.
+  Future<void> _changeFiles(
+    TerminalBrowserOperationContext operationContext, {
+    required TerminalBrowserFailure failure,
+    required Future<void> Function() mutate,
+    String? from,
+    TerminalFileEntry? to,
+    bool requestRefresh = false,
+  }) async {
+    if (!_isCurrentOperationContext(operationContext)) return;
+    final folder = _folderOf(operationContext);
+    final taken = _gateway.files.items.any((entry) => entry.path == to?.path);
+    // A name that is taken is the server's to refuse.
+    final change = taken
+        ? null
+        : TerminalFileChange(folder: folder, from: from, to: to);
+    void show() {
+      final files = _gateway.files;
+      if (_disposed || files.stateFor(folder) != TerminalListState.read) return;
+      _gateway.files = files.showing(
+        _changes.shown(folder, files.items),
+        ++_loadSequence,
+      );
+    }
+
+    final inTurn = change == null ? null : _changes.begin(change);
+    if (change != null) show();
+    await _runMutation(
+      operationContext,
+      failure: failure,
+      requestRefresh: requestRefresh,
+      mutate: () async {
+        var made = false;
+        try {
+          if (inTurn != null && !await inTurn) {
+            throw StateError('What it is of was not made.');
+          }
+          await mutate();
+          made = true;
+        } finally {
+          if (change != null) {
+            _changes.end(change, made: made);
+            show();
+          }
+        }
+      },
+    );
+  }
 
   Future<void> _runMutation(
     TerminalBrowserOperationContext operationContext, {

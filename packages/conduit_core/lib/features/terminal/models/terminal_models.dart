@@ -422,4 +422,9 @@ final class TerminalList<T> {
     final kept = again && this.items.isNotEmpty ? _items : null;
     return TerminalList._(place, asked, items ?? kept);
   }
+
+  /// This list with [items] in place of its own, which no request older than
+  /// [asked] replaces.
+  TerminalList<T> showing(List<T> items, int asked) =>
+      TerminalList._(_place, asked, items);
 }
