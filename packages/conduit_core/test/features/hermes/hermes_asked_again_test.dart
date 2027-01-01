@@ -1084,7 +1084,8 @@ void main() {
       }
 
       // Over the legacy wire its history is read before, too.
-      if (authority) test('the next question asked there is not touched by what its history says '
+      if (authority) {
+        test('the next question asked there is not touched by what its history says '
           'of the one before', () async {
         final chat = await _Chat.opened(authority: authority);
         final stored = chat.hermes.stored;
@@ -1124,6 +1125,7 @@ void main() {
         check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Ice?', 'Cold.']);
         check(chat.hermes.rows).deepEquals(chat.page());
       });
+      }
 
       test('another answer that is not finished is asked after, though this app '
           'has written one in its session', () async {
