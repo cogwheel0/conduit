@@ -215,15 +215,21 @@ Future<void> _carryHermesCopiedHistory(
     );
   }
   var merged = mergeHermesCopiedHistory(saved ?? const [], own);
+  final cut = before == null
+      ? null
+      : hermesBranchCut(
+          transcript: merged,
+          messages: before,
+          index: before.length - 1,
+        );
   if (before != null) {
-    final cut = hermesBranchCut(
-      transcript: merged,
-      messages: before,
-      index: before.length - 1,
-    );
     merged = cut == null
         ? _hermesHistoryAsText(
-            _hermesVisibleHistory(before, inputImagesSupported: false).history,
+            _hermesVisibleHistory(
+              before,
+              inputImagesSupported: false,
+              maxMessages: HermesCopiedHistoryStore.maxCopyMessages,
+            ).history,
           )
         : merged.sublist(0, cut.end);
   }
@@ -233,6 +239,18 @@ Future<void> _carryHermesCopiedHistory(
     messages: merged,
     isAhead: isAhead,
   );
+  if (cut != null && fromSessionId != null) {
+    // They keep their ids, and so the cards of their local documents.
+    await HermesLocalDocumentTrustStore.rebindForkedSession(
+      connectionIdentity: connectionIdentity,
+      sourceSessionId: fromSessionId,
+      targetSessionId: toSessionId,
+      messageIdMap: {
+        for (final row in kept)
+          if (row['id'] case final Object id) '$id': '$id',
+      },
+    );
+  }
   if (kept.isNotEmpty || merged.isEmpty) return;
   if (saved == null || before != null) return;
   // The newest of the copy's own messages alone is over the bound, so none
@@ -248,10 +266,15 @@ Future<void> _carryHermesCopiedHistory(
   }
 }
 
-void _forgetTurnsBefore(dynamic ref, String connection, String session) =>
-    (ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore)
-        .forgetSession(connectionIdentity: connection, sessionId: session)
-        .ignore();
+void _forgetTurnsBefore(dynamic ref, String connection, String session) {
+  (ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore)
+      .forgetSession(connectionIdentity: connection, sessionId: session)
+      .ignore();
+  HermesLocalDocumentTrustStore.forgetSession(
+    connectionIdentity: connection,
+    sessionId: session,
+  ).ignore();
+}
 
 /// A question asked again over the API server goes into session [toSessionId], made
 /// for it: Hermes takes no cut there, and stores nothing of what was said [before].

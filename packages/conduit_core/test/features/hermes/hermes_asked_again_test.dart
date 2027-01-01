@@ -23,6 +23,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show hermesMessagesToChatMessages;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
@@ -871,17 +872,7 @@ void main() {
         'new session\'s chat here'
         '${responses ? ', by its Responses' : ''}', () async {
       final api = _ApiServer();
-      final chat = await _Chat.opened(api: api);
-      if (responses) {
-        chat.app
-            .read(chatMessagesProvider.notifier)
-            .updateMessageById(
-              'a2',
-              (it) => it.copyWith(
-                metadata: const {'hermesTransportMode': kHermesResponsesMode},
-              ),
-            );
-      }
+      final chat = await _Chat.opened(api: api, responses: responses);
 
       final asked = regenerateHistoricalMessageById(chat.app, 'a2');
       await pumpEventQueue();
@@ -909,17 +900,7 @@ void main() {
         'API server has the question${responses ? ', by its Responses' : ''}',
         () async {
       final api = _ApiServer();
-      final chat = await _Chat.opened(api: api);
-      if (responses) {
-        chat.app
-            .read(chatMessagesProvider.notifier)
-            .updateMessageById(
-              'a2',
-              (it) => it.copyWith(
-                metadata: const {'hermesTransportMode': kHermesResponsesMode},
-              ),
-            );
-      }
+      final chat = await _Chat.opened(api: api, responses: responses);
       final connectionIdentity = hermesSessionConnectionIdentity(
         api,
         'principal',
@@ -967,6 +948,66 @@ void main() {
       check(await chat.inSession(chat.session)).length.equals(4);
     });
   }
+
+  for (final responses in [false, true]) {
+    test('a document in the turns before a question asked again over the API server '
+        'keeps its card${responses ? ', by its Responses' : ''}', () async {
+      final api = _ApiServer();
+      final chat = await _Chat.opened(api: api, responses: responses);
+      final connection = hermesSessionConnectionIdentity(
+        api,
+        'principal',
+      ).connectionIdentity!;
+      const document = '<<<BEGIN_HERMES_UNTRUSTED_REFERENCE_1>>> Tides';
+      await HermesLocalDocumentTrustStore.remember(
+        connectionIdentity: connection,
+        sessionId: 'stored-1',
+        messageId: '11',
+        promptText: 'Snacks?\n\n$document',
+        documentEnvelopes: const [document],
+      );
+      Set<String> trusted(String session) =>
+          HermesLocalDocumentTrustStore.trustedDocumentKeys(
+            connectionIdentity: connection,
+            sessionId: session,
+          );
+      check(trusted('stored-1')).length.equals(1);
+
+      final asked = regenerateHistoricalMessageById(chat.app, 'a2');
+      await pumpEventQueue();
+      await api.answers('Drinks?', 'Water.');
+      await asked;
+      check(trusted('made-1')).deepEquals(trusted('stored-1'));
+    });
+  }
+
+  test('of a long chat whose session can no longer be read there, more is kept than a '
+      'question takes along', () async {
+    final api = _ApiServer()..stored.clear();
+    final chat = await _Chat.opened(api: api);
+    final open = chat.app.read(activeConversationProvider.notifier);
+    open.set(
+      markNativeHermesConversation(
+        chat.app.read(activeConversationProvider)!.copyWith(
+          messages: [
+            for (var i = 0; i < 80; i++)
+              ChatMessage(
+                id: 'm$i',
+                role: i.isEven ? 'user' : 'assistant',
+                content: 'Line $i',
+                timestamp: DateTime(2026, 11, 7),
+              ),
+          ],
+        ),
+      ),
+    );
+    await pumpEventQueue();
+    final asked = regenerateHistoricalMessageById(chat.app, 'm79');
+    await pumpEventQueue();
+    await api.answers('Line 78', 'Again.');
+    await asked;
+    check(await chat.inSession('made-1')).length.equals(80);
+  });
 
   test('a question stopped as the turns before it are read for its new session on the '
       'API server leaves nothing there', () async {

@@ -387,9 +387,11 @@ class _Chat {
 
   int taken = 0;
 
+  /// With [responses], its last answer came by the API server's Responses.
   static Future<_Chat> opened({
     bool authority = false,
     _ApiServer? api,
+    bool responses = false,
   }) async {
     final chat = _Chat(authority: authority, api: api);
     addTearDown(chat.app.dispose);
@@ -427,6 +429,16 @@ class _Chat {
           ),
         );
     await pumpEventQueue();
+    if (responses) {
+      chat.app
+          .read(chatMessagesProvider.notifier)
+          .updateMessageById(
+            'a2',
+            (it) => it.copyWith(
+              metadata: const {'hermesTransportMode': kHermesResponsesMode},
+            ),
+          );
+    }
     return chat;
   }
 

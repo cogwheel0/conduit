@@ -691,6 +691,7 @@ typedef HermesReplay = ({
 HermesReplay _hermesVisibleHistory(
   Iterable<ChatMessage> messages, {
   required bool inputImagesSupported,
+  int maxMessages = 50,
   int maxReplayImages = kHermesMaxReplayImages,
   int maxReplayDecodedImageBytes = kHermesMaxReplayDecodedImageBytes,
   int maxReplayDocuments = kHermesMaxReplayDocuments,
@@ -766,7 +767,7 @@ HermesReplay _hermesVisibleHistory(
       if (!replayHistoryBudget.claim(candidate)) continue;
       reversedResult.add(candidate);
     }
-    if (reversedResult.length == 50) break;
+    if (reversedResult.length == maxMessages) break;
   }
   return (
     history: List.unmodifiable(reversedResult.reversed),
