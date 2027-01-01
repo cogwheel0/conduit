@@ -215,7 +215,7 @@ void main() {
       await open(container, 'plain', null, model: model);
       expect(reads, 0, reason: 'nothing to look for');
       await open(container, 'tide', 'sparebox');
-      expect(selected(container), 'model-terminal', reason: 'not known yet');
+      expect(selected(container), isNull, reason: 'not known yet');
       listed.complete([_buildBox, _spareBox]);
       await _flushMicrotasks();
       await _flushMicrotasks();
@@ -236,8 +236,13 @@ void main() {
     test('has none where the account cannot use it, or it is gone', () async {
       final container = app();
       listed.complete([_buildBox]);
-      await open(container, 'tide', 'sparebox');
-      expect(selected(container), isNull);
+      await open(
+        container,
+        'tide',
+        'sparebox',
+        model: _model('code-model', terminalId: 'buildbox'),
+      );
+      expect(selected(container), isNull, reason: 'nor the model\'s');
 
       listed = Completer()..complete([_buildBox, _spareBox]);
       container.invalidate(terminalAvailableServersProvider);
@@ -250,6 +255,27 @@ void main() {
       await _flushMicrotasks();
       await _flushMicrotasks();
       expect(selected(container), isNull);
+    });
+
+    test('left on none stays so, whatever the model has', () async {
+      final container = app();
+      final model = _model('code-model', terminalId: 'model-terminal');
+      await open(container, 'plain', null, model: model);
+      expect(selected(container), 'model-terminal');
+      await open(container, 'tide', '');
+      expect(selected(container), isNull);
+      expect(reads, 0);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(_model('other', terminalId: 'other-terminal'));
+      await _flushMicrotasks();
+      expect(selected(container), isNull);
+
+      // One picked there counts.
+      container.read(selectedTerminalIdProvider.notifier).set('sparebox');
+      container.read(selectedModelProvider.notifier).set(model);
+      await _flushMicrotasks();
+      expect(selected(container), 'sparebox');
     });
 
     test('keeps it while the terminals are read again, and when that fails',

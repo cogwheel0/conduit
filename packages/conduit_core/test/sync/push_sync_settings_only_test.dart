@@ -169,13 +169,17 @@ void main() {
           ).metadata[kChatMachineMetadataKey];
 
       var at = 6500;
-      void choose(String terminal) => server.seedChat(
+      void choose(String? terminal) => server.seedChat(
         id: _chatId,
         blob: {...there(), key: terminal},
         createdAt: 100,
         updatedAt: at++,
       );
 
+      check(await noted()).isNull();
+      choose(null);
+      await pull.pullChat(_chatId);
+      check(await noted()).equals('');
       choose('quay');
       await pull.pullChat(_chatId);
       check(await noted()).equals('quay');

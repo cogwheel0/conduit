@@ -244,7 +244,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
         },
       })
         kSavedOnDirectConnectionMetadataKey: saved,
-      kChatMachineMetadataKey: ?machineIdIn(chatObject is Map ? chatObject : null),
+      kChatMachineMetadataKey: ?chatMachineIn(chatObject),
       ..._unlistedChatMetadata(chatData),
       ...chatWriteAccessMetadata(chatData),
     },

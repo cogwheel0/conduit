@@ -9,6 +9,13 @@ String? machineIdIn(Map<dynamic, dynamic>? data) {
   return value is String && value.trim().isNotEmpty ? value.trim() : null;
 }
 
-/// Under which a chat's metadata has the terminal its server keeps with it
-/// (Open WebUI 0.13.4 and later).
+/// What a server keeps with a saved [chat] of its terminal (Open WebUI 0.13.4 and
+/// later): its id, or '' where it was left on none. Null where it keeps nothing.
+String? chatMachineIn(Object? chat) =>
+    chat is Map &&
+        (chat.containsKey('machine_id') || chat.containsKey('terminal_id'))
+    ? machineIdIn(chat) ?? ''
+    : null;
+
+/// Under which a chat's metadata has [chatMachineIn].
 const String kChatMachineMetadataKey = 'openwebui_machine';

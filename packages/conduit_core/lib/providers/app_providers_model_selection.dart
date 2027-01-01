@@ -516,12 +516,12 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
 
   void applyTerminalSelection(Model? model) {
     final folder = ref.read(chatFolderMachineProvider);
-    // The chat's own, else one its folder suggests, stands in for the model's
-    // default.
-    final terminalId =
-        ref.read(chatOwnTerminalProvider)?.selectionId ??
-        folder?.selectionId ??
-        extractModelTerminalId(model);
+    // What the chat itself was left on, else the one its folder suggests, stands in
+    // for the model's default.
+    final own = ref.read(chatOwnTerminalProvider);
+    final terminalId = own != null
+        ? own.id
+        : folder?.selectionId ?? extractModelTerminalId(model);
     final current = ref.read(selectedTerminalIdProvider);
     if (current != kept._lastApplied) {
       kept._chosen = true;
@@ -612,8 +612,8 @@ final modelTerminalAutoSelectionProvider = Provider<void>((ref) {
   });
 
   // The chat's own is known once the terminals have been read.
-  ref.listen<String?>(
-    chatOwnTerminalProvider.select((server) => server?.selectionId),
+  ref.listen<({String? id})?>(
+    chatOwnTerminalProvider,
     (previous, next) => Future.microtask(applyInOpenChat),
   );
 

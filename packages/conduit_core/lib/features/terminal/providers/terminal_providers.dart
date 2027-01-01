@@ -483,20 +483,28 @@ final chatMachineProvider = Provider<ChatMachine?>(
 );
 
 /// The terminal that its server keeps with the open chat ([kChatMachineMetadataKey]),
-/// as the person chose it there on the web page. Null where it keeps none, and where
-/// the account can't use that one, or nobody knows yet whether it can.
-final chatOwnTerminalProvider = Provider<TerminalServerInfo?>((ref) {
-  final id = ref.watch(
+/// as the web page opens the chat on it. Its `id` is null where the chat was left on
+/// none, and where the account can't use that terminal, or nobody knows yet whether it
+/// can: no other takes its place. Null where the server keeps nothing with the chat.
+final chatOwnTerminalProvider = Provider<({String? id})?>((ref) {
+  final own = ref.watch(
     activeConversationProvider.select(
       (chat) => chat?.metadata[kChatMachineMetadataKey],
     ),
   );
+  if (own is! String) return null;
   // No list is read for a chat without one.
-  if (id is! String) return null;
+  if (own.isEmpty) return (id: null);
   final servers = ref.watch(terminalAvailableServersProvider);
   // Another account's or chat's stays while its own is read.
-  if (servers.isReloading) return null;
-  return servers.value?.where((server) => server.isNamed(id)).firstOrNull;
+  return (
+    id: servers.isReloading
+        ? null
+        : servers.value
+              ?.where((server) => server.isNamed(own))
+              .firstOrNull
+              ?.selectionId,
+  );
 });
 
 /// The machine the open chat's folder, or the folder a new chat is started
