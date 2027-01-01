@@ -1044,9 +1044,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _reviewerModeSub = ref.listenManual(reviewerModeProvider, (_, next) {
       if (!next || ref.read(selectedModelProvider) != null) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _checkAndAutoSelectModel();
-        }
+        if (mounted) _checkAndAutoSelectModel();
       });
     });
     String? idOf(Conversation? chat) =>
@@ -1084,9 +1082,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!identical(previous, next)) _scheduleViewportOwnerChanged();
     });
     _databaseOwnerSub = ref.listenManual(appDatabaseProvider, (previous, next) {
-      if (!identical(previous, next)) {
-        _scheduleViewportOwnerChanged();
-      }
+      if (!identical(previous, next)) _scheduleViewportOwnerChanged();
     });
     _hermesTranscriptSub = ref.listenManual(
       hermesDesktopTranscriptChangesProvider,
