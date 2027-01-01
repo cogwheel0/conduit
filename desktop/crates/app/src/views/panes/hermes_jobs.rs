@@ -31,7 +31,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::hermes_admin::{self, Loaded};
+use crate::stores::hermes_admin::{self, Loaded, follow::tell};
 use crate::stores::navigation::AreaItem;
 use crate::views::dates::{self, Form};
 
@@ -789,15 +789,14 @@ fn busy_call(
     stores
         .hermes_admin
         .update(cx, |a, cx| a.set_busy(id, true, cx));
-    let generation = stores.hermes_admin.read(cx).generation();
+    let admin = stores.hermes_admin.read(cx);
+    let (generation, opened) = (admin.generation(), admin.opened());
     // Its list is taken in the order it was asked, against the polls.
     let ticket = stores.hermes_admin.update(cx, |a, _| a.ask_jobs());
-    let admin = stores.hermes_admin.downgrade();
-    let toasts = stores.toasts.downgrade();
-    let id = id.to_string();
+    let (stores, id) = (stores.clone(), id.to_string());
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
-        let current = admin.update(cx, |a, cx| {
+        let current = stores.hermes_admin.update(cx, |a, cx| {
             // Asked under another connection (or before a reset): its mark,
             // its list and what it has to say are not the connection in use's.
             if !a.is_current(generation) {
@@ -809,7 +808,7 @@ fn busy_call(
             }
             true
         });
-        if !current.unwrap_or(false) {
+        if !current {
             return;
         }
         let (level, text) = match result {
@@ -822,7 +821,7 @@ fn busy_call(
                 (NoticeLevel::Error, failure)
             }
         };
-        let _ = toasts.update(cx, |t, cx| t.show(level, text, cx));
+        cx.update(|cx| tell(&stores, &opened, level, text, cx));
     })
     .detach();
 }

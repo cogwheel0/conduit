@@ -18,7 +18,7 @@ use crate::shell::sso::attempt::{Attempt, InCharge};
 use crate::shell::sso::{self, DashboardOutcome};
 use crate::stores::Stores;
 use crate::stores::chat::ChatStore;
-use crate::stores::hermes_admin::{HermesAdminEvent, HermesAdminStore, Loaded};
+use crate::stores::hermes_admin::{HermesAdminEvent, HermesAdminStore, Loaded, follow};
 use crate::stores::navigation::Area;
 use crate::stores::rpc::Rpc;
 use crate::stores::toasts::Retry;
@@ -151,7 +151,7 @@ pub fn again(stores: &Stores, card: Option<Card>, cx: &mut App) {
     let (Some(way), Some(id)) = (way(admin), admin.active().map(|c| c.id.clone())) else {
         return crate::open_settings(Some(crate::views::settings::Tab::Hermes), cx);
     };
-    let connection = admin.connection();
+    let (connection, opened) = (admin.connection(), admin.opened());
     let rpc = stores.connection.read(cx).rpc();
     let attempt = Attempt::default();
     if way == Auth::Dashboard {
@@ -195,9 +195,7 @@ pub fn again(stores: &Stores, card: Option<Card>, cx: &mut App) {
                         card.send_again(cx);
                     }
                 }
-                Err(Some(why)) => stores
-                    .toasts
-                    .update(cx, |t, cx| t.show(NoticeLevel::Error, why, cx)),
+                Err(Some(why)) => follow::tell(&stores, &opened, NoticeLevel::Error, why, cx),
                 Err(None) => {}
             }
         });

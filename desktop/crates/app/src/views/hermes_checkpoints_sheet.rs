@@ -32,6 +32,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::hermes_admin::{Opened, follow::tell};
 use crate::stores::rpc::Rpc;
 use crate::views::chat::error_words::{refusal_text, with_server_words};
 use crate::views::dates;
@@ -60,7 +61,7 @@ pub struct CheckpointsSheet {
     /// The Hermes connection the sheet was opened for: every request names
     /// it, and the daemon refuses them once another is in use, so a restore
     /// never reaches another connection's machine.
-    connection: Option<String>,
+    opened: Opened,
     /// The list's, for the arrow keys.
     focus: FocusHandle,
     /// The list's: the chosen row is kept in view.
@@ -143,21 +144,22 @@ pub fn restore_words(result: &HermesCheckpointRestored, hash: &str, l: &L10n) ->
 impl CheckpointsSheet {
     fn new(stores: Stores, chat_id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let rpc = stores.connection.read(cx).rpc();
-        let connection = stores.hermes_admin.read(cx).connection();
+        let opened = stores.hermes_admin.read(cx).opened();
         // Opened before the connections list answered: bound to the
         // connection it names when it does, and never rebound after.
-        let watch = connection.is_none().then(|| {
+        let watch = opened.connection.is_none().then(|| {
             if stores.hermes_admin.read(cx).connections.is_none() {
                 stores
                     .hermes_admin
                     .update(cx, |a, cx| a.refresh_connections(cx));
             }
             cx.observe(&stores.hermes_admin, |s: &mut Self, admin, cx| {
-                if s.connection.is_some() {
+                if s.opened.connection.is_some() {
                     return;
                 }
-                if let Some(connection) = admin.read(cx).connection() {
-                    s.connection = Some(connection);
+                let opened = admin.read(cx).opened();
+                if opened.connection.is_some() {
+                    s.opened = opened;
                     // What was read without one no longer counts: it is read
                     // again for the connection, and if that read fails the
                     // sheet says so.
@@ -176,7 +178,7 @@ impl CheckpointsSheet {
             stores,
             rpc,
             chat_id,
-            connection,
+            opened,
             focus,
             scroll: ScrollHandle::new(),
             list: None,
@@ -199,7 +201,7 @@ impl CheckpointsSheet {
             .rpc
             .call::<methods::HermesRollbackList>(&HermesCheckpointsQuery {
                 chat_id: self.chat_id.clone(),
-                connection: self.connection.clone(),
+                connection: self.opened.connection.clone(),
             });
         self._load = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
@@ -239,7 +241,7 @@ impl CheckpointsSheet {
             .call::<methods::HermesRollbackDiff>(&HermesCheckpointRef {
                 chat_id: self.chat_id.clone(),
                 hash,
-                connection: self.connection.clone(),
+                connection: self.opened.connection.clone(),
             });
         self._diff = Some(cx.spawn(async move |this, cx| {
             let result = call.await;
@@ -265,7 +267,8 @@ impl CheckpointsSheet {
     pub fn restorable(&self) -> Option<(String, Vec<String>)> {
         let hash = self.chosen.clone()?;
         let files = self.diff.as_ref()?.files.clone();
-        (!files.is_empty() && !self.restoring && self.connection.is_some()).then_some((hash, files))
+        (!files.is_empty() && !self.restoring && self.opened.connection.is_some())
+            .then_some((hash, files))
     }
 
     /// The arrow keys: the checkpoint `delta` rows on, kept in the list.
@@ -306,10 +309,10 @@ impl CheckpointsSheet {
         let call = HermesCheckpointRef {
             chat_id: self.chat_id.clone(),
             hash: hash.clone(),
-            connection: self.connection.clone(),
+            connection: self.opened.connection.clone(),
         };
         let rpc = self.rpc.clone();
-        let stores = self.stores.clone();
+        let (stores, opened) = (self.stores.clone(), self.opened.clone());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if !ask.await {
                 return;
@@ -342,7 +345,7 @@ impl CheckpointsSheet {
                 } else {
                     NoticeLevel::Info
                 };
-                stores.toasts.update(cx, |t, cx| t.show(level, text, cx));
+                tell(&stores, &opened, level, text, cx);
                 let _ = this.update(cx, |s, cx| {
                     s.restoring = false;
                     if failed {
@@ -1008,5 +1011,38 @@ mod tests {
             assert!(s.list.is_none());
             assert!(s.restorable().is_none());
         });
+    }
+
+    /// What a restore came to is told under the connection it was made on alone.
+    #[gpui_kit::test]
+    fn a_restore_is_told_under_its_own_connection(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::sheet::bench::{LEAVING, bench, wrongly_told};
+        let mut wrong = vec![];
+        for leaving in LEAVING {
+            let (daemon, stores, vcx) = bench(cx);
+            vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+            daemon.on::<methods::HermesRollbackList>(|_| {
+                Ok(serde_json::json!({
+                    "enabled": true,
+                    "checkpoints": [{"hash": "b2c3d4e5f6a7", "message": "edit"}],
+                }))
+            });
+            daemon.on::<methods::HermesRollbackDiff>(|_| {
+                Ok(serde_json::json!({"files": ["notes.md"]}))
+            });
+            wrong.extend(wrongly_told(&daemon, &stores, leaving, vcx, |vcx| {
+                let sheet = vcx.update(|window, cx| {
+                    let chat = "local:hermes_s1".to_string();
+                    cx.new(|cx| CheckpointsSheet::new(stores.clone(), chat, window, cx))
+                });
+                vcx.run_until_parked();
+                let answer = daemon.hold::<methods::HermesRollbackRestore>();
+                sheet.update_in(vcx, |s, window, cx| s.restore(window, cx));
+                vcx.run_until_parked();
+                assert_eq!(daemon.calls::<methods::HermesRollbackRestore>().len(), 1);
+                answer
+            }));
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

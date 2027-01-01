@@ -4,10 +4,12 @@
 use conduit_protocol::{HermesConnectionDto, HermesRef, NoticeLevel, methods};
 use gpui_kit::{App, AsyncApp, Context};
 
-use super::follow::tell;
+use super::follow::unless_left;
 use super::{HermesAdminStore, Opened, close_other_connections_page};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
+
+type Say = Box<dyn FnOnce(&mut App)>;
 
 /// The connection picked last, while the switch to it is on its way.
 #[derive(Default)]
@@ -15,7 +17,7 @@ pub(super) struct Picked {
     id: Option<String>,
     presses: u64,
     /// What came meanwhile of things asked of a connection being left.
-    to_tell: Vec<(Opened, NoticeLevel, String)>,
+    to_tell: Vec<(Opened, Say)>,
 }
 
 impl HermesAdminStore {
@@ -53,8 +55,8 @@ impl HermesAdminStore {
     }
 
     /// Told once the switch on its way has ended, if `opened` is in use then.
-    pub(super) fn tell_later(&mut self, opened: Opened, level: NoticeLevel, text: String) {
-        self.picked.to_tell.push((opened, level, text));
+    pub(super) fn tell_later(&mut self, opened: Opened, say: Say) {
+        self.picked.to_tell.push((opened, say));
     }
 
     /// Another picked since stays marked. Returns whether none was.
@@ -100,8 +102,8 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
             (newest, to_tell.unwrap_or_default())
         });
         cx.update(|cx| {
-            for (opened, level, text) in to_tell {
-                tell(&stores, &opened, level, text, cx);
+            for (opened, say) in to_tell {
+                unless_left(&stores, &opened, say, cx);
             }
             if refused && newest {
                 (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
