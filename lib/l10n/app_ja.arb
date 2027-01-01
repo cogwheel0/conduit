@@ -6792,6 +6792,7 @@
   "hermesBranchFromHere": "ここから分岐",
   "hermesBranchFailed": "このチャットを分岐できませんでした。もう一度お試しください。",
   "hermesUndoLastTurn": "最後のやり取りを取り消す",
+  "hermesUndoingLastTurn": "取り消しています…",
   "hermesUndoLastTurnDone": "最後のやり取りを取り消しました。",
   "hermesUndoLastTurnFailed": "最後のやり取りを取り消せませんでした。もう一度お試しください。",
   "hermesArchivedLoadError": "アーカイブ済みのチャットを読み込めませんでした。",

@@ -4949,6 +4949,7 @@
   "hermesBranchFromHere": "Ramificar desde aquí",
   "hermesBranchFailed": "No se pudo ramificar este chat. Inténtalo de nuevo.",
   "hermesUndoLastTurn": "Deshacer el último turno",
+  "hermesUndoingLastTurn": "Deshaciendo…",
   "hermesUndoLastTurnDone": "Se deshizo el último turno.",
   "hermesUndoLastTurnFailed": "No se pudo deshacer el último turno. Inténtalo de nuevo.",
   "hermesArchivedLoadError": "No se pudieron cargar los chats archivados.",

@@ -177,6 +177,7 @@ use crate::stores::hermes_admin::follow::tell;
 use crate::stores::hermes_rooms::HermesRoomsStore;
 use crate::stores::navigation::{Area, AreaItem, NavigationEvent, Selection, WorkspaceSection};
 use crate::stores::session;
+use crate::stores::toasts::Whose;
 use crate::views::accounts::account_row;
 use crate::views::forms::host_of;
 use crate::views::privacy;
@@ -5762,15 +5763,28 @@ impl SidebarView {
     /// Generate Title: the server's model titles the chat; says so when it
     /// wrote none, or could not.
     fn generate_title(&mut self, chat_id: &str, cx: &mut Context<Self>) {
+        let toasts = self.stores.toasts.clone();
+        let (about, text) = (
+            format!("title:{chat_id}"),
+            cx.l10n().desktop_note_generating_title(),
+        );
+        let writing = toasts.update(cx, |t, cx| t.start(&about, Whose::Account, text, cx));
+        let Some(writing) = writing else {
+            return;
+        };
+        let accounts = self.stores.accounts.clone();
+        let scope = accounts.read(cx).scope_key();
         let task = self
             .stores
             .chat_list
             .update(cx, |c, cx| c.generate_title(chat_id, cx));
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = task.await;
+            toasts.update(cx, |t, cx| t.done(writing, cx));
             this.update(cx, |s, cx| {
                 let l = cx.l10n().clone();
                 match result {
+                    _ if accounts.read(cx).is_another(&scope) => {}
                     Ok(t) if t.outcome == conduit_protocol::GenerateTitleOutcome::None => {
                         s.toast(NoticeLevel::Info, l.generate_title_none(), cx)
                     }
@@ -6787,6 +6801,7 @@ mod selection_tests {
     mod chat_marks;
     mod delete_kept;
     mod footer_ring;
+    mod generate_title;
     mod hermes_footer;
     mod more_menu_cases;
     mod name_field;
