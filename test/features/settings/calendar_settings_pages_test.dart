@@ -119,12 +119,19 @@ final class _HeldSurface extends SettingsSurface {
   /// What was said where Settings is, or over the app once it closed.
   final said = <String>[];
 
+  /// Those with a server's words in them, which can be any length.
+  final foreign = <String>[];
+
   @override
   Future<void> say(
     AppLocalizations l10n,
     String message, {
     bool isError = false,
-  }) async => said.add(message);
+    bool foreignWords = false,
+  }) async {
+    said.add(message);
+    if (foreignWords) foreign.add(message);
+  }
 
   @override
   Future<String?> ask({
@@ -890,6 +897,52 @@ void main() {
           );
         }
       });
+    }
+
+    for (final open in [true, false]) {
+      testWidgets(
+        'an answer replaced by one from its page opened again leaves its refusal '
+        'to that, which is ${open ? 'open' : 'left by then, too'}',
+        (tester) async {
+          late _HeldSurface surface;
+          final rig = await _open(
+            tester,
+            surface: (ref) => surface = _HeldSurface(ref),
+            configureWire: (wire) => wire.events = [
+              eventJson(
+                'ev-team',
+                'cal-ro',
+                title: 'Town Hall',
+                owner: 'user-9',
+                startAt: _laterToday,
+                endAt: _laterToday + 3600000000000,
+                attendees: [attendeeJson('ev-team', 'user-1')],
+              ),
+            ],
+          );
+          final page = eventPage(rig);
+          final hold = rig.wire.holdWrites = Completer<void>();
+          for (final (answer, leaves) in [
+            ('accepted', true),
+            ('tentative', !open),
+          ]) {
+            await rig.open(page);
+            final row = rig
+                .rows(page)
+                .singleWhere((r) => r.id.startsWith('calendar.event.rsvp:'));
+            unawaited(rig.module.handleChange(row.id, answer, _l10n));
+            await rig._settle(Future<void>.value());
+            if (leaves) rig.module.pageLeft(page);
+          }
+          rig.wire.rejectWrites = (status: 403, detail: 'no');
+          hold.complete();
+          await rig._settle(Future<void>.value());
+
+          expect(surface.said, hasLength(open ? 0 : 1));
+          expect(surface.foreign, surface.said);
+          expect(rig.page(page).announcement, open ? isNotNull : anything);
+        },
+      );
     }
 
     testWidgets('an invitation the agenda had not read yet takes an answer', (

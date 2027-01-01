@@ -657,8 +657,10 @@ class CalendarSettingsPages extends SettingsPageModule {
     view.error = null;
     // Noted as it is known, not once the page is drawn: a newer press takes it
     // away again.
+    final answered = _notifier.respond(state.shown, status, owner: owner);
+    final answer = _notifier.answersTo(state.shown.id);
     final reply = view.replies
-        .follow(_notifier.respond(state.shown, status, owner: owner))
+        .follow(answered)
         .then((refused) async {
           if (refused == null) return;
           if (_current(owner) && identical(_events[view.event.key], view)) {
@@ -669,6 +671,7 @@ class CalendarSettingsPages extends SettingsPageModule {
             );
             return;
           }
+          if (_notifier.answersTo(state.shown.id) != answer) return;
           await _sayRefused(
             l10n,
             owner,
@@ -715,6 +718,7 @@ class CalendarSettingsPages extends SettingsPageModule {
       l10n,
       calendarRefusedText(l10n, sentence, event, error),
       isError: true,
+      foreignWords: true,
     );
   }
 

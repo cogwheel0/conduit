@@ -35,13 +35,19 @@ final class _Notices extends NullUiRequestPort {
 
   final List<String> said;
 
+  /// Those with a server's words in them, which can be any length.
+  final foreign = <String>[];
+
   @override
   void notify(
     UiNoticeLevel level,
     String message, {
     bool Function()? whileMeant,
     bool foreignWords = false,
-  }) => said.add(message);
+  }) {
+    said.add(message);
+    if (foreignWords) foreign.add(message);
+  }
 }
 
 void main() {
@@ -953,12 +959,11 @@ void main() {
       (tester) async {
         for (final switched in [false, true]) {
           final said = <String>[];
+          final notices = _Notices(said);
           final session = await pumpCalendar(
             tester,
             configureWire: withInvitation,
-            overrides: [
-              uiRequestPortProvider.overrideWithValue(_Notices(said)),
-            ],
+            overrides: [uiRequestPortProvider.overrideWithValue(notices)],
           );
           await tester.tap(item('ev-invite|'));
           await tester.pumpAndSettle();
@@ -976,9 +981,46 @@ void main() {
             said,
             switched ? isEmpty : [contains('your answer to “Board meeting”')],
           );
+          expect(notices.foreign, said);
         }
       },
     );
+
+    for (final open in [true, false]) {
+      testWidgets(
+        'an RSVP replaced by one from a sheet opened since leaves its refusal to '
+        'that, which is ${open ? 'open' : 'closed by then, too'}',
+        (tester) async {
+          final said = <String>[];
+          final session = await pumpCalendar(
+            tester,
+            configureWire: withInvitation,
+            overrides: [
+              uiRequestPortProvider.overrideWithValue(_Notices(said)),
+            ],
+          );
+          final hold = session.wire.holdWrites = Completer<void>();
+          for (final (answer, closes) in [('Going', true), ('Maybe', !open)]) {
+            await tester.tap(item('ev-invite|'));
+            await tester.pumpAndSettle();
+            await tester.tap(rsvp(answer));
+            await tester.pump();
+            if (!closes) continue;
+            await tester.tap(find.byTooltip('Close').last);
+            await tester.pumpAndSettle();
+          }
+          session.wire.rejectWrites = (status: 403, detail: 'Access denied');
+          hold.complete();
+          await tester.pumpAndSettle();
+
+          expect(said, hasLength(open ? 0 : 1));
+          expect(
+            find.byKey(const Key('calendar-event-error')),
+            open ? findsOneWidget : findsNothing,
+          );
+        },
+      );
+    }
 
     testWidgets('a refused RSVP says so and changes nothing', (tester) async {
       final session = await pumpCalendar(tester, configureWire: withInvitation);

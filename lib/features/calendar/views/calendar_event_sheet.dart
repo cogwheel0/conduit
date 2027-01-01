@@ -149,11 +149,15 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     setState(() => _error = null);
     final (calendar, owner) = (_notifier, widget.owner);
     final notices = ref.read(uiRequestPortProvider);
-    final refused = await _replies.follow(
-      calendar.respond(state.shown, status, owner: owner),
-    );
+    final reply = calendar.respond(state.shown, status, owner: owner);
+    final answer = calendar.answersTo(state.shown.id);
+    final refused = await _replies.follow(reply);
     if (!mounted) {
-      if (refused == null || !calendar.isCurrentOwner(owner)) return;
+      if (refused == null ||
+          !calendar.isCurrentOwner(owner) ||
+          calendar.answersTo(state.shown.id) != answer) {
+        return;
+      }
       notices.notify(
         UiNoticeLevel.error,
         calendarRefusedText(
@@ -163,6 +167,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
           refused,
         ),
         whileMeant: () => calendar.isCurrentOwner(owner),
+        foreignWords: true,
       );
       return;
     }
@@ -251,6 +256,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
           fallback: l10n.calendarEventDeleteFailed,
         ),
         whileMeant: () => calendar.isCurrentOwner(owner),
+        foreignWords: true,
       );
     }
   }

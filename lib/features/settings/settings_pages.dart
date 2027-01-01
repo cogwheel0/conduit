@@ -297,10 +297,12 @@ class SettingsSurface {
 
   /// Says [message] where Settings is: over the native sheet while it is up,
   /// where a notice of the app's own would lie behind it, else as that notice.
+  /// With [foreignWords] in it, such as a server's, it can be any length.
   Future<void> say(
     AppLocalizations l10n,
     String message, {
     bool isError = false,
+    bool foreignWords = false,
   }) async {
     if (NativeSheetBridge.instance.settingsSheetOpen) {
       await ask(
@@ -311,7 +313,12 @@ class SettingsSurface {
     }
     final context = NavigationService.context;
     if (context == null || !context.mounted) return;
-    UiUtils.showMessage(context, message, isError: isError);
+    UiUtils.showMessage(
+      context,
+      message,
+      isError: isError,
+      foreignWords: foreignWords,
+    );
   }
 
   /// Sends page [detail] as a whole -- its bar actions and discard question
