@@ -7940,6 +7940,16 @@ const Map<String, String> protocolGoldens = <String, String>{
       "queries": [],
       "links": [],
       "details": []
+    },
+    {
+      "description": "Failed to connect to MCP server 'lamp'",
+      "phrase": "sentWithoutTool",
+      "tool": "Lamp room",
+      "action": "tool_connection",
+      "done": true,
+      "queries": [],
+      "links": [],
+      "details": []
     }
   ]
 }''',

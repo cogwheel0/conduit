@@ -569,6 +569,10 @@ enum StatusPhrase {
   /// The answer went without [MessageStatusDto.tool], which the user is not
   /// signed in to. The description is the server's own line for it.
   toolLeftOut,
+
+  /// The same once the user has signed in to [MessageStatusDto.tool], in an answer
+  /// told as [toolLeftOut] before.
+  sentWithoutTool,
 }
 
 /// One line of a `status` block's timeline.
@@ -583,7 +587,7 @@ abstract class MessageStatusDto with _$MessageStatusDto {
     /// its own language.
     StatusPhrase? phrase,
 
-    /// The tool `hermesToolFailed` or `toolLeftOut` names.
+    /// The tool `hermesToolFailed`, `toolLeftOut` or `sentWithoutTool` names.
     String? tool,
 
     /// How many sources `sourcesRetrieved` found.
