@@ -13,15 +13,19 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
     show isLocallyMintedDirectModel;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show isHermesModel, kHermesModelIdPrefix;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesConfigProvider;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
 import '../../../core/services/haptic_service.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 
 import '../../../shared/utils/api_error_messages.dart';
 import '../../../shared/utils/ui_utils.dart';
@@ -35,6 +39,7 @@ import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
@@ -134,14 +139,15 @@ Future<NewChatStart> _startNewChat(
     ref.read(conversationSelectionProvider.notifier).cancel();
   }
   // It starts at once on the usual model, which the server can still say later. Only
-  // where that is a Hermes agent's, which this history starts none on, is another one
-  // looked for first.
+  // where that is a Hermes agent's, which this history starts none on, or could turn
+  // out to be, is another one looked for first.
   final known = knownDefaultModel(ref.read);
   final waits = known == null
       ? (ref.read(appSettingsProvider).defaultModel ?? '').startsWith(
               kHermesModelIdPrefix,
             ) ||
-            ref.read(preferredBackendProvider) == PreferredBackend.hermes
+            ref.read(preferredBackendProvider) == PreferredBackend.hermes ||
+            _hermesCouldStepIn(ref)
       : isHermesModel(known);
   if (sliding && waits && ref.read(openWebUiAccountAvailableProvider)) {
     final epoch = ref.read(openWebUiAuthSessionEpochProvider);
@@ -247,10 +253,55 @@ Future<NewChatStart> _startNewChat(
     );
   } else {
     chat.startNewChat(ref);
+    if (sliding &&
+        known == null &&
+        ref.read(openWebUiAccountAvailableProvider)) {
+      unawaited(
+        _sayModelsUnread(
+          context,
+          ProviderScope.containerOf(context, listen: false),
+        ),
+      );
+    }
   }
   NavigationService.router.go(Routes.chat);
   _closeSidebarIfNeeded(context);
   return NewChatStart.started;
+}
+
+/// Where the server has no models, a Hermes agent is the usual one. That isn't known
+/// before one of the server's is listed.
+bool _hermesCouldStepIn(WidgetRef ref) =>
+    ref.read(hermesConfigProvider).isUsable &&
+    !(ref.read(modelsProvider).value ?? const <Model>[]).any(
+      (model) => ModelService.of(model).isOpenWebUi,
+    );
+
+/// Says that the models could not be read, if the chat started just now is still the
+/// new one on show and has none.
+Future<void> _sayModelsUnread(
+  BuildContext context,
+  ProviderContainer container,
+) async {
+  final session = container.read(chatPicksSessionProvider.notifier);
+  final started = session.conversation;
+  try {
+    await readSettled(container, modelsProvider.future);
+    return;
+  } catch (_) {
+    // Said below.
+  }
+  if (!context.mounted ||
+      !identical(session.conversation, started) ||
+      session.draftIsOpenChat ||
+      container.read(selectedModelProvider) != null) {
+    return;
+  }
+  AdaptiveSnackBar.show(
+    context,
+    message: AppLocalizations.of(context)!.failedToLoadModels,
+    type: AdaptiveSnackBarType.error,
+  );
 }
 
 /// Messages the person has sent in the open transcript. Without one there is
