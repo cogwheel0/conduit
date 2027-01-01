@@ -42587,7 +42587,8 @@ public struct ServerAddressEditResult: Codable, Equatable, Sendable {
 }
 
 /// Payload of `servers.changed`: a saved server's name or addresses
-/// changed, or which of them is in use. Fetch `servers.addresses.list`.
+/// changed, or which of them is in use (fetch `servers.addresses.list`), or
+/// whether the core can reach it (`servers.status`).
 public struct ServersChanged: Codable, Equatable, Sendable {
   public var serverId: String?
 
@@ -59207,8 +59208,8 @@ public enum EventNames {
   /// added, switched to, signed in to or removed, from any window. Payload
   /// [AccountsChanged].
   public static let accountsChanged = "accounts.changed"
-  /// A saved server's name or addresses changed, or which address is in
-  /// use. Payload [ServersChanged].
+  /// A saved server's name or addresses changed, which address is in use, or
+  /// whether the core can reach it. Payload [ServersChanged].
   public static let serversChanged = "servers.changed"
   public static let notesChanged = "notes.changed"
   public static let channelsMessage = "channels.message"
@@ -59474,8 +59475,8 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `accounts.changed`.
   case accountsChanged(AccountsChanged)
-  /// A saved server's name or addresses changed, or which address is in
-  /// use. Payload [ServersChanged].
+  /// A saved server's name or addresses changed, which address is in use, or
+  /// whether the core can reach it. Payload [ServersChanged].
   ///
   /// `servers.changed`.
   case serversChanged(ServersChanged)
