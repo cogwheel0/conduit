@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shell",
   "terminalShellsNote": "即使页面已关闭，Shell 也会在服务器上持续运行，直到你将其结束。",
+  "terminalShellsNoteDirect": "仅列出 Conduit 在此设备上启动的 Shell。",
   "terminalShellsNone": "此页面没有正在运行的 Shell。",
   "terminalShellsOtherChats": "其他聊天中",
   "terminalShellAnotherChat": "另一个聊天",
@@ -2753,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "无法创建文件夹。",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "无法重命名文件夹。",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "重命名文件夹",
   "@workspaceKnowledgeRenameFolder": {
@@ -6087,6 +6092,7 @@
   "chatShareUnavailableHermes": "Hermes 聊天没有可分享的链接。",
   "chatShareUnavailableReadOnly": "此聊天属于其他人，因此你无法分享。",
   "chatShareUnavailableUnsent": "此聊天尚未保存到你的服务器。保存后即可分享。",
+  "composerSkillsLeftOut": "此模型无法使用 Open WebUI 的技能，因此以下技能将以纯文本发送：{names}",
   "chatContextNotTaken": "此模型无法使用笔记、知识或网页。请将其移除后再发送。",
   "visualizationFallbackTitle": "可视化",
   "visualizationDrawingPreview": "正在绘制预览…",

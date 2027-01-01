@@ -1,3 +1,5 @@
+import 'package:conduit_core/utils/plain_letters.dart';
+
 /// Helpers for the slash-command identity of a workspace prompt.
 ///
 /// Open WebUI stores a prompt command as a bare token (no leading slash) and
@@ -9,9 +11,8 @@
 abstract final class WorkspacePromptCommand {
   static final RegExp _valid = RegExp(r'^[a-zA-Z0-9_-]+$');
   static final RegExp _leadingSlashes = RegExp(r'^/+');
-  // Unicode combining marks (accents), stripped during slugify.
-  static final RegExp _combiningMarks = RegExp('[̀-ͯ]');
   static final RegExp _whitespace = RegExp(r'\s+');
+  static final RegExp _letterOrDigit = RegExp('[a-z0-9]');
   static final RegExp _illegal = RegExp(r'[^a-zA-Z0-9_-]');
 
   /// The bare token submitted to the server: trimmed, with any leading slashes
@@ -36,52 +37,12 @@ abstract final class WorkspacePromptCommand {
   /// outside `[a-zA-Z0-9-_]`, and lowercase. Used to auto-fill the command in
   /// create mode until the user edits it manually.
   ///
-  /// Dart core has no Unicode NFD normalization, so common precomposed Latin
-  /// letters are folded via [_accentFolds] before illegal characters are
-  /// stripped (otherwise `é` would be dropped entirely rather than becoming
-  /// `e`). Already-decomposed combining marks are removed too.
+  /// Empty where no letter or digit is left, as for a name in another script:
+  /// hyphens alone would be the command of every such prompt.
   static String slugify(String name) {
-    final lowered = name.trim().toLowerCase().replaceAll(_combiningMarks, '');
-    final folded = StringBuffer();
-    for (final ch in lowered.split('')) {
-      folded.write(_accentFolds[ch] ?? ch);
-    }
-    return folded
-        .toString()
+    final slug = plainLetters(name.trim())
         .replaceAll(_whitespace, '-')
         .replaceAll(_illegal, '');
+    return _letterOrDigit.hasMatch(slug) ? slug : '';
   }
-
-  static const Map<String, String> _accentFolds = {
-    'à': 'a',
-    'á': 'a',
-    'â': 'a',
-    'ã': 'a',
-    'ä': 'a',
-    'å': 'a',
-    'æ': 'ae',
-    'ç': 'c',
-    'è': 'e',
-    'é': 'e',
-    'ê': 'e',
-    'ë': 'e',
-    'ì': 'i',
-    'í': 'i',
-    'î': 'i',
-    'ï': 'i',
-    'ñ': 'n',
-    'ò': 'o',
-    'ó': 'o',
-    'ô': 'o',
-    'õ': 'o',
-    'ö': 'o',
-    'ø': 'o',
-    'ù': 'u',
-    'ú': 'u',
-    'û': 'u',
-    'ü': 'u',
-    'ý': 'y',
-    'ÿ': 'y',
-    'ß': 'ss',
-  };
 }

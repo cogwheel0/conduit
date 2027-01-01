@@ -599,7 +599,7 @@ class _FolderProjectSettingsSheetState
                 guarded: guarded,
                 child: DraggableScrollableSheet(
                   expand: false,
-                  initialChildSize: 0.8,
+                  initialChildSize: sheetOpenSize(context, 0.8, full: 0.95),
                   minChildSize: 0.4,
                   maxChildSize: 0.95,
                   shouldCloseOnMinExtent: !guarded,

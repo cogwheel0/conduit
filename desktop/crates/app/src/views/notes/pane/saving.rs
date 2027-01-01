@@ -419,6 +419,10 @@ impl NotePane {
                     this.refused = None;
                     this.saved_ops = this.editor.read(cx).ops();
                     this.settle(cx);
+                    // Another account doesn't have it.
+                    if this.is_anothers_turn(cx) {
+                        return;
+                    }
                     let id = detail.summary.id;
                     stores.navigation.update(cx, |n, cx| {
                         n.open_item(crate::stores::navigation::AreaItem::Note(id), cx)

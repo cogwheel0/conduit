@@ -1100,12 +1100,17 @@ void main() {
 
       await rig.change(field('save'));
       check(jobs.created).isEmpty();
-      check(rig.row(editor, field('name'))!.subtitle)
-          .equals(_l10n.requiredFieldHelper);
-
+      List<String> refused() => [
+        for (final row in rig.rows(editor))
+          if (row.id.endsWith('-error') && row.destructive) row.title,
+      ];
+      check(refused()).deepEquals(List.filled(3, _l10n.requiredFieldHelper));
       await rig.change(field('name'), 'Evening review');
       await rig.change(field('prompt'), 'List what changed today');
+      await rig.change(field('schedule'), 'whenever');
+      check(refused()).deepEquals([_l10n.hermesJobScheduleInvalid]);
       await rig.change(field('schedule'), '0 18 * * *');
+      check(refused()).isEmpty();
       await rig.open('$hermesJobDeliveryPagePrefix$key');
       await rig.change(hermesJobRowId('deliver', key, 'telegram'), true);
       check(rig.page(editor).edited).isTrue();

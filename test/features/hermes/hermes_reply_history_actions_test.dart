@@ -559,6 +559,62 @@ void main() {
     expect(container.read(hermesSessionNavigationEpochProvider), chosen);
   });
 
+  for (final other in [true, false]) {
+    testWidgets('a branch that failed is told ${other ? 'no more once '
+              'another connection is' : 'while its connection is'} in use', (
+      tester,
+    ) async {
+    final branches = _HeldBranch();
+    final container = ProviderContainer(
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(_rest()),
+        hermesConfigProvider.overrideWith(_Connection.new),
+        hermesSessionsProvider.overrideWith(() => branches),
+        activeConversationProvider.overrideWith(
+          () => _Seeded(_conversation()),
+        ),
+        chatMessagesProvider.overrideWith(_Messages.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    late BuildContext context;
+    late WidgetRef widgetRef;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Consumer(
+              builder: (buildContext, ref, _) {
+                context = buildContext;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final branching = branchHermesChatFromMessage(context, widgetRef, 'a1');
+    await tester.pump();
+    if (other) {
+      (container.read(hermesConfigProvider.notifier) as _Connection).now =
+          'orchard';
+    }
+    branches.gate.completeError(StateError('away'));
+    await branching;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.text(_l10n.hermesBranchFailed),
+      other ? findsNothing : findsOneWidget,
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+  }
+
   testWidgets('an undo that takes its time is said, and is one', (
     tester,
   ) async {
