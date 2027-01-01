@@ -13,7 +13,9 @@ use crate::views::words;
 /// Why a switch went back. Nobody typed an address here to check.
 fn switch_error(e: &RpcError, l10n: &L10n) -> String {
     match e.code {
-        ErrorCode::Unsupported | ErrorCode::Conflict => save_error(e, l10n),
+        ErrorCode::Unsupported | ErrorCode::Conflict | ErrorCode::TailscaleNotConnected => {
+            save_error(e, l10n)
+        }
         _ => words::failed_or_not_reached(e, l10n.direct_connection_save_failed(), l10n),
     }
 }
@@ -125,6 +127,22 @@ mod tests {
             connections: vec![connection],
             ..Default::default()
         }
+    }
+
+    /// A connection the account keeps is switched on its server, which can be set to
+    /// Always use Tailscale: said as such. Any other refusal is of the save.
+    #[test]
+    fn a_refused_switch_says_why() {
+        let l10n = L10n::new("en");
+        let mut held_back = conduit_daemon::protocol::error("net.tailscaleNotConnected", "");
+        let not_reached = l10n.desktop_couldnt_reach_server();
+        assert_eq!(switch_error(&held_back, &l10n), not_reached);
+        held_back.args.insert("routing".into(), "always".into());
+        let always = l10n.tailscale_always_not_connected();
+        assert_eq!(switch_error(&held_back, &l10n), always);
+        let refused = conduit_daemon::protocol::error("server.error", "");
+        let not_saved = l10n.direct_connection_save_failed();
+        assert_eq!(switch_error(&refused, &l10n), not_saved);
     }
 
     /// It goes over with the press, over a list from before that, too. Refused, it is
