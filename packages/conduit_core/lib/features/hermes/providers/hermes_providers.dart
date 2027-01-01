@@ -12,7 +12,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessagesProvider, leaveAllHermesAnswersRunning, stopLeftHermesAnswers;
+    show chatMessagesProvider, leaveAllHermesAnswersRunning;
 import 'package:conduit_core/features/hermes/providers/hermes_session_news.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
@@ -513,7 +513,6 @@ class HermesConfigController extends Notifier<HermesConfig> {
     await _serializeMutation(() async {
       if (state.enabled && !value) {
         await _withRunAdmissionBlocked(() async {
-          await _stopLeftFirst(_profiles.map((it) => it.id));
           await _cancelActiveRuns();
           await PreferencesStore.putChecked(
             PreferenceKeys.hermesEnabled,
@@ -759,20 +758,11 @@ class HermesConfigController extends Notifier<HermesConfig> {
     return cleared && (signedOut || !requireSignOut);
   }
 
-  /// Not inside a change: that is for [_stopLeftFirst].
-  Future<void> _stopLeft(Iterable<String> connections) =>
-      stopLeftHermesAnswers(ref.container, connections.toList());
-
-  /// The first step of a change that takes [connections]' addresses or sign-ins away.
-  Future<void> _stopLeftFirst(Iterable<String> connections) =>
-      _StepOfChange.run(() => _stopLeft(connections));
-
   Future<void> signOutDesktop() => _serializeMutation(() async {
     await _settledSecrets();
     final connectionId = state.connectionId;
     if (connectionId == null) return;
     await _withRunAdmissionBlocked(() async {
-      await _stopLeftFirst([connectionId]);
       await _cancelActiveRuns();
       // An explicit sign-out clears the origin's dashboard cookies even when
       // another saved connection shares the origin: the WebView cookie store
@@ -838,8 +828,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
         ArgumentError.value(baseUrl, 'baseUrl', 'Use a valid http(s) URL'),
       );
     }
-    // Chosen now, not when the queue reaches this save: a connection that an earlier
-    // save creates and activates meanwhile must not turn this new one into its edit.
+    // Chosen now, not when the queue reaches this save: a connection that an
+    // earlier queued save creates and activates meanwhile must not turn this
+    // new connection into an edit of that one.
     final targetId = connectionId ?? state.connectionId;
     String? saved;
     return _serializeMutation(() async {
@@ -1321,9 +1312,6 @@ class HermesConfigController extends Notifier<HermesConfig> {
       await _clearDraftsOf(previousProfile, ref);
     }
 
-    if (previousProfile != null && (endpointChanged || identityChanged)) {
-      await _stopLeftFirst([connectionId]);
-    }
     if (serviceWillRotate) {
       await _withRunAdmissionBlocked(() async {
         // Revoke every old generation before rotating provenance or
@@ -1338,9 +1326,10 @@ class HermesConfigController extends Notifier<HermesConfig> {
     return connectionId;
   }
 
-  /// Makes [connectionId] the active connection. Its secrets are read first: a keychain
-  /// failure, or being no longer [wanted] by then, changes nothing. The one before stays
-  /// saved: its session is released, and its Hermes goes on with the answers it writes.
+  /// Makes [connectionId] the active connection. Its secrets are read first: a
+  /// keychain failure, or being no longer [wanted] by then, changes nothing. The one
+  /// before stays saved: its session is released, and its Hermes goes on with the
+  /// answers it writes.
   Future<void> setActiveConnection(
     String connectionId, {
     bool Function()? wanted,
@@ -1380,7 +1369,6 @@ class HermesConfigController extends Notifier<HermesConfig> {
   /// remaining one, or leaves Hermes without a connection.
   Future<void> deleteConnection(String connectionId) async {
     if (_profile(connectionId) != null) {
-      await _stopLeft([connectionId]);
       await _beforeConnectionRemoved(connectionId);
     }
     return _deleteConnection(connectionId);
@@ -1612,6 +1600,21 @@ class HermesConfigController extends Notifier<HermesConfig> {
     }
   }
 
+  static HermesConnectionProfile? _mostRecentlyUsed(
+    Iterable<HermesConnectionProfile> profiles,
+  ) {
+    HermesConnectionProfile? best;
+    for (final profile in profiles) {
+      final used = profile.lastUsedAt;
+      final bestUsed = best?.lastUsedAt;
+      if (best == null ||
+          (used != null && (bestUsed == null || used.isAfter(bestUsed)))) {
+        best = profile;
+      }
+    }
+    return best;
+  }
+
   bool _originSharedByAnotherConnection(String baseUrl, String connectionId) {
     final origin = connectionOrigin(baseUrl);
     if (origin == null) return false;
@@ -1692,7 +1695,6 @@ class HermesConfigController extends Notifier<HermesConfig> {
         StateError('Hermes changes are unavailable while signing out.'),
       );
     }
-    if (_StepOfChange.isOpen) return _StepOfChange.join(operation());
     // Keep the caller-visible result separate from the internal queue tail. The
     // result must preserve this operation's error, while the tail must always
     // settle successfully so one failed secure-storage/preferences write cannot

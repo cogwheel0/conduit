@@ -26,22 +26,17 @@ void main() {
   late _HoldingStore store;
   // What a deletion waits for before its turn to write.
   late Future<void> removal;
-  late Completer<void> removing;
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('filled-with-test');
     addTearDown(() => temporary.deleteSync(recursive: true));
     store = _HoldingStore();
     removal = Future.value();
-    removing = Completer<void>();
     runtime = await startTestCore(
       temporary,
       secureStore: store,
       overrides: [
-        hostHermesConnectionRemovingProvider.overrideWithValue((_) {
-          if (!removing.isCompleted) removing.complete();
-          return removal;
-        }),
+        hostHermesConnectionRemovingProvider.overrideWithValue((_) => removal),
       ],
     );
     addTearDown(runtime.dispose);
@@ -463,9 +458,8 @@ void main() {
         final going = list.connections.firstWhere((c) => c.id == list.savedId);
         final removable = Completer<void>();
         removal = removable.future;
-        removing = Completer<void>();
         final deleting = admin.deleteConnection(going.id);
-        await removing.future;
+        await pumpEventQueue();
         final saving = admin
             .saveConnection(untouched(going).copyWith(apiKey: 'typed'))
             .then<Object?>(

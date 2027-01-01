@@ -744,8 +744,7 @@ Future<void> _stopStoredHermesTurn(
       checkpoint,
     );
     unawaited(
-      _interruptHermesTurn(service, turn, question)
-          .then<void>((_) {}, onError: failed),
+      _interruptHermesTurn(service, turn, question).catchError(failed),
     );
     if (database == null) return;
     await _storeHermesEnd(
@@ -771,8 +770,8 @@ Future<void> _stopStoredHermesTurn(
 }
 
 /// A gateway stops whatever runs in a session. So only while the last question
-/// there is this one, without its answer. Whether it was.
-Future<bool> _interruptHermesTurn(
+/// there is this one, without its answer.
+Future<void> _interruptHermesTurn(
   HermesBackendService service,
   _OpenHermesTurn turn,
   ChatMessage? question,
@@ -782,18 +781,16 @@ Future<bool> _interruptHermesTurn(
       service is! HermesSessionTurns ||
       question == null ||
       after == null) {
-    return false;
+    return;
   }
   final rows = await _hermesRowsNow(service, turn);
   final asked = hermesQuestionAt(rows, question: question, after: after);
   // Another client may have asked since, the same words too.
-  if (asked < 0 ||
-      asked != rows.lastIndexWhere((message) => message.role == 'user') ||
-      hermesAnswerHeard(rows, question: question, after: after) != null) {
-    return false;
+  if (asked >= 0 &&
+      asked == rows.lastIndexWhere((message) => message.role == 'user') &&
+      hermesAnswerHeard(rows, question: question, after: after) == null) {
+    await (service as HermesSessionTurns).interrupt(turn.session);
   }
-  await (service as HermesSessionTurns).interrupt(turn.session);
-  return true;
 }
 
 /// The run id of the newest Hermes `/v1/runs` answer when that answer ended

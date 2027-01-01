@@ -17,15 +17,6 @@ enum _Switched {
 
 const _was = ['Snacks?', 'Rolls.', 'Drinks?', 'Lemonade.'];
 
-List<Map<String, Object?>> _wasThere() => [
-  for (final (at, words) in _was.indexed)
-    {
-      'id': 11 + at,
-      'role': at.isEven ? 'user' : 'assistant',
-      'content': words,
-    },
-];
-
 extension on _App {
   /// A chat of Hermes's own list.
   void _opensHermesChat() => app.read(activeConversationProvider.notifier).set(
@@ -66,7 +57,14 @@ void _askedAgainCases(String wire, _Hermes Function() hermes) {
           'another connection chosen ${when.name}', () async {
         final it = _App(hermes());
         final gateway = it.hermes is _Gateway ? it.hermes as _Gateway : null;
-        gateway?.stored.transcript = _wasThere();
+        gateway?.stored.transcript = [
+          for (final (at, words) in _was.indexed)
+            {
+              'id': 11 + at,
+              'role': at.isEven ? 'user' : 'assistant',
+              'content': words,
+            },
+        ];
         await it._start();
         it._opensHermesChat();
         await pumpEventQueue();
@@ -140,26 +138,5 @@ void _askedAgainCases(String wire, _Hermes Function() hermes) {
         ]);
       });
     }
-  }
-  if (overApi) return;
-  for (final ended in [false, true]) {
-    fakeTimeTest("over $wire, an answer left in a chat of Hermes's own list is "
-        '${ended ? 'let be, ended by then,' : 'stopped'} as its connection is deleted',
-        () async {
-      final it = _App(hermes());
-      (it.hermes as _Gateway).stored.transcript = _wasThere();
-      await it._start();
-      it._opensHermesChat();
-      await pumpEventQueue();
-      regenerateHistoricalMessageById(it.app, 'm3').ignore();
-      await pumpEventQueue();
-      it.hermes.says('Half ');
-      await pumpEventQueue();
-      await it.switchTo(_pier);
-      if (ended) it.hermes.ends();
-      check(it.hermes.wasStopped).isFalse();
-      await it.connections.deleteConnection(_harbour);
-      check(it.hermes.wasStopped).equals(!ended);
-    });
   }
 }

@@ -268,12 +268,6 @@ bool _writesHermesAnswer(Ref ref, String chatId, String answerId) => ref
     .writes(answerId, chat: {chatId});
 
 final class _HermesRunProjectionStore {
-  /// The turns in chats of Hermes's own that were left at a gateway since the start, by
-  /// their connections and sessions, with what they answer. Nothing of them is kept:
-  /// Hermes has the chat.
-  final leftAtGateways =
-      <(String, String), ({_OpenHermesTurn turn, ChatMessage? question})>{};
-
   _HermesRunProjectionStore({
     this.maxRetainedProjections = _maxRetainedHermesProjections,
     this.maxRetainedBytes = _maxRetainedHermesProjectionBytes,
