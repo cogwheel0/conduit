@@ -602,7 +602,9 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
                 // It still counts when it comes.
                 unawaited(
                   lookup.then((model) {
-                    if (model != null) answers.apply(model);
+                    if (model != null) {
+                      answers.apply(question, model, counts);
+                    }
                   }, onError: (Object _) {}),
                 );
                 throw TimeoutException('the default model');

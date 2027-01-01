@@ -42,7 +42,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::shell::sso::attempt::{Attempt, InCharge};
 use crate::stores::Stores;
-use crate::stores::hermes_admin;
+use crate::stores::hermes_admin::{self, follow::tell};
 use crate::views::forms::{self, HeaderRow};
 use crate::views::hermes::{is_plain_http, plain_http_question};
 use crate::views::hermes_sign_in;
@@ -1193,11 +1193,12 @@ impl HermesConnectionSheet {
             .call::<methods::HermesSignOut>(&NoParams);
         let admin = self.stores.hermes_admin.downgrade();
         let failure = cx.l10n().hermes_sign_out_failed();
-        let toasts = self.stores.toasts.downgrade();
+        let opened = self.stores.hermes_admin.read(cx).opened();
+        let stores = self.stores.clone();
         let hint = cx.l10n().hermes_legacy_session_token_hint();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if call.await.is_err() {
-                let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
+                cx.update(|cx| tell(&stores, &opened, NoticeLevel::Error, failure, cx));
             } else {
                 let _ = this.update(cx, |s, cx| s.signed_out(hint, cx));
             }

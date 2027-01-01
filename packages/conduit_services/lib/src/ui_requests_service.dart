@@ -22,12 +22,12 @@ import 'event_bus.dart';
 ///
 /// The conservative answer is the default everywhere a person does not
 /// answer: no window open, the last window closed, a timeout. A tool never
-/// runs, and a prompt never gets a value, by omission. The one exception is
-/// what the app's own open chat asks ([askAppHermesApproval],
-/// [askAppMcpApproval], a Hermes question [open]ed held): the app shows it
-/// on its own card too, so it waits
-/// for a person on either, and its request only goes. So does a Hermes approval
-/// asked again because the answer to it was held back ([askHermesApproval]).
+/// runs, and a prompt never gets a value, by omission. Two are never answered
+/// so, and only go: what the app's own open chat asks
+/// ([askAppHermesApproval], [askAppMcpApproval], a Hermes question [open]ed
+/// held), which the app shows on its own card too; and any Hermes approval
+/// ([askHermesApproval]), which waits at Hermes, also for another device, after
+/// the app has quit.
 final class UiRequestsService implements UiRequestPort {
   UiRequestsService(this._events, {Duration? promptTimeout})
     : _promptTimeout = promptTimeout ?? promptLimit {
@@ -90,7 +90,7 @@ final class UiRequestsService implements UiRequestPort {
   final Set<String> _answeredByWindow = <String>{};
 
   /// Requests no default settles: those the app's own open chat asked, and
-  /// those asked again as Tailscale held the answer back.
+  /// Hermes approvals.
   final Set<String> _held = <String>{};
 
   /// When each request with a timeout takes its default ([extend] moves it).
@@ -395,18 +395,17 @@ final class UiRequestsService implements UiRequestPort {
 
   /// Asks whether a Hermes agent may go on with what it wants to do:
   /// run a command, write a file. [choices] are the agent's own -- `once`,
-  /// `session`, `always`, `deny` -- and unanswered it is denied. A paid
+  /// `session`, `always`, `deny`. A paid
   /// tool's [cost] (`{price, approximate, note, spent, limit, server,
   /// overLimit}`) shows as chips on the card. A folder or a site Hermes
   /// asks to reach comes with its [approvalKind] (`access`, `network`) and,
   /// for a folder, its [access] (`read`, `read_write`), as the core
   /// validated them, so the card words it as one: its [summary] is the
-  /// folder or site. Taken back, denied, once [until] completes.
+  /// folder or site. It waits for a window, also after the last one goes, and
+  /// gives null once [until] completes first: never a default.
   ///
   /// [heldBack]: it is asked again, as Tailscale held the last answer back
-  /// ([sentOrHeldBack]). Somebody has chosen already, so nothing is decided in
-  /// their place any more: it waits for a window, also after the last one goes,
-  /// and gives null once [until] completes first.
+  /// ([sentOrHeldBack]).
   Future<String?> askHermesApproval({
     required String summary,
     required List<String> choices,
@@ -415,7 +414,6 @@ final class UiRequestsService implements UiRequestPort {
     String? access,
     Map<String, String>? heldBack,
     String? chatId,
-    Duration? timeout,
     Future<void>? until,
   }) async {
     final (:response, :answered) = await _askReadingWho(
@@ -430,12 +428,11 @@ final class UiRequestsService implements UiRequestPort {
         'access': ?access,
         'heldBack': ?heldBack,
       },
-      defaultChoice: heldBack == null ? 'deny' : 'none',
-      timeout: heldBack == null ? timeout : null,
+      defaultChoice: 'none',
       until: until,
-      held: heldBack != null,
+      held: true,
     );
-    if (heldBack != null && !answered) return null;
+    if (!answered) return null;
     return choices.contains(response.choice) ? response.choice : 'deny';
   }
 

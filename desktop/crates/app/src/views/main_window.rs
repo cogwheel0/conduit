@@ -243,6 +243,7 @@ impl MainWindow {
             cx.observe(&proxy, |_, _, cx| cx.notify()),
             cx.observe(&stores.palette, |_, _, cx| cx.notify()),
             cx.observe(&stores.navigation, |_, _, cx| cx.notify()),
+            cx.observe(&stores.calendar, |_, _, cx| cx.notify()),
             cx.subscribe(&stores.navigation, Self::hermes_chat_left),
             cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe(&layout, |this, _, cx| {
@@ -3920,6 +3921,9 @@ mod area_toasts_tests;
 
 #[cfg(test)]
 mod banner_tests;
+
+#[cfg(test)]
+mod calendar_stale_tests;
 
 #[cfg(test)]
 mod docked_notice_tests;

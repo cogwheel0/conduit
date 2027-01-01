@@ -137,6 +137,27 @@ void main() {
     expect(hermesServer.approvals, isEmpty);
   });
 
+  test('the last window going answers nothing: the card waits for a '
+      'window', () async {
+    final (turns: _, :ui, :heard, chatId: _, :request, :window) =
+        await waiting();
+    final before = hermesServer.approvals.length;
+    window(there: false);
+    await pumpEventQueue(times: 200);
+    expect(ui.pending.map((r) => r.requestId), [request]);
+    window(there: true);
+    expect(hermesServer.approvals.length, before);
+
+    final done = heard.firstWhere(
+      (e) => e.event == ConduitEvents.turnCompleted,
+    );
+    ui.respond(UiResponse(requestId: request, choice: 'once'));
+    await done;
+    expect(hermesServer.approvals.skip(before).map((a) => a['choice']), [
+      'once',
+    ]);
+  });
+
   test('an answer held back is not made a Deny when the last window goes: its '
       'card waits for a window', () async {
     final (turns: _, :ui, :heard, chatId: _, :request, :window) =

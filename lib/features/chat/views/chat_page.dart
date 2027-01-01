@@ -1092,6 +1092,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         settleImmediately: false,
       );
     });
+    ref.listenManual(hermesStopsRefusedProvider, (_, _) {
+      if (!mounted) return;
+      AdaptiveSnackBar.show(
+        context,
+        message: AppLocalizations.of(context)!.chatStopResponseFailed,
+        type: AdaptiveSnackBarType.error,
+      );
+    });
     _hermesStreamingSub = ref.listenManual(isChatStreamingProvider, (
       wasStreaming,
       isStreaming,
