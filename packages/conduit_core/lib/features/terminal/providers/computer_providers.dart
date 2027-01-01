@@ -47,7 +47,6 @@ Object? _machine(TerminalServerInfo? server) => server == null
         server.systemServerId,
         server.systemRoot,
         server.apiKey,
-        server.name,
         server.requiresSavedChatContext,
         server.requiresModelContext,
         server.modelId,

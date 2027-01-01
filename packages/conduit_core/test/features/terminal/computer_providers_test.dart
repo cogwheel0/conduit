@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_controller_gateways.dart';
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
@@ -27,11 +28,12 @@ final class _Model extends SelectedModel {
   void choose(String id) => state = Model(id: id, name: id);
 }
 
-TerminalServerInfo _server({String? key}) => TerminalServerInfo(
+TerminalServerInfo _server({String? key, String name = ''}) => TerminalServerInfo(
   kind: TerminalServerKind.direct,
   selectionId: 'terminal',
   baseUrl: Uri.parse('https://terminal.example'),
   apiKey: key,
+  name: name,
 );
 
 void main() {
@@ -70,13 +72,20 @@ void main() {
   for (final (found, offers, chat, :shown, :stays) in [
     (_server(), true, 'saved-chat', shown: [true], stays: true),
     (_server(), false, 'saved-chat', shown: [true, false], stays: true),
+    (_server(name: 'Workbench'), true, 'saved-chat', shown: [true], stays: true),
     (_server(key: 'new-key'), true, 'saved-chat', shown: [true, false, true], stays: false),
     (_server(), true, 'another-chat', shown: [true, false, true], stays: false),
     (null, true, 'saved-chat', shown: [true, false], stays: false),
   ]) {
     test(
       'the connection comes back: '
-      '${found == null ? 'the machine is gone' : stays ? 'the same machine' : 'its key is another'}'
+      '${found == null
+          ? 'the machine is gone'
+          : !stays
+          ? 'its key is another'
+          : found.name.isEmpty
+          ? 'the same machine'
+          : 'the same machine, renamed'}'
       ', ${offers ? 'with' : 'without'} a screen, in $chat',
       () async {
         final terminal = _Terminal();
@@ -105,7 +114,7 @@ void main() {
         final button = <bool>[];
         container.listen(computerAvailableProvider, (_, next) => button.add(next));
         await pumpEventQueue();
-        expect(button, [true]);
+        check(button).deepEquals([true]);
         final service = container.read(computerServiceProvider).value;
 
         final again = Completer<List<TerminalServerInfo>>();
@@ -117,10 +126,65 @@ void main() {
         await pumpEventQueue();
         again.complete([?found]);
         await pumpEventQueue();
-        expect(button, shown);
-        expect(identical(container.read(computerServiceProvider).value, service), stays);
+        check(button).deepEquals(shown);
+        check(identical(container.read(computerServiceProvider).value, service))
+            .equals(stays);
       },
     );
+  }
+
+  for (final looksAway in [false, true]) {
+    test('the Computer is back once the terminals, which could not be read, '
+        'name the same machine again'
+        '${looksAway ? ', also where nobody looked meanwhile' : ''}', () async {
+      final terminal = _Terminal();
+      var list = Future.value([_server()]);
+      when(terminal.getAvailableServers).thenAnswer((_) => list);
+      when(
+        () => terminal.requestComputer(
+          any(),
+          'api/config',
+          sessionScopeId: any(named: 'sessionScopeId'),
+        ),
+      ).thenAnswer(
+        (_) async => Response(
+          requestOptions: RequestOptions(),
+          data: {
+            'features': {'desktop': true},
+          },
+        ),
+      );
+      final container = ProviderContainer.test(
+        retry: (_, _) => null,
+        overrides: [
+          computerEnabledProvider.overrideWithValue(true),
+          terminalSessionScopeIdProvider.overrideWithValue('saved-chat'),
+          terminalServiceProvider.overrideWithValue(terminal),
+        ],
+      );
+      container.read(selectedTerminalIdProvider.notifier).set('terminal');
+      container.listen(terminalSelectedServerProvider, (_, _) {});
+      final button = container.listen(computerAvailableProvider, (_, _) {});
+      Future<void> read(Future<List<TerminalServerInfo>> answer) async {
+        list = answer..ignore();
+        container.read(terminalsChangedProvider.notifier).changed();
+        await pumpEventQueue();
+      }
+
+      await pumpEventQueue();
+      check(button.read()).isTrue();
+      if (looksAway) button.pause();
+      for (var times = 0; times < 2; times++) {
+        await read(Future.error(StateError('unreachable')));
+        check(container.read(terminalSelectedServerProvider).hasError).isTrue();
+        if (!looksAway) check(button.read()).isFalse();
+      }
+      await read(Future.value([_server()]));
+      if (looksAway) button.resume();
+      await pumpEventQueue();
+      check(button.read()).isTrue();
+      check(container.read(computerServiceProvider).value).isNotNull();
+    });
   }
 
   test('disabled Computer never discovers a terminal', () async {
