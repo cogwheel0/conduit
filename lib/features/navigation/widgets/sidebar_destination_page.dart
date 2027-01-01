@@ -174,7 +174,7 @@ class _SidebarDestinationPageState
       }
       return const SizedBox.shrink();
     }
-    final tab = sidebarTabDescriptor(widget.destination);
+    final tab = shownSidebarTab(ref.watch, widget.destination);
     final l10n = AppLocalizations.of(context)!;
     final color = context.conduitTheme.textPrimary;
     final contextualActions = _searchExpanded

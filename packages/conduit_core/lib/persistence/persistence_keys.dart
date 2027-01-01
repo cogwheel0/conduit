@@ -328,6 +328,7 @@ final class PreferenceKeys {
   /// [drawerShowRecent]).
   static const String notesListShowPinned = 'notes_list_show_pinned';
   static const String notesListShowRecent = 'notes_list_show_recent';
+  static const String libraryShowsArtifacts = 'library_shows_artifacts';
 
   /// Bots section visibility in the sidebar Hermes tab.
   static const String hermesShowBots = 'hermes_show_bots';

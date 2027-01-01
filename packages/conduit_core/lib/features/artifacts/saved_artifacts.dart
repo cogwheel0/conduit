@@ -78,6 +78,9 @@ class SavedArtifacts extends Notifier<AsyncValue<SavedArtifactsData>> {
   String _query = '';
   SavedArtifactsShown _shown = SavedArtifactsShown.all;
 
+  /// Whose are asked for, also while they are read.
+  SavedArtifactsShown get shown => _shown;
+
   /// Deleted here or found gone: an answer sent before that still has them.
   final Set<String> _gone = {};
 
