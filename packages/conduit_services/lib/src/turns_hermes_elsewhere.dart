@@ -165,24 +165,26 @@ extension _HermesElsewhere on TurnsService {
   /// its failure only once its turn is over: Hermes can take a while to refuse a Stop.
   void _hearLateFailure(_ChatSession session, String id) {
     if (session.scope.isDisposed) return;
-    session.lateFailure?.close();
-    session.lateFailure = session.scope.container.listen<Object?>(
+    session.lateFailures.remove(id)?.close();
+    session.lateFailures[id] = session.scope.container.listen<Object?>(
       chatMessagesProvider.select(
         (messages) =>
             messages.where((message) => message.id == id).firstOrNull?.error,
       ),
       (_, error) {
+        if (error == null) return;
+        session.lateFailures.remove(id)?.close();
         final chatId = session.chatId;
-        if (error == null || chatId == null || TurnsService._busy(session)) return;
+        if (chatId == null || TurnsService._busy(session)) return;
         _announce(chatId);
         // The turn can be over there already, and nothing tells of that again.
         final service = _container.read(hermesApiServiceProvider);
-        final id = hermesSessionOf(chatId);
-        if (id != null &&
+        final sessionId = hermesSessionOf(chatId);
+        if (sessionId != null &&
             service is HermesDesktopApiService &&
-            !_hermesRuns(service, id) &&
+            !_hermesRuns(service, sessionId) &&
             _endsInLeftAnswer(chatId)) {
-          unawaited(_readHermesAgain(service, id));
+          unawaited(_readHermesAgain(service, sessionId));
         }
       },
     );

@@ -185,6 +185,45 @@ void main() {
     });
   }
 
+  test('a Stop that went out before the send was answered says nothing of the turn, '
+      'though it is answered after it', () {
+    fakeAsync((async) {
+      final gateway = EditGateway()..holdSubmit = Completer();
+      final service = desktopGatewayService(gateway, StoredTranscript([]));
+      final cancel = CancelToken();
+      var unsure = false;
+      unawaited(hermesStopUnheard(cancel).then((_) => unsure = true));
+      unawaited(
+        service
+            .streamDesktopResponse(
+              HermesChatInput.text('Write the list'),
+              sessionId: 'stored-1',
+              options: const HermesDesktopSessionOptions(),
+              cancelToken: cancel,
+            )
+            .then((it) => it.events.listen((_) {}))
+            .then<void>((_) {}, onError: (_) {}),
+      );
+      async.elapse(const Duration(seconds: 1));
+      final early = gateway.holds['session.interrupt'] = Completer();
+      cancel.cancel(kHermesTurnStopped);
+      async.elapse(const Duration(seconds: 1));
+      check(gateway.calls('session.interrupt')).length.equals(1);
+
+      // The one that goes out once the turn is known stays without an answer.
+      gateway.holds['session.interrupt'] = Completer();
+      gateway.holdSubmit!.complete();
+      async.elapse(const Duration(seconds: 1));
+      check(gateway.calls('session.interrupt')).length.equals(2);
+      early.complete();
+      async.elapse(const Duration(seconds: 4));
+      check(unsure).isFalse();
+      async.elapse(const Duration(seconds: 1));
+      check(unsure).isTrue();
+      async.elapse(const Duration(minutes: 3));
+    });
+  });
+
   test('an answer stopped while its send is still out says in the chat that Hermes '
       'may have it', () {
     fakeAsync((async) {
