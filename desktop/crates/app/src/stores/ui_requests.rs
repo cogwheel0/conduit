@@ -291,7 +291,7 @@ pub fn shown_with(request: &UiRequest, chat: Option<&str>) -> bool {
 }
 
 /// The chat `request` names, whether or not it shows with that one only.
-fn named_chat(request: &UiRequest) -> Option<&str> {
+pub fn named_chat(request: &UiRequest) -> Option<&str> {
     (request.detail.get("chatId").and_then(Value::as_str))
         .or_else(|| request.message_args.get("chatId").map(String::as_str))
         .filter(|id| !id.is_empty())
