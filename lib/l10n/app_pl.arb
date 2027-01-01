@@ -7963,6 +7963,10 @@
   "codeInterpreter": "Interpreter kodu",
   "codeInterpreterDescription": "Uruchamiaj kod na serwerze, aby analizować dane i tworzyć pliki.",
   "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce internetowej, czego Conduit jeszcze nie potrafi.",
+  "codeInterpreterTerminalOn": "Najpierw wyłącz terminal",
+  "@codeInterpreterTerminalOn": {
+    "description": "Why the code interpreter can't be turned on in the composer's + menu: a terminal is on, which the model uses instead. Short, as it has one line. Use the words of chatCompareNeedsMessage."
+  },
   "codeInterpreterUnavailable": "Niedostępny dla tego serwera, konta lub modelu.",
   "folderProjectSettings": "Ustawienia folderu",
   "folderProjectSettingsDescription": "Wartości domyślne dla nowych czatów w tym folderze. Serwer stosuje jego wiedzę i prompt systemowy do każdego czatu w nim.",

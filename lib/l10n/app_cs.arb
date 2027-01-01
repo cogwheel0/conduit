@@ -6254,6 +6254,7 @@
   "codeInterpreter": "Interpret kódu",
   "codeInterpreterDescription": "Spouštějte kód na serveru pro analýzu dat a vytváření souborů.",
   "codeInterpreterBrowserEngine": "Tento server spouští kód ve webovém prohlížeči, což Conduit zatím neumí.",
+  "codeInterpreterTerminalOn": "Nejprve vypněte terminál",
   "codeInterpreterUnavailable": "Pro tento server, účet nebo model není dostupný.",
   "folderProjectSettings": "Nastavení složky",
   "folderProjectSettingsDescription": "Výchozí hodnoty pro nové chaty v této složce. Server na každý chat v ní použije její znalosti a systémový prompt.",
