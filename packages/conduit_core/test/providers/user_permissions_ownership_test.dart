@@ -224,6 +224,8 @@ void main() {
   late FakeAppLifecycle lifecycle;
 
   setUp(() {
+    // A store that another file left would keep one test's answer for the next.
+    PreferencesStore.debugReset();
     api = ApiService(
       serverConfig: const ServerConfig(
         id: 'same-server',
