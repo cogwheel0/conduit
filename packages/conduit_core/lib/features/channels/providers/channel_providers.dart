@@ -20,6 +20,7 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
 
 import 'channel_sends.dart';
 import 'channel_socket_handler.dart';
+import 'channel_drafts.dart';
 
 part 'channel_providers.g.dart';
 
@@ -275,14 +276,29 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
 
   /// Leaves [channelId], which is gone from the list and closed at once, and
   /// back in the list when the server refuses: this then throws.
-  Future<void> leave(String channelId) => _part(
+  Future<void> leave(String channelId) => _withItsWords(
     channelId,
-    (api) => api.updateMemberActiveStatus(channelId, isActive: false),
+    _part(
+      channelId,
+      (api) => api.updateMemberActiveStatus(channelId, isActive: false),
+    ),
   );
 
+  /// Once the channel is gone ([parted]), what is written in it goes, too.
+  Future<void> _withItsWords(String channelId, Future<void> parted) async {
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
+    await parted;
+    if (ref.mounted &&
+        identical(ref.read(openWebUiAuthSessionEpochProvider), session)) {
+      unawaited(ref.read(channelDraftsProvider).channelGone(channelId));
+    }
+  }
+
   /// Deletes [channelId] for everybody, shown as in [leave].
-  Future<void> delete(String channelId) =>
-      _part(channelId, (api) => api.deleteChannel(channelId));
+  Future<void> delete(String channelId) => _withItsWords(
+    channelId,
+    _part(channelId, (api) => api.deleteChannel(channelId)),
+  );
 
   Future<void> _part(
     String channelId,

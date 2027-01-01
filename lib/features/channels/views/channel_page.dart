@@ -47,6 +47,7 @@ import 'package:conduit_core/features/channels/providers/channel_app_replies.dar
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_drafts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
@@ -180,12 +181,39 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     );
   }
 
-  void _setReplyTo(ChannelMessage message) {
+  /// How often the message to answer was chosen, or taken back.
+  int _replyChoices = 0;
+
+  void _setReplyTo(ChannelMessage message) => _chooseReply(message);
+
+  void _clearReplyTo() => _chooseReply(null);
+
+  void _chooseReply(ChannelMessage? message) {
+    _replyChoices += 1;
     setState(() => _replyToMessage = message);
+    unawaited(ref.read(channelDraftsProvider).answer(widget.channelId, message));
   }
 
-  void _clearReplyTo() {
-    setState(() => _replyToMessage = null);
+  /// The words kept for the channel answer the message they did. One that is gone by
+  /// now leaves them as an ordinary message.
+  Future<void> _bringReply() async {
+    final (channelId, choices, operation) = (
+      widget.channelId,
+      _replyChoices,
+      _operationGeneration,
+    );
+    bool isOurs() =>
+        mounted &&
+        widget.channelId == channelId &&
+        _replyChoices == choices &&
+        _operationGeneration == operation;
+    final drafts = ref.read(channelDraftsProvider);
+    final kept = await drafts.answered(channelId);
+    if (kept == null || !isOurs()) return;
+    setState(() => _replyToMessage = kept);
+    final now = await drafts.stillThere(channelId, kept);
+    if (!isOurs()) return;
+    now == null ? _clearReplyTo() : setState(() => _replyToMessage = now);
   }
 
   void _showThreadParent(ChannelMessage message) =>
@@ -228,6 +256,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       final previousThreadParentId = _threadParent?.id;
       final nextChannelId = widget.channelId;
       _clearTransientChannelState(previousChannelId, invalidateThread: false);
+      unawaited(_bringReply());
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (previousThreadParentId != null) {
@@ -259,6 +288,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     _channelOwnerAuthSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     _scrollController.addListener(_onScroll);
     _loadChannel();
+    unawaited(_bringReply());
     if (widget.openThreadId case final parentId?) {
       unawaited(_openThreadOnArrival(parentId));
     }
@@ -276,6 +306,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       _channelReloadScheduled = false;
       if (!mounted) return;
       _clearTransientChannelState(widget.channelId, notify: true);
+      unawaited(_bringReply());
       ref.read(activeChannelProvider.notifier).clear();
       unawaited(_loadChannel());
     });

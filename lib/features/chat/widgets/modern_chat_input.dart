@@ -1605,6 +1605,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     String without(String draft) =>
         MentionTextEditingController.draftWithoutSent(draft, sent);
     _draftBinding?.postBegins(origin, without);
+    final recordings = _savedRecordingIds(origin);
     setState(() => _posting = true);
     try {
       if (!await post(wireText) || !mounted) return;
@@ -1613,6 +1614,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       // The input changes at once; only its saving takes time, in which it
       // can come to show another draft.
       unawaited(_draftBinding?.takeOutSent(origin, without));
+      unawaited(_discardSentRecordings(origin, recordings));
       final left = _controller.text;
       if (_isDeactivated || left == shown) return;
       if (left.isNotEmpty) {
