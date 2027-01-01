@@ -151,6 +151,58 @@ void _shownAtOnce() {
       check((await read).title).not((it) => it.equals('Renamed'));
     });
 
+    test('a change of an event read with one on its way goes out after that, with '
+        'it where it was refused', () async {
+      Map<String, dynamic> sent() =>
+          session.server.writes.last.data as Map<String, dynamic>;
+      String title() => shown().items
+          .whereType<CalendarEventModel>()
+          .singleWhere((event) => event.id == 'ev-mine')
+          .title;
+      Future<Object?> change(
+        CalendarEventModel event,
+        Map<String, dynamic> fields,
+      ) => calendar
+          .updateEvent(event, CalendarEventUpdate(fields), owner: owner)
+          .then<Object?>((_) => null, onError: (Object error) => error);
+
+      final first = change(_own(), {'title': 'Renamed', 'location': 'Pier'});
+      final read = await calendar.fetchEvent('ev-mine', owner: owner);
+      check((read.title, read.location)).equals(('Renamed', 'Pier'));
+      final second = change(read, {'description': 'Bring a rope'});
+      await pumpEventQueue();
+      check(words).length.equals(1);
+      words[0].complete(500);
+      check(await first).isNotNull();
+      check(title()).equals('Renamed');
+      await pumpEventQueue();
+      check(sent()).deepEquals({
+        'title': 'Renamed',
+        'location': 'Pier',
+        'description': 'Bring a rope',
+      });
+
+      // One more, which changes the title again, and a last one over both.
+      final again = await calendar.fetchEvent('ev-mine', owner: owner);
+      final third = change(again, {'title': 'Once more'});
+      words[1].complete(500);
+      check(await second).isNotNull();
+      await pumpEventQueue();
+      check(sent()).deepEquals({
+        'title': 'Once more',
+        'location': 'Pier',
+        'description': 'Bring a rope',
+      });
+      final last = await calendar.fetchEvent('ev-mine', owner: owner);
+      final fourth = change(last, {'color': '#112233'});
+      words[2].complete(200);
+      check(await third).isNull();
+      await pumpEventQueue();
+      check(sent()).deepEquals({'color': '#112233'});
+      words[3].complete(200);
+      check(await fourth).isNull();
+    });
+
     test('of two default calendars the last counts, one request at a time',
         () async {
       final first = choose('cal-home');

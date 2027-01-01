@@ -87,9 +87,6 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     }
   }
 
-  /// Refreshes from the event's own record. A refusal keeps only what the agenda
-  /// already authorized and turns editing off; the agenda is refreshed so what
-  /// the account can see is up to date.
   /// Read while a change of it was on its way, the event is read again after: it
   /// can have been refused.
   void _followChange() {
@@ -98,6 +95,9 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     _changing = changing;
   }
 
+  /// Refreshes from the event's own record. A refusal keeps only what the agenda
+  /// already authorized and turns editing off; the agenda is refreshed so what
+  /// the account can see is up to date.
   Future<void> _loadDetail() async {
     try {
       final fetched = await _notifier.fetchEvent(
