@@ -137,6 +137,9 @@ class _Notes extends ApiService {
 class _Voice extends VoiceInputService {
   StreamController<String>? run;
 
+  /// While set, its last words are on the way.
+  Completer<void>? ending;
+
   @override
   bool get isSupportedPlatform => true;
 
@@ -158,6 +161,7 @@ class _Voice extends VoiceInputService {
   Future<void> stopListening() async {
     final current = run;
     run = null;
+    await ending?.future;
     current?.add('and the last words');
     await current?.close();
   }
@@ -721,38 +725,43 @@ void main() {
         await end(tester);
       });
 
-      testWidgets('iOS 26\'s bar offers Stop, and dictation has ended', (
-        tester,
-      ) async {
+      void showsNativeBar() {
         stubNativePlatformViews();
         PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
         PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
         PlatformUiCapabilities.debugNativeIOS26Override = true;
         addTearDown(PlatformUiCapabilities.resetDebugOverrides);
-        T item<T>(String id) => tester
-                .widget<CNToolbar>(find.byType(CNToolbar))
-                .items
-                .singleWhere((item) => item.id == id)
-            as T;
+      }
+
+      T item<T>(WidgetTester tester, String id) => tester
+              .widget<CNToolbar>(find.byType(CNToolbar))
+              .items
+              .singleWhere((item) => item.id == id)
+          as T;
+
+      testWidgets('iOS 26\'s bar offers Stop, and dictation has ended', (
+        tester,
+      ) async {
+        showsNativeBar();
         final l10n = await open(tester);
-        item<CNToolbarMenu>('voice').onSelected!([0]);
+        item<CNToolbarMenu>(tester, 'voice').onSelected!([0]);
         await settle(tester);
         expect(voice.run, isNotNull);
         api.written = Completer<String>();
-        item<CNToolbarMenu>('enhance').onSelected!([0]);
+        item<CNToolbarMenu>(tester, 'enhance').onSelected!([0]);
         await settle(tester);
         expect(voice.run, isNull);
         expect(api.enhances.single, contains('and the last words'));
         expect(readOnly(tester), isTrue);
-        expect(item<CNToolbarMenu>('voice').enabled, isFalse);
+        expect(item<CNToolbarMenu>(tester, 'voice').enabled, isFalse);
 
-        final stop = item<CNToolbarButton>('enhance');
+        final stop = item<CNToolbarButton>(tester, 'enhance');
         expect(stop.label, l10n.stopGenerating);
         stop.onPressed!();
         await settle(tester);
         expect(readOnly(tester), isFalse);
-        expect(item<CNToolbarMenu>('enhance').label, l10n.enhanceWithAI);
-        expect(item<CNToolbarMenu>('voice').enabled, isTrue);
+        expect(item<CNToolbarMenu>(tester, 'enhance').label, l10n.enhanceWithAI);
+        expect(item<CNToolbarMenu>(tester, 'voice').enabled, isTrue);
         await end(tester);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
@@ -772,6 +781,38 @@ void main() {
           expect(await stored(), 'High at six');
           await end(tester);
         });
+      }
+
+      for (final (what, happens) in [
+        ('left', () => inView.value = false),
+        (
+          'of another session',
+          () => container.invalidate(openWebUiAuthSessionEpochProvider),
+        ),
+      ]) {
+        testWidgets('no model is asked about a note $what while dictation ends', (
+          tester,
+        ) async {
+          showsNativeBar();
+          await open(tester);
+          item<CNToolbarMenu>(tester, 'voice').onSelected!([0]);
+          await settle(tester);
+          expect(voice.run, isNotNull);
+          final ending = voice.ending = Completer<void>();
+          api.written = Completer<String>()..complete('High at noon');
+          item<CNToolbarMenu>(tester, 'enhance').onSelected!([0]);
+          await tester.pump();
+          happens();
+          await settle(tester);
+          inView.value = true;
+          await settle(tester);
+          ending.complete();
+          await settle(tester);
+          expect(api.enhances, isEmpty);
+          expect(shown(tester), contains('High at six'));
+          expect(shown(tester), isNot(contains('High at noon')));
+          await end(tester);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
       }
 
       for (final leaves in [false, true]) {

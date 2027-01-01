@@ -49,10 +49,6 @@ extension _NoteAi on _NoteEditorPageState {
   /// The text is locked until the model has answered or is stopped.
   Future<void> _enhanceContent() async {
     if (_note == null || _isEnhancing || _readOnly) return;
-    // Dictation would go on writing into the locked text.
-    _dictation.invalidateStart();
-    if (_isRecording) await _stopDictation();
-    if (!mounted || _note == null || _isEnhancing || _readOnly) return;
     final l10n = AppLocalizations.of(context)!;
 
     final run = Object();
@@ -63,6 +59,13 @@ extension _NoteAi on _NoteEditorPageState {
     ConduitHaptics.lightImpact();
     var changed = false;
     try {
+      // Dictation would go on writing into the locked text. Its last words can take a
+      // while: the note can be left, or its account, before the model is asked.
+      _dictation.invalidateStart();
+      if (_isRecording) await _stopDictation();
+      if (!_isOpenHere || _enhancement != run || _note == null || _readOnly) {
+        return;
+      }
       final page = _pageId;
       final asked = _contentMarkdown;
       final result = await enhanceNote(_container, asked);
