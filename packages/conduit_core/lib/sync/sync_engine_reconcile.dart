@@ -58,13 +58,13 @@ extension _Reconcile on SyncEngine {
   void _tellRefused(
     Ref ref,
     ChatRefusal refusal,
-    String chatId,
+    String? settingsOf,
     String title,
   ) {
     // An open folder's page reads no change of the database.
     ref.read(conversationsProvider.notifier).refreshFolderConversations();
     _showOpenChatAsStored(ref).ignore();
-    ref.read(hostChatChangeRefusedProvider)(refusal, chatId, title);
+    ref.read(hostChatChangeRefusedProvider)(refusal, settingsOf, title);
   }
 
   /// The list follows the database, the open chat doesn't: what was put back

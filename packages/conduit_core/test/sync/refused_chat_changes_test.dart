@@ -250,7 +250,7 @@ void main() {
   late _Clock clock;
   late _Answers answers;
   late List<(ChatRefusal, String)> told;
-  late List<String> toldOf;
+  late List<String?> toldOf;
   late PullSync pull;
   late Object session;
   late OutboxDrainer drainer;
@@ -293,9 +293,9 @@ void main() {
             locks: locks,
             pull: pull,
             session: () => session,
-            tell: (refusal, chatId, title) {
+            tell: (refusal, settingsOf, title) {
               told.add((refusal, title));
-              toldOf.add(chatId);
+              toldOf.add(settingsOf);
             },
           ),
         ),
@@ -824,7 +824,25 @@ void main() {
     check(answers.asked).deepEquals(['heron']);
     check((await chat())!.pinned).isFalse();
     check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+    check(toldOf).deepEquals([null]);
     check(await queued()).isEmpty();
+  });
+
+  test('a pin refused once the server took the settings sent with it is told as '
+      'none of theirs', () async {
+    client.pinRefused.add('heron');
+    await change(pinned: const Value(true));
+    await db.chatsDao.patchChatParamsWithOutbox(
+      'heron',
+      set: const {'seed': 3},
+      updatedAt: 2,
+    );
+    await drainer.drain();
+
+    final params = (server.getChatById('heron')!['chat'] as Map)['params'];
+    check((params as Map)['seed']).equals(3);
+    check(told).deepEquals([(ChatRefusal.changed, 'About the heron')]);
+    check(toldOf).deepEquals([null]);
   });
 
   for (final sameSession in [true, false]) {

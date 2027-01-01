@@ -28,7 +28,7 @@ final class ChatRefusalsPort {
 
   void refused(
     ChatRefusal refusal,
-    String chatId,
+    String? settingsOf,
     String title, {
     required Object? owner,
   }) =>
@@ -42,7 +42,7 @@ final class ChatRefusalsPort {
             ChatRefusal.gone => ChatRefusalKind.gone,
           },
           title: shownChatNameOf(title),
-          chatId: chatId,
+          settingsOf: settingsOf,
         ),
         owner,
       );

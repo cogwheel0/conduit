@@ -33,6 +33,12 @@ enum ChatRefusal {
   gone,
 }
 
+/// Told what was refused of a chat, and its title. [settingsOf] is the chat's id
+/// where its own settings weren't taken: a place, a name or a delete refused alone
+/// says nothing of them.
+typedef ChatRefusalTeller =
+    void Function(ChatRefusal refusal, String? settingsOf, String title);
+
 /// Tells the changes of chats that Open WebUI refused from those that wait.
 ///
 /// It answers 401 alike for a chat that is gone, a right that is missing, an
@@ -45,7 +51,7 @@ class RefusedChatChanges {
     required PullSync pull,
     required Object? Function() session,
     Future<bool> Function()? serverAnswers,
-    void Function(ChatRefusal refusal, String chatId, String title)? tell,
+    ChatRefusalTeller? tell,
   }) : _db = db,
        _locks = locks,
        _pull = pull,
@@ -60,7 +66,7 @@ class RefusedChatChanges {
   /// The account's session in use, null for none: what the server says to one
   /// session is nothing to the next.
   final Object? Function() _session;
-  final void Function(ChatRefusal refusal, String chatId, String title)? _tell;
+  final ChatRefusalTeller? _tell;
 
   /// As the drainer's ([OutboxDrainer]).
   final Future<bool> Function()? _serverAnswers;
@@ -114,7 +120,7 @@ class RefusedChatChanges {
         // Undone: the delete waits for the session in use now.
         requireSession();
       });
-      _tell?.call(ChatRefusal.deleted, chatId, chat.title);
+      _tell?.call(ChatRefusal.deleted, null, chat.title);
     });
   }
 
@@ -177,7 +183,9 @@ class RefusedChatChanges {
       if (server == null || refused is! ChatBodyTakenRefusal) {
         _tell?.call(
           server == null ? ChatRefusal.gone : ChatRefusal.changed,
-          chatId,
+          server == null || ChatUpdateEdits.decode(op.payload).params
+              ? chatId
+              : null,
           chat.title,
         );
         _db.outboxDao.noteRefusalTold(op.seq);
@@ -208,7 +216,7 @@ class RefusedChatChanges {
         requireSession();
       });
       if (!identical(_session(), session)) return;
-      _tell?.call(ChatRefusal.changed, chatId, chat.title);
+      _tell?.call(ChatRefusal.changed, null, chat.title);
     });
   }
 
@@ -228,13 +236,13 @@ class RefusedChatChanges {
     );
   }
 
-  /// What tells of a move of [chatId] refused by a 404 and put back, to the session in use
+  /// What tells of a move refused by a 404 and put back, to the session in use
   /// now and no other ([PushSync.onMoveRefused]).
-  void Function(String title) moveTeller(String chatId) {
+  void Function(String title) moveTeller() {
     final session = _session();
     return (title) {
       if (session == null || !identical(_session(), session)) return;
-      _tell?.call(ChatRefusal.moved, chatId, title);
+      _tell?.call(ChatRefusal.moved, null, title);
     };
   }
 

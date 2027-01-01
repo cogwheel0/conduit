@@ -75,7 +75,7 @@ void main() {
     events.attach(id, (envelope) {
       if (envelope.event != ConduitEvents.chatsChangeRefused) return;
       final refused = ChatChangeRefused.fromJson(envelope.payload);
-      check(refused.chatId).equals('c1');
+      check(refused.settingsOf).equals('c1');
       said.add((refused.refusal, refused.title));
     });
     events.subscribe(id, EventSubscription(events: wanted));

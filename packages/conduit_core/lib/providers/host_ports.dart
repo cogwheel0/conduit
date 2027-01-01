@@ -4,7 +4,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
-import 'package:conduit_core/sync/refused_chat_changes.dart' show ChatRefusal;
+import 'package:conduit_core/sync/refused_chat_changes.dart'
+    show ChatRefusalTeller;
 import 'package:conduit_core/sync/refused_folder_changes.dart'
     show FolderRefusal;
 
@@ -200,10 +201,8 @@ final hostNoteDeleteRefusedProvider = Provider<void Function(String title)>(
 final hostFolderChangeRefusedProvider =
     Provider<void Function(FolderRefusal refusal)>((ref) => (_) {});
 
-/// Called with what a server refused of a chat, the id its own database has for
-/// the chat, and its title. The host says so in its own words; the default says
-/// nothing.
-final hostChatChangeRefusedProvider =
-    Provider<void Function(ChatRefusal refusal, String chatId, String title)>(
-      (ref) => (_, _, _) {},
-    );
+/// Told what a server refused of a chat. The host says so in its own words; the
+/// default says nothing.
+final hostChatChangeRefusedProvider = Provider<ChatRefusalTeller>(
+  (ref) => (_, _, _) {},
+);

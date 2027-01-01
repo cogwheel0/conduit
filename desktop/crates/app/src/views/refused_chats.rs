@@ -90,13 +90,8 @@ pub fn install(stores: &Stores, cx: &mut App) {
     .detach();
 }
 
-/// A refused move or delete says nothing of the chat's settings.
 fn take_saved_away(stores: &Stores, refused: &ChatChangeRefused, cx: &mut App) {
-    let of_settings = matches!(
-        refused.refusal,
-        ChatRefusalKind::Changed | ChatRefusalKind::Gone
-    );
-    let Some(id) = refused.chat_id.as_deref().filter(|_| of_settings) else {
+    let Some(id) = refused.settings_of.as_deref() else {
         return;
     };
     // Saved under the id the chat had then, it may have another by now.
@@ -225,10 +220,11 @@ mod tests {
             if !self.asks(cx) {
                 return;
             }
+            let settings_of = (refusal == ChatRefusalKind::Changed).then(|| "c1".into());
             let refused = ChatChangeRefused {
                 refusal,
                 title: title.to_string(),
-                chat_id: Some("c1".into()),
+                settings_of,
             };
             self.emit(Event::ChatsChangeRefused(refused), cx);
         }
@@ -297,7 +293,8 @@ mod tests {
     }
 
     /// The "Saved" of a chat's settings goes as the server refuses them, under whatever
-    /// id they were saved. A refused move leaves it, and so does another chat's refusal.
+    /// id they were saved. A change refused of anything else leaves it, and so does
+    /// another chat's refusal.
     #[gpui_kit::test]
     fn a_refused_change_takes_the_saved_of_its_chat_away(cx: &mut TestAppContext) {
         let bench = Bench::listed(cx);
@@ -310,7 +307,13 @@ mod tests {
                 t.show_about(NoticeLevel::Info, about_saved(id), id, cx);
             }
         });
-        bench.refuse(ChatRefusalKind::Moved, "Herons", cx);
+        // A pin, say, where the server took the settings.
+        let pin = ChatChangeRefused {
+            refusal: ChatRefusalKind::Changed,
+            title: "Herons".into(),
+            settings_of: None,
+        };
+        bench.emit(Event::ChatsChangeRefused(pin), cx);
         assert_eq!(bench.said(cx), ["local:1", "c2"]);
         bench.refuse(ChatRefusalKind::Changed, "Herons", cx);
         assert_eq!(bench.said(cx), ["c2"]);
