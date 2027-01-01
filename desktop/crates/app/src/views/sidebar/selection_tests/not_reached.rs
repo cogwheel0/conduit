@@ -202,3 +202,35 @@ fn a_refused_mark_all_is_told_under_its_own_connection(cx: &mut TestAppContext) 
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A link that could not be deleted is the asking account's: the next one never had it.
+#[gpui_kit::test]
+fn a_link_that_stayed_is_told_to_its_own_account_alone(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+    for switched in [false, true] {
+        let daemon = FakeDaemon::new();
+        let (stores, _view, vcx) = bench_on(daemon.clone(), cx);
+        // As in the app, the list starts over with another account.
+        vcx.update(|_, cx| crate::stores::chat_list::wire(&stores, cx));
+        stores.accounts.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
+        let refused = conduit_daemon::protocol::error("net.serverError", "x");
+        daemon.once::<methods::ChatsUnshare>(Err(refused));
+        let answer = daemon.hold::<methods::ChatsUnshare>();
+        (stores.chat_list).update(vcx, |c, cx| c.unshare("chat-a", true, cx).detach());
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsUnshare>().len(), 1);
+        if switched {
+            let other = list(vec![
+                account("a", "Avery", false, true),
+                account("b", "Blake", true, true),
+            ]);
+            stores.accounts.update(vcx, |a, cx| a.adopt(other, cx));
+            vcx.run_until_parked();
+        }
+        answer.release();
+        vcx.run_until_parked();
+        let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+        assert_eq!(told, usize::from(!switched), "switched {switched}");
+    }
+}

@@ -56,7 +56,7 @@ fn running(daemon: &FakeDaemon, cx: &mut TestAppContext) -> Entity<ChatStore> {
 #[gpui_kit::test]
 fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
     type Row = (&'static str, fn(&FakeDaemon, &mut TestAppContext) -> bool);
-    let rows: [Row; 9] = [
+    let rows: [Row; 10] = [
         ("a continuation that added nothing", |daemon, cx| {
             now(
                 daemon,
@@ -174,6 +174,22 @@ fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
                 held.release();
                 cx.run_until_parked();
                 store.read_with(cx, |s, _| offers_stop(s))
+            },
+        ),
+        (
+            "a question that failed while only the daemon's word stands",
+            |daemon, cx| {
+                now(daemon, answered("Done.", false), facts(false, false));
+                let (store, _) = open(daemon, "c1", cx);
+                hears(&store, Event::QueueChanged(facts(true, true)), cx);
+                daemon.on::<methods::QueueGet>(|_| {
+                    Err(conduit_daemon::protocol::error("rpc.timeout", "busy"))
+                });
+                store.update(cx, |s, cx| s.refresh_queue(cx));
+                cx.run_until_parked();
+                let kept = store.read_with(cx, |s, _| s.told_of() && s.stoppable());
+                hears(&store, Event::QueueChanged(facts(false, false)), cx);
+                kept && store.read_with(cx, |s, _| !s.stoppable())
             },
         ),
         ("the hand-over to the message that waits", |daemon, cx| {
