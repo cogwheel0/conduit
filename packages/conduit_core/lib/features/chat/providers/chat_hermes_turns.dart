@@ -1313,6 +1313,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       if (!cleanupSettled.isCompleted) cleanupSettled.complete();
     },
   );
+  final asked = _hermesQuestionAhead(ref, capturedSessionId);
   final ownerMessages =
       turnMessages ?? ref.read(chatMessagesProvider) as List<ChatMessage>;
   projection = projectionStore.begin(
@@ -1460,11 +1461,13 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       voiceCall: voiceCall,
       onRunStarting: onRunStarting,
       onSessionTaken: onSessionTaken,
+      onAsked: asked,
       truncateBeforeRowId: truncateBeforeRowId,
       truncateSeenThroughRowId: truncateSeenThroughRowId,
       replaysStoredPrompt: replaysStoredPrompt,
     );
   } finally {
+    asked();
     if (projection.message.error == null && !registry.wasStopped(cancelToken)) {
       kept?.answered(cancelToken);
     }
@@ -1600,6 +1603,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required bool voiceCall,
   required void Function()? onRunStarting,
   required void Function({bool sure})? onSessionTaken,
+  required void Function() onAsked,
   required int? truncateBeforeRowId,
   required int? truncateSeenThroughRowId,
   required bool replaysStoredPrompt,
@@ -2254,7 +2258,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           cancelToken: turnCancelToken,
         ),
         _ => throw StateError('Hermes turn transport is unavailable.'),
-      }),
+      }).whenComplete(onAsked),
       sensitiveValues: hermesSentSecrets(service),
       recoverResponse: _hermesRecoverer(ref, service, owner),
       reach: _hermesReachWait(ref, owner),

@@ -90,6 +90,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
         HermesDesktopApiService,
         HermesDesktopQueue,
         HermesLiveWords,
+        HermesQuestionsAhead,
         HermesSessionsRunning;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
@@ -6453,7 +6454,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         session.merge != null && !identical(session.merge, admitting);
     if (_busy(session)) refuse();
     if (merging()) refuse(merging: true);
-    final claim = _Claim(session);
+    final claim = _Claim(session, _container.read(hermesApiServiceProvider));
     try {
       // A Hermes chat whose restore could not be read again: read it now,
       // with the claim held so nothing is admitted over the read, and a

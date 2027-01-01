@@ -58,6 +58,15 @@ final class HermesTurnStopped extends HermesTurnRefused {
   const HermesTurnStopped();
 }
 
+/// Holds what is sent to the queue of Hermes session [sessionId] behind a question of this
+/// app, until what this gives is called ([HermesQuestionsAhead.questionAhead]).
+void Function() _hermesQuestionAhead(dynamic ref, String? sessionId) =>
+    switch (ref.read(hermesApiServiceProvider)) {
+      final HermesDesktopApiService service when sessionId != null =>
+        service.questionAhead(sessionId),
+      _ => () {},
+    };
+
 /// How long Hermes may take to end an answer that an edit replaces.
 const Duration _kHermesEndsAnswerWithin = Duration(seconds: 10);
 
@@ -636,6 +645,10 @@ Future<void> _askHermesAgain(
   SentMessage? kept,
   void Function()? onTaken,
 }) async {
+  final asked = _hermesQuestionAhead(
+    ref,
+    active.metadata['hermesSessionId']?.toString(),
+  );
   final service = ref.read(hermesApiServiceProvider);
   final config =
       ref.read(hermesConfigProvider.notifier) as HermesConfigController;
@@ -729,7 +742,9 @@ Future<void> _askHermesAgain(
           if (hasIt) return;
           isOpen = !sure && cut != null;
           hasIt = !isOpen;
-          if (hasIt) onTaken?.call();
+          if (!hasIt) return;
+          asked();
+          onTaken?.call();
         },
         isWanted: () => isWanted,
       ),
@@ -804,6 +819,7 @@ Future<void> _askHermesAgain(
     rethrow;
   } finally {
     watch.close();
+    asked();
   }
 }
 
