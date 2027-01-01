@@ -6268,8 +6268,6 @@
   "@workspacePromptHistoryDelete": {"description":"Action that deletes a prompt history entry."},
   "workspacePromptHistoryDeleteConfirmMessage": "This version snapshot will be removed. This can't be undone.",
   "@workspacePromptHistoryDeleteConfirmMessage": {"description":"Confirmation dialog body for deleting a prompt version."},
-  "workspacePromptHistoryDeleted": "Version deleted",
-  "@workspacePromptHistoryDeleted": {"description":"Confirmation that a prompt version was deleted."},
   "workspacePromptHistoryDeleteProduction": "The live production version can't be deleted.",
   "@workspacePromptHistoryDeleteProduction": {"description":"Error shown when trying to delete the active production version."},
   "workspaceSkillCreateTitle": "New Skill",
@@ -13427,7 +13425,7 @@
   },
   "pushFailureServerUnreachable": "The server couldn't be reached.",
   "@pushFailureServerUnreachable": {
-    "description": "Push failure: the Open WebUI or Hermes server could not be reached."
+    "description": "Push failure: the Open WebUI or Hermes server could not be reached. Also the line under an MCP server in the chat's + menu that could not be reached."
   },
   "pushFailureServerRejected": "The server refused the request.",
   "@pushFailureServerRejected": {
