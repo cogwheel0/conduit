@@ -8,6 +8,7 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_selection_sheet.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../chat/services/voice_input_service.dart';
+import '../../../shared/utils/setting_saved.dart';
 
 export '../../../core/utils/native_sheet_utils.dart'
     show deviceSttLanguageSubtitle, shouldShowDeviceSttLanguageSetting;
@@ -44,8 +45,11 @@ Future<void> showDeviceSttLanguagePickerSheet(
     ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   Future<void> saveAndClose(BuildContext sheetContext, String? localeId) async {
-    await notifier.setVoiceLocaleId(localeId);
-    if (sheetContext.mounted) {
+    final saved = await settingSaved(
+      sheetContext,
+      notifier.setVoiceLocaleId(localeId),
+    );
+    if (saved && sheetContext.mounted) {
       Navigator.of(sheetContext).pop();
     }
   }
@@ -80,7 +84,9 @@ Future<void> showDeviceSttLanguagePickerSheet(
       }
       return;
     }
-    await notifier.setVoiceLocaleId(normalized);
+    if (context.mounted) {
+      await settingSaved(context, notifier.setVoiceLocaleId(normalized));
+    }
   }
 
   await showAdaptiveSelectionSheet<void>(

@@ -213,11 +213,10 @@ void main() {
     server.artifacts.first['title'] = 'Tide table, new';
     server.asked.clear();
     final gate = server.gate = Completer<void>();
+    final arrived = server.nextSearch();
     final reading = list().refresh();
     final more = [list().loadMore(), list().loadMore()];
-    while (server.asked.isEmpty) {
-      await pumpEventQueue();
-    }
+    await arrived;
     await pumpEventQueue();
     check(server.asked).length.equals(1);
     server.gate = null;
@@ -237,11 +236,10 @@ void main() {
     await signIn();
     await first();
     final gate = server.gate = Completer<void>();
+    final arrived = server.nextSearch();
     unawaited(list().refresh());
     final more = list().loadMore();
-    while (server.asked.length < 2) {
-      await pumpEventQueue();
-    }
+    await arrived;
     container.dispose();
     gate.complete();
     await more;
@@ -303,6 +301,34 @@ void main() {
     server.artifacts.removeAt(0);
     await list().delete(ArtifactsServer.idOf(0));
     check(data().total).equals(68);
+  });
+
+  test('one deleted between two pages of a refresh leaves none out, and is '
+      'counted once', () async {
+    server.artifacts.addAll([
+      for (var n = 0; n < 121; n++) ArtifactsServer.artifact(n),
+    ]);
+    await signIn();
+    await first();
+    await list().loadMore();
+    final gate = server.gate = Completer<void>();
+    final arrived = server.nextSearch();
+    final reading = list().refresh();
+    await arrived;
+    // The first page is on its way with it; the second is read without.
+    await list().delete(ArtifactsServer.idOf(5));
+    server.gate = null;
+    gate.complete();
+    await reading;
+    check(data())
+      ..has((it) => it.total, 'total').equals(120)
+      ..has((it) => it.hasMore, 'more').isFalse();
+    check([for (final item in data().items) item.id]).deepEquals(
+      ids([
+        for (var n = 0; n < 121; n++)
+          if (n != 5) n,
+      ]),
+    );
   });
 
   test("somebody else's is not deleted, an admin's right to it or not: the "

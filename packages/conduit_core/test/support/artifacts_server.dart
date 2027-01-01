@@ -33,6 +33,16 @@ final class ArtifactsServer {
   /// Runs as a search arrives, before it is answered.
   void Function(Uri search)? onSearch;
 
+  /// Ends as the next search arrives.
+  Future<void> nextSearch() {
+    final arrived = Completer<void>();
+    onSearch = (_) {
+      onSearch = null;
+      arrived.complete();
+    };
+    return arrived.future;
+  }
+
   final asked = <String>[];
 
   String get origin => 'http://127.0.0.1:${_http.port}';

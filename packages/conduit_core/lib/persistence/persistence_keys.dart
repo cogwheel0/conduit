@@ -281,6 +281,9 @@ final class PreferenceKeys {
   /// Which project each listed Hermes chat is in, by connection.
   static const String hermesProjectPlaces = 'hermes_project_places_v1';
 
+  /// The projects closed in the Hermes list, by connection.
+  static const String hermesClosedProjects = 'hermes_closed_projects_v1';
+
   /// Keyed by origin, not by saved connection: the WebView cookie store is
   /// process-global, so two connections on one origin share dashboard cookies.
   static const String hermesDashboardCookieIdentities =

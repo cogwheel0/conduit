@@ -87,11 +87,14 @@ void main() {
         await HermesProjectPlacesStore.keep(places(id), {
           'tides': const HermesProject(id: 'p1', name: 'Harbour'),
         });
+        await HermesProjectPlacesStore.keepClosed(places(id), {'/srv/pier'});
       }
       await forget(container.read(hermesConfigProvider.notifier));
       check(await drafts.read(_newChat(_alpha), '')).isNull();
       check(HermesProjectPlacesStore.of(places(_alpha))).isNull();
       check(HermesProjectPlacesStore.of(places(_beta))).isNotNull();
+      check(HermesProjectPlacesStore.closed(places(_alpha))).isEmpty();
+      check(HermesProjectPlacesStore.closed(places(_beta))).isNotEmpty();
       check(await drafts.read(_newChat(_beta), '')).equals('Half a thought');
     });
   }

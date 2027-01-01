@@ -23,6 +23,7 @@ import '../../../shared/widgets/modal_safe_area.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_sheets.dart';
+import '../../../shared/utils/setting_saved.dart';
 
 /// Opens what the chat overflow's "Chat settings" entry stands for: the editor
 /// when it is available, otherwise the read-only summary of what applies.
@@ -904,10 +905,13 @@ class OpenWebUiChatSettingsAppliedSheet extends ConsumerWidget {
                       text: l10n.chatSettingsTurnOnAdvanced,
                       isFullWidth: true,
                       onPressed: () async {
-                        await ref
-                            .read(appSettingsProvider.notifier)
-                            .setAdvancedFeaturesEnabled(true);
-                        if (!context.mounted) return;
+                        final saved = await settingSaved(
+                          context,
+                          ref
+                              .read(appSettingsProvider.notifier)
+                              .setAdvancedFeaturesEnabled(true),
+                        );
+                        if (!saved || !context.mounted) return;
                         final turnedOn = onAdvancedTurnedOn;
                         if (turnedOn != null) {
                           turnedOn();

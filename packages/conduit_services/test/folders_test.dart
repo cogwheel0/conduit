@@ -808,6 +808,25 @@ void main() {
       );
     });
 
+    for (final (icon, saved) in [
+      ('🔥', 'fire'),
+      // Open WebUI has no name for it.
+      ('👍🏽', '👍🏽'),
+      ('briefcase', 'briefcase'),
+      // As the folder has it, which is no change.
+      ('🦊', null),
+    ]) {
+      test('a folder takes $icon as Open WebUI saves it', () async {
+        final folders = settings(const <Folder>[
+          Folder(id: 'work', name: 'Work', meta: {'icon': '🦊'}),
+        ]);
+        await container.read(activeServerProvider.future);
+        listed.complete();
+        await folders.update(FolderUpdate(id: 'work', icon: icon));
+        expect(api.calls, [if (saved != null) 'icon of work to $saved']);
+      });
+    }
+
     // A rename still on its way when the icon changes: the name read
     // before it is not sent back over it.
     test('an icon-only change sends no name', () async {

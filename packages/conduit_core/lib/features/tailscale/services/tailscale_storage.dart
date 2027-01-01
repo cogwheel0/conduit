@@ -59,18 +59,18 @@ final class TailscaleStorage {
     // first and turning on last, so a save refused partway never leaves the
     // next launch connecting on settings that were not all saved.
     if (!config.enabled) {
-      await PreferencesStore.putChecked(PreferenceKeys.tailscaleEnabled, false);
+      await PreferencesStore.putOrKeep(PreferenceKeys.tailscaleEnabled, false);
     }
-    await PreferencesStore.putChecked(
+    await PreferencesStore.putOrKeep(
       PreferenceKeys.tailscaleControlUrl,
       config.controlUrl.trim(),
     );
-    await PreferencesStore.putChecked(
+    await PreferencesStore.putOrKeep(
       PreferenceKeys.tailscaleHostname,
       config.hostname.trim(),
     );
     if (config.enabled) {
-      await PreferencesStore.putChecked(PreferenceKeys.tailscaleEnabled, true);
+      await PreferencesStore.putOrKeep(PreferenceKeys.tailscaleEnabled, true);
     }
   }
 
@@ -106,7 +106,7 @@ final class TailscaleStorage {
 
   /// Saves only whether Tailscale is on. Fails when it was refused.
   Future<void> saveEnabled(bool enabled) =>
-      PreferencesStore.putChecked(PreferenceKeys.tailscaleEnabled, enabled);
+      PreferencesStore.putOrKeep(PreferenceKeys.tailscaleEnabled, enabled);
 
   Future<Map<String, String>> readStateStore() async {
     if (_cachedStateMap != null) {
