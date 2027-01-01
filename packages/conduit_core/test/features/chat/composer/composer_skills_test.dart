@@ -209,6 +209,21 @@ void main() {
     await check(found.toList()).throws<DioException>();
   });
 
+  test(
+    'of a chosen terminal that is gone, another\'s are not listed',
+    () async {
+      // The one that stands in for it is there to be asked.
+      final (found, _) = search('', terminal: 'gone');
+      web.server.complete(ofServer);
+      web.terminal.complete(ofTerminal);
+      check(await found.toList()).deepEquals([
+        ['tide-tables|Tide Tables'],
+      ]);
+      check(lookedForMachines).isTrue();
+      check(web.asked).length.equals(1);
+    },
+  );
+
   for (final (what, terminal, supported) in [
     ('without a terminal', null, true),
     ('on a server that does not take them', 'quay', false),

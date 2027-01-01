@@ -51,8 +51,6 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
         folderMachineFor,
         terminalAvailableServersProvider,
         terminalServiceProvider;
-import 'package:conduit_core/features/terminal/services/terminal_service.dart'
-    show resolveSelectedTerminalServerForTest;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
@@ -532,11 +530,14 @@ final class ComposerService {
   /// The machine [folderId]'s folder holds its chats to (Open WebUI 0.13.5),
   /// as the chat's turns use it ([chatFolderMachineProvider]). The server's
   /// folder list carries no folder settings, so the folder is read again
-  /// first; its cached settings stand when that fails or is slow.
+  /// first; its cached settings stand when that fails or is slow. [servers]
+  /// are those the chat may use, where they are known; else those a new one
+  /// may.
   Future<FolderTerminal?> _folderTerminal(
     String? folderId,
-    AccountScope account,
-  ) async {
+    AccountScope account, {
+    List<TerminalServerInfo>? servers,
+  }) async {
     if (folderId == null || folderId.isEmpty || !account.isCurrent) {
       return null;
     }
@@ -578,10 +579,10 @@ final class ComposerService {
     } on Object {
       return null;
     }
-    List<TerminalServerInfo>? servers;
     try {
       // A list that failed is tried again meanwhile: nothing to wait for.
-      if (!_container.read(terminalAvailableServersProvider).retrying) {
+      if (servers == null &&
+          !_container.read(terminalAvailableServersProvider).retrying) {
         servers = await readFirstAnswer(
           _container,
           terminalAvailableServersProvider,
@@ -792,25 +793,27 @@ final class ComposerService {
     AccountScope account,
   ) async {
     final service = _container.read(terminalServiceProvider);
+    if (service == null) return null;
     final chatId = chat.chatId;
+    final scope = chatId ?? terminalPageScopeId;
     final folderId = chatId == null
         ? chat.folderId
         : (await _conversation(chatId)).chat?.folderId;
+    final servers = [
+      for (final server in await service.getAvailableServers())
+        if (server.isAvailableForChatScope(scope))
+          server.forModel(chat.modelId),
+    ];
     final agent = parseTerminalAgentModelId(chat.modelId)?.terminalId;
     final folder = agent == null
-        ? await _folderTerminal(folderId, account)
+        ? await _folderTerminal(folderId, account, servers: servers)
         : null;
     final id = folder == null
         ? agent ?? _container.read(selectedTerminalIdProvider)
         : folder.id;
-    if (service == null || id == null || !account.isCurrent) return null;
-    final scope = chatId ?? terminalPageScopeId;
-    final server = resolveSelectedTerminalServerForTest([
-      for (final server in await service.getAvailableServers())
-        if (server.isAvailableForChatScope(scope))
-          server.forModel(chat.modelId),
-    ], id);
-    if (server == null || server.needsModel || !account.isCurrent) return null;
+    if (id == null || !account.isCurrent) return null;
+    final server = servers.where((server) => server.isNamed(id)).firstOrNull;
+    if (server == null || server.needsModel) return null;
     return (server: server, scope: scope);
   }
 

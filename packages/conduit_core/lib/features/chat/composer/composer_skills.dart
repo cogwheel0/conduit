@@ -60,8 +60,12 @@ typedef SkillsMachine = ({TerminalServerInfo server, String scope});
 
 Future<SkillsMachine?> _machineOfChat(ComposerAvailabilityRead read) async {
   final scope = read(terminalSessionScopeIdProvider);
+  final chosen = read(selectedTerminalIdProvider);
   final server = await read(terminalSelectedServerProvider.future);
-  return server == null ? null : (server: server, scope: scope);
+  // Another stands in for one that is gone, but the turns name the one chosen.
+  return server == null || !server.isNamed(chosen)
+      ? null
+      : (server: server, scope: scope);
 }
 
 Future<List<WorkspaceSkillSummary>> _terminalSkills(

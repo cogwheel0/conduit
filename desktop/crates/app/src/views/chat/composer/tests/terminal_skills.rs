@@ -34,16 +34,16 @@ fn typed<'a>(
     (view, cx, seen)
 }
 
-/// Answers the server's search of the two that wait. They go out together, in
-/// either order.
-fn server_answers(daemon: &FakeDaemon, both: &Hold, cx: &mut VisualTestContext) {
+/// Answers one search of the two that wait, the machine's or the server's.
+/// They go out together, in either order.
+fn answers(of_the_machine: bool, daemon: &FakeDaemon, both: &Hold, cx: &mut VisualTestContext) {
     let calls = daemon.calls::<SkillsSearch>();
     let [.., first, last] = &calls[..] else {
         panic!("{calls:?}")
     };
     let of_machine = |call: &serde_json::Value| call["onTerminalOf"].is_object();
     assert_ne!(of_machine(first), of_machine(last));
-    if of_machine(last) {
+    if of_machine(first) == of_the_machine {
         both.release_one();
     } else {
         both.release_newest();
@@ -74,7 +74,7 @@ fn the_servers_skills_come_at_once_and_the_machines_behind_them(cx: &mut TestApp
     let daemon = daemon_with(Ok(chart()));
     let held = daemon.hold::<SkillsSearch>();
     let (view, cx, seen) = typed("Go $", &daemon, cx);
-    server_answers(&daemon, &held, cx);
+    answers(false, &daemon, &held, cx);
     let server = (None, "Tide Tables".to_string());
     assert_eq!(rows(&view, cx), std::slice::from_ref(&server));
     held.release_one();
@@ -88,7 +88,7 @@ fn the_servers_skills_come_at_once_and_the_machines_behind_them(cx: &mut TestApp
     // Other words: the machine's rows for the last ones do not stay on.
     cx.simulate_input("c");
     wait(cx);
-    server_answers(&daemon, &held, cx);
+    answers(false, &daemon, &held, cx);
     assert_eq!(rows(&view, cx), [server]);
     held.release();
     cx.run_until_parked();
@@ -102,6 +102,68 @@ fn the_servers_skills_come_at_once_and_the_machines_behind_them(cx: &mut TestApp
     assert_eq!(text, "Go $Chart it");
     assert_eq!(mentions[0].id, "terminal:chart%20it");
     assert_eq!(mentions[0].kind, conduit_protocol::MentionKind::Skill);
+}
+
+/// The machine may be the first to answer: its rows stay as the server's come
+/// above them, also for the words typed on.
+#[gpui_kit::test]
+fn the_machines_skills_stay_as_the_servers_come(cx: &mut TestAppContext) {
+    let daemon = daemon_with(Ok(chart()));
+    let held = daemon.hold::<SkillsSearch>();
+    let (view, cx, _) = typed("$", &daemon, cx);
+    let server = (None, "Tide Tables".to_string());
+    let terminal = (Some("Terminal".to_string()), "Chart it".to_string());
+    answers(true, &daemon, &held, cx);
+    assert_eq!(rows(&view, cx), std::slice::from_ref(&terminal));
+    held.release_one();
+    cx.run_until_parked();
+    assert_eq!(rows(&view, cx), [server.clone(), terminal.clone()]);
+
+    cx.simulate_input("c");
+    wait(cx);
+    answers(true, &daemon, &held, cx);
+    held.release();
+    cx.run_until_parked();
+    assert_eq!(rows(&view, cx), [server, terminal]);
+}
+
+/// The lit row is in view, wherever the arrow keys take it: under the two
+/// lists' heading, and in a menu under one of its own.
+#[gpui_kit::test]
+fn the_arrow_keys_keep_the_lit_row_in_view(cx: &mut TestAppContext) {
+    let list = |of: &str, machine: bool| {
+        let items: Vec<_> = (0..8)
+            .map(|n| serde_json::json!({"id": format!("{of}{n}"), "name": of, "onTerminal": machine}))
+            .collect();
+        serde_json::json!({ "items": items })
+    };
+    for both in [true, false] {
+        let daemon = FakeDaemon::new();
+        let (server, machine) = (list("tide", false), list("terminal:chart", true));
+        daemon.on::<SkillsSearch>(move |params| {
+            Ok(match params["onTerminalOf"].is_object() {
+                false => server.clone(),
+                true if both => machine.clone(),
+                true => serde_json::json!({"items": []}),
+            })
+        });
+        let (view, cx, _) = typed("$", &daemon, cx);
+        let count = rows(&view, cx).len();
+        assert_eq!(count, if both { 16 } else { 8 });
+        let mut keys = vec!["up"];
+        keys.extend(vec!["up"; count - 1]);
+        keys.extend(vec!["down"; count]);
+        for (step, key) in keys.into_iter().enumerate() {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            let menu = cx.debug_bounds("composer-menu").expect("the menu");
+            let lit = cx.debug_bounds("composer-menu-lit").expect("a lit row");
+            assert!(
+                menu.top() <= lit.top() && lit.bottom() <= menu.bottom(),
+                "both {both}, step {step}: {lit:?} in {menu:?}"
+            );
+        }
+    }
 }
 
 /// A machine that fails, and a daemon that knows no machine's skills and
@@ -129,7 +191,7 @@ fn nothing_matches_once_both_have_said_so(cx: &mut TestAppContext) {
     daemon.returns::<SkillsSearch>(Default::default());
     let held = daemon.hold::<SkillsSearch>();
     let (view, cx, _) = typed("$", &daemon, cx);
-    server_answers(&daemon, &held, cx);
+    answers(false, &daemon, &held, cx);
     let l10n = L10n::new("en");
     let said = |cx: &mut VisualTestContext| {
         view.read_with(cx, |c, cx| {

@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -21,6 +22,10 @@ import 'package:test/test.dart';
 
 /// An Open WebUI server with two machines, each with a skill of its own.
 final class _Web implements HttpClientAdapter {
+  _Web(this.own);
+
+  /// A terminal of the person's own, by its address.
+  final String own;
   final asked = <RequestOptions>[];
 
   /// The machine skills were asked of, and for which chat.
@@ -47,6 +52,35 @@ final class _Web implements HttpClientAdapter {
       '/api/v1/terminals/' => [
         {'id': 'quay', 'name': 'Quay'},
         {'id': 'loom', 'name': 'Loom room'},
+        {
+          'id': 'kiln',
+          'name': 'Kiln',
+          'contexts': {
+            'chat': {'context_id': 'chat_id'},
+          },
+        },
+      ],
+      // One of the person's own, switched on in the settings.
+      '/api/v1/users/user/settings' => {
+        'ui': {
+          'terminalServers': [
+            {
+              'url': own,
+              'name': 'Own shell',
+              'key': 'k',
+              'enabled': true,
+              'config': {'enable': true},
+            },
+          ],
+        },
+      },
+      '/api/v1/folders/yard' => {
+        'id': 'yard',
+        'name': 'Yard',
+        'data': {'terminal_id': 'kiln'},
+      },
+      '/api/v1/terminals/kiln/skills' => [
+        {'id': 'terminal:fire', 'name': 'Fire'},
       ],
       '/api/v1/folders/shed' => {
         'id': 'shed',
@@ -64,7 +98,6 @@ final class _Web implements HttpClientAdapter {
       '/api/v1/terminals/loom/skills' => [
         {'id': 'terminal:weave', 'name': 'Weave'},
       ],
-      '/api/v1/users/user/settings' => {'ui': const <String, Object?>{}},
       _ => const <String, Object?>{},
     };
     return ResponseBody.fromString(
@@ -93,9 +126,20 @@ final class _Quay extends SelectedTerminalId {
 void main() {
   late _Web web;
   late ComposerService composer;
+  late List<String> askedOwn;
 
-  setUp(() {
-    web = _Web();
+  setUp(() async {
+    askedOwn = [];
+    final own = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => own.close(force: true));
+    own.listen((request) {
+      askedOwn.add(request.uri.path);
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write('[{"id":"terminal:own","name":"Own"}]')
+        ..close();
+    });
+    web = _Web('http://127.0.0.1:${own.port}');
     final api = ApiService(
       serverConfig: const ServerConfig(
         id: 'home',
@@ -127,7 +171,11 @@ void main() {
         title: 'Tides',
         createdAt: DateTime.utc(2026),
         updatedAt: DateTime.utc(2026),
-        folderId: id == 'in-shed' ? 'shed' : null,
+        folderId: switch (id) {
+          'in-shed' => 'shed',
+          'in-yard' => 'yard',
+          _ => null,
+        },
       ),
     );
   });
@@ -148,6 +196,11 @@ void main() {
   const weave = SkillSummary(
     id: 'terminal:weave',
     name: 'Weave',
+    onTerminal: true,
+  );
+  const fire = SkillSummary(
+    id: 'terminal:fire',
+    name: 'Fire',
     onTerminal: true,
   );
   for (final (what, chat, skill, machine)
@@ -183,6 +236,18 @@ void main() {
           null,
         ),
         (
+          'a saved chat in a folder with a machine made for each chat: that one',
+          const ComposerOptionsQuery(chatId: 'in-yard'),
+          fire,
+          ('kiln', 'in-yard'),
+        ),
+        (
+          'a coding agent whose machine is gone: none, nor another',
+          const ComposerOptionsQuery(modelId: 'agent:gone:claude-code:tide'),
+          null,
+          null,
+        ),
+        (
           'a coding agent: the machine it is on',
           const ComposerOptionsQuery(modelId: 'agent:loom:claude-code:tide'),
           weave,
@@ -193,6 +258,7 @@ void main() {
       final found = await composer.skills('', onTerminalOf: chat);
       check(found.items).deepEquals([?skill]);
       check(web.machines).deepEquals([?machine]);
+      check(askedOwn).isEmpty();
       // The server's own are another search's.
       check(web.asked.where((it) => it.uri.path == '/api/v1/skills/list'))
           .isEmpty();

@@ -161,6 +161,7 @@ pub(crate) enum PlusRow {
 struct Menu {
     trigger: Trigger,
     highlighted: usize,
+    scroll: gpui_kit::ScrollHandle,
 }
 
 /// What choosing a menu entry does.
@@ -1553,13 +1554,16 @@ impl ChatComposer {
             }
             _ => {}
         }
-        self.menu = trigger.map(|trigger| Menu {
-            highlighted: self
-                .menu
-                .as_ref()
+        self.menu = trigger.map(|trigger| {
+            let (highlighted, scroll) = (self.menu.as_ref())
                 .filter(|m| m.trigger.kind == trigger.kind && m.trigger.query == trigger.query)
-                .map_or(0, |m| m.highlighted),
-            trigger,
+                .map(|m| (m.highlighted, m.scroll.clone()))
+                .unwrap_or_default();
+            Menu {
+                trigger,
+                highlighted,
+                scroll,
+            }
         });
         cx.notify();
     }
@@ -1821,6 +1825,7 @@ impl ChatComposer {
         match key {
             "up" | "down" => {
                 menu.highlighted = menu_step(key, menu.highlighted, len);
+                self.show_menu_row(cx);
                 self.announce_menu_row(cx);
             }
             "enter" | "tab" => {
@@ -1837,6 +1842,31 @@ impl ChatComposer {
         }
         cx.notify();
         true
+    }
+
+    /// Scrolls the open menu to its highlighted row, as [`Self::menu_view`]
+    /// lays the rows out: under one heading, or each group under its own.
+    fn show_menu_row(&self, cx: &mut Context<Self>) {
+        let Some(menu) = &self.menu else {
+            return;
+        };
+        let entries = self.entries(cx);
+        let mut headings = 0;
+        let mut group = None;
+        for entry in entries.iter().take(menu.highlighted + 1) {
+            if entry.group.is_some() && entry.group != group {
+                group = entry.group.clone();
+                headings += 1;
+            }
+        }
+        if entries.iter().all(|e| e.group.is_none()) {
+            headings = 1;
+        }
+        // The first row brings its heading along.
+        menu.scroll.scroll_to_item(match menu.highlighted {
+            0 => 0,
+            row => row + headings,
+        });
     }
 
     /// Speaks the open `/`, `@`, `#` or `$` menu's highlighted row and its
@@ -3854,7 +3884,10 @@ impl ChatComposer {
                     .items_center()
                     .gap(px(8.))
                     .rounded(px(7.))
-                    .when(hot, |d| d.bg(r.overlay_hover))
+                    .when(hot, |d| {
+                        d.bg(r.overlay_hover)
+                            .debug_selector(|| "composer-menu-lit".into())
+                    })
                     .hover(|s| s.bg(r.overlay_hover))
                     .cursor_pointer()
                     .child(icon(entry.icon, 14., r.text_subtle))
@@ -3888,6 +3921,8 @@ impl ChatComposer {
             .w(px(WIDTH))
             .max_h(px(340.))
             .overflow_y_scroll()
+            .track_scroll(&menu.scroll)
+            .debug_selector(|| "composer-menu".into())
             .p(px(6.))
             .flex()
             .flex_col()
