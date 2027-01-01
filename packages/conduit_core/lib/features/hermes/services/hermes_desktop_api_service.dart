@@ -1449,13 +1449,13 @@ final class HermesDesktopApiService
     required String approvalId,
     required String choice,
     bool Function()? stillValid,
-  }) => _runtimeResolveApprovalChoice(
+  }) => _answerSentLast(_runtimeResolveApprovalChoice(
     runtimeId,
     storedSessionId: storedSessionId,
     approvalId: approvalId,
     choice: choice,
     stillValid: stillValid,
-  );
+  ));
   Future<void> respondToDecision({
     required String runtimeId,
     String? storedSessionId,
@@ -1465,7 +1465,7 @@ final class HermesDesktopApiService
     String? mcpServer,
     String? mcpAction,
     bool Function()? stillValid,
-  }) => _runtimeRespondToDecision(
+  }) => _answerSentLast(_runtimeRespondToDecision(
     runtimeId: runtimeId,
     storedSessionId: storedSessionId,
     requestId: requestId,
@@ -1474,7 +1474,7 @@ final class HermesDesktopApiService
     mcpServer: mcpServer,
     mcpAction: mcpAction,
     stillValid: stillValid,
-  );
+  ));
 
   /// Answers a whole clarify form [requestId] at once: [answers] holds the
   /// questions still open, by id, with null for a skipped one.
@@ -1484,13 +1484,13 @@ final class HermesDesktopApiService
     required String requestId,
     required Map<String, String?> answers,
     bool Function()? stillValid,
-  }) => _runtimeRespondToClarifyForm(
+  }) => _answerSentLast(_runtimeRespondToClarifyForm(
     runtimeId: runtimeId,
     storedSessionId: storedSessionId,
     requestId: requestId,
     answers: answers,
     stillValid: stillValid,
-  );
+  ));
   @override
   void close() {
     if (_closed) return;

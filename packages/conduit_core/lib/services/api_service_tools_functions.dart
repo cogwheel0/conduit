@@ -141,7 +141,7 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceToolSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -165,7 +165,7 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceToolSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -180,7 +180,9 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
     );
     // Any other answer is a proxy's: what became of the change is not known.
     return WorkspaceToolSummary.fromJson(
-      _requireResponseMap(response.data, 'updateWorkspaceToolAccess'),
+      workspaceWritten(
+        _requireResponseMap(response.data, 'updateWorkspaceToolAccess'),
+      ),
     );
   }
 
@@ -235,7 +237,7 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceToolSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
