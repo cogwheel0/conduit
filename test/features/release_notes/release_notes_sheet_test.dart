@@ -200,6 +200,40 @@ void main() {
     },
   );
 
+  testWidgets("a point's text starts with a capital under its heading", (
+    tester,
+  ) async {
+    await _pumpReleaseNotesSheet(
+      tester,
+      disableAnimations: true,
+      notes: [
+        ReleaseNote(
+          version: '4.5.0',
+          title: '',
+          intro: '',
+          bullets: [
+            'Hold to Talk: turn it on in Settings.',
+            'Ordner: über das Menü eines Chats.',
+            'Apple On-Device: 端末上で動きます。',
+            'Widgets: iPhone and iPad have them.',
+            'Steadier lists, and more: everywhere',
+            'no heading here',
+          ],
+        ),
+      ],
+    );
+    for (final text in [
+      'Turn it on in Settings.',
+      'Über das Menü eines Chats.',
+      '端末上で動きます。',
+      'iPhone and iPad have them.',
+      'Everywhere',
+      'no heading here',
+    ]) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+  });
+
   testWidgets('long multi-release summaries scroll behind fixed actions', (
     tester,
   ) async {

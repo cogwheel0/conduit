@@ -6,6 +6,8 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../navigation/utils/recency_section_label.dart'
+    show capitalizeFirstLetter;
 import '../models/release_note.dart';
 
 const double _releaseFooterHeight = Spacing.xl + TouchTarget.comfortable;
@@ -236,7 +238,13 @@ class _ReleaseHighlight {
 
   String get body {
     final separator = text.indexOf(':');
-    return separator == -1 ? '' : text.substring(separator + 1).trim();
+    if (separator == -1) return '';
+    final body = text.substring(separator + 1).trim();
+    // Written on after the colon, it stands by itself here. A name such as
+    // iPhone stays as it is.
+    return RegExp(r'^[a-z]+[A-Z]').hasMatch(body)
+        ? body
+        : capitalizeFirstLetter(body);
   }
 }
 
