@@ -1764,6 +1764,11 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   // even after a stop sealed its reply: only the marker leaves it then.
   void markPromptAccepted() {
     taken = true;
+    if (forceNewSession) {
+      (ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore)
+          .dropOldest()
+          .ignore();
+    }
     // Its own record: a newer edit of the question can have its id by now.
     kept?.safe().ignore();
     ChatMessage accepted(ChatMessage message) =>
@@ -2046,16 +2051,6 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         return;
       }
       sessionId = createdSessionId;
-      if (forceNewSession) {
-        await _keepTurnsBefore(
-          ref,
-          service,
-          owner._conversationSnapshot,
-          connectionIdentity: documentTrustConnectionIdentity,
-          toSessionId: createdSessionId,
-          before: existingMessages,
-        );
-      }
       await _editGoesInto(ref, kept, createdSessionId, seeded ? history : null);
       if (documentTrustConnectionIdentity != null) {
         try {
@@ -2074,7 +2069,23 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           );
           return;
         }
+        if (forceNewSession) {
+          await _keepTurnsBefore(
+            ref,
+            service,
+            owner._conversationSnapshot,
+            connectionIdentity: documentTrustConnectionIdentity,
+            toSessionId: createdSessionId,
+            before: existingMessages,
+            isAhead: true,
+          );
+        }
         if (cancelled()) {
+          _forgetTurnsBefore(
+            ref,
+            documentTrustConnectionIdentity,
+            createdSessionId,
+          );
           _deleteLateHermesSessionBestEffort(
             service,
             createdSessionId,

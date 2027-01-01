@@ -166,9 +166,7 @@ void _backToHermesSession(
     );
     if (from.metadata[kHermesConnectionIdentityMetadataKey]
         case final String connection) {
-      (ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore)
-          .forgetSession(connectionIdentity: connection, sessionId: made)
-          .ignore();
+      _forgetTurnsBefore(ref, connection, made);
     }
     ref.invalidate(hermesSessionsProvider);
   }
@@ -191,6 +189,7 @@ Future<void> _carryHermesCopiedHistory(
   required String? fromSessionId,
   required String toSessionId,
   List<ChatMessage>? before,
+  bool isAhead = false,
 }) async {
   final store =
       ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore;
@@ -232,6 +231,7 @@ Future<void> _carryHermesCopiedHistory(
     connectionIdentity: connectionIdentity,
     sessionId: toSessionId,
     messages: merged,
+    isAhead: isAhead,
   );
   if (kept.isNotEmpty || merged.isEmpty) return;
   if (saved == null || before != null) return;
@@ -248,10 +248,18 @@ Future<void> _carryHermesCopiedHistory(
   }
 }
 
+void _forgetTurnsBefore(dynamic ref, String connection, String session) =>
+    (ref.read(hermesCopiedHistoryStoreProvider) as HermesCopiedHistoryStore)
+        .forgetSession(connectionIdentity: connection, sessionId: session)
+        .ignore();
+
 /// A question asked again over the API server goes into session [toSessionId], made
 /// for it: Hermes takes no cut there, and stores nothing of what was said [before].
 /// This device keeps that, as a copy's. What it can't keep is missing as the chat is
 /// opened again, but the question goes out all the same.
+///
+/// [isAhead] of the question, which Hermes may still refuse, no other chat's turns go for
+/// them: [HermesCopiedHistoryStore.dropOldest] does that once it has the question.
 Future<void> _keepTurnsBefore(
   dynamic ref,
   HermesBackendService service,
@@ -259,6 +267,7 @@ Future<void> _keepTurnsBefore(
   required String? connectionIdentity,
   required String toSessionId,
   required List<ChatMessage> before,
+  bool isAhead = false,
 }) async {
   if (service is! HermesApiService ||
       connectionIdentity == null ||
@@ -276,6 +285,7 @@ Future<void> _keepTurnsBefore(
           : validateHermesOpaqueIdentifier(chat!.metadata['hermesSessionId']),
       toSessionId: toSessionId,
       before: before,
+      isAhead: isAhead,
     );
   } catch (error) {
     DebugLogger.warning(

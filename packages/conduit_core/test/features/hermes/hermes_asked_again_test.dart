@@ -20,6 +20,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
@@ -194,6 +195,12 @@ class _ApiServer extends HermesApiService {
   var _sessions = 0;
   bool refuses = false;
 
+  Never _refuse() => throw DioException.badResponse(
+    statusCode: 400,
+    requestOptions: RequestOptions(),
+    response: Response(requestOptions: RequestOptions(), statusCode: 400),
+  );
+
   /// What each session has: only the turns that were sent to it.
   final stored = <String, List<Map<String, dynamic>>>{
     'stored-1': [
@@ -208,7 +215,13 @@ class _ApiServer extends HermesApiService {
   Future<List<Map<String, dynamic>>> getSessionMessages(
     String id, {
     CancelToken? cancelToken,
-  }) async => stored[id] ?? const [];
+  }) async {
+    await holdRead?.future;
+    return stored[id] ?? const [];
+  }
+
+  /// When set, a session is read once it completes.
+  Completer<void>? holdRead;
 
   @override
   Future<HermesResponseStream> streamResponseWithReasoning(
@@ -221,6 +234,7 @@ class _ApiServer extends HermesApiService {
     String? reasoningEffort,
     CancelToken? cancelToken,
   }) async {
+    if (refuses) _refuse();
     turn = StreamController<HermesRunEvent>();
     return HermesResponseStream(
       sessionId: 'made-${++_sessions}',
@@ -256,13 +270,7 @@ class _ApiServer extends HermesApiService {
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
   }) async {
-    if (refuses) {
-      throw DioException.badResponse(
-        statusCode: 400,
-        requestOptions: RequestOptions(),
-        response: Response(requestOptions: RequestOptions(), statusCode: 400),
-      );
-    }
+    if (refuses) _refuse();
     log.add('$input in $sessionId');
     turn = StreamController<HermesRunEvent>();
     return 'run-$_sessions';
@@ -485,6 +493,9 @@ class _Chat {
     chat.taken = 0;
     return chat;
   }
+
+  String get session =>
+      app.read(activeConversationProvider)!.metadata['hermesSessionId']! as String;
 
   /// What [session] of the API server shows as it is opened here.
   Future<List<Object?>> inSession(String session) async {
@@ -1380,6 +1391,86 @@ void main() {
       check(await chat.inSession('stored-1')).length.equals(4);
     });
   }
+
+  for (final responses in [false, true]) {
+    test('with as many chats kept as there can be, none of another goes before the '
+        'API server has the question${responses ? ', by its Responses' : ''}',
+        () async {
+      final api = _ApiServer();
+      final chat = await _Chat.opened(api: api);
+      if (responses) {
+        chat.app
+            .read(chatMessagesProvider.notifier)
+            .updateMessageById(
+              'a2',
+              (it) => it.copyWith(
+                metadata: const {'hermesTransportMode': kHermesResponsesMode},
+              ),
+            );
+      }
+      final connectionIdentity = hermesSessionConnectionIdentity(
+        api,
+        'principal',
+      ).connectionIdentity!;
+      final store = chat.app.read(hermesCopiedHistoryStoreProvider);
+      final others = [
+        for (var i = 0; i < HermesCopiedHistoryStore.maxCopies; i++) 'other-$i',
+      ];
+      for (final session in others) {
+        await store.save(
+          connectionIdentity: connectionIdentity,
+          sessionId: session,
+          messages: const [
+            {'role': 'user', 'content': 'Blankets?'},
+          ],
+        );
+      }
+      Future<int> kept() async {
+        var there = 0;
+        for (final session in others) {
+          final rows = await store.load(
+            connectionIdentity: connectionIdentity,
+            sessionId: session,
+          );
+          if (rows != null) there++;
+        }
+        return there;
+      }
+
+      api.refuses = true;
+      await check(
+        regenerateHistoricalMessageById(chat.app, 'a2'),
+      ).throws<HermesTurnRefused>();
+      await pumpEventQueue();
+      check(await kept()).equals(others.length);
+
+      api.refuses = false;
+      final asked = regenerateHistoricalMessageById(chat.app, 'a2');
+      await pumpEventQueue();
+      await api.answers('Drinks?', 'Water.');
+      await asked;
+      await pumpEventQueue();
+      // Hermes has it: the one opened longest ago makes room.
+      check(await kept()).equals(others.length - 1);
+      check(await chat.inSession(chat.session)).length.equals(4);
+    });
+  }
+
+  test('a question stopped as the turns before it are read for its new session on the '
+      'API server leaves nothing there', () async {
+    final api = _ApiServer();
+    final chat = await _Chat.opened(api: api);
+    final held = api.holdRead = Completer<void>();
+    final asked = regenerateHistoricalMessageById(chat.app, 'a2');
+    await pumpEventQueue();
+    await chat.app.read(stopGenerationSettledProvider)();
+    held.complete();
+    await asked;
+    await pumpEventQueue();
+    check(api.log).deepEquals(['made-1 deleted']);
+    check(await chat.inSession('made-1')).isEmpty();
+    check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Drinks?', 'Lemonade.']);
+  });
 
   test('a question edited while it is answered, over the API server, stops that '
       'answer and stands above the new one alone', () async {
