@@ -109,6 +109,9 @@ pub(super) struct UsualModel {
     /// It was picked in New Chat, which no other chat's pick changes until a message
     /// takes it.
     is_picked: bool,
+    /// What New Chat was on before that, where a Default Model is set: the next one is
+    /// on it again.
+    default: Option<ModelSummary>,
 }
 
 /// Where a call goes ([`ComposerStore::call_goes_to`]).
@@ -137,7 +140,12 @@ impl ComposerStore {
             FolderModel::Is(id) => offered(id, ModelFrom::Folder),
             _ => None,
         };
-        folders.or_else(|| offered(chat.along.as_ref()?, ModelFrom::Account))
+        // Over a list that is another chat's still, it is the one it was.
+        let begun = || match self.begun_under()? {
+            begun if self.list_answered() => offered(&begun.id, ModelFrom::Account),
+            begun => Some((begun, ModelFrom::Account)),
+        };
+        (folders.or_else(begun)).or_else(|| offered(chat.along.as_ref()?, ModelFrom::Account))
     }
 
     /// What `list` has selected for the chat shown. A new chat whose own list is
@@ -152,11 +160,13 @@ impl ComposerStore {
         find_model(list, list.selected_id.as_deref()?)
     }
 
+    /// `list` is about to be shown. What was begun is for the model shown until now.
     pub(super) fn note_usual_model(
         &mut self,
         list: &ModelList,
         asked: &conduit_protocol::ModelListQuery,
     ) {
+        self.begin_once_shown();
         if asked.chat_id.is_none() && !asked.temporary {
             let selected = list.selected_id.as_deref();
             let usual = selected.and_then(|id| find_model(list, id).cloned());
@@ -181,6 +191,10 @@ impl ComposerStore {
         }
         if asked.chat_id.is_none() {
             if !asked.temporary {
+                if !self.usual_model.is_picked {
+                    let usual = self.usual_model.model.take();
+                    self.usual_model.default = usual.filter(|_| list.default_id.is_some());
+                }
                 self.note_usual_model(list, asked);
                 self.usual_model.is_picked = true;
             }
@@ -207,7 +221,10 @@ impl ComposerStore {
         let usual = self.usual_model.model.as_ref().map(|m| m.id.as_str());
         let takes = |picked: String| usual == Some(picked.as_str());
         if !self.list_query().temporary && self.picked_here().is_none_or(takes) {
-            self.usual_model.is_picked = false;
+            let default = self.usual_model.default.take();
+            if std::mem::take(&mut self.usual_model.is_picked) && default.is_some() {
+                self.usual_model.model = default;
+            }
         }
     }
 
@@ -278,9 +295,17 @@ impl ComposerStore {
             return None;
         }
         let own_page = self.new_chat_folder.is_some();
+        // Another box's pick waits for New Chat meanwhile, and is not this one's.
+        let usual = self
+            .models
+            .as_ref()
+            .and_then(|list| list.selected_id.as_ref());
+        let others = self
+            .begun_under()
+            .is_some_and(|begun| Some(&begun.id) != usual);
         match (self.own_model(), self.new_chats_model()) {
             (_, Some((model, ModelFrom::Hand))) => Some(model.id.clone()),
-            (None, None | Some((_, ModelFrom::Account))) if !own_page => None,
+            (None, None | Some((_, ModelFrom::Account))) if !own_page && !others => None,
             // A folder's or a handoff's, a pick that is gone, or a folder's page.
             _ => Some(String::new()),
         }

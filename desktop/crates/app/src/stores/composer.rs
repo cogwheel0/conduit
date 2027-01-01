@@ -2123,6 +2123,7 @@ impl ComposerStore {
         self.show_folder_pair();
         self.comparison_changed(cx);
         self.models_for = Some(query);
+        self.begin_once_shown();
         self.keep_picker_list();
         self.list_failed = None;
         self.follow_model_options(cx);
@@ -3175,6 +3176,7 @@ impl ComposerStore {
 
     pub fn remove_context(&mut self, id: &str, cx: &mut Context<Self>) {
         self.context.retain(|c| c.id != id);
+        self.box_emptied(cx);
         self.say_context_left_out(cx);
         cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
@@ -3191,6 +3193,7 @@ impl ComposerStore {
 
     pub fn remove_knowledge(&mut self, id: &str, cx: &mut Context<Self>) {
         self.knowledge.retain(|k| k.id != id);
+        self.box_emptied(cx);
         self.say_context_left_out(cx);
         cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
@@ -4427,6 +4430,7 @@ impl ComposerStore {
             cx,
         );
         self.attachments.retain(|a| a.local_id != local_id);
+        self.box_emptied(cx);
         cx.emit(ComposerEvent::FileGone { id: local_id });
         cx.emit(ComposerEvent::ItemRemoved);
         self.end_finished_wait();
@@ -5220,7 +5224,7 @@ impl ComposerStore {
         cx: &mut Context<Self>,
     ) {
         self.box_mentions = mentions;
-        self.box_says(text);
+        self.box_says(text, cx);
         if self.from_outside() {
             self.outside_changed(text, cx);
             return;
@@ -5266,6 +5270,7 @@ impl ComposerStore {
                     if kept && s.may_store(&words) {
                         s.save_now(&key, words.clone(), cx);
                         s.draft_saved = words;
+                        s.box_emptied(cx);
                     }
                 });
             }),
