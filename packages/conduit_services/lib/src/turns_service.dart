@@ -161,6 +161,7 @@ import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart'
     show kLibreChatTransport, kLibreChatUnfinishedReplyKey;
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -203,6 +204,7 @@ part 'queue_service.dart';
 part 'turns_columns.dart';
 part 'turns_earlier.dart';
 part 'turns_elsewhere.dart';
+part 'turns_follow_ups.dart';
 part 'turns_held.dart';
 part 'turns_hermes_elsewhere.dart';
 part 'turns_hermes_history.dart';
@@ -391,6 +393,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           .read(activeChatIdsProvider.notifier)
           .startedAgain
           .listen(_startedElsewhere);
+      _idles = _container
+          .read(activeChatIdsProvider.notifier)
+          .idle
+          .listen(_readOnceIdle);
     }
     _remaps = _container
         .read(syncEngineProvider.notifier)
@@ -422,7 +428,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   final Set<String> _lookAgain = <String>{};
   final Set<String> _lookAgainInHermes = <String>{};
 
-  StreamSubscription<String>? _startsElsewhere;
+  StreamSubscription<String>? _startsElsewhere, _idles;
   StreamSubscription<String>? _hermesSessions;
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
@@ -3071,8 +3077,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<void> _stopTurn(_ChatSession session, _Turn turn) async {
     turn.stopped = true;
     _withdrawLibreChatPause(session);
-    if (_answerOf(session, turn) case final it?
-        when isRestoredHermesDesktopRunningMessage(it)) {
+    if (_answerOf(session, turn) case final it? when _isHermesElsewhere(it)) {
       await _stopHermesSession(session, turn);
     } else if (turn.clientOwned) {
       await _stopClientRun(session, turn);
@@ -3579,6 +3584,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _disposed = true;
     await _remaps?.cancel();
     await _startsElsewhere?.cancel();
+    await _idles?.cancel();
     _hearHermesSessions(null);
     for (final watch in _accountWatches) {
       watch.close();
@@ -3914,6 +3920,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           final answer = _find(session, messages, id);
           if (answer == null || !answer.isStreaming) turn.settled.add(id);
         }
+        _tellLateFollowUps(session, turn, messages);
       }
       final showsHeld = _showsHeldAnswer(session);
       if (showsHeld || (messages.lastOrNull?.isHeldByServer ?? false)) {
@@ -4819,6 +4826,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final failed = ended.failed != null;
     if (hermesSessionOf(turn.chatId) case final sessionId?) {
       _hermes?.setRunning(sessionId, false);
+      unawaited(_fillHermesHoles(session, sessionId));
     } else if (_hermesSessionAskedIn(turn.chatId) != null) {
       _hermes?.announceSessions();
     }

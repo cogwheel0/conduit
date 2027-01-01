@@ -7,6 +7,7 @@ use conduit_protocol::{
 };
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
+use super::follow::tell;
 use super::{HermesAdminStore, Loaded, Order};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
@@ -42,7 +43,7 @@ impl HermesAdminStore {
             connection: self.connection(),
         });
         let id = id.to_string();
-        let toasts = stores.toasts.downgrade();
+        let (stores, opened) = (stores.clone(), self.opened());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
@@ -77,7 +78,7 @@ impl HermesAdminStore {
                 };
                 // Of the last press alone.
                 if last.is_some() {
-                    let _ = toasts.update(cx, |t, cx| t.show(level, text, cx));
+                    cx.defer(move |cx| tell(&stores, &opened, level, text, cx));
                 }
             });
         })
@@ -104,7 +105,7 @@ impl HermesAdminStore {
             connection: self.connection(),
         });
         let id = id.to_string();
-        let toasts = stores.toasts.downgrade();
+        let (stores, opened) = (stores.clone(), self.opened());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
@@ -127,7 +128,7 @@ impl HermesAdminStore {
                         }
                         s.changed(cx);
                         let text = cx.l10n().delete_refused(&name);
-                        let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                        cx.defer(move |cx| tell(&stores, &opened, NoticeLevel::Error, text, cx));
                     }
                 }
             });

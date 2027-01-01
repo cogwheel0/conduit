@@ -37,7 +37,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::hermes_admin::mcp_catalog::McpCatalogOffer;
-use crate::stores::hermes_admin::{self, Loaded};
+use crate::stores::hermes_admin::{self, Loaded, follow::tell};
 
 use super::controls::{self, buttons, value};
 
@@ -61,6 +61,7 @@ fn add_from_catalog(
     });
     // Its answer is taken in the order it was asked.
     let ticket = stores.hermes_admin.update(cx, |a, _| a.ask_mcp());
+    let opened = stores.hermes_admin.read(cx).opened();
     let stores_done = stores.clone();
     let admin = stores.hermes_admin.downgrade();
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -70,9 +71,7 @@ fn add_from_catalog(
             Err(e) => {
                 log::info!("hermes.mcp.addFromCatalog: {e}");
                 let text = cx.l10n().desktop_hermes_mcp_action_failed();
-                stores_done
-                    .toasts
-                    .update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                tell(&stores_done, &opened, NoticeLevel::Error, text, cx);
                 // Listed again even when a step after the install failed.
                 let _ = admin.update(cx, |a, cx| a.refresh_mcp_after(ticket, cx));
             }
@@ -805,7 +804,7 @@ pub(crate) fn show_catalog(stores: &Stores, window: &mut Window, cx: &mut App) {
     // The answer is shown only while the connection it was asked of is in use.
     let asked = stores.hermes_admin.read(cx).ask_catalog();
     let call = rpc.call::<methods::HermesMcpCatalog>(&NoParams);
-    let toasts = stores.toasts.downgrade();
+    let (stores, opened) = (stores.clone(), stores.hermes_admin.read(cx).opened());
     let admin = stores.hermes_admin.downgrade();
     let handle = window.window_handle();
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -820,20 +819,14 @@ pub(crate) fn show_catalog(stores: &Stores, window: &mut Window, cx: &mut App) {
             Ok(catalog) => catalog.entries,
             Err(e) => {
                 log::info!("hermes.mcp.catalog: {e}");
-                let _ = toasts.update(cx, |t, cx| {
-                    t.show(
-                        NoticeLevel::Error,
-                        l.desktop_hermes_mcp_catalog_failed(),
-                        cx,
-                    )
-                });
+                let text = l.desktop_hermes_mcp_catalog_failed();
+                cx.update(|cx| tell(&stores, &opened, NoticeLevel::Error, text, cx));
                 return;
             }
         };
         if entries.is_empty() {
-            let _ = toasts.update(cx, |t, cx| {
-                t.show(NoticeLevel::Info, l.desktop_hermes_mcp_catalog_empty(), cx)
-            });
+            let text = l.desktop_hermes_mcp_catalog_empty();
+            cx.update(|cx| tell(&stores, &opened, NoticeLevel::Info, text, cx));
             return;
         }
         if !admin
@@ -938,7 +931,6 @@ pub fn choose(stores: &Stores, menu: &str, value: &str, window: &mut Window, cx:
         return;
     };
     let name = name.to_string();
-    let toasts = stores.toasts.clone();
     // A server's busy mark and list are the connection in use's: a test or
     // sign-in answered after a switch leaves them alone.
     let generation = stores.hermes_admin.read(cx).generation();
@@ -953,6 +945,7 @@ pub fn choose(stores: &Stores, menu: &str, value: &str, window: &mut Window, cx:
             busy(stores, true, cx);
             let call = rpc.call::<methods::HermesMcpTest>(&server(&name));
             let admin = stores.hermes_admin.downgrade();
+            let (stores, opened) = (stores.clone(), stores.hermes_admin.read(cx).opened());
             cx.spawn(async move |cx: &mut AsyncApp| {
                 let result = call.await;
                 let l = cx.update(|cx| cx.l10n().clone());
@@ -960,7 +953,7 @@ pub fn choose(stores: &Stores, menu: &str, value: &str, window: &mut Window, cx:
                     Ok(r) if r.ok => (NoticeLevel::Success, l.desktop_hermes_mcp_test_ok(&name)),
                     _ => (NoticeLevel::Error, l.desktop_hermes_mcp_test_failed(&name)),
                 };
-                toasts.update(cx, |t, cx| t.show(level, text, cx));
+                cx.update(|cx| tell(&stores, &opened, level, text, cx));
                 let _ = admin.update(cx, |a, cx| {
                     if !a.is_current(generation) {
                         return;
@@ -1027,12 +1020,11 @@ fn sign_in(stores: &Stores, name: &str, after_add: bool, cx: &mut App) {
     let l = cx.l10n().clone();
     let name = name.to_string();
     let rpc = stores.connection.read(cx).rpc();
-    let toasts = stores.toasts.clone();
     // The connection in use: refused once another is; its busy mark and
     // list are left alone after a switch.
-    let (connection, generation) = {
+    let (opened, generation) = {
         let admin = stores.hermes_admin.read(cx);
-        (admin.connection(), admin.generation())
+        (admin.opened(), admin.generation())
     };
     stores
         .hermes_admin
@@ -1046,8 +1038,9 @@ fn sign_in(stores: &Stores, name: &str, after_add: bool, cx: &mut App) {
     });
     let call = rpc.call::<methods::HermesMcpAuthenticate>(&HermesMcpRef {
         name: name.clone(),
-        connection,
+        connection: opened.connection.clone(),
     });
+    let stores = stores.clone();
     let admin = stores.hermes_admin.downgrade();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
@@ -1075,7 +1068,7 @@ fn sign_in(stores: &Stores, name: &str, after_add: bool, cx: &mut App) {
         } else {
             NoticeLevel::Error
         };
-        toasts.update(cx, |t, cx| t.show(level, text, cx));
+        cx.update(|cx| tell(&stores, &opened, level, text, cx));
         let _ = admin.update(cx, |a, cx| {
             if !a.is_current(generation) {
                 return;
@@ -1115,21 +1108,18 @@ pub fn catalog_added(
     if !current {
         return;
     }
+    let opened = stores.hermes_admin.read(cx).opened();
     if still_installing {
         let text = if oauth {
             cx.l10n().hermes_mcp_still_installing_sign_in(name)
         } else {
             cx.l10n().hermes_mcp_still_installing(name)
         };
-        stores
-            .toasts
-            .update(cx, |t, cx| t.show(NoticeLevel::Info, text, cx));
+        tell(stores, &opened, NoticeLevel::Info, text, cx);
         return;
     }
     let text = cx.l10n().desktop_hermes_mcp_added(name);
-    stores
-        .toasts
-        .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+    tell(stores, &opened, NoticeLevel::Success, text, cx);
     if signs_in {
         sign_in(stores, name, true, cx);
     }

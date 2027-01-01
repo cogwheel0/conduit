@@ -90,6 +90,7 @@ import 'package:conduit_core/features/workspace/models/workspace_resources.dart'
 import 'package:conduit_core/models/interface_settings.dart'
     show ChatTextDirection;
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/prompt.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
@@ -170,6 +171,8 @@ class ModernChatInput extends ConsumerStatefulWidget {
 
   /// Sends the text to a server that has yet to take it, in place of
   /// [onSendMessage]. The words stay in the input until it answers true.
+  ///
+  /// It makes this a channel's box ([isForChat]).
   final Future<bool> Function(String text)? onPostDraft;
 
   /// Told whether there are words, each time they change.
@@ -267,6 +270,11 @@ class ModernChatInput extends ConsumerStatefulWidget {
     this.composerTextInsertionTargetId,
     this.nativePage,
   });
+
+  /// Whether the words go to a chat. Those of a channel, or of a thread in one, go to
+  /// Open WebUI: the chat behind it, with its model, its files and its answer, has no
+  /// part in them.
+  bool get isForChat => onPostDraft == null;
 
   @visibleForTesting
   static TextStyle debugComposerInputTextStyle({required bool isRecording}) =>
@@ -1031,11 +1039,23 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingRecordingOwner != null &&
       _transcribingRecordingOwner == ref.read(composerDraftContextProvider);
 
+  /// The model the words go to; null in a channel, as where a chat has none yet.
+  Model? _model(ComposerRead read) =>
+      widget.isForChat ? read(selectedModelProvider) : null;
+
+  /// The open chat; null in a channel, as for a new chat.
+  Conversation? _chat(ComposerRead read) =>
+      widget.isForChat ? read(activeConversationProvider) : null;
+
+  /// The files that go with the words.
+  List<FileUploadState> _files(ComposerRead read) =>
+      widget.isForChat ? read(boxFilesProvider) : const [];
+
   /// The draft as it goes out: its @mentions in Open WebUI's wire format
   /// (@GPT-4 → <@M:gpt-4|GPT-4>), or the text as shown for a model whose
   /// backend does not read it ([mentionsGoAsMarkup]).
   String _outgoingText() =>
-      (mentionsGoAsMarkup(ref.read(selectedModelProvider))
+      (mentionsGoAsMarkup(_model(ref.read))
               ? _controller.toWireFormat()
               : _controller.text)
           .trim();
@@ -1048,7 +1068,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     if (!widget.enabled || !widget.canSend) return;
     final text = _controller.text.trim();
-    final files = ref.read(boxFilesProvider);
+    final files = _files(ref.read);
     // The core's busy rule. A queued draft may hold files still uploading,
     // so Enter takes what Queue takes. Otherwise, as Send does, it waits for
     // every file: the send would leave out one still uploading. While a
@@ -2091,7 +2111,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// OpenWebUI prompts. Requires the server to advertise the skills capability
   /// (optimistic default while capabilities load).
   bool get _hermesCommandsActive {
-    final model = ref.read(selectedModelProvider);
+    final model = _model(ref.read);
     if (model == null || !isHermesModel(model)) return false;
     final caps = ref.read(hermesCapabilitiesProvider).asData?.value;
     return caps?.skills ?? true;
@@ -2108,19 +2128,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// Whether `/` lists the LibreChat prompt library rather than Open WebUI's:
   /// a LibreChat model is selected.
   bool get _libreChatPromptsActive {
-    final model = ref.read(selectedModelProvider);
+    final model = _model(ref.read);
     return model != null && isLibreChatModel(model);
   }
 
   bool get _openWebUiSkillsAvailable =>
-      composerSkillsAvailable(ref.read, ref.read(selectedModelProvider));
+      composerSkillsAvailable(ref.read, _model(ref.read));
 
   /// Whether `@` offers models to switch to. A LibreChat turn takes no
   /// mention, and a LibreChat chat goes on only with LibreChat's models.
-  bool get _modelMentionsAvailable => chatModelMentionsAvailable(
-    ref.read(activeConversationProvider),
-    ref.read(selectedModelProvider),
-  );
+  bool get _modelMentionsAvailable =>
+      chatModelMentionsAvailable(_chat(ref.read), _model(ref.read));
+
+  /// Whether `#` offers notes and knowledge: they go with a chat's message, and a
+  /// channel's has no place for them.
+  bool get _contextAvailable =>
+      widget.isForChat && composerContextAvailable(ref.read, _model(ref.read));
 
   PromptCommandMatch? _resolvePromptCommand(
     String text,
@@ -2129,7 +2152,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   ) {
     if (!enabled) return null;
     if (!selection.isValid) return null;
-    final model = ref.read(selectedModelProvider);
     // The token rules are conduit_core's (composer_commands.dart). `$` needs
     // Open WebUI skills; `#` suggestions are Open WebUI knowledge and
     // server-file resources, which a Hermes session cannot resolve, so the
@@ -2139,7 +2161,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       selectionStart: selection.start,
       selectionEnd: selection.end,
       allowSkills: _openWebUiSkillsAvailable,
-      allowContext: composerContextAvailable(ref.read, model),
+      allowContext: _contextAvailable,
       triggers: {
         ComposerCommandTrigger.prompt,
         ComposerCommandTrigger.context,
@@ -2184,10 +2206,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   /// The models `@` offers. A chat goes on only with its own backend: no
   /// open chat but a LibreChat one takes LibreChat's models (and in that
-  /// one `@` is off).
+  /// one `@` is off). A channel's server answers with its own alone.
   List<Model> _filterModels(List<Model> models) {
     return filterModelsForMention(
-      chatPickerModels(ref.read(activeConversationProvider), models),
+      widget.isForChat
+          ? chatPickerModels(_chat(ref.read), models)
+          : models.where(mentionsGoAsMarkup).toList(),
       _currentPromptCommand,
     );
   }
@@ -2226,7 +2250,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
 
     try {
-      await for (final skills in composerSkills(ref.read, api, query: query)) {
+      // A channel has no terminal of its own.
+      final found = widget.isForChat
+          ? composerSkills(ref.read, api, query: query)
+          : searchComposerSkills(api, query: query).asStream();
+      await for (final skills in found) {
         if (!_skillSuggestionRequestIsCurrent(command, requestId, api, token)) {
           return;
         }
@@ -2494,9 +2522,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // Switch to the selected model, and keep it as the chat's, as Open
     // WebUI 0.12.5 does for a model mentioned with @.
-    ref.read(isManualModelSelectionProvider.notifier).set(true);
-    ref.read(selectedModelProvider.notifier).set(model);
-    unawaited(saveChatModelChoice(ref, model));
+    if (widget.isForChat) {
+      ref.read(isManualModelSelectionProvider.notifier).set(true);
+      ref.read(selectedModelProvider.notifier).set(model);
+      unawaited(saveChatModelChoice(ref, model));
+    }
 
     setState(() {
       _hasText = newText.trim().isNotEmpty;
@@ -2830,8 +2860,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return _openWebUiSkillsAvailable;
     }
     if (_currentPromptCommand.startsWith('@')) return _modelMentionsAvailable;
-    return !_currentPromptCommand.startsWith('#') ||
-        composerContextAvailable(ref.read, ref.read(selectedModelProvider));
+    return !_currentPromptCommand.startsWith('#') || _contextAvailable;
   }
 
   bool get _canConfirmPromptSelection {
@@ -3141,7 +3170,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final borderColor = context.conduitTheme.cardBorder.withValues(
       alpha: Theme.of(context).brightness == Brightness.dark ? 0.6 : 0.4,
     );
-    final selectedModel = ref.watch(selectedModelProvider);
+    final selectedModel = _model(ref.watch);
     final hermesCapabilities = ref
         .watch(hermesCapabilitiesProvider)
         .asData
@@ -3402,7 +3431,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   bool get _selectedModelAcceptsImageInput =>
-      composerAcceptsImageInput(ref.read);
+      widget.isForChat && composerAcceptsImageInput(ref.read);
 
   ComposerOverflowAttachmentAvailability get _overflowAttachmentAvailability =>
       _attachmentAvailability(ref.read);
@@ -3410,14 +3439,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   ComposerOverflowAttachmentAvailability _attachmentAvailability(
     ComposerRead read,
   ) {
-    final model = read(selectedModelProvider);
+    final model = _model(read);
     // The kinds are conduit_core's (composer_availability.dart); this
     // composer offers those it has a picker for.
     final kinds = model == null
-        ? composerAttachmentKindsBeforeModel(
-            read,
-            read(activeConversationProvider),
-          )
+        ? composerAttachmentKindsBeforeModel(read, _chat(read))
         : composerAttachmentKinds(read, model);
     if (model != null && isLibreChatModel(model)) {
       return ComposerOverflowAttachmentAvailability(
@@ -3473,7 +3499,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return const <IosKeyboardAttachmentActionConfig>[];
     }
 
-    final selectedModel = (read ?? ref.read)(selectedModelProvider);
+    final selectedModel = _model(read ?? ref.read);
     final hermesMode = selectedModel != null && isHermesModel(selectedModel);
 
     final directMode =
@@ -3523,7 +3549,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// that have no Open WebUI account behind them.
   ComposerPersonalConnections _currentNativeConnections([ComposerRead? read]) {
     final r = read ?? ref.read;
-    final selectedModel = r(selectedModelProvider);
+    final selectedModel = _model(r);
     if (selectedModel != null &&
         (isHermesModel(selectedModel) ||
             isLibreChatModel(selectedModel) ||
@@ -3540,7 +3566,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ComposerRead? read,
   }) {
     final r = read ?? ref.read;
-    final selectedModel = r(selectedModelProvider);
+    final selectedModel = _model(r);
     final directMode =
         selectedModel != null && hasReservedDirectIdentity(selectedModel);
     final directToolsAvailable =
@@ -3569,8 +3595,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       imageGenerationEnabled: r(imageGenerationEnabledProvider),
       availableTools: availableTools,
       selectedToolIds: r(selectedToolIdsProvider),
-      availableFilters:
-          r(selectedModelProvider)?.filters ?? const <ToggleFilter>[],
+      availableFilters: _model(r)?.filters ?? const <ToggleFilter>[],
       selectedFilterIds: r(selectedFilterIdsProvider),
       connections: connections,
       toolSettingsAvailable: r(personalValvesCommandAvailableProvider),
@@ -3933,19 +3958,21 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // fan out through the whole composer.
     final hasUploadsInProgress = ref.watch(
       boxFilesProvider.select(
-        (files) => files.any((f) => f.status == FileUploadStatus.uploading),
+        (files) =>
+            widget.isForChat &&
+            files.any((f) => f.status == FileUploadStatus.uploading),
       ),
     );
     final allUploadsComplete = ref.watch(
       boxFilesProvider.select(
         (files) =>
-            files.isEmpty ||
+            !widget.isForChat ||
             files.every((f) => f.status == FileUploadStatus.completed),
       ),
     );
     // Files alone make a message: Send stands in for the voice call.
     final hasFiles = ref.watch(
-      boxFilesProvider.select((files) => files.isNotEmpty),
+      boxFilesProvider.select((files) => widget.isForChat && files.isNotEmpty),
     );
     final hasDraft = _hasText || hasFiles;
 
@@ -3978,7 +4005,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final sendOnEnter = ref.watch(
       appSettingsProvider.select((s) => s.sendOnEnter),
     );
-    final selectedComposerModel = ref.watch(selectedModelProvider);
+    final selectedComposerModel = _model(ref.watch);
     final isDirectComposer =
         selectedComposerModel != null &&
         hasReservedDirectIdentity(selectedComposerModel);
@@ -4043,17 +4070,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final selectedFilterIds = ref.watch(selectedFilterIdsProvider);
 
     // Get filters from the selected model for quick pills
-    final availableFilters = ref.watch(
-      selectedModelProvider.select(
-        (model) => model?.filters ?? const <ToggleFilter>[],
-      ),
-    );
+    final availableFilters =
+        selectedComposerModel?.filters ?? const <ToggleFilter>[];
     // Hermes uses its own `/` skills and only exposes local attachment actions.
     // Keep OpenWebUI quick pills hidden while allowing the attachment button to
     // follow the server's explicit image-input capability.
-    final bool isHermesComposer = ref.watch(
-      selectedModelProvider.select((m) => m != null && isHermesModel(m)),
-    );
+    final bool isHermesComposer =
+        selectedComposerModel != null && isHermesModel(selectedComposerModel);
     final isGenerating = busy.answering;
     final canStop = busy.stop;
     final visionCapableModelIds = ref.watch(visionCapableModelsProvider);
@@ -4168,7 +4191,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // The chosen pills this composer can turn on, by core's rules (the
     // desktop's composer draws the same list).
     final composerPills =
-        isHermesComposer || isDirectComposer || isLibreChatComposer
+        !widget.isForChat ||
+            isHermesComposer ||
+            isDirectComposer ||
+            isLibreChatComposer
         ? const <QuickPillCandidate>[]
         : composerQuickPills(
             selectedQuickPills,
@@ -4281,6 +4307,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // even when it can no longer run. Then it reads as inactive, with a
     // warning glyph, and a tap says why before offering to turn it off.
     if (codeInterpreterOffer?.selected == true &&
+        widget.isForChat &&
         !isHermesComposer &&
         !isDirectComposer &&
         !isLibreChatComposer) {

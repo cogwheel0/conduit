@@ -654,7 +654,11 @@ impl Transcript {
         // boundaries (only the list's very top stops it). A list following
         // its end keeps the end where it is anyway, and a pinned question goes
         // with the header.
-        if !self.follows_end() && !self.holds_turn() {
+        if self.coming.is_some() {
+            // Before its first layout the list knows no row's height: scrolled by
+            // any points, it would go past them all.
+            self.comes_back(cx);
+        } else if !self.follows_end() && !self.holds_turn() {
             self.taken_by_hand();
             self.list.scroll_by(px(delta));
             self.rests_here();

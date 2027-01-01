@@ -281,3 +281,23 @@ fn a_bot_and_a_room_offer_the_sign_in(cx: &mut TestAppContext) {
     assert_eq!(daemon.calls::<methods::HermesSignIn>().len(), 1);
     assert_eq!(failed(vcx), None);
 }
+
+/// `/compress` that came to nothing is told under the chat's own connection.
+#[gpui_kit::test]
+fn a_failed_compress_is_told_under_its_own_connection(cx: &mut TestAppContext) {
+    use crate::views::sheet::bench::{LEAVING, wrongly_told};
+    let mut wrong = vec![];
+    for leaving in LEAVING {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        wrong.extend(wrongly_told(&daemon, &stores, leaving, vcx, |vcx| {
+            let answer = daemon.hold::<methods::HermesContextCompact>();
+            pane.update_in(vcx, |p, window, cx| {
+                p.compress(CHAT.into(), String::new(), None, window, cx)
+            });
+            vcx.run_until_parked();
+            assert_eq!(daemon.calls::<methods::HermesContextCompact>().len(), 1);
+            answer
+        }));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

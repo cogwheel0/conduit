@@ -223,6 +223,7 @@ Future<bool> dispatchHermesTurn({
 
   /// Hermes named the rows it stored the turn in.
   void Function(HermesPromptStored stored)? onPromptStored,
+  void Function(bool missed)? onWordsMissed,
   required void Function(String content) appendContent,
   void Function(String content)? replaceContent,
   required void Function(ChatStatusUpdate update) appendStatus,
@@ -413,6 +414,8 @@ Future<bool> dispatchHermesTurn({
           prefillComposer?.call(text);
         case HermesPromptStored():
           onPromptStored?.call(event);
+        case HermesWordsMissed(:final missed):
+          onWordsMissed?.call(missed);
         case HermesReach(:final reached):
           reach?.tell?.call(reached);
         case HermesResponseCreated(:final responseId):
@@ -2238,7 +2241,7 @@ void _handleEvent(
     case HermesComposerPrefill():
       break;
 
-    case HermesPromptStored() || HermesReach():
+    case HermesPromptStored() || HermesReach() || HermesWordsMissed():
       break;
 
     case HermesTurnUsage():

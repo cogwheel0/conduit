@@ -173,6 +173,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::areas::{visible_areas, workspace_sections};
 use crate::stores::chat_list::{ChatAction, ChatListEvent, ChatListStore, SideSearch};
+use crate::stores::hermes_admin::follow::tell;
 use crate::stores::hermes_rooms::HermesRoomsStore;
 use crate::stores::navigation::{Area, AreaItem, NavigationEvent, Selection, WorkspaceSection};
 use crate::stores::session;
@@ -3594,7 +3595,8 @@ impl SidebarView {
         };
         let rooms = self.stores.hermes_rooms.clone();
         let hold = rooms.update(cx, |r, cx| r.hold_read(cx));
-        let toasts = self.stores.toasts.clone();
+        let stores = self.stores.clone();
+        let opened = stores.hermes_admin.read(cx).opened();
         cx.spawn(async move |_, cx| {
             let result = task.await;
             cx.update(|cx| {
@@ -3607,7 +3609,7 @@ impl SidebarView {
                     Ok(_) => return,
                     Err(e) => words::failed_or_not_reached(&e, l.desktop_chat_change_failed(), &l),
                 };
-                toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                tell(&stores, &opened, NoticeLevel::Error, text, cx);
             });
         })
         .detach();

@@ -8,6 +8,7 @@ use conduit_protocol::{
 };
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
+use super::follow::tell;
 use super::{HermesAdminStore, Loaded};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
@@ -68,7 +69,7 @@ impl HermesAdminStore {
         let seq = self.catalog_order.ask();
         let ticket = self.ticket(seq);
         let name = name.to_string();
-        let toasts = stores.toasts.downgrade();
+        let (stores, opened) = (stores.clone(), self.opened());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
@@ -90,7 +91,7 @@ impl HermesAdminStore {
                         let Some(said) = last else { return };
                         s.show_toolset(&name, said, cx);
                         let text = cx.l10n().hermes_toolset_update_failed();
-                        let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                        cx.defer(move |cx| tell(&stores, &opened, NoticeLevel::Error, text, cx));
                     }
                 }
             });
@@ -114,7 +115,7 @@ impl HermesAdminStore {
         });
         let ticket = self.ask_mcp();
         let name = name.to_string();
-        let toasts = stores.toasts.downgrade();
+        let (stores, opened) = (stores.clone(), self.opened());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
@@ -145,7 +146,7 @@ impl HermesAdminStore {
                         (NoticeLevel::Error, cx.l10n().delete_refused(&name))
                     }
                 };
-                let _ = toasts.update(cx, |t, cx| t.show(level, text, cx));
+                cx.defer(move |cx| tell(&stores, &opened, level, text, cx));
             });
         })
         .detach();
@@ -170,7 +171,7 @@ impl HermesAdminStore {
         });
         let ticket = self.ask_mcp();
         let name = name.to_string();
-        let toasts = stores.toasts.downgrade();
+        let (stores, opened) = (stores.clone(), self.opened());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
@@ -192,7 +193,7 @@ impl HermesAdminStore {
                             let failed = cx.l10n().desktop_hermes_mcp_action_failed();
                             (NoticeLevel::Error, failed)
                         };
-                        let _ = toasts.update(cx, |t, cx| t.show(level, text, cx));
+                        cx.defer(move |cx| tell(&stores, &opened, level, text, cx));
                     }
                 }
             });

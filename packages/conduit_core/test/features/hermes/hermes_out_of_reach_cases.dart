@@ -54,6 +54,54 @@ void _outOfReachCases(_DropMidTurn dropMidTurn) {
     check(dropped.transcriptChanges).deepEquals(['stored-1']);
   });
 
+  /// Ordering: the socket drops, the first tries fail, and the next one comes only once
+  /// something else opened a socket, over which the turn goes on.
+  for (final replays in [true, false]) {
+    fakeTimeTest('${replays ? 'misses no words' : 'says that words are missing'} '
+        'where its answer goes on before it asks for them', () async {
+      final gateway = _Gateway(authority: true, epoch: 'ep-1')..running = true;
+      final dropped = await dropMidTurn(
+        gateway,
+        away: const SocketException('Network is unreachable'),
+      );
+      await Future<void>.delayed(const Duration(seconds: 5));
+      check(gateway.tried).isGreaterThan(1);
+
+      final since = [
+        gateway.numbered('message.delta', {'text': 'tables '}),
+      ];
+      gateway
+        ..away = null
+        ..handler = (method, params) => switch (method) {
+          'session.events.since' => {
+            'events': [
+              for (final event in since)
+                if ((event['seq']! as int) > (params['last_seen'] as int)) event,
+            ],
+            'truncated': !replays,
+            'epoch': 'ep-1',
+          },
+          'prompt.receipt' => {'status': 'started'},
+          _ => null,
+        };
+      await dropped.service.readQueue('stored-1');
+      since.add(gateway.numbered('message.delta', {'text': 'are posted.'}));
+      gateway.send(since.last);
+      await Future<void>.delayed(const Duration(seconds: 30));
+      gateway
+        ..send(gateway.numbered('message.complete', const {}))
+        ..send(gateway.numbered('session.info', {'running': false}));
+
+      final events = await dropped.events;
+      check(_text(events))
+          .equals(replays ? 'Tide tables are posted.' : 'Tide are posted.');
+      check([for (final it in events.whereType<HermesWordsMissed>()) it.missed])
+          .deepEquals([true, if (replays) false]);
+      check(gateway.calls('session.events.since').first['last_seen']).equals(2);
+      check(dropped.transcriptChanges.isEmpty).equals(replays);
+    });
+  }
+
   fakeTimeTest('says that the end is not known once it was out of reach for '
       'long, and at once where it is refused', () async {
     for (final (away, tries) in [

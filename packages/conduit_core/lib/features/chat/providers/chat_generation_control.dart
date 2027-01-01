@@ -743,7 +743,7 @@ Future<bool> _stopAnswers(
         // The registry owns the service/origin that created this run.
         final Conversation? active = ref.read(activeConversationProvider);
         final registry = ref.read(hermesRunRegistryProvider);
-        final stop = active == null
+        Future<void>? stopRun() => active == null
             ? registry.cancelMessage(last.id)
             : registry.cancel(
                 hermesRunKeyForConversation(
@@ -752,16 +752,25 @@ Future<bool> _stopAnswers(
                   assistantMessageId: last.id,
                 ),
               );
+        // One that something else began is only followed here, by a run or by its
+        // session. It is over once Hermes says so, and goes on where that refuses.
+        final follows = ref
+            .read(followedHermesAnswersProvider)
+            .containsKey(last.id);
+        final stop = follows ? null : stopRun();
         ownRunStopped = stop?.then((_) => true);
         _observeDetachedCancellation(stop, scope: 'hermes/cancel');
-        // One that something else began has no run here, only its session. It is over
-        // once Hermes says so, and goes on where that refuses.
         final session = stop == null
             ? _stopHermesSessionTurn(ref, active, last)
             : null;
         if (session != null) {
           sessionTurnStopped = session.then((stopped) {
             if (stopped && ref.mounted) {
+              // Its run settles the answer itself, with the words it has.
+              if (stopRun() case final run?) {
+                _observeDetachedCancellation(run, scope: 'hermes/cancel');
+                return stopped;
+              }
               ref
                   .read(chatMessagesProvider.notifier)
                   .finishStreamingMessage(
