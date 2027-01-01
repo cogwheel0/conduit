@@ -199,6 +199,31 @@ abstract class UiInputOption with _$UiInputOption {
       _$UiInputOptionFromJson(json);
 }
 
+/// What [UiRequest.detail] says of the last answer to a question that is put
+/// again. What was typed as a password or a secret is never in it.
+abstract final class UiRequestDetail {
+  /// The answer was sent, and nothing says whether it arrived: [again], where the
+  /// server takes one answer to this very question, so that the same one may be
+  /// sent once more; else [wait]. Absent otherwise. A window offers no other
+  /// answer then, and sends the same one with [UiResponse.choice] [again] (a
+  /// Hermes question: with no answer and no value).
+  static const String unconfirmed = 'unconfirmed';
+
+  /// With [unconfirmed]: the answer given, as the id of a choice where the card has
+  /// such, else in words. Absent for a password or a secret.
+  static const String given = 'given';
+
+  /// True where the answer did not arrive: the question is open as before, or, with
+  /// [unconfirmed], sending the same answer again failed and nothing else changed.
+  static const String failed = 'failed';
+
+  /// A value of [unconfirmed], and the choice that sends the same answer.
+  static const String again = 'again';
+
+  /// A value of [unconfirmed].
+  static const String wait = 'wait';
+}
+
 /// The core asking the user something, delivered as a `ui.request` event.
 ///
 /// This is the reverse direction that makes the [json_rpc] `Peer` (rather than

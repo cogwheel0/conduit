@@ -6,6 +6,7 @@ import 'package:dio/io.dart';
 
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/services/user_trusted_certificates.dart';
 
 // Was Flutter's kIsWeb. This file configures a dart:io HttpClient, so on
@@ -145,11 +146,11 @@ class ServerTlsHttpClientFactory {
       return;
     }
 
-    final host = baseUri.host.toLowerCase();
+    final host = networkHost(baseUri.host).toLowerCase();
     final port = baseUri.hasPort ? baseUri.port : null;
     client.badCertificateCallback =
         (X509Certificate _, String requestHost, int requestPort) {
-          if (requestHost.toLowerCase() != host) {
+          if (networkHost(requestHost).toLowerCase() != host) {
             return false;
           }
           if (port == null) {

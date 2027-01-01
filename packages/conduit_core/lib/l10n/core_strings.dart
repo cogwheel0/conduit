@@ -1493,16 +1493,6 @@ abstract base class CoreStrings {
   ///
   /// Shown when a Hermes question form is answered after Hermes stopped listing it (answered on another surface, or expired); the form closes and the answer was not sent.
   String get hermesClarifyAlreadySettled;
-
-  /// Couldn't send your answer. Try again.
-  ///
-  /// Shown when answering a LibreChat approval or question didn't reach the server.
-  String get libreChatAnswerFailed;
-
-  /// No confirmation came back. Your answer may or may not have arrived.
-  ///
-  /// On the card of a question or an approval, below the answer given: the connection ended before the server said that it has it.
-  String get promptAnswerUnsure;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -2386,12 +2376,6 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'This question was already answered elsewhere or has expired, so your answer wasn\'t sent.';
-
-  @override
-  String get libreChatAnswerFailed => 'Couldn\'t send your answer. Try again.';
-
-  @override
-  String get promptAnswerUnsure => 'No confirmation came back. Your answer may or may not have arrived.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -3275,12 +3259,6 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'Na tuto otázku už bylo odpovězeno jinde nebo vypršela, takže vaše odpověď nebyla odeslána.';
-
-  @override
-  String get libreChatAnswerFailed => 'Odpověď se nepodařilo odeslat. Zkuste to znovu.';
-
-  @override
-  String get promptAnswerUnsure => 'Nepřišlo žádné potvrzení. Vaše odpověď mohla, ale nemusela dorazit.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -4164,12 +4142,6 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'Diese Frage wurde bereits anderswo beantwortet oder ist abgelaufen, daher wurde deine Antwort nicht gesendet.';
-
-  @override
-  String get libreChatAnswerFailed => 'Deine Antwort konnte nicht gesendet werden. Versuche es erneut.';
-
-  @override
-  String get promptAnswerUnsure => 'Es kam keine Bestätigung zurück. Vielleicht ist deine Antwort angekommen, vielleicht nicht.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -5053,12 +5025,6 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'Esta pregunta ya se respondió en otro lugar o caducó, así que tu respuesta no se envió.';
-
-  @override
-  String get libreChatAnswerFailed => 'No se pudo enviar tu respuesta. Inténtalo de nuevo.';
-
-  @override
-  String get promptAnswerUnsure => 'No llegó ninguna confirmación. Puede que tu respuesta haya llegado o no.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -5942,12 +5908,6 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'Cette question a déjà reçu une réponse ailleurs ou a expiré : votre réponse n\'a pas été envoyée.';
-
-  @override
-  String get libreChatAnswerFailed => 'Impossible d’envoyer votre réponse. Réessayez.';
-
-  @override
-  String get promptAnswerUnsure => 'Aucune confirmation n’est revenue. Votre réponse est peut-être arrivée, ou peut-être pas.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -6831,12 +6791,6 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'A questa domanda è già stata data risposta altrove oppure è scaduta, quindi la tua risposta non è stata inviata.';
-
-  @override
-  String get libreChatAnswerFailed => 'Impossibile inviare la risposta. Riprova.';
-
-  @override
-  String get promptAnswerUnsure => 'Non è arrivata nessuna conferma. La tua risposta potrebbe essere arrivata oppure no.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -7720,12 +7674,6 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'この質問は別の場所で回答済みか期限切れのため、回答は送信されませんでした。';
-
-  @override
-  String get libreChatAnswerFailed => '回答を送信できませんでした。もう一度お試しください。';
-
-  @override
-  String get promptAnswerUnsure => '確認が返ってきませんでした。回答が届いたかどうかはわかりません。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -8609,12 +8557,6 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => '이 질문은 이미 다른 곳에서 답변되었거나 만료되어 답변을 보내지 않았습니다.';
-
-  @override
-  String get libreChatAnswerFailed => '답변을 보내지 못했습니다. 다시 시도하세요.';
-
-  @override
-  String get promptAnswerUnsure => '확인이 돌아오지 않았습니다. 답변이 도착했는지 알 수 없습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -9498,12 +9440,6 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'Deze vraag is elders al beantwoord of verlopen, dus je antwoord is niet verzonden.';
-
-  @override
-  String get libreChatAnswerFailed => 'Je antwoord kon niet worden verstuurd. Probeer het opnieuw.';
-
-  @override
-  String get promptAnswerUnsure => 'Er kwam geen bevestiging terug. Je antwoord is misschien wel of misschien niet aangekomen.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -10387,12 +10323,6 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'Na to pytanie już odpowiedziano gdzie indziej lub wygasło, więc Twoja odpowiedź nie została wysłana.';
-
-  @override
-  String get libreChatAnswerFailed => 'Nie udało się wysłać odpowiedzi. Spróbuj ponownie.';
-
-  @override
-  String get promptAnswerUnsure => 'Nie przyszło żadne potwierdzenie. Nie wiadomo, czy odpowiedź dotarła.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -11276,12 +11206,6 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'На этот вопрос уже ответили в другом месте, или его срок истёк, поэтому ваш ответ не отправлен.';
-
-  @override
-  String get libreChatAnswerFailed => 'Не удалось отправить ответ. Попробуйте ещё раз.';
-
-  @override
-  String get promptAnswerUnsure => 'Подтверждение не пришло. Неизвестно, дошёл ли ваш ответ.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -12165,12 +12089,6 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => 'Na túto otázku už bolo odpovedané inde alebo jej platnosť vypršala, takže vaša odpoveď nebola odoslaná.';
-
-  @override
-  String get libreChatAnswerFailed => 'Odpoveď sa nepodarilo odoslať. Skúste to znova.';
-
-  @override
-  String get promptAnswerUnsure => 'Neprišlo žiadne potvrdenie. Vaša odpoveď mohla, ale nemusela doraziť.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -13054,12 +12972,6 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => '此问题已在别处回答或已过期，因此你的回答未发送。';
-
-  @override
-  String get libreChatAnswerFailed => '无法发送你的回答，请重试。';
-
-  @override
-  String get promptAnswerUnsure => '没有收到确认。您的回答可能已送达，也可能没有。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -13943,10 +13855,4 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get hermesClarifyAlreadySettled => '此問題已在別處回答或已過期，因此你的回答未傳送。';
-
-  @override
-  String get libreChatAnswerFailed => '無法傳送你的回答，請再試一次。';
-
-  @override
-  String get promptAnswerUnsure => '沒有收到確認。您的回答可能已送達，也可能沒有。';
 }

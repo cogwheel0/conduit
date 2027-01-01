@@ -32,12 +32,14 @@ use gpui_kit::{
 };
 
 use super::console::{self, Console, ConsoleEvent, LinkStatus};
-use super::files::{FilesView, NeedsTerminal};
+use super::files::{FilesView, NeedsTerminal, NotReadAgain};
 use super::viewer::{SESSION_ENDED, handle_is_missing};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::navigation::AreaItem;
 use crate::views::not_loaded;
+use crate::views::sidebar_model::TerminalRow;
 
 /// Settings › Keyboard › "Use Option as Meta Key".
 fn option_as_meta(cx: &App) -> bool {
@@ -250,6 +252,11 @@ impl TerminalPane {
                     this.attach_again(cx);
                 }
             }),
+            cx.subscribe(&files, |this, files, _: &NotReadAgain, cx| {
+                if this.shows_files(cx) {
+                    files.update(cx, |f, cx| f.say_not_read(cx));
+                }
+            }),
             cx.subscribe(
                 &stores.connection,
                 |this, _, e: &ConnectionEvent, cx| match e {
@@ -259,7 +266,7 @@ impl TerminalPane {
                             && this.handle() == Some(changed.handle.as_str())
                         {
                             if changed.files {
-                                this.files.update(cx, |f, cx| f.refresh(cx));
+                                this.files.update(cx, |f, cx| f.follow(cx));
                             }
                             if let Some(ports) = &changed.ports {
                                 this.ports = ports.clone();
@@ -346,6 +353,19 @@ impl TerminalPane {
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// Whether the window shows this page's files: it is kept behind the others.
+    fn shows_files(&self, cx: &App) -> bool {
+        let opens = match self.stores.navigation.read(cx).selected_item() {
+            Some(AreaItem::Terminal(id)) => *id == self.server_id,
+            Some(AreaItem::TerminalServers) => matches!(
+                crate::views::sidebar::terminal_state(&self.stores, cx),
+                TerminalRow::Opens(id) if id == self.server_id
+            ),
+            _ => false,
+        };
+        opens && self.mode == Mode::Files
     }
 
     pub fn ports(&self) -> &[TerminalPort] {

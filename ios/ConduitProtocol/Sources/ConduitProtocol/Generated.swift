@@ -64567,6 +64567,12 @@ let wireEntries: [UInt64] = [
   0xbeb3dac644b6, // name IntentAskOutcome.failed
   0xb53647d62c58, // name IntentAskOutcome.queued
   0x43b3f0c597f0, // name IntentAskOutcome.timedOut
+  0x11afae84bb16, // name RpcErrorArgs.unconfirmed
+  0x68f9acddfed2, // name UiRequestDetail.again
+  0x9e7dfcf0d11e, // name UiRequestDetail.failed
+  0x5d31616fa665, // name UiRequestDetail.given
+  0xa0b0ac67ca9e, // name UiRequestDetail.unconfirmed
+  0x80e3e9417972, // name UiRequestDetail.wait
   0x85dd712cf49d, // route ConduitHttpRoutes.file
   0x6d710ac88ef6, // route ConduitHttpRoutes.modelImage
   0x9c4dce51b940, // route ConduitHttpRoutes.recording

@@ -11121,6 +11121,87 @@
   "artifactNoChanges": "Zmiany wprowadzone tutaj nie są zapisywane, a strona nie może używać Twoich narzędzi. Aby to zrobić, otwórz ją w przeglądarce.",
   "artifactMissingFiles": "Nie udało się tu wczytać niektórych plików tej strony, więc może brakować niektórych części.",
   "artifactLeft": "Ta strona próbowała przejść pod inny adres, co tutaj nie jest możliwe. W tym celu otwórz ją w przeglądarce.",
+  "sidebarLibraryTab": "Biblioteka",
+  "@sidebarLibraryTab": {
+    "description": "Tab title for the Notes tab where the account has artifacts (pages a model made), too. Open WebUI's own word for the two together."
+  },
+  "artifacts": "Artefakty",
+  "@artifacts": {
+    "description": "The sidebar's row below Notes, its page and the Go menu's item: the pages a model made with Open WebUI, which the server keeps. Open WebUI's own name for them."
+  },
+  "artifactsSearch": "Szukaj artefaktów",
+  "@artifactsSearch": {
+    "description": "Artifacts: the placeholder of the field that searches the titles."
+  },
+  "artifactsAll": "Wszystkie",
+  "@artifactsAll": {
+    "description": "Artifacts: the first choice of what the list shows: one's own and those shared with one."
+  },
+  "artifactsMine": "Moje",
+  "@artifactsMine": {
+    "description": "Artifacts: the choice that shows one's own only."
+  },
+  "artifactsShared": "Udostępnione mi",
+  "@artifactsShared": {
+    "description": "Artifacts: the choice that shows other people's that are shared with one."
+  },
+  "artifactsEmpty": "Nie ma jeszcze artefaktów",
+  "@artifactsEmpty": {
+    "description": "Artifacts: in place of the list when there are none."
+  },
+  "artifactsEmptyHint": "Gdy model utworzy dla Ciebie stronę w czacie, na przykład rejestr lub grę, Twój serwer ją przechowa i pojawi się tutaj.",
+  "@artifactsEmptyHint": {
+    "description": "Artifacts: under desktopArtifactsEmpty, how one comes to be there."
+  },
+  "artifactsNoMatch": "Brak pasujących artefaktów.",
+  "@artifactsNoMatch": {
+    "description": "Artifacts: in place of the list when no title matches the search, or none is of the kind chosen."
+  },
+  "artifactsShowAll": "Pokaż wszystkie artefakty",
+  "@artifactsShowAll": {
+    "description": "Artifacts: the button under desktopArtifactsNoMatch that ends the search and shows all."
+  },
+  "artifactsLoadFailed": "Nie udało się wczytać Twoich artefaktów.",
+  "@artifactsLoadFailed": {
+    "description": "Artifacts: the list couldn't be read, with Try Again."
+  },
+  "artifactsOffline": "Twoje artefakty są na Twoim serwerze, który jest teraz nieosiągalny.",
+  "@artifactsOffline": {
+    "description": "Artifacts: the list couldn't be read as the server can't be reached, with Try Again."
+  },
+  "artifactsSignedOut": "Zaloguj się ponownie, aby zobaczyć swoje artefakty.",
+  "@artifactsSignedOut": {
+    "description": "Artifacts: the list couldn't be read as the session ended."
+  },
+  "artifactsNotAllowed": "To konto nie może używać artefaktów na tym serwerze.",
+  "@artifactsNotAllowed": {
+    "description": "Artifacts: the server has them switched off, or doesn't let the account use them."
+  },
+  "artifactDeleteTitle": "Usunąć „{title}”?",
+  "@artifactDeleteTitle": {
+    "description": "Artifacts: the question before one's own is deleted.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "artifactDeleteMessage": "Zostanie usunięty u wszystkich, którym jest udostępniony, razem ze wszystkim, co w nim zapisano. Tej czynności nie można cofnąć.",
+  "@artifactDeleteMessage": {
+    "description": "Artifacts: under desktopArtifactDeleteTitle. What the page saved goes too."
+  },
+  "artifactNotDeleted": "Artefakt nie został usunięty.",
+  "@artifactNotDeleted": {
+    "description": "Artifacts: a notice when the server refused to delete one."
+  },
+  "artifactDeleteOffline": "Twój serwer jest nieosiągalny, więc artefakt mógł nie zostać usunięty.",
+  "@artifactDeleteOffline": {
+    "description": "Artifacts: a notice when the server couldn't be reached while one was being deleted: it may be gone all the same."
+  },
+  "artifactOpen": "Otwórz",
+  "@artifactOpen": {
+    "description": "Artifacts: a row's menu item that opens its page here."
+  },
   "artifactUntitled": "Strona bez tytułu",
   "artifactOffline": "Ta strona jest na Twoim serwerze, który jest teraz nieosiągalny.",
   "artifactSignedOut": "Zaloguj się ponownie, aby otworzyć tę stronę.",

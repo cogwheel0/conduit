@@ -202,7 +202,7 @@ extension StoredPromptAnswers on TurnsService {
     if (_moved(chatId) case final moved?) chatId = await moved;
     final session = await _sessionFor(chatId, account: account);
     _Claim? claim;
-    PromptAlreadySettled? settled;
+    Object? outcome;
     try {
       final running = session.turn;
       if (running != null &&
@@ -248,15 +248,17 @@ extension StoredPromptAnswers on TurnsService {
               answers: answers,
               isMounted: () => !session.scope.isDisposed,
             );
-          } on PromptAlreadySettled catch (error) {
-            settled = error;
+          } on Object catch (error) {
+            if (error is PromptAlreadySettled || answerMayHaveArrived(error)) {
+              outcome = error;
+            }
             rethrow;
           }
         },
       );
     } on RpcError {
       // A turn that doesn't start is told in the windows' words.
-      if (settled case final before?) throw before;
+      if (outcome case final told?) throw told;
       rethrow;
     } finally {
       claim?.end();

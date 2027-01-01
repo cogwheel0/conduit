@@ -1264,7 +1264,6 @@
   "desktopAccountUnknownOutcome": "Zmena účtu sa skončila, ale táto verzia Conduitu nevie určiť ako. Skontrolujte zoznam účtov.",
   "desktopAdd": "Pridať",
   "desktopAllModels": "Všetky modely",
-  "desktopAnswering": "Odosiela sa odpoveď…",
   "desktopApprovalFailed": "Vaša odpoveď nedorazila. Skúste to znova.",
   "desktopApprovalUnsupportedBody": "Na túto požiadavku tu zatiaľ nemožno odpovedať. Odpovedzte v Conduite v telefóne alebo v Open WebUI na webe, prípadne ju zatvorte.",
   "desktopApprovalUnsupportedTitle": "Odpovedzte na inom zariadení",
