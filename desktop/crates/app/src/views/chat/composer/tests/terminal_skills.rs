@@ -404,4 +404,18 @@ fn a_skill_the_model_cannot_use_is_said(cx: &mut TestAppContext) {
     assert!(goes_to(false, cx).is_empty(), "said twice");
     assert!(goes_to(true, cx).is_empty());
     assert_eq!(goes_to(false, cx), [text]);
+
+    // Another chat opens, on such a model: the skill stays behind with its words.
+    assert!(goes_to(true, cx).is_empty());
+    daemon.returns::<conduit_protocol::methods::DraftsGet>(conduit_protocol::Draft::default());
+    let words = value(&view, cx);
+    store.update(cx, |s, cx| {
+        let other = crate::stores::composer::DraftKey {
+            chat_id: Some("c2".into()),
+            folder_id: None,
+        };
+        s.switch_draft(Some(other), &words, cx)
+    });
+    assert!(goes_to(false, cx).is_empty());
+    assert_eq!(value(&view, cx), "");
 }
