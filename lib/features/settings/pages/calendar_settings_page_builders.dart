@@ -473,13 +473,20 @@ buildCalendarEventPage(
       else if (state.detail != CalendarEventDetail.gone)
         NativeSheetSectionConfig(
           items: [
-            _note(
-              '$pageId-read-only',
-              invited
-                  ? l10n.calendarEventReadOnly
-                  : l10n.calendarEventReadOnlyNotInvited,
-              'lock',
-            ),
+            if (state.unsure)
+              _note(
+                '$pageId-unsure',
+                l10n.calendarLoadFailed,
+                'exclamationmark.triangle',
+              )
+            else
+              _note(
+                '$pageId-read-only',
+                invited
+                    ? l10n.calendarEventReadOnly
+                    : l10n.calendarEventReadOnlyNotInvited,
+                'lock',
+              ),
           ],
         ),
     ],
