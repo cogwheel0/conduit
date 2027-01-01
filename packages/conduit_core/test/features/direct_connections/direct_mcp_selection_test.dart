@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
@@ -52,6 +53,58 @@ void main() {
       expect(container.read(toolIdsInUseProvider), picked);
     });
   }
+
+  test('what goes with a turn goes by the model that answers it, and a chat of '
+      'its own says itself what goes', () {
+    final registry = DirectModelRegistry();
+    final models = registry.replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'marsh',
+        name: 'Marsh',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://marsh.example',
+      ),
+      [
+        DirectRemoteModel(
+          id: 'searches-itself',
+          capabilities: const {'ollama_cloud': true, 'web_search': true},
+        ),
+        DirectRemoteModel(id: 'plain'),
+      ],
+    );
+    final overrides = [
+      directModelRegistryProvider.overrideWithValue(registry),
+      apiServiceProvider.overrideWithValue(null),
+    ];
+    final container = ProviderContainer(
+      overrides: [
+        ...overrides,
+        selectedModelProvider.overrideWithValue(models.last),
+        chatPicksSessionProvider.overrideWith(_Picks.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    void chosen(ProviderContainer chat) {
+      chat.read(selectedToolIdsProvider.notifier).set(picked);
+      chat.read(webSearchEnabledProvider.notifier).set(true);
+    }
+
+    chosen(container);
+    expect(container.read(toolIdsInUseProvider), picked);
+    expect(toolIdsInUseFor(container.read, models.first), ['calculator']);
+    expect(toolIdsInUseFor(container.read, models.last), picked);
+
+    final chat = ProviderContainer(
+      parent: container,
+      overrides: [
+        selectedToolIdsProvider.overrideWith(SelectedToolIds.new),
+        ...chatSessionScopedMcpOverrides(),
+      ],
+    );
+    addTearDown(chat.dispose);
+    chosen(chat);
+    expect(toolIdsInUseFor(chat.read, models.first), picked);
+  });
 
   test('the MCP servers rest, too, as another model is picked whose provider '
       'searches itself', () {

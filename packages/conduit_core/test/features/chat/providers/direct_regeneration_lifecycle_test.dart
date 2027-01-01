@@ -22,6 +22,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_completio
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
@@ -231,6 +232,7 @@ _makeDirectRegenerationContainer({
   String remoteModelId = 'model-one',
   bool isMultimodal = false,
   Map<String, dynamic> capabilities = const {},
+  Map<String, dynamic>? composerCapabilities,
   DirectConnectionProfilesController Function(DirectConnectionProfile)?
   profilesController,
   DirectRunRegistry? runRegistry,
@@ -238,20 +240,28 @@ _makeDirectRegenerationContainer({
 }) {
   final profile = _profileOne;
   final modelRegistry = DirectModelRegistry();
-  final model = modelRegistry.replaceProfileModels(profile, [
+  final models = modelRegistry.replaceProfileModels(profile, [
     DirectRemoteModel(
       id: remoteModelId,
       isMultimodal: isMultimodal,
       capabilities: capabilities,
     ),
-  ]).single;
+    if (composerCapabilities != null)
+      DirectRemoteModel(
+        id: 'composer-model',
+        capabilities: composerCapabilities,
+      ),
+  ]);
+  final model = models.first;
   final effectiveRunRegistry = runRegistry ?? DirectRunRegistry();
   final container = ProviderContainer(
     overrides: [
       activeConversationProvider.overrideWith(
         _TestActiveConversationNotifier.new,
       ),
-      selectedModelProvider.overrideWithValue(model),
+      selectedModelProvider.overrideWithValue(models.last),
+      if (composerCapabilities != null)
+        modelsProvider.overrideWithBuild((_, _) => models),
       reviewerModeProvider.overrideWithValue(false),
       apiServiceProvider.overrideWithValue(null),
       socketServiceProvider.overrideWithValue(null),
@@ -314,6 +324,53 @@ void main() {
         ),
       ),
     );
+  });
+
+  test("an answer given again goes with its own model's search, also where the "
+      "composer's model has a picked MCP server beside its own", () async {
+    final adapter = _RecordingDirectAdapter();
+    final setup = _makeDirectRegenerationContainer(
+      adapter: adapter,
+      capabilities: const {'ollama_cloud': true, 'web_search': true},
+      composerCapabilities: const {},
+      extraOverrides: [
+        webSearchEnabledProvider.overrideWithBuild((_, _) => true),
+      ],
+    );
+    final container = setup.container;
+    container.read(selectedToolIdsProvider.notifier).set(['local_mcp:lantern']);
+    expect(container.read(toolIdsInUseProvider), ['local_mcp:lantern']);
+    final now = DateTime.utc(2026, 7, 15);
+    final chat = Conversation(
+      id: 'local:own-model',
+      title: 'Lamps',
+      createdAt: now,
+      updatedAt: now,
+      model: setup.model.id,
+      messages: [
+        ChatMessage(id: 'q', role: 'user', content: 'Which lamp?', timestamp: now),
+        ChatMessage(
+          id: 'a',
+          role: 'assistant',
+          content: 'The old one',
+          timestamp: now,
+          model: setup.model.id,
+        ),
+      ],
+      metadata: _toldProfileOne,
+    );
+    container.read(activeConversationProvider.notifier).set(chat);
+    container.read(chatMessagesProvider.notifier).setMessages(chat.messages);
+
+    await regenerateMessage(
+      container,
+      'Which lamp?',
+      null,
+      model: TurnModel.chosenNow(container, chat),
+    );
+
+    expect(adapter.lastRequest?.remoteModelId, 'model-one');
+    expect(adapter.lastRequest?.enableWebSearch, isTrue);
   });
 
   for (final searches in [true, false]) {

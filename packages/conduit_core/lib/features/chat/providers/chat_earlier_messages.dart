@@ -534,8 +534,7 @@ _directSwitches(
           imageGenerationAvailableFor(ref.read, route.model),
   toolIds: [
     for (final id
-        in choices?.toolIds ??
-            ref.read(toolIdsInUseProvider) as List<String>)
+        in choices?.toolIds ?? toolIdsInUseFor(ref.read, route.model))
       if (id.startsWith(kDirectMcpToolIdPrefix)) id,
   ],
 );
@@ -619,7 +618,7 @@ Future<void>? readyToTakeEarlierMessages(
   if (earlierMessagesNotSent(ref, model: asked) == null) return null;
   final choices = yes._choices ??= (
     toolIds: List.unmodifiable(
-      toolIds ?? ref.read(toolIdsInUseProvider) as List<String>,
+      toolIds ?? toolIdsInUseFor(ref.read, asked),
     ),
     terminalId: ref.read(selectedTerminalIdProvider) as String?,
     webSearch:
