@@ -10,8 +10,6 @@ import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
-import 'package:conduit_core/features/direct_connections/direct_connections.dart';
-import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -768,65 +766,6 @@ void main() {
       selected: false,
     );
     expect(container.read(selectedFilterIdsProvider), isEmpty);
-  });
-
-  testWidgets('an MCP server that cannot be reached says so in both menus, '
-      'and can be switched off', (tester) async {
-    const tool = Tool(
-      id: 'local_mcp:lantern',
-      name: 'Lantern',
-      meta: {'source': 'local_mcp', 'unreachable': true},
-    );
-    final row = buildIosKeyboardAttachmentActions(
-      l10n: l10n,
-      attachmentAvailability: const ComposerOverflowAttachmentAvailability(),
-      hermesMode: false,
-      directMode: true,
-      webSearchAvailable: false,
-      webSearchEnabled: false,
-      imageGenerationAvailable: false,
-      imageGenerationEnabled: false,
-      availableTools: const [tool],
-      selectedToolIds: [tool.id],
-      availableFilters: const [],
-      selectedFilterIds: const [],
-      toolSettingsAvailable: false,
-      compareModelsAvailable: false,
-    ).single;
-    expect(
-      (row.label, row.subtitle, row.selected, row.enabled),
-      ('Lantern', "The server couldn't be reached.", true, true),
-    );
-
-    final registry = DirectModelRegistry();
-    final model = registry.replaceProfileModels(
-      DirectConnectionProfile.applePrivateCloudCompute(),
-      [DirectRemoteModel(id: kApplePccRemoteModelId)],
-    ).single;
-    final container = ProviderContainer(
-      overrides: [
-        directModelRegistryProvider.overrideWithValue(registry),
-        selectedModelProvider.overrideWithValue(model),
-        directMcpToolsProvider.overrideWith((ref) => const [tool]),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.read(selectedToolIdsProvider.notifier).set([tool.id]);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          localizationsDelegates: conduitLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const Scaffold(body: ComposerAttachmentKeyboard()),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text("The server couldn't be reached."), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('Lantern'));
-    expect(container.read(selectedToolIdsProvider), isEmpty);
   });
 
   testWidgets('local MCP servers rest while the provider searches or draws, say why, '

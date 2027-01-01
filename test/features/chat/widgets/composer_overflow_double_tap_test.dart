@@ -1,4 +1,9 @@
+import 'dart:io' show SocketException;
+
+import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -92,6 +97,81 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
+  for (final direct in [true, false]) {
+    testWidgets('an MCP server that is away is ${direct ? 'asked again as the menu '
+          'opens, not as it closes' : 'not asked from a chat of another kind'}',
+        (tester) async {
+      final registry = DirectModelRegistry();
+      final model = registry.replaceProfileModels(
+        DirectConnectionProfile.applePrivateCloudCompute(),
+        [DirectRemoteModel(id: kApplePccRemoteModelId)],
+      ).single;
+      var asked = 0;
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          directModelRegistryProvider.overrideWithValue(registry),
+          directModelDiscoveryProvider.overrideWith(_FixedDiscoveryController.new),
+          selectedModelProvider.overrideWithValue(
+            direct ? model : const Model(id: 'kettle', name: 'Kettle'),
+          ),
+          apiServiceProvider.overrideWithValue(null),
+          toolsListProvider.overrideWith(_NoTools.new),
+          webSearchAvailableProvider.overrideWithValue(false),
+          imageGenerationAvailableProvider.overrideWithValue(false),
+          secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+          directMcpSessionBuilderProvider.overrideWithValue((_) async {
+            asked++;
+            throw const SocketException('gone');
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(directMcpServersProvider.notifier).upsert(
+        DirectMcpServer(
+          id: 'lantern',
+          name: 'Lantern',
+          endpoint: 'https://lantern.example/mcp',
+        ),
+      );
+      // A Direct chat has read the list before.
+      container.listen(directMcpToolsProvider, (_, _) {});
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: ModernChatInput(onSendMessage: (_) {}),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(asked, 1);
+
+      final button = find.byKey(const ValueKey('composer-overflow-button'));
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(ComposerAttachmentKeyboard), findsOneWidget);
+      expect(asked, direct ? 2 : 1);
+
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(ComposerAttachmentKeyboard), findsNothing);
+      expect(asked, direct ? 2 : 1);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 1));
+    });
+  }
+
   testWidgets("the menu says why an MCP server that was on is off, and a press has it "
       'on again', (tester) async {
     final registry = DirectModelRegistry();
@@ -148,4 +228,9 @@ final class _FixedDiscoveryController extends DirectModelDiscoveryController {
   @override
   Future<DirectModelDiscoveryState> build() async =>
       DirectModelDiscoveryState();
+}
+
+class _NoTools extends ToolsList {
+  @override
+  Future<List<Tool>> build() async => const [];
 }

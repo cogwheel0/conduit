@@ -8380,7 +8380,7 @@
   "directMcpTestSucceeded": "{count, plural, =1{Connected — 1 tool found.} other{Connected — {count} tools found.}}",
   "@directMcpTestSucceeded": {"description":"Successful MCP connection test result with the listed tool count.","placeholders":{"count":{"type":"int"}}},
   "directMcpTestFailed": "Could not list tools from this MCP server.",
-  "@directMcpTestFailed": {"description":"Error shown when an MCP connection test fails."},
+  "@directMcpTestFailed": {"description":"Error shown when an MCP connection test fails. Also the line under an MCP server in the chat's + menu that was reached but whose tools can't be used."},
   "directMcpSaveFailed": "Could not save this MCP server.",
   "@directMcpSaveFailed": {"description":"Error shown when an MCP server cannot be saved."},
   "directMcpLoadFailed": "Could not load MCP servers from secure storage.",

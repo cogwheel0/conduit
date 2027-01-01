@@ -439,6 +439,8 @@ List<ComposerOverflowItem> buildComposerOverflowToolItems({
             : restingTools[tool.id] ??
                   (directMcpToolIsAway(tool)
                       ? l10n.pushFailureServerUnreachable
+                      : directMcpToolIsUnlisted(tool)
+                      ? l10n.directMcpTestFailed
                       : composerOverflowToolDescription(tool)),
         cupertinoIcon: composerOverflowToolCupertinoIcon(tool),
         materialIcon: composerOverflowToolMaterialIcon(tool),

@@ -3632,7 +3632,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     List<IosKeyboardAttachmentActionConfig> nativeActions,
   ) async {
     ConduitHaptics.selectionClick();
-    askDirectMcpServersAgain(ProviderScope.containerOf(context, listen: false));
+    final model = _model(ref.read);
+    if (!_isNativeAttachmentPanelVisible &&
+        !_isFallbackAttachmentPanelVisible &&
+        model != null &&
+        hasReservedDirectIdentity(model)) {
+      askDirectMcpServersAgain(ProviderScope.containerOf(context, listen: false));
+    }
 
     if (!kIsWeb && Platform.isIOS && nativeActions.isNotEmpty) {
       // These actions were built by the latest build, for its account.
