@@ -8291,9 +8291,8 @@ pub struct ComposerSearch {
     #[serde(default)]
     pub query: String,
     /// For `skills.search`: asks for the skills on this chat's Open Terminal
-    /// alone, each marked `SkillSummary.onTerminal`. Rows without the mark are
-    /// the answer of a host that doesn't know this field: the server's skills,
-    /// which a search without it lists.
+    /// alone, each marked `SkillSummary.onTerminal`. A search without it lists
+    /// the server's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_terminal_of: Option<ComposerOptionsQuery>,
 }

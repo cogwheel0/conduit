@@ -18838,9 +18838,8 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
 public struct ComposerSearch: Codable, Equatable, Sendable {
   public var query: String
   /// For `skills.search`: asks for the skills on this chat's Open Terminal
-  /// alone, each marked [SkillSummary.onTerminal]. Rows without the mark are
-  /// the answer of a host that doesn't know this field: the server's skills,
-  /// which a search without it lists.
+  /// alone, each marked [SkillSummary.onTerminal]. A search without it lists
+  /// the server's.
   public var onTerminalOf: ComposerOptionsQuery?
 
   public init(

@@ -166,22 +166,15 @@ fn the_arrow_keys_keep_the_lit_row_in_view(cx: &mut TestAppContext) {
     }
 }
 
-/// A machine that fails, and a daemon that knows no machine's skills and
-/// answers with the server's: the menu is as it was before there were any.
+/// A machine that fails: the menu is as it was before there were any.
 #[gpui_kit::test]
 fn without_a_machines_answer_the_servers_skills_stay(cx: &mut TestAppContext) {
-    let older = serde_json::json!({"items": [{"id": "tide-tables", "name": "Tide Tables"}]});
-    for machine in [
-        Err(conduit_daemon::RpcError::new(
-            conduit_protocol::ErrorCode::ConnectionFailed,
-        )),
-        Ok(older),
-    ] {
-        let daemon = daemon_with(machine);
-        let (view, cx, _) = typed("$", &daemon, cx);
-        assert_eq!(daemon.calls::<SkillsSearch>().len(), 2);
-        assert_eq!(rows(&view, cx), [(None, "Tide Tables".to_string())]);
-    }
+    let daemon = daemon_with(Err(conduit_daemon::RpcError::new(
+        conduit_protocol::ErrorCode::ConnectionFailed,
+    )));
+    let (view, cx, _) = typed("$", &daemon, cx);
+    assert_eq!(daemon.calls::<SkillsSearch>().len(), 2);
+    assert_eq!(rows(&view, cx), [(None, "Tide Tables".to_string())]);
 }
 
 /// That nothing matches is known only once the machine has answered too.
@@ -218,4 +211,128 @@ fn a_menu_opened_again_lists_no_other_machines_skills(cx: &mut TestAppContext) {
     machine.release();
     cx.run_until_parked();
     assert_eq!(rows(&view, cx).len(), 2);
+}
+
+/// The machine answers first and a skill of its is lit: as the server's rows come
+/// above, it stays lit and in view, and Enter takes that one.
+#[gpui_kit::test]
+fn the_lit_skill_stays_lit_as_rows_come_above_it(cx: &mut TestAppContext) {
+    let named = |of: &str, machine: bool| {
+        let items: Vec<_> = (0..8)
+            .map(|n| {
+                serde_json::json!({
+                    "id": format!("{of}{n}"), "name": format!("{of} {n}"), "onTerminal": machine
+                })
+            })
+            .collect();
+        serde_json::json!({ "items": items })
+    };
+    for (keys, lit) in [("", "chart 0"), ("down down", "chart 2"), ("up", "chart 7")] {
+        let daemon = FakeDaemon::new();
+        let (server, machine) = (named("tide", false), named("chart", true));
+        daemon.on::<SkillsSearch>(move |params| {
+            Ok(match params["onTerminalOf"].is_object() {
+                true => machine.clone(),
+                false => server.clone(),
+            })
+        });
+        let held = daemon.hold::<SkillsSearch>();
+        let (view, cx, _) = typed("$", &daemon, cx);
+        answers(true, &daemon, &held, cx);
+        assert_eq!(rows(&view, cx).len(), 8);
+        cx.simulate_keystrokes(keys);
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(rows(&view, cx).len(), 16);
+        let menu = cx.debug_bounds("composer-menu").expect("the menu");
+        let row = cx.debug_bounds("composer-menu-lit").expect("a lit row");
+        assert!(
+            menu.top() <= row.top() && row.bottom() <= menu.bottom(),
+            "{lit}: {row:?} in {menu:?}"
+        );
+        cx.simulate_keystrokes("enter");
+        assert_eq!(value(&view, cx), format!("${lit} "));
+    }
+}
+
+/// Each model's machine has a skill named after it.
+fn per_model(
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Entity<ChatComposer>, &mut VisualTestContext) {
+    let daemon = FakeDaemon::new();
+    daemon.on::<SkillsSearch>(|params| {
+        let model = &params["onTerminalOf"]["modelId"];
+        Ok(match model.as_str() {
+            Some(id) => serde_json::json!({"items": [
+                {"id": format!("terminal:{id}"), "name": format!("Of {id}"), "onTerminal": true}
+            ]}),
+            None => serde_json::json!({"items": []}),
+        })
+    });
+    let (view, cx, _) = typed("", &daemon, cx);
+    (daemon, view, cx)
+}
+
+fn names(view: &Entity<ChatComposer>, cx: &mut VisualTestContext) -> Vec<String> {
+    rows(view, cx).into_iter().map(|(_, name)| name).collect()
+}
+
+/// Names `id` with `@` for the next message, or takes that back.
+fn at_model(id: Option<&str>, view: &Entity<ChatComposer>, cx: &mut VisualTestContext) {
+    let model = id.map(|id| {
+        serde_json::from_value(serde_json::json!({"id": id, "name": id})).expect("a model")
+    });
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    store.update(cx, |s, cx| s.set_mention(model, cx));
+    cx.run_until_parked();
+}
+
+/// The model named with `@` is the one whose machine the next message runs on.
+#[gpui_kit::test]
+fn the_machine_is_the_one_of_the_model_named_for_the_message(cx: &mut TestAppContext) {
+    let (_, view, cx) = per_model(cx);
+    at_model(Some("wren"), &view, cx);
+    cx.simulate_input("$");
+    wait(cx);
+    assert_eq!(names(&view, cx), ["Of wren"]);
+}
+
+/// The model is changed while the menu is open: the rows of the machine before go at
+/// once, its late answer isn't taken, and the other machine is asked by itself.
+#[gpui_kit::test]
+fn another_model_while_the_menu_is_open_takes_its_own_machine(cx: &mut TestAppContext) {
+    let (daemon, view, cx) = per_model(cx);
+    cx.simulate_input("$");
+    wait(cx);
+    assert_eq!(names(&view, cx), ["Of k"]);
+
+    at_model(Some("wren"), &view, cx);
+    assert!(names(&view, cx).is_empty());
+    let late = daemon.hold::<SkillsSearch>();
+    wait(cx);
+    at_model(Some("heron"), &view, cx);
+    late.release();
+    cx.run_until_parked();
+    assert!(
+        names(&view, cx).is_empty(),
+        "the late answer of the one before"
+    );
+    wait(cx);
+    assert_eq!(names(&view, cx), ["Of heron"]);
+
+    // Picked for the chat, not for one message.
+    at_model(None, &view, cx);
+    daemon.returns::<conduit_protocol::methods::ModelsList>(conduit_protocol::ModelList {
+        models: ["k", "egret"]
+            .map(|id| {
+                serde_json::from_value(serde_json::json!({"id": id, "name": id})).expect("a model")
+            })
+            .to_vec(),
+        selected_id: Some("egret".into()),
+        ..Default::default()
+    });
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    store.update(cx, |s, cx| s.refresh_models(cx));
+    wait(cx);
+    assert_eq!(names(&view, cx), ["Of egret"]);
 }

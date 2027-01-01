@@ -8,6 +8,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -45,6 +46,11 @@ class _Web implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+final class _NoModel extends SelectedModel {
+  @override
+  Model? build() => null;
 }
 
 final class _Chosen extends SelectedTerminalId {
@@ -104,6 +110,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         apiServiceProvider.overrideWithValue(api),
+        selectedModelProvider.overrideWith(_NoModel.new),
         terminalServiceProvider.overrideWithValue(TerminalService(api)),
         terminalSkillsSupportedProvider.overrideWithValue(supported),
         terminalSessionScopeIdProvider.overrideWithValue('chat-1'),
@@ -207,6 +214,30 @@ void main() {
     web.server.complete(null);
     web.terminal.complete(const <Object>[]);
     await check(found.toList()).throws<DioException>();
+  });
+
+  test('a model whose terminal is switched off has no machine\'s', () async {
+    final (found, container) = search('');
+    container
+        .read(selectedModelProvider.notifier)
+        .set(
+          const Model(
+            id: 'quiet',
+            name: 'Quiet',
+            metadata: {
+              'info': {
+                'meta': {
+                  'capabilities': {'terminal': false},
+                },
+              },
+            },
+          ),
+        );
+    web.server.complete(ofServer);
+    web.terminal.complete(ofTerminal);
+    check(await found.toList()).deepEquals([
+      ['tide-tables|Tide Tables'],
+    ]);
   });
 
   test(

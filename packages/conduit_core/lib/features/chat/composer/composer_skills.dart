@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show ComposerAvailabilityRead;
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show terminalIdForModelRequest;
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
@@ -60,7 +62,11 @@ typedef SkillsMachine = ({TerminalServerInfo server, String scope});
 
 Future<SkillsMachine?> _machineOfChat(ComposerAvailabilityRead read) async {
   final scope = read(terminalSessionScopeIdProvider);
-  final chosen = read(selectedTerminalIdProvider);
+  final chosen = terminalIdForModelRequest(
+    read(selectedModelProvider),
+    selectedTerminalId: read(selectedTerminalIdProvider),
+  );
+  if (chosen == null) return null;
   final server = await read(terminalSelectedServerProvider.future);
   // Another stands in for one that is gone, but the turns name the one chosen.
   return server == null || !server.isNamed(chosen)

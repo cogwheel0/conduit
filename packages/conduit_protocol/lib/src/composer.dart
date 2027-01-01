@@ -461,9 +461,8 @@ abstract class ComposerSearch with _$ComposerSearch {
     @Default('') String query,
 
     /// For `skills.search`: asks for the skills on this chat's Open Terminal
-    /// alone, each marked [SkillSummary.onTerminal]. Rows without the mark are
-    /// the answer of a host that doesn't know this field: the server's skills,
-    /// which a search without it lists.
+    /// alone, each marked [SkillSummary.onTerminal]. A search without it lists
+    /// the server's.
     ComposerOptionsQuery? onTerminalOf,
   }) = _ComposerSearch;
 

@@ -10,6 +10,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -52,6 +53,7 @@ final class _Web implements HttpClientAdapter {
       '/api/v1/terminals/' => [
         {'id': 'quay', 'name': 'Quay'},
         {'id': 'loom', 'name': 'Loom room'},
+        {'id': 'wheel', 'name': 'Wheel', 'scope': 'model'},
         {
           'id': 'kiln',
           'name': 'Kiln',
@@ -95,6 +97,12 @@ final class _Web implements HttpClientAdapter {
       '/api/v1/terminals/quay/skills' => [
         {'id': 'terminal:chart', 'name': 'Chart'},
       ],
+      '/api/v1/terminals/wheel/skills' => [
+        {
+          'id': 'terminal:${options.headers['X-Terminal-Model-Id']}',
+          'name': 'Turn',
+        },
+      ],
       '/api/v1/terminals/loom/skills' => [
         {'id': 'terminal:weave', 'name': 'Weave'},
       ],
@@ -118,6 +126,39 @@ final class _NoFolders extends Folders {
   Future<List<Folder>> build() async => const [];
 }
 
+const _tide = Model(id: 'tide', name: 'Tide');
+
+final class _Models extends Models {
+  @override
+  Future<List<Model>> build() async => const [
+    _tide,
+    Model(
+      id: 'quiet',
+      name: 'Quiet',
+      metadata: {
+        'info': {
+          'meta': {
+            'capabilities': {'terminal': false},
+          },
+        },
+      },
+    ),
+  ];
+}
+
+final class _Tide extends SelectedModel {
+  @override
+  Model? build() => _tide;
+}
+
+Conversation _chat(String id, {String? folderId}) => Conversation(
+  id: id,
+  title: 'Tides',
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+  folderId: folderId,
+);
+
 final class _Quay extends SelectedTerminalId {
   @override
   String? build() => 'quay';
@@ -126,6 +167,7 @@ final class _Quay extends SelectedTerminalId {
 void main() {
   late _Web web;
   late ComposerService composer;
+  late ProviderContainer container;
   late List<String> askedOwn;
 
   setUp(() async {
@@ -151,7 +193,7 @@ void main() {
     );
     api.dio.httpClientAdapter = web;
     addTearDown(api.dispose);
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         socketServiceProvider.overrideWithValue(null),
         apiServiceProvider.overrideWithValue(api),
@@ -161,23 +203,25 @@ void main() {
         foldersProvider.overrideWith(_NoFolders.new),
         selectedTerminalIdProvider.overrideWith(_Quay.new),
         terminalSkillsSupportedProvider.overrideWithValue(true),
+        modelsProvider.overrideWith(_Models.new),
+        selectedModelProvider.overrideWith(_Tide.new),
       ],
     );
     addTearDown(container.dispose);
     composer = ComposerService(
       container,
-      readChat: (id) async => Conversation(
-        id: id,
-        title: 'Tides',
-        createdAt: DateTime.utc(2026),
-        updatedAt: DateTime.utc(2026),
-        folderId: switch (id) {
-          'in-shed' => 'shed',
-          'in-yard' => 'yard',
-          _ => null,
-        },
-      ),
+      readChat: (id) async => id == 'unread'
+          ? throw StateError('offline')
+          : _chat(
+              id,
+              folderId: switch (id) {
+                'in-shed' => 'shed',
+                'in-yard' => 'yard',
+                _ => null,
+              },
+            ),
     );
+    await container.read(modelsProvider.future);
   });
 
   test('a search that names no chat lists the server\'s alone', () async {
@@ -248,6 +292,24 @@ void main() {
           null,
         ),
         (
+          'a saved chat that can\'t be read: none, as its folder isn\'t known',
+          const ComposerOptionsQuery(chatId: 'unread'),
+          null,
+          null,
+        ),
+        (
+          'a model whose terminal is switched off: none',
+          const ComposerOptionsQuery(modelId: 'quiet'),
+          null,
+          null,
+        ),
+        (
+          'such a model in a folder with a machine: none',
+          const ComposerOptionsQuery(modelId: 'quiet', folderId: 'shed'),
+          null,
+          null,
+        ),
+        (
           'a coding agent: the machine it is on',
           const ComposerOptionsQuery(modelId: 'agent:loom:claude-code:tide'),
           weave,
@@ -262,6 +324,27 @@ void main() {
       // The server's own are another search's.
       check(web.asked.where((it) => it.uri.path == '/api/v1/skills/list'))
           .isEmpty();
+    });
+  }
+
+  for (final (what, chat, made) in [
+    ('the model named', const ComposerOptionsQuery(modelId: 'quiet'), null),
+    ('the model named', const ComposerOptionsQuery(modelId: 'tide'), 'tide'),
+    (
+      'the account\'s, where the open chat names none',
+      const ComposerOptionsQuery(chatId: 'open'),
+      'tide',
+    ),
+    ('none, where a new chat shows none', const ComposerOptionsQuery(), null),
+  ]) {
+    test('a terminal made for each model is that of $what: $made', () async {
+      container.read(selectedTerminalIdProvider.notifier).set('wheel');
+      if (chat.chatId == 'open') {
+        container.read(activeConversationProvider.notifier).set(_chat('open'));
+      }
+      final found = await composer.skills('', onTerminalOf: chat);
+      check([for (final skill in found.items) skill.id])
+          .deepEquals([if (made != null) 'terminal:$made']);
     });
   }
 }

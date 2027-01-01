@@ -162,6 +162,9 @@ struct Menu {
     trigger: Trigger,
     highlighted: usize,
     scroll: gpui_kit::ScrollHandle,
+    /// The skill lit, by its id, and whether there were rows ([`lit_row`]).
+    lit: Option<String>,
+    had_rows: bool,
 }
 
 /// What choosing a menu entry does.
@@ -250,6 +253,7 @@ mod comparison;
 mod empty_menu;
 mod given;
 pub(crate) mod keyboard;
+mod lit_row;
 mod outside;
 mod picker;
 mod picker_menu;
@@ -567,6 +571,7 @@ impl ChatComposer {
                 {
                     this.menu = None;
                 }
+                this.follow_skills(cx);
                 cx.notify()
             }),
             // The menu and picker keys, ahead of the text field's own; ⌘↩
@@ -1555,16 +1560,19 @@ impl ChatComposer {
             _ => {}
         }
         self.menu = trigger.map(|trigger| {
-            let (highlighted, scroll) = (self.menu.as_ref())
+            let (highlighted, scroll, lit) = (self.menu.as_ref())
                 .filter(|m| m.trigger.kind == trigger.kind && m.trigger.query == trigger.query)
-                .map(|m| (m.highlighted, m.scroll.clone()))
+                .map(|m| (m.highlighted, m.scroll.clone(), m.lit.clone()))
                 .unwrap_or_default();
             Menu {
                 trigger,
                 highlighted,
                 scroll,
+                lit,
+                had_rows: false,
             }
         });
+        self.menu_opened(cx);
         cx.notify();
     }
 
@@ -1825,6 +1833,7 @@ impl ChatComposer {
         match key {
             "up" | "down" => {
                 menu.highlighted = menu_step(key, menu.highlighted, len);
+                self.light_row(cx);
                 self.show_menu_row(cx);
                 self.announce_menu_row(cx);
             }
@@ -1842,31 +1851,6 @@ impl ChatComposer {
         }
         cx.notify();
         true
-    }
-
-    /// Scrolls the open menu to its highlighted row, as [`Self::menu_view`]
-    /// lays the rows out: under one heading, or each group under its own.
-    fn show_menu_row(&self, cx: &mut Context<Self>) {
-        let Some(menu) = &self.menu else {
-            return;
-        };
-        let entries = self.entries(cx);
-        let mut headings = 0;
-        let mut group = None;
-        for entry in entries.iter().take(menu.highlighted + 1) {
-            if entry.group.is_some() && entry.group != group {
-                group = entry.group.clone();
-                headings += 1;
-            }
-        }
-        if entries.iter().all(|e| e.group.is_none()) {
-            headings = 1;
-        }
-        // The first row brings its heading along.
-        menu.scroll.scroll_to_item(match menu.highlighted {
-            0 => 0,
-            row => row + headings,
-        });
     }
 
     /// Speaks the open `/`, `@`, `#` or `$` menu's highlighted row and its
@@ -7004,13 +6988,10 @@ mod tests {
     #[gpui_kit::test]
     fn a_picked_skill_is_a_token_and_goes_out_as_a_mention(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<conduit_protocol::methods::SkillsSearch>(conduit_protocol::SkillList {
-            items: vec![SkillSummary {
-                id: "plain-english".into(),
-                name: "Plain English".into(),
-                description: None,
-                on_terminal: false,
-            }],
+        daemon.on::<conduit_protocol::methods::SkillsSearch>(|params| {
+            let of_machine = params["onTerminalOf"].is_object();
+            let skill = serde_json::json!({"id": "plain-english", "name": "Plain English"});
+            Ok(serde_json::json!({"items": if of_machine { vec![] } else { vec![skill] }}))
         });
         let (view, cx, seen) = composer_with(&daemon, cx);
         set_options(

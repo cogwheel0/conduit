@@ -40,8 +40,16 @@ impl ComposerStore {
         self.search_terminal_skills(query, cx);
     }
 
-    fn search_terminal_skills(&mut self, query: &str, cx: &mut Context<Self>) {
-        let key = (query.to_string(), self.options_key());
+    /// The chat as its next message goes out: that one's machine is asked.
+    fn machine_key(&self) -> OptionsKey {
+        let (chat, _, folder, temporary) = self.options_key();
+        (chat, self.turn_model(), folder, temporary)
+    }
+
+    /// Asks the machine, unless it was asked for these words, this chat and this
+    /// model: also as the model is changed while the menu is open.
+    pub(crate) fn search_terminal_skills(&mut self, query: &str, cx: &mut Context<Self>) {
+        let key = (query.to_string(), self.machine_key());
         if self.terminal_skills.asked.as_ref() == Some(&key) {
             return;
         }
@@ -72,11 +80,9 @@ impl ComposerStore {
                         task.detach();
                     }
                     skills.rows = match result {
-                        // An older daemon answers with the server's.
-                        Ok(list) => list.items.into_iter().filter(|i| i.on_terminal).collect(),
+                        Ok(list) => list.items,
                         Err(e) => {
                             log::info!("the terminal's skills: {e}");
-                            skills.asked = None;
                             vec![]
                         }
                     };
@@ -86,9 +92,13 @@ impl ComposerStore {
         ));
     }
 
-    /// The skills on the chat's machine that match what was typed.
+    /// The skills on the chat's machine that match what was typed: none of the
+    /// machine of a model chosen before.
     pub fn terminal_skills(&self) -> &[SkillSummary] {
-        &self.terminal_skills.rows
+        match &self.terminal_skills.asked {
+            Some((_, chat)) if *chat == self.machine_key() => &self.terminal_skills.rows,
+            _ => &[],
+        }
     }
 
     /// The state of both searches as one: whether anything matches is known

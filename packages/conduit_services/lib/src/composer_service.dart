@@ -40,10 +40,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesConfigProvider,
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
-    show
-        isTerminalAgentModel,
-        isTerminalAgentModelId,
-        parseTerminalAgentModelId;
+    show isTerminalAgentModel, isTerminalAgentModelId;
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
     show TerminalServerInfo, terminalPageScopeId;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
@@ -239,16 +236,7 @@ final class ComposerService {
     if (chatId != null) account.require('the chat is read');
     final chatRead = chatId == null ? null : await _conversation(chatId);
     final conversation = chatRead?.chat;
-    // A window that names no model shows none, in a new chat too: its message
-    // would be refused, and the account's selection may be of another service.
-    // The app's open chat uses the selection, and a Hermes session's chat is
-    // always its gateway's.
-    final open = _container.read(activeConversationProvider);
-    final showsNone =
-        query.modelId == null && (open == null || query.chatId != open.id);
-    final model = showsNone && !isNativeHermesConversation(conversation)
-        ? null
-        : await _shownModel(query.modelId);
+    final model = await _modelIn(query, conversation);
     final read = _container.read;
     final kinds = model == null
         ? composerAttachmentKindsBeforeModel(read, conversation)
@@ -489,6 +477,21 @@ final class ComposerService {
   /// that id by the core's one rule ([modelForId]), a hidden model a chat
   /// was saved with included. A coding agent that is not selected is known
   /// by its id alone. The selection when no model has that id.
+  /// The model [query]'s composer shows, for its [chat].
+  ///
+  /// A window that names no model shows none, in a new chat too: its message
+  /// would be refused, and the account's selection may be of another service.
+  /// The app's open chat uses the selection, and a Hermes session's chat is
+  /// always its gateway's.
+  Future<Model?> _modelIn(ComposerOptionsQuery query, Conversation? chat) {
+    final open = _container.read(activeConversationProvider);
+    final showsNone =
+        query.modelId == null && (open == null || query.chatId != open.id);
+    return showsNone && !isNativeHermesConversation(chat)
+        ? Future.value()
+        : _shownModel(query.modelId);
+  }
+
   Future<Model?> _shownModel(String? id) async {
     final account = AccountScope.capture(_container);
     final selected = _container.read(selectedModelProvider);
@@ -785,9 +788,10 @@ final class ComposerService {
     );
   }
 
-  /// The machine the next turn of [chat] runs on, as the turns choose it: a
-  /// coding agent's own, the one the chat's folder fixes, or the account's
-  /// selection. Null for none, or one the chat can't use.
+  /// The machine the next turn of [chat] runs on, by the turns' own rule
+  /// ([terminalIdForModelRequest]), with the one that the chat's folder fixes in
+  /// place of the account's selection. Null for none, for one the chat can't
+  /// use, and where the chat or its model isn't known.
   Future<SkillsMachine?> _terminalOf(
     ComposerOptionsQuery chat,
     AccountScope account,
@@ -796,21 +800,28 @@ final class ComposerService {
     if (service == null) return null;
     final chatId = chat.chatId;
     final scope = chatId ?? terminalPageScopeId;
-    final folderId = chatId == null
-        ? chat.folderId
-        : (await _conversation(chatId)).chat?.folderId;
+    final saved = chatId == null ? null : await _conversation(chatId);
+    if (saved?.unread ?? false) return null;
+    final model = await _modelIn(chat, saved?.chat);
+    // Not found, [_shownModel] answers with another.
+    if (chat.modelId != null && model?.id != chat.modelId) return null;
     final servers = [
       for (final server in await service.getAvailableServers())
-        if (server.isAvailableForChatScope(scope))
-          server.forModel(chat.modelId),
+        if (server.isAvailableForChatScope(scope)) server.forModel(model?.id),
     ];
-    final agent = parseTerminalAgentModelId(chat.modelId)?.terminalId;
-    final folder = agent == null
-        ? await _folderTerminal(folderId, account, servers: servers)
-        : null;
-    final id = folder == null
-        ? agent ?? _container.read(selectedTerminalIdProvider)
-        : folder.id;
+    final folder = isTerminalAgentModel(model)
+        ? null
+        : await _folderTerminal(
+            saved == null ? chat.folderId : saved.chat?.folderId,
+            account,
+            servers: servers,
+          );
+    final id = terminalIdForModelRequest(
+      model,
+      selectedTerminalId: folder == null
+          ? _container.read(selectedTerminalIdProvider)
+          : folder.id,
+    );
     if (id == null || !account.isCurrent) return null;
     final server = servers.where((server) => server.isNamed(id)).firstOrNull;
     if (server == null || server.needsModel) return null;

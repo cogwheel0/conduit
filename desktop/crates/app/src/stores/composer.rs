@@ -4706,20 +4706,19 @@ impl ComposerStore {
         }
     }
 
+    /// The id every turn names: [`Self::next_model`]'s (this chat's own agent
+    /// included), never the account's selection of the moment, which another
+    /// chat's pick can change before this chat's list catches up.
+    fn turn_model(&self) -> Option<String> {
+        (self.next_model().map(|m| m.id.clone()))
+            .or_else(|| self.waits_for_model().map(str::to_string))
+    }
+
     /// The options the next turn would take, with `mentions` from the text,
     /// leaving the composer as it is.
     pub fn turn_options(&self, mentions: Vec<ComposerMentionDto>) -> TurnOptions {
         TurnOptions {
-            model: self
-                .mention
-                .as_ref()
-                .map(|m| m.id.clone())
-                // Every turn names the model this chat shows (its own agent
-                // included): never the account's selection of the moment,
-                // which another chat's pick can change before this chat's
-                // list catches up.
-                .or_else(|| self.selected_model().map(|m| m.id.clone()))
-                .or_else(|| self.waits_for_model().map(str::to_string)),
+            model: self.turn_model(),
             folder_id: self.new_chats_folder(),
             picked: self.picked_here(),
             chat_params: self.new_chat_params(),
