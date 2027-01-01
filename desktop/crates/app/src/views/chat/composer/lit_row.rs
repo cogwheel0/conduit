@@ -14,16 +14,7 @@ impl Entry {
 }
 
 impl ChatComposer {
-    /// The menu is there, or its words changed. Rows there by then are of the words
-    /// before, or stay where they are: none of them is held on to.
-    pub(super) fn menu_opened(&mut self, cx: &mut Context<Self>) {
-        let has_rows = !self.entries(cx).is_empty();
-        if let Some(menu) = &mut self.menu {
-            menu.had_rows = has_rows;
-        }
-    }
-
-    /// Notes which skill an arrow key lit.
+    /// Notes which skill is lit.
     pub(super) fn light_row(&mut self, cx: &mut Context<Self>) {
         let entries = self.entries(cx);
         if let Some(menu) = &mut self.menu {
@@ -49,9 +40,9 @@ impl ChatComposer {
         let Some(menu) = &mut self.menu else {
             return;
         };
-        let first_rows = !std::mem::replace(&mut menu.had_rows, !entries.is_empty());
         let Some(lit) = &menu.lit else {
-            if first_rows {
+            // Rows from before an answer match the words typed before.
+            if self.composer.read(cx).skills_answered() {
                 self.light_row(cx);
             }
             return;

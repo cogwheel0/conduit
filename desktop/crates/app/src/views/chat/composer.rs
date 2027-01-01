@@ -162,9 +162,8 @@ struct Menu {
     trigger: Trigger,
     highlighted: usize,
     scroll: gpui_kit::ScrollHandle,
-    /// The skill lit, by its id, and whether there were rows ([`lit_row`]).
+    /// The skill lit, by its id ([`lit_row`]).
     lit: Option<String>,
-    had_rows: bool,
 }
 
 /// What choosing a menu entry does.
@@ -1569,10 +1568,8 @@ impl ChatComposer {
                 highlighted,
                 scroll,
                 lit,
-                had_rows: false,
             }
         });
-        self.menu_opened(cx);
         cx.notify();
     }
 

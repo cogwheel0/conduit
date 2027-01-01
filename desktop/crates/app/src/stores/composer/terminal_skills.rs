@@ -101,6 +101,12 @@ impl ComposerStore {
         }
     }
 
+    /// Whether the server or the machine has answered for the words typed last.
+    pub(crate) fn skills_answered(&self) -> bool {
+        self.terminal_skills.asking.is_none()
+            || self.search_state(Search::Skills) != SearchState::Searching
+    }
+
     /// The state of both searches as one: whether anything matches is known
     /// once both have answered. That the machine did not answer is not said.
     pub fn skills_state(&self) -> SearchState {

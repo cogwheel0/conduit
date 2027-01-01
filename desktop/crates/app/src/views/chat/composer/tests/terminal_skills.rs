@@ -255,6 +255,32 @@ fn the_lit_skill_stays_lit_as_rows_come_above_it(cx: &mut TestAppContext) {
     }
 }
 
+/// The same after the words change, with the machine's rows still there from before.
+#[gpui_kit::test]
+fn a_skill_kept_from_the_words_before_stays_lit(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.on::<SkillsSearch>(|params| {
+        let tide = serde_json::json!({"items": [{"id": "tide", "name": "Tide"}]});
+        Ok(match params["onTerminalOf"].is_object() {
+            true => chart(),
+            false if params["query"] == "c" => serde_json::json!({"items": []}),
+            false => tide,
+        })
+    });
+    let (view, cx, _) = typed("$c", &daemon, cx);
+    assert_eq!(rows(&view, cx).len(), 1);
+    let held = daemon.hold::<SkillsSearch>();
+    cx.simulate_keystrokes("backspace");
+    wait(cx);
+    answers(true, &daemon, &held, cx);
+    assert_eq!(rows(&view, cx).len(), 1);
+    held.release();
+    cx.run_until_parked();
+    assert_eq!(rows(&view, cx).len(), 2);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(value(&view, cx), "$Chart it ");
+}
+
 /// Each model's machine has a skill named after it.
 fn per_model(
     cx: &mut TestAppContext,

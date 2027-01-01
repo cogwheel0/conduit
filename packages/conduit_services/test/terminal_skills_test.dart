@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -127,12 +128,14 @@ final class _NoFolders extends Folders {
 }
 
 const _tide = Model(id: 'tide', name: 'Tide');
+final _hermes = hermesSyntheticModel();
 
 final class _Models extends Models {
   @override
-  Future<List<Model>> build() async => const [
+  Future<List<Model>> build() async => [
     _tide,
-    Model(
+    _hermes,
+    const Model(
       id: 'quiet',
       name: 'Quiet',
       metadata: {
@@ -220,6 +223,12 @@ void main() {
                 _ => null,
               },
             ),
+      modelNow: (id) async => switch (id) {
+        'on-quiet' => 'quiet',
+        'on-hermes' => _hermes.id,
+        'refused' => throw StateError('its model is gone'),
+        _ => 'tide',
+      },
     );
     await container.read(modelsProvider.future);
   });
@@ -310,6 +319,19 @@ void main() {
           null,
         ),
         (
+          'a Hermes agent named in the chat: none, as it is sent plain text',
+          ComposerOptionsQuery(chatId: 'chat-1', modelId: _hermes.id),
+          null,
+          null,
+        ),
+        for (final chat in ['on-quiet', 'on-hermes', 'refused'])
+          (
+            'a saved chat that shows no model, its turn $chat: none',
+            ComposerOptionsQuery(chatId: chat),
+            null,
+            null,
+          ),
+        (
           'a coding agent: the machine it is on',
           const ComposerOptionsQuery(modelId: 'agent:loom:claude-code:tide'),
           weave,
@@ -333,6 +355,11 @@ void main() {
     (
       'the account\'s, where the open chat names none',
       const ComposerOptionsQuery(chatId: 'open'),
+      'tide',
+    ),
+    (
+      'its turn, where a saved chat shows none',
+      const ComposerOptionsQuery(chatId: 'chat-1'),
       'tide',
     ),
     ('none, where a new chat shows none', const ComposerOptionsQuery(), null),

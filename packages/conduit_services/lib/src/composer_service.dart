@@ -98,7 +98,9 @@ final class ComposerService {
   ComposerService(
     this._container, {
     Future<Conversation> Function(String chatId)? readChat,
-  }) : _readChat = readChat;
+    Future<String> Function(String chatId)? modelNow,
+  }) : _readChat = readChat,
+       _modelNow = modelNow;
 
   final ProviderContainer _container;
 
@@ -106,6 +108,10 @@ final class ComposerService {
   /// temporary or native Hermes chat included. The core's stored chat when
   /// no host gives one.
   final Future<Conversation> Function(String chatId)? _readChat;
+
+  /// The id of the model that a turn in a saved chat runs with when it names none
+  /// (`ModelsService.modelFor`); throws where such a turn is refused.
+  final Future<String> Function(String chatId)? _modelNow;
 
   static ToolSummary _toolSummary(Tool tool) => ToolSummary(
     id: tool.id,
@@ -471,12 +477,6 @@ final class ComposerService {
     );
   }
 
-  /// The model the composer shows ([id], which the next turn goes to), so
-  /// the options are that model's: the account's selection when [id] is
-  /// null or names it, else the listed model of that id, else the model of
-  /// that id by the core's one rule ([modelForId]), a hidden model a chat
-  /// was saved with included. A coding agent that is not selected is known
-  /// by its id alone. The selection when no model has that id.
   /// The model [query]'s composer shows, for its [chat].
   ///
   /// A window that names no model shows none, in a new chat too: its message
@@ -492,6 +492,12 @@ final class ComposerService {
         : _shownModel(query.modelId);
   }
 
+  /// The model the composer shows ([id], which the next turn goes to), so
+  /// the options are that model's: the account's selection when [id] is
+  /// null or names it, else the listed model of that id, else the model of
+  /// that id by the core's one rule ([modelForId]), a hidden model a chat
+  /// was saved with included. A coding agent that is not selected is known
+  /// by its id alone. The selection when no model has that id.
   Future<Model?> _shownModel(String? id) async {
     final account = AccountScope.capture(_container);
     final selected = _container.read(selectedModelProvider);
@@ -802,9 +808,17 @@ final class ComposerService {
     final scope = chatId ?? terminalPageScopeId;
     final saved = chatId == null ? null : await _conversation(chatId);
     if (saved?.unread ?? false) return null;
-    final model = await _modelIn(chat, saved?.chat);
+    var model = await _modelIn(chat, saved?.chat);
+    var named = chat.modelId;
+    if (model == null && named == null && chatId != null) {
+      // The chat shows none, but a turn in it still runs.
+      named = await _modelNow?.call(chatId);
+      if (named != null) model = await _shownModel(named);
+    }
     // Not found, [_shownModel] answers with another.
-    if (chat.modelId != null && model?.id != chat.modelId) return null;
+    if (named != null && model?.id != named) return null;
+    // Sent as plain text, the skill would do nothing.
+    if (!mentionsGoAsMarkup(model)) return null;
     final servers = [
       for (final server in await service.getAvailableServers())
         if (server.isAvailableForChatScope(scope)) server.forModel(model?.id),
