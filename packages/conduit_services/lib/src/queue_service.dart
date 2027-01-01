@@ -66,12 +66,13 @@ extension TurnsQueue on TurnsService {
   /// then only the window has it. [QueueState.kept] says whether it is. The queue
   /// is told as it is by then.
   Future<QueueState> queueAddStored(QueueAdd request) async {
-    final waited = await _queuedUntilLookedAt(request);
+    final told = _toldElsewhere.contains(request.chatId);
+    if (told) await _queuedUntilLookedAt(request);
     final QueueState state;
     try {
       state = await queueAddToShown(request);
     } catch (_) {
-      if (waited) _publishAnswering(request.chatId);
+      if (told) _publishAnswering(request.chatId);
       rethrow;
     }
     final session = _sessionOf(request.chatId);

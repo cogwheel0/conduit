@@ -1550,7 +1550,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request = request.copyWith(chatId: await moved);
     }
     _refuseDeleted(request.chatId);
-    await _untilLookedAt(request.chatId, account);
+    if (_untilLookedAt(request.chatId, account) case final looking?) {
+      await looking;
+    }
     _admitOpenChat(request);
     // A chat other than a Hermes session's is stored on its server, files
     // and all: a file held for the gateway never goes into one.

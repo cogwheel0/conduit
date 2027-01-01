@@ -50,10 +50,9 @@ extension _AnswersElsewhere on TurnsService {
   }
 
   /// [_untilLookedAt] for a message that is queued: it stands in the queue meanwhile,
-  /// as one that can't be changed. False where there was nothing to wait for.
-  Future<bool> _queuedUntilLookedAt(QueueAdd request) async {
+  /// as one that can't be changed.
+  Future<void> _queuedUntilLookedAt(QueueAdd request) async {
     final chatId = request.chatId;
-    if (!_toldElsewhere.contains(chatId)) return false;
     final text = composerWireText(request.text, request.mentions, model: null);
     final drafts = _queuedAsTold[chatId] ??= [];
     final draft = QueuedDraftDto(
@@ -71,16 +70,17 @@ extension _AnswersElsewhere on TurnsService {
       drafts.remove(draft);
       if (drafts.isEmpty) _queuedAsTold.remove(chatId);
     }
-    return true;
   }
 
   /// Done once the chat is read that [_tellOf] told of: what is sent or queued there
-  /// before goes by the answer then, or by there being none.
-  Future<void> _untilLookedAt(String? chatId, AccountScope account) async {
-    if (!_toldElsewhere.contains(chatId)) return;
-    await _lookingElsewhere[chatId]?.future;
-    account.require('the chat was read');
-  }
+  /// before goes by the answer then, or by there being none. Null where nothing was told:
+  /// whoever asks goes on in the same moment.
+  Future<void>? _untilLookedAt(String? chatId, AccountScope account) =>
+      _toldElsewhere.contains(chatId)
+      ? _lookingElsewhere[chatId]?.future.then(
+          (_) => account.require('the chat was read'),
+        )
+      : null;
 
   /// Stops the answer [_tellOf] told of: at the server now, and here once it is known
   /// which one that is. Null where none was told of, which is known without a wait: any
