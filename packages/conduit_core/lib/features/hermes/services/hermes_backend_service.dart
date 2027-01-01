@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -179,6 +181,19 @@ abstract interface class HermesDesktopTurnService
 /// Why a turn is cancelled that the person stops, and not what ends around it, such
 /// as its account or its connection.
 const String kHermesTurnStopped = 'stopped';
+
+final _unheardStops = Expando<Completer<void>>('hermes-stops-unheard');
+
+/// Completes once it isn't known whether Hermes goes on with the turn that [stop]
+/// stopped: it refused that, or didn't say in time that it heard it. Asked for before
+/// the turn has begun, as it can be stopped while its prompt is on its way.
+Future<void> hermesStopUnheard(CancelToken stop) =>
+    (_unheardStops[stop] ??= Completer()).future;
+
+void tellHermesStopUnheard(CancelToken stop) {
+  final told = _unheardStops[stop] ??= Completer();
+  if (!told.isCompleted) told.complete();
+}
 
 /// Why a turn is cancelled that ends here alone, as the app does: Hermes goes on
 /// with it, and is told nothing.
