@@ -2758,7 +2758,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Der Ordner konnte nicht erstellt werden.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Der Ordner konnte nicht umbenannt werden.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Ordner umbenennen",
   "@workspaceKnowledgeRenameFolder": {
@@ -6106,6 +6110,7 @@
   "chatShareUnavailableHermes": "Hermes-Chats haben keine Links zum Teilen.",
   "chatShareUnavailableReadOnly": "Dieser Chat gehört jemand anderem, daher kannst du ihn nicht teilen.",
   "chatShareUnavailableUnsent": "Dieser Chat ist noch nicht auf deinem Server. Du kannst ihn teilen, sobald er dort ist.",
+  "composerSkillsLeftOut": "Dieses Modell kann keine Skills aus Open WebUI verwenden, deshalb werden sie als reiner Text gesendet: {names}",
   "chatContextNotTaken": "Dieses Modell kann keine Notizen, kein Wissen und keine Webseiten verwenden. Entferne sie, um zu senden.",
   "visualizationFallbackTitle": "Visualisierung",
   "visualizationDrawingPreview": "Vorschau wird gezeichnet …",

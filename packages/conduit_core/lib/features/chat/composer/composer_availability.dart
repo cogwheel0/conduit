@@ -6,6 +6,7 @@
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/chat/composer/composer_mentions.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelDiscoveryProvider;
@@ -168,6 +169,16 @@ bool mentionsGoAsMarkup(Model? model) =>
     (!isHermesModel(model) &&
         !isLibreChatModel(model) &&
         !isLocallyMintedDirectModel(model));
+
+/// The skills among [mentions], by name, that do nothing in a message to [model]: it
+/// is sent their names as plain text ([mentionsGoAsMarkup]), which the box says.
+List<String> skillsLeftOut(Iterable<ComposerMention> mentions, Model? model) =>
+    mentionsGoAsMarkup(model)
+    ? const []
+    : [
+        for (final mention in mentions)
+          if (mention.kind == ComposerMentionKind.skill) mention.label,
+      ];
 
 /// Whether `#` lists context for [model]: Open WebUI notes, knowledge and
 /// files, which a Hermes or LibreChat turn cannot resolve, and an account may
