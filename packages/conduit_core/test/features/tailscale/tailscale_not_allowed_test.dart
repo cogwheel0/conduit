@@ -33,6 +33,9 @@ void main() {
   late String answer;
   // What one host answers, or the tunnel to it, instead of [answer].
   final answers = <String, String>{};
+  // How often a client connected to the node, and what it asks for first.
+  var connections = 0;
+  final asks = <String>[];
   // Where a tunnel leads; none is refused as [answer] says.
   int? tunnelTo;
   late TailscaleRouter router;
@@ -41,10 +44,13 @@ void main() {
   setUp(() async {
     answer = refusal;
     answers.clear();
+    connections = 0;
+    asks.clear();
     tunnelTo = null;
     final proxy = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(proxy.close);
     proxy.listen((socket) {
+      connections++;
       final heard = StringBuffer();
       Socket? server;
       socket.listen(
@@ -53,6 +59,10 @@ void main() {
           heard.write(latin1.decode(bytes));
           if (!'$heard'.contains('\r\n\r\n')) return;
           final asked = '$heard'.split(' ')[1].replaceFirst('http://', '');
+          if (asks.isNotEmpty) {
+            heard.clear();
+            return socket.write(asks.removeAt(0));
+          }
           final tunnel = '$heard'.startsWith('CONNECT ') ? tunnelTo : null;
           heard.clear();
           if (tunnel == null) {
@@ -265,6 +275,53 @@ void main() {
           if (refusedAt != null) tailscaleOriginKey(Uri.parse(refusedAt)),
         });
       });
+    }
+  });
+
+  test('is the redirected request\'s own over a connection that another one '
+      'opened', () async {
+    String found(String url) =>
+        'HTTP/1.1 302 Found\r\nLocation: $url\r\nContent-Length: 0\r\n\r\n';
+    answers['100.64.0.1'] = serverFailed;
+    answers['100.64.0.2'] = found('http://100.64.0.3/');
+    check(await get('http://100.64.0.1/')).equals(502);
+    final error = await errorOf(() => get('http://100.64.0.2/'));
+    check(because: 'the premise: one connection', connections).equals(1);
+    isNotAllowed(check(error));
+    check('${(error as TailscaleRouteRefused).uri}')
+        .equals('http://100.64.0.3/');
+    check(router.originsNotAllowed).deepEquals({'http://100.64.0.3:80'});
+  });
+
+  test(
+    'is not taken back as a tunnel is asked for with a new password',
+    () async {
+      answer = tunnelRefusal;
+      const secure = 'https://100.64.0.7/health';
+      isNotAllowed(check(await errorOf(() => get(secure))));
+      asks.add(
+        'HTTP/1.1 407 Proxy Authentication Required\r\n'
+        'Proxy-Authenticate: Basic realm="node"\r\nContent-Length: 0\r\n\r\n',
+      );
+      isNotAllowed(check(await errorOf(() => get(secure))));
+      check(asks).isEmpty();
+      check(router.originsNotAllowed).deepEquals({'https://100.64.0.7:443'});
+    },
+  );
+
+  test('is over once the server answered, though that led nowhere', () async {
+    for (final (what, location) in [
+      ('nowhere', ''),
+      ('to itself', 'Location: $url/health\r\n'),
+    ]) {
+      answer = refusal;
+      await errorOf(() => get('$url/health'));
+      answer = 'HTTP/1.1 302 Found\r\n${location}Content-Length: 0\r\n\r\n';
+      check(
+        because: what,
+        await errorOf(() => get('$url/health')),
+      ).isA<RedirectException>();
+      check(because: what, router.originsNotAllowed).isEmpty();
     }
   });
 

@@ -80,10 +80,10 @@ final class TailscaleNotAllowed {
   void _failed(RequestHops hops, Object error) {
     _sentOn(hops);
     final last = hops._last;
-    if (last != null &&
-        last.throughNode &&
-        error is HttpException &&
-        error.message.contains(_tunnelNotAllowed)) {
+    if (last == null || !last.throughNode) return;
+    // The server's own answer, which led nowhere.
+    if (error is RedirectException) gotThrough(last.url);
+    if (error is HttpException && error.message.contains(_tunnelNotAllowed)) {
       _refuse(last.url);
     }
   }
@@ -122,7 +122,10 @@ final class RequestHops {
   static String Function(Uri url) noting(
     String Function(Uri url) rule,
     bool Function(String route) carries,
-  ) => (url) {
+  ) => (asked) {
+    // A tunnel the node wants its password for is asked for again by its host
+    // and port alone.
+    final url = asked.hasScheme ? asked : asked.replace(scheme: 'https');
     final route = rule(url);
     final hops = Zone.current[_hopsKey] as RequestHops?;
     hops?._all.add((url: url, throughNode: carries(route)));
