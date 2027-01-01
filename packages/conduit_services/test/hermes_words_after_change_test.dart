@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesActiveConnectionIdProvider, hermesConfigProvider;
 import 'package:conduit_core/ports/ports.dart'
     show InMemorySecureKeyValueStore;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -32,6 +34,16 @@ final class _Secrets extends InMemorySecureKeyValueStore {
   }
 }
 
+/// The saved connection that a test says is in use, at once.
+final _inUse = NotifierProvider<_InUse, String?>(_InUse.new);
+
+final class _InUse extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void say(String? id) => state = id;
+}
+
 /// What is asked in a Hermes chat goes out over the gateway's socket, which a change of
 /// the connection closes.
 void main() {
@@ -55,7 +67,17 @@ void main() {
     final folder = Directory.systemTemp.createTempSync('hermes-words');
     addTearDown(() => folder.deleteSync(recursive: true));
     secrets = _Secrets();
-    final runtime = await startTestCore(folder, secureStore: secrets);
+    final runtime = await startTestCore(
+      folder,
+      secureStore: secrets,
+      overrides: [
+        hermesActiveConnectionIdProvider.overrideWith(
+          (ref) =>
+              ref.watch(_inUse) ??
+              ref.watch(hermesConfigProvider.select((config) => config.connectionId)),
+        ),
+      ],
+    );
     addTearDown(runtime.dispose);
     container = runtime.container;
     gateway = await FakeHermesGateway.start();
@@ -333,6 +355,92 @@ void main() {
     await sent;
     await admin.activate(first);
     check(await draft()).equals('/btw Which tide?');
+  });
+
+  for (final (what, words, methods, send) in sends) {
+    if (what == 'a message') continue;
+    test('$what stays the connection\'s that it was sent under, where another is in use '
+        'at once', () async {
+      if (what == 'a steer') await begins();
+      final admin = HermesAdminService(container, hermes: hermes);
+      addTearDown(admin.dispose);
+      final other = (await admin.saveConnection(
+        HermesConnectionEdit(
+          name: 'Mill',
+          baseUrl: 'http://127.0.0.1:9',
+          mode: 'desktop',
+          legacyToken: 'token-3',
+        ),
+      )).savedId!;
+      await drafts.save(DraftSave(chatId: _chat, text: words));
+      final asked = heldOnce(methods);
+      final sent = check(send()).throws<RpcError>();
+      container.read(_inUse.notifier).say(other);
+      await asked;
+      await signsIn('token-2');
+      await sent;
+      check(await draft(), because: 'the other one').isEmpty();
+      container.read(_inUse.notifier).say(null);
+      check(await draft()).equals(words);
+      // What was stored was taken out: nothing of it is there twice.
+      await drafts.save(const DraftSave(chatId: _chat, text: ''));
+      check(await draft()).isEmpty();
+    });
+  }
+
+  test('a steer comes back with the mentions it was sent with, a command with those '
+      'of the draft', () async {
+    const ada = ComposerMentionDto(start: 0, end: 4, id: 'u1', label: 'Ada', idType: 'U');
+    const bea = ComposerMentionDto(start: 5, end: 9, id: 'u2', label: 'Bea', idType: 'U');
+    Future<List<ComposerMentionDto>> after(
+      String words,
+      List<ComposerMentionDto> stored,
+      List<String> methods,
+      Future<Object?> Function() send,
+      String token,
+    ) async {
+      await drafts.save(DraftSave(chatId: _chat, text: words, mentions: stored));
+      final asked = heldOnce(methods);
+      final sent = check(send()).throws<RpcError>();
+      await asked;
+      await signsIn(token);
+      await sent;
+      final back = await drafts.get(const DraftRef(chatId: _chat));
+      check(back.text).equals(words);
+      return back.mentions ?? const [];
+    }
+
+    const command = '/btw @Ada';
+    final inCommand = ada.copyWith(start: 5, end: 9);
+    check(
+      await after(
+        command,
+        [inCommand],
+        ['prompt.btw'],
+        () => cards.ask(
+          const HermesSideTaskStart(
+            chatId: _chat,
+            kind: 'btw',
+            text: '@Ada',
+            typed: command,
+          ),
+        ),
+        'token-2',
+      ),
+    ).deepEquals([inCommand]);
+
+    await begins();
+    check(
+      await after(
+        '@Ada @Bea',
+        [ada],
+        ['session.steer'],
+        () => turns.steer(
+          const SteerTurn(chatId: _chat, text: '@Ada @Bea', mentions: [bea]),
+        ),
+        'token-3',
+      ),
+    ).deepEquals([bea]);
   });
 
   test('one that Hermes took is out of the draft, and what was typed since stays',
