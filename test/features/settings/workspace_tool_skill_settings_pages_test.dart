@@ -486,6 +486,12 @@ void main() {
         await rig.change(row('name'), 'Moon Phase');
         await rig.change(row('id'), 'phase');
         check(rig.row(page, row('id'))!.value).equals('phase');
+        // Done with the id, the page was drawn while these waited their turn.
+        await rig.change(row('description'), 'Tells the phase');
+        check(rig.row(page, row('description'))!.value)
+            .equals('Tells the phase');
+        await rig.change(row('name'), 'Moon');
+        check(rig.row(page, row('name'))!.value).equals('Moon');
       }
     });
 

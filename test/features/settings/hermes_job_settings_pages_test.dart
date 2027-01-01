@@ -1374,19 +1374,19 @@ void main() {
     rig.leave();
   });
 
-  testWidgets('an editor set back to what it opened with no longer holds an '
-      'edit', (tester) async {
-    final jobs = _Jobs([_job()]);
-    final rig = await _pump(tester, jobs);
+  testWidgets('an editor draws each change, and set back holds no edit', (tester) async {
     final editor = hermesJobEditorPageId('job-1');
+    final rig = await _pump(tester, _Jobs([_job()]));
     await rig.open(editor);
-    final opened = rig.row(editor, hermesJobRowId('name', 'job-1'))!.value;
-
-    await rig.change(hermesJobRowId('name', 'job-1'), 'Renamed');
-    check(rig.page(editor).edited).isTrue();
-    await rig.change(hermesJobRowId('name', 'job-1'), opened);
-
-    check(rig.page(editor).edited).isFalse();
+    Object? shown(String id) => rig.row(editor, hermesJobRowId(id, 'job-1'))!.value;
+    final opened = {for (final id in ['name', 'prompt', 'schedule']) id: shown(id)};
+    for (final text in [{...opened, 'name': 'Renamed', 'prompt': 'Again'}, opened]) {
+      for (final id in text.keys) {
+        await rig.change(hermesJobRowId(id, 'job-1'), text[id]);
+        check(shown(id)).equals(text[id]);
+      }
+      check(rig.page(editor).edited).equals(text != opened);
+    }
     rig.leave();
   });
 

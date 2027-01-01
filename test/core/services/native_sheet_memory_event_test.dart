@@ -1296,6 +1296,19 @@ void main() {
       expect(native.items('ai-memory'), isNotEmpty);
     });
 
+    testWidgets('a change waits until its turn has come', (tester) async {
+      final native = await _pumpApp(tester);
+      final controller = native.container.read(settingsControllerProvider);
+      final sent = <int>[];
+      for (final id in ['first', 'second']) {
+        controller.handle(NativeSheetControlChanged(id: id, value: 'text'));
+        sent.add(controller.controlsQueued);
+      }
+      expect(sent.map(controller.controlWaits), [true, true]);
+      await tester.pumpAndSettle();
+      expect(sent.map(controller.controlWaits), [false, false]);
+    });
+
     testWidgets('models that fail while the settings are still read are said '
         'at once', (tester) async {
       final native = await _pumpApp(tester);

@@ -664,7 +664,6 @@ final class _TaskEditor {
 
   /// What the server or the account said, as opposed to a field's own issue.
   String? error;
-  bool shownEdited = false;
 
   /// Whether its Days and Advanced Schedule pages were last drawn closed:
   /// open again, they show the schedule once more.
@@ -2122,7 +2121,6 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       return;
     }
     _followData();
-    editor.shownEdited = editor.edited;
     final clock = _clock(l10n);
     await _surface.applyDetail(
       _buildEditorPage(l10n, clock, editor, _options(editor)),
@@ -2152,19 +2150,18 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   }
 
   /// The editor's draft changed to [next]: the server's last word goes, and
-  /// the pages that show it are drawn again.
+  /// the pages that show it are drawn again. Each time: several changes handed
+  /// over at once wait their turn, and the page drawn for one still says of the
+  /// others what it said before.
   Future<void> _update(
     AppLocalizations l10n,
     _TaskEditor editor,
-    AutomationDraft next, {
-    bool redraw = true,
-  }) async {
+    AutomationDraft next,
+  ) async {
     editor
       ..draft = next
       ..error = null;
-    if (redraw || editor.attempted || editor.edited != editor.shownEdited) {
-      await _applyEditor(l10n, editor, withPages: false);
-    }
+    await _applyEditor(l10n, editor, withPages: false);
   }
 
   void _setSchedule(_TaskEditor editor, AutomationSchedule schedule) {
@@ -2423,22 +2420,12 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     switch (field) {
       case 'name' when value is String:
         if (value == draft.name) return true;
-        await _update(l10n, editor, draft.copyWith(name: value), redraw: false);
+        await _update(l10n, editor, draft.copyWith(name: value));
       case 'prompt' when value is String:
         if (value == draft.prompt) return true;
-        await _update(
-          l10n,
-          editor,
-          draft.copyWith(prompt: value),
-          redraw: false,
-        );
+        await _update(l10n, editor, draft.copyWith(prompt: value));
       case 'active' when value is bool:
-        await _update(
-          l10n,
-          editor,
-          draft.copyWith(isActive: value),
-          redraw: false,
-        );
+        await _update(l10n, editor, draft.copyWith(isActive: value));
       case 'terminal' when value is String:
         if (!await _stillOwned(l10n, editor)) return true;
         final next = value.isEmpty ? null : value;
