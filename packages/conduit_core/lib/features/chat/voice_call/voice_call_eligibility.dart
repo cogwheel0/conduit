@@ -256,7 +256,7 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     }
 
     final model = ref.read(selectedModelProvider);
-    final preferredBackend = ref.read(preferredBackendProvider);
+    final preferredBackend = ref.read(newChatBackendProvider);
     if (model == null && preferredBackend == PreferredBackend.hermes) {
       if (!ref.read(hermesConfigProvider).isUsable) {
         return const VoiceCallEligibility.blocked(
@@ -270,23 +270,28 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
       // Hermes selection is independent from optional OpenWebUI auth. Restore
       // it directly so a slow OWUI secure-storage read cannot block a valid
       // Hermes-only native launch.
-      await cancellation.wait(Future<void>.delayed(Duration.zero));
+      await cancellation.wait(
+        defaultModelUnread(ref.read)
+            ? ref
+                  .read(hermesDesktopModelsProvider.future)
+                  .timeout(_remainingReadinessTime(deadline))
+                  .then<void>((_) {}, onError: (Object _) {})
+            : Future<void>.delayed(Duration.zero),
+      );
       cancellation.throwIfRequested();
       if (_remainingReadinessTime(deadline) == Duration.zero) {
         return ref.read(voiceCallEligibilityProvider);
       }
       if (ref.read(selectedModelProvider) == null &&
-          ref.read(preferredBackendProvider) == PreferredBackend.hermes &&
+          ref.read(newChatBackendProvider) == PreferredBackend.hermes &&
           ref.read(hermesConfigProvider).isUsable) {
         ref.read(isManualModelSelectionProvider.notifier).set(false);
         ref
             .read(selectedModelProvider.notifier)
-            .set(
-              hermesSyntheticModel(name: ref.read(hermesConfigProvider).name),
-            );
+            .set(hermesModelForNewChat(ref.read));
       }
       if (ref.read(selectedModelProvider) == null &&
-          ref.read(preferredBackendProvider) == PreferredBackend.hermes &&
+          ref.read(newChatBackendProvider) == PreferredBackend.hermes &&
           ref.read(hermesConfigProvider).isUsable) {
         return ref.read(voiceCallEligibilityProvider);
       }
@@ -454,7 +459,7 @@ bool _callResolvesWithoutOpenWebUiAuth(Ref ref, Model? model) {
   if (ref.read(reviewerModeProvider)) return true;
 
   if (model == null) {
-    final preferredBackend = ref.read(preferredBackendProvider);
+    final preferredBackend = ref.read(newChatBackendProvider);
     if (preferredBackend == PreferredBackend.hermes) return true;
     if (preferredBackend != PreferredBackend.direct) return false;
 
@@ -483,7 +488,7 @@ bool _voiceCallNeedsHermesHydration(Ref ref) {
   final model = ref.read(selectedModelProvider);
   return model != null
       ? isHermesModel(model)
-      : ref.read(preferredBackendProvider) == PreferredBackend.hermes;
+      : ref.read(newChatBackendProvider) == PreferredBackend.hermes;
 }
 
 Duration _remainingReadinessTime(DateTime deadline) {
@@ -584,7 +589,7 @@ Future<bool> _restorePreferredDeviceDirectModel(
         return registry.resolve(candidate)?.source == DirectModelSource.device;
       })
       .toList(growable: false);
-  if (candidates.isEmpty) return false;
+  if (candidates.isEmpty || defaultModelUnread(ref.read)) return false;
 
   final configuredId = ref.read(appSettingsProvider).defaultModel;
   final selected = candidates.firstWhere(
@@ -594,7 +599,7 @@ Future<bool> _restorePreferredDeviceDirectModel(
   await cancellation.wait(Future<void>.delayed(Duration.zero));
   cancellation.throwIfRequested();
   if (ref.read(selectedModelProvider) != null ||
-      ref.read(preferredBackendProvider) != PreferredBackend.direct ||
+      ref.read(newChatBackendProvider) != PreferredBackend.direct ||
       ref.read(directModelRegistryProvider).resolve(selected)?.source !=
           DirectModelSource.device) {
     return false;
@@ -620,7 +625,7 @@ Future<bool> _waitForHermesStateChange(
   final subscriptions = <ProviderSubscription<Object?>>[
     ref.listen<bool>(hermesSecretsLoadingProvider, completeOnChange),
     ref.listen<Model?>(selectedModelProvider, completeOnChange),
-    ref.listen<PreferredBackend>(preferredBackendProvider, completeOnChange),
+    ref.listen<PreferredBackend>(newChatBackendProvider, completeOnChange),
   ];
   final timer = Timer(_remainingReadinessTime(deadline), () {
     if (!completer.isCompleted) completer.complete(false);
@@ -662,7 +667,7 @@ Future<bool> _waitForOpenWebUiStateChange(
       completeOnChange,
     ),
     ref.listen<Model?>(selectedModelProvider, completeOnChange),
-    ref.listen<PreferredBackend>(preferredBackendProvider, completeOnChange),
+    ref.listen<PreferredBackend>(newChatBackendProvider, completeOnChange),
   ];
   final timer = Timer(_remainingReadinessTime(deadline), () {
     if (!completer.isCompleted) completer.complete(false);
