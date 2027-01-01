@@ -807,10 +807,13 @@ void main() {
       expect(await unsent(), isEmpty);
       // Under its own id, so it is the same message.
       expect(server.posts, hasLength(posted));
+      heard.clear();
       server.posts[rain.message.id]!.complete(stored('m9'));
       await again;
       expect(await unsent(), isEmpty);
       await pumpEventQueue();
+      // Every window that had it from here lets go of it.
+      expect(inChannel().expand((c) => c.removed), [rain.message.id]);
     });
 
     test('a failed post sent again is the same one, which the server is asked '

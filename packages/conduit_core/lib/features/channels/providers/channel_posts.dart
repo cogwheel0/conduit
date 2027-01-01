@@ -154,7 +154,11 @@ class ChannelPosts {
           ),
         );
     if (_found[post.tempId] case final there?) return _settled(post, there);
-    await onSend?.call(since);
+    if (onSend != null) {
+      await onSend(since);
+      // An earlier post of it can have got there meanwhile.
+      if (_found[post.tempId] case final there?) return _settled(post, there);
+    }
     try {
       final json = await _api.postChannelMessage(
         post.channelId,

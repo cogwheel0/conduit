@@ -36,6 +36,8 @@ extension _Sending on ChannelsService {
     try {
       final message = await sending.sent;
       _sameAccount(session);
+      // A window can have had it from here, as one that wasn't sent.
+      if (unsent != null) _unsentGone(channelId, parentId, unsent);
       return _message(_shown(message)!);
     } on RpcError {
       rethrow;
@@ -94,13 +96,17 @@ extension _Sending on ChannelsService {
 
   /// [send] was told as failed, and the server has it after all, or a window let go
   /// of it: each lets go of its own.
-  void _foundLate(ChannelSend send) => _events?.emit(
-    ConduitEventSpecs.channelsMessage,
-    ChannelMessagesChanged(
-      channelId: send.channelId,
-      parentId: send.parentId,
-      removed: [send.id],
-    ),
-    scope: ChannelsService.scopeFor(send.channelId),
-  );
+  void _foundLate(ChannelSend send) =>
+      _unsentGone(send.channelId, send.parentId, send.id);
+
+  void _unsentGone(String channelId, String? parentId, String id) =>
+      _events?.emit(
+        ConduitEventSpecs.channelsMessage,
+        ChannelMessagesChanged(
+          channelId: channelId,
+          parentId: parentId,
+          removed: [id],
+        ),
+        scope: ChannelsService.scopeFor(channelId),
+      );
 }

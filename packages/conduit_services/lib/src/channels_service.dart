@@ -587,9 +587,15 @@ final class ChannelsService {
         .where((send) => send.id == ref.messageId && send.failed)
         .firstOrNull;
     if (send == null) return;
-    _foundLate(send);
-    await _sends.drop(send.id);
+    final isGone = await _sends.drop(send.id);
     _sameAccount(session);
+    if (!isGone) {
+      throw const RpcError(
+        code: ConduitErrorCodes.internal,
+        debugMessage: 'the unsent message could not be deleted here',
+      );
+    }
+    _foundLate(send);
   }
 
   Future<void> deleteMessage(ChannelMessageRef ref) async {

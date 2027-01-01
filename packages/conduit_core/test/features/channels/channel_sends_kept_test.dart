@@ -20,6 +20,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -69,8 +70,28 @@ final class _Api implements ApiService {
   /// What becomes of a post: taken, or not; null hangs.
   Future<Map<String, dynamic>> Function(Map<String, dynamic> Function() take)?
   answers;
+
+  /// Whether a post is answered at all.
+  bool get hangs => answers == null || _isGone;
+  var _isGone = false;
+
+  /// It takes what is posted, and never says so.
+  void takesAndIsGone() {
+    _isGone = true;
+    answers = (take) {
+      take();
+      return Completer<Map<String, dynamic>>().future;
+    };
+  }
+
   final posts = <String>[];
+  final _arrivals = StreamController<String>.broadcast(sync: true);
   var refuses = false;
+
+  /// [content] is posted.
+  Future<void> arrival(String content) => posts.contains(content)
+      ? Future.value()
+      : _arrivals.stream.firstWhere((it) => it == content);
 
   @override
   Future<Map<String, dynamic>> postChannelMessage(
@@ -83,6 +104,7 @@ final class _Api implements ApiService {
     Map<String, dynamic>? meta,
   }) {
     posts.add(content);
+    _arrivals.add(content);
     final answer = answers;
     return answer == null
         ? Completer<Map<String, dynamic>>().future
@@ -149,6 +171,10 @@ final class _Api implements ApiService {
 final class _Slow extends QueryInterceptor {
   Completer<void>? held;
 
+  /// What it can't do for a moment.
+  bool writes = true;
+  bool reads = true;
+
   @override
   Future<int> runInsert(
     QueryExecutor executor,
@@ -156,6 +182,7 @@ final class _Slow extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await held?.future;
+    if (!writes) throw StateError('full');
     return executor.runInsert(statement, args);
   }
 
@@ -166,6 +193,7 @@ final class _Slow extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await held?.future;
+    if (!writes) throw StateError('full');
     return executor.runDelete(statement, args);
   }
 
@@ -176,6 +204,7 @@ final class _Slow extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await held?.future;
+    if (!reads) throw StateError('busy');
     return executor.runSelect(statement, args);
   }
 }
@@ -190,7 +219,9 @@ class _Channels extends ChannelsList {
 
 /// One start of the app, signed in to one account.
 final class _Run {
-  _Run(this.api, AppDatabase? database, {
+  _Run(
+    this.api,
+    AppDatabase? database, {
     Future<User?>? knows,
   })
     : app = ProviderContainer(
@@ -244,14 +275,17 @@ final class _Run {
       }}',
   ];
 
-  /// Sends and waits for what comes of it, unless the post hangs.
+  /// Sends and waits for what comes of it: for its post alone where that hangs, and for
+  /// nothing where it [waits] behind another or for the device. Then for the device.
   Future<void> send(
     String content, {
     String channel = 'c',
     String? parentId,
     ChannelMessage? replyTo,
     List<Map<String, dynamic>> files = const [],
+    bool waits = false,
   }) async {
+    final arrival = api.arrival(content);
     final sending = sends.send(
       channel,
       content: content,
@@ -259,8 +293,13 @@ final class _Run {
       replyTo: replyTo,
       files: files,
     );
-    unawaited(sending.sent.then((_) {}, onError: (_) {}));
-    await pumpEventQueue();
+    final sent = sending.sent.then((_) {}, onError: (_) {});
+    if (waits) {
+      await pumpEventQueue();
+      return;
+    }
+    await (api.hangs ? arrival : sent);
+    await sends.stored(channel);
   }
 
   /// The app is gone: nothing of it runs on.
@@ -328,7 +367,8 @@ void main() {
     var run = start();
     await run.open();
     await run.send('One');
-    await run.send('Two');
+    await run.send('Two', waits: true);
+    await run.sends.stored('c');
     check(run.shown()).deepEquals(['Hello', 'Ahoy', 'One…', 'Two…']);
     check(run.api.posts).deepEquals(['One']);
     run.end();
@@ -344,10 +384,7 @@ void main() {
     server.store('Yes', by: 'ada');
     var run = start();
     await run.open();
-    run.api.answers = (take) {
-      take();
-      return Completer<Map<String, dynamic>>().future;
-    };
+    run.api.takesAndIsGone();
     await run.send('Yes');
     run.end();
     server.store('Yes', by: 'bea');
@@ -366,10 +403,7 @@ void main() {
     final file = {'type': 'file', 'id': 'f1', 'url': 'f1', 'name': 'tides.pdf'};
     var run = start();
     await run.open();
-    run.api.answers = (take) {
-      take();
-      return Completer<Map<String, dynamic>>().future;
-    };
+    run.api.takesAndIsGone();
     await run.send('', files: [file]);
     run.end();
 
@@ -400,10 +434,7 @@ void main() {
       () async {
     var run = start();
     await run.open();
-    run.api.answers = (take) {
-      take();
-      return Completer<Map<String, dynamic>>().future;
-    };
+    run.api.takesAndIsGone();
     await run.send('Yes');
     run.end();
     for (var i = 0; i < 70; i++) {
@@ -566,7 +597,7 @@ void main() {
       return take();
     };
     slow.held = Completer();
-    await run.send('Tides?');
+    await run.send('Tides?', waits: true);
     check(run.shown().last).equals('Tides?…');
     check(run.api.posts).isEmpty();
     // First as written, then with the time.
@@ -639,10 +670,7 @@ void main() {
         '${parentId == null ? 'the channel' : 'the thread'} has it', () async {
       var run = start();
       await run.open(parentId: parentId);
-      run.api.answers = (take) {
-        take();
-        return Completer<Map<String, dynamic>>().future;
-      };
+      run.api.takesAndIsGone();
       await run.send('Yes', parentId: parentId);
       run.end();
       for (var i = 0; i < 60; i++) {
@@ -725,4 +753,99 @@ void main() {
     await left;
     check(await device.select(device.composerDrafts).get()).isEmpty();
   });
+
+  test('one that arrives while Retry is stored is not posted again', () async {
+    var run = start();
+    await run.open();
+    await run.send('Yes');
+    run.end();
+
+    final slow = _Slow();
+    final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+    addTearDown(device.close);
+    run = start(on: device)..api.answers = fails;
+    await run.open();
+    await run.send('Yes');
+    final id = run.app.read(channelSendsProvider).single.id;
+    run.api
+      ..posts.clear()
+      ..answers = (take) async => take();
+    final held = slow.held = Completer();
+    final again = run.sends.again(id);
+    await pumpEventQueue();
+    check(run.api.posts).isEmpty();
+    // The first post gets there after all, and the socket tells of it.
+    final row = server.store('Yes', by: 'ada');
+    run.sends.heard(id, ChannelMessage.fromJson(row));
+    slow.held = null;
+    held.complete();
+    check((await again).id).equals(row['id'] as String);
+    await run.sends.stored('c');
+    check(run.api.posts).isEmpty();
+  });
+
+  test('one that could not be deleted on the device is there, and can be let go of '
+      'again', () async {
+    final slow = _Slow();
+    final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+    addTearDown(device.close);
+    var run = start(on: device)..api.answers = fails;
+    await run.open();
+    await run.send('One');
+    await run.send('Two');
+    final id = run.app.read(channelSendsProvider).first.id;
+    slow.writes = false;
+    check(await run.sends.drop(id)).isFalse();
+    check(run.shown()).deepEquals(['Hello', 'Ahoy', 'One!', 'Two!']);
+    slow.writes = true;
+    check(await run.sends.drop(id)).isTrue();
+    run.end();
+    run = start(on: device);
+    await run.open();
+    check(run.shown()).deepEquals(['Hello', 'Ahoy', 'Two!']);
+  });
+
+  for (final what in ['read', 'written']) {
+    test('what was not sent in a channel that is left goes, though the device cannot be '
+        '$what at that moment', () => fakeAsync((async) {
+      final slow = _Slow();
+      final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+      Future<void> first() async {
+        final run = start(on: device)..api.answers = fails;
+        await run.open();
+        await run.send('Here');
+        run.end();
+      }
+
+      var steps = 0;
+      late _Run run;
+      Future<void> leaves() async {
+        run = start(on: device);
+        await run.app.read(channelsListProvider.future);
+        if (what == 'written') await run.open();
+        slow
+          ..reads = what != 'read'
+          ..writes = what != 'written';
+        await run.app.read(channelsListProvider.notifier).leave('c');
+        slow.reads = slow.writes = true;
+        steps++;
+      }
+
+      unawaited(first().then((_) => leaves()));
+      async.elapse(const Duration(minutes: 2));
+      check(steps).equals(1);
+      late List<Object?> left;
+      unawaited(
+        device
+            .select(device.composerDrafts)
+            .get()
+            .then((rows) => left = [for (final row in rows) row.content]),
+      );
+      async.flushMicrotasks();
+      check(left).isEmpty();
+      run.end();
+      unawaited(device.close());
+      async.elapse(const Duration(minutes: 1));
+    }));
+  }
 }

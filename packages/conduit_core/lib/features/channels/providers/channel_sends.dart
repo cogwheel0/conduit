@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:clock/clock.dart';
+import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 
@@ -266,44 +267,71 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
 
   /// Stores what the server doesn't have of [channelId], as it is by its turn: also
   /// while it isn't known who is signed in. Nothing is written over what couldn't be
-  /// read.
-  Future<void> _keep(String channelId) async {
+  /// read. It answers whether that is stored now.
+  Future<bool> _keep(String channelId) async {
     final ours = _sameSession();
-    if (!await _once(_read, channelId, _readStored) || !ours()) return;
-    await (_writes[channelId] ??= Lock()).synchronized(() async {
-      if (!ours()) return;
+    if (!await _once(_read, channelId, _readStored) || !ours()) return false;
+    return (_writes[channelId] ??= Lock()).synchronized(() async {
+      final drafts = ours()
+          ? ref.read(appDatabaseProvider)?.composerDraftsDao
+          : null;
+      if (drafts == null) return false;
       final waiting = [
         ...?_others[channelId],
         for (final send in state)
           if (send.channelId == channelId) _kept(send),
       ];
       try {
-        await ref
-            .read(appDatabaseProvider)
-            ?.composerDraftsDao
-            .saveDraft(
-              scope: _keptScope,
-              chatId: channelId,
-              content: waiting.isEmpty ? '' : jsonEncode(waiting),
-              updatedAt: clock.now().millisecondsSinceEpoch,
-            );
+        await drafts.saveDraft(
+          scope: _keptScope,
+          chatId: channelId,
+          content: waiting.isEmpty ? '' : jsonEncode(waiting),
+          updatedAt: clock.now().millisecondsSinceEpoch,
+        );
+        return true;
       } catch (error) {
         _notKept('unstored', error);
+        return false;
       }
     });
+  }
+
+  /// Once the writes of [channelId] asked for by now are over.
+  @visibleForTesting
+  Future<void> stored(String channelId) async {
+    await _read[channelId];
+    await _writes[channelId]?.synchronized(() {});
   }
 
   /// The user left or deleted [channelId]: what wasn't sent there goes with it.
   Future<void> forget(String channelId) async {
     final ours = _sameSession();
-    final isBrought = await open(channelId);
+    if (!await open(channelId)) {
+      if (!ours()) return;
+      // Whatever is there goes: it need not be read for that.
+      _others.remove(channelId);
+      _read[channelId] = _brought[channelId] = Future.value(true);
+    }
     if (!ours()) return;
-    if (!isBrought) _others.remove(channelId);
     state = [
       for (final send in state)
         if (send.channelId != channelId) send,
     ];
-    await _keep(channelId);
+    if (!await _keep(channelId)) unawaited(_keepLater(channelId));
+  }
+
+  /// Tries until what there is of [channelId] is stored.
+  Future<void> _keepLater(String channelId) async {
+    final ours = _sameSession();
+    // Without a database nothing is kept.
+    for (
+      var wait = 1;
+      ours() && ref.read(appDatabaseProvider) != null;
+      wait = min(2 * wait, 60)
+    ) {
+      await Future<void>.delayed(Duration(seconds: wait));
+      if (!ours() || await _keep(channelId)) return;
+    }
   }
 
   /// Sends [content] and [files]. It completes with the server's message once
@@ -359,11 +387,23 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     return _post(send);
   }
 
-  /// Lets go of the message [id] that wasn't sent.
-  Future<void> drop(String id) async {
-    if (_find(id)?.failed ?? false) {
-      await _put([...state.where((send) => send.id != id)]);
+  /// Lets go of the message [id] that wasn't sent. It answers whether it is gone: one
+  /// that couldn't be deleted on the device would be back after the next start, so it is
+  /// there again at once.
+  Future<bool> drop(String id) async {
+    final ours = _sameSession();
+    final at = state.indexWhere((send) => send.id == id && send.failed);
+    if (at < 0) return true;
+    final send = state[at];
+    state = [...state]..removeAt(at);
+    if (await _keep(send.channelId) ||
+        !ours() ||
+        // Nothing is kept then.
+        ref.read(appDatabaseProvider) == null) {
+      return true;
     }
+    state = [...state]..insert(min(at, state.length), send);
+    return false;
   }
 
   /// The one that wasn't sent with these words at this place, if there is one.
