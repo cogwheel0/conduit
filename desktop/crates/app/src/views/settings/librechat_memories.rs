@@ -200,7 +200,7 @@ impl LibreChatMemoriesView {
             let _ = this.update(cx, |s, cx| {
                 // An older press's answer, too, says where the server is.
                 if let Ok(list) = &result {
-                    s.pressed.shown(OWN, list.enabled);
+                    s.pressed.confirmed(OWN, number, list.enabled);
                 }
                 let Some(said) = s.pressed.answered(OWN, number) else {
                     return;

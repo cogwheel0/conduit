@@ -350,7 +350,11 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     return SizedBox(
       width: MediaQuery.sizeOf(sheetContext).width,
       child: DraggableScrollableSheet(
-        initialChildSize: DraggableModalSheetSizes.initialChildSize,
+        initialChildSize: sheetOpenSize(
+          sheetContext,
+          DraggableModalSheetSizes.initialChildSize,
+          full: DraggableModalSheetSizes.maxChildSize,
+        ),
         minChildSize: DraggableModalSheetSizes.minChildSize,
         maxChildSize: DraggableModalSheetSizes.maxChildSize,
         expand: false,

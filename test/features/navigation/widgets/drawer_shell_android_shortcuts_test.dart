@@ -1,3 +1,4 @@
+import 'package:conduit/features/artifacts/providers/library_providers.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/navigation/widgets/drawer_shell_page.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -35,6 +36,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          libraryContentProvider.overrideWithValue(LibraryContent.notes),
           appSettingsProvider.overrideWithValue(const AppSettings()),
           sidebarNavigationSnapshotProvider.overrideWithValue(
             SidebarNavigationSnapshot(

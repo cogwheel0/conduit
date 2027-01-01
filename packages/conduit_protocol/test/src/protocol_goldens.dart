@@ -426,6 +426,24 @@ const Map<String, String> protocolGoldens = <String, String>{
   "defaultChoice": "deny"
 }''',
 
+  'uiRequestUnconfirmed': r'''
+{
+  "requestId": "req_11",
+  "kind": "hermesDecision",
+  "messageCode": "hermes.approval",
+  "messageArgs": {
+    "summary": "Clean the build folder"
+  },
+  "detail": {
+    "choices": [
+      "once"
+    ],
+    "unconfirmed": "again",
+    "given": "once"
+  },
+  "defaultChoice": "none"
+}''',
+
   'uiRequestSelect': r'''
 {
   "requestId": "req_8",

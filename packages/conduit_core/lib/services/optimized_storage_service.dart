@@ -5233,43 +5233,6 @@ class OptimizedStorageService {
   // ---------------------------------------------------------------------------
   // Batch operations
   // ---------------------------------------------------------------------------
-  Future<void> _clearUserScopedCacheEntries() async {
-    // Capture the logical owner before any database resolution or query can
-    // suspend. A concurrent server switch must not make cleanup that started
-    // for A remove B's per-server transport preferences after the Drift work
-    // settles.
-    final initiatingServerId = _rawStoredActiveServerId();
-
-    // Active store: the per-server Drift app cache.
-    await _withDatabase<void>(
-      (database) => database.appCacheDao.deleteKeys(<String>[
-        _localUserKey,
-        _localUserAvatarKey,
-        _localBackendConfigKey,
-        _localToolsKey,
-        _localDefaultModelKey,
-        _localModelsKey,
-      ]),
-    );
-    // Transport options moved to shared_preferences (PR-1).
-    if (initiatingServerId != null && initiatingServerId.isNotEmpty) {
-      await PreferencesStore.remove(_transportOptionsKey(initiatingServerId));
-    }
-    // Legacy Hive caches-box cleanup for installs that predate the Drift cache.
-    final boxes = await _resolveBoxes();
-    await Future.wait([
-      boxes.caches.delete(_localUserKey),
-      boxes.caches.delete(_localUserAvatarKey),
-      boxes.caches.delete(_localBackendConfigKey),
-      boxes.caches.delete(_localTransportOptionsKey),
-      boxes.caches.delete(_localToolsKey),
-      boxes.caches.delete(_localDefaultModelKey),
-      boxes.caches.delete(_localModelsKey),
-      boxes.caches.delete(_localConversationsKey),
-      boxes.caches.delete(_localFoldersKey),
-    ]);
-  }
-
   /// Clear user-scoped cached data while preserving token and saved credentials.
   ///
   /// Used when an existing token is invalidated but saved credentials may still

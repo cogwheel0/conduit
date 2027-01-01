@@ -9733,7 +9733,7 @@ final class NativeWebSignInViewController: UIViewController, NativeSheetEditor,
 
     private let request: PlatformWebSignInRequest
     private let startURL: URL
-    /// Nil ends the sign-in.
+    /// False keeps the page out; nil ends the sign-in.
     private let allowsNavigation: Question<Bool?>
     private let checksPage: Question<Bool>
     private var onFinish: ((Bool) -> Void)?
@@ -9741,6 +9741,8 @@ final class NativeWebSignInViewController: UIViewController, NativeSheetEditor,
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let failureLabel = UILabel()
     private var checking = false
+    /// How many main-frame pages were asked about.
+    private var asked = 0
 
     /// The page whose load failed, which Retry loads again: an identity
     /// provider's, when that is where the sign-in failed. Reloading the
@@ -9750,6 +9752,7 @@ final class NativeWebSignInViewController: UIViewController, NativeSheetEditor,
 
     /// What Retry loads.
     var retryURL: URL { failedURL ?? startURL }
+    var saysItFailed: Bool { !failureLabel.isHidden }
 
     init(
         request: PlatformWebSignInRequest,
@@ -9846,7 +9849,7 @@ final class NativeWebSignInViewController: UIViewController, NativeSheetEditor,
     }
 
     @objc private func reloadTapped() {
-        failureLabel.isHidden = true
+        showsFailure(false)
         let url = retryURL
         failedURL = nil
         webView?.load(URLRequest(url: url))
@@ -9891,23 +9894,47 @@ final class NativeWebSignInViewController: UIViewController, NativeSheetEditor,
             decisionHandler(.allow)
             return
         }
-        guard let target = navigationAction.request.url?.absoluteString else {
+        guard let target = navigationAction.request.url else {
             decisionHandler(.cancel)
             return
         }
-        allowsNavigation(target) { [weak self] allowed in
+        asked += 1
+        let number = asked
+        allowsNavigation(target.absoluteString) { [weak self] allowed in
             decisionHandler(allowed == true ? .allow : .cancel)
-            guard let self, allowed == nil, self.onFinish != nil else { return }
+            guard let self, allowed != true, self.onFinish != nil else { return }
+            guard allowed == nil else {
+                // Another page is on its way since: that one counts.
+                if number == self.asked { self.refused(target, in: webView) }
+                return
+            }
             self.finish(false)
             self.dismiss(animated: true)
         }
+    }
+
+    /// A page that may not load ends the one that led to it, as one that can't
+    /// be loaded does; not another app's link, whose page can still be waiting
+    /// for the person. Retry loads the page that led there.
+    func refused(_ target: URL, in webView: WKWebView) {
+        let own = ["http", "https", "about", "blob", "data", "file", "javascript"]
+        guard let scheme = target.scheme?.lowercased(), own.contains(scheme) else { return }
+        spinner.stopAnimating()
+        failedURL = webView.backForwardList.currentItem?.url
+        showsFailure(true)
+    }
+
+    /// The words take the page's place.
+    private func showsFailure(_ shows: Bool) {
+        failureLabel.isHidden = !shows
+        webView?.isHidden = shows
     }
 
     func webView(
         _ webView: WKWebView,
         didStartProvisionalNavigation navigation: WKNavigation!
     ) {
-        failureLabel.isHidden = true
+        showsFailure(false)
         spinner.startAnimating()
     }
 
@@ -9995,7 +10022,7 @@ final class NativeWebSignInViewController: UIViewController, NativeSheetEditor,
         failedURL = (nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
             ?? webView?.url
             ?? failedURL
-        failureLabel.isHidden = false
+        showsFailure(true)
     }
 }
 

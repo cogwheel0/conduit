@@ -204,7 +204,7 @@ class OpenWebUISourcesWidget extends StatelessWidget {
         final liveTheme = sheetContext.conduitTheme;
 
         return DraggableScrollableSheet(
-          initialChildSize: 0.6,
+          initialChildSize: sheetOpenSize(sheetContext, 0.6, full: 0.9),
           minChildSize: 0.35,
           maxChildSize: 0.9,
           expand: false,
