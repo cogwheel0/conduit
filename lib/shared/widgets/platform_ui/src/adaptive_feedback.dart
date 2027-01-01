@@ -514,6 +514,42 @@ class RoomForNotice extends StatelessWidget {
   );
 }
 
+/// Keeps the notices of [scaffold] above the keyboard where its page
+/// [makesRoomItself]: the scaffold leaves them behind it then.
+class NoticesAboveKeyboard extends StatelessWidget {
+  const NoticesAboveKeyboard({
+    super.key,
+    required this.makesRoomItself,
+    required this.scaffold,
+  });
+
+  final bool makesRoomItself;
+  final Widget scaffold;
+
+  @override
+  Widget build(BuildContext context) {
+    final raised = makesRoomItself
+        ? max(
+            0.0,
+            MediaQuery.viewInsetsOf(context).bottom -
+                MediaQuery.viewPaddingOf(context).bottom,
+          )
+        : 0.0;
+    return SnackBarTheme(
+      data: Theme.of(context).snackBarTheme.copyWith(
+        insetPadding:
+            _noticeInsets(context) + EdgeInsets.only(bottom: raised),
+      ),
+      child: scaffold,
+    );
+  }
+}
+
+/// A bar's margin where it isn't raised; without one in the theme, Material's.
+EdgeInsets _noticeInsets(BuildContext context) =>
+    Theme.of(context).snackBarTheme.insetPadding ??
+    const EdgeInsets.fromLTRB(15, 5, 15, 10);
+
 /// Has the page keep room for the Material bar that [child] is in.
 class _TakesRoom extends StatefulWidget {
   const _TakesRoom({required this.takes, required this.child});
@@ -537,7 +573,13 @@ class _TakesRoomState extends State<_TakesRoom> {
         ?.context
         .size;
     if (scaffold == null || bar == null) return;
-    _room = _roomTakenIn(scaffold)..take(this, bar.height);
+    final margin = SnackBarTheme.of(context).insetPadding;
+    // The page keeps clear of the keyboard itself.
+    final raised = margin == null
+        ? 0.0
+        : margin.bottom - _noticeInsets(context).bottom;
+    _room = _roomTakenIn(scaffold)
+      ..take(this, max(0, bar.height - raised));
   }
 
   @override

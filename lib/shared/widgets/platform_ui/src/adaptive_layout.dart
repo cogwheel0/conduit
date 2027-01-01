@@ -6,7 +6,7 @@ import '../../../theme/theme_extensions.dart' show Alpha;
 import 'foldable_scope.dart';
 import 'system_bar_strip.dart';
 import 'adaptive_controls.dart';
-import 'adaptive_feedback.dart' show RoomForNotice;
+import 'adaptive_feedback.dart' show NoticesAboveKeyboard, RoomForNotice;
 import 'platform_ui_capabilities.dart';
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
 
@@ -468,25 +468,28 @@ class AdaptiveScaffold extends StatelessWidget {
                     ),
                 ],
               ));
-    return Scaffold(
-      key: scaffoldKey,
-      backgroundColor: backgroundColor,
-      appBar: materialAppBar,
-      body: switch (body) {
-        final body? => RoomForNotice(child: body),
-        null => null,
-      },
-      resizeToAvoidBottomInset: resizeToAvoidBottomInset,
-      floatingActionButton: floatingActionButton,
-      bottomNavigationBar: tabBarHidden ? null : bottomBar,
-      extendBodyBehindAppBar: extendBodyBehindAppBar,
-      drawer: drawer,
-      endDrawer: endDrawer,
-      drawerScrimColor: drawerScrimColor,
-      onDrawerChanged: onDrawerChanged,
-      onEndDrawerChanged: onEndDrawerChanged,
-      drawerEnableOpenDragGesture: drawerEnableOpenDragGesture,
-      endDrawerEnableOpenDragGesture: endDrawerEnableOpenDragGesture,
+    return NoticesAboveKeyboard(
+      makesRoomItself: resizeToAvoidBottomInset == false,
+      scaffold: Scaffold(
+        key: scaffoldKey,
+        backgroundColor: backgroundColor,
+        appBar: materialAppBar,
+        body: switch (body) {
+          final body? => RoomForNotice(child: body),
+          null => null,
+        },
+        resizeToAvoidBottomInset: resizeToAvoidBottomInset,
+        floatingActionButton: floatingActionButton,
+        bottomNavigationBar: tabBarHidden ? null : bottomBar,
+        extendBodyBehindAppBar: extendBodyBehindAppBar,
+        drawer: drawer,
+        endDrawer: endDrawer,
+        drawerScrimColor: drawerScrimColor,
+        onDrawerChanged: onDrawerChanged,
+        onEndDrawerChanged: onEndDrawerChanged,
+        drawerEnableOpenDragGesture: drawerEnableOpenDragGesture,
+        endDrawerEnableOpenDragGesture: endDrawerEnableOpenDragGesture,
+      ),
     );
   }
 

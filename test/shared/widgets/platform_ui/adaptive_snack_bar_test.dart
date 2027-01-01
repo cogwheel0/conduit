@@ -104,9 +104,17 @@ void main() {
     check(sent).equals(1);
   });
 
-  for (final (who, explores) in [('a screen reader', true), ('switches', false)]) {
+  for (final (who, explores, resizes) in [
+    ('a screen reader', true, true),
+    ('switches', false, true),
+    // As on the chat page, which keeps its message box above the keyboard itself.
+    ('a screen reader', true, false),
+  ]) {
     testWidgets('with $who, an Android notice that stays leaves what is at the '
-        'bottom of the page free, also with the keyboard up', (tester) async {
+        'bottom of the page free, also with the keyboard up'
+        '${resizes ? '' : ', on a page that makes room for it itself'}', (
+      tester,
+    ) async {
       PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1;
@@ -120,12 +128,23 @@ void main() {
       var sent = 0;
       await tester.pumpWidget(
         MaterialApp(
+          theme: ThemeData(
+            snackBarTheme: const SnackBarThemeData(
+              behavior: SnackBarBehavior.floating,
+            ),
+          ),
           home: AdaptiveScaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: TextButton(
-                onPressed: () => sent++,
-                child: const Text('Send'),
+            resizeToAvoidBottomInset: resizes,
+            body: Builder(
+              builder: (context) => Padding(
+                padding: MediaQuery.viewInsetsOf(context),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: TextButton(
+                    onPressed: () => sent++,
+                    child: const Text('Send'),
+                  ),
+                ),
               ),
             ),
           ),
@@ -155,6 +174,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(send);
       check(sent).equals(2);
+      final notice = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(SnackBar),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      check(notice.bottom).isLessOrEqual(440);
+      // Its margin is all there is between the two.
+      final box = tester.getRect(find.widgetWithText(TextButton, 'Send'));
+      check(notice.top - box.bottom).isCloseTo(5, 1);
       tester.view.viewInsets = FakeViewPadding.zero;
       await tester.pumpAndSettle();
 
