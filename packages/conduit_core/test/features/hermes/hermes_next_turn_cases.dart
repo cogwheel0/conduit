@@ -294,4 +294,25 @@ void _nextTurnCases() {
       ]);
     });
   }
+
+  // The page that is read then begins within the answer.
+  test('has the whole answer before it where the chat was opened late in that', () async {
+    final all = [for (var step = 1; step <= 130; step++) 'Step $step.'];
+    rows.addAll([
+      for (final (at, step) in all.indexed) stored(4 + at, 'assistant', step),
+    ]);
+    final input = await opened('And back?', here: true);
+    check(shown().where((it) => it.startsWith('>'))).isEmpty();
+    turns('And back?', input, last: 134);
+    event('message.delta', 'adm-2', {'text': 'At ten'});
+    await _settle();
+    await pumpEventQueue();
+    check(shown()).deepEquals([
+      '> When does the ferry go?',
+      ...all,
+      'At nine.',
+      '> And back?',
+      'At ten~',
+    ]);
+  });
 }

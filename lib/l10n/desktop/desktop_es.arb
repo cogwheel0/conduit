@@ -316,6 +316,8 @@
   "desktopSsoFailed": "El inicio de sesión único no funcionó. Inténtalo de nuevo.",
   "desktopWebSignInNotFinished": "El inicio de sesión no se completó. Inténtalo de nuevo.",
   "desktopSignInPageNotLoaded": "No se pudo cargar la página de inicio de sesión. Comprueba tu conexión y la dirección del servidor e inténtalo de nuevo.",
+  "desktopSignInPageBlocked": "Conduit bloqueó una página de este inicio de sesión: {address}",
+  "desktopSignInNoSecondWindow": "Conduit no abre una segunda ventana para un inicio de sesión: {address}",
   "desktopPastedTokenRetired": "Este servidor ya no acepta tokens pegados. Elige otro método de inicio de sesión.",
   "desktopUseDifferentServer": "Usar otro servidor",
   "desktopWrongCredentials": "El correo o la contraseña no coinciden. Inténtalo de nuevo.",

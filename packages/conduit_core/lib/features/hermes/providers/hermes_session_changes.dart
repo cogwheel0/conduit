@@ -2,7 +2,7 @@ part of 'hermes_providers.dart';
 
 /// What a change to a session is of. One waits for those asked for before of the
 /// same.
-enum _Of { title, flags, session }
+enum _Of { title, flags, session, unread }
 
 /// A change to session [id] that the gateway was asked for and has not answered.
 final class _AskedChange {
@@ -181,7 +181,7 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
 
   /// Shows [change] to session [id] in the lists at once, and [title] in its open
   /// chat, and makes it with [ask], in its turn ([_Of]). Refused, or without an
-  /// answer, it shows no longer.
+  /// answer, it shows no longer. Without [inTurn], [ask] keeps the order itself.
   Future<T> _atOnce<T>(
     String id,
     _Of of,
@@ -189,6 +189,7 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
     Future<T> Function(_AskedChange mine) ask, {
     HermesSessionSummary? session,
     String? title,
+    bool inTurn = true,
   }) async {
     final service = _service;
     if (service == null) {
@@ -218,7 +219,7 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
     }
 
     try {
-      if (before.isNotEmpty) {
+      if (inTurn && before.isNotEmpty) {
         await Future.wait([for (final other in before) other.answered.future]);
         if (!inUse()) {
           throw StateError('Another Hermes connection came into use.');
@@ -244,6 +245,73 @@ mixin _HermesSessionChanges on AsyncNotifier<List<HermesSessionSummary>> {
     } finally {
       mine.answered.complete();
     }
+  }
+
+  /// Marks [session] read or [unread] on the gateway, which keeps read
+  /// state for every app that shows the session, in its turn
+  /// ([HermesReadMarks.write]). Refused for a session whose server keeps none
+  /// ([HermesSessionSummary.unread] is null). Marked read, it loses the
+  /// notifications it had when this began, or of [shown] when it is one of
+  /// several marked together ([asOf]). Answers whether it was marked.
+  ///
+  /// What the person says of one session shows at once.
+  Future<bool> setUnread(
+    HermesSessionSummary session,
+    bool unread, {
+    Future<List<DeliveredNotification>>? shown,
+    int? asOf,
+    bool automatic = false,
+  }) {
+    // Asked for before it shows: a session on screen that only showed as unread
+    // would be read again.
+    final writing = ref
+        .read(hermesReadMarksProvider)
+        .write(
+          session,
+          unread,
+          shown: shown,
+          asOf: asOf,
+          automatic: automatic,
+        );
+    Future<bool> mark() async {
+      final (:written, listing: service) = await writing;
+      // Another connection since: its list is not this one's.
+      if (service != null) _marked(service, session.id, unread, asOf: asOf);
+      return written;
+    }
+
+    if (session.unread == null || asOf != null || automatic) return mark();
+    return _atOnce(
+      session.id,
+      _Of.unread,
+      (row) => row.copyWith(unread: unread),
+      (_) => mark(),
+      inTurn: false,
+    );
+  }
+
+  /// The gateway marked session [id] read or [unread].
+  void _marked(
+    HermesBackendService service,
+    String id,
+    bool unread, {
+    required int? asOf,
+  }) {
+    // An archived or hidden session is in another list: read it again, once
+    // for several.
+    if (asOf == null) {
+      ref.invalidate(hermesArchivedSessionsProvider);
+      ref.invalidate(hermesHiddenSessionsProvider);
+    }
+    _confirm(service, id, (row) => row.copyWith(unread: unread));
+    // A list that failed is still to be read.
+    if (state.hasError && asOf == null) ref.invalidateSelf();
+    final current = state.asData?.value;
+    if (current == null) return;
+    _showInstead(current, service, [
+      for (final candidate in current)
+        candidate.id == id ? candidate.copyWith(unread: unread) : candidate,
+    ]);
   }
 
   /// Has the gateway make [change] to a session whose record was [previous] and is

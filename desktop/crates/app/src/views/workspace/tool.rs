@@ -17,7 +17,7 @@ use conduit_protocol::{
 use gpui_kit::component::input::{Editor, EditorState, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Role, SharedString, Subscription,
+    AnyElement, App, AsyncApp, Context, Entity, EventEmitter, Role, ScrollHandle, Subscription,
     Task, WeakEntity, Window, div, px, relative,
 };
 
@@ -111,6 +111,9 @@ pub struct ToolEditor {
     initial: ToolForm,
     id_typed: bool,
     submitted: bool,
+    /// Counts the Saves refused for what is missing or wrong: each comes into view.
+    refusals: u64,
+    scroll: ScrollHandle,
     saving: bool,
     failure: Option<String>,
     listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
@@ -197,6 +200,8 @@ impl ToolEditor {
             initial: ToolForm::default(),
             id_typed: false,
             submitted: false,
+            refusals: 0,
+            scroll: ScrollHandle::new(),
             saving: false,
             failure: None,
             listed: Default::default(),
@@ -486,6 +491,7 @@ impl ItemEditor for ToolEditor {
         }
         self.submitted = true;
         if !self.valid(cx) {
+            self.refusals += 1;
             cx.notify();
             return;
         }
@@ -566,6 +572,8 @@ impl ItemEditor for ToolEditor {
 
 impl Render for ToolEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
+        let attempt = self.refusals;
         let t = cx.conduit().clone();
         let r = t.roles;
         let l = cx.l10n().clone();
@@ -576,11 +584,15 @@ impl Render for ToolEditor {
         let view = cx.entity().downgrade();
         let mut body: Vec<AnyElement> = vec![];
         let mut basics = vec![
-            forms::field(
+            forms::field_answered(
                 l.desktop_workspace_tool_name(),
                 &self.name,
                 None,
-                name_error.map(Into::into),
+                forms::Answer {
+                    error: name_error.map(Into::into),
+                    attempt,
+                },
+                false,
                 window,
                 cx,
             )
@@ -588,11 +600,15 @@ impl Render for ToolEditor {
         ];
         if creating {
             basics.push(
-                forms::field(
+                forms::field_answered(
                     l.desktop_workspace_tool_id(),
                     &self.tool_id,
                     Some(l.desktop_workspace_tool_id_hint().into()),
-                    id_error.map(Into::into),
+                    forms::Answer {
+                        error: id_error.map(Into::into),
+                        attempt,
+                    },
+                    false,
                     window,
                     cx,
                 )
@@ -670,9 +686,13 @@ impl Render for ToolEditor {
                             .overflow_hidden()
                             .child(code),
                         content_error
-                            .map(SharedString::from)
-                            .or_else(|| Some(l.workspace_tool_warning().into())),
+                            .is_none()
+                            .then(|| l.workspace_tool_warning().into()),
                         cx,
+                    )
+                    .children(
+                        content_error
+                            .map(|e| forms::part_error("tool-content-error", e, attempt, cx)),
                     )
                     .into_any_element(),
                 ],
@@ -793,7 +813,7 @@ impl Render for ToolEditor {
                 unread: self.unread().cloned(),
                 listed: self.listed.clone(),
                 failure: self.failure.clone(),
-                scroll: None,
+                scroll: Some(self.scroll.clone()),
             },
             self.pane.clone(),
             body,

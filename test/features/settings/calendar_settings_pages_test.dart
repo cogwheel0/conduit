@@ -1162,6 +1162,44 @@ void main() {
         expect(rig.row(event, '$event-title').title, 'Planning');
       });
 
+      // Opened while its change is on its way, it is read then and once that is over.
+      for (final olderIsLast in [true, false]) {
+        for (final mayEdit in [true, false]) {
+          testWidgets(
+            'of two reads of its page the later one counts, answered '
+            '${olderIsLast ? 'first' : 'last'} and '
+            '${mayEdit ? 'not refused' : 'refused'}',
+            (tester) async {
+              final rig = await renamed(tester);
+              final hold = rig.wire.holdWrites = Completer<void>();
+              await rig.change(field('save'), true);
+              final reads = rig.wire.eventReads('ev-mine').length;
+              final older = rig.wire.holdEventReads = Completer<void>();
+              await rig.open(event);
+              expect(rig.wire.eventReads('ev-mine'), hasLength(reads + 1));
+              final later = rig.wire.holdEventReads = Completer<void>();
+              hold.complete();
+              await rig._settle(Future<void>.value());
+              expect(rig.wire.eventReads('ev-mine'), hasLength(reads + 2));
+
+              Future<void> answer(Completer<void> read, {required bool ok}) {
+                rig.wire.denyDetail = !ok;
+                read.complete();
+                return rig._settle(Future<void>.value());
+              }
+
+              if (!olderIsLast) await answer(older, ok: !mayEdit);
+              await answer(later, ok: mayEdit);
+              if (olderIsLast) await answer(older, ok: !mayEdit);
+              expect(
+                rig.titles(event).contains(_l10n.calendarEventEdit),
+                mayEdit,
+              );
+            },
+          );
+        }
+      }
+
       testWidgets('moved to a month that is shown by then, is where it was '
           'once refused, also where it cannot be read again', (tester) async {
         final rig = await renamed(tester);

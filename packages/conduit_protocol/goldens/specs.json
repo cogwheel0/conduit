@@ -1869,6 +1869,11 @@
       "result": "ChannelMessageDto"
     },
     {
+      "name": "channels.dropUnsent",
+      "params": "ChannelMessageRef",
+      "result": "OkResult"
+    },
+    {
       "name": "channels.editMessage",
       "params": "ChannelMessageEdit",
       "result": "ChannelMessageDto"
@@ -2833,6 +2838,11 @@
     {
       "name": "chats.changeRefused",
       "payload": "ChatChangeRefused",
+      "scoped": false
+    },
+    {
+      "name": "folders.changeRefused",
+      "payload": "FolderChangeRefused",
       "scoped": false
     },
     {

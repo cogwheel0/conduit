@@ -286,6 +286,7 @@ final class _HermesWindowState extends State<_HermesWindow>
                     return NavigationActionPolicy.ALLOW;
                   }
                   if (!transition.allowed) {
+                    if (!leadsToAnotherApp(target)) stop(_loadFailed);
                     return NavigationActionPolicy.CANCEL;
                   }
                   final currentHeaders = (action.request.headers ?? const {})

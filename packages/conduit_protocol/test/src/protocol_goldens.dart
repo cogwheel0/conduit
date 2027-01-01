@@ -1193,6 +1193,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "showImageGenerationModel": false,
   "selectedId": "gpt-4o",
+  "accountUnread": false,
   "featuredIds": [],
   "moreSections": [],
   "canPin": false,
@@ -2977,6 +2978,44 @@ const Map<String, String> protocolGoldens = <String, String>{
     "createdAtMs": 0,
     "reactions": [],
     "mine": false,
+    "senderKey": "",
+    "senderKind": "user",
+    "display": "",
+    "files": []
+  },
+  "unsent": [
+    {
+      "message": {
+        "id": "sending-1",
+        "channelId": "c1",
+        "content": "Later then",
+        "parentId": "m1",
+        "pinned": false,
+        "replyCount": 0,
+        "createdAtMs": 3,
+        "reactions": [],
+        "mine": true,
+        "senderKey": "",
+        "senderKind": "user",
+        "display": "",
+        "files": []
+      },
+      "afterMs": 1
+    }
+  ]
+}''',
+
+  'channelUnsent': r'''
+{
+  "message": {
+    "id": "sending-1",
+    "channelId": "c1",
+    "content": "Later then",
+    "pinned": false,
+    "replyCount": 0,
+    "createdAtMs": 3,
+    "reactions": [],
+    "mine": true,
     "senderKey": "",
     "senderKind": "user",
     "display": "",
@@ -7665,6 +7704,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "title": "Tide tables"
 }''',
 
+  'folderChangeRefused': r'''
+{
+  "name": "Work",
+  "change": {
+    "id": "folder-1",
+    "systemPrompt": "Keep answers short."
+  }
+}''',
+
   'openChat': r'''
 {
   "chatId": "chat-7c1f0b2a"
@@ -11250,6 +11298,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "showImageGenerationModel": false,
   "selectedId": "fake-model",
   "selectedName": "Garage agent",
+  "accountUnread": false,
   "featuredIds": [
     "fake-model"
   ],
@@ -11278,7 +11327,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'refreshModels': r'''
 {
-  "asked": true
+  "asked": true,
+  "wait": true
 }''',
 
   'setModelPinned': r'''
@@ -14837,6 +14887,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "showImageGenerationModel": false,
   "selectedId": "agent:buildbox:codex:gpt-5.1",
+  "accountUnread": false,
   "featuredIds": [],
   "moreSections": [],
   "canPin": false,

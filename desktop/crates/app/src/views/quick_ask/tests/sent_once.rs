@@ -52,3 +52,43 @@ fn a_follow_up_stands_there_once(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(keys(vcx), ["u1", "a1", "u2", "a2"]);
 }
+
+/// Without a model, as after the account's couldn't be read: the first question
+/// goes with the one that comes, by one press.
+#[gpui_kit::test]
+fn a_first_question_waits_for_a_model(cx: &mut TestAppContext) {
+    let (daemon, stores, view, vcx, _temp) = bench(cx);
+    notices::connect(&stores, vcx);
+    daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
+        account_unread: true,
+        ..Default::default()
+    });
+    daemon.returns::<methods::ModelsRefresh>(conduit_protocol::NoResult {});
+    daemon.on::<methods::TurnsSend>(|_| {
+        Ok(json!({"chatId": "chat-q", "userMessageId": "u1", "assistantMessageId": "a1"}))
+    });
+    view.update(vcx, |v, cx| {
+        v.composer_store.update(cx, |c, cx| c.models_changed(cx))
+    });
+    vcx.run_until_parked();
+    let held = daemon.hold::<methods::ModelsRefresh>();
+    view.update_in(vcx, |v, window, cx| {
+        v.composer.update(cx, |c, cx| {
+            c.set_text("High water?", window, cx);
+            c.submit(window, cx)
+        })
+    });
+    vcx.run_until_parked();
+    assert!(daemon.calls::<methods::TurnsSend>().is_empty());
+    daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
+        models: vec![serde_json::from_value(json!({"id": "k", "name": "Kestrel"})).unwrap()],
+        selected_id: Some("k".into()),
+        ..Default::default()
+    });
+    held.release();
+    vcx.run_until_parked();
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["text"], "High water?");
+    assert_eq!(sent[0]["model"], "k");
+}
