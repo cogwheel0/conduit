@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/machine_id.dart';
@@ -162,12 +163,14 @@ void main() {
               ),
             ]),
           ),
-          terminalAvailableServersProvider.overrideWith((ref) {
+          // Another session has a client of its own.
+          terminalServiceProvider.overrideWith((ref) {
             ref.watch(account);
-            reads++;
-            return listed.future;
+            return _Terminals(() {
+              reads++;
+              return listed.future;
+            });
           }),
-          terminalServiceProvider.overrideWithValue(null),
         ],
       );
       addTearDown(container.dispose);
@@ -278,6 +281,23 @@ void main() {
       expect(selected(container), 'sparebox');
     });
 
+    test('keeps it while something else has the terminals read again, and when '
+        'that fails', () async {
+      final container = app();
+      listed.complete([_spareBox]);
+      await open(container, 'tide', 'sparebox');
+      listed = Completer();
+      container.read(terminalsChangedProvider.notifier).changed();
+      await _flushMicrotasks();
+      expect(container.read(terminalAvailableServersProvider).isLoading, isTrue);
+      expect(selected(container), 'sparebox');
+      listed.completeError(StateError('away'));
+      await _flushMicrotasks();
+      await _flushMicrotasks();
+      expect(container.read(terminalAvailableServersProvider).hasError, isTrue);
+      expect(selected(container), 'sparebox');
+    });
+
     test('keeps it while the terminals are read again, and when that fails',
         () async {
       final container = app();
@@ -302,6 +322,15 @@ void main() {
       listed = Completer();
       container.read(account.notifier).change();
       await open(container, 'tide', 'sparebox');
+      expect(selected(container), isNull);
+
+      // Nor once its own could not be read: the last account's are still there.
+      listed.completeError(StateError('away'));
+      await _flushMicrotasks();
+      await _flushMicrotasks();
+      final servers = container.read(terminalAvailableServersProvider);
+      expect(servers.hasError && !servers.isLoading, isTrue);
+      expect(servers.value, isNotEmpty);
       expect(selected(container), isNull);
     });
 
@@ -469,6 +498,15 @@ final _spareBox = TerminalServerInfo(
   baseUrl: _base,
   name: 'Spare box',
 );
+
+class _Terminals extends Fake implements TerminalService {
+  _Terminals(this._read);
+
+  final Future<List<TerminalServerInfo>> Function() _read;
+
+  @override
+  Future<List<TerminalServerInfo>> getAvailableServers() => _read();
+}
 
 class _Account extends Notifier<int> {
   @override

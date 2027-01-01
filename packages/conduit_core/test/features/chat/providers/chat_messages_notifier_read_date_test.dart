@@ -13,6 +13,7 @@ import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -27,6 +28,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 /// The chat as the server has it at [updatedAt]: its [messages] one after
@@ -65,6 +67,19 @@ ChatRows _copy(
         },
       },
     );
+
+class _Terminals extends Fake implements TerminalService {
+  @override
+  Future<List<TerminalServerInfo>> getAvailableServers() async => [
+    for (final id in ['kiln', 'loom', 'quay'])
+      TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: id,
+        systemServerId: id,
+        baseUrl: Uri.parse('https://terminals.example.test/$id'),
+      ),
+  ];
+}
 
 class _Api extends ApiService {
   _Api()
@@ -360,17 +375,7 @@ void main() {
             selectedModelProvider.overrideWithValue(
               const Model(id: 'model-0', name: 'Model 0'),
             ),
-            terminalAvailableServersProvider.overrideWith(
-              (ref) async => [
-                for (final id in ['kiln', 'loom', 'quay'])
-                  TerminalServerInfo(
-                    kind: TerminalServerKind.system,
-                    selectionId: id,
-                    systemServerId: id,
-                    baseUrl: Uri.parse('https://terminals.example.test/$id'),
-                  ),
-              ],
-            ),
+            terminalServiceProvider.overrideWithValue(_Terminals()),
           ],
         );
         addTearDown(container.dispose);

@@ -62,6 +62,11 @@ class TerminalsChanged extends Notifier<int> {
   void changed() => state++;
 }
 
+/// Whose a list of terminals is: the session's, by its client, and the chat's it was
+/// read for. Riverpod keeps the last list while the next is read, and when that
+/// fails, whoever it was for.
+final _listOwners = Expando<(TerminalService, String)>('terminal-list-owner');
+
 /// The reads of [terminalAvailableServersProvider], one per build. Each chat
 /// session scope has its own ([chatSessionScopedTerminalOverrides]).
 final _terminalListLoadsProvider = Provider<ListLoads>((ref) => ListLoads());
@@ -115,6 +120,7 @@ Future<List<TerminalServerInfo>> _probeTerminalServers(
   final servers = listed is HalfReadTerminalServers
       ? HalfReadTerminalServers(offered, listed.failure)
       : offered;
+  _listOwners[servers] = (service, sessionScopeId);
   // Nobody knows whether the other half has any.
   if (servers is HalfReadTerminalServers && servers.isEmpty) return servers;
   // A real probe succeeded for the current API/session: persist whether
@@ -495,15 +501,17 @@ final chatOwnTerminalProvider = Provider<({String? id})?>((ref) {
   if (own is! String) return null;
   // No list is read for a chat without one.
   if (own.isEmpty) return (id: null);
-  final servers = ref.watch(terminalAvailableServersProvider);
-  // Another account's or chat's stays while its own is read.
+  final servers = ref.watch(terminalAvailableServersProvider).value;
+  final owner = (
+    ref.watch(terminalServiceProvider),
+    ref.watch(terminalSessionScopeIdProvider),
+  );
+  if (servers == null || _listOwners[servers] != owner) return (id: null);
   return (
-    id: servers.isReloading
-        ? null
-        : servers.value
-              ?.where((server) => server.isNamed(own))
-              .firstOrNull
-              ?.selectionId,
+    id: servers
+        .where((server) => server.isNamed(own))
+        .firstOrNull
+        ?.selectionId,
   );
 });
 
