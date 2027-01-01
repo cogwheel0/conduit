@@ -108,16 +108,20 @@ impl ChatPane {
             return;
         };
         let task = chat.store.update(cx, |s, cx| s.queue_remove(draft_id, cx));
-        Self::say_removed(task, cx);
+        self.say_removed(task, cx);
     }
 
     /// Says that a message is out of the queue, once it is.
-    fn say_removed(task: Task<Option<QueueRemoved>>, cx: &mut Context<Self>) {
+    fn say_removed(&self, task: Task<Option<QueueRemoved>>, cx: &mut Context<Self>) {
+        let asked = self.asked_under(cx);
         cx.spawn(async move |this, cx| {
             let Some(removed) = task.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
+                if this.is_anothers(&asked, cx) {
+                    return;
+                }
                 let text = cx.l10n().queued_draft_removed();
                 if removed.undo {
                     // The card says it, beside Undo.
@@ -141,7 +145,7 @@ impl ChatPane {
     pub fn remove_queued_file(&mut self, draft_id: &str, key: &str, cx: &mut Context<Self>) {
         if let Some(chat) = &self.chat {
             let task = (chat.store).update(cx, |s, cx| s.queue_remove_file(draft_id, key, cx));
-            Self::say_removed(task, cx);
+            self.say_removed(task, cx);
         }
     }
 

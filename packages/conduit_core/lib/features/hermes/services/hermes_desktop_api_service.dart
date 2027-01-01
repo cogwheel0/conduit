@@ -10,13 +10,12 @@ import 'package:meta/meta.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
-
 import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-
 import 'package:conduit_core/network/external_link.dart';
 import 'package:conduit_core/network/upload_timeout.dart';
 
+import 'package:conduit_core/features/hermes/models/hermes_project.dart';
 import 'package:conduit_core/features/hermes/models/hermes_background_work.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -80,6 +79,7 @@ part 'hermes_desktop_gateway_settings.dart';
 part 'hermes_desktop_gateway_tasks.dart';
 part 'hermes_desktop_live_runtime.dart';
 part 'hermes_desktop_live_words.dart';
+part 'hermes_desktop_projects.dart';
 part 'hermes_desktop_queue.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';
@@ -1449,13 +1449,13 @@ final class HermesDesktopApiService
     required String approvalId,
     required String choice,
     bool Function()? stillValid,
-  }) => _runtimeResolveApprovalChoice(
+  }) => _answerSentLast(_runtimeResolveApprovalChoice(
     runtimeId,
     storedSessionId: storedSessionId,
     approvalId: approvalId,
     choice: choice,
     stillValid: stillValid,
-  );
+  ));
   Future<void> respondToDecision({
     required String runtimeId,
     String? storedSessionId,
@@ -1465,7 +1465,7 @@ final class HermesDesktopApiService
     String? mcpServer,
     String? mcpAction,
     bool Function()? stillValid,
-  }) => _runtimeRespondToDecision(
+  }) => _answerSentLast(_runtimeRespondToDecision(
     runtimeId: runtimeId,
     storedSessionId: storedSessionId,
     requestId: requestId,
@@ -1474,7 +1474,7 @@ final class HermesDesktopApiService
     mcpServer: mcpServer,
     mcpAction: mcpAction,
     stillValid: stillValid,
-  );
+  ));
 
   /// Answers a whole clarify form [requestId] at once: [answers] holds the
   /// questions still open, by id, with null for a skipped one.
@@ -1484,13 +1484,13 @@ final class HermesDesktopApiService
     required String requestId,
     required Map<String, String?> answers,
     bool Function()? stillValid,
-  }) => _runtimeRespondToClarifyForm(
+  }) => _answerSentLast(_runtimeRespondToClarifyForm(
     runtimeId: runtimeId,
     storedSessionId: storedSessionId,
     requestId: requestId,
     answers: answers,
     stillValid: stillValid,
-  );
+  ));
   @override
   void close() {
     if (_closed) return;

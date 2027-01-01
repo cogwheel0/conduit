@@ -1384,6 +1384,7 @@
   },
   "terminalShells": "Оболочки",
   "terminalShellsNote": "Оболочка работает на сервере, пока вы её не завершите, даже если её страница закрыта.",
+  "terminalShellsNoteDirect": "В списке только оболочки, которые Conduit запустил на этом устройстве.",
   "terminalShellsNone": "Для этой страницы нет запущенных оболочек.",
   "terminalShellsOtherChats": "В других чатах",
   "terminalShellAnotherChat": "Другой чат",
@@ -2766,7 +2767,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Не удалось создать папку.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Не удалось переименовать папку.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Переименовать папку",
   "@workspaceKnowledgeRenameFolder": {
@@ -3050,10 +3055,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Этот снимок версии будет удалён. Это действие нельзя отменить.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Версия удалена",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Текущую рабочую версию нельзя удалить.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -3754,6 +3755,9 @@
     }
   },
   "markdownShowLess": "Показать меньше",
+  "assistantCallEndsAfterAnswer": "Завершать звонок после ответа",
+  "assistantCallEndsAfterAnswerAndroid": "Звонок, начатый через ассистента Android, завершается, когда вы получили ответ. Если в конце ответа вам задан вопрос, звонок продолжается.",
+  "assistantCallEndsAfterAnswerSiri": "Звонок, начатый через Siri или «Быстрые команды», завершается, когда вы получили ответ. Если в конце ответа вам задан вопрос, звонок продолжается.",
   "voiceHoldToTalkDescription": "Удерживайте кнопку микрофона, пока говорите. Звонки типа «Стандартные» начинаются с выключенным микрофоном. Короткое нажатие по-прежнему включает и выключает микрофон.",
   "voiceCallHoldRelease": "Отпустите, чтобы отправить",
   "voiceHoldRelease": "Отпустите, чтобы закончить",
@@ -5975,6 +5979,25 @@
   "artifactNoChanges": "Изменения здесь не сохраняются, и страница не может использовать ваши инструменты. Для этого откройте её в браузере.",
   "artifactMissingFiles": "Некоторые файлы этой страницы не удалось загрузить здесь, поэтому некоторых частей может не хватать.",
   "artifactLeft": "Эта страница пыталась перейти по другому адресу, что здесь невозможно. Для этого откройте её в браузере.",
+  "sidebarLibraryTab": "Библиотека",
+  "artifacts": "Артефакты",
+  "artifactsSearch": "Поиск артефактов",
+  "artifactsAll": "Все",
+  "artifactsMine": "Мои",
+  "artifactsShared": "Общие со мной",
+  "artifactsEmpty": "Артефактов пока нет",
+  "artifactsEmptyHint": "Когда модель создаёт для вас страницу в чате, например журнал или игру, ваш сервер хранит её, и она появляется здесь.",
+  "artifactsNoMatch": "Подходящих артефактов нет.",
+  "artifactsShowAll": "Показать все артефакты",
+  "artifactsLoadFailed": "Не удалось загрузить ваши артефакты.",
+  "artifactsOffline": "Ваши артефакты хранятся на вашем сервере, который сейчас недоступен.",
+  "artifactsSignedOut": "Войдите снова, чтобы увидеть свои артефакты.",
+  "artifactsNotAllowed": "Этой учётной записи нельзя использовать артефакты на этом сервере.",
+  "artifactDeleteTitle": "Удалить «{title}»?",
+  "artifactDeleteMessage": "Он будет удалён у всех, с кем им поделились, вместе со всем, что в нём сохранено. Это действие нельзя отменить.",
+  "artifactNotDeleted": "Артефакт не удалён.",
+  "artifactDeleteOffline": "Ваш сервер недоступен, поэтому артефакт, возможно, не удалён.",
+  "artifactOpen": "Открыть",
   "artifactUntitled": "Страница без названия",
   "artifactOffline": "Эта страница хранится на вашем сервере, который сейчас недоступен.",
   "artifactSignedOut": "Войдите снова, чтобы открыть эту страницу.",
@@ -6125,6 +6148,7 @@
   "chatShareUnavailableHermes": "У чатов Hermes нет ссылок для общего доступа.",
   "chatShareUnavailableReadOnly": "Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться.",
   "chatShareUnavailableUnsent": "Этого чата ещё нет на вашем сервере. Поделиться им можно будет, когда он там появится.",
+  "composerSkillsLeftOut": "Эта модель не может использовать навыки из Open WebUI, поэтому они отправляются обычным текстом: {names}",
   "chatContextNotTaken": "Эта модель не может использовать заметки, знания и веб-страницы. Удалите их, чтобы отправить.",
   "visualizationFallbackTitle": "Визуализация",
   "visualizationDrawingPreview": "Рисуется предпросмотр…",
@@ -6156,6 +6180,7 @@
   "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе. Некоторые живые видео на его веб-страницах не работают.",
   "toolSignInNotSetUp": "Вход для этого инструмента неправильно настроен на сервере. Обратитесь к администратору.",
   "toolSignInMessageSentWithout": "Для {tool} нужно войти, поэтому сообщение отправлено без этого инструмента.",
+  "toolMessageSentWithout": "Сообщение отправлено без инструмента {tool}.",
   "toolSignInsTitle": "Вход в инструменты",
   "toolSignInsDescription": "Инструменты этого сервера, в которые вы вошли сами",
   "toolSignInsNone": "Вы не вошли ни в один инструмент.",

@@ -12,6 +12,8 @@ import 'package:conduit_core/network/no_redirect_web_socket.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesOnlyModeProvider;
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/machine_id.dart'
+    show kChatMachineMetadataKey;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -59,6 +61,11 @@ class TerminalsChanged extends Notifier<int> {
 
   void changed() => state++;
 }
+
+/// Whose a list of terminals is: the session's, by its client, and the chat's it was
+/// read for. Riverpod keeps the last list while the next is read, and when that
+/// fails, whoever it was for.
+final _listOwners = Expando<(TerminalService, String)>('terminal-list-owner');
 
 /// The reads of [terminalAvailableServersProvider], one per build. Each chat
 /// session scope has its own ([chatSessionScopedTerminalOverrides]).
@@ -113,6 +120,7 @@ Future<List<TerminalServerInfo>> _probeTerminalServers(
   final servers = listed is HalfReadTerminalServers
       ? HalfReadTerminalServers(offered, listed.failure)
       : offered;
+  _listOwners[servers] = (service, sessionScopeId);
   // Nobody knows whether the other half has any.
   if (servers is HalfReadTerminalServers && servers.isEmpty) return servers;
   // A real probe succeeded for the current API/session: persist whether
@@ -480,6 +488,33 @@ final chatMachineProvider = Provider<ChatMachine?>(
   ),
 );
 
+/// The terminal that its server keeps with the open chat ([kChatMachineMetadataKey]),
+/// as the web page opens the chat on it. Its `id` is null where the chat was left on
+/// none, and where the account can't use that terminal, or nobody knows yet whether it
+/// can: no other takes its place. Null where the server keeps nothing with the chat.
+final chatOwnTerminalProvider = Provider<({String? id})?>((ref) {
+  final own = ref.watch(
+    activeConversationProvider.select(
+      (chat) => chat?.metadata[kChatMachineMetadataKey],
+    ),
+  );
+  if (own is! String) return null;
+  // No list is read for a chat without one.
+  if (own.isEmpty) return (id: null);
+  final servers = ref.watch(terminalAvailableServersProvider).value;
+  final owner = (
+    ref.watch(terminalServiceProvider),
+    ref.watch(terminalSessionScopeIdProvider),
+  );
+  if (servers == null || _listOwners[servers] != owner) return (id: null);
+  return (
+    id: servers
+        .where((server) => server.isNamed(own))
+        .firstOrNull
+        ?.selectionId,
+  );
+});
+
 /// The machine the open chat's folder, or the folder a new chat is started
 /// in, sets for it. The server's folder list carries no folder settings, so
 /// the folder is read again when a chat in it opens.
@@ -679,7 +714,8 @@ class TerminalPicks extends Notifier<bool> {
     if (picks.out == 0 || !identical(conversation, picks.conversation)) {
       picks
         ..conversation = conversation
-        ..taken = ref.read(selectedTerminalIdProvider);
+        ..taken = ref.read(selectedTerminalIdProvider)
+        ..standing = ref.read(terminalChoiceProvider).standing;
     }
     final before = picks.last;
     final answered = Completer<void>();
@@ -701,13 +737,20 @@ class TerminalPicks extends Notifier<bool> {
       picks
         ..marked = (id: direct)
         ..unread = true;
-      if (identical(conversation, picks.conversation)) picks.taken = picked;
+      if (identical(conversation, picks.conversation)) {
+        picks
+          ..taken = picked
+          ..standing = null;
+      }
     } catch (_) {
       if (current() &&
           picks.out == 1 &&
           identical(conversation, chat()) &&
           ref.read(selectedTerminalIdProvider) == picked) {
         show(picks.taken);
+        if (picks.standing case final standing?) {
+          ref.read(terminalChoiceProvider).back(standing);
+        }
       }
       rethrow;
     } finally {
@@ -735,6 +778,9 @@ final class _AccountPicks {
   /// What was picked in [conversation] as the server last answered.
   String? taken;
   Object? conversation;
+
+  /// Whose [taken] was there before any pick; null where it is one.
+  TerminalStanding? standing;
 
   ({String? id})? marked;
 

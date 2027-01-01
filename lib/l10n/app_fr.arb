@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shells",
   "terminalShellsNote": "Un shell s’exécute sur le serveur jusqu’à ce que vous y mettiez fin, même lorsque sa page est fermée.",
+  "terminalShellsNoteDirect": "Seuls les shells que Conduit a démarrés sur cet appareil sont affichés.",
   "terminalShellsNone": "Aucun shell en cours d’exécution pour cette page.",
   "terminalShellsOtherChats": "Dans d’autres chats",
   "terminalShellAnotherChat": "Un autre chat",
@@ -2753,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Impossible de créer le dossier.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Impossible de renommer le dossier.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Renommer le dossier",
   "@workspaceKnowledgeRenameFolder": {
@@ -3037,10 +3042,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Cet instantané de version sera supprimé. Cette action est irréversible.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Version supprimée",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "La version de production active ne peut pas être supprimée.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -3714,6 +3715,9 @@
   "markdownShowMoreLines": "{count, plural, =1{Afficher 1 ligne de plus} other{Afficher {count} lignes de plus}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Afficher moins",
+  "assistantCallEndsAfterAnswer": "Terminer l’appel après la réponse",
+  "assistantCallEndsAfterAnswerAndroid": "Un appel lancé avec l’assistant Android se termine une fois la réponse donnée. Si la réponse vous pose une question, l’appel continue.",
+  "assistantCallEndsAfterAnswerSiri": "Un appel lancé avec Siri ou Raccourcis se termine une fois la réponse donnée. Si la réponse vous pose une question, l’appel continue.",
   "voiceHoldToTalkDescription": "Maintenez le bouton du micro pendant que vous parlez. Les appels Standard commencent micro coupé. Un appui bref active ou coupe toujours le micro.",
   "voiceCallHoldRelease": "Relâchez pour envoyer",
   "voiceHoldRelease": "Relâchez pour terminer",
@@ -5938,6 +5942,25 @@
   "artifactNoChanges": "Les modifications faites ici ne sont pas enregistrées et la page ne peut pas utiliser vos outils. Pour cela, ouvrez-la dans un navigateur.",
   "artifactMissingFiles": "Certains fichiers de cette page n'ont pas pu être chargés ici : des parties peuvent manquer.",
   "artifactLeft": "Cette page a essayé d'aller à une autre adresse, ce qui n'est pas possible ici. Pour cela, ouvrez-la dans un navigateur.",
+  "sidebarLibraryTab": "Bibliothèque",
+  "artifacts": "Artefacts",
+  "artifactsSearch": "Rechercher des artefacts",
+  "artifactsAll": "Tous",
+  "artifactsMine": "Les miens",
+  "artifactsShared": "Partagés avec moi",
+  "artifactsEmpty": "Aucun artefact pour le moment",
+  "artifactsEmptyHint": "Quand un modèle crée une page pour vous dans une discussion, comme un suivi ou un jeu, votre serveur la conserve et elle apparaît ici.",
+  "artifactsNoMatch": "Aucun artefact ne correspond.",
+  "artifactsShowAll": "Afficher tous les artefacts",
+  "artifactsLoadFailed": "Impossible de charger vos artefacts.",
+  "artifactsOffline": "Vos artefacts se trouvent sur votre serveur, qui est injoignable pour le moment.",
+  "artifactsSignedOut": "Reconnectez-vous pour voir vos artefacts.",
+  "artifactsNotAllowed": "Ce compte n’est pas autorisé à utiliser les artefacts sur ce serveur.",
+  "artifactDeleteTitle": "Supprimer « {title} » ?",
+  "artifactDeleteMessage": "Il est supprimé pour toutes les personnes avec qui il est partagé, avec tout ce qui y est enregistré. Cette action est irréversible.",
+  "artifactNotDeleted": "L’artefact n’a pas été supprimé.",
+  "artifactDeleteOffline": "Votre serveur est injoignable : l’artefact n’a peut-être pas été supprimé.",
+  "artifactOpen": "Ouvrir",
   "artifactUntitled": "Page sans titre",
   "artifactOffline": "Cette page se trouve sur votre serveur, qui est injoignable pour le moment.",
   "artifactSignedOut": "Reconnectez-vous pour ouvrir cette page.",
@@ -6088,6 +6111,7 @@
   "chatShareUnavailableHermes": "Les conversations Hermes n'ont pas de liens à partager.",
   "chatShareUnavailableReadOnly": "Cette conversation appartient à quelqu'un d'autre, vous ne pouvez donc pas la partager.",
   "chatShareUnavailableUnsent": "Cette conversation n'est pas encore sur votre serveur. Vous pourrez la partager dès qu'elle y sera.",
+  "composerSkillsLeftOut": "Ce modèle ne peut pas utiliser les compétences d'Open WebUI ; elles sont donc envoyées en texte brut : {names}",
   "chatContextNotTaken": "Ce modèle ne peut pas utiliser de notes, de connaissances ni de pages web. Retirez-les pour envoyer.",
   "visualizationFallbackTitle": "Visualisation",
   "visualizationDrawingPreview": "Dessin de l’aperçu…",
@@ -6119,6 +6143,7 @@
   "tailscaleAlwaysNote": "Conduit se connecte à ce serveur uniquement via Tailscale. Tant que Tailscale n'est pas connecté, il ne se connecte pas du tout. Certaines vidéos en direct dans ses pages web ne fonctionnent pas.",
   "toolSignInNotSetUp": "La connexion à cet outil n'est pas correctement configurée sur le serveur. Adressez-vous à un administrateur.",
   "toolSignInMessageSentWithout": "{tool} nécessite une connexion de votre part ; votre message a donc été envoyé sans cet outil.",
+  "toolMessageSentWithout": "Votre message a été envoyé sans {tool}.",
   "toolSignInsTitle": "Connexions aux outils",
   "toolSignInsDescription": "Outils de ce serveur auxquels vous vous êtes connecté",
   "toolSignInsNone": "Vous n'êtes connecté à aucun outil.",

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -10,6 +12,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 
 import 'channel_providers.dart';
+import 'channel_drafts.dart';
 
 /// What the user asked for on one message that the server hasn't answered yet.
 final class ChannelChange {
@@ -241,6 +244,7 @@ class ChannelChanges extends Notifier<Map<String, ChannelChange>> {
         rethrow;
       }
       if (!stillOurs()) return;
+      unawaited(ref.read(channelDraftsProvider).threadGone(channelId, messageId));
       _eachList(
         channelId,
         (list) => list.removeMessage(messageId),

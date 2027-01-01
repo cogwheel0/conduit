@@ -71,6 +71,7 @@ mod pins;
 mod same_drafts;
 mod search;
 mod settings;
+mod skills_left_out;
 mod terminal_skills;
 mod whose;
 pub use aside::RequestTicket;
@@ -940,6 +941,8 @@ struct MentionAnswer {
     context: ContextAnswer,
     /// Whose Auto-Send counts for it ([`ComposerStore::auto_send`]).
     account_auto_send: Option<bool>,
+    /// Whether it takes skills ([`ComposerStore::takes_skills`]).
+    skills: bool,
     /// Whether models chosen beside it may answer too.
     compared: bool,
 }
@@ -992,6 +995,7 @@ pub struct ComposerStore {
     /// The names [`ComposerEvent::ContextLeftOut`] last said, while it
     /// stands.
     context_said: Option<Vec<String>>,
+    skills_said: Vec<String>,
     /// Failed reads of a verdict in a row, and the wait before the next:
     /// the selected model's ([`VERDICT_SELECTED`]) and the `@` model's
     /// ([`VERDICT_MENTION`]), each its own.
@@ -1354,6 +1358,7 @@ impl ComposerStore {
             _options: None,
             route_pending: false,
             context_said: None,
+            skills_said: vec![],
             verdict_failures: [0, 0],
             verdict_said: false,
             _verdict_retry: [None, None],
@@ -2637,10 +2642,12 @@ impl ComposerStore {
                                 limits: o.direct_limits,
                                 context,
                                 account_auto_send: o.account_auto_send,
+                                skills: o.skills,
                                 compared: o.compared_answer,
                             });
                             s.release_held(cx);
                             s.verdict_read(VERDICT_MENTION, placed, cx);
+                            cx.notify();
                         }
                         Err(e) => {
                             log::warn!("composer.options for the @ model: {e}");

@@ -7,6 +7,8 @@
 //! renames, ⌘⌫ deletes, Space shows the file. Rename and New Folder edit the
 //! name in place; Delete asks first, in a sheet.
 
+mod changes;
+
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -140,7 +142,16 @@ pub struct FilesView {
     /// [`Self::path`].
     opened: bool,
     path: String,
+    /// The files as they show: [`Self::listed`] with [`Self::changes`].
     entries: Vec<TerminalEntry>,
+    listed: Vec<TerminalEntry>,
+    changes: Vec<changes::Change>,
+    /// What [`Self::listed`] held last was deleted or renamed here: none left is known.
+    emptied: bool,
+    /// How many changes were asked for.
+    changed: u64,
+    /// The end of the last one.
+    last_change: Option<futures::channel::oneshot::Receiver<()>>,
     loading: bool,
     failed: bool,
     selected: Option<String>,
@@ -179,6 +190,11 @@ impl FilesView {
             opened: false,
             path: "/".into(),
             entries: vec![],
+            listed: vec![],
+            changes: vec![],
+            emptied: false,
+            changed: 0,
+            last_change: None,
             loading: false,
             failed: false,
             selected: None,
@@ -216,6 +232,9 @@ impl FilesView {
     /// Starts on `cwd` of the terminal `handle` names, or goes on in the folder
     /// shown where the page's terminal was attached again.
     pub fn open(&mut self, handle: String, cwd: String, cx: &mut Context<Self>) {
+        if self.handle.as_ref() != Some(&handle) {
+            self.forget_changes();
+        }
         self.handle = Some(handle);
         self.handle_gone = false;
         self.home = as_dir(&cwd);
@@ -245,6 +264,9 @@ impl FilesView {
         self.generation += 1;
         self.handle = None;
         self.entries.clear();
+        self.listed.clear();
+        self.emptied = false;
+        self.forget_changes();
         self.loading = false;
         self.failed = true;
         cx.notify();
@@ -259,6 +281,8 @@ impl FilesView {
         self.selected = None;
         self.editing = None;
         self.entries.clear();
+        self.listed.clear();
+        self.emptied = false;
         self.load(asked, cx);
         self.watch(cx);
     }
@@ -318,7 +342,9 @@ impl FilesView {
                 match result {
                     Ok(listing) => {
                         f.failed = false;
-                        f.entries = listing.entries;
+                        f.listed = listing.entries;
+                        f.emptied = false;
+                        f.show_listed();
                         if f.selected
                             .as_ref()
                             .is_some_and(|s| !f.entries.iter().any(|e| &e.path == s))
@@ -348,7 +374,13 @@ impl FilesView {
     /// Whether the list itself says that the files could not be read, in their
     /// place.
     fn says_failed(&self) -> bool {
-        self.failed && self.entries.is_empty()
+        self.failed && self.entries.is_empty() && !self.is_emptied()
+    }
+
+    /// Whether nothing is shown as all that was listed went here: that is known,
+    /// whether or not the folder can be read again.
+    fn is_emptied(&self) -> bool {
+        self.entries.is_empty() && (self.emptied || !self.listed.is_empty())
     }
 
     fn toast(&self, text: String, cx: &mut Context<Self>) {
@@ -357,8 +389,9 @@ impl FilesView {
         });
     }
 
+    /// The entry at `path`, where something can be done with it.
     fn entry(&self, path: &str) -> Option<&TerminalEntry> {
-        self.entries.iter().find(|e| e.path == path)
+        (self.entries.iter()).find(|e| e.path == path && !self.is_coming(path))
     }
 
     // ── Commands ────────────────────────────────────────────────────────
@@ -514,7 +547,8 @@ impl FilesView {
                     true => cx.l10n().server_takes_files_https_only(),
                     false => cx.l10n().terminal_upload_failed(),
                 });
-                f.changed(&began, failed, cx);
+                f.busy = false;
+                f.read_after(&began, failed, cx);
             })
             .ok();
         }));
@@ -675,45 +709,10 @@ impl FilesView {
         .detach();
     }
 
-    fn file_action(
-        &mut self,
-        op: TerminalFileOp,
-        path: String,
-        destination: Option<String>,
-        failed: String,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(handle) = self.handle.clone() else {
-            return;
-        };
-        let rpc = self.stores.connection.read(cx).rpc();
-        let call = rpc.call::<methods::TerminalFileAction>(&TerminalFileAction {
-            handle,
-            op,
-            path,
-            destination,
-        });
-        let began = InSession::now(&self.stores.accounts, cx);
-        self.busy = true;
-        cx.notify();
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let result = call.await;
-            this.update(cx, |f, cx| {
-                let failed = result.err().and_then(|e| {
-                    log::warn!("terminal.fileAction: {e}");
-                    (!over(&began, &e, cx)).then_some(failed)
-                });
-                f.changed(&began, failed, cx);
-            })
-            .ok();
-        }));
-    }
-
     /// A change of this folder's files asked for in `began` has ended: reads
     /// the folder again, and says what `failed`. Once that session is over it
     /// does neither: nobody is left to tell whether it was done.
-    fn changed(&mut self, began: &InSession, failed: Option<String>, cx: &mut Context<Self>) {
-        self.busy = false;
+    fn read_after(&mut self, began: &InSession, failed: Option<String>, cx: &mut Context<Self>) {
         cx.notify();
         if !began.lasts(cx) {
             return;
@@ -1105,10 +1104,10 @@ impl Render for FilesView {
         .min_h_0();
         // A new folder being named is the first row, and the failure below it.
         let naming = self.editing.is_some();
-        let empty = if self.entries.is_empty() && (!naming || self.failed) {
-            let text = if (!ready && !self.failed) || self.loading {
+        let empty = if self.entries.is_empty() && (!naming || self.says_failed()) {
+            let text = if (!ready && !self.failed) || (self.loading && !self.is_emptied()) {
                 Some(l.desktop_loading())
-            } else if self.failed {
+            } else if self.says_failed() {
                 Some(l.terminal_failed_to_load_files())
             } else {
                 Some(l.terminal_no_files())

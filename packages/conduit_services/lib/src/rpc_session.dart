@@ -1843,6 +1843,14 @@ class RpcSession {
     _on(ConduitMethodSpecs.callsPause, (_) => _need(_calls).pause());
     _on(ConduitMethodSpecs.callsResume, (_) => _need(_calls).resume());
     _on(ConduitMethodSpecs.callsMute, (_) => _need(_calls).mute());
+    _on(
+      ConduitMethodSpecs.callsBeginTalking,
+      (_) => _need(_calls).beginTalking(),
+    );
+    _on(
+      ConduitMethodSpecs.callsEndTalking,
+      (p) => _need(_calls).endTalking(p),
+    );
     _on(ConduitMethodSpecs.callsSkip, (_) => _need(_calls).skip());
     _on(ConduitMethodSpecs.callsStopWork, (p) => _need(_calls).stopWork(p));
     _on(ConduitMethodSpecs.callsReport, (p) async {

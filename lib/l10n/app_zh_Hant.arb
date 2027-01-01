@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shell",
   "terminalShellsNote": "即使頁面已關閉，Shell 仍會在伺服器上持續執行，直到你將其結束。",
+  "terminalShellsNoteDirect": "僅列出 Conduit 在此裝置上啟動的 Shell。",
   "terminalShellsNone": "此頁面沒有正在執行的 Shell。",
   "terminalShellsOtherChats": "其他聊天中",
   "terminalShellAnotherChat": "另一個聊天",
@@ -2753,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "無法建立資料夾。",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "無法重新命名資料夾。",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "重新命名資料夾",
   "@workspaceKnowledgeRenameFolder": {
@@ -3037,10 +3042,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "此版本快照將被移除。此動作無法復原。",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "版本已刪除",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "無法刪除目前上線的正式版本。",
   "@workspacePromptHistoryDeleteProduction": {
@@ -3714,6 +3715,9 @@
   "markdownShowMoreLines": "再顯示 {count} 行",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "收合",
+  "assistantCallEndsAfterAnswer": "回答後結束通話",
+  "assistantCallEndsAfterAnswerAndroid": "透過 Android 助理開始的通話會在回答完後結束。如果回答最後向你提問，通話會繼續。",
+  "assistantCallEndsAfterAnswerSiri": "透過 Siri 或捷徑開始的通話會在回答完後結束。如果回答最後向你提問，通話會繼續。",
   "voiceHoldToTalkDescription": "說話時按住麥克風按鈕。「標準」通話開始時為靜音。輕點一下仍可開啟或關閉麥克風。",
   "voiceCallHoldRelease": "放開以傳送",
   "voiceHoldRelease": "放開以完成",
@@ -4912,7 +4916,7 @@
   "promptAnswerUnsure": "沒有收到確認。您的回答可能已送達，也可能沒有。",
   "promptAnswerCountsOnce": "您可以再次傳送同樣的回答，它只會計一次。",
   "promptAnswerSendAgain": "再次傳送",
-  "libreChatAnswerFailed": "無法傳送你的回答，請再試一次。",
+  "libreChatAnswerFailed": "無法傳送您的回答，請再試一次。",
   "libreChatApprovalRespond": "回應",
   "libreChatApprovalArguments": "引數（JSON）",
   "libreChatAddAccountMessage": "輸入你的 LibreChat 伺服器位址。",
@@ -5938,6 +5942,25 @@
   "artifactNoChanges": "在此處所做的變更不會儲存，頁面也無法使用你的工具。如需這些功能，請在瀏覽器中開啟。",
   "artifactMissingFiles": "此頁面的部分檔案無法在此處載入，因此部分內容可能缺漏。",
   "artifactLeft": "此頁面嘗試前往其他網址，但在此處無法這麼做。如需前往，請在瀏覽器中開啟。",
+  "sidebarLibraryTab": "資料庫",
+  "artifacts": "成品",
+  "artifactsSearch": "搜尋成品",
+  "artifactsAll": "全部",
+  "artifactsMine": "我的",
+  "artifactsShared": "與我分享",
+  "artifactsEmpty": "還沒有成品",
+  "artifactsEmptyHint": "當模型在聊天中為你製作頁面（例如紀錄表或遊戲）時，伺服器會保存它，並在這裡列出。",
+  "artifactsNoMatch": "沒有符合的成品。",
+  "artifactsShowAll": "顯示所有成品",
+  "artifactsLoadFailed": "無法載入你的成品。",
+  "artifactsOffline": "你的成品儲存在你的伺服器上，但目前無法連線至該伺服器。",
+  "artifactsSignedOut": "請重新登入以查看你的成品。",
+  "artifactsNotAllowed": "此帳號無權在此伺服器上使用成品。",
+  "artifactDeleteTitle": "要刪除「{title}」嗎？",
+  "artifactDeleteMessage": "它會從所有分享對象那裡一併刪除，其中儲存的所有內容也會刪除。此動作無法復原。",
+  "artifactNotDeleted": "成品未被刪除。",
+  "artifactDeleteOffline": "無法連線至你的伺服器，成品可能未被刪除。",
+  "artifactOpen": "開啟",
   "artifactUntitled": "無標題頁面",
   "artifactOffline": "此頁面儲存在你的伺服器上，但目前無法連線至該伺服器。",
   "artifactSignedOut": "請重新登入以開啟此頁面。",
@@ -6088,6 +6111,7 @@
   "chatShareUnavailableHermes": "Hermes 聊天沒有可分享的連結。",
   "chatShareUnavailableReadOnly": "此聊天屬於其他人，因此你無法分享。",
   "chatShareUnavailableUnsent": "此聊天尚未儲存到你的伺服器。儲存後即可分享。",
+  "composerSkillsLeftOut": "此模型無法使用 Open WebUI 的技能，因此以下技能會以純文字傳送：{names}",
   "chatContextNotTaken": "此模型無法使用筆記、知識或網頁。請將其移除後再傳送。",
   "visualizationFallbackTitle": "視覺化",
   "visualizationDrawingPreview": "正在繪製預覽…",
@@ -6119,6 +6143,7 @@
   "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。此伺服器網頁中的部分即時視訊無法使用。",
   "toolSignInNotSetUp": "此工具的登入未在伺服器上正確設定。請聯絡管理員。",
   "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。",
+  "toolMessageSentWithout": "訊息已在不使用 {tool} 的情況下傳送。",
   "toolSignInsTitle": "工具登入",
   "toolSignInsDescription": "你在此伺服器上自行登入的工具",
   "toolSignInsNone": "你未登入任何工具。",

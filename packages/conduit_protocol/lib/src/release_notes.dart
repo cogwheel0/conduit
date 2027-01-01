@@ -61,7 +61,7 @@ abstract class ReleaseNotesState with _$ReleaseNotesState {
     /// update with notes, or the banner was not dismissed yet.
     @Default(false) bool banner,
 
-    /// What the banner or the Release Notes sheet shows, oldest first.
+    /// What the banner or the Release Notes sheet shows, newest first.
     @Default(<ReleaseNoteDto>[]) List<ReleaseNoteDto> notes,
   }) = _ReleaseNotesState;
 

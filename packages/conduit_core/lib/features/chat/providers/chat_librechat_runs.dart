@@ -132,6 +132,21 @@ final _libreChatLiveRunsProvider = Provider<_LibreChatLiveRuns>(
   (_) => _LibreChatLiveRuns(),
 );
 
+/// [messages], the stored copy of LibreChat chat [chatId], with the question of the
+/// reply that [page] follows there and didn't ask for: the server tells it with the
+/// reply, and the copy has it only once that has ended.
+List<ChatMessage> withFollowedLibreChatQuestion(
+  ProviderContainer? page,
+  String chatId,
+  List<ChatMessage> messages,
+) {
+  final run = page?.read(libreChatRunRegistryProvider).forConversation(chatId);
+  final asked = run != null && run.turn.isEmpty ? run.user : null;
+  return asked == null || messages.any((message) => message.id == asked.id)
+      ? messages
+      : [...messages, asked];
+}
+
 /// This file's share of a chat session scope ([ChatSessionScope]): a run
 /// shows its reply through its registry's `ref`, so a scope keeps its own
 /// registry and a reply streams into that scope's transcript, not the

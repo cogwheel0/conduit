@@ -137,7 +137,7 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
 
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: 0.78,
+      initialChildSize: sheetOpenSize(context, 0.78, full: 0.92),
       minChildSize: 0.45,
       maxChildSize: 0.92,
       builder: (_, scrollController) {

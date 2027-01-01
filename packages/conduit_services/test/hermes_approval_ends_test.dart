@@ -4,7 +4,6 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -248,9 +247,9 @@ void main() {
 
   // Before v0.22.1 Hermes could take the same answer for the next approval.
   for (final generation in [7, null]) {
-    test('an answer that may have arrived is said, and '
-        '${generation == null ? 'no other one goes out' : 'only the same one '
-                  'goes out after it'}', () async {
+    test('after an answer that may have arrived the card says so, and '
+        '${generation == null ? 'no other goes out' : 'sends the same one '
+                  'alone'}', () async {
       final (generationWas, lostWas) = (
         hermesServer.approvalGeneration,
         hermesServer.approvalLost,
@@ -263,51 +262,69 @@ void main() {
       hermesServer.approvalGeneration = generation;
       final (turns: _, :ui, :heard, chatId: _, :request, window: _) =
           await waiting();
-      Future<Map<String, dynamic>> next(String event) async =>
-          (await heard.firstWhere((e) => e.event == event)).payload;
+      Future<UiRequest> answered(String id, String choice) async {
+        final next = heard.firstWhere(
+          (e) => e.event == ConduitEvents.uiRequest,
+        );
+        ui.respond(UiResponse(requestId: id, choice: choice));
+        return UiRequest.fromJson((await next).payload);
+      }
 
       final before = hermesServer.approvals.length;
       Iterable<Object?> sent() =>
           hermesServer.approvals.skip(before).map((a) => a['choice']);
       hermesServer.approvalLost = 504;
-      final said = next(ConduitEvents.notifyShow);
-      var asked = generation == null ? null : next(ConduitEvents.uiRequest);
-      ui.respond(UiResponse(requestId: request, choice: 'once'));
-      expect(
-        Notice.fromJson(await said).message,
-        runtime.container.read(coreStringsProvider).promptAnswerUnsure,
-      );
-      if (asked == null) {
-        await pumpEventQueue();
-        expect(ui.pending, isEmpty);
+      final card = await answered(request, 'once');
+      void says(UiRequest card) => expect(card.detail, {
+        ...card.detail,
+        'choices': ['once'],
+        UiRequestDetail.unconfirmed: generation == null
+            ? UiRequestDetail.wait
+            : UiRequestDetail.again,
+        UiRequestDetail.given: 'once',
+      });
+      says(card);
+      // From a window that doesn't know of it.
+      var still = await answered(card.requestId, 'deny');
+      expect(sent(), ['once']);
+      if (generation == null) {
+        hermesServer.approvalLost = null;
+        await answered(still.requestId, UiRequestDetail.again);
         expect(sent(), ['once']);
         return;
       }
 
-      var again = UiRequest.fromJson(await asked);
-      expect(again.detail['choices'], ['once']);
-      asked = next(ConduitEvents.uiRequest);
-      ui.respond(UiResponse(requestId: again.requestId, choice: 'deny'));
-      again = UiRequest.fromJson(await asked);
-      expect(sent(), ['once']);
-
-      // Sent again, it can't go out: still the same one alone.
-      asked = next(ConduitEvents.uiRequest);
-      requests.holding = true;
-      addTearDown(() => requests.holding = false);
-      ui.respond(UiResponse(requestId: again.requestId, choice: 'once'));
-      again = UiRequest.fromJson(await asked);
-      requests.holding = false;
-      expect(again.detail['choices'], ['once']);
-      expect(sent(), ['once']);
+      // Sent again and refused: that says nothing of the first.
+      hermesServer.approvalLost = 403;
+      still = await answered(still.requestId, UiRequestDetail.again);
+      says(still);
+      expect(still.detail[UiRequestDetail.failed], isTrue);
+      await answered(still.requestId, 'deny').then((card) => still = card);
+      expect(sent(), ['once', 'once']);
 
       hermesServer.approvalLost = null;
       final done = heard.firstWhere(
         (e) => e.event == ConduitEvents.turnCompleted,
       );
-      ui.respond(UiResponse(requestId: again.requestId, choice: 'once'));
+      ui.respond(
+        UiResponse(requestId: still.requestId, choice: UiRequestDetail.again),
+      );
       await done;
-      expect(sent(), ['once', 'once']);
+      expect(sent(), ['once', 'once', 'once']);
     });
   }
+
+  test('an answer that was refused puts the card back, and it says so',
+      () async {
+    final (turns: _, :ui, :heard, chatId: _, :request, window: _) =
+        await waiting();
+    hermesServer.approvalLost = 403;
+    addTearDown(() => hermesServer.approvalLost = null);
+    final next = heard.firstWhere((e) => e.event == ConduitEvents.uiRequest);
+    ui.respond(UiResponse(requestId: request, choice: 'once'));
+    final card = UiRequest.fromJson((await next).payload);
+    expect(card.detail[UiRequestDetail.failed], isTrue);
+    expect(card.detail, isNot(contains(UiRequestDetail.unconfirmed)));
+    expect(card.detail['choices'], ['once', 'deny']);
+  });
 }

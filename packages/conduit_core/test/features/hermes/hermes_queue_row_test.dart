@@ -173,6 +173,43 @@ void main() {
     check(chat.shown).deepEquals(['Thanks', '']);
   });
 
+  for (final (what, answer, back) in [
+    ('stays out once Hermes took it out', 'cancelled', false),
+    ('stays out where it had begun, and was stopped', 'interrupted', false),
+    ('is back where Hermes lost track of it', null, true),
+    ('is back where Hermes refuses', const GatewayRefusal(5000, 'internal error'), true),
+  ]) {
+    test('a message taken out is gone at once, over a list that has it still, and '
+        '$what', () async {
+      final waits = [_waiting('adm-2', _tides), _waiting('adm-3', 'Thanks', at: 3)];
+      final chat = _Chat()..pending = waits;
+      final usual = chat.gateway.handler!;
+      chat.gateway.handler = (method, params) => method != 'prompt.cancel'
+          ? usual(method, params)
+          : answer is GatewayRefusal
+          ? throw answer
+          : {
+              'admission_id': 'adm-2',
+              'status': answer == null ? 'unknown' : 'terminal',
+              'outcome': ?answer,
+            };
+      await pumpEventQueue();
+      chat.shown.clear();
+      final held = chat.gateway.holds['prompt.cancel'] = Completer<void>();
+      final removed = chat.queue.remove('adm-2');
+      await pumpEventQueue();
+      chat.tells(waits, seq: 3);
+      await pumpEventQueue();
+      check(chat.gateway.calls('prompt.cancel')).length.equals(1);
+      // A refusal isn't held.
+      if (answer is! GatewayRefusal) check(chat.shown).deepEquals(['Thanks']);
+      held.complete();
+      await removed;
+      await pumpEventQueue();
+      check(chat.shown).deepEquals(['Thanks', if (back) '$_tides, Thanks']);
+    });
+  }
+
   for (final (what, refuses, stays) in <(String, void Function(_Chat), bool)>[
     ('goes where Hermes is back without the chat', (it) => it.isGone = true, false),
     (

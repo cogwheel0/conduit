@@ -1648,6 +1648,16 @@ NativeAudioSheetParts buildNativeAudioSheetParts(
       kind: NativeSheetItemKind.toggle,
       value: appSettings.voiceHoldToTalk,
     ),
+    NativeSheetItemConfig(
+      id: 'assistant-call-ends-after-answer',
+      title: l10n.assistantCallEndsAfterAnswer,
+      subtitle: defaultTargetPlatform == TargetPlatform.android
+          ? l10n.assistantCallEndsAfterAnswerAndroid
+          : l10n.assistantCallEndsAfterAnswerSiri,
+      sfSymbol: 'phone.down',
+      kind: NativeSheetItemKind.toggle,
+      value: appSettings.assistantCallEndsAfterAnswer,
+    ),
   ];
 
   final ttsItems = <NativeSheetItemConfig>[

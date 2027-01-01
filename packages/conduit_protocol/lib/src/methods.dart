@@ -1183,6 +1183,11 @@ abstract final class ConduitMethods {
   /// Mutes the microphone, or unmutes it.
   static const String callsMute = 'calls.mute';
 
+  /// Holds a call to talk: it listens until `calls.endTalking`, which says what
+  /// becomes of what was said. An end of no hold does nothing.
+  static const String callsBeginTalking = 'calls.beginTalking';
+  static const String callsEndTalking = 'calls.endTalking';
+
   /// Stops the answer being said; the request a realtime call waits for.
   static const String callsSkip = 'calls.skip';
   static const String callsStopWork = 'calls.stopWork';

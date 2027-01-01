@@ -455,9 +455,14 @@ final class ChatPromptsService {
       await resolve(chatId, pending, action, answers);
     } on PromptAlreadySettled {
       taken = false;
-    } on Object {
+    } on Object catch (error) {
       held.resolving = false;
-      rethrow;
+      if (!answerMayHaveArrived(error)) rethrow;
+      throw const RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        args: <String, String>{RpcErrorArgs.unconfirmed: 'true'},
+        debugMessage: 'nothing says whether the answer arrived',
+      );
     }
     // The server has it; the resumed answer takes the card's place, under
     // whatever id the chat has now.

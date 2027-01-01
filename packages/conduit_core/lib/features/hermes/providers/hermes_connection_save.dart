@@ -84,8 +84,17 @@ extension HermesConnectionSave on HermesConfigController {
   }
 
   /// What is unsent for the owner of [previous] goes, unless a connection has it
-  /// still.
+  /// still. So do the names of its projects, where [previous] is gone or has another
+  /// owner: signed out of, or on another server or profile.
   Future<void> _clearDraftsOf(HermesConnectionProfile? previous, Ref ref) async {
+    if (previous != null) {
+      final now = _profile(previous.id);
+      if (now == null ||
+          HermesConnectionStore.draftOwner(now) !=
+              HermesConnectionStore.draftOwner(previous)) {
+        await _forgetProjectsOf(previous.id);
+      }
+    }
     if (_retireDraftsOf(previous)) {
       await clearGoneHermesDrafts(ref, draftOwnerGone);
     }
@@ -180,4 +189,41 @@ extension on HermesConfigController {
     const Duration(seconds: 5),
     onTimeout: () {},
   );
+
+  /// What stops the answers left at saved connection [id], for the end of a change that
+  /// takes its address or sign-in away ([leftHermesAnswersAt]). [config] is the
+  /// connection as it is, where that is at hand.
+  ///
+  /// Null while all app data is cleared, also for a change that was still to run.
+  Future<void Function()?> _leftAt(
+    Ref ref,
+    String id, [
+    HermesConfig? config,
+  ]) async => _mutationsBlocked
+      ? null
+      : leftHermesAnswersAt(
+          ref.container,
+          id,
+          () async => config ?? await savedConnectionConfig(id),
+          over: _leftStops,
+        );
+
+  Future<List<void Function()>> _leftAtAll(Ref ref) async => [
+    for (final profile in _profiles) ?await _leftAt(ref, profile.id),
+  ];
+}
+
+HermesConnectionProfile? _mostRecentlyUsed(
+  Iterable<HermesConnectionProfile> profiles,
+) {
+  HermesConnectionProfile? best;
+  for (final profile in profiles) {
+    final used = profile.lastUsedAt;
+    final bestUsed = best?.lastUsedAt;
+    if (best == null ||
+        (used != null && (bestUsed == null || used.isAfter(bestUsed)))) {
+      best = profile;
+    }
+  }
+  return best;
 }

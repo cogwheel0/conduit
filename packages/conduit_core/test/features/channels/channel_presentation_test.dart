@@ -1,6 +1,9 @@
 // What both hosts show for a channel and its messages: a direct message's
 // title, who a message's sender is for grouping, and the unread count a
 // message from someone else adds.
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
@@ -11,6 +14,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/recency_sections.dart' show timelineDays;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -24,6 +28,41 @@ void main() {
       {'id': 'u2', 'name': 'Juniper'},
     ],
   );
+
+  final headings = jsonDecode(
+    File('test/fixtures/channel_post_headings.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final entry in (headings['cases'] as List).cast<Map<String, dynamic>>()) {
+    test('headings: ${entry['name']}', () {
+      final posts = (entry['posts'] as List).cast<Map<String, dynamic>>();
+      final messages = [
+        for (final post in posts)
+          ChannelMessage(
+            id: 'at ${post['at']}',
+            userId: switch (post['sender']) {
+              final String sender when sender.isNotEmpty => sender,
+              _ => null,
+            },
+            replyToId: post['answers'] == true ? 'm1' : null,
+            createdAt:
+                DateTime.parse(post['at'] as String).microsecondsSinceEpoch *
+                1000,
+          ),
+      ];
+      final days = timelineDays([
+        for (final message in messages) message.createdDateTime,
+      ], now: messages.last.createdDateTime!);
+      check([
+        for (final (index, message) in messages.indexed)
+          channelPostHasHeading(
+            message,
+            above: index == 0 ? null : messages[index - 1],
+            startsDay: days[index]!.startsDay,
+            appAnswered: index > 0 && posts[index - 1]['appAnswered'] == true,
+          ),
+      ]).deepEquals((entry['headings'] as List).cast<bool>());
+    });
+  }
 
   test('a direct message is titled by its participants', () {
     check(channelDisplayName(dm, fallback: 'Unknown')).equals('Robin, Juniper');

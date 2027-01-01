@@ -91,12 +91,12 @@ class TerminalServerInfo {
 
   bool get isDirect => kind == TerminalServerKind.direct;
 
-  /// Whether the server's list of live shells is the account's own. Open
-  /// Terminal 0.15.0, the first with [TerminalServerFeatures.events], lists
-  /// them by user (one before 0.12.4 lists everyone's), and only Open WebUI
-  /// names the user: a direct terminal has one key for all who use it.
-  bool listsOwnShells(TerminalServerFeatures features) =>
-      isSystem && features.events;
+  /// Whether the account's own live shells can be listed. Open Terminal 0.15.0,
+  /// the first with [TerminalServerFeatures.events], lists them by user (one
+  /// before 0.12.4 lists everyone's). Only Open WebUI names the user: of a
+  /// direct terminal's list, which is everybody's, `BegunShells` says which are
+  /// the account's.
+  bool listsOwnShells(TerminalServerFeatures features) => features.events;
 
   bool get isSystem => kind == TerminalServerKind.system;
 
@@ -397,14 +397,26 @@ enum TerminalListState {
 /// read for: who clears the list clears what is known of it.
 @immutable
 final class TerminalList<T> {
-  const TerminalList() : _place = null, _asked = 0, _items = null;
-  const TerminalList._(this._place, this._asked, this._items);
+  const TerminalList()
+    : _place = null,
+      _asked = 0,
+      _items = null,
+      _changedHere = false;
+  const TerminalList._(
+    this._place,
+    this._asked,
+    this._items, {
+    bool changedHere = false,
+  }) : _changedHere = changedHere;
 
   final Object? _place;
   final int _asked;
 
   /// Null where they could not be read.
   final List<T>? _items;
+
+  /// Whether [items] are not as they were read: none left is known then, too.
+  final bool _changedHere;
 
   List<T> get items => _items ?? const <Never>[];
 
@@ -419,7 +431,17 @@ final class TerminalList<T> {
   TerminalList<T> answered(Object place, int asked, List<T>? items) {
     final again = place == _place;
     if (again && asked < _asked) return this;
-    final kept = again && this.items.isNotEmpty ? _items : null;
-    return TerminalList._(place, asked, items ?? kept);
+    if (items != null) return TerminalList._(place, asked, items);
+    final keeps = again && (this.items.isNotEmpty || _changedHere);
+    return TerminalList._(
+      place,
+      asked,
+      keeps ? _items : null,
+      changedHere: keeps && _changedHere,
+    );
   }
+
+  /// This list with [items] in place of its own, for what the user changed.
+  TerminalList<T> showing(List<T> items) =>
+      TerminalList._(_place, _asked, items, changedHere: true);
 }

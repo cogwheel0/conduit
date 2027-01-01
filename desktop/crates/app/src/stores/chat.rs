@@ -79,6 +79,7 @@ mod earlier;
 mod message_actions;
 mod names;
 mod not_read;
+mod prompts;
 pub mod queue_calls;
 mod queue_read;
 mod queued_state;
@@ -88,6 +89,7 @@ mod whole;
 pub use answer_group::{AnswerGroup, hover_moves, words_of};
 pub use earlier::{EarlierMessages, RunAgain};
 pub use message_actions::copy_refusal;
+pub use prompts::PromptGiven;
 pub use queued_state::QueuedState;
 pub use sending::Unstored;
 use stale::Finished;
@@ -184,6 +186,8 @@ pub struct LiveTurn {
     pub heard: bool,
     /// It was asked for in this window, as was known when it began.
     asked_here: bool,
+    /// The read that is to bring its question ([`ChatStore::lacks_question`]).
+    question_by: Option<u64>,
     began_ms: i64,
     /// To a message that waited in Hermes's queue, put there from here.
     pub queued_here: bool,
@@ -215,6 +219,7 @@ impl LiveTurn {
             continued: None,
             heard: false,
             asked_here: false,
+            question_by: None,
             began_ms: chrono::Local::now().timestamp_millis(),
             queued_here: false,
             since: 0,
@@ -1005,6 +1010,9 @@ pub struct ChatStore {
     /// goes before what an older copy of the chat shows. An event does not
     /// say as much: it knows only of a chat the daemon has open.
     queue_idle: bool,
+    /// The daemon said that a reply runs while nothing here showed one
+    /// ([`Self::stoppable`]).
+    told: bool,
     /// How often [`Self::queue`] was told: a read that fails takes back
     /// nothing told since it was asked.
     queue_told: u64,
@@ -1077,6 +1085,10 @@ pub struct ChatStore {
     pub prompt_busy: bool,
     /// Its last answer failed.
     pub prompt_failed: bool,
+    /// The last answer, of which nothing says whether it arrived.
+    pub prompt_unsure: bool,
+    /// The answer last sent.
+    pub prompt_given: Option<PromptGiven>,
     /// An MCP form's accept was refused: the field (by name) whose value
     /// did not pass.
     pub prompt_invalid: Option<String>,
@@ -1191,6 +1203,7 @@ impl ChatStore {
             generation: 0,
             queue_about: None,
             queue_idle: false,
+            told: false,
             queue_told: 0,
             shown_read: 0,
             ended_at: HashMap::new(),
@@ -1221,6 +1234,8 @@ impl ChatStore {
             prompt: None,
             prompt_busy: false,
             prompt_failed: false,
+            prompt_unsure: false,
+            prompt_given: None,
             prompt_invalid: None,
             compacting: false,
             prompt_round: 0,
@@ -1247,171 +1262,6 @@ impl ChatStore {
         };
         store.queue.chat_id = store.chat_id.clone();
         store
-    }
-
-    // ── Open WebUI prompts ──────────────────────────────────────────────
-
-    /// `chatPrompts.get`: the question or approval waiting in this chat (a
-    /// saved one is looked up again each time).
-    pub fn refresh_prompt(&mut self, cx: &mut Context<Self>) {
-        if self.temporary {
-            return;
-        }
-        let call = self.rpc.call::<methods::ChatPromptsGet>(&ChatPromptRef {
-            chat_id: self.chat_id.clone(),
-        });
-        self.prompt_round += 1;
-        let round = self.prompt_round;
-        self._prompt_fetch = Some(cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                if let Ok(state) = call.await {
-                    let _ = this.update(cx, |s, cx| {
-                        // A `chatPrompts.changed` came after it was asked.
-                        if s.prompt_round == round {
-                            s.set_prompt(state, cx);
-                        }
-                    });
-                }
-            },
-        ));
-    }
-
-    fn set_prompt(&mut self, state: ChatPromptState, cx: &mut Context<Self>) {
-        if state.chat_id != self.chat_id {
-            return;
-        }
-        let same = self.prompt.as_ref().map(|p| &p.id) == state.prompt.as_ref().map(|p| &p.id);
-        if !same {
-            self.prompt_busy = false;
-            self.prompt_failed = false;
-            self.prompt_invalid = None;
-        }
-        if self.prompt != state.prompt || !same {
-            self.prompt = state.prompt;
-            cx.notify();
-        }
-    }
-
-    /// Answers the waiting `askUser` prompt's questions.
-    pub fn answer_prompt(&mut self, answers: Vec<ChatPromptAnswerItem>, cx: &mut Context<Self>) {
-        let Some(prompt) = &self.prompt else { return };
-        if self.prompt_busy {
-            return;
-        }
-        let call = self
-            .rpc
-            .call::<methods::ChatPromptsAnswer>(&ChatPromptAnswer {
-                chat_id: self.chat_id.clone(),
-                prompt_id: prompt.id.clone(),
-                answers,
-            });
-        self.prompt_call(call, cx);
-    }
-
-    /// Approves or refuses the waiting approval or confirmation, or
-    /// declines the questions.
-    pub fn decide_prompt(&mut self, approved: bool, cx: &mut Context<Self>) {
-        let Some(prompt) = &self.prompt else { return };
-        if self.prompt_busy {
-            return;
-        }
-        let call = self
-            .rpc
-            .call::<methods::ChatPromptsDecide>(&ChatPromptDecision {
-                chat_id: self.chat_id.clone(),
-                prompt_id: prompt.id.clone(),
-                approved,
-            });
-        self.prompt_call(call, cx);
-    }
-
-    /// Answers the waiting MCP server's request: its form accepted with
-    /// `values`, declined or cancelled. A value that does not pass leaves
-    /// the request waiting, with the field named in `prompt_invalid`.
-    pub fn elicit_prompt(
-        &mut self,
-        action: ChatElicitationAction,
-        values: Vec<ChatElicitationValueDto>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(prompt) = &self.prompt else { return };
-        if self.prompt_busy || prompt.kind != ChatPromptKind::Elicitation {
-            return;
-        }
-        let prompt_id = prompt.id.clone();
-        let call = self
-            .rpc
-            .call::<methods::ChatPromptsElicit>(&ChatPromptElicitation {
-                chat_id: self.chat_id.clone(),
-                prompt_id: prompt_id.clone(),
-                action,
-                values,
-            });
-        self.prompt_busy = true;
-        self.prompt_failed = false;
-        self.prompt_invalid = None;
-        cx.notify();
-        self._prompt = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    // A reply about a request that has since gone says
-                    // nothing about the one on screen.
-                    if s.prompt.as_ref().map(|p| &p.id) != Some(&prompt_id) {
-                        return;
-                    }
-                    match result {
-                        Ok(r) if r.accepted => {}
-                        Ok(r) => {
-                            s.prompt_busy = false;
-                            if r.invalid_field.is_some() {
-                                s.prompt_invalid = r.invalid_field;
-                                cx.notify();
-                            } else {
-                                s.refresh_prompt(cx);
-                            }
-                        }
-                        Err(e) => {
-                            s.prompt_busy = false;
-                            s.prompt_failed = true;
-                            s.failed(ChatAction::Prompt, &e, cx);
-                            cx.notify();
-                        }
-                    }
-                });
-            }),
-        );
-    }
-
-    fn prompt_call(
-        &mut self,
-        call: impl std::future::Future<Output = Result<AcceptedResult, RpcError>> + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        self.prompt_busy = true;
-        self.prompt_failed = false;
-        cx.notify();
-        self._prompt = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| match result {
-                    // The card goes with `chatPrompts.changed`; until then
-                    // it stays busy.
-                    Ok(AcceptedResult { accepted: true }) => {}
-                    // Already answered (elsewhere, or timed out).
-                    Ok(_) => {
-                        s.prompt_busy = false;
-                        s.refresh_prompt(cx);
-                    }
-                    Err(e) => {
-                        s.prompt_busy = false;
-                        s.prompt_failed = true;
-                        s.failed(ChatAction::Prompt, &e, cx);
-                        cx.notify();
-                    }
-                });
-            }),
-        );
     }
 
     // ── Queued answers ──────────────────────────────────────────────────
@@ -1643,7 +1493,7 @@ impl ChatStore {
                     self.missing = true;
                     cx.emit(ChatStoreEvent::Missing);
                 }
-                None => {}
+                None => self.question_unread(),
             },
             Err(e) => {
                 log::warn!("chats.get: {e}");
@@ -1651,6 +1501,7 @@ impl ChatStore {
                     self.forget_stale();
                 }
                 self.load_failed = Some(e.clone());
+                self.question_unread();
                 let again = self.still_comes_back(cx);
                 if again {
                     self.fetch_again(false, cx);
@@ -2351,6 +2202,11 @@ impl ChatStore {
             }
             live.since = self.generation;
             self.keep_finished();
+            // An answer that runs as the chat is opened isn't news. After one that no copy
+            // has yet, the next read may not bring the question either.
+            if self.detail.is_none() || self.finished.is_some() {
+                live.question_by = Some(0);
+            }
             self.live = Some(live);
         }
         self.live.as_mut().expect("just set")
@@ -2435,6 +2291,7 @@ impl ChatStore {
 
     /// Recomputes which rows show, in order.
     fn rebuild(&mut self, cx: &mut Context<Self>) {
+        self.told &= !self.is_streaming();
         let messages = self.messages();
         let pending_shown = self.pending_shown();
         let cut = self.before_pending().len();
@@ -2531,7 +2388,7 @@ impl ChatStore {
         if pending_shown.is_some() {
             rows.push(Row::Pending);
         }
-        if self.live.is_some() && !live_placed && !self.is_unread() {
+        if self.live.is_some() && !live_placed && !self.is_unread() && !self.awaits_question(cx) {
             // A reply the stored copy does not have yet: which message it
             // answers is not known (a turn's events name no parent), so a
             // message the server wrote keeps its own place until it is.
@@ -3181,7 +3038,10 @@ impl ChatStore {
     /// A stored answer is being written, wherever it stands: the core says
     /// which one is (`answersBeingWritten`).
     fn stored_reply_runs(&self) -> bool {
-        self.messages().iter().any(|m| m.streaming)
+        // What was heard of its end counts before a copy read while it ran.
+        let over = self.live.as_ref().filter(|l| l.heard && !l.streaming());
+        let over = over.map(|l| &l.message_id);
+        (self.messages().iter()).any(|m| m.streaming && Some(&m.id) != over)
     }
 
     /// A turn followed here is on its way or being written.

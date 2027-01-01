@@ -9,8 +9,25 @@ mixin _TerminalShellsApi {
     String method,
   });
 
-  /// The shells the server says are live for this account and
-  /// [sessionScopeId], newest first.
+  /// What this account began on its direct terminals.
+  BegunShells get begun;
+
+  /// Those of [listed], a server's entries, that are the account's: all of its
+  /// own server's, and of a direct terminal's the ones it began itself.
+  List<Map<dynamic, dynamic>> _ours(TerminalServerInfo server, Object? listed) {
+    final entries = listed is List
+        ? listed.whereType<Map<dynamic, dynamic>>().toList()
+        : const <Map<dynamic, dynamic>>[];
+    if (!server.isDirect) return entries;
+    final ours = begun.on(server).toSet();
+    return entries.where((entry) => ours.contains(_named(entry))).toList();
+  }
+
+  static (String, String) _named(Map<dynamic, dynamic> entry) =>
+      (_stringValue(entry['id']), _stringValue(entry['created_at']));
+
+  /// The shells that are live for this account and [sessionScopeId], newest
+  /// first ([_ours]).
   ///
   /// Only for a server that [TerminalServerInfo.listsOwnShells].
   Future<List<TerminalLiveShell>> liveShells(
@@ -23,13 +40,12 @@ mixin _TerminalShellsApi {
       sessionScopeId: sessionScopeId,
     )).data;
     final shells = <TerminalLiveShell>[
-      if (listed is List)
-        for (final shell in listed.whereType<Map<dynamic, dynamic>>())
-          if (_stringValue(shell['id']) case final id when id.isNotEmpty)
-            TerminalLiveShell(
-              id: id,
-              startedAt: DateTime.tryParse(_stringValue(shell['created_at'])),
-            ),
+      for (final shell in _ours(server, listed))
+        if (_stringValue(shell['id']) case final id when id.isNotEmpty)
+          TerminalLiveShell(
+            id: id,
+            startedAt: DateTime.tryParse(_stringValue(shell['created_at'])),
+          ),
     ];
     return _newestFirst(shells);
   }
@@ -78,6 +94,7 @@ mixin _TerminalShellsApi {
     TerminalServerInfo server, {
     required String sessionScopeId,
   }) async {
+    final before = server.isDirect ? begun.on(server) : null;
     final Object? listed;
     try {
       listed = (await _shellRequest(
@@ -89,25 +106,26 @@ mixin _TerminalShellsApi {
       if (error.response?.statusCode != 404) rethrow;
       return const <TerminalLiveShell>[];
     }
+    final ours = _ours(server, listed);
+    if (before != null && listed is List) {
+      begun.ended(server, before: before, listed: ours.map(_named).toSet());
+    }
     return _newestFirst(<TerminalLiveShell>[
-      if (listed is List)
-        for (final entry in listed.whereType<Map<dynamic, dynamic>>())
-          if (entry['kind'] == 'shell')
-            if (_stringValue(entry['id']) case final id when id.isNotEmpty)
-              TerminalLiveShell(
-                id: id,
-                startedAt: DateTime.tryParse(
-                  _stringValue(entry['created_at']),
-                ),
-                program: switch (_stringValue(entry['command'])) {
-                  '' => null,
-                  final program => program,
-                },
-                chatId: switch (entry['chat_id']) {
-                  final String chat => chat,
-                  _ => null,
-                },
-              ),
+      for (final entry in ours)
+        if (entry['kind'] == 'shell')
+          if (_stringValue(entry['id']) case final id when id.isNotEmpty)
+            TerminalLiveShell(
+              id: id,
+              startedAt: DateTime.tryParse(_stringValue(entry['created_at'])),
+              program: switch (_stringValue(entry['command'])) {
+                '' => null,
+                final program => program,
+              },
+              chatId: switch (entry['chat_id']) {
+                final String chat => chat,
+                _ => null,
+              },
+            ),
     ]);
   }
 

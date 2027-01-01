@@ -16,6 +16,9 @@ final class PreferenceKeys {
   static const String hermesShowScheduledSessions =
       'hermes_show_scheduled_sessions_v1';
 
+  /// Device-wide: whether the Hermes chats stand under their projects.
+  static const String hermesGroupByProject = 'hermes_group_by_project_v1';
+
   static const String darkMode = 'dark_mode';
   static const String slidingSidebarEnabled = 'sliding_sidebar_enabled';
   static const String defaultModel = 'default_model';
@@ -26,6 +29,11 @@ final class PreferenceKeys {
       'openrouter_image_generation_model_v1';
   static const String voiceLocaleId = 'voice_locale_id';
   static const String voiceHoldToTalk = 'voice_hold_to_talk';
+
+  /// Per account ([BegunShells]).
+  static const String terminalShellsBegun = 'terminal_shells_begun';
+  static const String assistantCallEndsAfterAnswer =
+      'assistant_call_ends_after_answer';
   static const String voiceAutoSendFinal = 'voice_auto_send_final';
   static const String readFinishedAnswers = 'read_finished_answers_v1';
   static const String voiceBargeInEnabled = 'voice_barge_in_enabled';
@@ -270,6 +278,9 @@ final class PreferenceKeys {
   /// which no Hermes session list returns.
   static const String hermesSetAsideSessions = 'hermes_set_aside_sessions_v1';
 
+  /// Which project each listed Hermes chat is in, by connection.
+  static const String hermesProjectPlaces = 'hermes_project_places_v1';
+
   /// Keyed by origin, not by saved connection: the WebView cookie store is
   /// process-global, so two connections on one origin share dashboard cookies.
   static const String hermesDashboardCookieIdentities =
@@ -328,6 +339,7 @@ final class PreferenceKeys {
   /// [drawerShowRecent]).
   static const String notesListShowPinned = 'notes_list_show_pinned';
   static const String notesListShowRecent = 'notes_list_show_recent';
+  static const String libraryShowsArtifacts = 'library_shows_artifacts';
 
   /// Bots section visibility in the sidebar Hermes tab.
   static const String hermesShowBots = 'hermes_show_bots';

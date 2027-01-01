@@ -251,18 +251,71 @@ void main() {
     check(lists.everTold).isEmpty();
   });
 
-  inTime('a list that fails while the others are read is told', (async, lists) {
+  for (final first in ['rooms', 'bots', 'archived', 'capabilities']) {
+    for (final away in [true, false]) {
+      inTime('$first failing first has the chats read at once, and is told '
+          '${away ? 'by them alone, as the gateway is away' : 'where they can be read'}',
+          (async, lists) {
+        async.elapse(Duration.zero);
+        for (final name in _Lists._named.keys) {
+          lists.answer(name, async);
+        }
+        lists.reads.clear();
+        lists.again(first);
+        async.elapse(Duration.zero);
+        lists.fail(first, async);
+        check(lists.reads).deepEquals([first, 'sessions']);
+        check(lists.told).isEmpty();
+        // Read again meanwhile, as the rooms are on a timer.
+        lists.again(first);
+        async.elapse(const Duration(seconds: 20));
+        lists.fail(first, async);
+        check(lists.everTold).isEmpty();
+        lists.reads.removeLast();
+        if (!away) {
+          lists.answer('sessions', async);
+          check(lists.told).deepEquals({first});
+          // It goes on failing: the chats aren't asked for that again.
+          lists.again(first);
+          async.elapse(Duration.zero);
+          lists.fail(first, async);
+          check(lists.told).deepEquals({first});
+          check(lists.reads).deepEquals([first, 'sessions', first]);
+          return;
+        }
+        lists.fail('sessions', async);
+        check(lists.told).deepEquals({first, 'sessions'});
+        // Each is read at once as the gateway is back.
+        lists
+          ..again('sessions')
+          ..everTold.clear();
+        async.elapse(Duration.zero);
+        lists
+          ..everTold.clear()
+          ..answer('sessions', async)
+          ..answer(first, async);
+        check(lists.everTold).isEmpty();
+      });
+    }
+  }
+
+  inTime('a sign-in that ends is told without asking the chats', (
+    async,
+    lists,
+  ) {
     async.elapse(Duration.zero);
     for (final name in _Lists._named.keys) {
       lists.answer(name, async);
     }
-    lists
-      ..again('sessions')
-      ..again('rooms');
+    lists.reads.clear();
+    lists.again('rooms');
     async.elapse(Duration.zero);
-    lists
-      ..answer('sessions', async)
-      ..fail('rooms', async);
+    lists.fail(
+      'rooms',
+      async,
+      HermesDashboardSignInExpired(401, signedOut: true),
+    );
     check(lists.told).deepEquals({'rooms'});
+    check(lists.reads).deepEquals(['rooms']);
   });
 }

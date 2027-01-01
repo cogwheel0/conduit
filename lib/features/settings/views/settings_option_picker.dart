@@ -8,6 +8,7 @@ import '../../../shared/widgets/modal_safe_area.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
 import '../../../shared/widgets/sheet_handle.dart';
+import '../../../shared/widgets/themed_sheets.dart';
 import 'settings_symbols.dart';
 
 /// Lists this long get a search field, as the native picker does for
@@ -112,13 +113,19 @@ class _SettingsOptionSheetState extends State<SettingsOptionSheet> {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            // The route's own scrim says what closes the sheet.
+            excludeFromSemantics: true,
             onTap: () => Navigator.of(context).maybePop(),
             child: const SizedBox.shrink(),
           ),
         ),
         DraggableScrollableSheet(
           expand: false,
-          initialChildSize: tall ? 0.82 : 0.5,
+          initialChildSize: sheetOpenSize(
+            context,
+            tall ? 0.82 : 0.5,
+            full: 0.92,
+          ),
           minChildSize: 0.3,
           maxChildSize: 0.92,
           builder: (context, scrollController) => Container(

@@ -29,6 +29,12 @@ pub fn was_written(e: &RpcError) -> bool {
         .is_some_and(|written| written == "true")
 }
 
+/// Whether nothing says if what `e` ended arrived. The very same may be asked once more.
+pub fn is_unconfirmed(e: &RpcError) -> bool {
+    e.args
+        .contains_key(conduit_protocol::rpc_error_args::UNCONFIRMED)
+}
+
 /// A boxed, `'static` call.
 pub type CallFuture = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
 

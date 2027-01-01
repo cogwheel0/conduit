@@ -149,6 +149,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     },
     timeoutMs: 120000,
   ),
+  'uiRequestUnconfirmed': const UiRequest(
+    requestId: 'req_11',
+    kind: UiRequestKind.hermesDecision,
+    messageCode: 'hermes.approval',
+    messageArgs: <String, String>{'summary': 'Clean the build folder'},
+    detail: <String, dynamic>{
+      'choices': <String>['once'],
+      UiRequestDetail.unconfirmed: UiRequestDetail.again,
+      UiRequestDetail.given: 'once',
+    },
+    defaultChoice: 'none',
+  ),
   'uiRequestSelect': const UiRequest(
     requestId: 'req_8',
     kind: UiRequestKind.inputPrompt,
@@ -1460,6 +1472,33 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       HermesSessionDto(id: 's3', chatId: 'local:hermes_s3', archived: true),
     ],
     hiddenScheduledRuns: 4,
+  ),
+  'hermesSessionsByProject': const HermesSessions(
+    sessions: <HermesSessionDto>[
+      HermesSessionDto(id: 's7', chatId: 'local:hermes_s7', unread: true),
+      HermesSessionDto(id: 's8', chatId: 'local:hermes_s8'),
+      HermesSessionDto(id: 's9', chatId: 'local:hermes_s9'),
+    ],
+    projects: <HermesProjectGroupDto>[
+      HermesProjectGroupDto(
+        id: 'p_0f3a',
+        name: 'Harbour site',
+        color: '#3b82f6',
+        unread: true,
+        sessionIds: <String>['s7'],
+      ),
+      HermesProjectGroupDto(sessionIds: <String>['s8']),
+    ],
+    canGroupByProject: true,
+  ),
+  'hermesProjectGroup': const HermesProjectGroupDto(
+    id: '/srv/orchard',
+    name: 'orchard',
+    sessionIds: <String>['s1', 's2'],
+  ),
+  'hermesSessionsGatewayTooOld': const HermesSessions(
+    canGroupByProject: true,
+    projectsTooOld: true,
   ),
   'hermesMarkedAllRead': const HermesMarkedAllRead(
     sessions: HermesSessions(
@@ -2902,8 +2941,9 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'syncState': const SyncState(running: true, progress: 0.4, online: false),
   'chatsChanged': const ChatsChanged(chatId: 'chat-7c1f0b2a'),
   'chatChangeRefused': const ChatChangeRefused(
-    refusal: ChatRefusalKind.moved,
+    refusal: ChatRefusalKind.changed,
     title: 'Tide tables',
+    settingsOf: 'chat-7c1f0b2a',
   ),
   'folderChangeRefused': const FolderChangeRefused(
     name: 'Work',
@@ -3034,6 +3074,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         action: 'tool_connection',
         phrase: StatusPhrase.toolLeftOut,
         tool: 'Ferry desk',
+        done: true,
+      ),
+      MessageStatusDto(
+        description: "Failed to connect to MCP server 'lamp'",
+        action: 'tool_connection',
+        phrase: StatusPhrase.sentWithoutTool,
+        tool: 'Lamp room',
         done: true,
       ),
     ],
@@ -3542,6 +3589,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     sttLanguageCode: 'de',
     voiceSilenceDuration: 1500,
     voiceBargeInEnabled: true,
+    voiceHoldToTalk: true,
     voiceAutoSendFinal: true,
     ttsEngine: 'server',
     ttsVoice: 'com.apple.voice.compact.en-US.Samantha',
@@ -5415,6 +5463,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     startedAtMs: 1767225600000,
     standardReason: CallStandardReason.standardChosen,
   ),
+  'callStateHeld': const CallState(
+    phase: CallPhase.listening,
+    call: 2,
+    mode: CallMode.standard,
+    chatId: 'chat-harbour',
+    transcript: 'When does the tide',
+    holdToTalk: true,
+    held: true,
+    notice: CallNotice.nothingHeard,
+    noticeCount: 1,
+  ),
+  'callEndTalking': const CallEndTalking(end: CallHoldEnd.discard),
   'callStateAnsweredByVoice': const CallState(
     phase: CallPhase.listening,
     call: 4,
@@ -5475,6 +5535,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     listen: 2,
     continuous: true,
     modelId: 'fake-model',
+  ),
+  'callCommandListenThrough': const CallCommand(
+    id: 8,
+    kind: CallCommandKind.listenThrough,
+    listen: 4,
+    throughPauses: true,
   ),
   'callCommandAudio': const CallCommand(
     id: 5,

@@ -1143,6 +1143,7 @@
   },
   "terminalShells": "셸",
   "terminalShellsNote": "셸은 페이지를 닫아도 종료할 때까지 서버에서 계속 실행됩니다.",
+  "terminalShellsNoteDirect": "Conduit가 이 기기에서 시작한 셸만 표시됩니다.",
   "terminalShellsNone": "이 페이지에서 실행 중인 셸이 없습니다.",
   "terminalShellsOtherChats": "다른 채팅",
   "terminalShellAnotherChat": "다른 채팅",
@@ -2525,7 +2526,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "폴더를 만들 수 없습니다.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "폴더 이름을 변경할 수 없습니다.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "폴더 이름 변경",
   "@workspaceKnowledgeRenameFolder": {
@@ -2809,10 +2814,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "이 버전 스냅샷이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "버전을 삭제했습니다",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "라이브 프로덕션 버전은 삭제할 수 없습니다.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -3486,6 +3487,9 @@
   "markdownShowMoreLines": "{count}줄 더 보기",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "접기",
+  "assistantCallEndsAfterAnswer": "답변 후 통화 종료",
+  "assistantCallEndsAfterAnswerAndroid": "Android 어시스턴트로 시작한 통화는 답변이 끝나면 종료됩니다. 답변이 질문으로 끝나면 통화가 계속됩니다.",
+  "assistantCallEndsAfterAnswerSiri": "Siri 또는 단축어로 시작한 통화는 답변이 끝나면 종료됩니다. 답변이 질문으로 끝나면 통화가 계속됩니다.",
   "voiceHoldToTalkDescription": "말하는 동안 마이크 버튼을 누르고 계세요. '표준' 통화는 음소거된 상태로 시작합니다. 짧게 탭하면 지금처럼 마이크가 켜지거나 꺼집니다.",
   "voiceCallHoldRelease": "놓으면 전송",
   "voiceHoldRelease": "놓으면 완료",
@@ -5704,6 +5708,25 @@
   "artifactNoChanges": "여기서 변경한 내용은 저장되지 않으며 페이지가 도구를 사용할 수 없습니다. 필요하면 브라우저에서 여세요.",
   "artifactMissingFiles": "이 페이지의 일부 파일을 여기서 불러올 수 없어 일부가 보이지 않을 수 있습니다.",
   "artifactLeft": "이 페이지가 다른 주소로 이동하려 했지만 여기서는 할 수 없습니다. 필요하면 브라우저에서 여세요.",
+  "sidebarLibraryTab": "라이브러리",
+  "artifacts": "아티팩트",
+  "artifactsSearch": "아티팩트 검색",
+  "artifactsAll": "전체",
+  "artifactsMine": "내 항목",
+  "artifactsShared": "나와 공유됨",
+  "artifactsEmpty": "아직 아티팩트가 없습니다",
+  "artifactsEmptyHint": "모델이 채팅에서 기록표나 게임 같은 페이지를 만들면 서버에 보관되고 여기에 표시됩니다.",
+  "artifactsNoMatch": "일치하는 아티팩트가 없습니다.",
+  "artifactsShowAll": "모든 아티팩트 보기",
+  "artifactsLoadFailed": "아티팩트를 불러올 수 없습니다.",
+  "artifactsOffline": "아티팩트는 서버에 있는데 지금은 서버에 연결할 수 없습니다.",
+  "artifactsSignedOut": "아티팩트를 보려면 다시 로그인하세요.",
+  "artifactsNotAllowed": "이 계정은 이 서버에서 아티팩트를 사용할 수 없습니다.",
+  "artifactDeleteTitle": "“{title}”을(를) 삭제할까요?",
+  "artifactDeleteMessage": "공유된 모든 사람에게서 삭제되며, 안에 저장된 내용도 모두 사라집니다. 이 작업은 취소할 수 없습니다.",
+  "artifactNotDeleted": "아티팩트가 삭제되지 않았습니다.",
+  "artifactDeleteOffline": "서버에 연결할 수 없어 아티팩트가 삭제되지 않았을 수 있습니다.",
+  "artifactOpen": "열기",
   "artifactUntitled": "제목 없는 페이지",
   "artifactOffline": "이 페이지는 서버에 있는데 지금은 서버에 연결할 수 없습니다.",
   "artifactSignedOut": "이 페이지를 열려면 다시 로그인하세요.",
@@ -5854,6 +5877,7 @@
   "chatShareUnavailableHermes": "Hermes 채팅에는 공유할 링크가 없습니다.",
   "chatShareUnavailableReadOnly": "이 채팅은 다른 사람의 것이므로 공유할 수 없습니다.",
   "chatShareUnavailableUnsent": "이 채팅은 아직 서버에 없습니다. 서버에 저장되면 공유할 수 있습니다.",
+  "composerSkillsLeftOut": "이 모델은 Open WebUI의 스킬을 사용할 수 없어 다음 스킬은 일반 텍스트로 전송됩니다: {names}",
   "chatContextNotTaken": "이 모델은 노트, 지식, 웹 페이지를 사용할 수 없습니다. 보내려면 제거하세요.",
   "visualizationFallbackTitle": "시각화",
   "visualizationDrawingPreview": "미리보기를 그리는 중…",
@@ -5885,6 +5909,7 @@
   "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다. 이 서버의 웹 페이지에서는 일부 실시간 영상이 작동하지 않습니다.",
   "toolSignInNotSetUp": "이 도구의 로그인이 서버에 올바르게 설정되지 않았습니다. 관리자에게 문의하세요.",
   "toolSignInMessageSentWithout": "{tool}에 로그인해야 하므로 메시지가 이 도구 없이 전송되었습니다.",
+  "toolMessageSentWithout": "메시지가 {tool} 없이 전송되었습니다.",
   "toolSignInsTitle": "도구 로그인",
   "toolSignInsDescription": "이 서버에서 직접 로그인한 도구",
   "toolSignInsNone": "로그인한 도구가 없습니다.",

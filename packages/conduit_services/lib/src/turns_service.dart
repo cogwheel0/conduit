@@ -44,7 +44,7 @@ import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provi
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/services/answer_arrival.dart'
-    show PromptAlreadySettled;
+    show PromptAlreadySettled, answerMayHaveArrived;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -89,6 +89,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
+import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart'
+    show HermesPendingDesktopDecision;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show
         HermesDesktopApiService,
@@ -103,7 +105,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show kHermesTransport;
+    show kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
@@ -400,7 +402,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (!_followsAppChat) {
       _startsElsewhere = _container
           .read(activeChatIdsProvider.notifier)
-          .startedAgain
+          .starts
           .listen(_startedElsewhere);
       _idles = _container
           .read(activeChatIdsProvider.notifier)
@@ -429,7 +431,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Chats being looked at for an answer of another device
   /// ([_AnswersElsewhere._followIn]), and those of them, or that such an answer
   /// is told in, where one started since.
-  final Set<String> _lookingElsewhere = <String>{};
+  final _lookingElsewhere = <String, Completer<void>>{};
+  final _toldElsewhere = <String>{};
   final Set<String> _startedMeanwhile = <String>{};
 
   /// The LibreChat chats of those to look in once more: a look that began offline,
@@ -437,7 +440,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   final Set<String> _lookAgain = <String>{};
   final Set<String> _lookAgainInHermes = <String>{};
 
-  StreamSubscription<String>? _startsElsewhere, _idles;
+  StreamSubscription<Object>? _startsElsewhere, _idles;
   StreamSubscription<String>? _hermesSessions;
 
   /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
@@ -1395,13 +1398,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
       (id) => !messages.any((m) => m.id == id && m.isStreaming),
     );
     final chatId = session.chatId;
-    if (chatId == null || !_events.watches(chatId)) return null;
     final streaming = messages.lastWhereOrNull(
       (m) => m.role == 'assistant' && m.isStreaming,
     );
     // A LibreChat answer is known by the server's ids once it names them
     // ([_maybeStart]).
-    if (streaming == null || isUnconfirmedLibreChatMessage(streaming)) {
+    if (chatId == null ||
+        streaming == null ||
+        !_tellsOf(session, chatId, streaming.id) ||
+        isUnconfirmedLibreChatMessage(streaming)) {
       return null;
     }
     // A comparison's answers, its first column the turn, as a window's own
@@ -3055,6 +3060,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The account the Stop was asked under: a stranded answer is read before
     // it is stopped, and nothing is stopped once another account is in charge.
     final account = AccountScope.capture(_container);
+    if (_stopsElsewhere(chatId, account) case final told?) return told;
     final (session, answerId) = await _stopChat(chatId, account);
     await _takeBackWaiting(session, answerId, account);
   }
@@ -5864,8 +5870,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       subscription.close();
     }
     session.subscriptions.clear();
-    if (turn != null && !session.root) {
-      leaveFollowedHermesAnswer(_container, turn.messageId);
+    if (!session.root && !session.scope.isDisposed) {
+      // Also one that no window was told of.
+      for (final message in session.scope.messages) {
+        leaveFollowedHermesAnswer(_container, message.id);
+      }
     }
     // A temporary chat's transcript lived in the scope; keep it for the next
     // turn and for `chats.get`. The app keeps its own open chat's.

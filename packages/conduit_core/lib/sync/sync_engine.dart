@@ -845,7 +845,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
               ref.mounted && identical(ref.read(appDatabaseProvider), db)
               ? ref.read(openWebUiAuthSessionEpochProvider)
               : null,
-          tell: (refusal, title) => _tellRefused(ref, refusal, title),
+          tell: (refusal, of, title) => _tellRefused(ref, refusal, of, title),
         ),
         refusedFolders: ref._refusedFolders(db, _boundFolderLocks!, _boundClient!),
       ),

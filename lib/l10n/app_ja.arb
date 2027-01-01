@@ -3099,6 +3099,7 @@
   },
   "terminalShells": "シェル",
   "terminalShellsNote": "シェルは、ページを閉じていても、終了するまでサーバーで動き続けます。",
+  "terminalShellsNoteDirect": "この端末で Conduit が開始したシェルだけが表示されます。",
   "terminalShellsNone": "このページで実行中のシェルはありません。",
   "terminalShellsOtherChats": "ほかのチャット",
   "terminalShellAnotherChat": "別のチャット",
@@ -4596,7 +4597,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "フォルダーを作成できませんでした。",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "フォルダー名を変更できませんでした。",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "フォルダー名を変更",
   "@workspaceKnowledgeRenameFolder": {
@@ -4880,10 +4885,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "このバージョンのスナップショットを削除します。この操作は取り消せません。",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "バージョンを削除しました",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "公開中の本番バージョンは削除できません。",
   "@workspacePromptHistoryDeleteProduction": {
@@ -5557,6 +5558,9 @@
   "markdownShowMoreLines": "あと{count}行を表示",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "表示を減らす",
+  "assistantCallEndsAfterAnswer": "回答後に通話を終了",
+  "assistantCallEndsAfterAnswerAndroid": "Android アシスタントから始めた通話は、回答が終わると終了します。回答があなたへの質問で終わるときは、通話が続きます。",
+  "assistantCallEndsAfterAnswerSiri": "Siri またはショートカットから始めた通話は、回答が終わると終了します。回答があなたへの質問で終わるときは、通話が続きます。",
   "voiceHoldToTalkDescription": "話している間、マイクボタンを押し続けます。「標準」の通話はミュートで始まります。短くタップすると、これまでどおりマイクのオンとオフが切り替わります。",
   "voiceCallHoldRelease": "離すと送信",
   "voiceHoldRelease": "離すと終了",
@@ -7781,6 +7785,25 @@
   "artifactNoChanges": "ここでの変更は保存されず、このページはツールを使えません。必要な場合はブラウザで開いてください。",
   "artifactMissingFiles": "このページの一部のファイルをここで読み込めなかったため、一部が表示されないことがあります。",
   "artifactLeft": "このページは別のアドレスに移動しようとしましたが、ここではできません。必要な場合はブラウザで開いてください。",
+  "sidebarLibraryTab": "ライブラリ",
+  "artifacts": "アーティファクト",
+  "artifactsSearch": "アーティファクトを検索",
+  "artifactsAll": "すべて",
+  "artifactsMine": "自分のもの",
+  "artifactsShared": "自分と共有",
+  "artifactsEmpty": "アーティファクトはまだありません",
+  "artifactsEmptyHint": "モデルがチャットで記録表やゲームなどのページを作ると、サーバーに保存され、ここに表示されます。",
+  "artifactsNoMatch": "一致するアーティファクトはありません。",
+  "artifactsShowAll": "すべてのアーティファクトを表示",
+  "artifactsLoadFailed": "アーティファクトを読み込めませんでした。",
+  "artifactsOffline": "アーティファクトはサーバーに保存されていますが、現在サーバーに接続できません。",
+  "artifactsSignedOut": "アーティファクトを表示するには、もう一度サインインしてください。",
+  "artifactsNotAllowed": "このアカウントは、このサーバーでアーティファクトを使用できません。",
+  "artifactDeleteTitle": "「{title}」を削除しますか？",
+  "artifactDeleteMessage": "共有している全員から削除され、中に保存された内容もすべて失われます。この操作は取り消せません。",
+  "artifactNotDeleted": "アーティファクトは削除されませんでした。",
+  "artifactDeleteOffline": "サーバーに接続できないため、アーティファクトは削除されていない可能性があります。",
+  "artifactOpen": "開く",
   "artifactUntitled": "無題のページ",
   "artifactOffline": "このページはサーバーに保存されていますが、現在サーバーに接続できません。",
   "artifactSignedOut": "このページを開くには、もう一度サインインしてください。",
@@ -7931,6 +7954,7 @@
   "chatShareUnavailableHermes": "Hermes のチャットには共有するリンクがありません。",
   "chatShareUnavailableReadOnly": "このチャットは他のユーザーのものなので、共有できません。",
   "chatShareUnavailableUnsent": "このチャットはまだサーバーにありません。サーバーに保存されると共有できます。",
+  "composerSkillsLeftOut": "このモデルはOpen WebUIのスキルを使えないため、次のスキルは通常のテキストとして送信されます：{names}",
   "chatContextNotTaken": "このモデルはメモ、ナレッジ、Webページを使えません。送信するには削除してください。",
   "visualizationFallbackTitle": "ビジュアライゼーション",
   "visualizationDrawingPreview": "プレビューを描画中…",
@@ -7962,6 +7986,7 @@
   "tailscaleAlwaysNote": "Conduit はこのサーバーに Tailscale 経由でのみ接続します。Tailscale が接続されていない間は、まったく接続しません。このサーバーのウェブページでは、一部のライブ映像を表示できません。",
   "toolSignInNotSetUp": "このツールのサインインがサーバーで正しく設定されていません。管理者に問い合わせてください。",
   "toolSignInMessageSentWithout": "{tool} にはサインインが必要なため、メッセージはこのツールなしで送信されました。",
+  "toolMessageSentWithout": "メッセージは {tool} なしで送信されました。",
   "toolSignInsTitle": "ツールへのサインイン",
   "toolSignInsDescription": "このサーバーで自分でサインインしたツール",
   "toolSignInsNone": "サインインしているツールはありません。",

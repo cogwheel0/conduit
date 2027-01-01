@@ -42,9 +42,12 @@ void main() {
     addTearDown(container.dispose);
     container.read(androidAssistantProvider);
 
-    await _invokeAndroidAssistant('startVoiceCall');
+    await _invokeAndroidAssistant('startVoiceCall', {'byAssistant': true});
+    // The Quick Settings tile's.
+    await _invokeAndroidAssistant('startVoiceCall', {'byAssistant': false});
 
-    expect(launcher.startNewConversationCalls, [isTrue]);
+    expect(launcher.startNewConversationCalls, [isTrue, isTrue]);
+    expect(launcher.byAssistantCalls, [isTrue, isFalse]);
   });
 
   test('Siri intent delegates signed-out Hermes voice calls', () async {
@@ -60,6 +63,7 @@ void main() {
 
     expect(response.success, isTrue);
     expect(launcher.startNewConversationCalls, [isTrue]);
+    expect(launcher.byAssistantCalls, [isTrue]);
   });
 
   test(
@@ -190,10 +194,13 @@ ProviderContainer _buildContainer(
   );
 }
 
-Future<void> _invokeAndroidAssistant(String method) async {
+Future<void> _invokeAndroidAssistant(
+  String method, [
+  Object? arguments,
+]) async {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  final data = _codec.encodeMethodCall(MethodCall(method));
+  final data = _codec.encodeMethodCall(MethodCall(method, arguments));
   final completer = Completer<ByteData?>();
   await messenger.handlePlatformMessage(
     _assistantChannel,
@@ -209,14 +216,17 @@ final class _RecordingVoiceCallLauncher extends VoiceCallLauncher {
   final Object? error;
 
   final startNewConversationCalls = <bool>[];
+  final byAssistantCalls = <bool>[];
 
   @override
   Future<void> launch({
     required bool startNewConversation,
     Object? agreed,
     Object? asked,
+    bool byAssistant = false,
   }) async {
     startNewConversationCalls.add(startNewConversation);
+    byAssistantCalls.add(byAssistant);
     if (error case final error?) throw error;
   }
 }
