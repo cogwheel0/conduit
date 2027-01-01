@@ -316,6 +316,7 @@
   "desktopSigningIn": "Accesso in corso…",
   "desktopSsoFailed": "L'accesso Single Sign-On non è riuscito. Riprova.",
   "desktopWebSignInNotFinished": "L'accesso non è stato completato. Riprova.",
+  "desktopSignInPageNotLoaded": "Impossibile caricare la pagina di accesso. Controlla la connessione e l'indirizzo del server, poi riprova.",
   "desktopPastedTokenRetired": "Questo server non accetta più token incollati. Scegli un altro metodo di accesso.",
   "desktopUseDifferentServer": "Usa un server diverso",
   "desktopWrongCredentials": "L'e-mail o la password non corrispondono. Riprova.",

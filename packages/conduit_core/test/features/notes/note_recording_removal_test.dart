@@ -23,8 +23,10 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'note_not_read.dart';
+
 /// Holds each upload until told how it ends.
-class _Api extends ApiService {
+class _Api extends ApiService with NoteNotRead {
   _Api()
     : super(
         serverConfig: const ServerConfig(

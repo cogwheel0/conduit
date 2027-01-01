@@ -316,6 +316,7 @@
   "desktopSigningIn": "正在登入…",
   "desktopSsoFailed": "單一登入失敗。請再試一次。",
   "desktopWebSignInNotFinished": "登入未完成。請再試一次。",
+  "desktopSignInPageNotLoaded": "無法載入登入頁面。請檢查網路連線和伺服器位址，然後再試一次。",
   "desktopPastedTokenRetired": "此伺服器不再接受貼上的權杖。請選擇其他登入方式。",
   "desktopUseDifferentServer": "使用其他伺服器",
   "desktopWrongCredentials": "電子郵件或密碼不符。請再試一次。",

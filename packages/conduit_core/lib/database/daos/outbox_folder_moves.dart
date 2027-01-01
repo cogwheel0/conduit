@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../lasting_watches.dart';
 import 'chats_dao.dart';
 import 'outbox_dao.dart';
 
@@ -70,7 +71,9 @@ extension OutboxFolderMoves on OutboxDao {
 
   /// [chatsBeingMoved] after each change of the outbox from now on, read once
   /// for all who listen to the stream.
-  Stream<Map<String, String?>> chatsBeingMovedChanges() => attachedDatabase
-      .tableUpdates(TableUpdateQuery.onTable(outboxOps))
-      .asyncMap((_) => chatsBeingMoved());
+  Stream<Map<String, String?>> chatsBeingMovedChanges() => lastingWatch(
+    () => attachedDatabase
+        .tableUpdates(TableUpdateQuery.onTable(outboxOps))
+        .asyncMap((_) => chatsBeingMoved()),
+  );
 }

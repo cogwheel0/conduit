@@ -77,7 +77,7 @@ class SearchHit {
 /// table for stream invalidation and supplies the narrow envelope fields plus
 /// the deleted-tombstone filter.
 @DriftAccessor(tables: [Chats, Notes])
-class SearchDao extends DatabaseAccessor<AppDatabase> with _$SearchDaoMixin {
+class SearchDao extends DatabaseAccessor<AppDatabase> with _$SearchDaoMixin, LastingWatches {
   SearchDao(super.db);
 
   /// bm25 column weight for the single `text` column. Title and message rows

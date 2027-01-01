@@ -224,6 +224,8 @@ pub enum WebSignInOutcome {
     TimedOut,
     /// As [`super::SsoOutcome::ServersUnread`].
     ServersUnread,
+    /// As [`super::SsoOutcome::NotLoaded`].
+    NotLoaded,
     Failed(String),
 }
 
@@ -231,6 +233,7 @@ impl From<super::NoPage> for WebSignInOutcome {
     fn from(why: super::NoPage) -> Self {
         match why {
             super::NoPage::ServersUnread => Self::ServersUnread,
+            super::NoPage::NotLoaded => Self::NotLoaded,
             super::NoPage::Rule(why) => Self::Failed(why),
         }
     }

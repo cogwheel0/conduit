@@ -307,6 +307,51 @@ class CalendarEventModel extends CalendarAgendaItem {
     return null;
   }
 
+  /// As [update] leaves it. An occurrence of a [series] keeps its times: where the
+  /// series goes is the server's to say, also once its repeat was taken away here.
+  CalendarEventModel changedBy(
+    CalendarEventUpdate update, {
+    required bool series,
+  }) {
+    final fields = update.fields;
+    T now<T>(String key, T kept) =>
+        fields.containsKey(key) ? fields[key] as T : kept;
+    final moves = !series;
+    return CalendarEventModel(
+      id: id,
+      calendarId: now('calendar_id', calendarId),
+      userId: userId,
+      title: now('title', title),
+      startAtNs: moves ? now('start_at', startAtNs) : startAtNs,
+      description: now('description', description),
+      endAtNs: moves ? now('end_at', endAtNs) : endAtNs,
+      allDay: moves ? now('all_day', allDay) : allDay,
+      rrule: now('rrule', rrule),
+      color: color,
+      location: now('location', location),
+      data: data,
+      meta: meta,
+      isCancelled: isCancelled,
+      attendees: switch (fields['attendees']) {
+        final List<dynamic> people => [
+          for (final Map<dynamic, dynamic> person in people)
+            attendeeFor('${person['user_id']}') ??
+                CalendarAttendee(
+                  id: '',
+                  eventId: id,
+                  userId: '${person['user_id']}',
+                  status: CalendarRsvp.pending.wire,
+                ),
+        ],
+        _ => attendees,
+      },
+      createdAtNs: createdAtNs,
+      updatedAtNs: updatedAtNs,
+      instanceId: instanceId,
+      organizerName: organizerName,
+    );
+  }
+
   static CalendarEventModel? tryFromJson(Map<String, dynamic> json) {
     final id = json['id'];
     final start = epochNanoseconds(json['start_at']);

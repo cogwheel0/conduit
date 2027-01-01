@@ -4923,6 +4923,7 @@
   "libreChatChangeServer": "Usa un altro server",
   "libreChatSessionEnded": "La tua sessione su {server} è scaduta. Accedi di nuovo.",
   "libreChatDuplicateChat": "Duplica chat",
+  "chatCopying": "Duplicazione…",
   "libreChatCopyFailed": "Impossibile copiare la chat. Controlla la connessione e riprova.",
   "libreChatMemoryKeyLabel": "Chiave",
   "libreChatMemoryKeyHint": "es. preferenze",

@@ -7072,6 +7072,7 @@
   "libreChatChangeServer": "Použít jiný server",
   "libreChatSessionEnded": "Vaše relace na {server} skončila. Přihlaste se znovu.",
   "libreChatDuplicateChat": "Duplikovat chat",
+  "chatCopying": "Duplikuji…",
   "libreChatCopyFailed": "Chat se nepodařilo zkopírovat. Zkontrolujte připojení a zkuste to znovu.",
   "libreChatMemoryKeyLabel": "Klíč",
   "libreChatMemoryKeyHint": "např. preference",

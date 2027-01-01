@@ -22,6 +22,8 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'note_not_read.dart';
+
 /// A note's recordings are listed while one of them is on its way to a server
 /// that will refuse it.
 void main() {
@@ -173,7 +175,7 @@ final class _Online extends ConnectivityStatusNotifier {
 }
 
 /// Refuses each file as too large, once [answer] is there.
-final class _Server extends ApiService {
+final class _Server extends ApiService with NoteNotRead {
   _Server()
     : super(
         serverConfig: const ServerConfig(

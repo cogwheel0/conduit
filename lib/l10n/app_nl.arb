@@ -4922,6 +4922,7 @@
   "libreChatChangeServer": "Andere server gebruiken",
   "libreChatSessionEnded": "Je sessie op {server} is beëindigd. Log opnieuw in.",
   "libreChatDuplicateChat": "Chat dupliceren",
+  "chatCopying": "Wordt gedupliceerd…",
   "libreChatCopyFailed": "De chat kon niet worden gekopieerd. Controleer je verbinding en probeer het opnieuw.",
   "libreChatMemoryKeyLabel": "Sleutel",
   "libreChatMemoryKeyHint": "bijv. voorkeuren",

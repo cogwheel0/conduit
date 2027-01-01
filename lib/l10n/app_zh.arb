@@ -4923,6 +4923,7 @@
   "libreChatChangeServer": "使用其他服务器",
   "libreChatSessionEnded": "你在 {server} 上的会话已结束。请重新登录。",
   "libreChatDuplicateChat": "复制对话",
+  "chatCopying": "正在复制…",
   "libreChatCopyFailed": "无法复制对话。请检查网络连接后重试。",
   "libreChatMemoryKeyLabel": "键",
   "libreChatMemoryKeyHint": "例如 preferences",

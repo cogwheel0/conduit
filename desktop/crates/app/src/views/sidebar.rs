@@ -5782,6 +5782,10 @@ impl SidebarView {
     /// Open WebUI's Clone, LibreChat's duplicate); the copy opens, as on the
     /// phone.
     fn duplicate(&mut self, chat_id: &str, cx: &mut Context<Self>) {
+        let toasts = self.stores.toasts.clone();
+        let Some(copying) = toasts.update(cx, |t, cx| t.start_copy(chat_id, cx)) else {
+            return;
+        };
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<conduit_protocol::methods::ChatsClone>(&conduit_protocol::ChatRef {
             id: chat_id.to_string(),
@@ -5794,6 +5798,7 @@ impl SidebarView {
         let scope = accounts.read(cx).scope_key();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = call.await;
+            toasts.update(cx, |t, cx| t.done(copying, cx));
             let _ = this.update(cx, |s, cx| match result {
                 Ok(_) if accounts.read(cx).is_another(&scope) => {}
                 Ok(copy) => {
@@ -9863,9 +9868,29 @@ mod selection_tests {
             chat_id: "copy-1".into(),
         });
         let held = daemon.hold::<methods::ChatsClone>();
+        let watched = daemon.clone();
         let (stores, view, vcx) = bench_on(daemon, cx);
-        view.update(vcx, |s, cx| s.duplicate("chat-a", cx));
+        // Said while the server copies, and pressed twice it is asked once.
+        view.update(vcx, |s, cx| {
+            s.duplicate("chat-a", cx);
+            s.duplicate("chat-a", cx);
+        });
         vcx.run_until_parked();
+        let said = |vcx: &mut VisualTestContext| {
+            let copying = crate::l10n::L10n::new("en").chat_copying();
+            let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+            toasts.iter().filter(|t| t.message == copying).count()
+        };
+        let wait = |ms: u64, vcx: &mut VisualTestContext| {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(ms));
+            vcx.run_until_parked();
+        };
+        wait(200, vcx);
+        assert_eq!(said(vcx), 0, "it can be there any moment");
+        wait(1800, vcx);
+        assert_eq!(said(vcx), 1);
+        assert_eq!(watched.calls::<methods::ChatsClone>().len(), 1);
         stores.accounts.update(vcx, |a, cx| {
             a.adopt(
                 list(vec![
@@ -9876,6 +9901,7 @@ mod selection_tests {
             )
         });
         vcx.run_until_parked();
+        assert_eq!(said(vcx), 0, "said to the next account");
         held.release();
         vcx.run_until_parked();
         stores.navigation.read_with(vcx, |n, _| {
@@ -9885,6 +9911,19 @@ mod selection_tests {
                 "the last account's copy opened in the new account"
             );
         });
+        // Answered, it can be copied again: after 200 ms with nothing said, after 450
+        // ms with the sign for as long as it takes to come and go.
+        for (calls, taken, shows) in [(2, 200, 0), (3, 450, 1)] {
+            let held = watched.hold::<methods::ChatsClone>();
+            view.update(vcx, |s, cx| s.duplicate("chat-a", cx));
+            wait(taken, vcx);
+            held.release();
+            wait(200, vcx);
+            assert_eq!(watched.calls::<methods::ChatsClone>().len(), calls);
+            assert_eq!(said(vcx), shows, "{taken} ms");
+            wait(150, vcx);
+            assert_eq!(said(vcx), 0, "{taken} ms");
+        }
     }
 
     #[gpui_kit::test]

@@ -18,6 +18,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         pinConversation,
         OpenWebUiAccountChangedException,
         renameLibreChatConversation,
+        sendQuestionsPutBack,
         renameOpenWebUiConversation,
         chatActionAvailability,
         chatMenuAvailability,

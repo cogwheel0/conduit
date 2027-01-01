@@ -100,6 +100,7 @@ import '../widgets/note_floating_actions.dart';
 part 'note_editor_copy.dart';
 part 'note_editor_opening.dart';
 part 'note_editor_page_formatting.dart';
+part 'note_editor_stored_words.dart';
 
 /// Page for editing a note with OpenWebUI-style layout.
 class NoteEditorPage extends ConsumerStatefulWidget {
@@ -321,11 +322,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       resolvedTitle: _resolvedTitle,
       onNoteUpdated: (note) {
         if (!mounted) return;
-        setState(() {
-          _takeStoredNote(note);
-          _showFileLinksOf(note);
-        });
+        setState(() => _takeStoredWords(note));
       },
+      hasOwnWords: () => _hasOwnWords,
       onChanged: () {
         if (mounted) setState(() {});
       },
@@ -2924,12 +2923,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
 
       if (mounted) {
         if (updatedNote != null) {
-          final onPage = shownInText && _pageId == pageId;
+          // The stored text is without it already, and shows if none is kept here.
+          final onPage = shownInText && _pageId == pageId && _hasOwnWords;
           setState(() {
-            _setNote(updatedNote);
             _removingFile = false;
+            if (!onPage) return _takeStoredWords(updatedNote);
+            _setNote(updatedNote);
             final controller = _contentController;
-            if (onPage && controller != null) {
+            if (controller != null) {
               // Dictation rewrites its text by place, which this moves.
               _dropDictation();
               removeNoteFileCardsInEditor(controller, fileId);

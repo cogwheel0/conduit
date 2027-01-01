@@ -39,8 +39,8 @@ abstract final class ConduitEvents {
   /// [AccountsChanged].
   static const String accountsChanged = 'accounts.changed';
 
-  /// A saved server's name or addresses changed, or which address is in
-  /// use. Payload [ServersChanged].
+  /// A saved server's name or addresses changed, which address is in use, or
+  /// whether the core can reach it. Payload [ServersChanged].
   static const String serversChanged = 'servers.changed';
   static const String notesChanged = 'notes.changed';
   static const String channelsMessage = 'channels.message';

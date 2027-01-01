@@ -73,13 +73,16 @@ final class _View {
 /// makes none, and a request for a view of another session is refused.
 final class ComputerRpcService {
   /// [modelFor] is the model a turn in a chat runs with, which a terminal
-  /// made per model is used for. [terminals] gives the server and scope of a
+  /// made per model is used for, and [fixedMachineOf] the one that a chat
+  /// is held to, if any. [terminals] gives the server and scope of a
   /// terminal handle.
   ComputerRpcService(
     this._container, {
     Future<String> Function(String? chatId)? modelFor,
+    Future<({String? id, bool unread})> Function(String chatId)? fixedMachineOf,
     TerminalsService? terminals,
   }) : _modelFor = modelFor,
+       _fixedMachineOf = fixedMachineOf,
        _terminals = terminals {
     _accountWatch = _container.listen<Object?>(
       openWebUiAuthSessionEpochProvider,
@@ -95,6 +98,8 @@ final class ComputerRpcService {
 
   final ProviderContainer _container;
   final Future<String> Function(String? chatId)? _modelFor;
+  final Future<({String? id, bool unread})> Function(String chatId)?
+  _fixedMachineOf;
   final TerminalsService? _terminals;
   late final ProviderSubscription<Object?> _accountWatch;
   late final ProviderSubscription<bool> _settingWatch;
@@ -162,11 +167,15 @@ final class ComputerRpcService {
   );
 
   /// The chat's Computer service: the setting on, a saved chat, and a
-  /// terminal selected that the chat can use. Null otherwise.
+  /// terminal that it can use, its folder's or else the one selected. Null
+  /// otherwise.
   Future<ComputerService?> _service(String chatId) async {
     final scope = chatId.trim();
     if (!_enabled || !isSavedTerminalChatScopeId(scope)) return null;
-    final selected = _container.read(selectedTerminalIdProvider);
+    final held = await _fixedMachineOf?.call(scope);
+    if (held?.unread ?? false) return null;
+    final fixed = held?.id;
+    final selected = fixed ?? _container.read(selectedTerminalIdProvider);
     if (selected == null) return null;
     final terminal = _container.read(terminalServiceProvider);
     if (terminal == null) return null;
@@ -175,7 +184,9 @@ final class ComputerRpcService {
       _modelFor,
       scope,
     )).where((s) => s.isAvailableForChatScope(scope)).toList(growable: false);
-    final server = resolveSelectedTerminalServerForTest(servers, selected);
+    final server = fixed == null
+        ? resolveSelectedTerminalServerForTest(servers, selected)
+        : servers.where((server) => server.isNamed(fixed)).firstOrNull;
     if (server == null) return null;
     return ComputerService(terminal, server, scope);
   }

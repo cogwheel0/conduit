@@ -36,9 +36,11 @@ void _rerunWhenChatsChange(Ref ref, ChatDatabaseRepository repository) {
         };
         if (updates.any((update) => watched.contains(update.table))) {
           rerun?.cancel();
-          rerun = Timer(_searchRerunDelay, () {
-            if (ref.mounted) ref.invalidateSelf();
-          });
+          rerun = outsideTransaction(
+            () => Timer(_searchRerunDelay, () {
+              if (ref.mounted) ref.invalidateSelf();
+            }),
+          );
         }
       }),
   ];

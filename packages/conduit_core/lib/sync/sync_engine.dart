@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -530,6 +531,24 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           _clearStaleDrainerIfIdle(drainer);
         }
       });
+
+  /// Saves chat [chatId] of [expectedDatabase] with the message it ends at, now
+  /// and queued nowhere: refused, it leaves nothing that waits.
+  Future<void> saveNowForDatabase(
+    AppDatabase expectedDatabase,
+    String chatId,
+  ) => _whileOpen(() async {
+    if (!_refreshBoundDependencies() ||
+        _inert ||
+        !identical(_boundDb, expectedDatabase)) {
+      return;
+    }
+    await _buildPushSync()?.pushUpdateChat(
+      chatId,
+      edits: ChatUpdateEdits.ended,
+      opSeq: PushSync.notQueued,
+    );
+  });
 
   /// Waits until chat [chatId], made here and not yet stored by the server,
   /// has had its creation tried by the drain running now: its create op

@@ -146,6 +146,8 @@ Future<void> continueOpenWebUiAnswer(
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireOwner();
+  await sendQuestionsPutBack(ref, owner.database, owner.chatId);
+  requireOwner();
   final turnSettings = await _resolveOpenWebUiTurnSettings(
     owner,
     conversation: conversation,

@@ -120,13 +120,16 @@ final class _Handle {
 /// previews.
 final class TerminalsService {
   /// [modelFor] is the model a turn in a chat (null: a new chat) runs with,
-  /// which a terminal made per model is used for.
+  /// which a terminal made per model is used for. [fixedMachineOf] is the
+  /// one that a chat is held to, if any.
   TerminalsService(
     this._container, {
     EventBus? events,
     Future<String> Function(String? chatId)? modelFor,
+    Future<({String? id, bool unread})> Function(String chatId)? fixedMachineOf,
   }) : _events = events,
-       _modelFor = modelFor {
+       _modelFor = modelFor,
+       _fixedMachineOf = fixedMachineOf {
     // A handle, and every preview and watch it opened, belongs to the
     // account it was attached under: a system terminal's base and its token
     // are that account's. When the account changes they go, so an old handle
@@ -144,6 +147,8 @@ final class TerminalsService {
   final ProviderContainer _container;
   final EventBus? _events;
   final Future<String> Function(String? chatId)? _modelFor;
+  final Future<({String? id, bool unread})> Function(String chatId)?
+  _fixedMachineOf;
   late final ProviderSubscription<Object?> _accountWatch;
 
   /// From the first `terminal.watch` on.
@@ -209,14 +214,23 @@ final class TerminalsService {
   /// The servers [scopeId]'s chat may use. With none, every one the
   /// account's chats may use: the window offers one that needs a saved chat
   /// only to a saved chat, and never on the page, which opens outside any.
+  /// The one selected is the one the chat uses: its coding agent's, its
+  /// folder's, or else the one chosen for chats.
   Future<TerminalServers> servers(String scopeId) async {
     final servers = scopeId.trim().isEmpty
         ? await _windowServers()
         : await _available(scopeId);
-    final selected = resolveSelectedTerminalServerForTest(
-      servers,
-      _container.read(selectedTerminalIdProvider),
-    );
+    final held = await _fixedMachineOf?.call(scopeId.trim());
+    final fixed = held?.id;
+    final selected = held?.unread ?? false
+        ? null
+        : fixed == null
+        ? pickedTerminalServer(
+            servers,
+            _container.read(selectedTerminalIdProvider),
+            letGo: _container.read(terminalPicksProvider),
+          )
+        : servers.where((server) => server.isNamed(fixed)).firstOrNull;
     return TerminalServers(
       servers: <TerminalServerDto>[
         for (final server in servers)
@@ -242,30 +256,65 @@ final class TerminalsService {
     String scopeId = '',
   }) async {
     final session = _session();
-    final servers = await _available(scopeId);
-    // The list, and the pick from it, are the account's the request began
-    // under; another one's selection is never written with them.
-    _requireSession(session);
-    final server = serverId == null
-        ? null
-        : servers.where((s) => s.selectionId == serverId).firstOrNull ??
-              (throw RpcError(
-                code: ConduitErrorCodes.notFound,
-                debugMessage: 'no terminal server $serverId',
-              ));
-    await _guard(
-      () => _service().updateDirectTerminalSelection(
-        server != null && server.isDirect ? server.selectionId : null,
-      ),
-    );
-    _requireSession(session);
+    _service();
     final selection = _container.read(selectedTerminalIdProvider.notifier);
-    if (server == null) {
-      selection.clear();
-    } else {
-      selection.set(server.selectionId);
+    var taken = false;
+    // Before anything is read: a message sent right after goes with it.
+    try {
+      await _guard(
+        () => _container
+            .read(terminalPicksProvider.notifier)
+            .pick(
+              serverId,
+              show: selection.set,
+              find: () async {
+                if (serverId == null) return null;
+                final servers = await _available(scopeId);
+                // The list, and the pick from it, are the account's the request
+                // began under; another one's selection is never written with them.
+                _requireSession(session);
+                return servers
+                        .where((s) => s.selectionId == serverId)
+                        .firstOrNull ??
+                    (throw RpcError(
+                      code: ConduitErrorCodes.notFound,
+                      debugMessage: 'no terminal server $serverId',
+                    ));
+              },
+            ),
+      );
+      _requireSession(session);
+      taken = true;
+      return await servers('');
+    } on RpcError catch (error) {
+      _requireSession(session);
+      // For the window, which shows the pick and can't know: taken, though the list
+      // could not be read, or what is in force instead.
+      final now = taken ? serverId ?? '' : await _inForce();
+      _requireSession(session);
+      throw error.copyWith(args: {...error.args, 'selectedId': ?now});
     }
-    return this.servers('');
+  }
+
+  /// The terminal in force as [servers] says it, or '' for none. Null where nobody
+  /// knows, as the account's settings can't be read.
+  Future<String?> _inForce() async {
+    final picked = _container.read(selectedTerminalIdProvider);
+    if (picked != null) return picked;
+    try {
+      final servers = await _service().getAvailableServers().timeout(
+        const Duration(seconds: 5),
+      );
+      final server = pickedTerminalServer(
+        servers,
+        null,
+        letGo: _container.read(terminalPicksProvider),
+      );
+      return server?.selectionId ?? '';
+    } on Object {
+      final marked = _container.read(terminalPicksProvider.notifier).marked;
+      return marked == null ? null : marked.id ?? '';
+    }
   }
 
   // ---------------------------------------------------------------------------
