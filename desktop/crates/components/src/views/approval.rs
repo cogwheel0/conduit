@@ -799,6 +799,8 @@ impl RenderOnce for ApprovalCard {
                                         .flex()
                                         .self_start()
                                         .max_w_full()
+                                        // Its icon below the title, not its edge.
+                                        .ml(px(-12.))
                                         .debug_selector(|| "approval-chat".into())
                                         .child(
                                             Button::new(
