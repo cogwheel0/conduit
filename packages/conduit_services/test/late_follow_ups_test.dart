@@ -76,8 +76,13 @@ class _OpenChat {
     await turns.settled(open.chatId);
     // The window has read the chat as it is without them.
     check(await open.suggested()).isEmpty();
+    final marked = Completer<void>();
+    final marks = container.listen(activeChatIdsProvider, (_, active) {
+      if (active.contains(open.chatId) && !marked.isCompleted) marked.complete();
+    });
     owui.chats.chatActive(open.chatId, active: true);
-    await pumpEventQueue();
+    await marked.future;
+    marks.close();
     if (linger == Duration.zero) {
       while (turns.openMessages(open.chatId) != null) {
         await pumpEventQueue();
