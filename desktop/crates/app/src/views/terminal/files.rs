@@ -174,6 +174,11 @@ pub struct NeedsTerminal {
 
 impl EventEmitter<NeedsTerminal> for FilesView {}
 
+/// The files listed couldn't be read again, which nobody had asked for.
+pub struct NotReadAgain;
+
+impl EventEmitter<NotReadAgain> for FilesView {}
+
 impl Focusable for FilesView {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -305,14 +310,26 @@ impl FilesView {
     /// read, and what changes from now on is heard of again.
     pub fn reconnected(&mut self, cx: &mut Context<Self>) {
         self.watch(cx);
-        self.refresh(cx);
+        self.follow(cx);
     }
 
+    /// Somebody asks for the files again.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.load(true, cx);
     }
 
+    /// Reads the files again as they may have changed.
+    pub fn follow(&mut self, cx: &mut Context<Self>) {
+        self.read(true, true, cx);
+    }
+
     fn load(&mut self, asked: bool, cx: &mut Context<Self>) {
+        self.read(asked, false, cx);
+    }
+
+    /// `asked` has a terminal that is gone attached again. `following`, only the
+    /// page knows whether a failure is to be told ([`NotReadAgain`]).
+    fn read(&mut self, asked: bool, following: bool, cx: &mut Context<Self>) {
         let Some(handle) = self.handle.clone() else {
             if self.failed {
                 cx.emit(NeedsTerminal { asked });
@@ -360,8 +377,10 @@ impl FilesView {
                         }
                         f.handle_gone |= super::viewer::handle_is_missing(&e);
                         if !f.says_failed() && !over(&began, &e, cx) {
-                            let text = cx.l10n().terminal_failed_to_load_files();
-                            f.toast(text, cx);
+                            match following {
+                                true => cx.emit(NotReadAgain),
+                                false => f.say_not_read(cx),
+                            }
                         }
                     }
                 }
@@ -381,6 +400,11 @@ impl FilesView {
     /// whether or not the folder can be read again.
     fn is_emptied(&self) -> bool {
         self.entries.is_empty() && (self.emptied || !self.listed.is_empty())
+    }
+
+    pub fn say_not_read(&self, cx: &mut Context<Self>) {
+        let text = cx.l10n().terminal_failed_to_load_files();
+        self.toast(text, cx);
     }
 
     fn toast(&self, text: String, cx: &mut Context<Self>) {

@@ -3,6 +3,7 @@ use conduit_protocol::{OkResult, TerminalAttached, TerminalPortsOpen, methods};
 use gpui_kit::TestAppContext;
 
 use super::{Mode, PortsRead, TerminalPane, ToolbarCommand};
+use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::tests::{account, list};
 use crate::stores::rpc::fake::FakeDaemon;
@@ -983,6 +984,96 @@ fn a_kept_page_watches_its_folder_again(cx: &mut TestAppContext) {
         daemon.calls::<methods::TerminalWatch>()[before..],
         [serde_json::json!({"handle": "0.h", "path": "/srv/tides/"})]
     );
+}
+
+/// Files that the page reads again by itself and can't are told of only where
+/// they are on the screen; those that somebody asks for, wherever they are by then.
+#[gpui_kit::test]
+fn files_not_read_again_are_told_of_where_they_show(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::two;
+    use crate::stores::connection::{ConnectionEvent, DaemonPhase};
+    use crate::stores::navigation::AreaItem;
+    use crate::stores::session::tests::{handshake, request};
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Reads {
+        Reconnected,
+        Changed,
+        Asked,
+    }
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::TerminalAttach>(attached("0.h"));
+    daemon.on::<methods::TerminalList>(|_| {
+        Ok(serde_json::json!({
+            "path": "/", "entries": [{"name": "a", "path": "/a", "directory": false}]
+        }))
+    });
+    let (pane, stores, vcx) = pane_of(&daemon, two(), cx);
+    stores.connection.update(vcx, |c, _| {
+        c.daemon = DaemonPhase::Running { pid: 7, port: 1 };
+    });
+    pane.update(vcx, |p, cx| p.attach(cx));
+    vcx.run_until_parked();
+    let here = Some(AreaItem::Terminal("box".into()));
+    let other = Some(AreaItem::Terminal("shed".into()));
+    for reads in [Reads::Reconnected, Reads::Changed, Reads::Asked] {
+        for (shown, mode, on_screen) in [
+            (here.clone(), Mode::Files, true),
+            (here.clone(), Mode::Console, false),
+            (other.clone(), Mode::Files, false),
+            (None, Mode::Files, false),
+        ] {
+            stores.navigation.update(vcx, |n, cx| match shown.clone() {
+                Some(item) => n.open_item(item, cx),
+                None => n.new_chat(false, cx),
+            });
+            pane.update_in(vcx, |p, window, cx| p.set_mode(mode, window, cx));
+            vcx.run_until_parked();
+            let asked = daemon.calls::<methods::TerminalList>().len();
+            let away = conduit_daemon::protocol::error("server.error", "away");
+            daemon.once::<methods::TerminalList>(Err(away));
+            let event = match reads {
+                Reads::Reconnected => Some(ConnectionEvent::Connected {
+                    handshake: Box::new(handshake(Some(false))),
+                    request: request(),
+                }),
+                Reads::Changed => {
+                    let changed = serde_json::from_value(serde_json::json!({
+                        "handle": "0.h", "files": true
+                    }));
+                    Some(ConnectionEvent::Daemon(Box::new(
+                        conduit_protocol::Event::TerminalChanged(changed.unwrap()),
+                    )))
+                }
+                Reads::Asked => None,
+            };
+            match event {
+                Some(event) => stores.connection.update(vcx, |_, cx| cx.emit(event)),
+                None => pane.update(vcx, |p, cx| p.files.update(cx, |f, cx| f.refresh(cx))),
+            }
+            vcx.run_until_parked();
+            let what = format!("{reads:?}, {shown:?}, {mode:?}");
+            assert_eq!(
+                daemon.calls::<methods::TerminalList>().len(),
+                asked + 1,
+                "{what}"
+            );
+            let kept = pane.read_with(vcx, |p, cx| p.files.read(cx).entries().len());
+            assert_eq!(kept, 1, "{what}: the files stay");
+            let said = vcx.update(|_, cx| {
+                let text = cx.l10n().terminal_failed_to_load_files();
+                stores.toasts.update(cx, |t, _| {
+                    let said = t.toasts.iter().filter(|t| t.message == text).count();
+                    t.toasts.clear();
+                    said
+                })
+            });
+            assert_eq!(
+                said,
+                usize::from(on_screen || reads == Reads::Asked),
+                "{what}"
+            );
+        }
+    }
 }
 
 /// A page that waits for its own account goes on once that is in use; one
