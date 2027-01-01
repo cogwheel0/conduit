@@ -284,13 +284,26 @@ final class _Files extends WorkspaceKnowledgeFiles {
   @override
   Future<void> reindex(String fileId) async => reindexed.add(fileId);
 
-  @override
-  Future<void> rename(String fileId, String filename) async =>
-      renamed.add((fileId, filename));
+  /// Holds the server's answer to a rename or a move, when a test sets it.
+  Completer<void>? answer;
 
   @override
-  Future<void> move(String fileId, String? directoryId) async =>
-      moved.add((fileId, directoryId));
+  Future<void> rename(String fileId, String filename) async {
+    renamed.add((fileId, filename));
+    await answer?.future;
+    _maybeFail();
+  }
+
+  @override
+  Future<void> updateDirectory(String directoryId, String name) =>
+      rename(directoryId, name);
+
+  @override
+  Future<void> move(String fileId, String? directoryId) async {
+    moved.add((fileId, directoryId));
+    await answer?.future;
+    _maybeFail();
+  }
 
   @override
   Future<void> attachExisting(String fileId) async {
@@ -1161,6 +1174,49 @@ void main() {
 
       check(browser.moved).deepEquals([('file-1', 'dir-1')]);
       check(rig.closed).deepEquals([form]);
+    });
+
+    testWidgets('a rename or a move closes its form with the press, and the '
+        'folder says where it was refused', (tester) async {
+      final rename = WorkspaceKnowledgeForms.renameFile;
+      final renameFolder = WorkspaceKnowledgeForms.renameFolder;
+      for (final (kind, target, press, said) in [
+        (
+          rename,
+          'file-1',
+          _formRow('done', rename, 'file-1'),
+          _l10n.workspaceKnowledgeFileRenameFailed,
+        ),
+        (
+          renameFolder,
+          'dir-1',
+          _formRow('done', renameFolder, 'dir-1'),
+          _l10n.workspaceKnowledgeFolderCreateFailed,
+        ),
+        (
+          WorkspaceKnowledgeForms.move,
+          'file-1',
+          _row('move-to', _key, 'file-1|dir-1'),
+          _l10n.workspaceKnowledgeFileMoveFailed,
+        ),
+      ]) {
+        final browser = _Files()
+          ..failure = StateError('refused')
+          ..answer = Completer<void>();
+        final rig = await files(tester, browser: browser);
+        final form = _form(kind, target);
+        await rig.open(form);
+
+        final sent = rig.send(press);
+        await tester.pump(const Duration(milliseconds: 10));
+        check(browser.renamed.length + browser.moved.length).equals(1);
+        check(rig.closed).deepEquals([form]);
+        check(rig.row(_root, '$_root-notice')).isNull();
+
+        browser.answer!.complete();
+        await rig.settle(sent);
+        check(rig.row(_root, '$_root-notice')!.title).equals(said);
+      }
     });
 
     testWidgets("adds a text file, and attaches one of the account's", (

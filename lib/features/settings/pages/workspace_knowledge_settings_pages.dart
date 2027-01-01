@@ -1864,12 +1864,10 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
     );
     final draft = editor.forms[pageId];
     if (draft == null || draft.busy) return;
-    await _runForm(
+    await _changeFromForm(
       l10n,
       editor,
-      WorkspaceKnowledgeForms.move,
-      fileId,
-      draft,
+      pageId,
       (files) => files.move(fileId, directoryId.isEmpty ? null : directoryId),
       failure: l10n.workspaceKnowledgeFileMoveFailed,
     );
@@ -1933,7 +1931,28 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
         l10n.workspaceKnowledgeFileRenameFailed,
       ),
     };
+    if (kind == WorkspaceKnowledgeForms.renameFile ||
+        kind == WorkspaceKnowledgeForms.renameFolder) {
+      await _changeFromForm(l10n, editor, pageId, action, failure: failure);
+      return;
+    }
     await _runForm(l10n, editor, kind, target, draft, action, failure: failure);
+  }
+
+  /// Closes form [pageId] with the press, as the folder under it shows [action] at
+  /// once, and says there why it was refused.
+  Future<void> _changeFromForm(
+    AppLocalizations l10n,
+    WorkspaceKnowledgeEditor editor,
+    String pageId,
+    Future<void> Function(WorkspaceKnowledgeFiles files) action, {
+    required String failure,
+  }) async {
+    if (!_current(editor) || editor.filesReadOnly) return;
+    final done = _fileAction(l10n, editor, action, failure: failure);
+    editor.forms.remove(pageId);
+    await _surface.closeDetail(pageId);
+    await done;
   }
 
   /// Runs a form's [action], closing the form once it went through and

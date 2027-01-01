@@ -8,12 +8,14 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/changes_on_their_way.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
 
+part 'workspace_knowledge_changes.dart';
 part 'workspace_knowledge_files.g.dart';
 
 /// A file picked for upload: its name, size in bytes (-1 when the platform
@@ -75,6 +77,7 @@ class WorkspaceKnowledgeBrowserState {
   bool get hasMore => files.length < total;
   bool get isEmpty =>
       !isLoading &&
+      !hasMore &&
       error == null &&
       files.isEmpty &&
       directories.isEmpty &&
@@ -89,6 +92,17 @@ class WorkspaceKnowledgeBrowserState {
         (f) => (f.status ?? '').toLowerCase() == 'failed' || f.error != null,
       )
       .toList(growable: false);
+
+  /// This state with what [read] lists.
+  WorkspaceKnowledgeBrowserState _listing(
+    WorkspaceKnowledgeBrowserState read,
+  ) => copyWith(
+    breadcrumbs: read.breadcrumbs,
+    directories: read.directories,
+    files: read.files,
+    pending: read.pending,
+    total: read.total,
+  );
 
   WorkspaceKnowledgeBrowserState copyWith({
     String? directoryId,
@@ -129,24 +143,41 @@ class WorkspaceKnowledgeBrowserState {
 /// the workspace collection + detail providers.
 @Riverpod(keepAlive: true)
 class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
-  int _requestGeneration = 0;
+  /// The newest request for a list, and the newest for the files of a folder.
+  int _asked = 0;
+  int _askedFiles = 0;
+
+  /// The read of a folder the user waits for.
+  Future<void>? _opening;
+
+  final _changes =
+      ChangesOnTheirWay<WorkspaceKnowledgeBrowserState, _KnowledgeChange>();
+
+  /// Whom they are of.
+  WorkspaceSessionIdentity? _changesOf;
 
   @override
   Future<WorkspaceKnowledgeBrowserState> build(String knowledgeId) async {
     final session = WorkspaceSessionIdentity.watch(ref);
+    if (!(_changesOf?.isCurrent(ref) ?? true)) _changes.forget();
+    _changesOf = session;
+    final asked = _askedFiles = ++_asked;
     final page = await session.api.getWorkspaceKnowledgeFiles(
       knowledgeId,
       directoryId: '',
     );
     final pending = await _loadPending(session.api);
     session.ensureCurrent(ref);
-    return WorkspaceKnowledgeBrowserState(
-      directoryId: '',
-      breadcrumbs: page.breadcrumbs,
-      directories: page.directories,
-      files: page.items,
-      pending: pending,
-      total: page.total,
+    return _changes.read(
+      '',
+      WorkspaceKnowledgeBrowserState(
+        breadcrumbs: page.breadcrumbs,
+        directories: page.directories,
+        files: page.items,
+        pending: pending,
+        total: page.total,
+      ),
+      asked,
     );
   }
 
@@ -162,6 +193,12 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   WorkspaceKnowledgeBrowserState get _current =>
       state.asData?.value ?? const WorkspaceKnowledgeBrowserState();
 
+  /// What the folder open holds without the changes still on their way.
+  WorkspaceKnowledgeBrowserState get settled {
+    final settled = _changes.last(_current.directoryId);
+    return settled == null ? _current : _current._listing(settled);
+  }
+
   /// Navigate into a child directory.
   Future<void> openDirectory(String directoryId) =>
       _fetch(directoryId: directoryId, append: false);
@@ -176,14 +213,11 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   Future<void> loadMore() =>
       _fetch(directoryId: _current.directoryId, append: true);
 
-  Future<void> _fetch({
-    required String directoryId,
-    required bool append,
-  }) async {
+  Future<void> _fetch({required String directoryId, required bool append}) {
     final current = _current;
-    if (append && (current.isLoadingMore || !current.hasMore)) return;
-    final generation = ++_requestGeneration;
-    final nextPage = append ? current.page + 1 : 1;
+    if (append && (current.isLoadingMore || !current.hasMore)) {
+      return Future.value();
+    }
     state = AsyncData(
       current.copyWith(
         directoryId: directoryId,
@@ -192,6 +226,23 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
         clearError: true,
       ),
     );
+    final read = _read(directoryId: directoryId, append: append);
+    late final Future<void> opening;
+    opening = read.then((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(_opening, opening)) _opening = null;
+    });
+    _opening = opening;
+    return read;
+  }
+
+  Future<void> _read({
+    required String directoryId,
+    bool append = false,
+    bool quiet = false,
+  }) async {
+    final current = _current;
+    final asked = _askedFiles = ++_asked;
+    final nextPage = append ? current.page + 1 : 1;
     final session = WorkspaceSessionIdentity.read(ref);
     try {
       final page = await session.api.getWorkspaceKnowledgeFiles(
@@ -202,26 +253,35 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
       final pending = append
           ? current.pending
           : await _loadPending(session.api);
-      if (generation != _requestGeneration || !session.isCurrent(ref)) return;
-      state = AsyncData(
-        current.copyWith(
+      if (asked != _askedFiles || !session.isCurrent(ref)) return;
+      final before = _changes.last(directoryId) ?? current;
+      final shown = _changes.read(
+        directoryId,
+        WorkspaceKnowledgeBrowserState(
           directoryId: directoryId,
-          page: nextPage,
           breadcrumbs: page.breadcrumbs,
           directories: page.directories,
-          files: append ? [...current.files, ...page.items] : page.items,
-          pending: pending,
+          files: append ? [...before.files, ...page.items] : page.items,
+          pending: append ? before.pending : pending,
           total: page.total,
-          isLoading: false,
-          isLoadingMore: false,
-          isBusy: false,
-          clearError: true,
         ),
+        asked,
+      );
+      state = AsyncData(
+        _current
+            ._listing(shown)
+            .copyWith(
+              page: nextPage,
+              isLoading: false,
+              isLoadingMore: false,
+              clearError: true,
+            ),
       );
     } catch (error, stackTrace) {
-      if (generation != _requestGeneration || !session.isCurrent(ref)) return;
+      if (asked != _askedFiles || !session.isCurrent(ref)) return;
+      if (quiet) return _warnUnread(error);
       state = AsyncData(
-        current.copyWith(
+        _current.copyWith(
           directoryId: directoryId,
           isLoading: false,
           isLoadingMore: false,
@@ -239,8 +299,17 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
     final hadPending = _current.pending.isNotEmpty;
     final pending = await _loadPending(session.api);
     if (!session.isCurrent(ref)) return;
-    // Into the browser as it is now: a folder opened meanwhile stays open.
-    state = AsyncData(_current.copyWith(pending: pending));
+    // Into the browser as it is now: a folder opened meanwhile stays open. Its files
+    // were not read: what was changed of them since stays known.
+    final folder = _current.directoryId;
+    final last = _changes.last(folder);
+    state = AsyncData(
+      last == null
+          ? _current.copyWith(pending: pending)
+          : _current._listing(
+              _changes.read(folder, last.copyWith(pending: pending), 0),
+            ),
+    );
     if (hadPending && pending.isEmpty) {
       await refresh();
     }
@@ -612,81 +681,81 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
   }
 
   /// Renames a file by updating the underlying file's filename metadata.
-  Future<void> rename(String fileId, String filename) async {
-    await _run(() async {
-      final session = WorkspaceSessionIdentity.read(ref);
-      await session.api.renameFile(fileId, filename);
-      session.ensureCurrent(ref);
-    });
-  }
+  Future<void> rename(String fileId, String filename) => _change(
+    _KnowledgeChange.renameFile(fileId, filename),
+    (api) => api.renameFile(fileId, filename),
+  );
 
   /// Moves a file to [directoryId] (empty string / null = root).
-  Future<void> move(String fileId, String? directoryId) async {
-    await _run(() async {
-      final session = WorkspaceSessionIdentity.read(ref);
-      final target = (directoryId == null || directoryId.isEmpty)
-          ? null
-          : directoryId;
-      await session.api.moveWorkspaceKnowledgeFile(
+  Future<void> move(String fileId, String? directoryId) {
+    final target = directoryId ?? '';
+    final file = _current.files.where((file) => file.id == fileId).firstOrNull;
+    return _change(
+      _KnowledgeChange.moveFile(fileId, file, target),
+      (api) => api.moveWorkspaceKnowledgeFile(
         knowledgeId,
         fileId,
-        directoryId: target,
-      );
-      session.ensureCurrent(ref);
-    });
+        directoryId: target.isEmpty ? null : target,
+      ),
+    );
   }
 
   /// Detaches a file from the knowledge base. When [deleteUnderlying] is true
   /// the underlying stored file is deleted too (owner/admin only, gated by the
   /// caller and re-enforced server-side).
-  Future<void> detach(String fileId, {required bool deleteUnderlying}) async {
-    await _run(() async {
-      final session = WorkspaceSessionIdentity.read(ref);
-      await session.api.removeWorkspaceKnowledgeFile(
-        knowledgeId,
-        fileId,
-        deleteFile: deleteUnderlying,
+  Future<void> detach(String fileId, {required bool deleteUnderlying}) =>
+      _change(
+        _KnowledgeChange.removeFile(fileId),
+        (api) => api.removeWorkspaceKnowledgeFile(
+          knowledgeId,
+          fileId,
+          deleteFile: deleteUnderlying,
+        ),
       );
-      session.ensureCurrent(ref);
-    });
-  }
 
   // --- Directory mutations --------------------------------------------------
 
   Future<void> createDirectory(String name) async {
+    final parent = _destination;
     await _run(() async {
       final session = WorkspaceSessionIdentity.read(ref);
-      await session.api.createWorkspaceKnowledgeDirectory(
-        knowledgeId,
-        name: name,
-        parentId: _current.isRoot ? null : _current.directoryId,
-      );
+      final change = _KnowledgeChange.newFolder();
+      var made = false;
+      try {
+        await _changes.begin(change);
+        session.ensureCurrent(ref);
+        await session.api.createWorkspaceKnowledgeDirectory(
+          knowledgeId,
+          name: name,
+          parentId: parent,
+        );
+        made = true;
+      } finally {
+        _changes.end(change, made: made, at: _asked);
+      }
       session.ensureCurrent(ref);
     });
   }
 
-  Future<void> updateDirectory(String directoryId, String name) async {
-    await _run(() async {
-      final session = WorkspaceSessionIdentity.read(ref);
-      await session.api.updateWorkspaceKnowledgeDirectory(
-        knowledgeId,
-        directoryId,
-        name: name,
-      );
-      session.ensureCurrent(ref);
-    });
-  }
+  Future<void> updateDirectory(String directoryId, String name) => _change(
+    _KnowledgeChange.renameFolder(
+      directoryId,
+      name,
+      taken: _current.directories.any(
+        (folder) => folder.id != directoryId && folder.name == name,
+      ),
+    ),
+    (api) => api.updateWorkspaceKnowledgeDirectory(
+      knowledgeId,
+      directoryId,
+      name: name,
+    ),
+  );
 
-  Future<void> deleteDirectory(String directoryId) async {
-    await _run(() async {
-      final session = WorkspaceSessionIdentity.read(ref);
-      await session.api.deleteWorkspaceKnowledgeDirectory(
-        knowledgeId,
-        directoryId,
-      );
-      session.ensureCurrent(ref);
-    });
-  }
+  Future<void> deleteDirectory(String directoryId) => _change(
+    _KnowledgeChange.removeFolder(directoryId),
+    (api) => api.deleteWorkspaceKnowledgeDirectory(knowledgeId, directoryId),
+  );
 
   // --- Sync -----------------------------------------------------------------
 
@@ -729,6 +798,52 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
 
   // --- Plumbing -------------------------------------------------------------
 
+  /// Shows [change] at once and [send]s it, after those before it that are of the same
+  /// file or folder. Refused, or without an answer, it is taken off what is shown and
+  /// its error thrown; the others stay.
+  Future<void> _change(
+    _KnowledgeChange change,
+    Future<void> Function(ApiService api) send,
+  ) async {
+    final session = WorkspaceSessionIdentity.read(ref);
+    final inTurn = _changes.begin(change);
+    _show();
+    var made = false;
+    try {
+      await inTurn;
+      session.ensureCurrent(ref);
+      await send(session.api);
+      made = true;
+    } finally {
+      _changes.end(change, made: made, at: _asked);
+      if (session.isCurrent(ref)) _show();
+    }
+    session.ensureCurrent(ref);
+    await _readQuietly(session);
+    session.ensureCurrent(ref);
+    _reconcile();
+  }
+
+  /// Shows the changes as they are now, where the folder open was read.
+  void _show() {
+    final current = state.asData?.value;
+    final last = current == null ? null : _changes.last(current.directoryId);
+    if (current == null || last == null) return;
+    state = AsyncData(
+      current._listing(_changes.shown(current.directoryId, last)),
+    );
+  }
+
+  /// Reads the folder open again after a change, which shows already, whether or not it
+  /// can be read now. What the user opens goes first.
+  Future<void> _readQuietly(WorkspaceSessionIdentity session) async {
+    while (_opening != null) {
+      await _opening;
+    }
+    if (!session.isCurrent(ref)) return;
+    await _read(directoryId: _current.directoryId, quiet: true);
+  }
+
   /// Runs [action] with a busy flag, then refreshes the current directory and
   /// reconciles every chat/workspace consumer that shares this knowledge base.
   Future<void> _run(Future<void> Function() action) async {
@@ -744,16 +859,10 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
       try {
         await refresh();
       } catch (error) {
-        DebugLogger.warning(
-          'post-write refresh failed',
-          scope: 'workspace/knowledge',
-          data: {'error': '${error.runtimeType}'},
-        );
-        if (session.isCurrent(ref)) {
-          state = AsyncData(_current.copyWith(isBusy: false));
-        }
+        _warnUnread(error);
       }
       session.ensureCurrent(ref);
+      state = AsyncData(_current.copyWith(isBusy: false));
       _reconcile();
     } on KnowledgeUploadRefused {
       // The server said why; the caller shows it, and the browser is not
@@ -775,6 +884,12 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
+
+  static void _warnUnread(Object error) => DebugLogger.warning(
+    'post-write refresh failed',
+    scope: 'workspace/knowledge',
+    data: {'error': '${error.runtimeType}'},
+  );
 
   /// Refreshes chat-facing knowledge consumers so uploads/detaches/deletes are
   /// visible everywhere the base is used.

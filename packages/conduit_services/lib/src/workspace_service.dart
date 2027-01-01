@@ -1177,7 +1177,7 @@ final class WorkspaceService {
 
   Future<WorkspaceFiles> files(WorkspaceFilesQuery query) => _guard(() async {
     final provider = workspaceKnowledgeFilesProvider(query.knowledgeId);
-    var state = await _firstFiles(provider);
+    final state = await _firstFiles(provider);
     final notifier = _container.read(provider.notifier);
     if (query.more && state.directoryId == query.directoryId) {
       await notifier.loadMore();
@@ -1186,9 +1186,10 @@ final class WorkspaceService {
     } else {
       await notifier.refresh();
     }
-    state = _container.read(provider).requireValue;
-    if (state.error case final error?) throw error;
-    return _filesOf(query.knowledgeId, state);
+    if (_container.read(provider).requireValue.error case final error?) {
+      throw error;
+    }
+    return _filesOf(query.knowledgeId, notifier.settled);
   });
 
   /// The files, or at once why they can't be read: whoever asked is waiting.
@@ -1228,25 +1229,22 @@ final class WorkspaceService {
     );
   }
 
-  Future<WorkspaceFiles> fileAction(WorkspaceFileAction action) async {
-    final provider = workspaceKnowledgeFilesProvider(action.knowledgeId);
-    final state = await _guard(() => _firstFiles(provider));
-    return _knowledgeFiles(action.knowledgeId, state.directoryId, (n) {
-      final id = action.fileId;
-      return switch (action.op) {
-        WorkspaceFileOp.rename => n.rename(
-          id,
-          (action.filename ?? '').trim().isEmpty
-              ? throw _invalid('a file needs a name')
-              : action.filename!.trim(),
-        ),
-        WorkspaceFileOp.move => n.move(id, action.directoryId),
-        WorkspaceFileOp.reindex => n.reindex(id),
-        WorkspaceFileOp.remove => n.detach(id, deleteUnderlying: false),
-        WorkspaceFileOp.delete => n.detach(id, deleteUnderlying: true),
-      };
-    });
-  }
+  Future<WorkspaceFiles> fileAction(WorkspaceFileAction action) =>
+      _knowledgeFiles(action.knowledgeId, null, (n) {
+        final id = action.fileId;
+        return switch (action.op) {
+          WorkspaceFileOp.rename => n.rename(
+            id,
+            (action.filename ?? '').trim().isEmpty
+                ? throw _invalid('a file needs a name')
+                : action.filename!.trim(),
+          ),
+          WorkspaceFileOp.move => n.move(id, action.directoryId),
+          WorkspaceFileOp.reindex => n.reindex(id),
+          WorkspaceFileOp.remove => n.detach(id, deleteUnderlying: false),
+          WorkspaceFileOp.delete => n.detach(id, deleteUnderlying: true),
+        };
+      });
 
   Future<WorkspaceFiles> directoryAction(WorkspaceDirectoryAction action) {
     final name = action.name.trim();
@@ -1266,14 +1264,14 @@ final class WorkspaceService {
         }
         return _knowledgeFiles(
           action.knowledgeId,
-          action.parentId,
+          null,
           (n) => n.updateDirectory(directoryId, name),
         );
       case WorkspaceDirectoryOp.delete:
         if (directoryId == null) throw _invalid('delete needs a folder');
         return _knowledgeFiles(
           action.knowledgeId,
-          action.parentId,
+          null,
           (n) => n.deleteDirectory(directoryId),
         );
     }
@@ -1295,34 +1293,30 @@ final class WorkspaceService {
         );
       });
 
-  Future<WorkspaceFiles> knowledgeCleanup(String knowledgeId) async {
-    final provider = workspaceKnowledgeFilesProvider(knowledgeId);
-    final state = await _guard(() => _firstFiles(provider));
-    return _knowledgeFiles(
-      knowledgeId,
-      state.directoryId,
-      (n) => n.cleanupFailed(),
-    );
-  }
+  Future<WorkspaceFiles> knowledgeCleanup(String knowledgeId) =>
+      _knowledgeFiles(knowledgeId, null, (n) => n.cleanupFailed());
 
   /// Runs [action] on a knowledge base's file browser with [directoryId]
-  /// open, then answers with that folder as it is now.
+  /// open, or with the one that is where null, then answers with the folder
+  /// open as it is now.
   Future<WorkspaceFiles> _knowledgeFiles(
     String knowledgeId,
-    String directoryId,
+    String? directoryId,
     Future<void> Function(WorkspaceKnowledgeFiles notifier) action,
   ) => _guard(() async {
     final provider = workspaceKnowledgeFilesProvider(knowledgeId);
     final state = await _firstFiles(provider);
     final notifier = _container.read(provider.notifier);
-    if (state.directoryId != directoryId) {
+    if (directoryId != null && state.directoryId != directoryId) {
       await notifier.openDirectory(directoryId);
     }
     await action(notifier);
     _announce(WorkspaceKind.knowledge, knowledgeId);
-    return _filesOf(knowledgeId, _container.read(provider).requireValue);
+    return _filesOf(knowledgeId, notifier.settled);
   });
 
+  /// [state] without the changes still on their way: whoever asked for those shows
+  /// them over it, and can take one back.
   WorkspaceFiles _filesOf(
     String knowledgeId,
     WorkspaceKnowledgeBrowserState state,
