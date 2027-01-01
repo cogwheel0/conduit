@@ -160,7 +160,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             const SliverToBoxAdapter(
               child: HermesJobsLook(child: _ScheduledAgentsTile()),
             ),
-          ..._sessionSlivers(context, sessionsAsync),
+          ..._sessionSlivers(context, sessionsAsync, tellFailure: tellFailure),
         ],
         SliverToBoxAdapter(
           child: SizedBox(
@@ -291,8 +291,9 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
 
   List<Widget> _sessionSlivers(
     BuildContext context,
-    AsyncValue<List<HermesSessionSummary>> sessionsAsync,
-  ) {
+    AsyncValue<List<HermesSessionSummary>> sessionsAsync, {
+    required bool tellFailure,
+  }) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
     final showScheduled = ref.watch(
@@ -315,6 +316,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     // having no archived chats.
     final returning = ref.watch(hermesListsReturningProvider);
     final archivedFailed =
+        tellFailure &&
         archivedAsync.hasError &&
         !returning.contains(hermesArchivedSessionsProvider);
     final archivedLoading =
