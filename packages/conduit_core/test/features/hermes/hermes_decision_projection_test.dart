@@ -155,7 +155,11 @@ void main() {
   });
 
   // The runs API takes an answer by the run's id alone.
-  for (final (asked, answers) in [('the one in use', 1), ('another', 0)]) {
+  for (final (asked, answers) in [
+    ('the one in use', 1),
+    ('the one in use, and its chat is left meanwhile', 1),
+    ('another', 0),
+  ]) {
     test(
       'a run\'s question goes only to the connection that asked: $asked',
       () async {
@@ -204,6 +208,10 @@ void main() {
           },
         );
 
+        if (asked.endsWith('meanwhile')) {
+          service.asItAnswers = () =>
+              container.read(activeConversationProvider.notifier).set(null);
+        }
         final outcome = await answerHermesDecision(
           container,
           pendingHermesDecisionOf(message)!,
@@ -302,6 +310,7 @@ final class _Runs extends HermesApiService {
       );
 
   int answered = 0;
+  void Function()? asItAnswers;
 
   @override
   Future<void> answerClarify(
@@ -309,7 +318,10 @@ final class _Runs extends HermesApiService {
     required String promptId,
     required int executionGeneration,
     required String answer,
-  }) async => answered++;
+  }) async {
+    answered++;
+    asItAnswers?.call();
+  }
 }
 
 final class _Shown extends ChatMessagesNotifier {
