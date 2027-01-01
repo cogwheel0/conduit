@@ -5,22 +5,17 @@ use super::*;
 use crate::stores::ui_requests::named_chat;
 
 impl ApprovalsView {
-    /// `card`, the one for `top`, with the chat it came from.
-    pub(super) fn with_chat(&self, top: &UiRequest, card: ApprovalCard, cx: &App) -> ApprovalCard {
+    /// The chat `top` came from, by its id and name, where that is to be said.
+    pub(super) fn chat_of(&self, top: &UiRequest, cx: &App) -> Option<(String, String)> {
         // Quick Ask shows its own chat's alone.
-        let Some(id) = named_chat(top).filter(|_| !self.quick_ask) else {
-            return card;
-        };
+        let id = named_chat(top).filter(|_| !self.quick_ask)?;
         let id = self.stores.router.read(cx).resolve(id);
-        let navigation = &self.stores.navigation;
-        if navigation.read(cx).selection().chat_id().as_deref() == Some(id.as_str()) {
-            return card;
+        let open = self.stores.navigation.read(cx).selection().chat_id();
+        if open.as_deref() == Some(id.as_str()) {
+            return None;
         }
         let name = self.name_of(&id, cx);
-        let navigation = navigation.clone();
-        card.from(name, move |_, _, cx| {
-            navigation.update(cx, |n, cx| n.open(id.clone(), cx))
-        })
+        Some((id, name))
     }
 
     fn name_of(&self, id: &str, cx: &App) -> String {
@@ -111,5 +106,53 @@ mod tests {
         });
         assert!(!drawn("approval-chat", vcx));
         assert!(drawn("approval-card", vcx));
+    }
+
+    /// A card fades out as it was drawn: a line less, and the rest of it jumps.
+    #[gpui_kit::test]
+    fn a_card_that_leaves_keeps_its_height(cx: &mut TestAppContext) {
+        let (b, vcx) = bench(cx);
+        b.stores
+            .navigation
+            .update(vcx, |n, cx| n.open("local:hermes_s2", cx));
+        for (chat, answering) in [
+            (None, false),
+            (Some("local:hermes_s1"), false),
+            (None, true),
+            (Some("local:hermes_s1"), true),
+        ] {
+            let what = format!("from {chat:?}, answering: {answering}");
+            b.stores.ui_requests.update(vcx, |u, cx| {
+                u.on_request(asks("r1", chat), cx);
+                if answering {
+                    u.answering.insert("r1".into());
+                }
+                cx.notify();
+            });
+            assert!(drawn("approval-card", vcx), "{what}");
+            assert_eq!(drawn("approval-chat", vcx), chat.is_some(), "{what}");
+            let height = vcx.debug_bounds("approval-card").unwrap().size.height;
+
+            b.stores
+                .ui_requests
+                .update(vcx, |u, cx| u.on_settled("r1", cx));
+            let mut frames = 0;
+            loop {
+                vcx.executor()
+                    .advance_clock(std::time::Duration::from_millis(16));
+                vcx.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx)
+                });
+                vcx.run_until_parked();
+                let Some(card) = vcx.debug_bounds("approval-card") else {
+                    break;
+                };
+                assert_eq!(card.size.height, height, "{what}, frame {frames}");
+                frames += 1;
+                assert!(frames < 200, "{what}: it stays");
+            }
+            assert!(frames > 3, "{what}: seen in {frames} frames");
+        }
     }
 }

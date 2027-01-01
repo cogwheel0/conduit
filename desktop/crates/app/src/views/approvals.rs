@@ -51,6 +51,7 @@ use crate::views::forms;
 use crate::views::hermes_cards::{self, ClarifyDraft, FormQuestion};
 use crate::views::words::{held_back_words, hermes_answer_failed};
 
+mod around;
 mod from_chat;
 
 pub struct ApprovalsView {
@@ -83,8 +84,8 @@ pub struct ApprovalsView {
     clarify: HashMap<String, ClarifyDraft>,
     clarify_inputs: HashMap<String, Entity<InputState>>,
     _clarify_subscriptions: Vec<Subscription>,
-    /// The last request drawn, shown while its card leaves.
-    last: Option<UiRequest>,
+    /// The last request drawn, shown while its card leaves, with what stood around it.
+    last: Option<(UiRequest, around::Around)>,
     /// What was typed into a card that left the screen while it still
     /// waits (another chat's question showed, or none does), by request:
     /// given back when it shows again. A secret is not kept: it lives in
@@ -1648,10 +1649,11 @@ impl Render for ApprovalsView {
             self.refocus(window, cx);
             // Leaving: the last card, as it was, taking nothing.
             if shown.visible
-                && let Some(last) = self.last.clone()
+                && let Some((last, around)) = self.last.clone()
             {
                 let l10n = cx.l10n().clone();
                 let card = self.card_for(&last, &l10n, window, cx);
+                let card = self.with_around(card, around);
                 // A shield over it: its buttons would answer the next card.
                 let card = div()
                     .relative()
@@ -1664,48 +1666,13 @@ impl Render for ApprovalsView {
             self.last = None;
             return div().into_any_element();
         };
-        self.last = Some(top.clone());
         self.sync(&top, window, cx);
         let l10n = cx.l10n().clone();
-        let (count, answering, error, hermes_failed) = self.at(cx, |u, place| {
-            (
-                u.count_at(place),
-                u.answering.contains(&top.request_id),
-                u.error
-                    .clone()
-                    .filter(|_| u.error_for.as_deref() == Some(top.request_id.as_str())),
-                u.hermes_failed.get(&top.request_id).cloned(),
-            )
-        });
-        let card_kind = card(&top);
         let card = self.card_for(&top, &l10n, window, cx);
-        let mut card = self.with_chat(&top, card, cx);
-        if let Some(why) = held_back_words(&top.detail, &l10n) {
-            card = card.alert(why);
-        }
-        // A paused LibreChat reply's card shows its place among the calls
-        // or questions the reply paused on instead.
-        let stepped = matches!(
-            &card_kind,
-            Card::LibreChatTool(LibreChatTool {
-                progress: Some(_),
-                ..
-            }) | Card::LibreChatQuestion(LibreChatQuestion {
-                progress: Some(_),
-                ..
-            })
-        );
-        if count > 1 && !stepped {
-            card = card.queue(1, count);
-        }
+        let around = self.around(&top, &l10n, cx);
+        self.last = Some((top, around.clone()));
+        let card = self.with_around(card, around);
         self.refocus(window, cx);
-        if answering {
-            card = card.note(l10n.desktop_answering());
-        } else if let Some(error) = hermes_failed {
-            card = card.note(hermes_answer_failed(&card_kind, error.as_ref(), &l10n));
-        } else if error.is_some() {
-            card = card.note(l10n.desktop_approval_failed());
-        }
         let card = div()
             .id("approvals")
             // A request waiting for an answer comes first in the Tab cycle
