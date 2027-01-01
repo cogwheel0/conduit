@@ -1,4 +1,7 @@
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/channel_message.dart';
+
+import 'channel_mentions.dart' show channelMessageSender;
 
 /// Name shown for [channel] in the list and its page header. Direct messages
 /// carry no channel name, so they are titled by their participants.
@@ -43,3 +46,33 @@ bool channelMatchesQuery(
       channel,
       fallback: fallback,
     ).toLowerCase().contains(query);
+
+/// Within this, a sender's posts share one heading. Open WebUI's page has no such
+/// limit, and shows a post's own time under the pointer instead.
+const kChannelPostPause = Duration(minutes: 5);
+
+/// Whether [message] has a heading of its own, its sender and time, under the post
+/// [above] it. It goes by these two alone, so that no heading changes as posts come
+/// behind them. [startsDay]: a day's label stands between them. [appAnswered]: an
+/// app's private answer does.
+bool channelPostHasHeading(
+  ChannelMessage message, {
+  required ChannelMessage? above,
+  bool startsDay = false,
+  bool appAnswered = false,
+}) {
+  final sender = channelMessageSender(message);
+  if (above == null ||
+      startsDay ||
+      appAnswered ||
+      sender == null ||
+      sender != channelMessageSender(above) ||
+      // It shows what it answers.
+      message.replyToId != null) {
+    return true;
+  }
+  final (before, now) = (above.createdDateTime, message.createdDateTime);
+  return before != null &&
+      now != null &&
+      now.difference(before) > kChannelPostPause;
+}
