@@ -268,6 +268,7 @@ class LibreChatServerSettingsPages extends SettingsPageModule {
         notConnected: l10n.tailscaleAlwaysNotSavedNotConnected,
         notInBuild: l10n.tailscaleAlwaysNotSavedNotInBuild,
         noRoute: l10n.tailscaleAlwaysNotSavedNoRoute,
+        notAllowed: l10n.tailscaleNotAllowed,
         listUnread: l10n.savedServersUnread,
       );
       if (notice == null) {

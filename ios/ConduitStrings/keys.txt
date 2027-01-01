@@ -294,6 +294,7 @@ serverTakesHttpsOnly
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
 tailscaleAlwaysNoRoute
+tailscaleNotAllowed
 savedServersUnread
 tetherRelayInterrupted
 tetherRelayUnavailable

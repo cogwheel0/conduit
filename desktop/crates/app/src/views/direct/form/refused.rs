@@ -28,7 +28,7 @@ impl DirectView {
 
 /// What a refused save says. Only an account's connection can sign in a way
 /// the app can't use.
-pub(super) fn save_error(e: &RpcError, l10n: &L10n) -> String {
+pub(in crate::views::direct) fn save_error(e: &RpcError, l10n: &L10n) -> String {
     match e.code {
         ErrorCode::Unsupported => l10n.open_web_ui_direct_connection_unsupported_auth(),
         _ => words::connection_error(e, l10n),

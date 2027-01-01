@@ -224,13 +224,15 @@ AppDatabase _requireBranchableChat(
 /// session change at any point aborts without writing. A response running on
 /// the chat blocks it with [ChatBranchFailure.responseRunning] and is never
 /// stopped. The visible transcript follows only while the user is still on that
-/// chat; it is rebuilt from the stored branch, never the other way round.
+/// chat; it is rebuilt from the stored branch, never the other way round. [stands] is
+/// asked as by [ChatBranchService.selectBranch].
 Future<ChatBranchSelection> selectChatBranch(
   dynamic ref, {
   required Conversation conversation,
   required String messageId,
   String? alternativeTo,
   ChatMutationOwnerToken? owner,
+  ChatBranchStands? stands,
 }) async {
   final token = owner ?? captureChatMutationOwner(ref, conversation);
   final database = _requireBranchableChat(ref, token, conversation);
@@ -244,6 +246,7 @@ Future<ChatBranchSelection> selectChatBranch(
         chatId: conversation.id,
         messageId: messageId,
         alternativeTo: alternativeTo,
+        stands: stands,
       );
   // A model pick names the prompts it was made over by id, so it keeps
   // applying to those on this branch too, and to no others.

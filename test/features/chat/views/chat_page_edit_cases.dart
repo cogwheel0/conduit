@@ -308,6 +308,96 @@ void _standsAtTheTop(String what, {required bool refused}) {
 
 /// What somebody reads further up as an answer below is asked for again.
 void _askedAgain() {
+  testWidgets('nothing is held for an answer that cannot be asked for again', (
+    tester,
+  ) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final (:app, :close) = await _open(
+      tester,
+      realCore: true,
+      hermes: _HeldGateway(),
+    );
+    final chat = app.read(chatMessagesProvider.notifier);
+    try {
+      final long = 'markOldx At noon.${'\n\nAnd on.' * 12}';
+      app
+          .read(activeConversationProvider.notifier)
+          .set(
+            markNativeHermesConversation(
+              _chat('stored').copyWith(
+                id: 'local:hermes_session',
+                metadata: const {
+                  'backend': 'hermes',
+                  'hermesSessionId': 'session',
+                },
+                messages: [
+                  for (final (id, content) in [
+                    ('q0', 'And before?'),
+                    ('a0', _answer(9)),
+                    ('q', 'markAskedx tides?'),
+                    ('a', long),
+                  ])
+                    ChatMessage(
+                      id: id,
+                      role: id.startsWith('q') ? 'user' : 'assistant',
+                      content: content,
+                      timestamp: DateTime(2026, 11, 7),
+                      // One that nobody here can send again.
+                      files: id == 'q'
+                          ? const [
+                              {'type': 'file', 'source': 'hermes_desktop_file', 'name': 'log.pdf'},
+                            ]
+                          : null,
+                    ),
+                ],
+              ),
+            ),
+          );
+      await _settle(tester);
+      for (var i = 0; (_lines(tester)['markAskedx'] ?? 0) < 400; i++) {
+        check(i).isLessThan(40);
+        await tester.timedDragFrom(
+          tester.getCenter(find.byType(ChatTimelineViewport)),
+          const Offset(0, 120),
+          const Duration(milliseconds: 160),
+        );
+        await _settle(tester);
+      }
+      void answer(String words) => chat.updateMessageById(
+        'a',
+        (ChatMessage it) => it.copyWith(content: words),
+      );
+      answer('markOldx At noon.');
+      await _settle(tester);
+      final without = _lines(tester);
+      answer(long);
+      await _settle(tester);
+      // Further down than the short answer lets it stand.
+      await tester.timedDragFrom(
+        tester.getCenter(find.byType(ChatTimelineViewport)),
+        const Offset(0, -120),
+        const Duration(milliseconds: 600),
+      );
+      await _settle(tester);
+      check(_lines(tester)['markAskedx']!).isLessThan(without['markAskedx']! - 40);
+      tester
+          .widget<AssistantMessageWidget>(
+            find.byWidgetPredicate(
+              (it) => it is AssistantMessageWidget && it.message.id == 'a',
+            ),
+          )
+          .onRegenerate!();
+      await _settle(tester);
+      check(chat.state.last.content).equals(long);
+      answer('markOldx At noon.');
+      await _settle(tester);
+      check(_lines(tester)).deepEquals(without);
+    } finally {
+      await close();
+    }
+  });
+
   testWidgets('a refused answer is not told in another chat', (tester) async {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);

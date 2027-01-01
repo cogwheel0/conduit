@@ -16205,9 +16205,10 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// again, so only Remove is offered.
   public var parentGone: Bool
   /// Why it waits, when that is its server being set to always use
-  /// Tailscale while Tailscale can't reach it, or a list of saved servers
-  /// that could not be read: the refusal's `reason` (`off`, `needsLogin`,
-  /// `notInBuild`, `noRoute`, `savedServersUnread`, …), as an `RpcError` of
+  /// Tailscale while Tailscale can't reach it, its device turning this one
+  /// away on the tailnet, or a list of saved servers that could not be read:
+  /// the refusal's `reason` (`off`, `needsLogin`, `notInBuild`, `noRoute`,
+  /// `notAllowed`, `savedServersUnread`, …), as an `RpcError` of
   /// `net.tailscaleNotConnected` names it. A screen then says that instead
   /// of waiting for the server to be reachable. Null otherwise, and while
   /// the refusal is still pending (the node starting).
@@ -18837,25 +18838,34 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
 /// `context.search` and `files.list`.
 public struct ComposerSearch: Codable, Equatable, Sendable {
   public var query: String
+  /// For `skills.search`: asks for the skills on this chat's Open Terminal
+  /// alone, each marked [SkillSummary.onTerminal]. A search without it lists
+  /// the server's.
+  public var onTerminalOf: ComposerOptionsQuery?
 
   public init(
-    query: String = ""
+    query: String = "",
+    onTerminalOf: ComposerOptionsQuery? = nil
   ) {
     self.query = query
+    self.onTerminalOf = onTerminalOf
   }
 
   private enum CodingKeys: String, CodingKey {
     case query
+    case onTerminalOf
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.onTerminalOf = try container.decodeIfPresent(ComposerOptionsQuery.self, forKey: .onTerminalOf)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.query, forKey: .query)
+    try container.encodeIfPresent(self.onTerminalOf, forKey: .onTerminalOf)
   }
 }
 
@@ -18933,21 +18943,26 @@ public struct SkillSummary: Codable, Equatable, Sendable {
   public var id: String
   public var name: String
   public var description: String?
+  /// It is on the chat's Open Terminal, not on the server.
+  public var onTerminal: Bool
 
   public init(
     id: String,
     name: String,
-    description: String? = nil
+    description: String? = nil,
+    onTerminal: Bool = false
   ) {
     self.id = id
     self.name = name
     self.description = description
+    self.onTerminal = onTerminal
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case name
     case description
+    case onTerminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -18955,6 +18970,7 @@ public struct SkillSummary: Codable, Equatable, Sendable {
     self.id = try container.decode(String.self, forKey: .id)
     self.name = try container.decode(String.self, forKey: .name)
     self.description = try container.decodeIfPresent(String.self, forKey: .description)
+    self.onTerminal = try container.decodeIfPresent(Bool.self, forKey: .onTerminal) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18962,6 +18978,7 @@ public struct SkillSummary: Codable, Equatable, Sendable {
     try container.encode(self.id, forKey: .id)
     try container.encode(self.name, forKey: .name)
     try container.encodeIfPresent(self.description, forKey: .description)
+    try container.encode(self.onTerminal, forKey: .onTerminal)
   }
 }
 
@@ -41514,6 +41531,8 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
   /// Not tried: the server is set to Always use Tailscale, which has no route
   /// to its address.
   case tailscaleAlwaysNoRoute
+  /// The server's device turned this one away on the tailnet.
+  case tailscaleNotAllowed
   /// Not tried: a list of saved servers could not be read.
   case savedServersUnread
   case notOpenWebUi
@@ -41561,6 +41580,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case "tailscaleAlwaysNotConnected": self = .tailscaleAlwaysNotConnected
     case "tailscaleAlwaysNotInBuild": self = .tailscaleAlwaysNotInBuild
     case "tailscaleAlwaysNoRoute": self = .tailscaleAlwaysNoRoute
+    case "tailscaleNotAllowed": self = .tailscaleNotAllowed
     case "savedServersUnread": self = .savedServersUnread
     case "notOpenWebUi": self = .notOpenWebUi
     case "serverUnavailable": self = .serverUnavailable
@@ -41604,6 +41624,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case .tailscaleAlwaysNotConnected: return "tailscaleAlwaysNotConnected"
     case .tailscaleAlwaysNotInBuild: return "tailscaleAlwaysNotInBuild"
     case .tailscaleAlwaysNoRoute: return "tailscaleAlwaysNoRoute"
+    case .tailscaleNotAllowed: return "tailscaleNotAllowed"
     case .savedServersUnread: return "savedServersUnread"
     case .notOpenWebUi: return "notOpenWebUi"
     case .serverUnavailable: return "serverUnavailable"
@@ -53272,7 +53293,8 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   /// tailnet address while inbuilt Tailscale is on) and the node is not
   /// ready, or has no route to a server set to Always, so the request was not
   /// sent. `args.reason` says why: starting, needsLogin, error, off,
-  /// notInBuild or noRoute; or savedServersUnread, when a list of saved
+  /// notInBuild or noRoute; notAllowed, when the server's device turned this
+  /// one away on the tailnet; or savedServersUnread, when a list of saved
   /// servers that may hold a server set to Always could not be read.
   ///
   /// `net.tailscaleNotConnected`
@@ -61999,7 +62021,7 @@ let wireEntries: [UInt64] = [
   0xa0ae96eac036, // dto ComposerMentionDto
   0x9ca38fe65eeb, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
-  0x2e0edad6f705, // dto ComposerSearch
+  0xdd7e81171b16, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
   0x826e51b18265, // dto ComputerHandleRef
   0x4c40743d4861, // dto ComputerOpen
@@ -62482,7 +62504,7 @@ let wireEntries: [UInt64] = [
   0x01687655ad35, // dto SignInHttpsRequest
   0xaf1a29b777fa, // dto SignOutAll
   0x2292161bdeae, // dto SkillList
-  0x51b3c5867d86, // dto SkillSummary
+  0xeceec1785798, // dto SkillSummary
   0x292b657a0d61, // dto SpeechCommand
   0x1b482879ca31, // dto SpeechPreview
   0xaeaef44f5af9, // dto SpeechProgress
@@ -62756,7 +62778,7 @@ let wireEntries: [UInt64] = [
   0x027c505b0b19, // enum ServerAddressChangeOutcome
   0x429edb4e4a1f, // enum ServerAddressCheckOutcome
   0x04ce5f581eea, // enum ServerAddressConfirmation
-  0x11fdfb5cd1d5, // enum ServerAddressProblemCode
+  0xbfab9e33081b, // enum ServerAddressProblemCode
   0x70925fd4cc34, // enum ServerReachability
   0xbebd540032cc, // enum ServerWrittenKind
   0xf014df815a68, // enum SettingsKeyboard

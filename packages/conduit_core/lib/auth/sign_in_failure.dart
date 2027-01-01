@@ -12,6 +12,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         kSavedServersUnreadMessage,
         kTailscaleNotConnectedMessage,
         kTailscaleNoRouteMessage,
+        kTailscaleNotAllowedMessage,
         kTailscaleNotInBuildMessage,
         tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/connectivity_service.dart'
@@ -84,6 +85,10 @@ enum SignInFailure {
   /// Not sent: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+
+  /// The server's device turned this one away on the tailnet: nothing of it
+  /// reached the server.
+  tailscaleNotAllowed,
 
   /// Not sent: a list of saved servers could not be read, so this may be a
   /// server set to Always use Tailscale (#1864).
@@ -199,6 +204,9 @@ SignInFailure classifySignInFailure(String error) {
   }
   if (error.contains(kTailscaleNoRouteMessage)) {
     return SignInFailure.tailscaleAlwaysNoRoute;
+  }
+  if (error.contains(kTailscaleNotAllowedMessage)) {
+    return SignInFailure.tailscaleNotAllowed;
   }
   if (error.contains(kSavedServersUnreadMessage)) {
     return SignInFailure.savedServersUnread;

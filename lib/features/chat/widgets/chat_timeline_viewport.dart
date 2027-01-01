@@ -238,8 +238,15 @@ class ChatTimelineViewportController {
   double? resolveLatestOffset() => _state?._resolveLatestOffset();
 
   /// Row [id] is about to have something shorter in it, and nothing after it. Who
-  /// reads above it stays there, with room below until that is filled.
-  void holdPlaceAbove(String id) => _state?._holdPlaceAbove(id);
+  /// reads above it stays there, with room below until that is filled. What this gives is
+  /// called once nothing in it gets shorter any more, if anything did.
+  VoidCallback holdPlaceAbove(String id) {
+    final state = _state;
+    final awaited = state?._holdPlaceAbove(id);
+    return () {
+      if (awaited != null) state!._awaitsNoLonger(awaited);
+    };
+  }
 
   void jumpToLatest() => _state?._jumpToLatest();
 
@@ -575,8 +582,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// that lay over it. A growing answer fills that room, and scrolling up closes it.
   bool _holdsRoom = false;
 
-  /// What is below is still to get shorter: [_holdsRoom] waits for that.
-  bool _awaitsRoom = false;
+  /// Who still waits for what is below to get shorter ([_holdPlaceAbove]):
+  /// [_holdsRoom] stays until then.
+  final _awaited = <Object>{};
 
   double get _pinReserve =>
       widget.pinnedUserMessageId == null ? 0 : (_reserve?.reserved ?? 0);
@@ -839,24 +847,44 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     return math.max(end, stands + (_lastUsableBottom ?? bottom) - bottom);
   }
 
+  /// Whether the page stands further down than its rows end.
+  bool _isInRoom(ScrollPosition position) =>
+      position.pixels > _end + _geometryEpsilon;
+
   void _layoutSettled(ScrollPosition position) {
     _lastUsableBottom = _movingBottom(position.viewportDimension);
     _rowsEnd = _rowsEndIn(position.viewportDimension);
     _docked = widget.dockedHeight;
     _endBefore = _end;
-    if (position.pixels > _end + _geometryEpsilon) {
-      _awaitsRoom = false;
-    } else if (!_awaitsRoom) {
+    if (_isInRoom(position)) {
+      _awaited.clear();
+    } else if (_awaited.isEmpty) {
       _holdsRoom = false;
     }
   }
 
-  void _holdPlaceAbove(String id) {
-    if (!widget.maintainVisibleAnchor) return;
+  Object? _holdPlaceAbove(String id) {
+    if (!widget.maintainVisibleAnchor) return null;
     final read = _messageIndexById[_captureVisibleMaintenanceAnchor()?.messageId];
     final row = _messageIndexById[id];
-    if (read == null || row == null || read >= row) return;
-    _holdsRoom = _awaitsRoom = true;
+    if (read == null || row == null || read >= row) return null;
+    _holdsRoom = true;
+    final awaited = Object();
+    _awaited.add(awaited);
+    return awaited;
+  }
+
+  void _awaitsNoLonger(Object awaited) {
+    // What changed last is laid out first, and nothing that changes after it.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted || !_awaited.remove(awaited)) return;
+        // The room that an earlier one took is there until it is filled.
+        if (_awaited.isEmpty && !_isInRoom(_scrollController.position)) {
+          _holdsRoom = false;
+        }
+      })
+      ..scheduleFrame();
   }
 
   bool get _holdsVisibleAnchorDuringLayout =>
@@ -2028,7 +2056,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// The page is taken to another place: neither what is held nor a remembered
   /// place still waited for counts any more.
   void _goesElsewhere() {
-    _awaitsRoom = false;
+    _awaited.clear();
     _pressed = null;
     _awaitedPlace = null;
     _freeAnchor = null;

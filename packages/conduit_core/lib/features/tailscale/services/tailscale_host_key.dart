@@ -245,3 +245,31 @@ String _punycode(List<int> input) {
   }
   return output.toString();
 }
+
+/// [uri]'s origin as routing compares it: a web socket's is its server's.
+String tailscaleOriginKey(Uri uri) {
+  final scheme = uri.scheme.toLowerCase();
+  final normalizedScheme = switch (scheme) {
+    'ws' => 'http',
+    'wss' => 'https',
+    _ => scheme,
+  };
+  final host = tailscaleHostKey(uri.host);
+  final port = uri.hasPort
+      ? uri.port
+      : (normalizedScheme == 'https' ? 443 : 80);
+  return '$normalizedScheme://$host:$port';
+}
+
+/// [raw], a server's address as it was typed or saved, over https where it names
+/// no scheme; null for none.
+Uri? tailscaleServerUri(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  var uri = Uri.tryParse(trimmed);
+  if (uri == null) return null;
+  if (!uri.hasScheme) {
+    uri = Uri.tryParse('https://$trimmed');
+  }
+  return uri;
+}

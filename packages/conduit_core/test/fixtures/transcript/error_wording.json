@@ -148,6 +148,13 @@
       "expected": "tailscaleAlwaysNoRoute"
     },
     {
+      "name": "Tailscale: a server whose device turned this one away",
+      "error": {
+        "content": "Conduit isn't allowed to reach this server over your tailnet. Check the tailnet's access rules."
+      },
+      "expected": "tailscaleNotAllowed"
+    },
+    {
       "name": "Tailscale: a list of saved servers that could not be read",
       "error": {
         "content": "Conduit can't connect because it couldn't read your list of saved servers: restart Conduit, or set this server's Tailscale routing to Direct only."

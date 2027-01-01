@@ -488,3 +488,48 @@ fn a_page_that_rests_is_back_once_all_of_the_chat_is(cx: &mut TestAppContext) {
         "from {before} to {is:?}"
     );
 }
+
+/// The chat can be read before the page is drawn for the first time, and that learns only
+/// then how high the header is. No row has been measured yet.
+#[gpui_kit::test]
+fn a_chat_read_before_the_first_frame_is_where_it_was_left(cx: &mut TestAppContext) {
+    let mut page = Page::open(chat(vec![text(&words(0, 40))]), cx);
+    let mut faults = vec![];
+    for (ix, offset) in [(1, 300.), (3, 900.)] {
+        for (read_first, still) in [(true, true), (true, false), (false, true), (false, false)] {
+            page.cx.update(|_, cx| cx.set_reduce_motion(still));
+            page.reads(ix, offset);
+            let (says, before) = first(&page.frame());
+            let (left, host) = (page.transcript).read_with(page.cx, |t, cx| {
+                (t.place(cx).expect("a place"), t.host.clone())
+            });
+            let store = page.store.clone();
+            page.transcript = page.cx.new(|cx| Transcript::new(store, host, cx));
+            page.transcript.update(page.cx, |t, cx| {
+                t.come_back(left);
+                t.composer_room().set(ROOM);
+                if read_first {
+                    t.sync(cx);
+                    assert!(t.list.item_count() > 0, "the premise");
+                    t.set_top_inset(HEADER, cx);
+                } else {
+                    t.set_top_inset(HEADER, cx);
+                    t.sync(cx);
+                }
+            });
+            // Its words come a frame after its rows.
+            page.frames(3);
+            for frame in 0..30 {
+                let is = place(&page.frame(), says, before);
+                if is.is_none_or(|is| (is - before).abs() > 1.) {
+                    faults.push(format!(
+                        "row {ix}, read first {read_first}, still {still}, frame {frame}: \
+                         from {before} to {is:?}"
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}

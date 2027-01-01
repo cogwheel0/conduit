@@ -161,6 +161,9 @@ pub(crate) enum PlusRow {
 struct Menu {
     trigger: Trigger,
     highlighted: usize,
+    scroll: gpui_kit::ScrollHandle,
+    /// The skill lit, by its id ([`lit_row`]).
+    lit: Option<String>,
 }
 
 /// What choosing a menu entry does.
@@ -249,6 +252,7 @@ mod comparison;
 mod empty_menu;
 mod given;
 pub(crate) mod keyboard;
+mod lit_row;
 mod outside;
 mod picker;
 mod picker_menu;
@@ -566,6 +570,7 @@ impl ChatComposer {
                 {
                     this.menu = None;
                 }
+                this.follow_skills(cx);
                 cx.notify()
             }),
             // The menu and picker keys, ahead of the text field's own; ⌘↩
@@ -1547,17 +1552,23 @@ impl ChatComposer {
             }
             Some(t) if t.kind == TriggerKind::Skill => {
                 let q = t.query.clone();
-                self.composer.update(cx, |c, cx| c.search_skills(&q, cx));
+                let opens = !matches!(&self.menu, Some(m) if m.trigger.kind == t.kind);
+                self.composer
+                    .update(cx, |c, cx| c.search_skills(&q, opens, cx));
             }
             _ => {}
         }
-        self.menu = trigger.map(|trigger| Menu {
-            highlighted: self
-                .menu
-                .as_ref()
+        self.menu = trigger.map(|trigger| {
+            let (highlighted, scroll, lit) = (self.menu.as_ref())
                 .filter(|m| m.trigger.kind == trigger.kind && m.trigger.query == trigger.query)
-                .map_or(0, |m| m.highlighted),
-            trigger,
+                .map(|m| (m.highlighted, m.scroll.clone(), m.lit.clone()))
+                .unwrap_or_default();
+            Menu {
+                trigger,
+                highlighted,
+                scroll,
+                lit,
+            }
         });
         cx.notify();
     }
@@ -1728,9 +1739,11 @@ impl ChatComposer {
                 }
             }
             TriggerKind::Skill => {
-                for skill in c.skill_results.iter().take(MENU_LIMIT) {
+                let server = c.skill_results.iter().take(MENU_LIMIT);
+                let machine = c.terminal_skills().iter().take(MENU_LIMIT);
+                for skill in server.chain(machine) {
                     entries.push(Entry {
-                        group: None,
+                        group: skill.on_terminal.then(|| l10n.terminal()),
                         icon: IconName::Zap,
                         title: skill.name.clone(),
                         detail: skill.description.clone().unwrap_or_default(),
@@ -1817,6 +1830,8 @@ impl ChatComposer {
         match key {
             "up" | "down" => {
                 menu.highlighted = menu_step(key, menu.highlighted, len);
+                self.light_row(cx);
+                self.show_menu_row(cx);
                 self.announce_menu_row(cx);
             }
             "enter" | "tab" => {
@@ -3850,7 +3865,10 @@ impl ChatComposer {
                     .items_center()
                     .gap(px(8.))
                     .rounded(px(7.))
-                    .when(hot, |d| d.bg(r.overlay_hover))
+                    .when(hot, |d| {
+                        d.bg(r.overlay_hover)
+                            .debug_selector(|| "composer-menu-lit".into())
+                    })
                     .hover(|s| s.bg(r.overlay_hover))
                     .cursor_pointer()
                     .child(icon(entry.icon, 14., r.text_subtle))
@@ -3884,6 +3902,8 @@ impl ChatComposer {
             .w(px(WIDTH))
             .max_h(px(340.))
             .overflow_y_scroll()
+            .track_scroll(&menu.scroll)
+            .debug_selector(|| "composer-menu".into())
             .p(px(6.))
             .flex()
             .flex_col()
@@ -5351,6 +5371,7 @@ mod tests {
     mod menu_keys;
     mod no_model;
     mod placeholder;
+    mod terminal_skills;
     mod waiting_answer;
 
     use std::cell::RefCell;
@@ -6964,12 +6985,10 @@ mod tests {
     #[gpui_kit::test]
     fn a_picked_skill_is_a_token_and_goes_out_as_a_mention(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<conduit_protocol::methods::SkillsSearch>(conduit_protocol::SkillList {
-            items: vec![SkillSummary {
-                id: "plain-english".into(),
-                name: "Plain English".into(),
-                description: None,
-            }],
+        daemon.on::<conduit_protocol::methods::SkillsSearch>(|params| {
+            let of_machine = params["onTerminalOf"].is_object();
+            let skill = serde_json::json!({"id": "plain-english", "name": "Plain English"});
+            Ok(serde_json::json!({"items": if of_machine { vec![] } else { vec![skill] }}))
         });
         let (view, cx, seen) = composer_with(&daemon, cx);
         set_options(

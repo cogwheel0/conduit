@@ -10,6 +10,7 @@
     {"name": "tailscaleNotConnected", "args": {"reason": "off", "routing": "always"}},
     {"name": "tailscaleNotInBuild", "args": {"reason": "notInBuild", "routing": "always"}},
     {"name": "tailscaleNoRoute", "args": {"reason": "noRoute", "routing": "always"}},
+    {"name": "tailscaleNotAllowed", "args": {"reason": "notAllowed"}},
     {"name": "savedServersUnread", "args": {"reason": "savedServersUnread", "routing": "always"}},
     {"name": "directChatOtherModel", "args": {"reason": "directChatOtherModel"}},
     {"name": "modelCannotAnswer", "args": {"reason": "modelCannotAnswer"}},

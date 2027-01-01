@@ -4605,7 +4605,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }) async {
     final container = ProviderScope.containerOf(context, listen: false);
     final whileMeant = whileChatShown(context);
-    _timelineViewportController.holdPlaceAbove(_rowId(assistantMessageId));
+    final placeIsHeld = _timelineViewportController.holdPlaceAbove(
+      _rowId(assistantMessageId),
+    );
     try {
       await runAskingForEarlierMessages(
         context,
@@ -4628,6 +4630,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         _sayNotAskedAgain(e, whileMeant);
       }
       DebugLogger.log('Regenerate failed: $e', scope: 'chat/page');
+    } finally {
+      placeIsHeld();
     }
   }
 

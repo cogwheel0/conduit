@@ -1309,6 +1309,11 @@ abstract base class CoreStrings {
   /// Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet).
   String get tailscaleAlwaysNoRoute;
 
+  /// Conduit isn't allowed to reach this server over your tailnet. Check the tailnet's access rules.
+  ///
+  /// Shown in place of "Couldn't connect" where the server's device turned Conduit away on the tailnet (Tailscale's private network): the tailnet's access rules don't let Conduit's own device in there, or that device blocks incoming connections. Conduit's inbuilt Tailscale is a device of its own there, so the phone's or computer's Tailscale app may well be let in. Keep 'tailnet' as Tailscale's own word.
+  String get tailscaleNotAllowed;
+
   /// Conduit can't connect because it couldn't read your list of saved servers: restart Conduit, or set this server's Tailscale routing to Direct only.
   ///
   /// Shown where a request was not sent because a list of saved servers could not be read, so Conduit cannot tell whether the address belongs to a server set to Always use Tailscale. Names the way out; use the locale's own words for tailscaleServerRoutingLabel and tailscaleServerRoutingNever.
@@ -2257,6 +2262,9 @@ final class _CoreStringsEn extends CoreStrings {
   String get tailscaleAlwaysNoRoute => 'This server is set to always use Tailscale, but Tailscale has no route to its address.';
 
   @override
+  String get tailscaleNotAllowed => 'Conduit isn\'t allowed to reach this server over your tailnet. Check the tailnet\'s access rules.';
+
+  @override
   String get savedServersUnread => 'Conduit can\'t connect because it couldn\'t read your list of saved servers: restart Conduit, or set this server\'s Tailscale routing to Direct only.';
 
   @override
@@ -3132,6 +3140,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get tailscaleAlwaysNoRoute => 'Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.';
+
+  @override
+  String get tailscaleNotAllowed => 'Conduit nemá povoleno připojit se k tomuto serveru přes váš tailnet. Zkontrolujte přístupová pravidla tailnetu.';
 
   @override
   String get savedServersUnread => 'Conduit se nemůže připojit, protože se nepodařilo načíst seznam uložených serverů: restartujte Conduit, nebo u tohoto serveru nastavte Směrování Tailscale na Pouze přímo.';
@@ -4011,6 +4022,9 @@ final class _CoreStringsDe extends CoreStrings {
   String get tailscaleAlwaysNoRoute => 'Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse.';
 
   @override
+  String get tailscaleNotAllowed => 'Conduit darf diesen Server über dein Tailnet nicht erreichen. Prüfe die Zugriffsregeln des Tailnets.';
+
+  @override
   String get savedServersUnread => 'Conduit kann keine Verbindung herstellen, weil die Liste deiner gespeicherten Server nicht gelesen werden konnte: Starte Conduit neu oder stelle das Tailscale-Routing dieses Servers auf „Nur direkt“.';
 
   @override
@@ -4886,6 +4900,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get tailscaleAlwaysNoRoute => 'Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.';
+
+  @override
+  String get tailscaleNotAllowed => 'Conduit no tiene permiso para acceder a este servidor a través de tu tailnet. Revisa las reglas de acceso del tailnet.';
 
   @override
   String get savedServersUnread => 'Conduit no puede conectarse porque no pudo leer tu lista de servidores guardados: reinicia Conduit o cambia el Enrutamiento Tailscale de este servidor a Solo directo.';
@@ -5765,6 +5782,9 @@ final class _CoreStringsFr extends CoreStrings {
   String get tailscaleAlwaysNoRoute => 'Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n\'a aucune route vers son adresse.';
 
   @override
+  String get tailscaleNotAllowed => 'Conduit n\'est pas autorisé à joindre ce serveur via votre tailnet. Vérifiez les règles d\'accès du tailnet.';
+
+  @override
   String get savedServersUnread => 'Conduit ne peut pas se connecter, car il n\'a pas pu lire votre liste de serveurs enregistrés : redémarrez Conduit ou réglez le Routage Tailscale de ce serveur sur Direct uniquement.';
 
   @override
@@ -6640,6 +6660,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get tailscaleAlwaysNoRoute => 'Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo.';
+
+  @override
+  String get tailscaleNotAllowed => 'Conduit non è autorizzato a raggiungere questo server tramite la tua tailnet. Controlla le regole di accesso della tailnet.';
 
   @override
   String get savedServersUnread => 'Conduit non può connettersi perché non è riuscito a leggere l\'elenco dei server salvati: riavvia Conduit o imposta il Routing Tailscale di questo server su Solo diretto.';
@@ -7519,6 +7542,9 @@ final class _CoreStringsJa extends CoreStrings {
   String get tailscaleAlwaysNoRoute => 'このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。';
 
   @override
+  String get tailscaleNotAllowed => 'Conduit は、tailnet 経由でこのサーバーに接続することを許可されていません。tailnet のアクセスルールを確認してください。';
+
+  @override
   String get savedServersUnread => '保存済みサーバーの一覧を読み取れなかったため、Conduit は接続できません。Conduit を再起動するか、このサーバーの「Tailscale ルーティング」を「直接接続のみ」に設定してください。';
 
   @override
@@ -8394,6 +8420,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get tailscaleAlwaysNoRoute => '이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다.';
+
+  @override
+  String get tailscaleNotAllowed => 'Conduit은 tailnet을 통해 이 서버에 연결할 수 있는 권한이 없습니다. tailnet의 액세스 규칙을 확인하세요.';
 
   @override
   String get savedServersUnread => '저장된 서버 목록을 읽지 못해 Conduit이 연결할 수 없습니다. Conduit을 다시 시작하거나 이 서버의 Tailscale 라우팅을 \'직접 연결만\'으로 설정하세요.';
@@ -9273,6 +9302,9 @@ final class _CoreStringsNl extends CoreStrings {
   String get tailscaleAlwaysNoRoute => 'Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.';
 
   @override
+  String get tailscaleNotAllowed => 'Conduit mag deze server niet bereiken via je tailnet. Controleer de toegangsregels van het tailnet.';
+
+  @override
   String get savedServersUnread => 'Conduit kan geen verbinding maken omdat de lijst met opgeslagen servers niet kon worden gelezen: start Conduit opnieuw of zet de Tailscale-routering van deze server op Alleen direct.';
 
   @override
@@ -10148,6 +10180,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get tailscaleAlwaysNoRoute => 'Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.';
+
+  @override
+  String get tailscaleNotAllowed => 'Conduit nie ma zezwolenia na łączenie się z tym serwerem przez Twój tailnet. Sprawdź reguły dostępu tailnetu.';
 
   @override
   String get savedServersUnread => 'Conduit nie może się połączyć, ponieważ nie udało się odczytać listy zapisanych serwerów: uruchom Conduit ponownie albo ustaw Routing Tailscale tego serwera na Tylko bezpośrednio.';
@@ -11027,6 +11062,9 @@ final class _CoreStringsRu extends CoreStrings {
   String get tailscaleAlwaysNoRoute => 'Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.';
 
   @override
+  String get tailscaleNotAllowed => 'Conduit не разрешено подключаться к этому серверу через ваш tailnet. Проверьте правила доступа tailnet.';
+
+  @override
   String get savedServersUnread => 'Conduit не может подключиться, потому что не удалось прочитать список сохранённых серверов: перезапустите Conduit или выберите для этого сервера в «Маршрутизация Tailscale» вариант «Только напрямую».';
 
   @override
@@ -11902,6 +11940,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get tailscaleAlwaysNoRoute => 'Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.';
+
+  @override
+  String get tailscaleNotAllowed => 'Conduit nemá povolené pripojiť sa k tomuto serveru cez váš tailnet. Skontrolujte prístupové pravidlá tailnetu.';
 
   @override
   String get savedServersUnread => 'Conduit sa nemôže pripojiť, pretože sa nepodarilo načítať zoznam uložených serverov: reštartujte Conduit alebo pri tomto serveri nastavte Smerovanie Tailscale na Len priamo.';
@@ -12781,6 +12822,9 @@ final class _CoreStringsZh extends CoreStrings {
   String get tailscaleAlwaysNoRoute => '此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。';
 
   @override
+  String get tailscaleNotAllowed => 'Conduit 无权通过你的 tailnet 访问此服务器。请检查 tailnet 的访问规则。';
+
+  @override
   String get savedServersUnread => 'Conduit 无法连接，因为无法读取已保存的服务器列表：请重启 Conduit，或将此服务器的“Tailscale 路由”设为“仅直连”。';
 
   @override
@@ -13656,6 +13700,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get tailscaleAlwaysNoRoute => '此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。';
+
+  @override
+  String get tailscaleNotAllowed => 'Conduit 無權透過你的 tailnet 存取此伺服器。請檢查 tailnet 的存取規則。';
 
   @override
   String get savedServersUnread => 'Conduit 無法連線，因為無法讀取已儲存的伺服器清單：請重新啟動 Conduit，或將此伺服器的「Tailscale 路由」設為「僅直連」。';

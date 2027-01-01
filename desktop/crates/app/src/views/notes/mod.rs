@@ -153,7 +153,7 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
     let call = rpc.call::<methods::NotesGet>(&NoteOpen {
         id: id.to_string(),
         page_id: None,
-        account_id: None,
+        account_id: stores.accounts.read(cx).active().map(|a| a.id.clone()),
     });
     let stores = stores.clone();
     let asked_under = stores.accounts.read(cx).scope_key();

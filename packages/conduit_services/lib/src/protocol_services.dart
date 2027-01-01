@@ -348,7 +348,11 @@ final class ProtocolServices {
     turns
       ..modelNow = models.modelFor
       ..pickedIn = models.pickedIn;
-    _composer = ComposerService(container, readChat: turns.readChat);
+    _composer = ComposerService(
+      container,
+      readChat: turns.readChat,
+      modelNow: models.modelFor,
+    );
     _prompts = PromptsService(container);
     _direct = DirectService(
       container,

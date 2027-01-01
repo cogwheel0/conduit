@@ -60,6 +60,8 @@ pub(super) fn follow_session(
         if was && !demo {
             this.forget(window, cx);
         }
+        // Where its model answers can be another place now.
+        this.sync_offline(cx);
         cx.notify();
     })
 }
