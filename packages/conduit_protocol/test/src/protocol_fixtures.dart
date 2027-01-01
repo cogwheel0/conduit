@@ -209,9 +209,8 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     staging: '/home/u/.config/Conduit/staging',
   ),
 
-  // servers.* and auth.*. Two variants of ServerSummary on purpose:
-  // the redacted-secrets shape is the one that carries the security claim, so
-  // it is golden-checked rather than trusted.
+  // servers.* and auth.*. Two variants of ServerSummary on purpose: the one
+  // with redacted secrets carries the security claim, so it is golden-checked.
   'serverSummaryMinimal': const ServerSummary(
     id: '7c1f0b2a-5e3d-4a9c-8b7e-1d2f3a4b5c6d',
     name: 'Home',
