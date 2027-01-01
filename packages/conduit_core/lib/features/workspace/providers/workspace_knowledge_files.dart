@@ -218,10 +218,15 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
     if (append && (current.isLoadingMore || !current.hasMore)) {
       return Future.value();
     }
+    // What is known of the folder stays up while it is read again.
+    final known = _changes.last(directoryId);
+    final shown = known == null
+        ? current
+        : current._listing(_changes.shown(directoryId, known));
     state = AsyncData(
-      current.copyWith(
+      shown.copyWith(
         directoryId: directoryId,
-        isLoading: !append,
+        isLoading: !append && known == null,
         isLoadingMore: append,
         clearError: true,
       ),

@@ -350,6 +350,32 @@ void main() {
     check(rig.names).not((it) => it.contains('route.txt'));
   });
 
+  test(
+    'a folder whose files are known is not loading as it is read again',
+    () async {
+      final rig = await _open();
+      final renamed = _end(rig.files.rename('f2', 'kit.md'));
+      final reading = rig.base.reading = Completer<void>();
+      final again = rig.files.refresh();
+      await pumpEventQueue();
+      check(rig.shown.isLoading).isFalse();
+      check(rig.names).contains('kit.md');
+
+      // Another folder's are not known, and the first one's still are.
+      final opened = rig.files.openDirectory('d1');
+      check(rig.shown.isLoading).isTrue();
+      final back = rig.files.openDirectory('');
+      check(rig.shown.isLoading).isFalse();
+      check(rig.names).contains('kit.md');
+      rig.base.reading = null;
+      reading.complete();
+      await (again, opened, back).wait;
+      await rig.base.answer(0);
+      check(await renamed).isNull();
+      check(rig.names).contains('kit.md');
+    },
+  );
+
   test('the files still read in say nothing of one that was removed', () async {
     final rig = await _open();
     rig.base.pending.add('f9');
