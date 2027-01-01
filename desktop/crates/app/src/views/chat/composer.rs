@@ -1370,6 +1370,7 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let used = used.refused_by(error);
         if !self.composer.read(cx).takes_back(&used) {
             self.message_kept(&used, cx);
             self.composer.update(cx, |c, cx| c.let_go(&used, cx));

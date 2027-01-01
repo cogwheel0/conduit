@@ -303,7 +303,19 @@ impl ChatPane {
         }
     }
 
-    /// Their call failed: [`Self::goes_home`].
+    /// Their call failed with `e`: [`Self::goes_home`].
+    pub(super) fn refused_come_home(
+        &mut self,
+        mut words: WentOut,
+        e: &RpcError,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        words.used = words.used.refused_by(e);
+        self.come_home(words, window, cx)
+    }
+
+    /// Nothing came of their call: [`Self::goes_home`].
     pub(super) fn come_home(
         &mut self,
         words: WentOut,
@@ -328,6 +340,10 @@ impl ChatPane {
             chat_id: home.chat_id,
             folder_id: home.folder,
         };
+        if (self.composer_store.read(cx)).is_of_gone_hermes(Some(&chat), &used) {
+            self.leave_to_the_daemon(&used, cx);
+            return false;
+        }
         let Some(key) = self.composer_store.read(cx).home_of(&chat, &used.along) else {
             self.not_sent(vec![used], cx);
             return false;
@@ -361,8 +377,15 @@ impl ChatPane {
         true
     }
 
+    /// What `used` went with was cut as Hermes's connection changed. Its words are the
+    /// daemon's, and nothing is said of them under the next connection.
+    fn leave_to_the_daemon(&mut self, used: &OneShot, cx: &mut Context<Self>) {
+        self.composer.update(cx, |c, cx| c.message_kept(used, cx));
+        self.composer_store.update(cx, |c, cx| c.let_go(used, cx));
+    }
+
     /// `text` was refused with `e`: [`Self::goes_home`], with a file it was refused
-    /// for marked. True where that says why.
+    /// for marked. True where that says why, or nothing is to be said.
     pub(super) fn refused_goes_home(
         &mut self,
         home: Home,
@@ -372,7 +395,15 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let mut used = used.unresolved(e);
+        let mut used = used.unresolved(e).refused_by(e);
+        let chat = DraftKey {
+            chat_id: home.chat_id.clone(),
+            folder_id: home.folder.clone(),
+        };
+        if (self.composer_store.read(cx)).is_of_gone_hermes(Some(&chat), &used) {
+            self.leave_to_the_daemon(&used, cx);
+            return true;
+        }
         let refused = used.refused_with(e);
         self.goes_home(home, text, used, window, cx);
         let Some(file) = refused else {

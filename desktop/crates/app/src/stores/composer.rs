@@ -55,6 +55,7 @@ mod compare_with;
 mod comparison;
 mod draft_words;
 mod folder_pair;
+mod handed_over;
 mod kept_model;
 mod kind;
 mod lasting;
@@ -429,6 +430,8 @@ pub struct OneShot {
     pub along: Along,
     /// It came from outside ([`ComposerStore::from_outside`]).
     from_outside: bool,
+    /// None where no message box had it.
+    hermes: Option<owed::TakenUnder>,
 }
 
 impl OneShot {
@@ -558,6 +561,7 @@ impl OneShot {
                 sending: [first.along.sending, later.along.sending].concat(),
             },
             from_outside: later.from_outside,
+            hermes: owed::TakenUnder::both(first.hermes, later.hermes),
         };
         (text, merged)
     }
@@ -5298,56 +5302,6 @@ impl ComposerStore {
         }
     }
 
-    /// Takes attachments another window's composer hands over (Quick Ask's
-    /// Open in Conduit), under this window's ids.
-    pub fn adopt_attachments(&mut self, attachments: Vec<Attachment>, cx: &mut Context<Self>) {
-        for a in attachments {
-            let a = self.adopted(a);
-            self.attachments.push(a);
-        }
-        // Where this window's next message goes decides them.
-        self.release_held(cx);
-        cx.notify();
-    }
-
-    /// `used`, for a box that has back whatever was sent from it: whichever
-    /// composition that was, it is of the one shown now.
-    pub fn for_this_box(&self, mut used: OneShot) -> OneShot {
-        if self.takes_back(&used) {
-            used.draft = self.draft_round;
-        }
-        used
-    }
-
-    /// `used` up in another window's composer, under this one's ids: that has let go
-    /// of it.
-    pub fn take_over(&mut self, used: OneShot) -> OneShot {
-        let files = used.attachments.into_iter().map(|a| self.adopted(a));
-        OneShot {
-            attachments: files.collect(),
-            scope: self.scope,
-            draft: 0,
-            along: Along::default(),
-            from_outside: false,
-            ..used
-        }
-    }
-
-    fn adopted(&mut self, mut a: Attachment) -> Attachment {
-        self.next_id += 1;
-        a.local_id = self.next_id;
-        // Held under another composer's rounds: held again here (under
-        // the same hold key, so the daemon keeps one copy).
-        if a.to == Some(UploadTo::HermesGateway)
-            && a.bytes.is_some()
-            && matches!(a.state, UploadState::Done { .. })
-        {
-            a.attempt = 1;
-            a.state = UploadState::Reading;
-        }
-        a
-    }
-
     /// The uploaded attachments, taken out of this composer.
     pub fn take_uploaded(&mut self, cx: &mut Context<Self>) -> Vec<Attachment> {
         let (done, rest) = std::mem::take(&mut self.attachments)
@@ -5380,6 +5334,7 @@ impl ComposerStore {
             folder_changed: self.folder_changed(),
             along: Along::default(),
             from_outside: self.from_outside(),
+            hermes: Some(self.taken_now()),
         }
     }
 
@@ -5391,6 +5346,7 @@ impl ComposerStore {
             scope: self.scope,
             draft: self.draft_round,
             from_outside: self.from_outside(),
+            hermes: Some(self.taken_now()),
             ..OneShot::default()
         }
     }
@@ -9997,8 +9953,7 @@ mod tests {
     }
 
     /// The daemon holds a Hermes chat's files in memory: after a reconnect
-    /// (perhaps a new daemon) or on another Hermes connection, a file it held
-    /// is held again from the bytes kept here, without a Try Again, once
+    /// (perhaps a new daemon) a file it held is held again from the bytes kept here, without a Try Again, once
     /// the chat's options say the gateway takes files.
     #[gpui_kit::test]
     fn gateway_files_are_held_again_after_a_reconnect(cx: &mut TestAppContext) {
@@ -10024,14 +9979,12 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 2);
 
+        // Another connection doesn't get what was attached under the last one.
         store.update(cx, |s, cx| s.hermes_connection_changed(cx));
         cx.run_until_parked();
-        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 3);
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 2);
         assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
-        store.read_with(cx, |s, _| {
-            assert!(!s.uploading());
-            assert_eq!(s.file_ids(), ["hermes-local:held-Tide table.txt"]);
-        });
+        store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
     }
 
     /// An Open WebUI chat whose message goes to an `@` Hermes agent, on a
@@ -10251,10 +10204,10 @@ mod tests {
         });
     }
 
-    /// A retry scheduled by a gateway upload that failed before the
-    /// connection changed does not start the next connection's retry early.
+    /// A retry scheduled by a gateway upload that failed before a reconnect
+    /// does not start the next daemon's retry early.
     #[gpui_kit::test]
-    fn a_retry_from_before_a_connection_change_waits_its_own_turn(cx: &mut TestAppContext) {
+    fn a_retry_from_before_a_reconnect_waits_its_own_turn(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         hermes_files_options(&daemon, true);
         models_by_chat(
@@ -10290,10 +10243,10 @@ mod tests {
         let tried = || tries.load(std::sync::atomic::Ordering::SeqCst);
         assert_eq!(tried(), 1);
         cx.executor().advance_clock(Duration::from_secs(5));
-        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
-        assert_eq!(tried(), 2, "held again for the new connection");
-        // The first connection's retry comes due: the second's has not.
+        assert_eq!(tried(), 2, "held again for the new daemon");
+        // The first try's retry comes due: the second's has not.
         cx.executor().advance_clock(Duration::from_secs(5));
         cx.run_until_parked();
         assert_eq!(tried(), 2);
@@ -10346,11 +10299,10 @@ mod tests {
         });
     }
 
-    /// A gateway upload still running when another Hermes connection comes
-    /// into use names a file the next connection never held: its answer is
-    /// dropped, and the file is held again.
+    /// A gateway upload still running at a reconnect names a file the next
+    /// daemon never held: its answer is dropped, and the file is held again.
     #[gpui_kit::test]
-    fn a_gateway_upload_running_across_a_connection_change_is_held_again(cx: &mut TestAppContext) {
+    fn a_gateway_upload_running_across_a_reconnect_is_held_again(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         hermes_files_options(&daemon, true);
         let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
@@ -10370,7 +10322,7 @@ mod tests {
         let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
-        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
         let first = gates.lock().unwrap().remove(0);
         let _ = first.send(uploaded("hermes-local:held-old"));
@@ -10378,7 +10330,7 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert!(
                 !s.file_ids().contains(&"hermes-local:held-old".to_string()),
-                "the last connection's id is not sent"
+                "the last daemon's id is not sent"
             );
         });
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 2);
@@ -10679,7 +10631,7 @@ mod tests {
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         fail_next.store(true, std::sync::atomic::Ordering::SeqCst);
-        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
         let id = store.read_with(cx, |s, _| {
             assert!(s.attachments[0].can_retry());
@@ -10885,7 +10837,7 @@ mod tests {
         assert!(tries[1].1 > tries[0].1, "the later try is newer");
     }
 
-    /// Progress from a gateway upload begun before a connection change does
+    /// Progress from a gateway upload begun before a reconnect does
     /// not overwrite the progress of the upload that holds the file again.
     #[gpui_kit::test]
     fn progress_from_a_superseded_gateway_upload_is_not_shown(cx: &mut TestAppContext) {
@@ -10917,7 +10869,7 @@ mod tests {
         let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
-        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
         assert_eq!(progress.lock().unwrap().len(), 2);
         let old = progress.lock().unwrap()[0].clone();

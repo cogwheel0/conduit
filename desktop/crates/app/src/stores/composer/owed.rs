@@ -15,6 +15,8 @@ mod hermes;
 mod returned;
 mod waited;
 
+pub(super) use hermes::TakenUnder;
+
 /// Whose message something is. In New Chat what came from outside has the box
 /// beside the draft ([`aside`]).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -440,7 +442,7 @@ impl ComposerStore {
 
     /// The box was left before it got the message `text`, with what that `used`.
     pub fn box_left(&mut self, way: WayHome, text: &str, used: OneShot, cx: &mut Context<Self>) {
-        if self.takes_back(&used) && !self.is_of_gone_hermes(Some(&way.home), &way.from) {
+        if self.takes_back(&used) && !self.is_of_gone_hermes(Some(&way.home), &used) {
             // It can have its server's id by now.
             let (home, has) = (self.owed.now(&way.home), way.has);
             self.let_go_once_stored(way, cx);
@@ -693,8 +695,9 @@ impl ComposerStore {
         has: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.is_of_gone_hermes(Some(&key), &used.along.sending) {
-            return self.let_go_left(used, cx);
+        if self.is_of_gone_hermes(Some(&key), &used) {
+            self.let_go_left(used, cx);
+            return self.can_be_back_from_hermes(cx);
         }
         // What is picked in them is stored with the words.
         let words = DraftWords::new(text, &used.mentions);
@@ -833,7 +836,10 @@ impl ComposerStore {
     }
 
     /// An unsent message goes, with what it `used`: nothing holds its files on.
-    pub fn let_go(&self, used: &OneShot, cx: &mut Context<Self>) {
+    pub fn let_go(&mut self, used: &OneShot, cx: &mut Context<Self>) {
+        if used.scope == self.scope && self.is_of_gone_hermes(None, used) {
+            self.can_be_back_from_hermes(cx);
+        }
         if self.takes_back(used) {
             self.release_unsent(&used.attachments, cx);
         } else {
@@ -846,7 +852,7 @@ impl ComposerStore {
     /// Whether `used` is of the account in charge, and of a Hermes chat only under the
     /// connection of now.
     pub fn takes_back(&self, used: &OneShot) -> bool {
-        used.scope == self.scope && !self.is_of_gone_hermes(None, &used.along.sending)
+        used.scope == self.scope && !self.is_of_gone_hermes(None, used)
     }
 
     /// Another account: nothing owed in the last one is saved or shown there.

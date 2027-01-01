@@ -51,6 +51,7 @@ import 'composer_wire.dart' show contextToDto;
 import 'draft_items_service.dart';
 import 'draft_mentions.dart';
 import 'hermes_service.dart';
+import 'hermes_words.dart' show KeptWords;
 import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
@@ -474,6 +475,58 @@ final class DraftsService {
     }
     return Draft(text: text ?? '');
   }
+
+  /// [keepSent] for [words] of the Hermes chat [chatId] that go out by another call than
+  /// a send: a command as it is sent, or what a steer says. They stand in the chat's draft
+  /// as they were typed, and are taken out of that alone: what is attached there stays.
+  /// The app's own composer keeps its words itself.
+  Future<KeptWords?> keepWords(
+    String chatId,
+    String words, [
+    List<ComposerMentionDto> mentions = const [],
+  ]) async {
+    if (!_windowsPickModels || demoIsOn(_container.read)) return null;
+    try {
+      final draft = await contextFor(chatId, null);
+      final store = draft.store;
+      if (store == null) return null;
+      final stored = await store.readAll(draft.scope, draft.chatId);
+      final typed = _command.firstMatch(stored.text.trimLeft());
+      final said = words.replaceFirst(_command, '');
+      // It can be behind the box by what was typed last. A command has other names.
+      final fromDraft =
+          stored.text.trim().isNotEmpty &&
+          said.startsWith(stored.text.trim().replaceFirst(_command, ''));
+      final text = fromDraft ? '${typed?[0] ?? ''}$said' : words;
+      final sent = _container
+          .read(sentMessagesProvider)
+          .keep(
+            draft,
+            text,
+            model: StoredComposerModel.undecided,
+            plain: true,
+            withItems: false,
+            takes: fromDraft,
+            picked: DraftMentions.encode(
+              text,
+              text == words
+                  ? mentions
+                  : DraftMentions.of(stored.items, stored.text),
+            ),
+          );
+      await sent?.stored;
+      return sent == null ? null : (sent: sent, fromDraft: fromDraft);
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'sent-words-not-kept',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return null;
+    }
+  }
+
+  static final _command = RegExp(r'^/\S+\s+');
 
   /// Keeps the message that [request] sends until it is safe, and has it out of
   /// the windows' draft it was written in ([SendTurn.fromDraft]) in the same

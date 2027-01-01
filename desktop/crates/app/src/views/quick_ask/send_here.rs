@@ -120,7 +120,10 @@ impl QuickAskView {
         let main = cx
             .try_global::<crate::AppState>()
             .and_then(|app| app.main_window.zip(app.main_view.clone()))
-            .filter(|_| stored && self.composer_store.read(cx).takes_back(used));
+            .filter(|_| {
+                let used = used.clone().refused_by(e);
+                stored && self.composer_store.read(cx).takes_back(&used)
+            });
         let Some((main_window, main)) = main else {
             return self.not_sent(text, used.clone(), e, window, cx);
         };

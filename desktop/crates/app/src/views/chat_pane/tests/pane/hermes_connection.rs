@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use crate::stores::chat::BusyMode;
 use crate::stores::hermes_admin::follow_pages;
 use crate::stores::navigation::Selection;
 
@@ -199,8 +200,16 @@ fn a_draft_asked_for_before_the_change_is_not_taken(cx: &mut TestAppContext) {
 /// the message was refused, too, when nothing was stored.
 #[gpui_kit::test]
 fn a_message_refused_after_the_change_is_the_daemons_to_put_back(cx: &mut TestAppContext) {
-    for (signed_out, opened_before) in [(true, false), (false, false), (false, true)] {
-        let case = format!("signed out: {signed_out}, opened before: {opened_before}");
+    for (signed_out, opened_before, stays_open) in [
+        (true, false, false),
+        (false, false, false),
+        (false, true, false),
+        (true, true, true),
+        (false, true, true),
+    ] {
+        let case = format!(
+            "signed out: {signed_out}, opened before: {opened_before}, stays open: {stays_open}"
+        );
         let (daemon, stores, pane, vcx) = bench(cx);
         let kept = keep_drafts(&daemon);
         // Knowledge goes with a message there.
@@ -236,7 +245,9 @@ fn a_message_refused_after_the_change_is_the_daemons_to_put_back(cx: &mut TestAp
             open(OPEN, &stores, vcx);
             wait_past_saves(vcx);
             assert_eq!(shown(&pane, vcx), Default::default(), "{case}");
-            open("c1", &stores, vcx);
+            if !stays_open {
+                open("c1", &stores, vcx);
+            }
         }
         if !signed_out {
             kept.lock().unwrap().insert(OPEN.into(), stored);
@@ -250,12 +261,177 @@ fn a_message_refused_after_the_change_is_the_daemons_to_put_back(cx: &mut TestAp
         } else {
             written()
         };
+        if stays_open {
+            assert_eq!(shown(&pane, vcx), want, "{case}");
+        }
         for _ in 0..2 {
             open(OPEN, &stores, vcx);
             wait_past_saves(vcx);
             assert_eq!(shown(&pane, vcx), want, "{case}");
             assert_eq!(*kept.lock().unwrap(), before, "{case}");
             open("c1", &stores, vcx);
+        }
+    }
+}
+
+/// Words typed in the chat meanwhile stay, behind those that came back.
+#[gpui_kit::test]
+fn words_typed_as_a_message_comes_back_stay_behind_it(cx: &mut TestAppContext) {
+    for saved in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        connected(&stores, vcx);
+        open(OPEN, &stores, vcx);
+        type_in("Half a thought", &pane, vcx);
+        wait_past_saves(vcx);
+        let sent = refuse_what_is_sent(&daemon, &pane, vcx);
+        kept.lock().unwrap().remove(OPEN);
+        connected_as("run:2", &stores, vcx);
+        open(OPEN, &stores, vcx);
+        wait_past_saves(vcx);
+        type_in("And more", &pane, vcx);
+        if saved {
+            wait_past_saves(vcx);
+        }
+        // As the daemon puts a message back: behind what is stored by then.
+        let before = if saved { "And more\n\n" } else { "" };
+        let back = serde_json::json!({"text": format!("{before}Half a thought"), "items": []});
+        kept.lock().unwrap().insert(OPEN.into(), back);
+        drop(sent);
+        wait_past_saves(vcx);
+        let all = "Half a thought\n\nAnd more";
+        assert_eq!(shown(&pane, vcx).0, all, "saved: {saved}");
+        assert_eq!(kept.lock().unwrap()[OPEN]["text"], all, "saved: {saved}");
+    }
+}
+
+/// Sends what is in the box: the daemon is to refuse it once the hold is released.
+fn refuse_what_is_sent(
+    daemon: &FakeDaemon,
+    pane: &Entity<ChatPane>,
+    vcx: &mut VisualTestContext,
+) -> crate::stores::rpc::fake::Hold {
+    daemon.on::<methods::TurnsSend>(|_| {
+        Err(conduit_daemon::protocol::error("rpc.serverError", "no"))
+    });
+    let sent = daemon.hold::<methods::TurnsSend>();
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer.update(cx, |c, cx| {
+            c.offline = false;
+            c.submit(window, cx)
+        })
+    });
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1);
+    sent
+}
+
+/// The stored draft of its chat could not be read as the message went out. Refused after
+/// a sign-out, its words are not back, neither in the box nor stored.
+#[gpui_kit::test]
+fn a_message_sent_from_a_draft_not_read_stays_gone_after_a_sign_out(cx: &mut TestAppContext) {
+    for open_again in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        connected(&stores, vcx);
+        daemon.once::<methods::DraftsGet>(Err(conduit_daemon::protocol::error(
+            "rpc.timeout",
+            "slow",
+        )));
+        open(OPEN, &stores, vcx);
+        type_in("Half a thought", &pane, vcx);
+        let sent = refuse_what_is_sent(&daemon, &pane, vcx);
+        connected_as("run:2", &stores, vcx);
+        if open_again {
+            open(OPEN, &stores, vcx);
+        }
+        drop(sent);
+        wait_past_saves(vcx);
+        open(OPEN, &stores, vcx);
+        wait_past_saves(vcx);
+        assert_eq!(shown(&pane, vcx), Default::default(), "{open_again}");
+        assert!(!kept.lock().unwrap().contains_key(OPEN), "{open_again}");
+    }
+}
+
+/// Words that left a Hermes chat's box for something else than a message, as its
+/// connection changes before the answer. They are the daemon's then, whether it says so
+/// or the change is heard first: nothing of them is said, or stored from here.
+#[gpui_kit::test]
+fn words_cut_by_the_change_are_left_to_the_daemon_in_silence(cx: &mut TestAppContext) {
+    for call in ["btw", "compress", "steer"] {
+        for (says_so, heard_first) in [(true, false), (true, true), (false, true)] {
+            let case = format!("{call}, says so: {says_so}, heard first: {heard_first}");
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let kept = keep_drafts(&daemon);
+            connected(&stores, vcx);
+            daemon.on::<methods::HermesCatalog>(|_| {
+                Ok(serde_json::json!({"commands": [
+                    {"name": "btw", "action": "btw"},
+                    {"name": "compress", "action": "compress"},
+                ]}))
+            });
+            open(OPEN, &stores, vcx);
+            let cut = move || {
+                let code = if says_so {
+                    "auth.sessionExpired"
+                } else {
+                    "internal"
+                };
+                let mut e = conduit_daemon::protocol::error(code, "Hermes gateway disconnected.");
+                if says_so {
+                    e.args.insert("connection".into(), "run:1".into());
+                }
+                Err(e)
+            };
+            daemon.on::<methods::HermesWorkAsk>(move |_| cut());
+            daemon.on::<methods::HermesContextCompact>(move |_| cut());
+            daemon.on::<methods::TurnsSteer>(move |_| cut());
+            let held = (
+                daemon.hold::<methods::HermesWorkAsk>(),
+                daemon.hold::<methods::HermesContextCompact>(),
+                daemon.hold::<methods::TurnsSteer>(),
+            );
+            let words = match call {
+                "steer" => "And egrets?".to_string(),
+                _ => format!("/{call} And egrets?"),
+            };
+            type_in(&words, &pane, vcx);
+            pane.update_in(vcx, |p, window, cx| {
+                let (text, mentions) = p.composer.update(cx, |c, cx| c.take_text(window, cx));
+                match call {
+                    "steer" => p.steer_text(text, mentions, BusyMode::Next, window, cx),
+                    _ => p.send_text(text, mentions, window, cx),
+                }
+            });
+            vcx.run_until_parked();
+            let asked = daemon.calls::<methods::HermesWorkAsk>().len()
+                + daemon.calls::<methods::HermesContextCompact>().len()
+                + daemon.calls::<methods::TurnsSteer>().len();
+            assert_eq!(asked, 1, "{case}");
+
+            if heard_first {
+                connected_as("run:2", &stores, vcx);
+            }
+            // As the daemon has it by then.
+            let back = serde_json::json!({"text": words, "items": []});
+            kept.lock().unwrap().insert(OPEN.into(), back);
+            let saves = daemon.calls::<methods::DraftsSave>().len();
+            drop(held);
+            vcx.run_until_parked();
+            if !heard_first {
+                connected_as("run:2", &stores, vcx);
+            }
+            wait_past_saves(vcx);
+            let said = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            assert_eq!(said, 0, "{case}");
+            assert_eq!(shown(&pane, vcx), Default::default(), "{case}");
+            let later = &daemon.calls::<methods::DraftsSave>()[saves..];
+            assert!(!later.iter().any(|p| p["text"] == *words), "{case}");
+            open(OPEN, &stores, vcx);
+            wait_past_saves(vcx);
+            assert_eq!(shown(&pane, vcx).0, words, "{case}");
+            assert_eq!(kept.lock().unwrap()[OPEN]["text"], *words, "{case}");
         }
     }
 }

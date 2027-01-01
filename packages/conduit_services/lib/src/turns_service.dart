@@ -181,6 +181,7 @@ import 'draft_items_service.dart';
 import 'hermes_files_service.dart';
 import 'model_refusals.dart';
 import 'hermes_service.dart';
+import 'hermes_words.dart';
 import 'block_parser_worker.dart';
 import 'librechat_pauses.dart';
 import 'message_blocks.dart';
@@ -210,6 +211,7 @@ part 'turns_merge.dart';
 part 'turns_model.dart';
 part 'turns_pending.dart';
 part 'turns_session.dart';
+part 'turns_steer.dart';
 part 'turns_turn.dart';
 
 /// Implements `turns.*` by driving the core's chat library, the one mobile
@@ -1468,6 +1470,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Keeps the message of a send until it is safe (`DraftsService.keepSent`).
   Future<SentMessage?> Function(SendTurn request)? keepsSent;
 
+  /// The same for what a steer says (`DraftsService.keepWords`).
+  Future<KeptWords?> Function(
+    String chatId,
+    String words,
+    List<ComposerMentionDto> mentions,
+  )?
+  keepsWords;
+
   Future<SendTurnAccepted> _send(SendTurn request) async {
     // The account the words are for: every wait from here on (the model, the
     // rights, the chat) is followed by its check, last as the turn starts.
@@ -1477,13 +1487,22 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // Begun now, and waited for before the turn goes out: what the app shows is
     // read before any wait.
     final keeping = keepsSent?.call(request);
+    final asked = switch ((_hermes, request.chatId)) {
+      (final hermes?, final chatId?) when hermesSessionOf(chatId) != null =>
+        HermesConnectionThen(_container, hermes.connection),
+      _ => null,
+    };
     try {
       return await _sendKept(request, account, appAsked, keeping);
     } on Object {
       // Told as not sent: who sent it has the words again, or takes them from the
       // draft they were written in.
       final sent = await keeping;
-      request.fromDraft ? await sent?.putBack() : sent?.refused();
+      // The window gives nothing back under another Hermes connection.
+      final isLeft =
+          sent != null && !_followsAppChat && (asked?.isLeft ?? false);
+      request.fromDraft || isLeft ? await sent?.putBack() : sent?.refused();
+      if (isLeft) throw asked!.refusal;
       rethrow;
     }
   }
@@ -3511,38 +3530,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Hands [SteerTurn.text] to the Hermes turn running in its chat: to steer
   /// it, or as the next message. The core's busy-turn controller, in the
   /// chat's scope.
-  Future<SteerResult> steer(SteerTurn request) async {
-    // Hermes reads no Open WebUI markup: `mentions` stay the names typed.
-    final text = request.text.trim();
-    if (text.isEmpty) return const SteerResult(accepted: false);
-    // Not taken: the window gives the words back.
-    final sessionId = hermesSessionOf(request.chatId);
-    if (sessionId != null &&
-        (_hermes?.connection.isElsewhere(sessionId) ?? false)) {
-      return const SteerResult(accepted: false);
-    }
-    final account = AccountScope.capture(_container);
-    final session = await _sessionFor(request.chatId, account: account);
-    try {
-      account.require('the words were handed to the running answer');
-      final accepted = await _actOn(session)
-          .read(hermesBusyTurnControllerProvider)
-          .submit(
-            action: request.redirect
-                ? HermesBusyTurnAction.redirect
-                : request.steer
-                ? HermesBusyTurnAction.steer
-                : HermesBusyTurnAction.sendNext,
-            text: text,
-            localStreaming: session.scope.isStreaming,
-          );
-      return SteerResult(accepted: accepted);
-    } on HermesSteerUncertain {
-      return const SteerResult(accepted: false, uncertain: true);
-    } finally {
-      _release(session);
-    }
-  }
+  Future<SteerResult> steer(SteerTurn request) => _steerWithWords(request);
 
   /// Stops every running answer, as leaving the account they belong to does
   /// once the user has agreed to: those running when it was agreed.
