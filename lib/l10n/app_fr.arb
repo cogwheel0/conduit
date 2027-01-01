@@ -4112,6 +4112,7 @@
   "codeInterpreterDescription": "Exécutez du code sur le serveur pour analyser des données et créer des fichiers.",
   "codeInterpreterBrowserEngine": "Ce serveur exécute le code dans le navigateur web, ce que Conduit ne peut pas encore faire.",
   "codeInterpreterTerminalOn": "Désactivez d'abord le terminal",
+  "offWhileFeatureOn": "Désactivé tant que {feature} est activé",
   "codeInterpreterUnavailable": "Non disponible pour ce serveur, ce compte ou ce modèle.",
   "folderProjectSettings": "Réglages du dossier",
   "folderProjectSettingsDescription": "Valeurs par défaut des nouvelles discussions de ce dossier. Le serveur applique ses connaissances et son prompt système à chaque discussion.",

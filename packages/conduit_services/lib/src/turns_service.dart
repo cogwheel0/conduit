@@ -70,6 +70,7 @@ import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show
         DirectChatInputException,
@@ -1853,7 +1854,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The tools belong to the chat: the app's open chat sends with the
       // ones its composer has chosen, as the app's own send does.
       final tools = session.root
-          ? scope.read(selectedToolIdsProvider)
+          ? toolIdsInUseFor(scope.read, model)
           : request.toolIds;
       // No wait without a yes: the app could open another chat in it.
       final agreed = earlier == null ? null : await _yesTo(earlier, session);
@@ -2092,7 +2093,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The tools belong to the chat: the app's open chat compares with the
     // ones its composer has chosen, as the app's own comparison does.
     final tools = session.root
-        ? scope.read(selectedToolIdsProvider)
+        ? scope.read(toolIdsInUseProvider)
         : request.toolIds;
     var first = true;
     return _run(

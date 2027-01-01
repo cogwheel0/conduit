@@ -472,9 +472,8 @@ final class DirectProviderException implements Exception, KeepsCause {
       failure = const DirectFailure(AnswerErrorCode.tooManyTools);
 
   /// The tool server a person named [server] could not be used.
-  DirectProviderException.toolServer(this.message, String server)
+  DirectProviderException.toolServer(this.message, String server, {this.cause})
     : statusCode = null,
-      cause = null,
       reason = null,
       failure = DirectFailure(AnswerErrorCode.toolServer, toolServer: server);
 

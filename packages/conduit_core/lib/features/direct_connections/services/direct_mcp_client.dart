@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -806,6 +807,12 @@ final class DirectMcpToolSession {
       throw DirectProviderException.toolServer(
         'A selected MCP server could not be reached.',
         opening.name,
+        cause: switch (error) {
+          mcp.McpError(:final code, :final message)
+              when code == mcp.ErrorCode.requestTimeout.value =>
+            TimeoutException(message),
+          _ => error,
+        },
       );
     }
   }
