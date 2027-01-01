@@ -24464,17 +24464,32 @@ public struct HermesSessions: Codable, Equatable, Sendable {
   /// Scheduled Runs is off (pinned ones are listed): the list says so,
   /// with Show.
   public var hiddenScheduledRuns: Int
+  /// The conversations that are not pinned, by project, in the order to show
+  /// them in. Any in no group here stand above them: nobody knows yet where they
+  /// belong. Null: the list is not grouped.
+  public var projects: [HermesProjectGroupDto]?
+  /// Group by Project (`AppSettings.hermesGroupByProject`) can be offered: the
+  /// connection is a Desktop Gateway.
+  public var canGroupByProject: Bool
+  /// It is on, and this gateway is too old to say which project a chat is in.
+  public var projectsTooOld: Bool
 
   public init(
     sessions: [HermesSessionDto] = [],
     archived: [HermesSessionDto] = [],
     archivedFailed: Bool = false,
-    hiddenScheduledRuns: Int = 0
+    hiddenScheduledRuns: Int = 0,
+    projects: [HermesProjectGroupDto]? = nil,
+    canGroupByProject: Bool = false,
+    projectsTooOld: Bool = false
   ) {
     self.sessions = sessions
     self.archived = archived
     self.archivedFailed = archivedFailed
     self.hiddenScheduledRuns = hiddenScheduledRuns
+    self.projects = projects
+    self.canGroupByProject = canGroupByProject
+    self.projectsTooOld = projectsTooOld
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -24482,6 +24497,9 @@ public struct HermesSessions: Codable, Equatable, Sendable {
     case archived
     case archivedFailed
     case hiddenScheduledRuns
+    case projects
+    case canGroupByProject
+    case projectsTooOld
   }
 
   public init(from decoder: Decoder) throws {
@@ -24490,6 +24508,9 @@ public struct HermesSessions: Codable, Equatable, Sendable {
     self.archived = try container.decodeIfPresent([HermesSessionDto].self, forKey: .archived) ?? []
     self.archivedFailed = try container.decodeIfPresent(Bool.self, forKey: .archivedFailed) ?? false
     self.hiddenScheduledRuns = try container.decodeIfPresent(Int.self, forKey: .hiddenScheduledRuns) ?? 0
+    self.projects = try container.decodeIfPresent([HermesProjectGroupDto].self, forKey: .projects)
+    self.canGroupByProject = try container.decodeIfPresent(Bool.self, forKey: .canGroupByProject) ?? false
+    self.projectsTooOld = try container.decodeIfPresent(Bool.self, forKey: .projectsTooOld) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -24498,6 +24519,64 @@ public struct HermesSessions: Codable, Equatable, Sendable {
     try container.encode(self.archived, forKey: .archived)
     try container.encode(self.archivedFailed, forKey: .archivedFailed)
     try container.encode(self.hiddenScheduledRuns, forKey: .hiddenScheduledRuns)
+    try container.encodeIfPresent(self.projects, forKey: .projects)
+    try container.encode(self.canGroupByProject, forKey: .canGroupByProject)
+    try container.encode(self.projectsTooOld, forKey: .projectsTooOld)
+  }
+}
+
+/// One project's conversations in the Hermes list.
+public struct HermesProjectGroupDto: Codable, Equatable, Sendable {
+  /// Hermes's id, by which a window keeps the group closed. Null for the
+  /// conversations in no project.
+  public var id: String?
+  /// Its name; empty for the conversations in none, which the window names.
+  public var name: String
+  /// `#rrggbb`, where somebody chose one.
+  public var color: String?
+  /// One of its conversations is unread.
+  public var unread: Bool
+  /// Its conversations, newest first ([HermesSessionDto.id]).
+  public var sessionIds: [String]
+
+  public init(
+    id: String? = nil,
+    name: String = "",
+    color: String? = nil,
+    unread: Bool = false,
+    sessionIds: [String] = []
+  ) {
+    self.id = id
+    self.name = name
+    self.color = color
+    self.unread = unread
+    self.sessionIds = sessionIds
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case color
+    case unread
+    case sessionIds
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decodeIfPresent(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.color = try container.decodeIfPresent(String.self, forKey: .color)
+    self.unread = try container.decodeIfPresent(Bool.self, forKey: .unread) ?? false
+    self.sessionIds = try container.decodeIfPresent([String].self, forKey: .sessionIds) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encodeIfPresent(self.color, forKey: .color)
+    try container.encode(self.unread, forKey: .unread)
+    try container.encode(self.sessionIds, forKey: .sessionIds)
   }
 }
 
@@ -43104,6 +43183,8 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
   /// The chats a scheduled agent starts each time it runs are listed with
   /// the other Hermes chats (a pinned one always is).
   public var hermesShowScheduledSessions: Bool
+  /// The Hermes chats stand under their projects (`HermesSessions.projects`).
+  public var hermesGroupByProject: Bool
   /// Every message action, by id, in the order Settings lists them
   /// (core's catalog: `copy`, `tts`, `regenerate`, ...). Not a setting.
   public var messageActions: [String]
@@ -43140,6 +43221,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     ttsSpeed: Double = 1.0,
     directVoiceProvider: DirectVoiceProviderDto? = nil,
     hermesShowScheduledSessions: Bool = true,
+    hermesGroupByProject: Bool = false,
     messageActions: [String] = [],
     defaultInlineMessageActions: [String] = []
   ) {
@@ -43172,6 +43254,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.ttsSpeed = ttsSpeed
     self.directVoiceProvider = directVoiceProvider
     self.hermesShowScheduledSessions = hermesShowScheduledSessions
+    self.hermesGroupByProject = hermesGroupByProject
     self.messageActions = messageActions
     self.defaultInlineMessageActions = defaultInlineMessageActions
   }
@@ -43206,6 +43289,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     case ttsSpeed
     case directVoiceProvider
     case hermesShowScheduledSessions
+    case hermesGroupByProject
     case messageActions
     case defaultInlineMessageActions
   }
@@ -43241,6 +43325,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     self.ttsSpeed = try container.decodeIfPresent(Double.self, forKey: .ttsSpeed) ?? 1.0
     self.directVoiceProvider = try container.decodeIfPresent(DirectVoiceProviderDto.self, forKey: .directVoiceProvider)
     self.hermesShowScheduledSessions = try container.decodeIfPresent(Bool.self, forKey: .hermesShowScheduledSessions) ?? true
+    self.hermesGroupByProject = try container.decodeIfPresent(Bool.self, forKey: .hermesGroupByProject) ?? false
     self.messageActions = try container.decodeIfPresent([String].self, forKey: .messageActions) ?? []
     self.defaultInlineMessageActions = try container.decodeIfPresent([String].self, forKey: .defaultInlineMessageActions) ?? []
   }
@@ -43276,6 +43361,7 @@ public struct AppSettingsDto: Codable, Equatable, Sendable {
     try container.encode(self.ttsSpeed, forKey: .ttsSpeed)
     try container.encodeIfPresent(self.directVoiceProvider, forKey: .directVoiceProvider)
     try container.encode(self.hermesShowScheduledSessions, forKey: .hermesShowScheduledSessions)
+    try container.encode(self.hermesGroupByProject, forKey: .hermesGroupByProject)
     try container.encode(self.messageActions, forKey: .messageActions)
     try container.encode(self.defaultInlineMessageActions, forKey: .defaultInlineMessageActions)
   }
@@ -43315,6 +43401,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
   public var ttsSpeed: Double?
   public var directVoiceProvider: DirectVoiceProviderDto?
   public var hermesShowScheduledSessions: Bool?
+  public var hermesGroupByProject: Bool?
   /// [AppSettingsDto] field names to set back to null.
   public var clear: [String]
 
@@ -43348,6 +43435,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     ttsSpeed: Double? = nil,
     directVoiceProvider: DirectVoiceProviderDto? = nil,
     hermesShowScheduledSessions: Bool? = nil,
+    hermesGroupByProject: Bool? = nil,
     clear: [String] = []
   ) {
     self.computerEnabled = computerEnabled
@@ -43379,6 +43467,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.ttsSpeed = ttsSpeed
     self.directVoiceProvider = directVoiceProvider
     self.hermesShowScheduledSessions = hermesShowScheduledSessions
+    self.hermesGroupByProject = hermesGroupByProject
     self.clear = clear
   }
 
@@ -43412,6 +43501,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     case ttsSpeed
     case directVoiceProvider
     case hermesShowScheduledSessions
+    case hermesGroupByProject
     case clear
   }
 
@@ -43446,6 +43536,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     self.ttsSpeed = try container.decodeIfPresent(Double.self, forKey: .ttsSpeed)
     self.directVoiceProvider = try container.decodeIfPresent(DirectVoiceProviderDto.self, forKey: .directVoiceProvider)
     self.hermesShowScheduledSessions = try container.decodeIfPresent(Bool.self, forKey: .hermesShowScheduledSessions)
+    self.hermesGroupByProject = try container.decodeIfPresent(Bool.self, forKey: .hermesGroupByProject)
     self.clear = try container.decodeIfPresent([String].self, forKey: .clear) ?? []
   }
 
@@ -43480,6 +43571,7 @@ public struct AppSettingsPatch: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.ttsSpeed, forKey: .ttsSpeed)
     try container.encodeIfPresent(self.directVoiceProvider, forKey: .directVoiceProvider)
     try container.encodeIfPresent(self.hermesShowScheduledSessions, forKey: .hermesShowScheduledSessions)
+    try container.encodeIfPresent(self.hermesGroupByProject, forKey: .hermesGroupByProject)
     try container.encode(self.clear, forKey: .clear)
   }
 }
@@ -60544,6 +60636,7 @@ public enum Conformance {
     "HermesProcessKill",
     "HermesProcessRef",
     "HermesProfiles",
+    "HermesProjectGroupDto",
     "HermesProviderPlanDto",
     "HermesQueueResult",
     "HermesQueuedTurnDto",
@@ -61451,6 +61544,7 @@ public enum Conformance {
     case "HermesProcessKill": return try json.roundTrip(HermesProcessKill.self)
     case "HermesProcessRef": return try json.roundTrip(HermesProcessRef.self)
     case "HermesProfiles": return try json.roundTrip(HermesProfiles.self)
+    case "HermesProjectGroupDto": return try json.roundTrip(HermesProjectGroupDto.self)
     case "HermesProviderPlanDto": return try json.roundTrip(HermesProviderPlanDto.self)
     case "HermesQueueResult": return try json.roundTrip(HermesQueueResult.self)
     case "HermesQueuedTurnDto": return try json.roundTrip(HermesQueuedTurnDto.self)
@@ -62021,8 +62115,8 @@ let wireEntries: [UInt64] = [
   0x486ad13619ca, // dto ApiKeyValue
   0xf41f2ea12733, // dto AppPreferences
   0x485ab71f134b, // dto AppPreferencesPatch
-  0x00c271929c60, // dto AppSettingsDto
-  0x8170f15aa0d9, // dto AppSettingsPatch
+  0xd6ec304b7988, // dto AppSettingsDto
+  0xa017d915a07c, // dto AppSettingsPatch
   0xf74809891234, // dto AppleCommand
   0x76b21f34c943, // dto AppleEngineStatus
   0x53b9a323467e, // dto AppleGeneration
@@ -62371,6 +62465,7 @@ let wireEntries: [UInt64] = [
   0x21a81f657dfd, // dto HermesProcessKill
   0xebab55fa6f7c, // dto HermesProcessRef
   0x0f8aba4dc58a, // dto HermesProfiles
+  0x5268d7ef5e65, // dto HermesProjectGroupDto
   0xd92deb9658df, // dto HermesProviderPlanDto
   0xbe122f9cfb5f, // dto HermesQueueResult
   0x0b200e788230, // dto HermesQueuedTurnDto
@@ -62401,7 +62496,7 @@ let wireEntries: [UInt64] = [
   0xf74930ac564a, // dto HermesSessionSearchHitDto
   0x54e49436bf73, // dto HermesSessionSearchResults
   0xc8c9af6f7b29, // dto HermesSessionUpdate
-  0xd79599d8c0aa, // dto HermesSessions
+  0x5771c4f89a89, // dto HermesSessions
   0x9037816f95c8, // dto HermesSettingChange
   0xf505769c3ea7, // dto HermesSettingDto
   0xc94168c21e84, // dto HermesSettingSet

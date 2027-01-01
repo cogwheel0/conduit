@@ -1461,6 +1461,33 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     ],
     hiddenScheduledRuns: 4,
   ),
+  'hermesSessionsByProject': const HermesSessions(
+    sessions: <HermesSessionDto>[
+      HermesSessionDto(id: 's7', chatId: 'local:hermes_s7', unread: true),
+      HermesSessionDto(id: 's8', chatId: 'local:hermes_s8'),
+      HermesSessionDto(id: 's9', chatId: 'local:hermes_s9'),
+    ],
+    projects: <HermesProjectGroupDto>[
+      HermesProjectGroupDto(
+        id: 'p_0f3a',
+        name: 'Harbour site',
+        color: '#3b82f6',
+        unread: true,
+        sessionIds: <String>['s7'],
+      ),
+      HermesProjectGroupDto(sessionIds: <String>['s8']),
+    ],
+    canGroupByProject: true,
+  ),
+  'hermesProjectGroup': const HermesProjectGroupDto(
+    id: '/srv/orchard',
+    name: 'orchard',
+    sessionIds: <String>['s1', 's2'],
+  ),
+  'hermesSessionsGatewayTooOld': const HermesSessions(
+    canGroupByProject: true,
+    projectsTooOld: true,
+  ),
   'hermesMarkedAllRead': const HermesMarkedAllRead(
     sessions: HermesSessions(
       sessions: <HermesSessionDto>[
