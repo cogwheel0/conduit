@@ -148,7 +148,7 @@ impl WorkspacePane {
                 }
                 let key = key(section, &id);
                 if let Some(on) = result.as_ref().ok().and_then(|item| item.active) {
-                    s.pressed.confirmed(&key, on);
+                    s.pressed.confirmed(&key, number, on);
                 }
                 // Or pressed once more since.
                 let Some(said) = s.pressed.answered(&key, number) else {

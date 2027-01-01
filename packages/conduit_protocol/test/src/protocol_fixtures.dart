@@ -149,6 +149,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     },
     timeoutMs: 120000,
   ),
+  'uiRequestUnconfirmed': const UiRequest(
+    requestId: 'req_11',
+    kind: UiRequestKind.hermesDecision,
+    messageCode: 'hermes.approval',
+    messageArgs: <String, String>{'summary': 'Clean the build folder'},
+    detail: <String, dynamic>{
+      'choices': <String>['once'],
+      UiRequestDetail.unconfirmed: UiRequestDetail.again,
+      UiRequestDetail.given: 'once',
+    },
+    defaultChoice: 'none',
+  ),
   'uiRequestSelect': const UiRequest(
     requestId: 'req_8',
     kind: UiRequestKind.inputPrompt,
@@ -3577,6 +3589,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     sttLanguageCode: 'de',
     voiceSilenceDuration: 1500,
     voiceBargeInEnabled: true,
+    voiceHoldToTalk: true,
     voiceAutoSendFinal: true,
     ttsEngine: 'server',
     ttsVoice: 'com.apple.voice.compact.en-US.Samantha',
@@ -5449,6 +5462,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     startedAtMs: 1767225600000,
     standardReason: CallStandardReason.standardChosen,
   ),
+  'callStateHeld': const CallState(
+    phase: CallPhase.listening,
+    call: 2,
+    mode: CallMode.standard,
+    chatId: 'chat-harbour',
+    transcript: 'When does the tide',
+    holdToTalk: true,
+    held: true,
+    notice: CallNotice.nothingHeard,
+    noticeCount: 1,
+  ),
+  'callEndTalking': const CallEndTalking(end: CallHoldEnd.discard),
   'callStateAnsweredByVoice': const CallState(
     phase: CallPhase.listening,
     call: 4,
@@ -5509,6 +5534,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     listen: 2,
     continuous: true,
     modelId: 'fake-model',
+  ),
+  'callCommandListenThrough': const CallCommand(
+    id: 8,
+    kind: CallCommandKind.listenThrough,
+    listen: 4,
+    throughPauses: true,
   ),
   'callCommandAudio': const CallCommand(
     id: 5,

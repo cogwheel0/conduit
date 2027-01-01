@@ -502,7 +502,8 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
         .toDouble();
     return isSearchExpanded
         ? SidebarSearchAppBarLeading(
-            hintText: sidebarTabDescriptor(
+            hintText: shownSidebarTab(
+              ref.watch,
               ref.watch(sidebarNavigationSnapshotProvider).selectedTab,
             ).searchHint(localizations),
             maxWidth: availableLeadingWidth - _kSidebarSearchFieldReserve,
@@ -637,7 +638,7 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
     final localizations = AppLocalizations.of(context)!;
     final navigation = ref.watch(sidebarNavigationSnapshotProvider);
     final tabs = [
-      for (final tabId in navigation.tabs) sidebarTabDescriptor(tabId),
+      for (final tabId in navigation.tabs) shownSidebarTab(ref.watch, tabId),
     ];
     final hasMultipleTabs = tabs.length > 1;
     final persistentTabletSidebar = PersistentTabletSidebarScope.isActive(
@@ -664,7 +665,7 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
     final composeNativeIos26Chrome = DrawerChromeCompositionScope.shouldCompose(
       context,
     );
-    final activeTab = sidebarTabDescriptor(navigation.selectedTab);
+    final activeTab = shownSidebarTab(ref.watch, navigation.selectedTab);
     final appBarActions = floatsActions && !isSearchExpanded
         ? activeTab.behavior.contextualActions(
             context,
@@ -1217,7 +1218,7 @@ class _SlidingSidebarDestinations extends ConsumerWidget {
     final destinations = [
       for (final id in navigation.tabs)
         if (id != SidebarTabId.hermes && id != SidebarTabId.chats)
-          sidebarTabDescriptor(id),
+          shownSidebarTab(ref.watch, id),
     ];
     if (destinations.isEmpty) return const SizedBox.shrink();
     final selectedTab = sidebarTabForLocation(
