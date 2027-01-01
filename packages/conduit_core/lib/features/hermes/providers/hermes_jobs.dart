@@ -9,6 +9,7 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.da
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/providers/unanswered_deletes.dart';
 import 'package:conduit_core/providers/unanswered_switches.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -21,9 +22,13 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
   int _generation = 0;
   final _stops = HermesJobStops();
 
-  /// The jobs being paused or resumed, on [_switchesOf].
+  /// The jobs being paused or resumed, and those being deleted, on [_switchesOf].
   var _switches = UnansweredSwitches<String>();
+  var _deletes = _noDeletes();
   HermesBackendService? _switchesOf;
+
+  static UnansweredDeletes<String, HermesJob> _noDeletes() =>
+      UnansweredDeletes((job) => job.id);
 
   @override
   Future<List<HermesJob>> build() async {
@@ -32,13 +37,15 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
     if (!identical(service, _switchesOf)) {
       _switchesOf = service;
       _switches = UnansweredSwitches();
+      _deletes = _noDeletes();
     }
     if (service == null) return const [];
     return reading(() async => _shown(await _load(service)));
   }
 
   List<HermesJob> _shown(List<HermesJob> jobs) => [
-    for (final job in jobs) job.turned(_switches.shown(job.id, job.enabled)),
+    for (final job in _deletes.left(jobs))
+      job.turned(_switches.shown(job.id, job.enabled)),
   ];
 
   /// Runs [change], marking the list read before it and while it runs as
@@ -229,6 +236,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
           shows: (on) {
             final jobs = state.value;
             if (!still() || jobs == null) return;
+            _deletes.change(id, (job) => job.turned(on));
             publish([
               for (final job in jobs) job.id == id ? job.turned(on) : job,
             ]);
@@ -252,10 +260,28 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
     ref.invalidate(hermesJobRunsProvider(id));
   }
 
+  /// Deletes job [id]: gone from the list at once, and back in its place where that is
+  /// refused, which throws.
   Future<void> delete(String id) async {
     final service = _service;
-    await _changing(() => service.deleteJob(id));
-    ref.invalidateSelf();
+    final deletes = _deletes;
+    bool still() => ref.mounted && identical(deletes, _deletes);
+    try {
+      await _changing(
+        () => deletes.press(
+          id,
+          send: () => service.deleteJob(id),
+          shows: () {
+            final jobs = state.value;
+            if (!still() || jobs == null) return;
+            publish(deletes.back(id, deletes.left(jobs)));
+          },
+        ),
+      );
+    } finally {
+      // Also refused: an answer that never came leaves it open what Hermes has.
+      if (still()) ref.invalidateSelf();
+    }
   }
 }
 

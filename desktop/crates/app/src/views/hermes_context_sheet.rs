@@ -196,6 +196,7 @@ impl ContextSheet {
             .call::<methods::HermesContextCompact>(&HermesCompact {
                 chat_id: self.chat_id.clone(),
                 focus: (!focus.is_empty()).then_some(focus),
+                typed: None,
             });
         self.compacting = true;
         self.outcome = None;

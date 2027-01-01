@@ -149,7 +149,7 @@ pub fn run() {
                     cx,
                 )
                 .expect("a WKWebView always builds on macOS");
-                crate::shell::web_media::guard(webview.raw());
+                crate::shell::web_gate::for_sign_in(webview.raw());
                 webview
             });
             // Built after the others, and never guarded.

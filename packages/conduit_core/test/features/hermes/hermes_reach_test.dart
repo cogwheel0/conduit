@@ -22,6 +22,7 @@ import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../support/on_fake_time.dart';
 
@@ -260,6 +261,22 @@ void main() {
       (const HermesDesktopRpcException('no', code: 4007), false),
       (const HermesDesktopGatewayStartingException(), true),
       (const SocketException('Failed host lookup'), true),
+      // A proxy that answers for a Hermes that isn't there, or turns us away.
+      for (final (status, out) in [
+        (502, true),
+        (503, true),
+        (504, true),
+        (401, false),
+        (403, false),
+        (404, false),
+        (null, false),
+      ])
+        (
+          WebSocketChannelException.from(
+            WebSocketException('not upgraded', status),
+          ),
+          out,
+        ),
       (const HandshakeException('not trusted'), false),
       (TimeoutException('late'), true),
       (HermesGatewaySignInRequired(), false),

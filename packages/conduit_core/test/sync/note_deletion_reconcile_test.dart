@@ -241,6 +241,43 @@ void main() {
     check(result.candidates).equals(0); // all three are on the server list
   });
 
+  test('a note just found gone leaves at once, what was written in it as a '
+      'copy, before any other is asked for; one that is listed stays', () async {
+    final client = _Reads(server);
+    for (final id in ['clean', 'written', 'listed']) {
+      await (id == 'listed' ? seedSyncedNote(id) : seedLocalOnly(id));
+    }
+    await seedLocalOnly('other');
+    await db.notesDao.updateNoteWithOutbox(
+      'written',
+      data: const Value('{"content":{"md":"High water at six."}}'),
+      localUpdatedAtNs: 1718000000000000001,
+      enqueue: true,
+    );
+    // No note is answered for: what leaves did not wait for one.
+    for (final id in ['clean', 'written', 'other']) {
+      client.failures[id] = () => DioException(
+        requestOptions: RequestOptions(),
+        type: DioExceptionType.connectionError,
+      );
+    }
+    for (final (id, stays) in [
+      ('clean', false),
+      ('written', false),
+      ('listed', true),
+    ]) {
+      client.noteFetchStarts.clear();
+      await reconcileWith(
+        client,
+      ).run(ReconcileReason.manualRefresh, foundGone: id);
+      check(await db.notesDao.getNote(id) != null).equals(stays);
+      check(client.noteFetchStarts).not((it) => it.contains(id));
+    }
+    check(await db.notesDao.getNote('other')).isNotNull();
+    final copy = (await db.notesDao.copyLeftOf('written'))!;
+    check(copy.data).isNotNull().contains('High water at six.');
+  });
+
   test('an old note shared with the account since is read and stored; one '
       'deleted here is not, and a failed read is tried again', () async {
     final client = FakeSyncApiClient(server);

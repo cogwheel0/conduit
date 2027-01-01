@@ -12,6 +12,7 @@ import 'package:conduit/features/chat/views/chat_page.dart';
 import 'package:conduit/features/chat/widgets/answer_words.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/chat_comparison_widgets.dart';
+import 'package:conduit/features/chat/widgets/chat_draft_queue_sheet.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/features/chat/widgets/transcript_time_line.dart';
 import 'package:conduit/features/chat/widgets/user_message_bubble.dart';
@@ -22,6 +23,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_compile_service.dart';
+import 'package:conduit/shared/widgets/page_touches.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -44,6 +46,12 @@ import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show kHermesRowIdMeta;
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
+    show kHermesConnectionIdentityMetadataKey;
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show restoreHermesDesktopRunningMessage;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';

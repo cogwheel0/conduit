@@ -14,7 +14,6 @@ import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart'
     show ServerAddressDraft;
 import 'package:conduit_core/features/calendar/calendar_time.dart';
-import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/notifications/models/webhook_draft.dart';
 import 'package:conduit_core/models/server_memory.dart';

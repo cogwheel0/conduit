@@ -119,6 +119,14 @@ abstract interface class ChatOwnershipProbe {
   Future<ChatOwnership> chatOwnership(String chatId);
 }
 
+/// A [SyncApiClient] that can read one folder with its project `data`, which no
+/// list carries.
+abstract interface class FolderReads {
+  /// The `data` of folder [id] as the server has it. Null when it doesn't give
+  /// the folder to this account.
+  Future<Map<String, dynamic>?> folderData(String id);
+}
+
 /// Thin client seam so `PullSync`/`PushSync` are unit-testable against
 /// `FakeOpenWebUiServer` (CDT-RFC-001 Phase 1 + Phase 2).
 abstract interface class SyncApiClient {
@@ -365,7 +373,11 @@ abstract interface class SyncApiClient {
 
 /// Production implementation over [ApiService].
 class ApiSyncApiClient
-    implements SyncApiClient, ChatOwnershipProbe, KnowsSends {
+    implements
+        SyncApiClient,
+        ChatOwnershipProbe,
+        FolderReads,
+        KnowsSends {
   /// [ownsDatabase] tells whether the session [api] sends as now owns the
   /// account of a database ([ownedBy]).
   ApiSyncApiClient(
@@ -765,6 +777,21 @@ class ApiSyncApiClient
           statusCode: code,
           message: 'updateFolder $id forbidden',
         );
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> folderData(String id) async {
+    try {
+      final folder = await api.getFolderById(id, authSnapshot: _session);
+      if (folder == null) return null;
+      final data = folder['data'];
+      return data is Map ? Map<String, dynamic>.from(data) : {};
+    } on DioException catch (error) {
+      if (const {401, 403, 404}.contains(error.response?.statusCode)) {
+        return null;
       }
       rethrow;
     }

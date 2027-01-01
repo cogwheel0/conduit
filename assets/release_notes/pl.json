@@ -492,31 +492,35 @@
     {
       "version": "4.5.0",
       "title": "Co nowego",
-      "intro": "Cześć! To, czego jeszcze nie wysłano, jest po ponownym uruchomieniu znów na miejscu, razem z plikami, tak samo jak wiadomości, które jeszcze czekały. Możesz przytrzymać przycisk mikrofonu, gdy mówisz, a nowe czaty mogą trafiać do wybranego folderu. To, co Hermes mówi przed użyciem narzędzia, zostaje teraz w odpowiedzi, a na Androidzie Conduit może przyjąć kolory twojej tapety.",
+      "intro": "Cześć! Odpowiedzi pojawiają się teraz słowo po słowie w równym tempie, a strona zostaje tam, gdzie czytasz, także po zakończeniu odpowiedzi. Większość tego, co naciskasz, widać od razu, nawet przy wolnym serwerze. To, czego jeszcze nie wysłano, jest po ponownym uruchomieniu znów na miejscu, razem z plikami. Możesz przytrzymać przycisk mikrofonu, gdy mówisz, a nowe czaty mogą trafiać do wybranego folderu.",
       "bullets": [
         {
-          "text": "Niewysłane wiadomości: pliki, strony, notatki i wiedza dodane do wiadomości są po ponownym uruchomieniu nadal przy niej, razem z tekstem. Wiadomości, które czekały za odpowiedzią, wiadomość, której LibreChat lub Hermes jeszcze nie dostał, i zmiana, która jeszcze nie wyszła, wracają do pola wiadomości swojego czatu i wychodzą, gdy je wyślesz. Czaty tymczasowe i czaty udostępnione ci przez kogoś ich nie zachowują. To, co udostępniasz do Conduit, trafia pod to, co udostępniono wcześniej i jeszcze nie wysłano.",
-          "icon": "direct"
-        },
-        {
-          "text": "Głos: włącz opcję Przytrzymaj, aby mówić w Ustawieniach › Głos i trzymaj przycisk mikrofonu, gdy mówisz. Pauza niczego nie kończy. W połączeniu typu Standardowe puszczenie przycisku wysyła to, co mówisz. Przy dyktowaniu słowa trafiają do pola wiadomości albo są wysyłane, jeśli opcja Wyślij automatycznie jest włączona. Gdy puścisz obok przycisku, wypowiedź zostanie odrzucona. Czytanie na głos zaczyna się szybciej przy wolnym serwerze, a połączenie mówi w twoim języku, dlaczego nie może się zacząć lub się skończyło.",
-          "icon": "polish"
-        },
-        {
-          "text": "Open WebUI: miejsce dla nowych czatów wybierzesz w Ustawieniach › Czaty › Folder nowych czatów albo opcją Użyj dla nowych czatów w menu folderu. Z Open WebUI 0.13.4 lub nowszym możesz pisać w czacie, który ktoś ci udostępnił, jeśli zezwala na odpowiedzi. Gdy nie da się wczytać modeli twojego serwera, wiadomość mówi o tym od razu. Jeśli sesja twojego proxy logowania się skończyła, oczekująca wiadomość mówi o tym i proponuje Zaloguj się ponownie przez proxy.",
-          "icon": "direct"
-        },
-        {
-          "text": "Hermes: to, co mówi przed użyciem narzędzia, zostaje w odpowiedzi, a jego myślenie także, jeśli twój Hermes je pokazuje. Tekst zaczęty w czacie Hermes jest po ponownym uruchomieniu znów na miejscu, Pokoje z czymś nowym mają kropkę, a narzędzie, które zawiodło, mówi o tym w twoim języku. Gdy skończy się twoje logowanie w Hermes ze stroną logowania, aplikacja mówi o tym i proponuje Zaloguj się ponownie.",
+          "text": "Przeczytaj, jeśli używasz Hermes: w wersji 4.4.0 po otwarciu czatu Hermes i powrocie następna wiadomość w poprzednim czacie trafiała do Hermes, a wraz z nią cała wcześniejsza rozmowa z tego czatu. To już naprawione, a każdy czat znów ma swój własny model.",
           "icon": "hermes"
         },
         {
-          "text": "Odpowiedzi i kolory: wzory są rysowane także w myśleniu modelu i w linkach, zostają na swojej liście lub w tabeli, a macierze już się nie rozpadają. Bloki kodu na listach i w cytatach trzymają swoje miejsce, a kopiowanie daje kod dokładnie taki jak w odpowiedzi. Kopiuj z myśleniem w menu Więcej odpowiedzi zabiera też myślenie modelu. Na Androidzie 12 i nowszym opcja Kolory urządzenia w Ustawieniach › Wygląd nadaje Conduit kolory twojej tapety.",
+          "text": "Odpowiedzi: słowa pojawiają się równo, a nie skokami, z każdym serwerem i modelem. Po ostatnim słowie nic się już nie przesuwa, a wcześniejsze wiadomości nie znikają na chwilę, gdy pytasz ponownie lub edytujesz pytanie. Odpowiedź rozpoczęta na innym urządzeniu toczy się dalej w otwartym czacie. Wzory są rysowane także w myśleniu modelu, a Kopiuj z myśleniem jest w menu Więcej odpowiedzi.",
           "icon": "polish"
         },
         {
-          "text": "Konta: gdy twój serwer LibreChat przejdzie na https, zaloguj się tam, a konto przeniesie się razem z czatami i szkicami. Zmiana konta prowadzi prosto do następnego, a oczekujące wiadomości są w swoich czatach, gdy wracasz. Wylogowanie najpierw mówi, czy zostaną usunięte czaty lub notatki, które są tylko na tym urządzeniu. Jeśli powiadomienia są włączone na twoim koncie, a na tym urządzeniu nigdy o nie nie zapytano, Conduit zapyta raz, czy może je wysyłać.",
+          "text": "Od razu: gdy naciskasz Wyślij, wiadomość jest już w czacie, a pole wiadomości jest puste. Przypinanie, przenoszenie, zmiana nazwy, archiwizowanie i usuwanie czatów, zmiany w folderach oraz reakcje, edycje i wiadomości w kanałach widać natychmiast. Jeśli serwer coś odrzuci, zmiana się cofa, a aplikacja o tym mówi.",
           "icon": "direct"
+        },
+        {
+          "text": "Niewysłane wiadomości: pliki, strony, notatki i wiedza dodane do wiadomości są po ponownym uruchomieniu nadal przy niej, razem z tekstem. Wiadomości, które czekały za odpowiedzią lub których LibreChat albo Hermes jeszcze nie dostał, wracają do pola wiadomości swojego czatu i wychodzą, gdy je wyślesz. Czaty tymczasowe i czaty udostępnione ci przez kogoś ich nie zachowują.",
+          "icon": "direct"
+        },
+        {
+          "text": "Głos i kolory: włącz opcję Przytrzymaj, aby mówić w Ustawieniach › Głos i trzymaj przycisk mikrofonu, gdy mówisz. Puszczenie przycisku w połączeniu typu Standardowe wysyła to, co mówisz, a przy dyktowaniu wstawia to do pola wiadomości. Gdy puścisz obok przycisku, wypowiedź zostanie odrzucona. Na Androidzie 12 i nowszym opcja Kolory urządzenia w Ustawieniach › Wygląd nadaje Conduit kolory twojej tapety.",
+          "icon": "polish"
+        },
+        {
+          "text": "Open WebUI i konta: miejsce dla nowych czatów wybierzesz w Ustawieniach › Czaty › Folder nowych czatów. Z Open WebUI 0.13.4 lub nowszym możesz pisać w czacie, który ktoś ci udostępnił, jeśli zezwala na odpowiedzi. Gdy twój serwer LibreChat przejdzie na https, zaloguj się tam, a konto przeniesie się razem z tobą. Serwer, z którym łączysz się przez Tailscale wbudowany w Conduit, znów odpowiada po tym, jak Conduit był w tle. Wylogowanie najpierw mówi, czy zostaną usunięte czaty lub notatki, które są tylko na tym urządzeniu.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: odpowiedź trwa dalej, gdy zamkniesz aplikację, i jest na miejscu, gdy wrócisz, z przyciskiem zatrzymania i z tym, o co Hermes pyta. To, co mówi przed użyciem narzędzia, zostaje w odpowiedzi, a jego myślenie także, jeśli twój Hermes je pokazuje. Pokoje z czymś nowym mają kropkę. Gdy skończy się twoje logowanie w Hermes ze stroną logowania, aplikacja proponuje Zaloguj się ponownie.",
+          "icon": "hermes"
         }
       ]
     }

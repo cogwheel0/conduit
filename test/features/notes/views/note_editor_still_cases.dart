@@ -198,7 +198,7 @@ void _stillCases({
       'takes that page away', (tester) async {
     Map<String, dynamic> note(List<String> pages) => _noteJson(
       writeAccess: false,
-      md: md,
+      md: pages.length == 1 ? '${pages.single}\n\n$md' : md,
       pages: [
         for (final id in pages)
           {

@@ -30,6 +30,7 @@ final class EditGateway {
   EditGateway({this.authority = false}) {
     when(() => channel.ready).thenAnswer((_) async {
       if (isGone) throw const SocketException('Connection refused');
+      if (refusesToConnect case final error?) throw error;
     });
     when(() => channel.stream).thenAnswer((_) {
       if (isGone) return incoming.stream;
@@ -97,6 +98,9 @@ final class EditGateway {
 
   /// Nothing listens there any more: [leave].
   bool isGone = false;
+
+  /// What the next socket is refused with, of a gateway that is there.
+  Object? refusesToConnect;
 
   /// Its socket closes, and no other is made. What it stored can't be read either,
   /// unless [history] can.

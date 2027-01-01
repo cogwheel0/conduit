@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/answer_arrival.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_pause_controller.dart';
+import 'package:conduit_core/network/unanswered.dart';
 import 'package:test/test.dart';
 
 typedef _Sent = ({
@@ -242,6 +245,54 @@ void main() {
       check(pause.failed).isFalse();
       check(sent).length.equals(2);
       check(sent.last.decisions!.keys).deepEquals(['call-a', 'call-b']);
+    });
+
+    test('an answer that may have arrived is only sent again as it is',
+        () async {
+      Object? failure = const LibreChatApiException(
+        message: 'No answer.',
+        unanswered: UnansweredRequest.mayHaveArrived,
+      );
+      final (:pause, :sent) = _pause(_tools, failWith: () => failure);
+      await pause.decide(
+        'call-a',
+        const LibreChatToolDecisionInput(LibreChatToolDecision.approve),
+      );
+      Future<LibreChatPauseStep> decideLast(LibreChatToolDecision decision) =>
+          pause.decide(
+            'call-b',
+            LibreChatToolDecisionInput(decision, responseText: 'Seven'),
+          );
+      check(
+        await decideLast(LibreChatToolDecision.respond),
+      ).equals(LibreChatPauseStep.unsure);
+      check(pause.failed).isFalse();
+      check(
+        await decideLast(LibreChatToolDecision.reject),
+      ).equals(LibreChatPauseStep.busy);
+      check(sent).length.equals(1);
+
+      // Sent again, it never went out: nothing more is known of the first.
+      failure = const LibreChatApiException(
+        message: 'No connection.',
+        unanswered: UnansweredRequest.neverSent,
+      );
+      check(await pause.sendAgain()).equals(LibreChatPauseStep.unsure);
+      check(pause.failed).isTrue();
+      check(
+        await decideLast(LibreChatToolDecision.reject),
+      ).equals(LibreChatPauseStep.busy);
+      check(sent).length.equals(2);
+
+      // It had.
+      failure = const PromptAlreadySettled();
+      check(await pause.sendAgain()).equals(LibreChatPauseStep.settled);
+      check(pause.unsure).isFalse();
+      check(sent).length.equals(3);
+      check(
+        sent.last.decisions!['call-b']!.decision,
+      ).equals(LibreChatToolDecision.respond);
+      check(await pause.sendAgain()).equals(LibreChatPauseStep.busy);
     });
 
     test('nothing more is taken while the answer goes out, or once it has',

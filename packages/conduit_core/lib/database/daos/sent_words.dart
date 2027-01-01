@@ -233,6 +233,7 @@ extension SentWordsRows on AppDatabase {
     required bool takes,
     String? picked,
     String? model,
+    String? typedFrom,
   }) => transaction(() async {
     final resolved = await composerDraftsDao.resolveChatId(scope, chatId);
     if (await composerDraftsDao.chatGone(scope, resolved)) return;
@@ -254,18 +255,25 @@ extension SentWordsRows on AppDatabase {
       ?picked,
       ?model,
     ]);
-    if (takes) await _take(scope, resolved, words);
+    if (takes) await _take(scope, resolved, words, typedFrom: typedFrom);
     if (takes && withItems) await composerItemsDao.discardChat(scope, resolved);
   });
 
-  /// [words] are out of the draft [scope]/[chatId], unless that is newer.
-  Future<void> _take(String scope, String chatId, SentWords words) async {
+  /// [words] are out of the draft [scope]/[chatId], unless that is newer, or says
+  /// [typedFrom]: what they were typed from.
+  Future<void> _take(
+    String scope,
+    String chatId,
+    SentWords words, {
+    String? typedFrom,
+  }) async {
     // Stored a moment after it is typed, the draft can be behind the message.
     final draft = await composerDraftsDao.readDraft(scope, chatId);
     final typed = draft?.content.trim();
     if (draft != null &&
         typed != null &&
-        (words.text.startsWith(typed) ||
+        (typed == typedFrom?.trim() ||
+            words.text.startsWith(typed) ||
             // A plain draft has what was picked by its name.
             words.plain &&
                 draftWithMessages('', [words.text], plain: true)
@@ -364,6 +372,19 @@ extension SentWordsRows on AppDatabase {
           ...items.where((item) => !StoredComposerModel.isOne(item)),
         ]);
         return true;
+      });
+
+  /// Message [id] has [items] beside its words, too, if it is still kept.
+  Future<void> addSentItems(String id, List<String> items) =>
+      transaction(() async {
+        final row = await (select(
+          composerDrafts,
+        )..where((row) => _isOf(row.scope, id))).getSingleOrNull();
+        if (row == null) return;
+        await composerItemsDao.replace(row.scope, row.chatId, [
+          ...await composerItemsDao.read(row.scope, row.chatId),
+          ...items,
+        ]);
       });
 
   /// Tells more of message [id], if it is still kept.

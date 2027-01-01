@@ -22,7 +22,8 @@ import '../../../shared/services/navigation_service.dart';
 import '../../calendar/calendar_text.dart';
 import '../../calendar/views/calendar_event_editor.dart'
     show showCalendarEventEditor, tellCalendarEventNotSaved;
-import '../../calendar/views/calendar_format.dart' show calendarErrorText;
+import '../../calendar/views/calendar_format.dart'
+    show calendarErrorText, calendarRefusedText;
 import '../../navigation/providers/conversation_selection_provider.dart';
 import '../../navigation/providers/sidebar_providers.dart';
 import '../../workspace/widgets/workspace_access_grants.dart';
@@ -656,14 +657,27 @@ class CalendarSettingsPages extends SettingsPageModule {
     view.error = null;
     // Noted as it is known, not once the page is drawn: a newer press takes it
     // away again.
+    final answered = _notifier.respond(state.shown, status, owner: owner);
+    final (calendar, answer) = (_notifier, _notifier.answersTo(state.shown.id));
     final reply = view.replies
-        .follow(_notifier.respond(state.shown, status, owner: owner))
-        .then((refused) {
+        .follow(answered)
+        .then((refused) async {
           if (refused == null) return;
-          view.error = calendarErrorText(
+          if (_current(owner) && identical(_events[view.event.key], view)) {
+            view.error = calendarErrorText(
+              l10n,
+              refused,
+              fallback: l10n.calendarRsvpFailed,
+            );
+            return;
+          }
+          await _sayRefused(
             l10n,
+            owner,
+            l10n.calendarRsvpRefused,
+            state.shown,
             refused,
-            fallback: l10n.calendarRsvpFailed,
+            isLatest: () => calendar.answersTo(state.shown.id) == answer,
           );
         });
     await _drawEvent(l10n, view);
@@ -678,29 +692,39 @@ class CalendarSettingsPages extends SettingsPageModule {
     if (owner == null || state.busy || !state.canEdit) return;
     // Gone from the month at once, and its page with it.
     final deleted = _notifier.deleteEvent(state.shown, owner: owner);
-    unawaited(_tellNotDeleted(l10n, owner, deleted));
+    unawaited(
+      deleted.then(
+        (_) {},
+        onError: (Object error) =>
+            _sayRefused(l10n, owner, l10n.deleteRefused, state.shown, error),
+      ),
+    );
     _events.remove(view.event.key);
     await _surface.closeDetail(calendarEventPageId(view.event.key));
   }
 
-  Future<void> _tellNotDeleted(
+  /// Says what was refused, with the name of [event], of which nothing is shown any
+  /// more: over Settings, or over the app once that closed. Another account signed
+  /// in since is told nothing, nor is what isn't the latest by then.
+  Future<void> _sayRefused(
     AppLocalizations l10n,
     CalendarOwner owner,
-    Future<void> deleted,
-  ) async {
-    try {
-      await deleted;
-    } catch (error) {
-      if (!_current(owner)) return;
-      await _surface.ask(
-        title: calendarErrorText(
-          l10n,
-          error,
-          fallback: l10n.calendarEventDeleteFailed,
-        ),
-        actions: [NativeSheetAlertAction('ok', l10n.ok)],
-      );
-    }
+    String Function(String name) sentence,
+    CalendarEventModel event,
+    Object error, {
+    bool Function()? isLatest,
+  }) async {
+    final calendar = _notifier;
+    bool isMeant() =>
+        calendar.isCurrentOwner(owner) && (isLatest?.call() ?? true);
+    if (!isMeant()) return;
+    await _surface.say(
+      l10n,
+      calendarRefusedText(l10n, sentence, event, error),
+      isError: true,
+      foreignWords: true,
+      whileMeant: isMeant,
+    );
   }
 
   // -- The event editor ----------------------------------------------------

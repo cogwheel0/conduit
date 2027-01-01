@@ -40,8 +40,10 @@ pub const WEB_SIGN_IN_TIMEOUT: Duration = Duration::from_secs(600);
 pub enum Nav {
     /// The sign-in's callback: cancelled, and handed to the daemon.
     Callback,
-    /// Never loaded, and the sign-in goes on: another loopback address or
-    /// port, a file, data or script URL, or an app's own scheme.
+    /// Never loaded: another loopback address or port, a file, data or script
+    /// URL, or an app's own scheme. The sign-in goes on, unless the page itself
+    /// was to go to a web address: its window ends then, as for a page that
+    /// can't be loaded.
     Block,
     /// An ordinary web page: the server's or the identity provider's.
     Allow,
@@ -226,6 +228,8 @@ pub enum WebSignInOutcome {
     ServersUnread,
     /// As [`super::SsoOutcome::NotLoaded`].
     NotLoaded,
+    /// As [`super::SsoOutcome::Blocked`].
+    Blocked(String),
     Failed(String),
 }
 
@@ -234,6 +238,7 @@ impl From<super::NoPage> for WebSignInOutcome {
         match why {
             super::NoPage::ServersUnread => Self::ServersUnread,
             super::NoPage::NotLoaded => Self::NotLoaded,
+            super::NoPage::Blocked(host) => Self::Blocked(host),
             super::NoPage::Rule(why) => Self::Failed(why),
         }
     }

@@ -44,8 +44,8 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 use crate::views::forms::{
-    self, HeaderError, HeaderRow, field, form_error, form_group, form_note, form_row, header_rows,
-    headers_edit, headers_from_rows, normalize_url,
+    self, HeaderError, HeaderRow, field, form_error, form_group, form_note_answered, form_row,
+    header_rows, headers_edit, headers_from_rows, normalize_url,
 };
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
@@ -306,6 +306,7 @@ impl McpServerSheet {
     }
 
     pub fn test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if !self.can_save(cx) {
             return;
         }
@@ -338,6 +339,7 @@ impl McpServerSheet {
     /// Saves; with `then_connect`, signs in once saved (Connect in
     /// Browser on a server not saved as it stands).
     pub fn save_and(&mut self, then_connect: bool, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if !self.can_save(cx) {
             return;
         }
@@ -403,6 +405,7 @@ impl McpServerSheet {
 
     /// Connect in Browser: saved as it stands first.
     pub fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.connecting {
             return;
         }
@@ -994,7 +997,9 @@ impl Render for McpServerSheet {
             .when_some(self.error.clone(), |d, e| {
                 d.child(form_error("mcp-error", e, cx))
             })
-            .when_some(note, |d, (text, ok)| d.child(form_note(text, ok, cx)))
+            .when_some(note, |d, (text, ok)| {
+                d.child(form_note_answered(text, ok, 0, cx))
+            })
     }
 }
 

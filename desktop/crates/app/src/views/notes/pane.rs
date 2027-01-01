@@ -85,7 +85,7 @@ type MenuBuilder = Rc<dyn Fn(&mut Window, &mut App) -> NativeMenu>;
 pub const NOTE_PANE_CONTEXT: &str = "NotePane";
 
 /// How long after the last writing in a page a change made elsewhere is shown
-/// in it.
+/// in it. The phones' `kNoteRest` is the same.
 const NOTE_REST: Duration = Duration::from_secs(30);
 /// The pause after an edit before it is saved (the phone's).
 const SAVE_DELAY: Duration = Duration::from_millis(800);

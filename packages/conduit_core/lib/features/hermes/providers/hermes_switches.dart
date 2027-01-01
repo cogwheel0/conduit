@@ -1,6 +1,7 @@
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/providers/unanswered_deletes.dart';
 import 'package:conduit_core/providers/unanswered_switches.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -16,6 +17,11 @@ class HermesSwitches {
   final toolsets = UnansweredSwitches<String>();
   final mcpServers = UnansweredSwitches<String>();
   final _notReloaded = <String>{};
+
+  /// The MCP servers being removed.
+  final mcpRemovals = UnansweredDeletes<String, HermesMcpServer>(
+    (server) => server.name,
+  );
 
   /// Turns toolset [name] on or off for new chats. Answers as
   /// [UnansweredSwitches.press].
@@ -59,5 +65,27 @@ class HermesSwitches {
       shows: (_) => shows(),
     );
     return (last: last, reloaded: !_notReloaded.contains(name));
+  }
+
+  /// Removes MCP server [name]: [shows] is called at once, and once more where it is
+  /// refused, which throws. Answers false where chats that are open may have it still.
+  Future<bool> removeMcpServer(
+    HermesDesktopApiService service,
+    String name, {
+    required void Function() shows,
+  }) async {
+    await mcpRemovals.press(
+      name,
+      send: () async {
+        _notReloaded.remove(name);
+        try {
+          await service.removeMcpServer(name);
+        } on HermesMcpNotReloadedException {
+          _notReloaded.add(name);
+        }
+      },
+      shows: shows,
+    );
+    return !_notReloaded.contains(name);
   }
 }

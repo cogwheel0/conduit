@@ -48,6 +48,7 @@ import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
+import 'package:conduit_core/sync/refused_folder_changes.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/search_index_build.dart';
 import 'package:conduit_core/sync/sends_ahead.dart';
@@ -846,6 +847,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
               : null,
           tell: (refusal, title) => _tellRefused(ref, refusal, title),
         ),
+        refusedFolders: ref._refusedFolders(db, _boundFolderLocks!, _boundClient!),
       ),
       NoteAdapter(pull: notePull, push: notePush),
     ];
@@ -1059,8 +1061,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   }
 
   /// The notes the server no longer has leave this device, asked for now that
-  /// one was found gone.
-  Future<void> letGoneNotesGo() => _whileOpen(() => _letGoneNotesGo(ref));
+  /// one was found gone: [found] first, if it is known.
+  Future<void> letGoneNotesGo({String? found}) =>
+      _whileOpen(() => _letGoneNotesGo(ref, found));
 
   /// Manual pull-to-refresh deletion reconcile (bypasses the 24h throttle) for
   /// both chats and notes. Safe to call ad hoc; no-op until db/client are ready.

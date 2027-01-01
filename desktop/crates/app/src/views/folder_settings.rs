@@ -38,6 +38,7 @@ use crate::views::settings::controls;
 use crate::views::sheet::{self, SheetBody};
 
 mod knowledge;
+pub mod refused;
 mod renaming;
 
 use knowledge::{KnowledgePicker, KnowledgePickerEvent};
@@ -334,6 +335,7 @@ impl FolderSettingsSheet {
                         Ok(settings) => s.adopt(settings, window, cx),
                         Err(e) => {
                             log::warn!("folders.get: {e}");
+                            s.chosen = None;
                             s.failure = Some(failure_text(&e, &cx.l10n().clone()));
                             cx.notify();
                         }
@@ -388,6 +390,7 @@ impl FolderSettingsSheet {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if !self.can_save() || self.renames(window, cx) {
             return;
         }
@@ -429,7 +432,8 @@ impl FolderSettingsSheet {
                             if e.code.as_str() == "resource.conflict" {
                                 s.name_is_taken(window, cx);
                             } else {
-                                s.failure = Some(failure_text(&e, &l10n));
+                                s.failure = Some(not_changed_text(&e, &s.initial.name, &l10n));
+                                sheet::scroll_to(0., cx);
                             }
                         }
                     }
@@ -966,6 +970,14 @@ fn failure_text(e: &conduit_protocol::RpcError, l10n: &L10n) -> String {
     }
 }
 
+/// Why a change of `folder` was not saved.
+fn not_changed_text(e: &conduit_protocol::RpcError, folder: &str, l10n: &L10n) -> String {
+    match e.code {
+        conduit_protocol::ErrorCode::ServerError => l10n.folder_change_refused(folder),
+        _ => failure_text(e, l10n),
+    }
+}
+
 impl SheetBody for FolderSettingsSheet {
     fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
         let _ = window;
@@ -974,7 +986,7 @@ impl SheetBody for FolderSettingsSheet {
 
     /// Also until what was chosen before is filled in: it is not to be lost to a Quit.
     fn busy(&self, _: &App) -> bool {
-        self.saving || (self.chosen.is_some() && self.failure.is_none())
+        self.saving || self.chosen.is_some()
     }
 
     fn unsaved(&self, _: &App) -> bool {
@@ -1134,6 +1146,13 @@ impl Render for FolderSettingsSheet {
                 .into_any_element(),
             );
         }
+        // Below what is mostly changed: at its end it would be out of sight.
+        if let Some(failure) = &self.failure {
+            body.push(
+                forms::form_error("folder-settings-failure", failure.clone(), cx)
+                    .into_any_element(),
+            );
+        }
         if settings.can_edit_system_prompt {
             body.push(
                 grouped_section(
@@ -1158,12 +1177,6 @@ impl Render for FolderSettingsSheet {
             body.push(controls::note_row(l10n.folder_project_read_only(), cx));
         }
         body.extend(self.overview_sections(&l10n, cx));
-        if let Some(failure) = &self.failure {
-            body.push(
-                forms::form_error("folder-settings-failure", failure.clone(), cx)
-                    .into_any_element(),
-            );
-        }
         div()
             .id("folder-settings")
             .w_full()

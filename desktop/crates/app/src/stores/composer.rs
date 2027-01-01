@@ -54,7 +54,9 @@ mod aside;
 mod compare_with;
 mod comparison;
 mod draft_words;
+mod event;
 mod folder_pair;
+mod handed_over;
 mod kept_model;
 mod kind;
 mod lasting;
@@ -73,9 +75,11 @@ mod terminal_skills;
 mod whose;
 pub use aside::RequestTicket;
 pub use draft_words::DraftWords;
+pub use event::ComposerEvent;
 pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
+pub use no_model::{Composed, NoModel};
 pub use owed::WayHome;
 pub use whose::DraftsRead;
 pub(crate) mod tool_sign_in;
@@ -430,6 +434,8 @@ pub struct OneShot {
     pub along: Along,
     /// It came from outside ([`ComposerStore::from_outside`]).
     from_outside: bool,
+    /// None where no message box had it.
+    hermes: Option<owed::TakenUnder>,
 }
 
 impl OneShot {
@@ -559,6 +565,7 @@ impl OneShot {
                 sending: [first.along.sending, later.along.sending].concat(),
             },
             from_outside: later.from_outside,
+            hermes: owed::TakenUnder::both(first.hermes, later.hermes),
         };
         (text, merged)
     }
@@ -904,124 +911,6 @@ pub fn is_hermes_agent_id(id: &str) -> bool {
     id.starts_with("hermes:agent:")
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ComposerEvent {
-    /// The account in charge has other stored drafts now ([`same_drafts`]).
-    DraftsReplaced,
-    /// A file could not be added or uploaded (`id`: its chip, if it has
-    /// one; `https_only`: for the server's address, as
-    /// [`Retry::HttpsOnly`]; `said`: [`UploadError::said`]).
-    AttachmentFailed {
-        id: Option<u64>,
-        name: String,
-        https_only: Option<HttpsOnly>,
-        said: Option<Box<RpcError>>,
-    },
-    /// A file attached for another model (or held for another destination)
-    /// stays out of the next message, which goes elsewhere now: Try Again
-    /// attaches it for where it goes.
-    LeftOutForAnotherModel { id: u64, name: String },
-    /// Where the next message's files go could not be read: they wait,
-    /// and it is asked again.
-    VerdictUnavailable,
-    /// Files were offered in a Hermes chat whose connection takes none (an
-    /// API server, an older gateway).
-    HermesFilesRefused,
-    /// Files were offered for a Hermes agent in a chat that is not a Hermes
-    /// chat of its own: stored on its server, with its files.
-    HermesFilesOnlyInHermesChats,
-    /// Files were offered for a message the core says would be refused
-    /// ([`Files::Refused`]).
-    FilesRefusedForMessage,
-    /// The same, as it would start a temporary chat the account may not have.
-    FilesRefusedForTemporaryChat,
-    /// Files were refused, as the account may add none.
-    FilesNotAllowed,
-    /// A file for a Direct (or Apple) model was refused by the core's limits
-    /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
-    DirectFileRefused {
-        id: u64,
-        name: String,
-        reason: String,
-        limit: Option<u64>,
-    },
-    /// Something is wrong with a file itself ([`Refusal::File`]).
-    FileRefused {
-        id: u64,
-        name: String,
-        reason: String,
-        limit: Option<u64>,
-    },
-    /// A comparison was chosen beside a file held on this computer
-    /// ([`ComposerStore::compares_held_files`]): nothing was sent.
-    HeldFilesNotCompared,
-    /// Several models were chosen where only one may answer now: the message
-    /// went to `answers`, the first of them.
-    ComparisonOff { answers: String },
-    /// An MCP item's text was given up: the field holds too much for it.
-    ContentTooLarge,
-    /// A folder saved models to compare that can't all be used: its new chat
-    /// starts with fewer of them.
-    FolderModelsLeftOut,
-    /// The message may not be queued ([`ComposerStore::queueable`]) and stays
-    /// in the box until the answer ends, or (`waits`) has been sent.
-    KeptForAnswer { waits: bool },
-    /// `#` context (`names`: knowledge bases, then notes, files and pages)
-    /// stays out of the next message, whose model takes none
-    /// ([`ComposerStore::context_left_out`]): Send waits for its removal.
-    ContextLeftOut { names: Vec<String> },
-    /// The context left out goes with the message again, or is gone: what
-    /// [`Self::ContextLeftOut`] said goes too.
-    ContextBack,
-    /// A file's chip left the composer (removed, sent, tried again, or its
-    /// draft gone): what was said about it goes too.
-    FileGone { id: u64 },
-    /// A tool's sign-in did not finish (no error: no window to show it in).
-    ToolSignInFailed(Option<RpcError>),
-    /// A tool's sign-in page can't be shown: a list of saved servers could
-    /// not be read.
-    ToolSignInServersUnread,
-    /// Another sign-in began: what was said about the last goes.
-    ToolSignInBegun,
-    /// `models.setControl` or `models.setReasoningEffort` was refused: the
-    /// picker shows what still goes out.
-    ControlNotSaved(String),
-    /// `models.select` was refused.
-    ModelNotSelected(String),
-    /// `models.setPinned` was refused: the model is as it was.
-    PinNotSaved,
-    /// Hermes didn't change its approval mode: the one it has, None when that
-    /// can't be read either.
-    ApprovalModeNotChanged { kept: Option<String> },
-    /// The chat's models couldn't be read, and none are held for it.
-    ModelsNotRead(conduit_protocol::ErrorCode, Option<String>),
-    /// Send, in a new chat that has no model: whether there is one to choose.
-    NoModelChosen { any: bool },
-    /// Send, while a file waits for a model, in a chat whose own is gone.
-    OwnModelGone,
-    /// The chat has a model by now: what was said of it goes.
-    ModelChosen,
-    /// Another change of the approval mode was asked for: what was said of
-    /// the last one is over.
-    ApprovalModeChangeBegun,
-    /// What came from outside is left for another chat: the box still shows it
-    /// ([`ComposerStore::leave_mentions`]).
-    OutsideLeft,
-    /// Another chat's draft is now the composer's: what it showed goes.
-    DraftSwitched,
-    /// The draft for [`DraftKey`] was read: the composer shows it.
-    DraftLoaded { key: DraftKey, words: DraftWords },
-    /// The draft read ended, however it ended (read, failed, another chat
-    /// or account): what waited for it goes on. After [`Self::DraftLoaded`]
-    /// when it was read.
-    DraftReadEnded,
-    /// New Chat shows this text now, in place of what the box holds: its draft
-    /// that was put aside, or what came from outside.
-    DraftBack(String, Vec<ComposerMentionDto>),
-    /// A file, a knowledge base or a page was removed by hand.
-    ItemRemoved,
-}
-
 /// One of LibreChat's composer switches.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LibreChatTool {
@@ -1084,6 +973,8 @@ pub struct ComposerStore {
     looks_for_model: bool,
     /// [`ComposerEvent::NoModelChosen`] was said, and is not taken back yet.
     said_no_model: bool,
+    /// Send in a new chat without a model asks the servers for one.
+    model_ask: Option<no_model::ModelAsk>,
     /// The chat, model and new chat's folder the options shown answered
     /// ([`Self::options_key`]): Regenerate and the other agent-chat rules
     /// follow the options of the chat and model on screen, and a folder's
@@ -1366,6 +1257,7 @@ impl ComposerStore {
             list_failed: None,
             looks_for_model: false,
             said_no_model: false,
+            model_ask: None,
             options_for: None,
             mention_route: None,
             _mention_route: None,
@@ -1654,6 +1546,7 @@ impl ComposerStore {
         self.read_what_waited(cx);
         self.hold_gateway_files_again();
         self.forget_models();
+        self.ask_this_daemon(cx);
         cx.notify();
         self.refresh_models(cx);
         // An `@` model's verdict asked of the last session is dropped when it
@@ -1719,6 +1612,7 @@ impl ComposerStore {
                             s.look_for_model(cx);
                         }
                         s.model_may_have_come(cx);
+                        s.model_ask_listed(cx);
                     }
                     Err(e) => {
                         log::warn!("models.list: {e}");
@@ -1730,6 +1624,7 @@ impl ComposerStore {
                             let reason = e.args.get("reason").cloned();
                             cx.emit(ComposerEvent::ModelsNotRead(e.code.clone(), reason));
                         }
+                        s.model_ask_listed(cx);
                     }
                 });
             }),
@@ -2117,6 +2012,7 @@ impl ComposerStore {
         self.show_folder_pair();
         self.comparison_changed(cx);
         self.models_for = Some(query);
+        self.begin_once_shown();
         self.keep_picker_list();
         self.list_failed = None;
         self.follow_model_options(cx);
@@ -2313,8 +2209,13 @@ impl ComposerStore {
         self.image_generation &= options.image_generation;
         // A choice made stays visible to be turned off, with why it will not
         // run ([`Self::code_interpreter_block`]), as mobile's pill does; it
-        // goes only where no Open WebUI turn will take it.
-        if !options.code_interpreter && options.code_interpreter_block.is_none() {
+        // goes only where no Open WebUI turn will take it, and for good with a
+        // terminal, as in Open WebUI and on the phones.
+        let terminal = matches!(
+            options.code_interpreter_block.as_deref(),
+            Some("terminalActive" | "terminalFixed")
+        );
+        if terminal || !options.code_interpreter && options.code_interpreter_block.is_none() {
             self.code_interpreter = false;
         }
         let librechat = self.librechat_tools();
@@ -2364,6 +2265,7 @@ impl ComposerStore {
     /// Another Hermes connection is in use (or Hermes was turned off or
     /// on): its commands, completions and approval mode are read anew.
     pub fn hermes_connection_changed(&mut self, cx: &mut Context<Self>) {
+        self.forget_hermes_drafts(cx);
         self.hold_gateway_files_again();
         // Verdicts read of the last connection are not this one's: asked again.
         self.mention_route = None;
@@ -3168,6 +3070,7 @@ impl ComposerStore {
 
     pub fn remove_context(&mut self, id: &str, cx: &mut Context<Self>) {
         self.context.retain(|c| c.id != id);
+        self.box_emptied(cx);
         self.say_context_left_out(cx);
         cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
@@ -3184,6 +3087,7 @@ impl ComposerStore {
 
     pub fn remove_knowledge(&mut self, id: &str, cx: &mut Context<Self>) {
         self.knowledge.retain(|k| k.id != id);
+        self.box_emptied(cx);
         self.say_context_left_out(cx);
         cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
@@ -4420,6 +4324,7 @@ impl ComposerStore {
             cx,
         );
         self.attachments.retain(|a| a.local_id != local_id);
+        self.box_emptied(cx);
         cx.emit(ComposerEvent::FileGone { id: local_id });
         cx.emit(ComposerEvent::ItemRemoved);
         self.end_finished_wait();
@@ -5213,7 +5118,7 @@ impl ComposerStore {
         cx: &mut Context<Self>,
     ) {
         self.box_mentions = mentions;
-        self.box_says(text);
+        self.box_says(text, cx);
         if self.from_outside() {
             self.outside_changed(text, cx);
             return;
@@ -5259,6 +5164,7 @@ impl ComposerStore {
                     if kept && s.may_store(&words) {
                         s.save_now(&key, words.clone(), cx);
                         s.draft_saved = words;
+                        s.box_emptied(cx);
                     }
                 });
             }),
@@ -5286,56 +5192,6 @@ impl ComposerStore {
             sending: vec![sending],
             draft: (self.temporary && !stored.is_empty()).then_some((key, stored)),
         }
-    }
-
-    /// Takes attachments another window's composer hands over (Quick Ask's
-    /// Open in Conduit), under this window's ids.
-    pub fn adopt_attachments(&mut self, attachments: Vec<Attachment>, cx: &mut Context<Self>) {
-        for a in attachments {
-            let a = self.adopted(a);
-            self.attachments.push(a);
-        }
-        // Where this window's next message goes decides them.
-        self.release_held(cx);
-        cx.notify();
-    }
-
-    /// `used`, for a box that has back whatever was sent from it: whichever
-    /// composition that was, it is of the one shown now.
-    pub fn for_this_box(&self, mut used: OneShot) -> OneShot {
-        if self.takes_back(&used) {
-            used.draft = self.draft_round;
-        }
-        used
-    }
-
-    /// `used` up in another window's composer, under this one's ids: that has let go
-    /// of it.
-    pub fn take_over(&mut self, used: OneShot) -> OneShot {
-        let files = used.attachments.into_iter().map(|a| self.adopted(a));
-        OneShot {
-            attachments: files.collect(),
-            scope: self.scope,
-            draft: 0,
-            along: Along::default(),
-            from_outside: false,
-            ..used
-        }
-    }
-
-    fn adopted(&mut self, mut a: Attachment) -> Attachment {
-        self.next_id += 1;
-        a.local_id = self.next_id;
-        // Held under another composer's rounds: held again here (under
-        // the same hold key, so the daemon keeps one copy).
-        if a.to == Some(UploadTo::HermesGateway)
-            && a.bytes.is_some()
-            && matches!(a.state, UploadState::Done { .. })
-        {
-            a.attempt = 1;
-            a.state = UploadState::Reading;
-        }
-        a
     }
 
     /// The uploaded attachments, taken out of this composer.
@@ -5370,6 +5226,7 @@ impl ComposerStore {
             folder_changed: self.folder_changed(),
             along: Along::default(),
             from_outside: self.from_outside(),
+            hermes: Some(self.taken_now()),
         }
     }
 
@@ -5381,6 +5238,7 @@ impl ComposerStore {
             scope: self.scope,
             draft: self.draft_round,
             from_outside: self.from_outside(),
+            hermes: Some(self.taken_now()),
             ..OneShot::default()
         }
     }
@@ -6199,6 +6057,7 @@ mod tests {
 
     fn laid_out() -> ModelList {
         ModelList {
+            account_unread: false,
             show_image_generation_model: false,
             models: vec![
                 summary("a", true),
@@ -9283,31 +9142,6 @@ mod tests {
                 s.take_turn(vec![], cx).unwrap().filter_ids,
                 vec!["tidy".to_string()]
             );
-            // The interpreter: on only where offered, off always.
-            s.toggle_code_interpreter(cx);
-            assert!(!s.code_interpreter);
-            s.set_options(
-                ComposerOptions {
-                    code_interpreter: true,
-                    ..Default::default()
-                },
-                cx,
-            );
-            s.toggle_code_interpreter(cx);
-            assert!(s.code_interpreter);
-            // It stays chosen, with why, where it will not run.
-            s.set_options(
-                ComposerOptions {
-                    code_interpreter: false,
-                    code_interpreter_block: Some("unsupportedEngine".into()),
-                    ..Default::default()
-                },
-                cx,
-            );
-            assert!(s.code_interpreter);
-            assert_eq!(s.code_interpreter_block(), Some("unsupportedEngine"));
-            s.toggle_code_interpreter(cx);
-            assert!(!s.code_interpreter);
         });
     }
 
@@ -9989,8 +9823,7 @@ mod tests {
     }
 
     /// The daemon holds a Hermes chat's files in memory: after a reconnect
-    /// (perhaps a new daemon) or on another Hermes connection, a file it held
-    /// is held again from the bytes kept here, without a Try Again, once
+    /// (perhaps a new daemon) a file it held is held again from the bytes kept here, without a Try Again, once
     /// the chat's options say the gateway takes files.
     #[gpui_kit::test]
     fn gateway_files_are_held_again_after_a_reconnect(cx: &mut TestAppContext) {
@@ -10016,14 +9849,12 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 2);
 
+        // Another connection doesn't get what was attached under the last one.
         store.update(cx, |s, cx| s.hermes_connection_changed(cx));
         cx.run_until_parked();
-        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 3);
+        assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 2);
         assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
-        store.read_with(cx, |s, _| {
-            assert!(!s.uploading());
-            assert_eq!(s.file_ids(), ["hermes-local:held-Tide table.txt"]);
-        });
+        store.read_with(cx, |s, _| assert!(s.attachments.is_empty()));
     }
 
     /// An Open WebUI chat whose message goes to an `@` Hermes agent, on a
@@ -10243,10 +10074,10 @@ mod tests {
         });
     }
 
-    /// A retry scheduled by a gateway upload that failed before the
-    /// connection changed does not start the next connection's retry early.
+    /// A retry scheduled by a gateway upload that failed before a reconnect
+    /// does not start the next daemon's retry early.
     #[gpui_kit::test]
-    fn a_retry_from_before_a_connection_change_waits_its_own_turn(cx: &mut TestAppContext) {
+    fn a_retry_from_before_a_reconnect_waits_its_own_turn(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         hermes_files_options(&daemon, true);
         models_by_chat(
@@ -10282,10 +10113,10 @@ mod tests {
         let tried = || tries.load(std::sync::atomic::Ordering::SeqCst);
         assert_eq!(tried(), 1);
         cx.executor().advance_clock(Duration::from_secs(5));
-        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
-        assert_eq!(tried(), 2, "held again for the new connection");
-        // The first connection's retry comes due: the second's has not.
+        assert_eq!(tried(), 2, "held again for the new daemon");
+        // The first try's retry comes due: the second's has not.
         cx.executor().advance_clock(Duration::from_secs(5));
         cx.run_until_parked();
         assert_eq!(tried(), 2);
@@ -10338,11 +10169,10 @@ mod tests {
         });
     }
 
-    /// A gateway upload still running when another Hermes connection comes
-    /// into use names a file the next connection never held: its answer is
-    /// dropped, and the file is held again.
+    /// A gateway upload still running at a reconnect names a file the next
+    /// daemon never held: its answer is dropped, and the file is held again.
     #[gpui_kit::test]
-    fn a_gateway_upload_running_across_a_connection_change_is_held_again(cx: &mut TestAppContext) {
+    fn a_gateway_upload_running_across_a_reconnect_is_held_again(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
         hermes_files_options(&daemon, true);
         let asked: Arc<Mutex<Vec<(String, UploadTo)>>> = Arc::default();
@@ -10362,7 +10192,7 @@ mod tests {
         let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
-        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
         let first = gates.lock().unwrap().remove(0);
         let _ = first.send(uploaded("hermes-local:held-old"));
@@ -10370,7 +10200,7 @@ mod tests {
         store.read_with(cx, |s, _| {
             assert!(
                 !s.file_ids().contains(&"hermes-local:held-old".to_string()),
-                "the last connection's id is not sent"
+                "the last daemon's id is not sent"
             );
         });
         assert_eq!(sent_to(&asked, UploadTo::HermesGateway).len(), 2);
@@ -10671,7 +10501,7 @@ mod tests {
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
         fail_next.store(true, std::sync::atomic::Ordering::SeqCst);
-        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
         let id = store.read_with(cx, |s, _| {
             assert!(s.attachments[0].can_retry());
@@ -10877,7 +10707,7 @@ mod tests {
         assert!(tries[1].1 > tries[0].1, "the later try is newer");
     }
 
-    /// Progress from a gateway upload begun before a connection change does
+    /// Progress from a gateway upload begun before a reconnect does
     /// not overwrite the progress of the upload that holds the file again.
     #[gpui_kit::test]
     fn progress_from_a_superseded_gateway_upload_is_not_shown(cx: &mut TestAppContext) {
@@ -10909,7 +10739,7 @@ mod tests {
         let tides = a_file("Tide table.txt");
         store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tides), cx));
         cx.run_until_parked();
-        store.update(cx, |s, cx| s.hermes_connection_changed(cx));
+        store.update(cx, |s, cx| s.reconnected(cx));
         cx.run_until_parked();
         assert_eq!(progress.lock().unwrap().len(), 2);
         let old = progress.lock().unwrap()[0].clone();
@@ -11144,6 +10974,7 @@ mod tests {
     }
 
     mod approval;
+    mod code_interpreter;
     mod kept_model;
     mod lasting;
     mod left;

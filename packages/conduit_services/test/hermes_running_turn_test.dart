@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'
     show HermesSessionSummary;
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show hermesChatDrafts;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -39,6 +41,9 @@ void main() {
   late Future<void> Function() quit;
   late HermesService hermes;
   late HermesDesktopApiService Function() desktop;
+
+  /// Once this device has given what it keeps of the chat, as it does for each read.
+  late Future<void> Function() readsKept;
   late bool running;
   late List<Map<String, Object?>> rows;
   late List<Map<String, Object?>> prompts;
@@ -123,25 +128,33 @@ void main() {
     'steering': false,
   };
 
-  /// How much Hermes was asked, once it is asked nothing more: over some answers of its
-  /// own, which leave the app time to ask.
+  /// How much Hermes was asked, once all is answered and it is asked nothing more: over
+  /// some answers of its own, which leave the app time to ask.
   Future<int> asksNoMore() async {
     int asked() => gateway.calls.length + gateway.restCalls.length;
+    final first = asked();
     final client = HttpClient();
     addTearDown(client.close);
-    for (var tries = 0, quiet = 0, before = asked(); quiet < 10; tries++) {
-      check(because: 'it goes on asking', tries).isLessThan(200);
+    for (var quiet = 0, before = first; quiet < 10;) {
+      check(because: 'it goes on asking', asked() - first).isLessThan(100);
       final request = await client.get(
         '127.0.0.1',
         Uri.parse(gateway.baseUrl).port,
         '/api/status',
       );
       await (await request.close()).drain<void>();
-      quiet = asked() == before ? quiet + 1 : 0;
+      await readsKept();
+      final rests = gateway.unanswered == 0 && asked() == before;
+      quiet = rests ? quiet + 1 : 0;
       before = asked();
     }
     return asked();
   }
+
+  /// How often the chat's messages were asked for.
+  int reads() => gateway.restCalls
+      .where((call) => call.$2.path.endsWith('/messages'))
+      .length;
 
   /// A window opens the chat.
   Future<void> open() async {
@@ -169,12 +182,13 @@ void main() {
     frame('session.info', {'running': false, 'pending': <Object?>[]});
   }
 
+  /// Once the window has the running turn as [answer]. It is told of each change.
   Future<void> shows(String answer) async {
-    final wanted = ('assistant', answer, true);
-    for (var i = 0; i < 400 && (await shown()).last != wanted; i++) {
-      await pumpEventQueue();
+    while (true) {
+      final told = arrivals.stream.first..ignore();
+      if ((await shown()).last == ('assistant', answer, true)) return;
+      await told;
     }
-    check((await shown()).last).equals(('assistant', answer, true));
   }
 
   setUp(() async {
@@ -240,6 +254,10 @@ void main() {
     final container = runtime.container;
     desktop = () =>
         container.read(hermesApiServiceProvider)! as HermesDesktopApiService;
+    readsKept = () {
+      final (:scope, :store) = hermesChatDrafts(container.read, gateway.baseUrl);
+      return store.hasUnsettledEdits(scope, _chat);
+    };
     requests = UiRequestsService(events);
     runtime.window.uiRequests.attach(requests);
     hermes = HermesService(container, events: events);
@@ -759,12 +777,14 @@ void main() {
       ].join('\n\n');
       gateway.frame(numbered(10, 'message.delta', {'text': 'Now'}));
       await shows('$before\n\nNow');
-      final asked = await asksNoMore();
+      await asksNoMore();
+      final asked = reads();
       for (final (at, word) in ['the', 'ropes.'].indexed) {
         gateway.frame(numbered(11 + at, 'message.delta', {'text': ' $word'}));
         await shows('$before\n\nNow ${at == 0 ? 'the' : 'the ropes.'}');
       }
-      check(because: 'words ask for no read', await asksNoMore()).equals(asked);
+      await asksNoMore();
+      check(because: 'words ask for no read', reads()).equals(asked);
 
       // Stored now, they stand once.
       rows.add(row(15, 'assistant', 'Three boats are in, one is out.'));
@@ -955,8 +975,12 @@ void main() {
         () async {
       final kept = await beginsInTheOpenChat();
       if (away) {
+        // A proxy before it answers 503 for it, also to the turn's own next try.
+        final refused = gateway.refused.stream.first;
         gateway.refuseSockets = true;
         await gateway.dropSockets();
+        await refused;
+        await pumpEventQueue(times: 200);
       } else {
         for (final method in ['prompt.cancel', 'session.interrupt']) {
           gateway.answers[method] = (_) => const FakeRpcRefusal(5000, 'busy');
@@ -974,7 +998,7 @@ void main() {
       });
       if (away) {
         gateway.refuseSockets = false;
-        await desktop().readQueue('stored-1');
+        await gateway.onceBack(() => desktop().readQueue('stored-1'));
         kept.add({
           ...numbered(13, 'message.delta', {'text': ' Bell 3 rings.'}),
           'admission_id': 'adm-1',
@@ -1221,4 +1245,65 @@ void main() {
       (await shown()).skip(4),
     ).deepEquals([('user', 'And the ropes?', false), ('assistant', '', true)]);
   });
+
+  for (final steps in [1, 2]) {
+    test('gives way to one that waited, $steps steps stored by then', () async {
+      begins();
+      if (steps == 2) rows.add(row(15, 'assistant', 'Now the ropes.'));
+      Map<String, Object?> next(String status) => {
+        ...startedRow('adm-2', 'And the oars?'),
+        'sequence': 2,
+        'status': status,
+      };
+      pending.add(next('queued'));
+      await open();
+      final first = await event(ConduitEvents.turnStarted);
+      told.clear();
+
+      rows.add(row(16, 'assistant', 'The list is tidy.'));
+      frame('message.complete', {'text': 'The list is tidy.'});
+      pending = [next('queued')];
+      frame('session.info', {'running': false, 'pending': pending});
+      rows.add(row(17, 'user', 'And the oars?'));
+      pending = [next('started')];
+      gateway.frame({
+        'type': 'message.start',
+        'session_id': 'stored-1',
+        'admission_id': 'adm-2',
+        'payload': <String, Object?>{},
+      });
+      frame('session.info', {'running': true, 'pending': pending});
+      final second = await event(
+        ConduitEvents.turnStarted,
+        (it) => it['messageId'] != first.payload['messageId'],
+      );
+      await asksNoMore();
+      final both = [
+        ('user', 'Tidy the boat shed list.', false),
+        (
+          'assistant',
+          'I will look at it first.\n\n${steps == 2 ? 'Now the ropes.\n\n' : ''}'
+              'The list is tidy.',
+          false,
+        ),
+        ('user', 'And the oars?', false),
+      ];
+      check((await shown()).skip(2)).deepEquals([...both, ('assistant', '', true)]);
+      check(of(ConduitEvents.turnStarted)).length.equals(1);
+
+      running = false;
+      pending = [];
+      rows.add(row(18, 'assistant', 'Under the bench.'));
+      frame('message.complete', {'text': 'Under the bench.'});
+      frame('session.info', {'running': false, 'pending': <Object?>[]});
+      await event(
+        ConduitEvents.turnFinished,
+        (it) => it['messageId'] == second.payload['messageId'],
+      );
+      check(
+        (await shown()).skip(2),
+      ).deepEquals([...both, ('assistant', 'Under the bench.', false)]);
+      check(turns.isRunning(_chat)).isFalse();
+    });
+  }
 }
