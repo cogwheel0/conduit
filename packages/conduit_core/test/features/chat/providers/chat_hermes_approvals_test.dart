@@ -487,6 +487,12 @@ void main() {
       expect(waiting().given, 'session');
       expect(waiting().takesOnce, isTrue);
 
+      expect(
+        await resolveHermesApproval(container, waiting(), choice: 'deny'),
+        HermesDecisionAnswerOutcome.unsure,
+      );
+      expect(hermes.sent, hasLength(1));
+
       // It had arrived.
       hermes.refusal = HermesApiException(
         requestOptions: request,
@@ -505,16 +511,30 @@ void main() {
       expect(_stateOf(container), 'settled');
     });
 
-    test("an answer to a run that names no approval isn't sent again", () {
-      final container = _open([_asking()], service: _Hermes());
+    test("no answer goes out after it to a run that names no approval, not even "
+        'the same one', () async {
+      final hermes = _Hermes()
+        ..refusal = DioException(
+          requestOptions: RequestOptions(path: '/v1/runs/run-1/approval'),
+          type: DioExceptionType.receiveTimeout,
+        );
+      final container = _open([_asking()], service: hermes);
       _startRun(container);
-      expect(
-        pendingHermesApprovalOf(
-          container,
-          container.read(chatMessagesProvider).single,
-        )!.takesOnce,
-        isFalse,
-      );
+      for (final choice in ['once', 'once', 'deny']) {
+        expect(
+          await resolveHermesApproval(
+            container,
+            pendingHermesApprovalOf(
+              container,
+              container.read(chatMessagesProvider).single,
+            )!,
+            choice: choice,
+          ),
+          HermesDecisionAnswerOutcome.unsure,
+        );
+      }
+      expect(hermes.sent, hasLength(1));
+      expect(_stateOf(container), 'unsure');
     });
 
     for (final (state, id, after) in [

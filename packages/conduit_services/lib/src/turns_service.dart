@@ -77,6 +77,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show coreStringsProvider;
 import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart'
     show HermesRestoredHistory, hermesRestoredHistory;

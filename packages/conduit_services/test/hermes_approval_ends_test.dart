@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -244,4 +245,59 @@ void main() {
       'once',
     ]);
   });
+
+  // Before v0.22.1 Hermes could take the same answer for the next approval.
+  for (final generation in [7, null]) {
+    test('an answer that may have arrived is said, and '
+        '${generation == null ? 'no other one goes out' : 'only the same one '
+                  'goes out after it'}', () async {
+      hermesServer.approvalGeneration = generation;
+      final (turns: _, :ui, :heard, chatId: _, :request, window: _) =
+          await waiting();
+      final said = <String>[];
+      final asked = <UiRequest>[];
+      final listening = heard.listen((e) {
+        if (e.event == ConduitEvents.notifyShow) {
+          said.add(Notice.fromJson(e.payload).message);
+        }
+        if (e.event == ConduitEvents.uiRequest) {
+          asked.add(UiRequest.fromJson(e.payload));
+        }
+      });
+      addTearDown(listening.cancel);
+      Future<void> until(bool Function() done) async {
+        while (!done()) {
+          await heard.first;
+        }
+      }
+
+      final before = hermesServer.approvals.length;
+      Iterable<Object?> sent() =>
+          hermesServer.approvals.skip(before).map((a) => a['choice']);
+      hermesServer.approvalLost = 504;
+      ui.respond(UiResponse(requestId: request, choice: 'once'));
+      await until(() => said.isNotEmpty);
+      await pumpEventQueue();
+      expect(said.single, runtime.container.read(coreStringsProvider).promptAnswerUnsure);
+      if (generation == null) {
+        expect(ui.pending, isEmpty);
+        expect(sent(), ['once']);
+        return;
+      }
+
+      await until(() => asked.isNotEmpty);
+      expect(asked.single.detail['choices'], ['once']);
+      ui.respond(UiResponse(requestId: asked.single.requestId, choice: 'deny'));
+      await until(() => asked.length == 2);
+      expect(sent(), ['once']);
+
+      hermesServer.approvalLost = null;
+      final done = heard.firstWhere(
+        (e) => e.event == ConduitEvents.turnCompleted,
+      );
+      ui.respond(UiResponse(requestId: asked.last.requestId, choice: 'once'));
+      await done;
+      expect(sent(), ['once', 'once']);
+    });
+  }
 }

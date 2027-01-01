@@ -326,7 +326,8 @@ HermesDecisionAnswerOutcome _outcomeOf(String state) => switch (state) {
 /// the prompt is no longer waiting or belongs to an older execution: it is
 /// then `settled`, since offering it again could only fail the same way. One
 /// that may have arrived leaves it `unsure`, until Hermes asks it again, settles
-/// it, or takes the answer sent again. A restored desktop approval is answered
+/// it, or takes the answer sent again: only the same one is sent then, and only
+/// where it counts once ([HermesPendingApproval.takesOnce]). A restored desktop approval is answered
 /// through its gateway session.
 Future<HermesDecisionAnswerOutcome> resolveHermesApproval(
   dynamic ref,
@@ -336,6 +337,12 @@ Future<HermesDecisionAnswerOutcome> resolveHermesApproval(
 }) async {
   const failed = HermesDecisionAnswerOutcome.failed;
   if (approval.resolving || isCurrent?.call() == false) return failed;
+  // The agent may have its leave already: no other answer goes after it, and none
+  // at all where Hermes could take it for the next approval.
+  if (approval.unsure &&
+      (!approval.takesOnce || choice != approval.given)) {
+    return HermesDecisionAnswerOutcome.unsure;
+  }
   final approved = choice != 'deny';
   final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
   if (service == null) {
