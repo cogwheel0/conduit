@@ -157,6 +157,90 @@ void _hermesBegins() {
     });
   }
 
+  // What came below since the chat was left at its end: a little, as the page shows no
+  // way to it, or more.
+  for (final (lines, toTop) in [(10, true), (11, false)]) {
+    testWidgets('a waiting message in a chat that was left at its end, and has '
+        '${toTop ? 'a little' : 'more'} below now, ${toTop ? 'goes to the top' : 'leaves '
+        'the page'}', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Future<void> shows(List<ChatMessage> messages) async {
+        active.set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: const {'hermesSessionId': 'tides'},
+            ),
+          ),
+        );
+        await _settle(tester);
+      }
+
+      final left = [
+        messages.first,
+        said(
+          'a',
+          'assistant',
+          [for (var i = 0; i < lines; i++) 'mark${i}x line.'].join('\n\n'),
+        ),
+      ];
+      try {
+        await shows(left);
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        await shows([...left, said('q2', 'user', 'markSecondx and tides?')]);
+        final list = tester.widget<ChatTimelineViewport>(
+          find.byType(ChatTimelineViewport),
+        );
+        final below = list.controller.liveDistanceFromLatest;
+        check(below).isGreaterThan(12);
+        check(toLatest().evaluate().length).equals(toTop ? 0 : 1);
+
+        final before = _lines(tester);
+        await gateway.service.readQueue('tides');
+        unawaited(gateway.service.queue('tides', next));
+        await _settle(tester);
+        gateway
+          ..info(gateway.queued!, 'queued', running: false)
+          ..event('message.start', const {})
+          ..info(gateway.queued!, 'started', running: true)
+          ..event('message.delta', {'text': _answer(9)});
+        await _settle(tester);
+        final now = _lines(tester);
+        if (toTop) {
+          check(now['markLaterx']).isNotNull().isLessThan(200);
+        } else {
+          check({for (final line in before.keys) line: now[line]})
+              .deepEquals(before);
+        }
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
+  }
+
   for (final (what, stops) in [
     ('that refuses the Stop: it goes on, and the page says so', true),
     ('that was away for some of its words: the stored answer is shown', false),

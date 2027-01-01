@@ -704,8 +704,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _explicitLatestNavigationInFlight = false;
   int _explicitLatestNavigationGeneration = 0;
   ChatScrollAnchor? _initialScrollAnchor;
-  // Until it stands there: the place it was left at can be its end.
-  var _opensAtKeptPlace = false;
+  // Whether the place the chat was left at is its end. Null once it is touched.
+  bool? _keptPlaceIsEnd;
   final ChatMessageSendAdmissionGuard _messageSendAdmission =
       ChatMessageSendAdmissionGuard();
   bool _screenRequestScheduled = false;
@@ -803,10 +803,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         metrics.distanceFromLatest > _scrollButtonHideThreshold) {
       _bottomAnchorController.detachByUser();
     }
-    if (_opensAtKeptPlace && _timelineViewportController.hasOpened) {
-      _opensAtKeptPlace = false;
-      final atEnd = metrics.distanceFromLatest <= _scrollButtonHideThreshold;
-      if (atEnd) _resumeLatestPresentation();
+    if (_keptPlaceIsEnd == false && _timelineViewportController.hasOpened) {
+      final below = metrics.distanceFromLatest;
+      _keptPlaceIsEnd = below <= _scrollButtonShowThreshold;
+      if (below <= _scrollButtonHideThreshold) _resumeLatestPresentation();
     }
     final visibleMessageIds = metrics.visibleMessageIds.toSet();
     final shouldPrewarm =
@@ -1089,10 +1089,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // A message that waited in Hermes's queue goes where a sent one does, but for a
     // reader who is elsewhere in the chat.
     ref.listenManual(hermesTurnBegunHereProvider, (_, begun) {
-      if (begun == null ||
-          _timelineScrollMode == ChatTimelineScrollMode.freeScrolling) {
-        return;
-      }
+      final away = _timelineScrollMode == ChatTimelineScrollMode.freeScrolling;
+      if (begun == null || away && _keptPlaceIsEnd != true) return;
       _activatePinToTopAnchor(
         begun.questionId,
         begun.answerId,
@@ -3261,7 +3259,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final anchor = conversationId == null
         ? null
         : _savedScrollAnchors[conversationId];
-    _opensAtKeptPlace = anchor != null;
+    _keptPlaceIsEnd = anchor == null ? null : false;
     if (anchor != null) {
       _bottomAnchorController.detachByUser();
       _timelineScrollMode = ChatTimelineScrollMode.freeScrolling;
@@ -3968,7 +3966,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
       },
       onUserDragStart: () {
-        _opensAtKeptPlace = false;
+        _keptPlaceIsEnd = null;
         _dragOwnerGeneration = _conversationOwnerGeneration;
         InteractionActivity.instance.beginInteraction();
         final pinnedTurnWasActive = _wantsPinToTop;
