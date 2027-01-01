@@ -219,6 +219,41 @@ void main() {
     });
   }
 
+  test('a chat opened while another device has its server answer in it has the '
+      'question before the answer has ended', () async {
+    subscribeWindow(events, turns, 'window', const []);
+    status = {
+      'active': true,
+      'createdAt': 43,
+      'resumeState': {
+        'userMessage': question('q2', 'And at spring tide?', to: 'a1'),
+        'responseMessageId': 'a2',
+        'aggregatedContent': [
+          {'type': 'text', 'text': 'At'},
+        ],
+      },
+    };
+    subscribeWindow(events, turns, 'window', [chatId]);
+    await until(() => heard(ConduitEvents.turnStarted).isNotEmpty);
+    check(heard(ConduitEvents.turnStarted).single.payload['messageId'])
+        .equals('a2');
+    const before = ['When is low tide?', 'At noon.', 'And at spring tide?'];
+    check(await shown()).deepEquals(before);
+
+    await libreChat.streamOpened;
+    stored([
+      question('q2', 'And at spring tide?', to: 'a1'),
+      reply('a2', 'At one.', to: 'q2'),
+    ], minute: 2);
+    libreChat.finished('a2', 'At one.');
+    await until(() => heard(ConduitEvents.turnCompleted).isNotEmpty);
+    await until(
+      () => heard(ConduitEvents.chatsChanged)
+          .any((envelope) => envelope.payload['chatId'] == chatId),
+    );
+    check(await shown()).deepEquals([...before, 'At one.']);
+  });
+
   for (final how in ['front', 'online']) {
     test('the open chat is asked about while the list is still being read ($how)',
         () async {

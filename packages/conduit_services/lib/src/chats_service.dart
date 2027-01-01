@@ -1153,7 +1153,8 @@ final class ChatsService {
       mutations.withAnswerServerWrites(
         _container,
         id,
-        conversation.messages,
+        mutations.withFollowedLibreChatQuestion(
+            turns?.scopeOf(id), id, conversation.messages),
         ownerId: conversation.userId,
       ),
       chatId: id,
