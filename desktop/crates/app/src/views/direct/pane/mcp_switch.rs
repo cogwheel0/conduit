@@ -52,7 +52,7 @@ impl DirectPane {
                     if let Ok(list) = &result
                         && let Some(server) = list.servers.iter().find(|m| m.id == id)
                     {
-                        s.mcp_pressed.confirmed(&id, server.enabled);
+                        s.mcp_pressed.confirmed(&id, number, server.enabled);
                     }
                     let last = s.mcp_pressed.answered(&id, number);
                     s.writes.mcp += 1;

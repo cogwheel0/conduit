@@ -58,7 +58,7 @@ impl DirectPane {
                     if let Ok(list) = &result
                         && let Some(c) = list.connections.iter().find(|c| c.id == id)
                     {
-                        s.enabled_pressed.confirmed(&id, c.enabled);
+                        s.enabled_pressed.confirmed(&id, number, c.enabled);
                     }
                     let last = s.enabled_pressed.answered(&id, number);
                     s.writes.enabled += 1;
@@ -233,5 +233,23 @@ mod tests {
         held.release();
         vcx.run_until_parked();
         assert!(shown(vcx), "the older press's answer");
+
+        // That answer comes late, with a third press out, which is refused.
+        let held = daemon.hold::<methods::DirectSetEnabled>();
+        press(false, vcx);
+        press(true, vcx);
+        vcx.run_until_parked();
+        held.release_newest();
+        vcx.run_until_parked();
+        let refused = conduit_daemon::protocol::error("server.error", "refused");
+        daemon.once::<methods::DirectSetEnabled>(Err(refused));
+        press(false, vcx);
+        vcx.run_until_parked();
+        held.release_one();
+        vcx.run_until_parked();
+        assert!(!shown(vcx), "the third press");
+        held.release();
+        vcx.run_until_parked();
+        assert!(shown(vcx), "as the second press was confirmed");
     }
 }
