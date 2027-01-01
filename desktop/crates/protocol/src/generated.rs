@@ -17435,7 +17435,7 @@ pub struct ReleaseNotesState {
     /// update with notes, or the banner was not dismissed yet.
     #[serde(default)]
     pub banner: bool,
-    /// What the banner or the Release Notes sheet shows, oldest first.
+    /// What the banner or the Release Notes sheet shows, newest first.
     #[serde(default)]
     pub notes: Vec<ReleaseNoteDto>,
 }
