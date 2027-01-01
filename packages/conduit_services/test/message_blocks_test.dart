@@ -13,6 +13,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         kSavedServersUnreadMessage,
         kTailscaleNotConnectedMessage,
         kTailscaleNoRouteMessage,
+        kTailscaleNotAllowedMessage,
         kTailscaleNotInBuildMessage;
 import 'package:conduit_core/services/structured_output.dart'
     show ShownTerminalFile, parseOpenWebUIStructuredOutput;
@@ -1275,6 +1276,7 @@ void main() {
         (kMessageNotSentMessage, 'messageNotSent'),
         (kSettingsUnreadMessage, 'settingsUnread'),
         (kTailscaleNoRouteMessage, 'tailscaleAlwaysNoRoute'),
+        (kTailscaleNotAllowedMessage, 'tailscaleNotAllowed'),
         (kSavedServersUnreadMessage, 'savedServersUnread'),
       ]) {
         final dtos = MessageBlocks().forMessage(

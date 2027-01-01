@@ -45,6 +45,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         isSavedServersUnreadError,
         isTailscaleNotConnectedError,
         isTailscaleNoRouteError,
+        isTailscaleNotAllowedError,
         isTailscaleNotInBuildError;
 import 'package:conduit_core/services/structured_output.dart'
     show
@@ -917,6 +918,7 @@ String? tailscaleAlwaysErrorType(String? text) {
   if (isTailscaleNotConnectedError(text)) return 'tailscaleAlwaysNotConnected';
   if (isTailscaleNotInBuildError(text)) return 'tailscaleAlwaysNotInBuild';
   if (isTailscaleNoRouteError(text)) return 'tailscaleAlwaysNoRoute';
+  if (isTailscaleNotAllowedError(text)) return 'tailscaleNotAllowed';
   if (isSavedServersUnreadError(text)) return 'savedServersUnread';
   return null;
 }

@@ -386,30 +386,40 @@ Future<void> _regenerateShownHermesAnswer(
 }
 
 /// Whether the session of [chat] was cut at [place], or has a question since: what it
-/// holds tells, where the answer to a question that went there was lost. Null while it
-/// can't be read.
-Future<bool?> _hermesHistoryHas(
+/// holds tells, where the answer to a question that went there was lost. Null where it
+/// can't be read: [isAway] if that is only as Hermes is out of reach.
+Future<({bool? has, bool isAway})> _hermesHistoryHas(
   Object? service,
   Conversation chat,
   EditPlace place,
 ) async {
   final session = chat.metadata['hermesSessionId'];
-  if (service is! HermesDesktopApiService || session is! String) return null;
+  if (service is! HermesDesktopApiService || session is! String) {
+    return (has: null, isAway: false);
+  }
   final List<Map<String, dynamic>> rows;
   try {
     rows = await service.storedMessages(session);
-  } catch (_) {
-    return null;
+  } catch (error) {
+    return (has: null, isAway: hermesOutOfReach(error));
   }
   final ids = rows.map(hermesTranscriptRowId).nonNulls;
   final row = place.row;
-  if (row != null) return !ids.contains(row);
-  return ids.any((id) => id > (place.seen ?? 0));
+  return (
+    has: row == null
+        ? ids.any((id) => id > (place.seen ?? 0))
+        : !ids.contains(row),
+    isAway: false,
+  );
 }
 
 /// [_hermesHistoryHas] once Hermes is back, for answer [answerId] of [chat], which
 /// stands there failed until then. If Hermes never got its question, the chat is read
 /// again without it, and the words of an edit, [kept], are in the message box.
+///
+/// That is over as [service] closes, with the next question asked in the chat, and where
+/// its history can't be read for another reason. The words stay kept then: they are
+/// settled as the chat is opened.
 void _settleOnceRead(
   ProviderContainer container,
   HermesDesktopApiService service,
@@ -417,17 +427,35 @@ void _settleOnceRead(
   EditPlace place, {
   required String answerId,
   required SentMessage? kept,
+  required bool Function() isNewest,
 }) {
   final session = chat.metadata['hermesSessionId'] as String;
-  // Asked again since, it is another turn's.
-  bool stands() => _hermesRunOf(container, chat, answerId)?.message.error != null;
+  final reach = HermesReachWait(lifecycle: container.read(appLifecycleProvider));
   late final StreamSubscription<String> changes;
+  final over = Completer<void>();
+  var looks = false;
   Future<void> look() async {
-    final has = await _hermesHistoryHas(service, chat, place);
-    if (has == null) return;
+    if (looks) return;
+    looks = true;
+    bool stands() => !over.isCompleted && isNewest();
+    var (:has, :isAway) = await _hermesHistoryHas(service, chat, place);
+    while (isAway &&
+        stands() &&
+        await reach.again(until: over.future) &&
+        stands()) {
+      (:has, :isAway) = await _hermesHistoryHas(service, chat, place);
+    }
+    looks = false;
+    reach.close();
+    // Back, and gone again for long: the next change looks once more.
+    if (isAway && stands()) return;
     unawaited(changes.cancel());
+    if (has == null || !stands()) return;
     try {
-      if (has || !stands()) return;
+      if (has) {
+        kept?.isOpen = false;
+        return;
+      }
       _forgetHermesAnswers(container, chat, [answerId]);
       kept?.neverTaken().ignore();
       service.refreshTranscript(session);
@@ -438,7 +466,7 @@ void _settleOnceRead(
 
   changes = service.transcriptChanges
       .where((changed) => changed == session)
-      .listen((_) => unawaited(look()));
+      .listen((_) => unawaited(look()), onDone: over.complete);
   service.readAgainOnceBack(session);
 }
 
@@ -466,6 +494,10 @@ Future<void> _askHermesAgain(
       !identical(ref.read(hermesApiServiceProvider), service) ||
       admission != null && !config.sessionActionAdmissionIsCurrent(admission);
   final activeConversationId = conversationScopedId(active);
+  final store =
+      ref.read(_hermesRunProjectionStoreProvider) as _HermesRunProjectionStore;
+  final chat = chatMutationOwnerScopeForConversation(active);
+  final asks = store.asks(chat);
   var goesOut = false;
   var hasIt = false;
   // Whether only the session's history can say that it has it.
@@ -561,8 +593,12 @@ Future<void> _askHermesAgain(
         ? _hermesRunOf(ref, active, answer.id)
         : null;
     if (isOpen && (shown() ?? run?.message)?.error != null) {
-      final said = await _hermesHistoryHas(service, active, cut!);
-      if (said == false) {
+      // Its own run is counted once more.
+      bool isNewest() => store.asksIn(chat) == asks + 1;
+      kept?.isOpen = true;
+      final (:has, isAway: _) = await _hermesHistoryHas(service, active, cut!);
+      if (isNewest()) kept?.isOpen = has == null;
+      if (has == false && isNewest()) {
         // The chat was left: it is opened without the failed answer.
         if (shown() == null) {
           _forgetHermesAnswers(ref, active, [answer.id]);
@@ -572,7 +608,7 @@ Future<void> _askHermesAgain(
           answerErrorFor(AnswerErrorCode.unreachable, _hermesSource(ref)),
         );
       }
-      if (said == null && service is HermesDesktopApiService) {
+      if (has == null && isNewest() && service is HermesDesktopApiService) {
         _settleOnceRead(
           _shownIn(ref),
           service,
@@ -580,6 +616,7 @@ Future<void> _askHermesAgain(
           cut!,
           answerId: answer.id,
           kept: kept,
+          isNewest: isNewest,
         );
       }
     }

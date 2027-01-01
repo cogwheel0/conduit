@@ -2,12 +2,11 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/testing/still_time.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
-
-import 'still_time.dart';
 
 /// Signs Ada in while a sign-out still waits for the browser's cookies. The
 /// sign-in waits for that, ten seconds at most: they are over here as soon as it

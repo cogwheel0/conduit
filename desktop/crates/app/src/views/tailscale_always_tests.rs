@@ -112,6 +112,8 @@ fn a_queued_answer_waiting_for_an_always_server_says_why() {
     assert_eq!(message, l10n.tailscale_always_not_in_build());
     let (_, message) = queued_words(Q::of(&waiting(false, "noRoute")), &l10n, Way::Again);
     assert_eq!(message, l10n.tailscale_always_no_route());
+    let (_, message) = queued_words(Q::of(&waiting(false, "notAllowed")), &l10n, Way::Again);
+    assert_eq!(message, l10n.tailscale_not_allowed());
     let failed = conduit_protocol::QueuedCompletionDto {
         failed: true,
         ..waiting(false, "off")
@@ -217,6 +219,7 @@ fn the_core_shared_queued_card_cases() {
                 "none" => String::new(),
                 "tailscaleNotInBuild" => l10n.tailscale_always_not_in_build(),
                 "tailscaleNoRoute" => l10n.tailscale_always_no_route(),
+                "tailscaleNotAllowed" => l10n.tailscale_not_allowed(),
                 "tailscaleNotConnected" => l10n.tailscale_always_not_connected(),
                 "savedServersUnread" => l10n.saved_servers_unread(),
                 "settingsUnread" => l10n.settings_unread(),

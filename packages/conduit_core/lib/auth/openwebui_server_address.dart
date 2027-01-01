@@ -222,6 +222,7 @@ ServerAddressFailure classifyServerConnectionError(
         notConnected: ServerAddressProblem.tailscaleAlwaysNotConnected,
         notInBuild: ServerAddressProblem.tailscaleAlwaysNotInBuild,
         noRoute: ServerAddressProblem.tailscaleAlwaysNoRoute,
+        notAllowed: ServerAddressProblem.tailscaleNotAllowed,
         listUnread: ServerAddressProblem.savedServersUnread,
       )
       case final problem?) {

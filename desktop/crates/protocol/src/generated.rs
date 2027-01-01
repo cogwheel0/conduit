@@ -7155,9 +7155,10 @@ pub struct QueuedCompletionDto {
     #[serde(default)]
     pub parent_gone: bool,
     /// Why it waits, when that is its server being set to always use
-    /// Tailscale while Tailscale can't reach it, or a list of saved servers
-    /// that could not be read: the refusal's `reason` (`off`, `needsLogin`,
-    /// `notInBuild`, `noRoute`, `savedServersUnread`, …), as an `RpcError` of
+    /// Tailscale while Tailscale can't reach it, its device turning this one
+    /// away on the tailnet, or a list of saved servers that could not be read:
+    /// the refusal's `reason` (`off`, `needsLogin`, `notInBuild`, `noRoute`,
+    /// `notAllowed`, `savedServersUnread`, …), as an `RpcError` of
     /// `net.tailscaleNotConnected` names it. A screen then says that instead
     /// of waiting for the server to be reachable. Null otherwise, and while
     /// the refusal is still pending (the node starting).
@@ -8290,6 +8291,11 @@ fn default_attachment_availability_images() -> bool {
 pub struct ComposerSearch {
     #[serde(default)]
     pub query: String,
+    /// For `skills.search`: asks for the skills on this chat's Open Terminal
+    /// alone, each marked `SkillSummary.onTerminal`. A search without it lists
+    /// the server's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_terminal_of: Option<ComposerOptionsQuery>,
 }
 
 /// A user or channel the `@` menu offers.
@@ -8321,6 +8327,9 @@ pub struct SkillSummary {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// It is on the chat's Open Terminal, not on the server.
+    #[serde(default)]
+    pub on_terminal: bool,
 }
 
 /// Reply to `skills.search`.
@@ -17589,6 +17598,9 @@ pub enum ServerAddressProblemCode {
     /// to its address.
     #[serde(rename = "tailscaleAlwaysNoRoute")]
     TailscaleAlwaysNoRoute,
+    /// The server's device turned this one away on the tailnet.
+    #[serde(rename = "tailscaleNotAllowed")]
+    TailscaleNotAllowed,
     /// Not tried: a list of saved servers could not be read.
     #[serde(rename = "savedServersUnread")]
     SavedServersUnread,
@@ -22617,7 +22629,8 @@ pub enum ErrorCode {
     /// tailnet address while inbuilt Tailscale is on) and the node is not
     /// ready, or has no route to a server set to Always, so the request was not
     /// sent. `args.reason` says why: starting, needsLogin, error, off,
-    /// notInBuild or noRoute; or savedServersUnread, when a list of saved
+    /// notInBuild or noRoute; notAllowed, when the server's device turned this
+    /// one away on the tailnet; or savedServersUnread, when a list of saved
     /// servers that may hold a server set to Always could not be read.
     ///
     /// `net.tailscaleNotConnected`
@@ -35503,7 +35516,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa0ae96eac036, // dto ComposerMentionDto
     0x9ca38fe65eeb, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
-    0x2e0edad6f705, // dto ComposerSearch
+    0xdd7e81171b16, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
     0x826e51b18265, // dto ComputerHandleRef
     0x4c40743d4861, // dto ComputerOpen
@@ -35986,7 +35999,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x01687655ad35, // dto SignInHttpsRequest
     0xaf1a29b777fa, // dto SignOutAll
     0x2292161bdeae, // dto SkillList
-    0x51b3c5867d86, // dto SkillSummary
+    0xeceec1785798, // dto SkillSummary
     0x292b657a0d61, // dto SpeechCommand
     0x1b482879ca31, // dto SpeechPreview
     0xaeaef44f5af9, // dto SpeechProgress
@@ -36260,7 +36273,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x027c505b0b19, // enum ServerAddressChangeOutcome
     0x429edb4e4a1f, // enum ServerAddressCheckOutcome
     0x04ce5f581eea, // enum ServerAddressConfirmation
-    0x11fdfb5cd1d5, // enum ServerAddressProblemCode
+    0xbfab9e33081b, // enum ServerAddressProblemCode
     0x70925fd4cc34, // enum ServerReachability
     0xbebd540032cc, // enum ServerWrittenKind
     0xf014df815a68, // enum SettingsKeyboard

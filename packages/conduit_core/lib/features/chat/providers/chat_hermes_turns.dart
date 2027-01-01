@@ -732,6 +732,13 @@ Future<void>? _requireAnsweringBackendReady(
   });
 }
 
+/// [_hermesMessageTransportId] where it is [message]'s own. A gateway names the
+/// session, and with it every answer of it.
+String? _hermesTurnId(Ref ref, ChatMessage message) =>
+    ref.read(hermesApiServiceProvider) is HermesApiService
+    ? _hermesMessageTransportId(message)
+    : null;
+
 String? _hermesMessageTransportId(ChatMessage message) {
   for (final key in const <String>['hermesResponseId', 'hermesRunId']) {
     final value = message.metadata?[key];
