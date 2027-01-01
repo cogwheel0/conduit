@@ -362,7 +362,7 @@ mod tests {
                 if switched {
                     switch_account(&stores, vcx);
                 }
-                let target = temp.path().join(format!("{switched}.json"));
+                let target = temp.path().join(format!("{asked}-{switched}.json"));
                 if asked == "save" {
                     vcx.simulate_new_path_selection(|_| Some(target.clone()));
                 }
