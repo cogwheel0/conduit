@@ -14,6 +14,24 @@ import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a request that got no answer is a server out of reach, also as the '
+      'app\'s client words it', () {
+    final request = RequestOptions(path: '/api/v1/auths/sessions/requests');
+    for (final (type, failure) in [
+      (DioExceptionType.connectionError, SignInFailure.unreachable),
+      (DioExceptionType.connectionTimeout, SignInFailure.timedOut),
+      (DioExceptionType.badResponse, SignInFailure.failed),
+    ]) {
+      // No word of the socket's is in it.
+      final error = DioException(
+        requestOptions: request,
+        type: type,
+        error: 'ApiError(type: network)',
+      );
+      check(because: '$error', classifySignInFailure('$error')).equals(failure);
+    }
+  });
+
   test('only Open WebUI\'s own refusal ends a sign-in: JSON with its reason '
       'and nothing else', () {
     const own = {'detail': '401 Unauthorized'};

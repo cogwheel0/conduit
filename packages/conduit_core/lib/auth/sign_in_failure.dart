@@ -213,6 +213,7 @@ SignInFailure classifySignInFailure(String error) {
     return SignInFailure.timedOut;
   }
   if (lower.contains('socketexception') ||
+      lower.contains('[connection error]') ||
       error.contains(signInUnreachableMessage)) {
     return SignInFailure.unreachable;
   }
