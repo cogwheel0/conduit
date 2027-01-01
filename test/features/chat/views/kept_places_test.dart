@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   // Two gateways can number their sessions, and the rows in them, alike.
-  for (final (gateway, found) in [('home', 'again-2'), ('work', 'first-2')]) {
+  for (final (gateway, found) in [('home', 'again-2'), ('work', null)]) {
     test('a place kept on one gateway, opened on $gateway, is $found', () {
       Conversation chat(String read, String on) => Conversation(
         id: 'local:hermes_7',
@@ -34,15 +34,17 @@ void main() {
       final shown = chat('first', 'home');
       final places = KeptPlaces();
       check(places.opens(shown.id, shown)).isNull();
+      places.shown = shown;
       places.keep(
         shown.id,
         const ChatScrollAnchor(messageId: 'first-2', offsetWithinMessage: -90),
         among: shown.messages,
       );
       places.opens(null, null);
+      places.shown = null;
       final place = places.opens(shown.id, chat('again', gateway));
       check(place?.messageId).equals(found);
-      check(place?.offsetWithinMessage).equals(-90);
+      check(place?.offsetWithinMessage).equals(found == null ? null : -90);
     });
   }
 }

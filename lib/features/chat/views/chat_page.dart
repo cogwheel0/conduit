@@ -804,6 +804,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final below = metrics.distanceFromLatest;
     final atEnd = !metrics.hasRealContentOverflow || below <= _wayToEnd;
     if (_timelineScrollMode == ChatTimelineScrollMode.freeScrolling &&
+        !_wantsPinToTop &&
         _keptPlace.shows(_timelineViewportController, atEnd: atEnd) &&
         below <= _scrollButtonHideThreshold) {
       _resumeLatestPresentation();
@@ -3319,6 +3320,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _savedPlaces.keep(
       id,
       anchor,
+      atTop: _timelineViewportController.captureWordsAtTop(),
       // A Hermes chat that was left at its end opens at its end.
       among: below > _scrollButtonShowThreshold ? _timelineModelSource : null,
       shownAs: _rowId,
@@ -3917,6 +3919,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       estimateRowExtent: estimateRowExtent,
       onRowExtentMeasured: rememberRowExtent,
       initialAnchor: _initialScrollAnchor,
+      initialWords: _savedPlaces.words,
       pinnedUserMessageId: switch (_pinnedUserMessageId) {
         final id? when _wantsPinToTop => _rowId(id),
         _ => null,
@@ -5229,6 +5232,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     final isLoadingConversation = ref.watch(isLoadingConversationProvider);
     final activeConversation = ref.watch(activeConversationProvider);
+    _savedPlaces.shown = activeConversation;
     final hermesBot = chatHermesBotPresentation(activeConversation);
     final formattedModelName = selectedModel != null
         ? displayNameForModel(selectedModel)

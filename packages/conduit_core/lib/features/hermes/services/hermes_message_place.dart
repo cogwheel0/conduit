@@ -18,19 +18,21 @@ HermesMessagePlace? hermesMessagePlace(List<ChatMessage> messages, int at) {
   return null;
 }
 
-/// The message of [messages] at [place], null where they have it no more, or not yet.
-ChatMessage? hermesMessageAt(
+/// The message of [messages] at [place], none where they have it no more, or not yet. An
+/// answer written here is one message, and can be read as several: then all of them.
+List<ChatMessage> hermesMessagesAt(
   List<ChatMessage> messages,
   HermesMessagePlace place,
 ) {
   final from = messages.indexWhere(
     (message) => hermesChatMessageRowId(message) == place.row,
   );
-  if (from < 0) return null;
-  final turn = messages
-      .skip(from + 1)
-      .takeWhile((message) => message.role != 'user');
+  if (from < 0) return const [];
   return place.after == 0
-      ? messages[from]
-      : turn.elementAtOrNull(place.after - 1);
+      ? [messages[from]]
+      : messages
+            .skip(from + 1)
+            .takeWhile((message) => message.role != 'user')
+            .skip(place.after - 1)
+            .toList();
 }

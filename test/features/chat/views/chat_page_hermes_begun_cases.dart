@@ -522,6 +522,140 @@ void _hermesBegins() {
     });
   }
 
+  // A chat begun here has its connection only with its id. An answer with steps, written
+  // here as one message, is read as several.
+  for (final what in ['begun here', 'in a later step of an answer written here']) {
+    testWidgets('a reader further up in a Hermes chat $what is where they were', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Conversation tides(List<ChatMessage> messages) =>
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: const {
+                'hermesSessionId': 'tides',
+                kHermesConnectionIdentityMetadataKey: 'pier',
+              },
+            ),
+          );
+      String step(int n) =>
+          [for (var j = 0; j < 30; j++) 'mark${n}l${j}x line.'].join('\n\n');
+      final question = said('q', 'user', 'markAskedx tides?')
+          .copyWith(metadata: const {kHermesRowIdMeta: 1});
+      final written = said('a', 'assistant', [for (var n = 0; n < 3; n++) step(n)].join('\n\n'));
+      try {
+        if (what == 'begun here') {
+          // New Chat: its messages are on screen before it has an id.
+          active.clear();
+          await _settle(tester);
+          app.read(chatMessagesProvider.notifier).setMessages([question, written]);
+          await _settle(tester);
+        }
+        active.set(tides([question, written]));
+        await _settle(tester);
+        await tester.drag(
+          find.byType(ChatTimelineViewport),
+          const Offset(0, 900),
+        );
+        await _settle(tester);
+        // Under each step stands what stands under an answer, so the next is lower.
+        Map<String, double> reading() => {
+          for (final MapEntry(:key, :value) in _lines(tester).entries)
+            if (key.startsWith('mark1l')) key: value,
+        };
+        final place = reading();
+        check(place).isNotEmpty();
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        active.set(
+          tides([
+            question.copyWith(id: 'new-q'),
+            if (what == 'begun here')
+              written.copyWith(
+                id: 'new-a',
+                metadata: const {kHermesRowIdMeta: 2},
+              )
+            else
+              for (var n = 0; n < 3; n++)
+                said('new-$n', 'assistant', step(n))
+                    .copyWith(metadata: {kHermesRowIdMeta: n + 2}),
+          ]),
+        );
+        await _settle(tester);
+        check(reading()).deepEquals(place);
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
+  }
+
+  testWidgets('a question sent in a chat that was left at its end stays at the top after a '
+      'short answer, whatever is measured', (tester) async {
+    final (:app, :close) = await _open(tester, realCore: true);
+    final active = app.read(activeConversationProvider.notifier);
+    final chat = app.read(chatMessagesProvider.notifier);
+    final tides = _chat('stored').copyWith(
+      messages: [said('q', 'user', 'And?'), said('a', 'assistant', _answer(20))],
+    );
+    try {
+      active.set(tides);
+      await _settle(tester);
+      active.set(
+        _chat('other').copyWith(
+          messages: [said('o', 'assistant', 'Elsewhere.')],
+        ),
+      );
+      await _settle(tester);
+      active.set(tides);
+      await _settle(tester);
+      check(toLatest().evaluate()).isEmpty();
+      await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await _settle(tester);
+      final top = _lines(tester)['markAskedx'];
+      check(top).isNotNull().isLessThan(200);
+      chat
+        ..appendToLastMessage('At nine.')
+        ..finishStreaming();
+      await _settle(tester);
+      check(_lines(tester)['markAskedx']).equals(top);
+      final size = tester.view.physicalSize;
+      addTearDown(tester.view.resetPhysicalSize);
+      for (final by in [-60.0, 0.0]) {
+        tester.view.physicalSize = Size(
+          size.width,
+          size.height + by * tester.view.devicePixelRatio,
+        );
+        await _settle(tester);
+        check(because: 'by $by', _lines(tester)['markAskedx']).equals(top);
+      }
+    } finally {
+      await close();
+    }
+  });
+
   testWidgets('a chat left at its end goes along again once the little that stood below is '
       'gone', (tester) async {
     final (:app, :close) = await _open(tester, realCore: true);

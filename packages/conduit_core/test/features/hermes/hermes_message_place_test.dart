@@ -23,7 +23,7 @@ void main() {
     ('by its row', 'q1 a2 q3 a4', 1, 'q1 a2 q3 a4 q5', 'a2'),
     ('by its row where earlier ones are not read', 'q1 a2 q3 a4', 3, 'a4 q5', 'a4'),
     ('by its question where it has no row yet', 'q1 a q3 a', 1, 'q1 a2 q3 a4', 'a2'),
-    ('at the first step of an answer that was one here', 'q1 a', 1, 'q1 a2 a3', 'a2'),
+    ('in all steps of an answer that was one here', 'q1 a', 1, 'q1 a2 a3 q4', 'a2 a3'),
     ('nowhere without the answer', 'q1 a', 1, 'q1 q3 a4', null),
     ('nowhere without its row', 'q1 a2', 1, 'q1 a3', null),
     ('nowhere for a question that has no row yet', 'q1 a2 q', 2, 'q1 a2 q3', null),
@@ -31,10 +31,10 @@ void main() {
   ]) {
     test('a message is found again $what', () {
       final place = hermesMessagePlace(_chat(left), at);
-      final message = place == null
-          ? null
-          : hermesMessageAt(_chat(read), place);
-      check(message?.content).equals(found);
+      final messages = place == null
+          ? const <ChatMessage>[]
+          : hermesMessagesAt(_chat(read), place);
+      check(messages.map((it) => it.content).join(' ')).equals(found ?? '');
     });
   }
 }
