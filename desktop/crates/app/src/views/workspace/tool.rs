@@ -326,6 +326,13 @@ impl ToolEditor {
         a.is_none() && b.is_none() && c.is_none()
     }
 
+    /// Whether the server loads a tool from an address for this account: an
+    /// admin's alone.
+    fn loads_addresses(&self, cx: &App) -> bool {
+        let pane = self.pane.upgrade();
+        pane.is_some_and(|p| p.read(cx).access.as_ref().is_some_and(|a| a.admin))
+    }
+
     /// Import from URL…: a GitHub address; the tool it holds fills the form
     /// (a new tool, to be reviewed and saved).
     pub fn import_from_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -758,7 +765,7 @@ impl Render for ToolEditor {
                 );
             }
         }
-        if creating && writable {
+        if creating && writable && self.loads_addresses(cx) {
             let import = view.clone();
             body.push(
                 div()
@@ -863,6 +870,28 @@ mod tests {
                 "the id field names another item than the one made"
             );
         });
+    }
+
+    /// Only an admin's server loads a tool from an address.
+    #[gpui_kit::test]
+    fn import_from_url_is_offered_to_an_admin_alone(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::workspace::editor::bench;
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let (pane, page) = vcx.add_window_view(|window, cx| {
+            WorkspacePane::new(stores.clone(), WorkspaceSection::Tools, window, cx)
+        });
+        for admin in [false, true] {
+            pane.update_in(page, |p, window, cx| {
+                p.access = Some(conduit_protocol::WorkspaceAccess {
+                    admin,
+                    ..bench::manages_all()
+                });
+                p.open_now(WorkspaceSection::Tools, None, window, cx);
+            });
+            page.run_until_parked();
+            let offered = page.debug_bounds("tool-import-url-button").is_some();
+            assert_eq!(offered, admin);
+        }
     }
 
     /// A new tool asks before its edits go, whichever field they are in.

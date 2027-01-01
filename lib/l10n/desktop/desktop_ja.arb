@@ -863,6 +863,7 @@
   "desktopNoteAudioPosition": "再生位置",
   "desktopWorkspaceKnowledgeViewAll": "すべて",
   "desktopWorkspaceLoadFailed": "ワークスペースを読み込めませんでした。",
+  "desktopWorkspaceModelOptionsUnread": "このモデルで使えるものを読み込めませんでした。",
   "desktopWorkspaceModelActions": "アクション",
   "desktopWorkspaceModelActivate": "有効にする",
   "desktopWorkspaceModelCapabilities": "対応機能",

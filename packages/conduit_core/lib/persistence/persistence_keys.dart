@@ -16,6 +16,9 @@ final class PreferenceKeys {
   static const String hermesShowScheduledSessions =
       'hermes_show_scheduled_sessions_v1';
 
+  /// Device-wide: whether the Hermes chats stand under their projects.
+  static const String hermesGroupByProject = 'hermes_group_by_project_v1';
+
   static const String darkMode = 'dark_mode';
   static const String slidingSidebarEnabled = 'sliding_sidebar_enabled';
   static const String defaultModel = 'default_model';
@@ -269,6 +272,9 @@ final class PreferenceKeys {
   /// Hermes chats hidden (or, on the API server, archived) from Conduit,
   /// which no Hermes session list returns.
   static const String hermesSetAsideSessions = 'hermes_set_aside_sessions_v1';
+
+  /// Which project each listed Hermes chat is in, by connection.
+  static const String hermesProjectPlaces = 'hermes_project_places_v1';
 
   /// Keyed by origin, not by saved connection: the WebView cookie store is
   /// process-global, so two connections on one origin share dashboard cookies.

@@ -54,6 +54,7 @@ import 'settled.dart';
 part 'hermes_service_read_state.dart';
 part 'hermes_service_search.dart';
 part 'hermes_service_session_changes.dart';
+part 'hermes_service_view.dart';
 
 /// The chat id a Hermes session opens as, the same one mobile uses.
 String hermesChatId(String sessionId) => 'local:hermes_$sessionId';
@@ -132,6 +133,11 @@ final class HermesService {
         if (previous != next) _announce();
       },
     );
+    // Where the chats belong is known after the list, and may change without it.
+    _projectsWatch = _container.listen<HermesProjectsState>(
+      hermesProjectsProvider,
+      (_, _) => _announce(),
+    );
   }
 
   final ProviderContainer _container;
@@ -170,6 +176,7 @@ final class HermesService {
   late final HermesListNews<_ListBegan> _listNews;
   void Function(String sessionId) get ranOut => _listNews.ranOut;
   ProviderSubscription<bool>? _scheduledWatch;
+  ProviderSubscription<HermesProjectsState>? _projectsWatch;
   ProviderSubscription<int>? _askedWatch;
   ProviderSubscription<int>? _thinkingWatch;
   ProviderSubscription<AsyncValue<({String sessionId, String title})>>?
@@ -196,6 +203,7 @@ final class HermesService {
     _serverWatch?.close();
     connection.dispose();
     _scheduledWatch?.close();
+    _projectsWatch?.close();
     _askedWatch?.close();
     _thinkingWatch?.close();
     _titleWatch?.close();
@@ -565,65 +573,6 @@ final class HermesService {
         archivedFailed: true,
       );
     }
-  }
-
-  /// The windows' lists of [sessions] and [archived], with the sessions
-  /// opened past the page ([_opened]) as [_known] has them now.
-  HermesSessions _view(
-    List<HermesSessionSummary> sessions,
-    List<HermesSessionSummary> archived, {
-    required bool archivedFailed,
-  }) {
-    final opened = [
-      for (final id in _opened)
-        if (_known[id] case final session? when !session.hidden) session,
-    ];
-    final service = _container.read(hermesApiServiceProvider);
-    final active = hermesRowsAsAsked(service, archived: false, [
-      ...sessions,
-      for (final session in opened)
-        if (!session.archived) session,
-    ]);
-    final archivedRows = hermesRowsAsAsked(service, archived: true, [
-      ...archived,
-      for (final session in opened)
-        if (session.archived) session,
-    ]);
-    // Scheduled agents' runs are left out here, as the phone's list leaves
-    // them out, when a server could not leave them out itself; how many
-    // is said, so a list of only runs does not read as empty.
-    final showScheduled = _container
-        .read(appSettingsProvider)
-        .hermesShowScheduledSessions;
-    final listed = hermesListedSessions(active, showScheduled: showScheduled);
-    final archivedListed = hermesListedSessions(
-      archivedRows,
-      showScheduled: showScheduled,
-    );
-    // Read one after the other, a session archived in between is in both:
-    // the later read, the archive, has it.
-    final archivedIds = <String>{
-      for (final session in archivedRows) session.id,
-    };
-    final shown = listed.where((s) => !archivedIds.contains(s.id));
-    return HermesSessions(
-      sessions: <HermesSessionDto>[
-        // Pinned first, as the phone's list sections them.
-        for (final session in shown)
-          if (session.pinned) _sessionDto(session),
-        for (final session in shown)
-          if (!session.pinned) _sessionDto(session),
-      ],
-      archived: <HermesSessionDto>[
-        for (final session in archivedListed) _sessionDto(session),
-      ],
-      archivedFailed: archivedFailed,
-      hiddenScheduledRuns:
-          active.length -
-          listed.length +
-          archivedRows.length -
-          archivedListed.length,
-    );
   }
 
   /// Tells the windows' sessions of [session], one no list shows (a

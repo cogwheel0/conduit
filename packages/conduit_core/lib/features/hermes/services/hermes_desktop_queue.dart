@@ -117,6 +117,10 @@ final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   /// in its chat, with an answer that says so.
   final Set<String> inChat = {};
 
+  /// The turns being taken out, and those that were, by the gateway's id or the
+  /// submission's: none shows, whatever an older list still has.
+  final Set<String> leaving = {};
+
   /// Where the turn that ended last in each session is stored, by runtime id, until the
   /// next one begins.
   final Map<String, HermesTurnRows> ended = {};
@@ -680,14 +684,20 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
 /// null, and nothing is kept in its place.
 extension HermesDesktopQueue on HermesDesktopApiService {
   /// [storedId]'s queued turns as the gateway last listed them, also while it is out of
-  /// reach, and those on their way there; null when it never did. Read it with
-  /// [readQueue] unless [queueIsListed].
+  /// reach, and those on their way there, without those being taken out
+  /// ([removeQueuedTurn]); null when it never did. Read it with [readQueue] unless
+  /// [queueIsListed].
   List<HermesQueuedTurn>? queuedTurnsFor(String storedId) {
     final queue = _queueOf(storedId);
     final turns = _listingFor(storedId)?.turns ?? _queues.lastKnown[queue];
     final sent = _queues.sent[queue];
-    if (turns == null || sent == null) return turns;
-    return List.unmodifiable([...turns, for (final sent in sent) sent.turn]);
+    final leaving = _queues.leaving;
+    if (turns == null || sent == null && leaving.isEmpty) return turns;
+    return List.unmodifiable(
+      [...turns, for (final sent in sent ?? const <_HermesSentTurn>[]) sent.turn].where(
+        (turn) => !leaving.contains(turn.id) && !leaving.contains(turn.submissionId),
+      ),
+    );
   }
 
   /// Whether the socket in use told [storedId]'s queue, and tells its changes.
@@ -848,11 +858,40 @@ extension HermesDesktopQueue on HermesDesktopApiService {
   /// meanwhile ([HermesQueueOutcome.started]). A try whose answer is lost
   /// is sent once more: the gateway answers a turn it already took out
   /// with the same receipt.
+  ///
+  /// Where the gateway is in reach, it is out of [queuedTurnsFor] at once, and there
+  /// again, if it is listed still, where the gateway refused it or never said.
   Future<HermesQueueOutcome> removeQueuedTurn(
     String storedId,
     String turnId,
   ) async {
     if (_takeBack(storedId, turnId)) return HermesQueueOutcome.done;
+    if (!queueIsListed(storedId)) return _removeAtGateway(storedId, turnId);
+    final leaving = _queues.leaving;
+    if (leaving.length >= _kMaxHermesQueueListings) leaving.remove(leaving.first);
+    leaving.add(turnId);
+    _queueChanges.add(_queueOf(storedId));
+    var out = false;
+    try {
+      final outcome = await _removeAtGateway(storedId, turnId);
+      out = const {
+        HermesQueueOutcome.done,
+        HermesQueueOutcome.started,
+        HermesQueueOutcome.gone,
+      }.contains(outcome);
+      return outcome;
+    } finally {
+      if (!out) {
+        leaving.remove(turnId);
+        if (!_queueChanges.isClosed) _queueChanges.add(_queueOf(storedId));
+      }
+    }
+  }
+
+  Future<HermesQueueOutcome> _removeAtGateway(
+    String storedId,
+    String turnId,
+  ) async {
     final admitted = await _admittedId(storedId, turnId);
     if (admitted == null) return HermesQueueOutcome.gone;
     turnId = admitted;

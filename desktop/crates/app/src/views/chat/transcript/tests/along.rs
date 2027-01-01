@@ -136,6 +136,50 @@ fn an_answer_asked_elsewhere_moves_nothing_in_any_order(cx: &mut TestAppContext)
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
+/// The news of an answer that another device asked for comes before its question: it isn't
+/// drawn under the answer before it, but with its question, once the chat is read. If that
+/// fails, or brings none, it is drawn all the same.
+#[gpui_kit::test]
+fn an_answer_is_not_drawn_before_its_question(cx: &mut TestAppContext) {
+    for what in ["its question comes", "none comes", "the read fails"] {
+        let mut page = Page::open(stored(12), cx);
+        let reads = page.daemon.calls::<methods::ChatsGet>().len();
+        match what {
+            "its question comes" => {
+                let copy = asked(Some(message("a3", "assistant", "")));
+                (page.daemon).returns::<methods::ChatsGet>(chat_result(copy));
+            }
+            "none comes" => {
+                (page.daemon).returns::<methods::ChatsGet>(chat_result(stored(12)));
+            }
+            _ => {
+                (page.daemon)
+                    .once::<methods::ChatsGet>(Err(conduit_protocol::RpcError::internal("gone")));
+            }
+        }
+        let reply = page.daemon.hold::<methods::ChatsGet>();
+        begins(&mut page, "a3");
+        let rows = |page: &mut Page| {
+            (page.transcript).read_with(page.cx, |t, _| t.keys.iter().any(|key| key == "a3"))
+        };
+        for to in [53, 56] {
+            writes(&mut page, "a3", (50, to));
+            page.frames(3);
+            assert!(!rows(&mut page), "{what}: it stands alone");
+            assert!(page.store.read_with(page.cx, |s, _| s.is_streaming()));
+        }
+        let asked_for = page.daemon.calls::<methods::ChatsGet>().len() - reads;
+        assert_eq!(asked_for, 1, "{what}: the chat is read once for it");
+        reply.release();
+        page.frames(3);
+        assert!(rows(&mut page), "{what}: it is there");
+        let question =
+            (page.transcript).read_with(page.cx, |t, _| t.keys.iter().rev().nth(1).cloned());
+        let question = question.as_deref() == Some("u3");
+        assert_eq!(question, what == "its question comes", "{what}");
+    }
+}
+
 /// An answer that was asked for here takes the page along, and so does one that was being
 /// written as the chat was opened, found out at once or later.
 #[gpui_kit::test]

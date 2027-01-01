@@ -65,9 +65,9 @@ impl<T> Leaving<T> {
         self.out.get_mut(id)?.as_mut()
     }
 
-    /// `id` is deleted.
-    pub fn gone(&mut self, id: &str) {
-        self.out.remove(id);
+    /// `id` is deleted. Whether it was on its way.
+    pub fn gone(&mut self, id: &str) -> bool {
+        self.out.remove(id).is_some()
     }
 
     /// `id` is not deleted after all: back in `rows`. Whether it is there again.

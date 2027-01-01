@@ -2082,6 +2082,10 @@
   "workspaceDenied": "이 워크스페이스 섹션을 관리할 권한이 없습니다.",
   "workspaceUnsupported": "이 서버는 워크스페이스 관리를 지원하지 않습니다.",
   "workspaceLoadFailed": "워크스페이스를 불러올 수 없습니다.",
+  "workspaceModelKnowledgeUnread": "지식을 불러올 수 없습니다.",
+  "workspaceModelSkillsUnread": "스킬을 불러올 수 없습니다.",
+  "workspaceModelFiltersUnread": "필터를 불러올 수 없습니다.",
+  "workspaceModelActionsUnread": "작업을 불러올 수 없습니다.",
   "workspaceRetry": "다시 시도",
   "workspaceSearchHint": "워크스페이스 리소스 검색",
   "workspaceLoadMore": "더 불러오기",
@@ -2805,10 +2809,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "이 버전 스냅샷이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "버전을 삭제했습니다",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "라이브 프로덕션 버전은 삭제할 수 없습니다.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -5881,6 +5881,7 @@
   "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다. 이 서버의 웹 페이지에서는 일부 실시간 영상이 작동하지 않습니다.",
   "toolSignInNotSetUp": "이 도구의 로그인이 서버에 올바르게 설정되지 않았습니다. 관리자에게 문의하세요.",
   "toolSignInMessageSentWithout": "{tool}에 로그인해야 하므로 메시지가 이 도구 없이 전송되었습니다.",
+  "toolMessageSentWithout": "메시지가 {tool} 없이 전송되었습니다.",
   "toolSignInsTitle": "도구 로그인",
   "toolSignInsDescription": "이 서버에서 직접 로그인한 도구",
   "toolSignInsNone": "로그인한 도구가 없습니다.",

@@ -4153,6 +4153,10 @@
   "workspaceDenied": "このワークスペースのセクションを管理する権限がありません。",
   "workspaceUnsupported": "このサーバーはワークスペースの管理に対応していません。",
   "workspaceLoadFailed": "ワークスペースを読み込めませんでした。",
+  "workspaceModelKnowledgeUnread": "ナレッジを読み込めませんでした。",
+  "workspaceModelSkillsUnread": "スキルを読み込めませんでした。",
+  "workspaceModelFiltersUnread": "フィルターを読み込めませんでした。",
+  "workspaceModelActionsUnread": "アクションを読み込めませんでした。",
   "workspaceRetry": "再試行",
   "workspaceSearchHint": "ワークスペースのリソースを検索",
   "workspaceLoadMore": "さらに読み込む",
@@ -4876,10 +4880,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "このバージョンのスナップショットを削除します。この操作は取り消せません。",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "バージョンを削除しました",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "公開中の本番バージョンは削除できません。",
   "@workspacePromptHistoryDeleteProduction": {
@@ -7958,6 +7958,7 @@
   "tailscaleAlwaysNote": "Conduit はこのサーバーに Tailscale 経由でのみ接続します。Tailscale が接続されていない間は、まったく接続しません。このサーバーのウェブページでは、一部のライブ映像を表示できません。",
   "toolSignInNotSetUp": "このツールのサインインがサーバーで正しく設定されていません。管理者に問い合わせてください。",
   "toolSignInMessageSentWithout": "{tool} にはサインインが必要なため、メッセージはこのツールなしで送信されました。",
+  "toolMessageSentWithout": "メッセージは {tool} なしで送信されました。",
   "toolSignInsTitle": "ツールへのサインイン",
   "toolSignInsDescription": "このサーバーで自分でサインインしたツール",
   "toolSignInsNone": "サインインしているツールはありません。",

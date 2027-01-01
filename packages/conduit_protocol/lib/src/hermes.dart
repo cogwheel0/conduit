@@ -226,10 +226,47 @@ abstract class HermesSessions with _$HermesSessions {
     /// Scheduled Runs is off (pinned ones are listed): the list says so,
     /// with Show.
     @Default(0) int hiddenScheduledRuns,
+
+    /// The conversations that are not pinned, by project, in the order to show
+    /// them in. Any in no group here stand above them: nobody knows yet where they
+    /// belong. Null: the list is not grouped.
+    List<HermesProjectGroupDto>? projects,
+
+    /// Group by Project (`AppSettings.hermesGroupByProject`) can be offered: the
+    /// connection is a Desktop Gateway.
+    @Default(false) bool canGroupByProject,
+
+    /// It is on, and this gateway is too old to say which project a chat is in.
+    @Default(false) bool projectsTooOld,
   }) = _HermesSessions;
 
   factory HermesSessions.fromJson(Map<String, dynamic> json) =>
       _$HermesSessionsFromJson(json);
+}
+
+/// One project's conversations in the Hermes list.
+@freezed
+abstract class HermesProjectGroupDto with _$HermesProjectGroupDto {
+  const factory HermesProjectGroupDto({
+    /// Hermes's id, by which a window keeps the group closed. Null for the
+    /// conversations in no project.
+    String? id,
+
+    /// Its name; empty for the conversations in none, which the window names.
+    @Default('') String name,
+
+    /// `#rrggbb`, where somebody chose one.
+    String? color,
+
+    /// One of its conversations is unread.
+    @Default(false) bool unread,
+
+    /// Its conversations, newest first ([HermesSessionDto.id]).
+    @Default(<String>[]) List<String> sessionIds,
+  }) = _HermesProjectGroupDto;
+
+  factory HermesProjectGroupDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesProjectGroupDtoFromJson(json);
 }
 
 /// Params naming a Hermes session, job, or anything else by id.

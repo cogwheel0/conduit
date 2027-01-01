@@ -7,6 +7,10 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show directLocalDatabaseProvider;
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesApiServiceProvider;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDesktopApiService, HermesSessionsRunning;
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
     show hermesDraftOwnerProvider;
 import 'package:conduit_core/features/push/providers/push_providers.dart'
@@ -20,6 +24,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_hermes_gateway.dart';
+import 'support/window.dart';
 import 'support/window_client.dart';
 
 const _session = 'stored-1';
@@ -81,6 +86,17 @@ final class _Gateway {
   ];
 }
 
+/// When an answer ends that was left as another connection came into use.
+enum _Ends {
+  meanwhile('meanwhile'),
+  asItIsTakenUp('as its Hermes takes the chat up again'),
+  later('later');
+
+  const _Ends(this.when);
+
+  final String when;
+}
+
 final class _Bench {
   _Bench._(
     this.container,
@@ -93,6 +109,7 @@ final class _Bench {
     this.model,
     this._ids,
     this._finished,
+    this.events,
   );
 
   final ProviderContainer container;
@@ -105,6 +122,7 @@ final class _Bench {
   final String model;
   final Map<_Gateway, String> _ids;
   final Stream<TurnFinished> _finished;
+  final EventBus events;
 
   /// The offers, each answered with [accept].
   final asked = <Map<String, String>>[];
@@ -184,6 +202,7 @@ final class _Bench {
       model,
       ids,
       finished.stream,
+      events,
     );
     events.attach('window', (envelope) {
       if (envelope.event == ConduitEvents.turnFinished) {
@@ -711,6 +730,234 @@ void main() {
     expect(await bench.shown(), ['Orchard question', 'Orchard answer']);
     expect(bench.orchard.mentions(bench.harbour).join(), isNot(contains('Harbour')));
   });
+
+  for (final (authority, madeHere, regenerates, ends) in [
+    for (final authority in [false, true])
+      for (final madeHere in [false, true])
+        for (final regenerates in [false, if (!madeHere) true])
+          for (final ends in _Ends.values)
+            (authority, madeHere, regenerates, ends),
+  ]) {
+    test('an answer that a switch leaves, and that ends ${ends.when}, is whole in its '
+        'window on the way back'
+        '${madeHere ? ', in a chat begun here' : ''}'
+        '${regenerates ? ', asked again' : ''}${authority ? ', over a session authority' : ''}',
+        () async {
+      final bench = await _Bench.start();
+      // As in the app.
+      TurnsService.lingerAfterTurn = const Duration(minutes: 1);
+      final harbour = bench.harbour;
+      final fake = harbour.fake;
+      final session = madeHere ? 'new-Harbour' : _session;
+      final chat = 'local:hermes_$session';
+      final runtime = madeHere ? 'rt-new-Harbour' : 'rt-stored-1';
+      var running = false;
+      var seq = 0;
+      void tell(String type, Map<String, Object?> payload) => fake.frame({
+        'type': type,
+        'session_id': runtime,
+        'payload': payload,
+        if (authority) ...{
+          'seq': ++seq,
+          'replay_epoch': 'epoch-1',
+          'admission_id': 'adm-1',
+        },
+      });
+      if (authority) fake.ready = {'session_authority': true, 'replay_epoch': 'epoch-1'};
+      final arrived = Completer<void>();
+      Completer<void>? taken;
+      fake.answers['session.resume'] = (_) async {
+        if (taken case final held?) {
+          if (!arrived.isCompleted) arrived.complete();
+          await held.future;
+        }
+        return {
+        'session_id': runtime,
+        'stored_session_id': session,
+        'running': running,
+        if (authority) ...{
+          'authority_epoch': 1,
+          'replay_epoch': 'epoch-1',
+          'last_sequence': seq,
+          'subscription_id': 'sub-1',
+          'revision': 3,
+          'execution_generation': 2,
+          'pending': [
+            if (running)
+              {
+                'admission_id': 'adm-1',
+                'sequence': 1,
+                'status': 'started',
+                'outcome': null,
+                'input_id': 'sub',
+                'text': 'Harbour question',
+                'controls': const <String>[],
+                'steering': false,
+              },
+          ],
+          'prompts': const <Object?>[],
+          'info': {'desktop_protocol': 'hermes-gateway-v1'},
+        } else
+          'info': {'desktop_contract': 8, 'running': running},
+        };
+      };
+      fake.answers['prompt.receipt'] = (_) => {
+        'status': running ? 'started' : 'terminal',
+        'outcome': 'completed',
+        'admission_id': 'adm-1',
+      };
+      await bench.use(bench.orchard);
+      await bench.use(harbour);
+      if (madeHere) {
+        if (authority) {
+          fake.answers['session.create'] = (_) => {
+            'session_id': runtime,
+            'stored_session_id': session,
+            'authority_epoch': 1,
+            'replay_epoch': 'epoch-1',
+            'last_sequence': 0,
+            'subscription_id': 'sub-1',
+            'revision': 1,
+            'execution_generation': 1,
+            'pending': const <Object?>[],
+            'prompts': const <Object?>[],
+            'info': {'desktop_protocol': 'hermes-gateway-v1'},
+          };
+        }
+        fake.rest['GET /api/sessions/$session/messages'] = (uri, _) => (
+          200,
+          {'messages': uri.queryParameters['offset'] == '0' ? harbour.rows : <Object?>[]},
+        );
+        fake.answers['prompt.submit'] = (_) {
+          scheduleMicrotask(() {
+            tell('message.start', {});
+            tell('message.complete', {'text': 'Harbour answer'});
+            tell('session.info', {'running': false});
+          });
+          return authority
+              ? {'admission_id': 'adm-1', 'status': 'started'}
+              : {'status': 'streaming'};
+        };
+        final done = bench._finished.first;
+        final made = await bench.turns.send(
+          SendTurn(text: 'Harbour question', model: bench.model),
+        );
+        await done;
+        expect(made.chatId, chat);
+        seq = 0;
+      }
+      Future<List<String>> shown() async => [
+        for (final it in (await bench.chats.get(chat))!.messages) it.content,
+      ];
+      subscribeWindow(bench.events, bench.turns, 'window', [chat]);
+      final cards = HermesCardsService(
+        bench.container,
+        bench.events,
+        hold: bench.turns.holdScope,
+        release: bench.turns.releaseScope,
+      );
+      addTearDown(cards.dispose);
+      await cards.watch('window', HermesWorkWatch(chatId: chat));
+      final written = Completer<void>();
+      fake.answers['prompt.submit'] = (params) {
+        running = true;
+        harbour.rows = [
+          if (!regenerates) ...harbour.rows,
+          {'id': 3, 'role': 'user', 'content': params['text']},
+        ];
+        scheduleMicrotask(() {
+          tell('message.start', {});
+          // Asked again, it is left before its first word.
+          if (!regenerates) tell('message.delta', {'text': 'It will '});
+          written.complete();
+        });
+        return authority
+            ? {'admission_id': 'adm-1', 'status': 'started'}
+            : {'status': 'streaming'};
+      };
+      final before = (await bench.chats.get(chat))!.messages;
+      (regenerates
+              ? bench.turns.regenerate(
+                  RegenerateTurn(
+                    chatId: chat,
+                    messageId: before.last.id,
+                    model: bench.model,
+                  ),
+                )
+              : bench.turns.send(
+                  SendTurn(chatId: chat, text: 'And tomorrow', model: bench.model),
+                ))
+          .ignore();
+      await written.future;
+      await pumpEventQueue();
+      final left = await shown();
+      await bench.use(bench.orchard);
+      // The other one tells of a session of this id, which it has as well. That is no
+      // news of this chat.
+      final other = bench.container.read(hermesApiServiceProvider)!
+          as HermesDesktopApiService;
+      final told = other.sessionNews.first;
+      await other.pendingDecisionsForSession(session);
+      bench.orchard.fake.event('rt-$session', 'session.info', {'running': true});
+      bench.orchard.fake.event('rt-$session', 'session.info', {'running': false});
+      await told;
+      // Whatever that has read is asked for by the time this is answered.
+      await bench.hermes.sessions();
+      expect(
+        bench.orchard.fake.restCalls.map((call) => call.$2.path),
+        isNot(contains(contains('$session/messages'))),
+      );
+      expect((await shown()).length, left.length);
+      tell('message.delta', {'text': 'rain '});
+      void end() {
+        running = false;
+        harbour.rows = [
+          ...harbour.rows,
+          {'id': 4, 'role': 'assistant', 'content': 'It will rain all day.'},
+        ];
+        tell('message.complete', {'text': 'It will rain all day.'});
+        tell('session.info', {'running': false});
+      }
+
+      if (ends == _Ends.meanwhile) end();
+      if (ends == _Ends.asItIsTakenUp) taken = Completer();
+      /// Looks with each event the window hears, and waits for no clock.
+      Future<void> until(FutureOr<bool> Function() ok) async {
+        final news = StreamController<void>.broadcast();
+        final untap = bench.events.tap((_, _, _) => news.add(null));
+        try {
+          while (true) {
+            final next = news.stream.first..ignore();
+            if (await ok()) return;
+            await next;
+          }
+        } finally {
+          untap();
+          await news.close();
+        }
+      }
+
+      await bench.use(harbour);
+      if (ends == _Ends.asItIsTakenUp) {
+        await arrived.future;
+        end();
+        taken!.complete();
+      }
+      if (ends == _Ends.later) {
+        await until(() => bench.turns.isRunning(chat));
+        tell('message.delta', {'text': 'all day.'});
+        end();
+      }
+      await until(
+        () async => (await shown()).last == 'It will rain all day.',
+      );
+      expect(bench.turns.isRunning(chat), isFalse);
+      expect(
+        fake.calls.map((call) => call.$1),
+        isNot(anyOf(contains('session.interrupt'), contains('prompt.cancel'))),
+      );
+    });
+  }
 
   for (final (removed, authority, how) in [
     for (final removed in [false, true]) ...[

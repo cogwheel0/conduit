@@ -52,7 +52,8 @@ final class _Tools extends ToolsList {
 /// while the person is not signed in to it: in a chat that is read, and in an
 /// answer while it is written.
 void main() {
-  test('the line names the tool until the person has signed in', () async {
+  test('the line names the tool, and the sign-in until the person has signed in',
+      () async {
     _wants = true;
     final folder = Directory.systemTemp.createTempSync('tool-line');
     addTearDown(() => folder.deleteSync(recursive: true));
@@ -124,11 +125,16 @@ void main() {
     List<String?> lines(List<MessageBlockDto> blocks) => [
       for (final block in blocks)
         for (final line in block.statuses ?? const <MessageStatusDto>[])
-          line.phrase == StatusPhrase.toolLeftOut ? line.tool : null,
+          switch (line.phrase) {
+            StatusPhrase.toolLeftOut => line.tool,
+            StatusPhrase.sentWithoutTool => 'without ${line.tool}',
+            _ => null,
+          },
     ];
     Future<List<String?>> read() async =>
         lines((await chats.get(_chatId))!.messages.last.blocks);
     const told = 'Ferry desk';
+    const without = 'without Ferry desk';
     const String? plain = null;
 
     tools.show(needsSignIn: true);
@@ -146,10 +152,17 @@ void main() {
     heard.clear();
     tools.show(needsSignIn: true);
     check(changed()).isEmpty();
-    // Signed in: the server's words again, and the windows read their chats anew.
+    // Signed in: what is still true, and the windows read their chats anew.
     tools.show(needsSignIn: false);
     check(changed()).deepEquals([null]);
+    check(await read()).deepEquals([without, plain]);
+    // The tool can be out of reach for somebody signed in: the server's words.
+    messages.setMessages([
+      question,
+      answer(writing: false).copyWith(id: 'a2'),
+    ]);
     check(await read()).deepEquals([plain, plain]);
+    messages.setMessages([question, answer(writing: false)]);
     // And once a sign-in is over.
     heard.clear();
     tools.show(needsSignIn: true);
@@ -180,20 +193,27 @@ void main() {
             ),
       };
       check(columns(heard)['slot-$over']).isNotNull().deepEquals([told, plain]);
+      Map<String, List<String?>> inALaterWindow() {
+        final late = <EventEnvelope>[];
+        events.attach('late', late.add);
+        subscribeWindow(events, turns, 'late', [_chatId]);
+        events.detach('late');
+        return columns(late);
+      }
+
+      check(inALaterWindow()).deepEquals({
+        'slot-0': [told, plain],
+        'slot-1': [told, plain],
+      });
       heard.clear();
       tools.show(needsSignIn: false);
       check(columns(heard)['slot-$over'])
           .isNotNull()
-          .deepEquals([plain, plain]);
-      // And in a window that comes later.
-      final late = <EventEnvelope>[];
-      events.attach('late', late.add);
-      subscribeWindow(events, turns, 'late', [_chatId]);
-      check(columns(late)).deepEquals({
-        'slot-0': [plain, plain],
-        'slot-1': [plain, plain],
+          .deepEquals([without, plain]);
+      check(inALaterWindow()).deepEquals({
+        'slot-0': [without, plain],
+        'slot-1': [without, plain],
       });
-      events.detach('late');
       tools.show(needsSignIn: true);
       check(columns(heard)['slot-$over']).isNotNull().deepEquals([told, plain]);
       messages.setMessages([

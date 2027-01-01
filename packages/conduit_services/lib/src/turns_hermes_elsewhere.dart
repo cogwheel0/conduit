@@ -15,15 +15,34 @@ extension _HermesElsewhere on TurnsService {
               return;
             }
             _hermes?.ranOut(id);
-            if (service.isTranscriptShortened(id)) {
-              unawaited(_readShortenedHermes(service, id));
+            if (service.isTranscriptShortened(id) ||
+                _endsInLeftAnswer(hermesChatId(id))) {
+              unawaited(_readHermesAgain(service, id));
             }
           })
         : null;
   }
 
-  /// Reads session [id] again after an undo elsewhere, also where no window shows it now.
-  Future<void> _readShortenedHermes(
+  /// Whether the page of [chatId] still ends in an answer that was left at its Hermes, as
+  /// another connection came into use, and that one is in use again: the page has only
+  /// the beginning. Another Hermes can have a session of the same id.
+  bool _endsInLeftAnswer(String chatId) {
+    final session = _sessionOf(chatId);
+    final id = hermesSessionOf(chatId);
+    if (session == null || id == null || session.scope.isDisposed) return false;
+    final answer = session.scope.messages.lastOrNull;
+    return answer?.metadata?[kMessageServerUnfinishedMetadataKey] == true &&
+        (answer?.metadata?[kHermesConnectionIdentityMetadataKey] ??
+                TurnsService._hermesConnectionOf(
+                  session.scope.conversation,
+                  id,
+                )) ==
+            _hermes?.connection.identity;
+  }
+
+  /// Reads session [id] again after an undo elsewhere, or for an answer that was left
+  /// there, also where no window shows it now.
+  Future<void> _readHermesAgain(
     HermesDesktopApiService service,
     String id,
   ) async {
@@ -54,7 +73,7 @@ extension _HermesElsewhere on TurnsService {
       _announce(chatId);
     } on Object catch (error) {
       DebugLogger.warning(
-        'shortened-session-not-read',
+        'session-not-read-again',
         scope: 'daemon/turns',
         data: {'errorType': error.runtimeType.toString()},
       );
@@ -250,8 +269,13 @@ extension _HermesElsewhere on TurnsService {
     try {
       final messages = await read(atEnd: false);
       if (messages == null) {
-        // It ended as it was read.
-        if (ran && stands() && !isRunning(chatId)) _announce(chatId);
+        if (!stands() || isRunning(chatId)) return;
+        if (_endsInLeftAnswer(chatId)) {
+          await _readHermesAgain(service, sessionId);
+        } else if (ran) {
+          // It ended as it was read.
+          _announce(chatId);
+        }
         return;
       }
       if (isRunning(chatId) ||

@@ -265,7 +265,7 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
     if (outcome == HermesQueueOutcome.done) ConduitHaptics.success();
     if (notice == null || !report.mounted) return;
     AdaptiveSnackBar.show(
-      mounted ? context : report,
+      _shown ? context : report,
       message: notice,
       type: outcome == HermesQueueOutcome.gone
           ? AdaptiveSnackBarType.info
