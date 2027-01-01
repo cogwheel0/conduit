@@ -1549,12 +1549,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             final avatarUrl = _resolveAvatarUrl(api, message);
 
             // In a reversed list, index + 1 is the message above.
-            final above = messages.elementAtOrNull(index + 1);
+            final before = messages.elementAtOrNull(index + 1);
             final showProfile = channelPostHasHeading(
               message,
-              above: above,
+              above: before,
               startsDay: days[index]?.startsDay ?? false,
-              appAnswered: above != null && repliesTo(above).isNotEmpty,
+              appAnswered: before != null && repliesTo(before).isNotEmpty,
             );
 
             final send = sends[message.id];
