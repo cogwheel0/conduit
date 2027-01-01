@@ -350,7 +350,8 @@ class _ServerDropdownBlock extends StatelessWidget {
   final TerminalServerInfo? selectedServer;
   final ValueChanged<String> onChanged;
 
-  /// Why no other server can be chosen: the chat's folder fixes its machine.
+  /// Why no other server can be chosen: the chat's folder fixes its machine, or its
+  /// coding agent runs on this one.
   final String? fixedNote;
 
   @override
