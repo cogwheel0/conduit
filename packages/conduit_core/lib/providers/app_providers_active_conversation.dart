@@ -499,6 +499,8 @@ Future<Conversation> _loadConversation(Ref ref, String conversationId) async {
       located = await readStored() ?? located;
     }
   } catch (error, stackTrace) {
+    // Asked for anew meanwhile: who waits gets that load's answer, not this one's.
+    if (!ref.mounted) rethrow;
     DebugLogger.error(
       'load-failed',
       scope: 'conversation/cache',

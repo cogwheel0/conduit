@@ -137,6 +137,9 @@ final class _FlakySecureStore extends InMemorySecureKeyValueStore {
   bool failDeletes = false;
   bool failSessionReads = false;
 
+  /// The one entry that can't be deleted.
+  String? stuck;
+
   @override
   Future<String?> read({required String key}) {
     if (failSessionReads &&
@@ -148,7 +151,9 @@ final class _FlakySecureStore extends InMemorySecureKeyValueStore {
 
   @override
   Future<void> delete({required String key}) {
-    if (failDeletes) return Future.error(StateError('keychain locked'));
+    if (failDeletes || key == stuck) {
+      return Future.error(StateError('keychain locked'));
+    }
     return super.delete(key: key);
   }
 }
@@ -535,6 +540,42 @@ void main() {
       await accounts.signOut(account.id);
       check((await LibreChatRegistryStore(secure).read()).accounts).isEmpty();
     });
+
+    for (final which in [0, 1]) {
+      test('signing out clears the rest where session $which can not be deleted, '
+          'and can be done again', () async {
+        final flaky = secure = _FlakySecureStore(null);
+        final accounts = newContainer().read(libreChatAccountsProvider);
+        final session = await signIn();
+        final account = await accounts.saveSignedIn(
+          server: server,
+          session: session,
+        );
+        final names = LibreChatAccount.sessionIdsOf(account.id);
+        await SecureLibreChatSessionStore(secure, names.last).write(session);
+        final database = opener.file(libreChatDatabaseFileName(account.id))
+          ..writeAsStringSync('');
+
+        flaky.stuck = SecureLibreChatSessionStore.keyFor(names[which]);
+        await check(accounts.signOut(account.id)).throws<StateError>();
+        await pumpEventQueue();
+        Future<List<bool>> stored() async => [
+          for (final name in names)
+            await SecureLibreChatSessionStore(secure, name).isStored(),
+        ];
+        check(await stored()).deepEquals([which == 0, which == 1]);
+        check(database.existsSync()).isFalse();
+        check(fake.refreshTokens).isEmpty();
+        Future<int> saved() async =>
+            (await LibreChatRegistryStore(secure).read()).accounts.length;
+        check(await saved()).equals(1);
+
+        flaky.stuck = null;
+        await accounts.signOut(account.id);
+        check(await stored()).deepEquals([false, false]);
+        check(await saved()).equals(0);
+      });
+    }
 
     test('a call ends before the server hears of its account\'s sign-out',
         () async {

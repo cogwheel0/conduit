@@ -161,6 +161,9 @@ final class LibreChatSyncEngine {
   Future<void>? _drainBefore;
   bool _closed = false;
 
+  /// Its account was left, or its session has ended.
+  bool get isClosed => _closed;
+
   /// The pulls, drains and single-chat fetches running now; [close] waits
   /// for them.
   final Set<Future<void>> _running = <Future<void>>{};

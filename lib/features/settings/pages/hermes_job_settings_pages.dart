@@ -518,7 +518,6 @@ final class HermesJobDraft extends HermesJobEditorDraft {
 
   final String? notifyHint;
 
-  bool shownEdited = false;
   bool showErrors = false;
   bool saving = false;
   String? notice;
@@ -1248,7 +1247,6 @@ class HermesJobSettingsPages extends SettingsPageModule {
     bool withPages = true,
   }) async {
     if (!identical(_drafts[key], draft)) return;
-    draft.shownEdited = draft.edited;
     final scheduling = _desktop;
     await _surface.applyDetail(
       buildHermesJobEditorPage(
@@ -1687,11 +1685,9 @@ class HermesJobSettingsPages extends SettingsPageModule {
             if (draft.schedule == value) return true;
             draft.schedule = value;
         }
-        // Errors already shown follow the text as it is fixed; the editor
-        // says whether it holds an edit as that changes.
-        if (draft.showErrors || draft.edited != draft.shownEdited) {
-          await _applyEditor(l10n, key, draft, withPages: false);
-        }
+        // Each text is drawn: several handed over at once wait their turn, and the
+        // page drawn for one still says of the others what it said before.
+        await _applyEditor(l10n, key, draft, withPages: false);
       case 'notify' when value is bool:
         final draft = _drafts[key];
         if (draft == null || draft.notifyHint != null) return true;
@@ -1702,9 +1698,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
         final choice = HermesJobCatchUp.values.asNameMap()[value];
         if (draft == null || choice == null) return true;
         draft.catchUp = choice;
-        if (draft.edited != draft.shownEdited) {
-          await _applyEditor(l10n, key, draft, withPages: false);
-        }
+        await _applyEditor(l10n, key, draft, withPages: false);
       case 'deliver' when extra != null && value is bool:
         final draft = _drafts[key];
         if (draft == null) return true;

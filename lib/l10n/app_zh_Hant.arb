@@ -5635,6 +5635,11 @@
     }
   },
   "hermesShowScheduledRunsAction": "顯示",
+  "hermesGroupByProject": "依專案分組",
+  "hermesGroupByProjectDescription": "Hermes 聊天會顯示在其所屬的專案下。",
+  "hermesGroupByProjectNeedsGateway": "需要 Desktop Gateway 連線。",
+  "hermesNoProject": "無專案",
+  "hermesProjectsTooOld": "請更新 Hermes 以依專案將聊天分組。",
   "voiceCallLibreChatUnavailable": "LibreChat 聊天不支援語音通話。",
   "voiceCallModelRequired": "開始語音通話前，請先選擇模型。",
   "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},

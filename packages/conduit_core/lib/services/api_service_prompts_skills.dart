@@ -54,7 +54,7 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceSkillSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -73,7 +73,7 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceSkillSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -88,7 +88,7 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceSkillSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -103,7 +103,9 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     // Any other answer is a proxy's: what became of the change is not known.
     return WorkspaceSkillSummary.fromJson(
-      _requireResponseMap(response.data, 'updateWorkspaceSkillAccess'),
+      workspaceWritten(
+        _requireResponseMap(response.data, 'updateWorkspaceSkillAccess'),
+      ),
     );
   }
 
@@ -120,7 +122,7 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspaceSkillSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -193,7 +195,7 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspacePromptSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -208,7 +210,7 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspacePromptSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -223,7 +225,9 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     // Any other answer is a proxy's: what became of the change is not known.
     return WorkspacePromptSummary.fromJson(
-      _requireResponseMap(response.data, 'updateWorkspacePromptAccess'),
+      workspaceWritten(
+        _requireResponseMap(response.data, 'updateWorkspacePromptAccess'),
+      ),
     );
   }
 
@@ -239,7 +243,7 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspacePromptSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -254,7 +258,7 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     );
     return response.data is Map
         ? WorkspacePromptSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }
@@ -263,7 +267,7 @@ mixin _PromptsSkillsApi on _ApiServiceBase {
     final response = await _dio.post('/api/v1/prompts/id/$id/toggle');
     return response.data is Map
         ? WorkspacePromptSummary.fromJson(
-            Map<String, dynamic>.from(response.data as Map),
+            workspaceWritten(response.data as Map),
           )
         : null;
   }

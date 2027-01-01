@@ -5635,6 +5635,11 @@
     }
   },
   "hermesShowScheduledRunsAction": "Zeigen",
+  "hermesGroupByProject": "Nach Projekt gruppieren",
+  "hermesGroupByProjectDescription": "Deine Hermes-Chats stehen unter dem Projekt, zu dem sie gehören.",
+  "hermesGroupByProjectNeedsGateway": "Erfordert eine Desktop-Gateway-Verbindung.",
+  "hermesNoProject": "Kein Projekt",
+  "hermesProjectsTooOld": "Aktualisiere Hermes, um Chats nach Projekt zu gruppieren.",
   "voiceCallLibreChatUnavailable": "Sprachanrufe sind in LibreChat-Chats nicht verfügbar.",
   "voiceCallModelRequired": "Wähle ein Modell, bevor du einen Sprachanruf startest.",
   "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},
