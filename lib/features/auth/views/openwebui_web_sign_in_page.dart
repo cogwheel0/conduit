@@ -313,10 +313,7 @@ class _OpenWebUiWebSignInPageState
   static String _notFinished(AppLocalizations l10n) =>
       l10n.webSignInNotFinished;
 
-  void _fail(
-    OpenWebUiWebSignInFailure? failure, {
-    WhyNotShown? why,
-  }) {
+  void _fail(OpenWebUiWebSignInFailure? failure, {WhyNotShown? why}) {
     // Left: leaving wiped the store, and a page opened since may own it.
     if (!mounted || _left) return;
     // What still waits in this sign-in touches nothing any more.
@@ -561,23 +558,25 @@ class _OpenWebUiWebSignInPageState
     return Padding(
       padding: const EdgeInsets.all(Spacing.pagePadding),
       child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              message,
-              style: context.conduitTheme.headingMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: Spacing.xl),
-            ConduitButton(text: l10n.retry, onPressed: () => _start()),
-            const SizedBox(height: Spacing.md),
-            ConduitButton(
-              text: l10n.back,
-              onPressed: () => context.pop(),
-              isSecondary: true,
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                message,
+                style: context.conduitTheme.headingMedium,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: Spacing.xl),
+              ConduitButton(text: l10n.retry, onPressed: () => _start()),
+              const SizedBox(height: Spacing.md),
+              ConduitButton(
+                text: l10n.back,
+                onPressed: () => context.pop(),
+                isSecondary: true,
+              ),
+            ],
+          ),
         ),
       ),
     );

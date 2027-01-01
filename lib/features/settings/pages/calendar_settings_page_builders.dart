@@ -523,9 +523,7 @@ class CalendarEditorState {
     this.names = const <String, String>{},
     this.titleTouched = false,
     this.saveAttempted = false,
-    this.saving = false,
     this.dirty = false,
-    this.error,
   });
 
   final String key;
@@ -541,11 +539,9 @@ class CalendarEditorState {
   final Map<String, String> names;
   final bool titleTouched;
   final bool saveAttempted;
-  final bool saving;
 
   /// Something was changed that leaving would lose.
   final bool dirty;
-  final String? error;
 }
 
 /// A wall time as a date or time row holds it.
@@ -635,14 +631,11 @@ buildCalendarEditorPage(AppLocalizations l10n, CalendarEditorState state) {
     confirmActionId: row('save'),
     confirmActionLabel: l10n.save,
     discardPrompt: nativeDiscardPrompt(l10n),
-    busy: state.saving,
     edited: state.dirty,
-    announcement: state.error,
     sections: [
-      if (state.error != null || shownIssues.isNotEmpty)
+      if (shownIssues.isNotEmpty)
         NativeSheetSectionConfig(
           items: [
-            if (state.error case final error?) _warning('$pageId-error', error),
             for (final issue in shownIssues)
               _warning(
                 '$pageId-issue-${issue.name}',
@@ -889,11 +882,7 @@ NativeSheetDetailConfig buildCalendarPeoplePage(
 /// What the calendars page shows.
 @immutable
 class CalendarCalendarsState {
-  const CalendarCalendarsState({
-    this.data,
-    this.error,
-    this.failure,
-  });
+  const CalendarCalendarsState({this.data, this.error, this.failure});
 
   final CalendarAgendaData? data;
   final String? error;

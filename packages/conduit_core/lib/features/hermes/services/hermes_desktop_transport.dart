@@ -976,8 +976,19 @@ final class HermesDesktopRpcClient {
     channel.sink.add(
       jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}),
     );
+    _answeredOn
+      ..remove(id)
+      ..[id] = _socketGeneration;
+    if (_answeredOn.length > 256) _answeredOn.remove(_answeredOn.keys.first);
     return true;
   }
+
+  /// The socket that each server request's answer went out on. It has no reply: where a
+  /// later socket finds the request open still, the answer was lost with that one.
+  final Map<String, int> _answeredOn = {};
+
+  /// How often each was shown again for that.
+  final Map<String, int> _askedAgain = {};
 
   /// The server request [id] (a [method] request) was answered from here:
   /// its cards close as for a withdrawal, whichever chat shows them.
@@ -1168,7 +1179,16 @@ final class HermesDesktopRpcClient {
       params: params,
     );
     if (events.isEmpty) return false;
+    final answeredOn = _answeredOn[id];
+    // Read before the answer was: its card is closed.
+    if (answeredOn == _socketGeneration) return true;
+    if (answeredOn != null) {
+      _answeredOn.remove(id);
+      _askedAgain.update(id, (times) => times + 1, ifAbsent: () => 1);
+      if (_askedAgain.length > 256) _askedAgain.remove(_askedAgain.keys.first);
+    }
     for (final event in events) {
+      if (_askedAgain[id] case final times?) event.payload['offer'] = times;
       _events.add(event);
     }
     return true;

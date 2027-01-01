@@ -57,13 +57,19 @@ class AdaptiveSelectionSheet extends StatelessWidget {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            // The route's own scrim says what closes the sheet.
+            excludeFromSemantics: true,
             onTap: () => Navigator.of(context).maybePop(),
             child: const SizedBox.shrink(),
           ),
         ),
         DraggableScrollableSheet(
           expand: false,
-          initialChildSize: initialChildSize,
+          initialChildSize: sheetOpenSize(
+            context,
+            initialChildSize,
+            full: maxChildSize,
+          ),
           minChildSize: minChildSize,
           maxChildSize: maxChildSize,
           builder: (context, scrollController) {
@@ -176,11 +182,14 @@ class _SelectionSheetHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: theme.headingSmall?.copyWith(
-            color: theme.textPrimary,
-            fontWeight: FontWeight.w600,
+        Semantics(
+          header: true,
+          child: Text(
+            title,
+            style: theme.headingSmall?.copyWith(
+              color: theme.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         if (description != null && description!.isNotEmpty) ...[

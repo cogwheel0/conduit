@@ -8,6 +8,8 @@
   "canStopWork": false,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": false,
   "canResume": false,
   "noticeCount": 0

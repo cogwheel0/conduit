@@ -145,6 +145,7 @@ class HermesSessionTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
     final sessions = ref.read(hermesSessionsProvider.notifier);
     final messenger = Navigator.of(context, rootNavigator: true).context;
+    final isSame = sameHermesConnection(context);
     var hidden = false;
     await runHermesSessionAction(
       context,
@@ -155,7 +156,7 @@ class HermesSessionTile extends ConsumerWidget {
         hidden = true;
       },
     );
-    if (hidden && messenger.mounted) {
+    if (hidden && messenger.mounted && isSame()) {
       UiUtils.showMessage(messenger, l10n.hermesSessionHiddenNotice);
     }
   }
@@ -212,6 +213,16 @@ void requireHermesSessionOwner(WidgetRef ref, String owner) {
   }
 }
 
+/// Whether the Hermes connection in use is still the one in use as this was called.
+/// How a change ended is told only then: another one has nothing to hear of it.
+bool Function() sameHermesConnection(BuildContext context) {
+  final providers = ProviderScope.containerOf(context, listen: false);
+  String inUse() =>
+      hermesConnectionIdentity(providers.read(hermesConfigProvider));
+  final asked = inUse();
+  return () => inUse() == asked;
+}
+
 /// Runs a session change, saying [failureMessage] if it fails instead of
 /// dropping the future (menu callbacks are fire-and-forget).
 Future<void> runHermesSessionAction(
@@ -221,6 +232,7 @@ Future<void> runHermesSessionAction(
 ) async {
   // The row leaves its list before Hermes has answered.
   final page = Navigator.of(context, rootNavigator: true).context;
+  final isSame = sameHermesConnection(context);
   try {
     await action();
   } catch (error) {
@@ -229,7 +241,7 @@ Future<void> runHermesSessionAction(
       scope: 'hermes/sessions',
       data: {'errorType': error.runtimeType.toString()},
     );
-    if (page.mounted) {
+    if (page.mounted && isSame()) {
       UiUtils.showMessage(page, failureMessage, isError: true);
     }
   }

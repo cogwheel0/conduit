@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shells",
   "terminalShellsNote": "Una shell se ejecuta en el servidor hasta que la finalices, aunque su página esté cerrada.",
+  "terminalShellsNoteDirect": "Solo aparecen las shells que Conduit inició en este dispositivo.",
   "terminalShellsNone": "No hay ninguna shell en ejecución para esta página.",
   "terminalShellsOtherChats": "En otros chats",
   "terminalShellAnotherChat": "Otro chat",
@@ -2753,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "No se pudo crear la carpeta.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "No se pudo renombrar la carpeta.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Renombrar carpeta",
   "@workspaceKnowledgeRenameFolder": {
@@ -6087,6 +6092,7 @@
   "chatShareUnavailableHermes": "Los chats de Hermes no tienen enlaces para compartir.",
   "chatShareUnavailableReadOnly": "Este chat pertenece a otra persona, así que no puedes compartirlo.",
   "chatShareUnavailableUnsent": "Este chat aún no está en tu servidor. Podrás compartirlo cuando lo esté.",
+  "composerSkillsLeftOut": "Este modelo no puede usar habilidades de Open WebUI, así que se envían como texto sin formato: {names}",
   "chatContextNotTaken": "Este modelo no puede usar notas, conocimiento ni páginas web. Quítalos para enviar.",
   "visualizationFallbackTitle": "Visualización",
   "visualizationDrawingPreview": "Dibujando vista previa…",

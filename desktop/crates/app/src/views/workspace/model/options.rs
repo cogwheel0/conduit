@@ -8,8 +8,8 @@ use conduit_protocol::methods;
 use gpui_kit::{AnyElement, AsyncApp, Context, WeakEntity};
 
 use super::{ModelEditor, Relation};
-use crate::l10n::L10n;
-use crate::views::not_loaded::{Unread, unread_row};
+use crate::l10n::{ActiveL10n as _, L10n};
+use crate::views::not_loaded::{Unread, form_unread_row};
 
 impl ModelEditor {
     pub(super) fn load_options(&mut self, cx: &mut Context<Self>) {
@@ -43,12 +43,11 @@ impl ModelEditor {
         );
     }
 
-    /// `says`, with Try Again, where what there is to choose from couldn't be
-    /// read.
-    fn options_unread_row(
+    /// The row where what there is to choose from couldn't be read, with Try
+    /// Again: of all of it, as the answer doesn't tell which list failed.
+    pub(super) fn options_unread_row(
         &self,
         id: &'static str,
-        says: String,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let unread = self.options_unread?;
@@ -59,20 +58,15 @@ impl ModelEditor {
                 cx.notify();
             });
         });
-        Some(unread_row(id, says, unread, retry, cx))
-    }
-
-    /// The row under Base Model where the models couldn't be read.
-    pub(super) fn base_unread_row(&self, l: &L10n, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.options_unread_row("model-base-retry", l.unable_to_load_models(), cx)
+        let says = cx.l10n().desktop_workspace_model_options_unread();
+        Some(form_unread_row(id, says, unread, retry, cx))
     }
 
     /// The rows of the Relationships section, after one that says so where
     /// what they choose from couldn't be read.
     pub(super) fn relation_rows(&self, l: &L10n, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let says = l.desktop_workspace_model_options_unread();
         let mut rows = vec![];
-        rows.extend(self.options_unread_row("model-options-retry", says, cx));
+        rows.extend(self.options_unread_row("model-options-retry", cx));
         rows.extend(Relation::ALL.map(|relation| self.relation_row(relation, l, cx)));
         rows
     }

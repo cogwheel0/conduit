@@ -155,6 +155,7 @@ final class CoreSettingsService {
     sttLanguageCode: settings.sttLanguageCode,
     voiceSilenceDuration: settings.voiceSilenceDuration,
     voiceBargeInEnabled: settings.voiceBargeInEnabled,
+    voiceHoldToTalk: settings.voiceHoldToTalk,
     voiceAutoSendFinal: settings.voiceAutoSendFinal,
     ttsEngine: settings.ttsEngine.name,
     ttsVoice: settings.ttsVoice,
@@ -291,6 +292,9 @@ final class CoreSettingsService {
     }
     if (patch.voiceAutoSendFinal case final v?) {
       await n().setVoiceAutoSendFinal(v);
+    }
+    if (patch.voiceHoldToTalk case final v?) {
+      await n().setVoiceHoldToTalk(v);
     }
     if (patch.ttsEngine case final v?) {
       await n().setTtsEngineSelection(TtsEngine.values.byName(v));

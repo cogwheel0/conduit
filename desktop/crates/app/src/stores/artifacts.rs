@@ -370,5 +370,30 @@ mod tests {
         cx.run_until_parked();
         let last = daemon.calls::<methods::ArtifactsList>().pop().unwrap();
         assert!(last["query"].is_null(), "the last account's search: {last}");
+
+        // A delete the last account asked for: its list is not shown to the next, whose
+        // own is read on.
+        daemon.on::<methods::ArtifactsList>(|_| Ok(list(&["next"], false)));
+        for read_first in [false, true] {
+            let delete = daemon.hold::<methods::ArtifactsDelete>();
+            let deleted = store.update(cx, |s, cx| s.delete("a", cx));
+            cx.run_until_parked();
+            let read = daemon.hold::<methods::ArtifactsList>();
+            store.update(cx, |s, cx| s.reset(cx));
+            cx.run_until_parked();
+            if read_first {
+                read.release();
+                cx.run_until_parked();
+                delete.release();
+            } else {
+                delete.release();
+                cx.run_until_parked();
+                store.read_with(cx, |s, _| assert!(s.list.is_none() && s.loading));
+                read.release();
+            }
+            cx.run_until_parked();
+            assert!(cx.foreground_executor().block_test(deleted).is_ok());
+            assert_eq!(ids(&store, cx), ["next"], "read first: {read_first}");
+        }
     }
 }
