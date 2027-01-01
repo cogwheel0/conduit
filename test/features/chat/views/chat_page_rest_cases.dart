@@ -403,6 +403,8 @@ void _restsOrGoesAlong() {
           check(field()).equals(at);
           check(because: '${tasks.length} tasks', _lines(tester))
               .deepEquals(before);
+          check(because: '${tasks.length} tasks', toLatest().evaluate())
+              .isEmpty();
         }
       } finally {
         await close();

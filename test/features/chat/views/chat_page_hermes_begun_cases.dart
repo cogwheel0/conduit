@@ -16,10 +16,17 @@ void _hermesBegins() {
   const next = 'markLaterx and tomorrow?';
   Finder toLatest() => find.bySemanticsLabel(_toLatest).hitTestable();
 
-  for (final (what, here, scrolled) in [
-    ('queued on this device goes to the top', true, false),
-    ('of another device leaves the page where it is', false, false),
-    ('queued here leaves a reader further up where they are', true, true),
+  for (final (what, here, scrolled, touched, visited) in [
+    ('queued on this device goes to the top', true, false, false, false),
+    ('goes to the top also once the page was moved and put back under its row',
+        true, false, true, false),
+    ('goes to the top also in a chat that was left at its end before', true, false,
+        false, true),
+    ('of another device leaves the page where it is', false, false, false, false),
+    ('queued here leaves a reader further up where they are', true, true, false,
+        false),
+    ('leaves a reader where they were as the chat was left before', true, true,
+        false, true),
   ]) {
     testWidgets('a waiting Hermes message $what', (tester) async {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -35,10 +42,8 @@ void _hermesBegins() {
         ],
       );
       try {
-        app
-            .read(activeConversationProvider.notifier)
-            .set(
-              markNativeHermesConversation(
+        final active = app.read(activeConversationProvider.notifier);
+        final tides = markNativeHermesConversation(
                 Conversation(
                   id: 'local:hermes_tides',
                   title: 'Tides',
@@ -47,8 +52,8 @@ void _hermesBegins() {
                   messages: messages,
                   metadata: const {'hermesSessionId': 'tides'},
                 ),
-              ),
-            );
+              );
+        active.set(tides);
         await _settle(tester);
         await gateway.service.readQueue('tides');
         await _settle(tester);
@@ -62,6 +67,19 @@ void _hermesBegins() {
         }
         final before = _lines(tester);
         check(before).isNotEmpty();
+        if (visited) {
+          active.set(
+            _chat('other').copyWith(
+              messages: [said('o', 'assistant', 'Elsewhere.')],
+            ),
+          );
+          await _settle(tester);
+          check(_lines(tester)).isEmpty();
+          active.set(tides);
+          await _settle(tester);
+          check(_lines(tester)).deepEquals(before);
+          check(toLatest().evaluate().length).equals(scrolled ? 1 : 0);
+        }
         if (!scrolled) check(before).containsKey('markEndx');
 
         var input = 'theirs';
@@ -72,6 +90,30 @@ void _hermesBegins() {
         }
         gateway.info(input, 'queued', running: false);
         await _settle(tester);
+        // The row of what waits lies over the page: that is as far up as before.
+        check(find.byType(ChatDraftQueueRow).evaluate()).isNotEmpty();
+        check(tester.getSize(find.byType(ChatDraftQueueRow)).height)
+            .isGreaterThan(40);
+        check({for (final line in before.keys) line: _lines(tester)[line]})
+            .deepEquals(before);
+        check(toLatest().evaluate().length).equals(scrolled ? 1 : 0);
+        if (touched) {
+          final finger = await tester.startGesture(
+            tester.getCenter(find.byType(ChatTimelineViewport)),
+          );
+          for (final by in [60.0, -60.0]) {
+            for (var i = 0; i < 6; i++) {
+              await finger.moveBy(Offset(0, by / 6));
+              await tester.pump(const Duration(milliseconds: 16));
+            }
+          }
+          await tester.pump(const Duration(milliseconds: 400));
+          await finger.up();
+          await _settle(tester);
+          check(_lines(tester)['markEndx']).isNotNull()
+              .isCloseTo(before['markEndx']!, 20);
+          check(toLatest().evaluate()).isEmpty();
+        }
         gateway
           ..event('message.start', const {})
           ..info(input, 'started', running: true)
@@ -114,6 +156,384 @@ void _hermesBegins() {
       }
     });
   }
+
+  // What came below since the chat was left at its end: a little, as the page shows no
+  // way to it, or more.
+  // Hermes's messages have other ids with each read: then the place it was left at isn't
+  // found, and the chat opens at its end.
+  for (final (lines, toTop, renamed) in [
+    (10, true, 'none'),
+    (11, false, 'none'),
+    (10, true, 'the last'),
+    (11, true, 'all'),
+    (30, true, 'all'),
+  ]) {
+    testWidgets('a waiting message in a chat that was left at its end, and has '
+        '${lines < 11 ? 'a little' : 'more'} below now, ${toTop ? 'goes to the top' : 'leaves '
+        'the page'}${renamed == 'none' ? '' : ', $lines lines, $renamed read anew'}', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Future<void> shows(List<ChatMessage> messages) async {
+        active.set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: const {'hermesSessionId': 'tides'},
+            ),
+          ),
+        );
+        await _settle(tester);
+      }
+
+      final left = [
+        messages.first,
+        said(
+          'a',
+          'assistant',
+          [for (var i = 0; i < lines; i++) 'mark${i}x line.'].join('\n\n'),
+        ),
+      ];
+      try {
+        await shows(left);
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        await shows([
+          for (final message in left)
+            renamed == 'all' || renamed == 'the last' && message.id == 'a'
+                ? message.copyWith(id: 'new-${message.id}')
+                : message,
+          said('q2', 'user', 'markSecondx and tides?'),
+        ]);
+        final list = tester.widget<ChatTimelineViewport>(
+          find.byType(ChatTimelineViewport),
+        );
+        final below = list.controller.liveDistanceFromLatest;
+        check(below).which(
+          (it) => renamed == 'all' ? it.equals(0) : it.isGreaterThan(12),
+        );
+        check(toLatest().evaluate().length).equals(toTop ? 0 : 1);
+
+        final before = _lines(tester);
+        await gateway.service.readQueue('tides');
+        unawaited(gateway.service.queue('tides', next));
+        await _settle(tester);
+        gateway
+          ..info(gateway.queued!, 'queued', running: false)
+          ..event('message.start', const {})
+          ..info(gateway.queued!, 'started', running: true)
+          ..event('message.delta', {'text': _answer(9)});
+        await _settle(tester);
+        final now = _lines(tester);
+        if (toTop) {
+          check(now['markLaterx']).isNotNull().isLessThan(200);
+        } else {
+          check({for (final line in before.keys) line: now[line]})
+              .deepEquals(before);
+        }
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
+  }
+
+  // Where the chat was opened again, more stood below than there is a moment later.
+  testWidgets('a chat left at its end is there again once what stood below is gone, and '
+      'a waiting message goes to the top', (tester) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final gateway = _Gateway();
+    final (:app, :close) = await _open(
+      tester,
+      realCore: true,
+      model: hermesSyntheticModel(),
+      more: [
+        hermesApiServiceProvider.overrideWithValue(gateway.service),
+        hermesConfigProvider.overrideWith(_GatewayConfig.new),
+      ],
+    );
+    final active = app.read(activeConversationProvider.notifier);
+    Conversation tides(List<ChatMessage> messages) =>
+        markNativeHermesConversation(
+          Conversation(
+            id: 'local:hermes_tides',
+            title: 'Tides',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            messages: messages,
+            metadata: const {'hermesSessionId': 'tides'},
+          ),
+        );
+    final left = [
+      messages.first,
+      said(
+        'a',
+        'assistant',
+        [for (var i = 0; i < 40; i++) 'mark${i}x line.'].join('\n\n'),
+      ),
+    ];
+    try {
+      active.set(tides(left));
+      await _settle(tester);
+      active.set(
+        _chat('other').copyWith(
+          messages: [said('o', 'assistant', 'Elsewhere.')],
+        ),
+      );
+      await _settle(tester);
+      active.set(
+        tides([...left, said('n', 'assistant', _answer(3))]),
+      );
+      await _settle(tester);
+      check(toLatest().evaluate()).isNotEmpty();
+      active.set(tides(left));
+      await _settle(tester);
+      check(_lines(tester)).containsKey('mark39x');
+      check(toLatest().evaluate()).isEmpty();
+
+      await gateway.service.readQueue('tides');
+      unawaited(gateway.service.queue('tides', next));
+      await _settle(tester);
+      gateway
+        ..info(gateway.queued!, 'queued', running: false)
+        ..event('message.start', const {})
+        ..info(gateway.queued!, 'started', running: true)
+        ..event('message.delta', {'text': _answer(9)});
+      await _settle(tester);
+      check(_lines(tester)['markLaterx']).isNotNull().isLessThan(200);
+    } finally {
+      await close();
+      gateway.close();
+      await tester.pump(const Duration(minutes: 1));
+    }
+  });
+
+  testWidgets('a question sent from further up in a chat that was left there stays at the '
+      'top', (tester) async {
+    final (:app, :close) = await _open(tester, realCore: true);
+    final active = app.read(activeConversationProvider.notifier);
+    final chat = app.read(chatMessagesProvider.notifier);
+    final tides = _chat('stored').copyWith(
+      messages: [said('q', 'user', 'And?'), said('a', 'assistant', _answer(20))],
+    );
+    try {
+      active.set(tides);
+      await _settle(tester);
+      await tester.drag(find.byType(ChatTimelineViewport), const Offset(0, 500));
+      await _settle(tester);
+      active.set(
+        _chat('other').copyWith(
+          messages: [said('o', 'assistant', 'Elsewhere.')],
+        ),
+      );
+      await _settle(tester);
+      active.set(tides);
+      await _settle(tester);
+      check(toLatest().evaluate()).isNotEmpty();
+      await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await _settle(tester);
+      final top = _lines(tester)['markAskedx'];
+      check(top).isNotNull().isLessThan(200);
+      for (var i = 0; i < 4; i++) {
+        chat.appendToLastMessage('${_answer(5)}\n\n');
+        await _settle(tester);
+        check(because: 'piece $i', _lines(tester)['markAskedx']).equals(top);
+      }
+      check(toLatest().evaluate()).isNotEmpty();
+    } finally {
+      await close();
+    }
+  });
+
+  // Back in a chat at its end: each way that leads away from there is a reader's.
+  for (final way in ['the status bar', 'a part of an answer', 'a page in an answer']) {
+    testWidgets('a waiting message leaves a reader that $way took from the end', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Future<void> shows(List<ChatMessage> messages) async {
+        active.set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: const {'hermesSessionId': 'tides'},
+            ),
+          ),
+        );
+        await _settle(tester);
+      }
+
+      final left = [
+        messages.first,
+        said(
+          'a',
+          'assistant',
+          [for (var i = 0; i < 40; i++) 'mark${i}x line.'].join('\n\n'),
+        ),
+      ];
+      try {
+        await shows(left);
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        await shows(left);
+        check(toLatest().evaluate()).isEmpty();
+        final list = find.byType(ChatTimelineViewport);
+        switch (way) {
+          case 'the status bar':
+            tester
+                .widget<ChatTimelineViewport>(list)
+                .onNativeScrollToTop()
+                .ignore();
+          case 'a part of an answer':
+            PagePartNotification(
+              tester.getTopLeft(list).dy - 300,
+            ).dispatch(tester.element(find.textContaining('mark39x')));
+          case _:
+            const PageOpenedNotification().dispatch(
+              tester.element(find.textContaining('mark39x')),
+            );
+        }
+        await _settle(tester);
+        final before = _lines(tester);
+        await gateway.service.readQueue('tides');
+        unawaited(gateway.service.queue('tides', next));
+        await _settle(tester);
+        gateway
+          ..info(gateway.queued!, 'queued', running: false)
+          ..event('message.start', const {})
+          ..info(gateway.queued!, 'started', running: true)
+          ..event('message.delta', {'text': _answer(9)});
+        await _settle(tester);
+        final now = _lines(tester);
+        check(before).isNotEmpty();
+        check({for (final line in before.keys) line: now[line]})
+            .deepEquals(before);
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
+  }
+
+  // An older copy of the chat shows first, at its end, and has not the place yet.
+  testWidgets('a waiting message leaves a reader where they were, also where an older '
+      'copy came first', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Future<void> shows(List<ChatMessage> messages) async {
+        active.set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: const {'hermesSessionId': 'tides'},
+            ),
+          ),
+        );
+        await _settle(tester);
+      }
+
+      final left = [
+        messages.first,
+        said(
+          'a',
+          'assistant',
+          [for (var i = 0; i < 40; i++) 'mark${i}x line.'].join('\n\n'),
+        ),
+      ];
+      try {
+        await shows(left);
+        await tester.drag(
+          find.byType(ChatTimelineViewport),
+          const Offset(0, 500),
+        );
+        await _settle(tester);
+        final place = _lines(tester);
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        await shows([left.first]);
+        check(toLatest().evaluate()).isEmpty();
+        await shows(left);
+        check(_lines(tester)).deepEquals(place);
+        check(toLatest().evaluate()).isNotEmpty();
+        final before = _lines(tester);
+        await gateway.service.readQueue('tides');
+        unawaited(gateway.service.queue('tides', next));
+        await _settle(tester);
+        gateway
+          ..info(gateway.queued!, 'queued', running: false)
+          ..event('message.start', const {})
+          ..info(gateway.queued!, 'started', running: true)
+          ..event('message.delta', {'text': _answer(9)});
+        await _settle(tester);
+        final now = _lines(tester);
+        check({for (final line in before.keys) line: now[line]})
+            .deepEquals(before);
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
 
   for (final (what, stops) in [
     ('that refuses the Stop: it goes on, and the page says so', true),
