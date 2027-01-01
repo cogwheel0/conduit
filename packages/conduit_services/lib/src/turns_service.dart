@@ -3030,7 +3030,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The account the Stop was asked under: a stranded answer is read before
     // it is stopped, and nothing is stopped once another account is in charge.
     final account = AccountScope.capture(_container);
-    if (await _stopsElsewhere(chatId, account)) return;
+    if (_stopsElsewhere(chatId, account) case final told?) return told;
     final (session, answerId) = await _stopChat(chatId, account);
     await _takeBackWaiting(session, answerId, account);
   }

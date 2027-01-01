@@ -45,14 +45,22 @@ extension _AnswersElsewhere on TurnsService {
       : state;
 
   /// Stops the answer [_tellOf] told of: at the server now, and here once it is known
-  /// which one that is. False where none was told of.
-  Future<bool> _stopsElsewhere(String chatId, AccountScope account) async {
+  /// which one that is. Null where none was told of, which is known without a wait: any
+  /// other Stop takes effect at the press.
+  Future<void>? _stopsElsewhere(String chatId, AccountScope account) {
     final looking = _lookingElsewhere[chatId];
-    if (looking == null ||
-        !_toldElsewhere.contains(chatId) ||
-        isRunning(chatId)) {
-      return false;
-    }
+    return looking == null ||
+            !_toldElsewhere.contains(chatId) ||
+            isRunning(chatId)
+        ? null
+        : _stopTold(chatId, account, looking.future);
+  }
+
+  Future<void> _stopTold(
+    String chatId,
+    AccountScope account,
+    Future<void> looked,
+  ) async {
     try {
       await _container.read(apiServiceProvider)?.stopTasksByChat(chatId);
     } on Object catch (error) {
@@ -63,7 +71,7 @@ extension _AnswersElsewhere on TurnsService {
         data: {'errorType': error.runtimeType.toString()},
       );
     }
-    await looking.future;
+    await looked;
     final session = _sessionOf(chatId);
     final turn = session?.turn;
     if (session != null &&
@@ -73,7 +81,6 @@ extension _AnswersElsewhere on TurnsService {
         account.isCurrent) {
       await _stopTurn(session, turn);
     }
-    return true;
   }
 
   /// The server says that one starts.
