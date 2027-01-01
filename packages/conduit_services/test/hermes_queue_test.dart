@@ -321,7 +321,9 @@ void main() {
       // Back up: another chat's read opens a socket, and this chat is read.
       final back = workWhere((work) => work.queueListed);
       gateway.refuseSockets = false;
-      await (current as HermesDesktopApiService).readQueue('stored-2');
+      await gateway.onceBack(
+        () => (current as HermesDesktopApiService).readQueue('stored-2'),
+      );
 
       expect((await back).queue, hasLength(2));
     },
