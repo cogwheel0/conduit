@@ -2752,7 +2752,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "De map kon niet worden gemaakt.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "De map kon niet worden hernoemd.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Map hernoemen",
   "@workspaceKnowledgeRenameFolder": {

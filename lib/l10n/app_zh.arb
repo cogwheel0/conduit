@@ -2753,7 +2753,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "无法创建文件夹。",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "无法重命名文件夹。",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "重命名文件夹",
   "@workspaceKnowledgeRenameFolder": {

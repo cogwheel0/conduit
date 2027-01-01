@@ -2525,7 +2525,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "폴더를 만들 수 없습니다.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "폴더 이름을 변경할 수 없습니다.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "폴더 이름 변경",
   "@workspaceKnowledgeRenameFolder": {

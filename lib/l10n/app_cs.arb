@@ -4902,7 +4902,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Složku se nepodařilo vytvořit.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Složku se nepodařilo přejmenovat.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Přejmenovat složku",
   "@workspaceKnowledgeRenameFolder": {

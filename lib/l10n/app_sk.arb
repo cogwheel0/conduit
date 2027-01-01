@@ -4902,7 +4902,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Priečinok sa nepodarilo vytvoriť.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Priečinok sa nepodarilo premenovať.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Premenovať priečinok",
   "@workspaceKnowledgeRenameFolder": {
