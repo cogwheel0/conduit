@@ -13427,7 +13427,7 @@
   },
   "pushFailureServerUnreachable": "The server couldn't be reached.",
   "@pushFailureServerUnreachable": {
-    "description": "Push failure: the Open WebUI or Hermes server could not be reached."
+    "description": "Push failure: the Open WebUI or Hermes server could not be reached. Also the line under an MCP server in the chat's + menu that could not be reached."
   },
   "pushFailureServerRejected": "The server refused the request.",
   "@pushFailureServerRejected": {
