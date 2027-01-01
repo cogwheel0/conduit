@@ -34,10 +34,16 @@ fn ticked(view: &Entity<ChatComposer>, cx: &mut VisualTestContext) -> Vec<String
 /// A daemon where each saved chat has a terminal: `chat-loom` is on the loom, and
 /// any other says nothing. A pick is kept as the daemon keeps it, unless `refuses`.
 fn daemon(refuses: bool) -> FakeDaemon {
+    daemon_on(refuses).0
+}
+
+/// [`daemon`], and what `chat-loom` is on.
+fn daemon_on(refuses: bool) -> (FakeDaemon, std::sync::Arc<std::sync::Mutex<Option<String>>>) {
     let daemon = FakeDaemon::new();
     let on: std::sync::Arc<std::sync::Mutex<Option<String>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Some("loom".into())));
     let now = on.clone();
+    let kept = on.clone();
     daemon.on::<methods::ComposerOptions>(move |query| {
         let own = (query["chatId"] == "chat-loom").then(|| ChatTerminal {
             id: now.lock().unwrap().clone(),
@@ -56,7 +62,7 @@ fn daemon(refuses: bool) -> FakeDaemon {
         *on.lock().unwrap() = params["serverId"].as_str().map(String::from);
         Ok(serde_json::to_value(TerminalServers::default()).unwrap())
     });
-    daemon
+    (daemon, kept)
 }
 
 fn opened<'a>(
@@ -165,9 +171,35 @@ fn a_terminal_chosen_elsewhere_is_ticked_when_its_chat_changed(cx: &mut TestAppC
     let store = view.read_with(cx, |c, _| c.composer.clone());
     for (changed, terminal) in [("another", "Loom room"), ("chat-loom", "Quay")] {
         store.update(cx, |s, cx| s.chats_changed(Some(changed), cx));
+        let lists = daemon.calls::<methods::ModelsList>().len();
         cx.run_until_parked();
         assert_eq!(ticked(&view, cx), [terminal], "{changed}");
+        // The coding agents are another terminal's.
+        let asked = daemon.calls::<methods::ModelsList>().len() > lists;
+        assert_eq!(asked, changed == "chat-loom", "{changed}");
     }
+}
+
+/// Options that were asked for before a pick say where the chat was: the pick stays
+/// ticked, and a second press goes by it.
+#[gpui_kit::test]
+fn options_from_before_a_pick_do_not_untick_it(cx: &mut TestAppContext) {
+    let daemon = daemon(false);
+    let (view, cx) = opened(&daemon, Some("chat-loom"), cx);
+    let options = daemon.hold::<methods::ComposerOptions>();
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    store.update(cx, |s, cx| s.refresh_options(cx));
+    cx.run_until_parked();
+    let select = daemon.hold::<methods::TerminalSelect>();
+    press(&view, "quay", cx);
+    options.release();
+    cx.run_until_parked();
+    assert_eq!(ticked(&view, cx), ["Quay"]);
+    press(&view, "quay", cx);
+    assert!(ticked(&view, cx).is_empty());
+    select.release();
+    cx.run_until_parked();
+    assert!(ticked(&view, cx).is_empty());
 }
 
 /// Quick Ask keeps no draft: it goes by the chat that its first message made.
@@ -202,11 +234,12 @@ fn quick_ask_picks_for_the_chat_it_follows(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_pick_that_was_taken_is_no_failure(cx: &mut TestAppContext) {
     for taken in [true, false] {
-        let daemon = daemon(false);
+        let (daemon, on) = daemon_on(false);
         let (view, cx) = opened(&daemon, Some("chat-loom"), cx);
         daemon.on::<methods::TerminalSelect>(move |_| {
             let mut error = conduit_daemon::protocol::error("x", "no");
             if taken {
+                *on.lock().unwrap() = Some("quay".into());
                 error.args.insert("selectedId".into(), "quay".into());
             }
             Err(error)
@@ -218,5 +251,9 @@ fn a_pick_that_was_taken_is_no_failure(cx: &mut TestAppContext) {
             toasts.read(cx).toasts.len()
         });
         assert_eq!(said, usize::from(!taken));
+        assert_eq!(
+            ticked(&view, cx),
+            [if taken { "Quay" } else { "Loom room" }]
+        );
     }
 }

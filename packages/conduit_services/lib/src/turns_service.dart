@@ -5440,7 +5440,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     if (chatId == null) return _openSession(null, account);
     final existing = _sessionOf(chatId);
-    if (existing != null) {
+    // One still being opened may not know its terminal: waited for below.
+    if (existing != null && !(_opening[chatId]?.account.isCurrent ?? false)) {
       // Held by this request until it has started its turn or failed.
       existing.linger?.cancel();
       existing.holds++;

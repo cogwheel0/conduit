@@ -959,6 +959,9 @@ pub struct ComposerStore {
     /// The chat a composer that keeps no draft follows once its first
     /// message made one ([`Self::follow_chat`]).
     followed_chat: Option<String>,
+    /// Counts the terminals picked in a chat: options asked for before the last one
+    /// say where the chat was.
+    terminal_picks: u32,
     /// The query the list shown answered ([`Self::models`]): the chat it
     /// is for. A turn goes only once the open chat's own list answered.
     models_for: Option<conduit_protocol::ModelListQuery>,
@@ -1251,6 +1254,7 @@ impl ComposerStore {
             models: None,
             saves_without_draft: false,
             followed_chat: None,
+            terminal_picks: 0,
             models_for: None,
             usual_model: Default::default(),
             picker_list: None,
@@ -2143,6 +2147,7 @@ impl ComposerStore {
                 });
         let scope = self.scope;
         let session = self.session;
+        let picks = self.terminal_picks;
         let librechat = self
             .rpc
             .call::<methods::LibrechatComposer>(&LibreChatComposerTarget { model_id });
@@ -2158,8 +2163,14 @@ impl ComposerStore {
                         return;
                     }
                     match options {
-                        Ok(options) => {
+                        Ok(mut options) => {
                             s.route_pending = false;
+                            let was = s.answered_options().and_then(|o| o.chat_terminal.clone());
+                            if s.terminal_picks != picks && options.chat_terminal.is_some() {
+                                options.chat_terminal = was.clone().or(options.chat_terminal);
+                            }
+                            // Each terminal has its own coding agents.
+                            let moved = was.is_some() && was != options.chat_terminal;
                             let placed = options.attachment_route.is_some();
                             // A daemon without LibreChat answers as none.
                             s.librechat = librechat.unwrap_or_default();
@@ -2167,6 +2178,9 @@ impl ComposerStore {
                             s.set_options(options, cx);
                             s.release_held(cx);
                             s.verdict_read(VERDICT_SELECTED, placed, cx);
+                            if moved {
+                                s.refresh_models(cx);
+                            }
                         }
                         Err(e) => {
                             // The last verdict stays stale: files wait for
@@ -2185,6 +2199,7 @@ impl ComposerStore {
     pub fn put_on_terminal(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if let Some(terminal) = &mut self.options.chat_terminal {
             terminal.id = id;
+            self.terminal_picks += 1;
             cx.notify();
         }
     }

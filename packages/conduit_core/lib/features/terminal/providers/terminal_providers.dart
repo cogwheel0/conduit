@@ -595,13 +595,22 @@ final chatOwnTerminalProvider = Provider<({String? id})?>(_chatOwnTerminal);
     read(terminalServiceProvider),
     read(terminalSessionScopeIdProvider),
   );
-  // One just picked was on a list, and a message may go before the next is read.
-  if (servers == null || _listOwners[servers] != owner) {
-    return picked ? own : (id: null);
-  }
-  return (
-    id: servers.where((server) => server.isNamed(id)).firstOrNull?.selectionId,
-  );
+  final isOurs = servers != null && _listOwners[servers] == owner;
+  return terminalAsListed(id, isOurs ? servers : null, picked: picked);
+}
+
+/// Terminal [id], which a chat is on, as [servers] have it: none where it is not among
+/// them. Null or half of them can't say that, and take nothing back that was [picked]
+/// here: that one was on a list. Of any other nobody knows yet whether the account can
+/// use it.
+({String? id}) terminalAsListed(
+  String id,
+  List<TerminalServerInfo>? servers, {
+  required bool picked,
+}) {
+  final listed = servers?.where((server) => server.isNamed(id)).firstOrNull;
+  final unread = servers == null || servers is HalfReadTerminalServers;
+  return (id: listed?.selectionId ?? (picked && unread ? id : null));
 }
 
 /// The machine the open chat's folder, or the folder a new chat is started

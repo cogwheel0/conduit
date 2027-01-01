@@ -58,7 +58,10 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
         chatTerminalPicksProvider,
         chatsHaveTheirOwnTerminalProvider,
         folderMachineFor,
+        pickedTerminalServer,
+        terminalAsListed,
         terminalAvailableServersProvider,
+        terminalPicksProvider,
         terminalSaidBy,
         terminalServiceProvider;
 import 'package:conduit_core/models/conversation.dart';
@@ -376,7 +379,10 @@ final class ComposerService {
             ),
       chatTerminal: chatTerminal == null
           ? null
-          : ChatTerminal(id: chatTerminal.id),
+          : ChatTerminal(
+              id: chatTerminal.id ??
+                  (_saidBy(conversation) == null ? await _switchedOn() : null),
+            ),
       agentChat: agentChat,
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
@@ -767,14 +773,20 @@ final class ComposerService {
     final own = _saidBy(chat);
     if (own == null) return (id: _container.read(selectedTerminalIdProvider));
     if (own.id == null) return own;
-    final servers = await _serversIn(chatId);
-    return (
-      id: servers
-          ?.where((server) => server.isNamed(own.id))
-          .firstOrNull
-          ?.selectionId,
+    return terminalAsListed(
+      own.id!,
+      await _serversIn(chatId),
+      picked: _container.read(chatTerminalPicksProvider).containsKey(chat.id),
     );
   }
+
+  /// The one of their own that the account's settings switch on, for a saved chat
+  /// with none chosen: it goes with every message ([pickedTerminalServer]).
+  Future<String?> _switchedOn() async => pickedTerminalServer(
+    await _serversIn(null) ?? const [],
+    null,
+    letGo: _container.read(terminalPicksProvider),
+  )?.selectionId;
 
   /// The terminal of the coding agent that a turn in [chatId] runs with, if any:
   /// while that can't be said, of the one the chat was [saved] with.

@@ -624,6 +624,30 @@ void main() {
       });
     }
 
+    Future<ChatTerminal?> ticked(String chatId) async =>
+        (await composer.options(ComposerOptionsQuery(chatId: chatId)))
+            .chatTerminal;
+
+    test('with nothing chosen for all, the one that the account\'s settings '
+        'switch on is ticked where a chat says nothing', () async {
+      web.ownIsOn = true;
+      container.read(selectedTerminalIdProvider.notifier).clear();
+      final everyones = (await terminals.servers('chat-1')).selectedId;
+      check(everyones).isNotNull();
+      check(await ticked('chat-1')).equals(ChatTerminal(id: everyones));
+      check(await ticked('chat@')).equals(const ChatTerminal());
+      // The server's own can't be read: this one is none of them.
+      web.terminalsFail = true;
+      check(await ticked('chat-1')).equals(ChatTerminal(id: everyones));
+    });
+
+    test('a pick stays ticked while the terminals can\'t be read', () async {
+      await terminals.select('kiln', scopeId: 'chat@loom');
+      web.terminalsFail = true;
+      check(await ticked('chat@loom')).equals(const ChatTerminal(id: 'kiln'));
+      check(await ticked('other@loom')).equals(const ChatTerminal());
+    });
+
     test('a pick there is that chat\'s alone, and one refused is taken back',
         () async {
       final everyones = (await terminals.servers('')).selectedId;

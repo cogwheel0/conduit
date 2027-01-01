@@ -1,15 +1,81 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/machine_id.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
+/// The account's own terminals alone where the server's [fail].
+final class _Terminals extends Fake implements TerminalService {
+  var fail = false;
+
+  @override
+  Future<List<TerminalServerInfo>> getAvailableServers() async => fail
+      ? HalfReadTerminalServers(const [], StackTrace.empty)
+      : [
+          TerminalServerInfo(
+            kind: TerminalServerKind.system,
+            selectionId: 'loom',
+            systemServerId: 'loom',
+            baseUrl: Uri.parse('https://terminals.example.test'),
+            name: 'Loom room',
+          ),
+        ];
+}
+
 void main() {
+  test('a list that was read by half takes no pick back, and a whole one does',
+      () async {
+    for (final (picked, half, on) in [
+      ('loom', true, 'loom'),
+      ('gone', true, 'gone'),
+      ('loom', false, 'loom'),
+      ('gone', false, null),
+      // Not picked here: nobody knows whether the account can use it.
+      (null, true, null),
+      (null, false, 'loom'),
+    ]) {
+      final container = ProviderContainer(
+        overrides: [
+          openWebUiAuthSessionEpochProvider.overrideWithValue(1),
+          terminalServiceProvider.overrideWithValue(_Terminals()..fail = half),
+        ],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: 'tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              metadata: const {kChatMachineMetadataKey: 'loom'},
+            ),
+          );
+      if (picked != null) {
+        container.read(chatTerminalPicksProvider.notifier).pick('tides', picked)(
+          taken: true,
+        );
+      }
+      container.listen(chatOwnTerminalProvider, (_, _) {});
+      await container.read(terminalAvailableServersProvider.future);
+      check(
+        because: '$picked, $half',
+        container.read(chatOwnTerminalProvider),
+      ).equals((id: on));
+    }
+  });
+
   // Each step: the pick it settles (by number), and whether it was taken.
   for (final (what, steps, after) in <(String, List<(int, bool)>, Object?)>[
     ('both refused, in order', [(1, false), (2, false)], null),

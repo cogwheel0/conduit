@@ -185,9 +185,13 @@ void main() {
     var opened = false;
     final opening = open('on-box').whenComplete(() => opened = true);
     await pumpEventQueue();
-    check(because: 'the terminals are not read yet', opened).isFalse();
+    var second = false;
+    final joining = open('on-box').whenComplete(() => second = true);
+    await pumpEventQueue();
+    check(because: 'the terminals are not read yet', opened || second).isFalse();
     boxes.listed.complete();
     final box = await opening;
+    check((await joining)()).equals('box');
     final none = await open('on-none');
     final gone = await open('on-gone');
     final plain = await open('plain');
