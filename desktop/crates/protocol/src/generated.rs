@@ -13083,6 +13083,9 @@ pub struct HermesSideTaskStart {
     /// `btw` or `background`.
     pub kind: String,
     pub text: String,
+    /// The command as it stood in the message box (`/bg Which tide?`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
 }
 
 /// Params for `hermes.work.dismiss`: one of `chatId`'s side tasks.
@@ -13418,6 +13421,10 @@ pub struct HermesCompact {
     /// What the summary should keep in view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<String>,
+    /// The command as it stood in the message box. Null for a compaction asked for
+    /// elsewhere, whose `focus` is none of the chat's draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typed: Option<String>,
 }
 
 /// How a compaction ended.
@@ -35640,7 +35647,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x5fbfd4741a38, // dto HermesCheckpointsQuery
     0xcf69904b7599, // dto HermesClarifyAnswer
     0xf1d9953860b8, // dto HermesCommandDto
-    0xd15b674368ec, // dto HermesCompact
+    0x2400ec379ec2, // dto HermesCompact
     0xa742ce0dd02b, // dto HermesCompactResultDto
     0x1f41ff58507c, // dto HermesCompleteRequest
     0x004dceb26e22, // dto HermesCompletionDto
@@ -35747,7 +35754,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x16df770505e8, // dto HermesSettingsEdit
     0x64354808cd8d, // dto HermesSideTaskDto
     0x4dcf2148e5a9, // dto HermesSideTaskRef
-    0xf24ac119be39, // dto HermesSideTaskStart
+    0x4aec7b0b86ef, // dto HermesSideTaskStart
     0xde9306a25447, // dto HermesSignInRequest
     0xbf3e730f95b5, // dto HermesSkillDto
     0xce2ed7597959, // dto HermesStatus
