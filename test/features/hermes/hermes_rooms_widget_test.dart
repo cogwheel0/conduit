@@ -230,9 +230,11 @@ class _FakeRoom extends HermesRoomController {
   /// What Tailscale holds an answer back with, when set.
   TailscaleRouteRefused? refusal;
 
+  Completer<void>? saveGate;
   @override
   Future<HermesRoomContext> saveContext(HermesRoomContext context) async {
     saved.add(context);
+    await saveGate?.future;
     return context;
   }
 
@@ -1353,10 +1355,18 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('hermes-room-member-scout')));
       await tester.pump();
       await _scrollTo(tester, 'hermes-room-save');
+      final answer = room.saveGate = Completer<void>();
       await tester.tap(find.byKey(const ValueKey('hermes-room-save')));
       await tester.pump();
-
-      final saved = room.saved.single;
+      // It counts as saved with the press; refused, it can be saved again.
+      check(save().onPressed).isNull();
+      answer.completeError(StateError('no'));
+      await tester.pumpAndSettle();
+      check(save().onPressed).isNotNull();
+      room.saveGate = null;
+      await tester.tap(find.byKey(const ValueKey('hermes-room-save')));
+      await tester.pump();
+      final saved = room.saved[1];
       check(saved.purpose).equals('Plan the week');
       check(saved.notes).equals('Keep it short');
       check(saved.routing).equals(HermesRoomRouting.lead);

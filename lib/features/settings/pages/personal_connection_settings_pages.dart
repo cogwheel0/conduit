@@ -17,6 +17,7 @@ import '../../../core/utils/native_sheet_utils.dart';
 import '../../integrations/views/personal_connection_messages.dart';
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
+import 'workspace_item_delete.dart';
 
 /// The list of the account's personal tool servers and terminals.
 const personalConnectionsPageId = NativeSheetRoutes.personalConnections;
@@ -100,6 +101,7 @@ final class PersonalConnectionsListState {
     this.accounts,
     this.cleared = const [],
     this.pending = const {},
+    this.leaving = const {},
     this.notice,
   });
 
@@ -116,6 +118,9 @@ final class PersonalConnectionsListState {
   /// Switches moved from a row's menu and not yet answered, by editor key,
   /// with the state each was moved to.
   final Map<String, bool> pending;
+
+  /// Being deleted, by editor key.
+  final Set<String> leaving;
   final String? notice;
 }
 
@@ -178,7 +183,10 @@ NativeSheetDetailConfig buildPersonalConnectionsPage(
     required String addLabel,
     String? footer,
   }) {
-    final entries = snapshot.entriesOf(kind);
+    final entries = snapshot.entriesOf(kind).where((entry) {
+      final key = personalConnectionEditorKey(kind, entry.identity);
+      return !state.leaving.contains(key);
+    }).toList();
     final add = NativeSheetItemConfig(
       id: personalConnectionEditorPageId(kind, null),
       title: entries.isEmpty ? emptyText : addLabel,
@@ -403,7 +411,6 @@ final class _ConnectionEditor {
   bool enabled = true;
 
   bool saving = false;
-  bool deleting = false;
   bool? pendingEnabled;
   _TestState test = _TestState.idle;
   String? testText;
@@ -415,7 +422,7 @@ final class _ConnectionEditor {
 
   bool get isNew => identity.isEmpty;
   bool get isTool => kind == PersonalConnectionKind.toolServer;
-  bool get busy => saving || test == _TestState.testing || deleting;
+  bool get busy => saving || test == _TestState.testing;
   bool get readOnly => existing != null && !existing!.editable;
   bool get ownerChanged {
     final owner = this.owner;
@@ -704,7 +711,6 @@ NativeSheetDetailConfig _buildEditorPage(
         sfSymbol: 'trash',
         destructive: true,
         showsDisclosure: false,
-        pending: editor.deleting ? true : null,
         disabled: editor.saving || editor.test == _TestState.testing,
         confirmMessage: l10n.personalConnectionsDeleteMessage(
           editor.existing?.displayName ?? editor.name,
@@ -734,7 +740,6 @@ NativeSheetDetailConfig _buildEditorPage(
                 advanced: advanced,
                 available: block == null,
                 pending: editor.pendingEnabled,
-                deleting: editor.deleting,
               ),
             ),
             _note(
@@ -923,7 +928,7 @@ NativeSheetDetailConfig _buildEditorPage(
             accent: true,
             showsDisclosure: false,
             pending: testing ? true : null,
-            disabled: editor.saving || editor.deleting || testing,
+            disabled: editor.saving || testing,
           ),
           if (editor.testText != null)
             _note(
@@ -961,6 +966,9 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
 
   /// The switches of the list on their way, each with the account it was pressed for.
   final _pending = <String, ({PersonalConnectionsSession owner, bool value})>{};
+
+  /// The connections being deleted, by editor key.
+  final _leaving = <String, PersonalConnectionsSession>{};
 
   /// Why a switch was not saved, with the account it was pressed for.
   ({PersonalConnectionsSession owner, String text})? _notice;
@@ -1082,6 +1090,10 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
       pending: {
         for (final MapEntry(:key, :value) in _pending.entries)
           if (value.owner == snapshot?.session) key: value.value,
+      },
+      leaving: {
+        for (final MapEntry(:key, :value) in _leaving.entries)
+          if (value == snapshot?.session) key,
       },
       notice: _notice?.owner == snapshot?.session ? _notice?.text : null,
     );
@@ -1331,37 +1343,25 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
     final owner = _owner(editor);
     final existing = editor.existing;
     if (owner == null || existing == null || editor.busy) return;
-    editor
-      ..deleting = true
-      ..message = null;
-    await _applyEditor(l10n, editor);
-    try {
-      final outcome = await _controller.save(
-        owner,
-        editor.kind,
-        RemovePersonalConnection(existing.identity),
-      );
-      if (!identical(_editors[editor.key], editor)) return;
-      if (outcome.stale) {
-        editor
-          ..message = l10n.personalConnectionsSavedForPreviousAccount
-          ..messageIsError = false;
-      } else {
-        _editors.remove(editor.key)?.forget();
-        await _surface.closeDetail(
-          '$personalConnectionEditorPagePrefix${editor.key}',
-        );
-        return;
-      }
-    } catch (error) {
-      if (!identical(_editors[editor.key], editor)) return;
-      editor
-        ..message = personalConnectionSaveError(l10n, error)
-        ..messageIsError = true;
-    } finally {
-      editor.deleting = false;
-    }
-    await _applyEditor(l10n, editor);
+    final key = editor.key;
+    _leaving[key] = owner;
+    final edit = RemovePersonalConnection(existing.identity);
+    final deletion = _controller.save(owner, editor.kind, edit);
+    _editors.remove(key)?.forget();
+    if (_listShown) await _applyList(l10n);
+    await closeDeletedItem(
+      _surface,
+      l10n,
+      pageId: '$personalConnectionEditorPagePrefix$key',
+      name: existing.displayName,
+      id: existing.url,
+      deletion: deletion.whenComplete(() async {
+        if (_leaving[key] == owner) _leaving.remove(key);
+        if (_listShown) await _applyList(l10n);
+      }),
+      stillIn: owner.isCurrent,
+      why: (error) => personalConnectionSaveError(l10n, error),
+    );
   }
 
   /// Switches an entry the form cannot edit, without touching its fields.
@@ -1378,7 +1378,6 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
           advanced: _advanced,
           available: _ref.read(personalConnectionsAccessProvider).available,
           pending: editor.pendingEnabled,
-          deleting: editor.deleting,
         )) {
       return;
     }

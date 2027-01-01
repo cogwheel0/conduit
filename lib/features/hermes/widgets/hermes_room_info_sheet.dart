@@ -11,7 +11,9 @@ import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dar
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/sheet_handle.dart';
@@ -56,13 +58,20 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
   HermesRoomContext? _saved;
   HermesRoomRouting? _routing;
   String? _lead;
-  bool _saving = false;
+  int _saves = 0;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _adopt(ref.read(hermesRoomProvider(widget.roomId)).context);
+    // Typed here before and refused once the sheet had closed.
+    if (ref.read(hermesRoomProvider(widget.roomId).notifier).unsaved
+        case final unsaved? when _saved != null) {
+      final saved = _saved;
+      _adopt(unsaved);
+      _saved = saved;
+    }
     _purpose.addListener(_changed);
     _notes.addListener(_changed);
     // Settings that arrive after the sheet opened fill it once.
@@ -100,15 +109,18 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
   ).normalized();
 
   Future<void> _save() async {
-    if (_saving ||
-        !_draft.canSaveOver(_saved) ||
+    if (!_draft.canSaveOver(_saved) ||
         !ref.read(hermesRoomProvider(widget.roomId)).actions.manage) {
       return;
     }
     final l10n = AppLocalizations.of(context)!;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final owner = ref.read(hermesApiServiceProvider);
     final draft = _draft;
+    final save = ++_saves;
+    // Saved as far as the sheet goes, until Hermes says otherwise.
     setState(() {
-      _saving = true;
+      _saved = draft;
       _error = null;
     });
     try {
@@ -116,18 +128,28 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
       final saved = await ref
           .read(hermesRoomProvider(widget.roomId).notifier)
           .saveContext(draft);
-      if (!mounted) return;
-      _adopt(saved);
-      setState(() => _saving = false);
+      if (!mounted || save != _saves) return;
+      // Typed on meanwhile, the words stay.
+      final typed = _draft.canSaveOver(draft);
+      setState(() => typed ? _saved = saved : _adopt(saved));
     } catch (error) {
-      if (!mounted) return;
       final detail = hermesRoomRefusalDetail(error);
-      setState(() {
-        _saving = false;
-        _error = detail == null
-            ? l10n.hermesRoomActionFailed
-            : l10n.hermesRoomRefused(detail);
-      });
+      final reason = detail == null
+          ? l10n.hermesRoomActionFailed
+          : l10n.hermesRoomRefused(detail);
+      if (mounted) {
+        if (save != _saves) return;
+        setState(() {
+          _saved = ref.read(hermesRoomProvider(widget.roomId)).context;
+          _error = reason;
+        });
+        return;
+      }
+      bool stillIn() =>
+          identical(owner, container.read(hermesApiServiceProvider));
+      final page = NavigationService.context;
+      if (page == null || !page.mounted || !stillIn()) return;
+      UiUtils.showMessage(page, reason, isError: true, whileMeant: stillIn);
     }
   }
 
@@ -181,7 +203,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
     );
     final actions = view.actions;
     final draft = _draft;
-    final editable = actions.manage && !_saving && _saved != null;
+    final editable = actions.manage && _saved != null;
     final routing = _routing;
     final modes = hermesRoomRoutingModes(routing, view.driver?.routingModes);
     final label = AppTypography.bodySmallStyle.copyWith(
@@ -315,7 +337,6 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                 key: const ValueKey<String>('hermes-room-save'),
                 text: l10n.save,
                 isFullWidth: true,
-                isLoading: _saving,
                 onPressed: editable && draft.canSaveOver(_saved) ? _save : null,
               ),
               const SizedBox(height: Spacing.lg),

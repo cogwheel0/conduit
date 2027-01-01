@@ -887,6 +887,25 @@ void main() {
       expect(rig.closed, [_alpha]);
     });
 
+    test('a deleted one and its page are gone at once, and it is listed again '
+        'where that is refused', () async {
+      final rig = await pump();
+      await rig.open(_list);
+      await rig.open(_alpha);
+      rig.server
+        ..refusePosts = 1
+        ..gateFirstPost();
+      await rig.change(_row('delete'));
+      await rig.server.postEntered.future;
+      expect(rig.closed, [_alpha]);
+      expect(rig.row(_list, _alpha), isNull);
+
+      rig.server.releasePost.complete();
+      await rig.settle(Future<void>.value());
+      expect(rig.row(_list, _alpha), isNotNull);
+      expect(rig.storedTools, hasLength(1));
+    });
+
     test('an editor left keeps nothing that was typed, the key '
         'included', () async {
       final rig = await pump();

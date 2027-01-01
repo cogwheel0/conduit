@@ -82,58 +82,54 @@ void main() {
     );
   });
 
-  testWidgets('an empty value goes to the server, which says whether it '
-      'takes it', (tester) async {
-    final rig = await _open(tester, {
-      'work': 'Engineer',
-    }, refusal: 'A memory needs a value.');
-    await rig.openPage(_work);
+  testWidgets('a memory saved closes its page at once; refused, that is told, '
+      'and the page has the words and the reason again', (tester) async {
+    for (final (page, key, value, reason) in [
+      (_work, 'work', '', 'A memory needs a value.'),
+      (_work, 'job', 'Engineer', 'Memory with this key already exists.'),
+      (libreChatMemoryNewPageId, 'tone', 'Concise', 'Too many memories.'),
+    ]) {
+      final rig = await _open(tester, {'work': 'Engineer'}, refusal: reason);
+      await rig.openPage(page);
+      await rig.change(libreChatMemoryRowId('key', page), key);
+      await rig.change(libreChatMemoryRowId('value', page), value);
+      final gate = rig.memories.saveGate = Completer<void>();
 
-    await rig.change(libreChatMemoryRowId('value', _work), '');
-    await rig.change(libreChatMemoryRowId('save', _work), true);
+      await rig.change(libreChatMemoryRowId('save', page), true);
+      expect(rig.closed, [page]);
+      expect(rig.said, isEmpty);
 
-    expect(rig.memories.saves.single.value, '');
-    expect(
-      rig.rows(_work).first.title,
-      'A change wasn\'t saved.\n'
-      'LibreChat says: "A memory needs a value."',
-    );
-    expect(rig.closed, isEmpty);
+      gate.complete();
+      await tester.pump();
+      final told = 'A change wasn\'t saved.\nLibreChat says: "$reason"';
+      expect(rig.said, [told]);
+      expect(rig.memories.saves.single.value, value);
+
+      await rig.openPage(libreChatMemoriesPageId);
+      await rig.openPage(page);
+      expect(rig.rows(page).first.title, told);
+      Object? field(String name) => rig
+          .rows(page)
+          .singleWhere((row) => row.id == libreChatMemoryRowId(name, page))
+          .value;
+      expect((field('key'), field('value')), (key, value));
+    }
   });
 
-  testWidgets("a refusal shows the server's reason and keeps the draft", (
+  testWidgets('what one account typed is on no page of the next', (
     tester,
   ) async {
-    final rig = await _open(tester, {
-      'work': 'Engineer',
-    }, refusal: 'Memory with this key already exists.');
+    final rig = await _open(tester, {'work': 'Engineer'}, refusal: 'No.');
     await rig.openPage(_work);
-
-    await rig.change(libreChatMemoryRowId('key', _work), 'job');
+    await rig.change(libreChatMemoryRowId('value', _work), 'Secret');
     await rig.change(libreChatMemoryRowId('save', _work), true);
+    await tester.pump();
+    expect(rig.said, hasLength(1));
 
-    expect(rig.memories.saves.single.originalKey, 'work');
-    final rows = rig.rows(_work);
-    expect(
-      rows.first.title,
-      'A change wasn\'t saved.\n'
-      'LibreChat says: "Memory with this key already exists."',
-    );
-    expect(
-      rows
-          .singleWhere((row) => row.id == libreChatMemoryRowId('key', _work))
-          .value,
-      'job',
-    );
-    expect(rig.closed, isEmpty);
-
-    // One the app has a sentence of its own for is said with that.
-    rig.memories.failure = const LibreChatSessionExpiredException();
-    await rig.change(libreChatMemoryRowId('save', _work), true);
-    expect(
-      rig.rows(_work).first.title,
-      AppLocalizationsEn().answerErrorSignedOut('LibreChat'),
-    );
+    rig.switchAccount();
+    await rig.openPage(libreChatMemoriesPageId);
+    await rig.openPage(_work);
+    expect(rig.rows(_work).map((row) => row.value), isNot(contains('Secret')));
   });
 
   testWidgets('the switch goes over at once with the words under it, and back '
@@ -211,29 +207,25 @@ void main() {
     expect(titles, isNot(contains('work')));
   });
 
-  testWidgets('a save answered after its page was left and opened again '
-      'leaves the new visit alone', (tester) async {
+  testWidgets('a save answered once its page is open again leaves the new visit '
+      'alone', (tester) async {
     final rig = await _open(tester, {'work': 'Engineer'});
     const page = libreChatMemoryNewPageId;
     await rig.openPage(page);
     await rig.change(libreChatMemoryRowId('key', page), 'tone');
     await rig.change(libreChatMemoryRowId('value', page), 'Concise');
     final gate = rig.memories.saveGate = Completer<void>();
-    final saving = rig.module.handleChange(
-      libreChatMemoryRowId('save', page),
-      true,
-      _l10n,
-    );
-    await tester.pump();
+    await rig.change(libreChatMemoryRowId('save', page), true);
+    expect(rig.closed, [page]);
 
     // Back on the list, then Add Memory again, before the save is answered.
     await rig.openPage(libreChatMemoriesPageId);
     await rig.openPage(page);
     gate.complete();
-    await rig._settle(saving);
+    await tester.pump();
 
     expect(rig.memories.saves, hasLength(1));
-    expect(rig.closed, isEmpty);
+    expect(rig.closed, [page]);
   });
 
   testWidgets('delete asks first, then deletes and goes back', (tester) async {

@@ -2072,8 +2072,8 @@ void main() {
             .contains(_l10n.workspacePromptHistoryDiffNameChanged);
       });
 
-      testWidgets('a version that could not be made live says so on its '
-          'page', (tester) async {
+      testWidgets('a version is marked live at once; one that could not be made '
+          'live no longer, and says so on its page', (tester) async {
         final prompts = _Prompts()
           ..versions = versions
           ..liveError = StateError('refused');
@@ -2086,9 +2086,24 @@ void main() {
         await rig.open(history);
         final version = workspacePromptVersionPageId(_prompt1Key, 'v1');
         await rig.open(version);
+        bool live() => rig
+            .row(history, version)!
+            .subtitle!
+            .startsWith(_l10n.workspacePromptHistoryLive);
+        final answer = prompts.versionGate = Completer<void>();
+        final pressed = rig
+            .module<WorkspacePromptSettingsPages>()
+            .handleChange(
+              _promptRow('version-live', _prompt1Key, 'v1'),
+              true,
+              _l10n,
+            );
+        await tester.pump(const Duration(milliseconds: 20));
+        check(live()).isTrue();
+        answer.complete();
+        await rig.settle(pressed);
 
-        await rig.change(_promptRow('version-live', _prompt1Key, 'v1'));
-
+        check(live()).isFalse();
         check(rig.page(version).announcement)
             .equals(_l10n.workspacePromptSaveFailed);
         check(rig.titles(version)).contains(_l10n.workspacePromptSaveFailed);

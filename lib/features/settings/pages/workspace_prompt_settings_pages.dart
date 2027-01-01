@@ -1353,10 +1353,15 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
     final summary = editor.summary;
     final entry = _entry(editor, versionId);
     if (summary == null || entry == null || !editor.writeAccess) return;
+    // Marked at once. The rest of the editor waits: what it saves starts from the
+    // version that is live.
+    final before = editor.versionId;
     editor
       ..busy = true
+      ..versionId = versionId
       ..versionFailure = null;
     await _applyVersion(l10n, editor, entry);
+    if (_current(editor)) await _applyHistory(l10n, editor);
     // Checked with no await before the request: another account may have
     // signed in while the page was drawn busy.
     if (!_current(editor)) return;
@@ -1390,6 +1395,7 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
       editor.comparisons.clear();
       _say(editor, l10n.workspacePromptHistoryProductionSet, error: false);
     } else {
+      editor.versionId = before;
       _say(editor, l10n.workspacePromptSaveFailed);
       editor.versionFailure = (
         versionId: versionId,

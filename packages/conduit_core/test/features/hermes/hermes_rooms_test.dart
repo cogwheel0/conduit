@@ -1238,6 +1238,8 @@ void main() {
       var stored = <String, Object?>{'purpose': 'Old', 'notes': ''};
       Completer<void>? hold;
       var failState = false;
+      var refuses = false;
+      var saving = Completer<void>()..complete();
       final gateway = SocketGateway((method, params) {
         switch (method) {
           case 'groups.state':
@@ -1256,8 +1258,15 @@ void main() {
               'rooms': [_roomJson()],
             };
           case 'groups.context':
-            stored = {'purpose': params['purpose'], 'notes': params['notes']};
-            return {'context': stored};
+            return saving.future.then((_) {
+              if (refuses) {
+                return {
+                  'error': {'code': 5000, 'message': 'not now'},
+                };
+              }
+              stored = {'purpose': params['purpose'], 'notes': params['notes']};
+              return {'context': stored};
+            });
         }
         return null;
       });
@@ -1287,6 +1296,52 @@ void main() {
       );
       check(saved.purpose).equals('Newer');
       check(sub.read().context!.purpose).equals('Newer');
+      failState = false;
+
+      // It shows at once, over a read, and no longer once it is refused. What was
+      // typed is there for the sheet.
+      saving = Completer<void>();
+      refuses = true;
+      final refused = check(
+        room.saveContext(const HermesRoomContext(purpose: 'Newest')),
+      ).throws<Object>();
+      check(sub.read().context!.purpose).equals('Newest');
+      await room.refresh();
+      check(sub.read().context!.purpose).equals('Newest');
+      saving.complete();
+      await refused;
+      check(sub.read().context!.purpose).equals('Newer');
+      check(room.unsaved?.purpose).equals('Newest');
+    });
+
+    test('a room disbanded is left out with the press, and is in the list again '
+        'where that is refused', () async {
+      for (final refuses in [true, false]) {
+        final answer = Completer<void>();
+        final gateway = SocketGateway((method, params) {
+          if (method != 'groups.disband') return null;
+          return answer.future.then(
+            (_) => refuses
+                ? {
+                    'error': {'code': 5000, 'message': 'not now'},
+                  }
+                : <String, Object?>{},
+          );
+        });
+        final container = containerFor(socketHermes(gateway));
+        final sent = container
+            .read(hermesRoomsLeavingProvider.notifier)
+            .disband('standup');
+        sent.ignore();
+        check(
+          container.read(hermesRoomsLeavingProvider),
+        ).deepEquals({'standup'});
+        answer.complete();
+        refuses ? await check(sent).throws<Object>() : await sent;
+        check(
+          container.read(hermesRoomsLeavingProvider),
+        ).deepEquals({if (!refuses) 'standup'});
+      }
     });
 
     test('a failed capabilities read is not a gateway without rooms', () async {

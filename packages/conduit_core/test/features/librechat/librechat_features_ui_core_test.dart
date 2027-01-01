@@ -983,8 +983,9 @@ void main() {
           'tokenLimit': 100,
         }),
       )
-      ..on('POST', '/api/memories', (request, match) {
+      ..on('POST', '/api/memories', (request, match) async {
         final body = request.data as Map;
+        await held?.future;
         if (memories.containsKey(body['key'])) {
           return FakeLibreChatResponse.json({
             'error': 'Memory with this key already exists.',
@@ -993,8 +994,11 @@ void main() {
         memories[body['key'] as String] = body['value'] as String;
         return FakeLibreChatResponse.json({'created': true}, statusCode: 201);
       })
-      ..on('PATCH', '/api/memories/([^/]+)', (request, match) {
+      ..on('PATCH', '/api/memories/([^/]+)', (request, match) async {
         final body = request.data as Map;
+        if (refuses) {
+          return FakeLibreChatResponse.json({'error': 'no'}, statusCode: 403);
+        }
         final key = Uri.decodeComponent(match.group(1)!);
         memories.remove(key);
         memories[(body['key'] ?? key) as String] = body['value'] as String;
@@ -1078,6 +1082,39 @@ void main() {
     await gone;
     await container.read(libreChatMemoriesProvider.future);
     check(left()).equals(('job', 4));
+
+    // So does one that is saved, on top, and a delete of it waits for that.
+    String rows() => [
+      for (final memory
+          in container.read(libreChatMemoriesProvider).value!.memories.memories)
+        '${memory.key}=${memory.value}',
+    ].join(' ');
+    final was = rows();
+    refuses = true;
+    final over = check(
+      notifier.save(originalKey: 'job', key: 'craft', value: 'Potter'),
+    ).throws<LibreChatApiException>();
+    check(rows()).equals('craft=Potter');
+    await over;
+    check(rows()).equals(was);
+    refuses = false;
+    final taken = check(
+      notifier.save(key: 'job', value: 'Other'),
+    ).throws<LibreChatApiException>();
+    check(rows(), because: 'its key is taken').equals(was);
+    await taken;
+    held = Completer<void>();
+    final adding = notifier.save(key: 'tone', value: 'Dry');
+    check(rows()).equals('tone=Dry $was');
+    container.invalidate(libreChatMemoriesProvider);
+    await container.read(libreChatMemoriesProvider.future);
+    check(rows()).equals('tone=Dry $was');
+    final leaving = notifier.delete('tone');
+    check(rows()).equals(was);
+    held.complete();
+    await Future.wait([adding, leaving]);
+    await container.read(libreChatMemoriesProvider.future);
+    check(rows()).equals(was);
 
     // The switch shows at once, over a list read before the answer, too.
     bool? shown() => container.read(libreChatMemoriesProvider).value?.enabled;
