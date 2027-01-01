@@ -559,6 +559,7 @@ impl ServerForm {
 
     /// Connect: add the account, then ask the server.
     pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy {
             return;
         }

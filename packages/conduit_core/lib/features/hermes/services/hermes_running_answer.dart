@@ -152,7 +152,7 @@ List<ChatMessage> withHermesRunningAnswer(
         if (steps.length == 1) ...?steps.single.metadata,
         'transport': kHermesTransport,
         'hermesSessionId': sessionId,
-        if (running) kHermesRestoredDesktopRunningMetadataKey: true,
+        if (running) kHermesRestoredDesktopRunningMetadataKey: _wholeTurn,
         ...?card,
       },
     ),
@@ -172,3 +172,90 @@ ChatMessage hermesRunningAnswerLeft(ChatMessage answer) => answer.copyWith(
     ..remove(kHermesApprovalMeta)
     ..remove(kHermesDecisionMeta),
 );
+
+const _wholeTurn = 'turn';
+
+/// Whether [message] is an answer of [withHermesRunningAnswer] that is being written,
+/// which stands for all steps of its turn.
+bool isHermesRunningAnswer(ChatMessage message) =>
+    message.metadata?[kHermesRestoredDesktopRunningMetadataKey] == _wholeTurn;
+
+/// [messages], a chat whose last answer runs ([restoreHermesDesktopRunningMessage]), once
+/// that turn is over: its answer as far as it is there, and nothing it waited for.
+List<ChatMessage> hermesMessagesOnceOver(List<ChatMessage> messages) => [
+  for (final message in messages)
+    if (message.metadata?['restoredDesktopDecision'] != true &&
+        !isRestoredHermesDesktopRunningPlaceholder(message))
+      isRestoredHermesDesktopRunningMessage(message)
+          ? hermesRunningAnswerLeft(message)
+          : message,
+];
+
+/// [messages] without those of the turn that comes after [turn], from its question on: the
+/// chat can have been read since that began. All of them where [turn] isn't known.
+List<ChatMessage> hermesMessagesThrough(
+  List<ChatMessage> messages,
+  HermesTurnRows? turn,
+) {
+  if (turn == null) return messages;
+  final next = messages.indexWhere(
+    (message) =>
+        message.role == 'user' &&
+        (hermesChatMessageRowId(message) ?? 0) > turn.last,
+  );
+  return next < 0 ? messages : messages.sublist(0, next);
+}
+
+/// The row of the last question in [messages].
+int? hermesLastQuestionRow(Iterable<ChatMessage> messages) {
+  final asked = messages.where((message) => message.role == 'user').lastOrNull;
+  return asked == null ? null : hermesChatMessageRowId(asked);
+}
+
+/// [messages], up to [question], with their last answer as [stored], the session's
+/// transcript from that answer's question on, has it: the rows of [turn]. Where the
+/// gateway named none, it is what follows the last question. The chat can have been read
+/// since [question] was stored: then they end in it, and it goes, for no answer follows it
+/// there.
+List<ChatMessage> withHermesAnswerRead(
+  List<ChatMessage> messages,
+  List<ChatMessage> stored, {
+  required ChatMessage question,
+  HermesTurnRows? turn,
+}) {
+  final after = turn?.asked ?? hermesLastQuestionRow(messages);
+  final asked = messages.lastIndexWhere(
+    (message) => after != null && hermesChatMessageRowId(message) == after,
+  );
+  if (after == null) return messages;
+  if (asked < 0) {
+    // The chat was opened so late in the answer that it begins within that.
+    final from = stored.indexWhere(
+      (message) => hermesChatMessageRowId(message) == after,
+    );
+    return from < 0 ||
+            messages.any(
+              (message) => (hermesChatMessageRowId(message) ?? 0) < after,
+            )
+        ? messages
+        : keepHermesMessageIds(
+            hermesMessagesThrough(stored.sublist(from), turn),
+            messages,
+          );
+  }
+  final rows = stored.where(
+    (message) => (hermesChatMessageRowId(message) ?? 0) > after,
+  );
+  final answer = turn == null
+      ? rows.takeWhile((message) => message.role != 'user').toList()
+      : hermesMessagesThrough(rows.toList(), turn);
+  if (answer.isEmpty) {
+    return turn == null && hermesSameQuestion(messages[asked], question)
+        ? messages.sublist(0, asked)
+        : messages;
+  }
+  return [
+    ...messages.take(asked + 1),
+    ...keepHermesMessageIds(answer, messages.sublist(asked + 1)),
+  ];
+}

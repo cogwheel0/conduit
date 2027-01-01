@@ -180,6 +180,8 @@ pub struct ApprovalCard {
     /// Who asks ("Hermes · tool call").
     source: SharedString,
     kind: ApprovalKind,
+    /// The chat it came from, and what opens that, where it can be.
+    from: Option<(SharedString, Option<ClickHandler>)>,
     /// "1 of 2" when more requests are queued.
     queue: Option<(usize, usize)>,
     /// Which question of one request this is (0-based), when it is one of
@@ -212,6 +214,7 @@ impl ApprovalCard {
             detail: detail.into(),
             source: source.into(),
             kind,
+            from: None,
             queue: None,
             step: None,
             actions: None,
@@ -222,6 +225,20 @@ impl ApprovalCard {
             room: None,
             body: None,
         }
+    }
+    /// Named under the title, where another chat than the one on screen asks.
+    pub fn from(
+        mut self,
+        chat: impl Into<SharedString>,
+        open: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.from = Some((chat.into(), Some(std::rc::Rc::new(open))));
+        self
+    }
+    /// [`Self::from`], where no window can show that chat.
+    pub fn from_unopened(mut self, chat: impl Into<SharedString>) -> Self {
+        self.from = Some((chat.into(), None));
+        self
     }
     pub fn queue(mut self, current: usize, total: usize) -> Self {
         self.queue = Some((current, total));
@@ -741,9 +758,13 @@ impl RenderOnce for ApprovalCard {
                 &[("index", &c.to_string()), ("count", &n.to_string())],
             )
         };
+        let title = match &self.from {
+            Some((chat, _)) => format!("{}, {chat}", self.title),
+            None => self.title.to_string(),
+        };
         let spoken = match (self.step, self.queue) {
-            (Some(_), Some(at)) => format!("{}: {}, {}", self.title, self.detail, place(at)),
-            _ => format!("{}: {}", self.title, self.detail),
+            (Some(_), Some(at)) => format!("{title}: {}, {}", self.detail, place(at)),
+            _ => format!("{title}: {}", self.detail),
         };
         let said = div()
             .flex()
@@ -777,6 +798,40 @@ impl RenderOnce for ApprovalCard {
                                     .text_color(r.text)
                                     .child(self.title.clone()),
                             )
+                            .when_some(self.from.clone(), |d, (chat, open)| {
+                                let Some(open) = open else {
+                                    return d.child(
+                                        div()
+                                            .debug_selector(|| "approval-chat".into())
+                                            .text_size(px(m.control))
+                                            .line_height(relative(1.4))
+                                            .text_color(r.text)
+                                            .truncate()
+                                            .child(chat),
+                                    );
+                                };
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .self_start()
+                                        .max_w_full()
+                                        // Its icon below the title, not its edge.
+                                        .ml(px(-12.))
+                                        .debug_selector(|| "approval-chat".into())
+                                        .child(
+                                            Button::new(
+                                                ElementId::Name(
+                                                    format!("approval-chat-{id}").into(),
+                                                ),
+                                                chat,
+                                            )
+                                            .ghost()
+                                            .icon(IconName::MessageSquare)
+                                            .shrinks()
+                                            .on_click(open),
+                                        ),
+                                )
+                            })
                             .when(!self.detail.is_empty(), |d| {
                                 d.child(
                                     div()
@@ -824,7 +879,7 @@ impl RenderOnce for ApprovalCard {
         div()
             .id(ElementId::Name(format!("approval-{id}").into()))
             .role(Role::AlertDialog)
-            .aria_label(format!("{}: {}", self.title, self.detail))
+            .aria_label(format!("{title}: {}", self.detail))
             // Said when it appears over the composer, as the phone's prompt
             // surface is: the focus stays where the user was typing. A
             // request's questions are each said with their place.

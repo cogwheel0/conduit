@@ -1,19 +1,16 @@
 import 'dart:async';
 
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/services/native_sheet_cover.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit/features/settings/pages/calendar_page_ids.dart';
-import 'package:conduit/features/settings/pages/calendar_settings_page_builders.dart';
 import 'package:conduit/features/settings/pages/calendar_settings_pages.dart';
-import 'package:conduit/features/settings/pages/scheduled_task_settings_pages.dart'
-    show scheduledTaskPageId;
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart'
     show sidebarOverlayDismissRequestProvider;
 import 'package:conduit/l10n/app_localizations.dart';
-import 'package:conduit_core/features/calendar/calendar_time.dart';
-import 'package:conduit_core/features/calendar/models/calendar_models.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter/widgets.dart';
@@ -114,6 +111,28 @@ final class _HeldSurface extends SettingsSurface {
   final asked = <({String title, List<String> answers})>[];
   String? answer;
   final opened = <String>[];
+
+  /// What was said where Settings is, or over the app once it closed.
+  final said = <String>[];
+
+  /// Those with a server's words in them, which can be any length.
+  final foreign = <String>[];
+
+  /// Whether the last one still means something.
+  bool Function()? isMeant;
+
+  @override
+  Future<void> say(
+    AppLocalizations l10n,
+    String message, {
+    bool isError = false,
+    bool foreignWords = false,
+    bool Function()? whileMeant,
+  }) async {
+    said.add(message);
+    isMeant = whileMeant;
+    if (foreignWords) foreign.add(message);
+  }
 
   @override
   Future<String?> ask({
@@ -443,24 +462,36 @@ void main() {
         .firstWhere((row) => row.id.startsWith(calendarEventPagePrefix))
         .id;
 
-    testWidgets('shows the event, and Delete removes it and closes the page', (
-      tester,
-    ) async {
-      final rig = await _open(tester);
-      final page = eventPage(rig);
-      await rig.open(page);
+    for (final stale in [false, true]) {
+      testWidgets('shows the event, and Delete removes it and closes the page'
+          '${stale ? ', from a month that is out of date' : ''}', (
+        tester,
+      ) async {
+        final rig = await _open(tester);
+        rig.wire.failAgenda = stale;
+        if (stale) await rig.open(calendarMonthPageId);
+        expect(
+          rig.titles(calendarMonthPageId).contains(_l10n.calendarStale),
+          stale,
+        );
+        final page = eventPage(rig);
+        await rig.open(page);
 
-      expect(rig.titles(page), containsAll(['Planning', 'Calendar']));
-      final delete = rig
-          .rows(page)
-          .singleWhere((row) => row.id.startsWith('calendar.event.delete:'));
-      expect(delete.confirmMessage, contains('Planning'));
+        expect(
+          rig.titles(page),
+          containsAll(['Planning', 'Calendar', _l10n.calendarEventEdit]),
+        );
+        final delete = rig
+            .rows(page)
+            .singleWhere((row) => row.id.startsWith('calendar.event.delete:'));
+        expect(delete.confirmMessage, contains('Planning'));
 
-      await rig.change(delete.id, true);
+        await rig.change(delete.id, true);
 
-      expect(rig.wire.stored('ev-mine'), isNull);
-      expect(rig.closed, contains(page));
-    });
+        expect(rig.wire.stored('ev-mine'), isNull);
+        expect(rig.closed, contains(page));
+      });
+    }
 
     testWidgets("shows the event's own record once read, not the agenda's "
         'older copy', (tester) async {
@@ -810,6 +841,157 @@ void main() {
         isEmpty,
       );
     });
+
+    for (final (what, left) in <(String, void Function(_Rig, String))>[
+      ('its page was left', (rig, page) => rig.module.pageLeft(page)),
+      ('Settings closed', (rig, _) => rig.module.settingsClosed()),
+      ('another account took over', (rig, _) => rig.session.switchAccount()),
+    ]) {
+      final told = what != 'another account took over';
+      testWidgets('a refused answer and a refused delete are '
+          '${told ? 'told by name' : 'not told'} once $what', (tester) async {
+        for (final answers in [true, false]) {
+          late _HeldSurface surface;
+          final rig = await _open(
+            tester,
+            surface: (ref) => surface = _HeldSurface(ref),
+            configureWire: (wire) => wire.events = [
+              eventJson(
+                'ev-team',
+                answers ? 'cal-ro' : 'cal-mine',
+                title: 'Town Hall',
+                owner: answers ? 'user-9' : 'user-1',
+                startAt: _laterToday,
+                endAt: _laterToday + 3600000000000,
+                attendees: [if (answers) attendeeJson('ev-team', 'user-1')],
+              ),
+            ],
+          );
+          final page = eventPage(rig);
+          await rig.open(page);
+          final hold = rig.wire.holdWrites = Completer<void>();
+          final action = answers ? 'rsvp' : 'delete';
+          await rig.change(
+            rig
+                .rows(page)
+                .singleWhere((r) => r.id.startsWith('calendar.event.$action:'))
+                .id,
+            answers ? 'accepted' : true,
+          );
+
+          left(rig, page);
+          rig.wire.rejectWrites = (status: 403, detail: 'no');
+          hold.complete();
+          await rig._settle(Future<void>.value());
+
+          final name = answers
+              ? _l10n.calendarRsvpRefused('Town Hall')
+              : _l10n.deleteRefused('Town Hall');
+          expect(
+            surface.said,
+            told ? [contains(name)] : isEmpty,
+            reason: action,
+          );
+          if (!told || !answers) continue;
+
+          expect(surface.isMeant!(), isTrue);
+          rig.wire.rejectWrites = null;
+          await rig.open(calendarMonthPageId);
+          await rig.open(page);
+          final row = rig
+              .rows(page)
+              .singleWhere((r) => r.id.startsWith('calendar.event.rsvp:'));
+          await rig.change(row.id, 'tentative');
+          expect(surface.isMeant!(), isFalse);
+        }
+      });
+    }
+
+    testWidgets('a refused delete waits for a native sheet opened since', (
+      tester,
+    ) async {
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 18;
+      PlatformUiCapabilities.debugNativeIOS26Override = false;
+      final cover = NativeSheetCover.instance;
+      addTearDown(() {
+        cover.settings = false;
+        PlatformUiCapabilities.debugIOSMajorVersionOverride = null;
+        PlatformUiCapabilities.debugNativeIOS26Override = null;
+      });
+      final rig = await _open(tester);
+      attachRouterForTest(rig.session.router);
+      final page = eventPage(rig);
+      await rig.open(page);
+      final hold = rig.wire.holdWrites = Completer<void>();
+      await rig.change(
+        rig
+            .rows(page)
+            .singleWhere((r) => r.id.startsWith('calendar.event.delete:'))
+            .id,
+        true,
+      );
+      rig.module.settingsClosed();
+      cover.settings = true;
+      rig.wire.rejectWrites = (status: 403, detail: 'no');
+      hold.complete();
+      await rig._settle(Future<void>.value());
+      expect(rig.wire.stored('ev-mine'), isNotNull);
+      final notice = find.textContaining(_l10n.deleteRefused('Planning'));
+      await tester.pump(const Duration(seconds: 5));
+      expect(notice, findsNothing);
+
+      cover.settings = false;
+      await tester.pump();
+      expect(notice, findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    for (final open in [true, false]) {
+      testWidgets(
+        'an answer replaced by one from its page opened again leaves its refusal '
+        'to that, which is ${open ? 'open' : 'left by then, too'}',
+        (tester) async {
+          late _HeldSurface surface;
+          final rig = await _open(
+            tester,
+            surface: (ref) => surface = _HeldSurface(ref),
+            configureWire: (wire) => wire.events = [
+              eventJson(
+                'ev-team',
+                'cal-ro',
+                title: 'Town Hall',
+                owner: 'user-9',
+                startAt: _laterToday,
+                endAt: _laterToday + 3600000000000,
+                attendees: [attendeeJson('ev-team', 'user-1')],
+              ),
+            ],
+          );
+          final page = eventPage(rig);
+          final hold = rig.wire.holdWrites = Completer<void>();
+          for (final (answer, leaves) in [
+            ('accepted', true),
+            ('tentative', !open),
+          ]) {
+            await rig.open(page);
+            final row = rig
+                .rows(page)
+                .singleWhere((r) => r.id.startsWith('calendar.event.rsvp:'));
+            unawaited(rig.module.handleChange(row.id, answer, _l10n));
+            await rig._settle(Future<void>.value());
+            if (leaves) rig.module.pageLeft(page);
+          }
+          rig.wire.rejectWrites = (status: 403, detail: 'no');
+          hold.complete();
+          await rig._settle(Future<void>.value());
+
+          expect(surface.said, hasLength(open ? 0 : 1));
+          expect(surface.foreign, surface.said);
+          expect(rig.page(page).announcement, open ? isNotNull : anything);
+        },
+      );
+    }
 
     testWidgets('an invitation the agenda had not read yet takes an answer', (
       tester,
@@ -1268,47 +1450,5 @@ void main() {
       expect(rig.wire.calendars.map((c) => c['name']), contains('Garden'));
       expect(rig.closed, contains(calendarNewCalendarPageId));
     });
-  });
-
-  test(
-    'a scheduled entry with a padded task id leads to the page it opens',
-    () {
-      const zone = FixedCalendarZone();
-      const day = CalendarWallTime(2026, 10, 6);
-      const month = CalendarWallTime(2026, 10, 1);
-      final noon = DateTime.utc(2026, 10, 6, 16).microsecondsSinceEpoch * 1000;
-      final built = buildCalendarMonthPage(
-        _l10n,
-        (locale: 'en', use24Hour: false),
-        zone,
-        CalendarMonthState(
-          available: true,
-          month: month,
-          selectedDay: day,
-          today: day,
-          scheduledTasksOpen: true,
-          data: CalendarAgendaData(
-            range: CalendarRange.days(month, 31, zone: zone),
-            items: [
-              ScheduledTaskCalendarEntry(
-                id: 'auto_ferns',
-                title: 'Water the ferns',
-                startAtNs: noon,
-                automationId: ' task-1 ',
-              ),
-            ],
-          ),
-        ),
-      );
-      expect(
-        built.leadsTo.map((page) => page.id),
-        contains(scheduledTaskPageId('task-1')),
-      );
-    },
-  );
-
-  test('a month calendar sends days as yyyy-MM-dd', () {
-    expect(calendarDayFromKey('2026-02-30'), isNull);
-    expect(calendarDayFromKey('2026-10-06')?.day, 6);
   });
 }

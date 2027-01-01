@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
@@ -15,6 +16,9 @@ import 'package:conduit_core/providers/answering_chats.dart'
     show answeringChatIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/server_said.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show chatRefusalOwnerProvider;
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
@@ -290,6 +294,15 @@ void main() {
     final duplicate = menuOf(tester, server).actions.singleWhere(
       (action) => action.label == l10n.libreChatDuplicateChat,
     );
+    final refused = DioException(
+      requestOptions: RequestOptions(),
+      response: Response<List<int>>(
+        requestOptions: RequestOptions(),
+        statusCode: 400,
+        data: utf8.encode('{"detail": "No copies here."}'),
+      ),
+    );
+    keepServerSaid(refused, (raw) => serverSaidIn(raw, name: 'Harbour'));
     for (final (error, said) in [
       (
         DioException.connectionError(
@@ -298,7 +311,22 @@ void main() {
         ),
         l10n.unableToConnectServer,
       ),
-      (StateError('refused'), l10n.libreChatCopyFailed),
+      (StateError('refused'), l10n.hermesContinueInCopyFailed),
+      (
+        DioException(
+          requestOptions: RequestOptions(),
+          response: Response<void>(
+            requestOptions: RequestOptions(),
+            statusCode: 403,
+          ),
+        ),
+        l10n.chatDuplicateForbidden,
+      ),
+      (
+        refused,
+        '${l10n.hermesContinueInCopyFailed}\n'
+            '${l10n.answerErrorServerSays('Harbour', 'No copies here.')}',
+      ),
     ]) {
       api.cloneFails = error;
       final duplicating = duplicate.onSelected();
@@ -310,6 +338,60 @@ void main() {
       await duplicating;
     }
   });
+
+  for (final changed in [false, true]) {
+    testWidgets('a Duplicate that failed is told to the account that asked, '
+        'which is ${changed ? 'not there any more' : 'still there'}', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final server = withChatStorageProvenance(
+        chat('server', lastReadAt: readAt),
+        ChatStorageKind.openWebUi,
+      );
+      final api = _CloningApi()
+        ..held = Completer<void>()
+        ..cloneFails = StateError('refused');
+      final inCharge = ValueNotifier('harbour');
+      addTearDown(inCharge.dispose);
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(),
+          currentUser: _admin,
+          conversations: [server],
+          apiService: api,
+          extraOverrides: [
+            chatRefusalOwnerProvider.overrideWith((ref) {
+              inCharge.addListener(ref.invalidateSelf);
+              ref.onDispose(() => inCharge.removeListener(ref.invalidateSelf));
+              return inCharge.value;
+            }),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizationsEn();
+      final duplicating = menuOf(tester, server).actions
+          .singleWhere((a) => a.label == l10n.libreChatDuplicateChat)
+          .onSelected();
+      await tester.pump(const Duration(milliseconds: 200));
+      if (changed) inCharge.value = 'orchard';
+      await tester.pump();
+      expect(find.byType(ConduitContextMenu), findsWidgets);
+      api.held!.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.text(l10n.hermesContinueInCopyFailed),
+        changed ? findsNothing : findsOne,
+      );
+      if (!changed) await tester.tap(find.text(l10n.ok));
+      await tester.pumpAndSettle();
+      await duplicating;
+      expect(api.cloned, ['server']);
+    });
+  }
 
   testWidgets('Duplicate on the open chat while its answer is still arriving '
       'here says to wait, whatever the server has reported', (tester) async {

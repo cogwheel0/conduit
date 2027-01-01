@@ -565,6 +565,10 @@ enum StatusPhrase {
   /// with ": " and the error, for a window that doesn't draw the details.
   hermesToolFailed,
   processing,
+
+  /// The answer went without [MessageStatusDto.tool], which the user is not
+  /// signed in to. The description is the server's own line for it.
+  toolLeftOut,
 }
 
 /// One line of a `status` block's timeline.
@@ -574,11 +578,12 @@ abstract class MessageStatusDto with _$MessageStatusDto {
     /// What the line reads, worded as Open WebUI's client words it.
     required String description,
 
-    /// When [description] is core's own wording rather than Open WebUI's:
-    /// which, for the window to word in its own language.
+    /// When [description] is core's own wording rather than Open WebUI's, or
+    /// core has better words than the server's: which, for the window to word in
+    /// its own language.
     StatusPhrase? phrase,
 
-    /// The tool `hermesToolFailed` names.
+    /// The tool `hermesToolFailed` or `toolLeftOut` names.
     String? tool,
 
     /// How many sources `sourcesRetrieved` found.

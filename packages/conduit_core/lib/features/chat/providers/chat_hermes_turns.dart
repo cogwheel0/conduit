@@ -813,6 +813,7 @@ typedef HermesApprovalProjectionStateUpdater =
     ({bool found, bool changed, HermesRunKey? key}) Function({
       required String expectedState,
       required String nextState,
+  String? given,
     });
 
 /// Captures a ref-independent compare-and-set closure for one approval.
@@ -832,7 +833,11 @@ captureHermesApprovalProjectionStateUpdater(
   try {
     store = ref.read(_hermesRunProjectionStoreProvider);
   } catch (_) {}
-  return ({required String expectedState, required String nextState}) {
+  return ({
+    required String expectedState,
+    required String nextState,
+    String? given,
+  }) {
     final capturedStore = store;
     if (capturedStore == null) {
       return (found: false, changed: false, key: null);
@@ -845,6 +850,7 @@ captureHermesApprovalProjectionStateUpdater(
         approvalId: approvalId,
         expectedState: expectedState,
         nextState: nextState,
+        given: given,
       );
     } catch (_) {
       // A narrow unit container can dispose its store while the card's async
@@ -1313,6 +1319,7 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       if (!cleanupSettled.isCompleted) cleanupSettled.complete();
     },
   );
+  final asked = _hermesQuestionAhead(ref, capturedSessionId);
   final ownerMessages =
       turnMessages ?? ref.read(chatMessagesProvider) as List<ChatMessage>;
   projection = projectionStore.begin(
@@ -1460,11 +1467,16 @@ Future<void> _dispatchOwnedHermesRunFromChat(
       voiceCall: voiceCall,
       onRunStarting: onRunStarting,
       onSessionTaken: onSessionTaken,
+      onAsked: asked,
       truncateBeforeRowId: truncateBeforeRowId,
       truncateSeenThroughRowId: truncateSeenThroughRowId,
       replaysStoredPrompt: replaysStoredPrompt,
     );
   } finally {
+    asked();
+    if (projection.message.error == null && !registry.wasStopped(cancelToken)) {
+      kept?.answered(cancelToken);
+    }
     var primaryProjectionPersisted = !owner.usesOpenWebUiBackend;
     final primaryPersistenceRevision = projection.persistenceRevision;
     if (projection.finalized && projectionStore.isCurrent(projection)) {
@@ -1597,6 +1609,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   required bool voiceCall,
   required void Function()? onRunStarting,
   required void Function({bool sure})? onSessionTaken,
+  required void Function() onAsked,
   required int? truncateBeforeRowId,
   required int? truncateSeenThroughRowId,
   required bool replaysStoredPrompt,
@@ -1770,7 +1783,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           .ignore();
     }
     // Its own record: a newer edit of the question can have its id by now.
-    kept?.safe().ignore();
+    kept?.accepted(cancelToken);
     ChatMessage accepted(ChatMessage message) =>
         message.metadata?[kHermesModelSwitchKeptKey] == true
         ? message.copyWith(
@@ -2251,7 +2264,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           cancelToken: turnCancelToken,
         ),
         _ => throw StateError('Hermes turn transport is unavailable.'),
-      }),
+      }).whenComplete(onAsked),
       sensitiveValues: hermesSentSecrets(service),
       recoverResponse: _hermesRecoverer(ref, service, owner),
       reach: _hermesReachWait(ref, owner),
@@ -2349,6 +2362,8 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           );
         }
         sessionId = establishedSessionId;
+        // Once stopped, the chat stays in the session it is in.
+        final moves = responseCreatedSession && !cancelled();
         _bindHermesSessionToConversation(
           ref,
           model: model,
@@ -2364,6 +2379,10 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           ownerMessages: ownerMessages,
           sendHandle: sendHandle,
         );
+        // From here on that session says whether it has the edit.
+        if (moves) {
+          await _editGoesInto(ref, kept, establishedSessionId, null);
+        }
         if (responseCreatedSession) {
           ref.invalidate(hermesSessionsProvider);
           // Its session comes from the run itself: nothing to wait for, and

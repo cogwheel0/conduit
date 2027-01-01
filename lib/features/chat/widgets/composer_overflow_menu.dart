@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit/features/terminal/widgets/terminal_pick.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/gestures.dart' show TapGestureRecognizer, kDoubleTapTimeout;
+import 'package:flutter/rendering.dart' show BoxHitTestEntry, BoxHitTestResult, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +22,8 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../../terminal/providers/terminal_providers.dart';
+import '../../terminal/widgets/terminal_section_components.dart'
+    show chatMachineNote;
 
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
@@ -249,6 +253,25 @@ class _ComposerAttachmentKeyboardState
     extends ConsumerState<ComposerAttachmentKeyboard> {
   Future<Map<String, dynamic>?>? _userSettingsFuture;
 
+  /// Its rows open where "+" was: the second tap of a double one is none of theirs.
+  bool _justOpened = true;
+  late final Timer _opening;
+
+  @override
+  void initState() {
+    super.initState();
+    _opening = Timer(
+      kDoubleTapTimeout,
+      () => setState(() => _justOpened = false),
+    );
+  }
+
+  @override
+  void dispose() {
+    _opening.cancel();
+    super.dispose();
+  }
+
   Future<Map<String, dynamic>?> _loadUserSettings() async {
     final api = ref.read(apiServiceProvider);
     if (api == null) {
@@ -370,19 +393,17 @@ class _ComposerAttachmentKeyboardState
     final availableTerminalServersAsync = restrictedMode
         ? null
         : ref.watch(terminalAvailableServersProvider);
-    final folderMachine = restrictedMode
-        ? null
-        : ref.watch(chatFolderMachineProvider);
+    final machine = restrictedMode ? null : ref.watch(chatMachineProvider);
     Widget terminalTile(TerminalServerInfo server) => _buildToggleTile(
       icon: Platform.isIOS
           ? CupertinoIcons.chevron_left_slash_chevron_right
           : Icons.terminal_rounded,
       title: server.displayName,
-      subtitle: folderMachine != null && folderMachine.explainsLockOn(server)
-          ? AppLocalizations.of(context)!.folderMachineOnly(folderMachine.name)
+      subtitle: machine != null && machine.explainsLockOn(server)
+          ? chatMachineNote(l10n, machine)
           : server.subtitle,
       value: selectedTerminalId == server.selectionId,
-      enabled: folderMachine?.fixed != true,
+      enabled: machine == null,
       onChanged: (_) => unawaited(
         sayTerminalPickRefused(
           context,
@@ -686,7 +707,9 @@ class _ComposerAttachmentKeyboardState
 
     listItems.add(const SizedBox(height: Spacing.md));
 
-    return Material(
+    return _TakesNoFinger(
+      active: _justOpened,
+      child: Material(
       key: const ValueKey('composer-attachment-keyboard'),
       color: theme.surfaceBackground,
       // As tall as the keyboard it stands in for, whatever its rows, so a
@@ -728,6 +751,7 @@ class _ComposerAttachmentKeyboardState
           ),
         ),
       ),
+),
     );
   }
 
@@ -1031,6 +1055,49 @@ class _ComposerAttachmentKeyboardState
       color: theme.iconPrimary,
       size: IconSize.message,
     );
+  }
+}
+
+/// Takes the touches that begin on [child] while [active], and the whole tap of
+/// each, so nothing around it hears one either. Unlike an [AbsorbPointer], it
+/// leaves a screen reader's actions alone.
+class _TakesNoFinger extends SingleChildRenderObjectWidget {
+  const _TakesNoFinger({required this.active, required super.child});
+
+  final bool active;
+
+  @override
+  _RenderTakesNoFinger createRenderObject(BuildContext context) =>
+      _RenderTakesNoFinger()..active = active;
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderTakesNoFinger renderObject,
+  ) => renderObject.active = active;
+}
+
+class _RenderTakesNoFinger extends RenderProxyBox {
+  bool active = false;
+  final _tap = TapGestureRecognizer()..onTap = () {};
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!active) return super.hitTest(result, position: position);
+    if (!size.contains(position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (active && event is PointerDownEvent) _tap.addPointer(event);
+  }
+
+  @override
+  void dispose() {
+    _tap.dispose();
+    super.dispose();
   }
 }
 

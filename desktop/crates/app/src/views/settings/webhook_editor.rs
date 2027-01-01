@@ -235,6 +235,7 @@ impl WebhookEditorSheet {
         then: fn(&mut Self, &mut Context<Self>) -> bool,
         cx: &mut Context<Self>,
     ) {
+        crate::views::sheet::asked(cx);
         self.running = Some(action);
         self.error = None;
         self.note = None;
@@ -729,7 +730,7 @@ impl Render for WebhookEditorSheet {
         if let Some(error) = &self.error {
             body.push(forms::form_error("webhook-error", error.clone(), cx).into_any_element());
         } else if let Some(note) = &self.note {
-            body.push(forms::form_note(note.clone(), true, cx).into_any_element());
+            body.push(forms::form_note_answered(note.clone(), true, 0, cx).into_any_element());
         }
         div()
             .id("webhook-editor")

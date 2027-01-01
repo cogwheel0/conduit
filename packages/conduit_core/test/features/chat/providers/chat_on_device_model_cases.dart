@@ -235,6 +235,63 @@ void _onThisDevice() {
       });
     }
 
+    for (final (left, pickedByHand) in [
+      ('direct', false),
+      ('direct', true),
+      ('server', false),
+      ('server', true),
+    ]) {
+      test('$left: keeps its model${pickedByHand ? ', picked by hand,' : ''} '
+          'when a Hermes chat is opened from it, and so does that one', () async {
+        final app = await begin();
+        final container = app.container;
+        final local = mint(app, 'local');
+        app.discovery.list([local]);
+        final own = left == 'direct' ? local : _accountDefault;
+        Conversation tide() => withChatStorageProvenance(
+          _chat(own.id, id: 'tide').copyWith(
+            metadata: {
+              if (left == 'direct') kSavedOnDirectConnectionMetadataKey: own.id,
+            },
+          ),
+          ChatStorageKind.openWebUi,
+        );
+        Future<Model?> asked() => Future.value(
+          TurnModel.chosenNow(
+            container,
+            container.read(activeConversationProvider),
+          ).find(
+            container,
+            askedAs: captureChatMutationOwner(
+              container,
+              container.read(activeConversationProvider),
+            ),
+          ),
+        );
+        open(app, tide());
+        await pumpEventQueue();
+        if (pickedByHand) pick(app, own);
+
+        final agent = hermesSyntheticModel(name: 'pier');
+        Conversation pier() => markNativeHermesConversation(
+          _chat(agent.id, id: 'local:hermes_pier'),
+        );
+        for (var visit = 0; visit < 2; visit++) {
+          openHermesChat(container.read, pier(), agent);
+          await pumpEventQueue();
+          // No default takes its place.
+          await restoreDefaultModel(container);
+          check(selected(app)?.id).equals(agent.id);
+          check((await asked())?.id).equals(agent.id);
+
+          open(app, tide());
+          await pumpEventQueue();
+          check(selected(app)?.id).equals(own.id);
+          check((await asked())?.id).equals(own.id);
+        }
+      });
+    }
+
     test('Hermes: opens on it after a restart', () async {
       final before = await begin();
       before.discovery.list(const []);

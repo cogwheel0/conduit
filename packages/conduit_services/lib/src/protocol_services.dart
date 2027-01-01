@@ -316,7 +316,9 @@ final class ProtocolServices {
     );
     turns
       ..keepsSent = drafts.keepSent
+      ..keepsWords = drafts.keepWords
       ..draftItems = _draftItems;
+    hermesCards.keepsWords = drafts.keepWords;
     drafts
       ..readsChat = turns.readChat
       ..hermesElsewhere = hermes.connection.elsewhere;
@@ -344,6 +346,7 @@ final class ProtocolServices {
       temporary: temporaryChat,
       scopeOf: turns.scopeOf,
       hermesElsewhere: hermes.connection.elsewhere,
+      windowsPickModels: !shared,
     );
     turns
       ..modelNow = models.modelFor

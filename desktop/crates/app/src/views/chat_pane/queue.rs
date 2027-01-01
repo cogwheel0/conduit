@@ -13,6 +13,7 @@ use super::send_refusal::queue_refusal_text;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::EarlierMessages;
 use crate::stores::chat::queue_calls::QueueRemoved;
+use crate::stores::hermes_admin::Opened;
 use crate::views::chat::queue::{HermesQueueEditing, QueueEditing};
 
 impl ChatPane {
@@ -261,6 +262,7 @@ impl ChatPane {
                 turn_id: turn_id.to_string(),
                 input,
                 connection,
+                opened: self.opened(cx),
                 edit_id: None,
                 edit_text: None,
                 saving: false,
@@ -344,6 +346,7 @@ impl ChatPane {
             return;
         };
         edit.saving = false;
+        let opened = &edit.opened.clone();
         let typed = edit.input.read(cx).value().trim().to_string();
         let l10n = cx.l10n().clone();
         let words_back =
@@ -352,7 +355,7 @@ impl ChatPane {
                 this.composer
                     .update(cx, |c, cx| c.restore(&typed, window, cx));
                 this.focus_composer(window, cx);
-                this.toast(NoticeLevel::Warning, message, cx);
+                this.toast_of_hermes(opened, NoticeLevel::Warning, message, cx);
             };
         match result {
             Ok(answer) => match answer.outcome {
@@ -378,7 +381,8 @@ impl ChatPane {
                 Outcome::Unknown => {
                     edit.edit_id = answer.edit_id;
                     edit.edit_text = Some(saved.to_string());
-                    self.toast(NoticeLevel::Warning, l10n.hermes_queue_edit_unknown(), cx);
+                    let text = l10n.hermes_queue_edit_unknown();
+                    self.toast_of_hermes(opened, NoticeLevel::Warning, text, cx);
                 }
                 outcome if shown => {
                     let message = match outcome {
@@ -400,7 +404,8 @@ impl ChatPane {
             }
             Err(e) => {
                 log::warn!("hermes.work.editQueued: {e}");
-                self.toast(NoticeLevel::Warning, l10n.desktop_action_failed(), cx);
+                let text = l10n.desktop_action_failed();
+                self.toast_of_hermes(opened, NoticeLevel::Warning, text, cx);
             }
         }
         cx.notify();
@@ -414,6 +419,27 @@ impl ChatPane {
         cx.notify();
     }
 
+    /// Puts side task `id` away.
+    pub(super) fn dismiss_side_task(
+        &mut self,
+        hermes: &Entity<crate::stores::hermes_work::HermesWorkStore>,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let done = hermes.update(cx, |h, cx| h.dismiss(id, cx));
+        let opened = self.opened(cx);
+        cx.spawn(async move |this, cx| {
+            if let Err(e) = done.await {
+                log::warn!("hermes.work.dismiss: {e}");
+                let _ = this.update(cx, |this: &mut Self, cx| {
+                    let message = cx.l10n().desktop_action_failed();
+                    this.toast_of_hermes(&opened, NoticeLevel::Warning, message, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
     /// Takes a queued turn out at the gateway, as an Open WebUI chat's
     /// queue does: the notice says what the gateway did.
     pub fn remove_hermes_queued(&mut self, turn_id: &str, cx: &mut Context<Self>) {
@@ -422,9 +448,12 @@ impl ChatPane {
         };
         let connection = hermes.read(cx).queue_connection();
         let call = hermes.read(cx).remove_queued(&chat_id, turn_id, connection);
+        let opened = self.opened(cx);
         cx.spawn(async move |this, cx| {
             let result = call.await;
-            let _ = this.update(cx, |this, cx| this.hermes_removal_answered(result, cx));
+            let _ = this.update(cx, |this, cx| {
+                this.hermes_removal_answered(result, &opened, cx)
+            });
         })
         .detach();
     }
@@ -432,6 +461,7 @@ impl ChatPane {
     fn hermes_removal_answered(
         &mut self,
         result: Result<conduit_protocol::HermesQueueResult, conduit_daemon::RpcError>,
+        opened: &Opened,
         cx: &mut Context<Self>,
     ) {
         use conduit_protocol::HermesQueueOutcome as Outcome;
@@ -447,6 +477,6 @@ impl ChatPane {
                 (NoticeLevel::Warning, l10n.desktop_action_failed())
             }
         };
-        self.toast(level, message, cx);
+        self.toast_of_hermes(opened, level, message, cx);
     }
 }

@@ -8,8 +8,8 @@ import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
-import 'package:conduit/shared/utils/chat_copying.dart';
-import 'package:conduit/shared/utils/not_reached_message.dart';
+import 'package:conduit/shared/utils/chat_action_notices.dart';
+import 'package:conduit/shared/utils/server_said_text.dart';
 import 'package:conduit/shared/widgets/measure_size.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -384,12 +384,14 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   Future<void> duplicateConversation() async {
     final copied = startChatCopy(context, selectionId);
     if (copied == null) return;
-    final failed = l10n.libreChatCopyFailed;
+    final failed = l10n.hermesContinueInCopyFailed;
     // The copy opens unless the user has moved on (another chat, another
     // account, or a chat still opening) while it was made: it is then only
     // listed.
     final startedSelection = ref.read(conversationSelectionProvider).generation;
-    final startedFor = ref.read(personInChargeProvider);
+    final startedFor = ref.read(chatRefusalOwnerProvider);
+    // What became of it is for that account alone.
+    bool isTheirs() => ref.read(chatRefusalOwnerProvider) == startedFor;
     // The chats reported as answering, and the open chat while its answer
     // is still arriving here: one streamed over HTTP may never be reported.
     bool answering() {
@@ -431,7 +433,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       }
       if (!context.mounted) return;
       if (!chat.chatCopyMayOpen(
-        sameAccount: ref.read(personInChargeProvider) == startedFor,
+        sameAccount: isTheirs(),
         startedSelection: startedSelection,
         currentSelection: ref.read(conversationSelectionProvider).generation,
       )) {
@@ -449,7 +451,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           sidebar.request();
         case ConversationSelectionDisposition.failed:
           // The copy was made but could not be opened.
-          if (!context.mounted) return;
+          if (!context.mounted || !isTheirs()) return;
           await _showConversationError(context, failed);
         case ConversationSelectionDisposition.canceled:
           // Another chat was chosen meanwhile: nothing to report.
@@ -457,20 +459,20 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       }
     } on ChatBranchException catch (error) {
       copied();
-      if (!context.mounted) return;
+      if (!context.mounted || !isTheirs()) return;
       await _showConversationError(
         context,
         switch (error.reason) {
           ChatBranchFailure.responseRunning => l10n.chatBranchWaitForResponse,
           ChatBranchFailure.responseWaiting => l10n.chatBranchWaitForSend,
-          ChatBranchFailure.forkForbidden => l10n.chatForkForbidden,
+          ChatBranchFailure.forkForbidden => l10n.chatDuplicateForbidden,
           _ => failed,
         },
         error,
       );
     } catch (error) {
       copied();
-      if (!context.mounted) return;
+      if (!context.mounted || !isTheirs()) return;
       await _showConversationError(context, failed, error);
     } finally {
       copied();
@@ -910,9 +912,6 @@ Future<void> _renameConversation(
   }
 }
 
-/// Chats whose title is being generated: a second tap waits for the first.
-final Set<String> _titlesBeingGenerated = <String>{};
-
 /// Asks the server for a title made from the Open WebUI chat
 /// [conversationId] and saves it straight away, as the Generate button of
 /// Open WebUI 0.13's chat title does.
@@ -925,19 +924,8 @@ Future<void> _generateConversationTitle(
   WidgetRef ref,
   String conversationId,
 ) async {
-  if (!_titlesBeingGenerated.add(conversationId)) return;
-  try {
-    await _generateConversationTitleOnce(context, ref, conversationId);
-  } finally {
-    _titlesBeingGenerated.remove(conversationId);
-  }
-}
-
-Future<void> _generateConversationTitleOnce(
-  BuildContext context,
-  WidgetRef ref,
-  String conversationId,
-) async {
+  final ended = startChatTitle(context, conversationId);
+  if (ended == null) return;
   final l10n = AppLocalizations.of(context)!;
   // The menu can close while the title is written; the app's container
   // outlives it.
@@ -966,6 +954,7 @@ Future<void> _generateConversationTitleOnce(
     message = l10n.generateTitleFailed;
     failure = error;
   }
+  ended();
   if (message == null || !messageContext.mounted) return;
   await _showConversationError(messageContext, message, failure);
 }
@@ -1025,7 +1014,8 @@ Future<void> _confirmAndDeleteConversation(
   }
 }
 
-/// Says [message], or that the server was not reached when [error] is that.
+/// Says [message] with what the server said of it, or that the server was not
+/// reached when [error] is that.
 Future<void> _showConversationError(
   BuildContext context,
   String message, [
@@ -1038,7 +1028,7 @@ Future<void> _showConversationError(
     context,
     title: l10n.errorMessage,
     content: Text(
-      failedOrNotReached(l10n, error, message),
+      chatActionFailed(l10n, error, message),
       style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
     ),
     actions: [

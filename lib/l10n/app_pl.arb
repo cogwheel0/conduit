@@ -2330,6 +2330,18 @@
   "@noteConflictCopyBadge": {
     "description": "Badge label shown on a conflict-copy note in the list and editor so the user understands two copies of the note exist."
   },
+  "noteShownInCopy": "Tekst widoczny tutaj jest w kopii konfliktowej. Sama notatka ma drugą wersję.",
+  "@noteShownInCopy": {
+    "description": "In an open note, while somebody writes in it: the note was changed on another device too, the text on screen was kept in a conflict copy, and the note holds the other device's text, which shows once the writing rests. In the Mac app it stands in the footer in place of 'Saved'. Use the words of noteCopyKept."
+  },
+  "noteCopyKept": "Ta notatka została zmieniona w dwóch miejscach. Druga wersja jest w kopii konfliktowej.",
+  "@noteCopyKept": {
+    "description": "Quiet notice in an open note, with noteOpenCopy and Done: the note was changed here and on another device, and the text that isn't shown was kept as a note of its own. It can be either one's text. Use the words of the note list's badge 'Conflict copy' (noteConflictCopyBadge)."
+  },
+  "noteOpenCopy": "Otwórz kopię",
+  "@noteOpenCopy": {
+    "description": "Button beside noteCopyKept: opens the conflict copy. Title Case."
+  },
   "createFirstNoteHint": "Dotknij przycisku +, aby utworzyć pierwszą notatkę.",
   "@createFirstNoteHint": {
     "description": "Hint text encouraging user to create their first note."
@@ -3410,6 +3422,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "Ten agent działa na {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "W tym folderze można używać tylko {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -3629,6 +3651,15 @@
     "description": "Notice when the server did not leave a channel that was already taken off the list; the channel is in the list again.",
     "placeholders": {
       "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteRefused": "Conduit nie mógł usunąć „{name}”. Spróbuj ponownie.",
+  "@deleteRefused": {
+    "description": "Notice when the server did not delete something that was already taken off its list, such as a scheduled task or a prompt; it is in the list again.",
+    "placeholders": {
+      "name": {
         "type": "String"
       }
     }
@@ -5591,10 +5622,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model usunięty.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nowa baza wiedzy",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -5618,10 +5645,6 @@
   "workspaceKnowledgeSaveFailed": "Nie można zapisać bazy wiedzy.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Baza wiedzy usunięta.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Usuń bazę wiedzy",
   "@workspaceKnowledgeDelete": {
@@ -5957,10 +5980,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt usunięty",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt zapisany",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -6150,10 +6169,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Umiejętność usunięta",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importuj umiejętności",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -6241,10 +6256,6 @@
   "workspaceToolSaved": "Narzędzie zapisane",
   "@workspaceToolSaved": {
     "description": "Confirmation that a tool was saved."
-  },
-  "workspaceToolDeleted": "Narzędzie usunięte",
-  "@workspaceToolDeleted": {
-    "description": "Confirmation that a tool was deleted."
   },
   "workspaceToolSaveFailed": "Nie można zapisać narzędzia.",
   "@workspaceToolSaveFailed": {
@@ -7226,8 +7237,6 @@
   "hermesJobUpdated": "Zaktualizowano zaplanowane zadanie.",
   "hermesJobDeleteTitle": "Usuń zadanie",
   "hermesJobDeleteMessage": "Usunąć to zaplanowane zadanie? Tej operacji nie można cofnąć.",
-  "hermesJobDeleteFailed": "Nie można usunąć zaplanowanego zadania.",
-  "hermesJobDeleted": "Usunięto zaplanowane zadanie.",
   "hermesJobEditorEditTitle": "Edytuj zadanie",
   "hermesJobNameHint": "Codzienne podsumowanie",
   "hermesJobPromptLabel": "Prompt",
@@ -7840,6 +7849,13 @@
   "personalToolSettingsOwnerChanged": "Zalogowane konto zostało zmienione, więc nic nie zapisano. Otwórz ustawienia ponownie, aby kontynuować.",
   "personalToolSettingsInvalid": "Serwer nie zaakceptował tych wartości.",
   "noteReadOnlyNotice": "Ta notatka jest tylko do odczytu. Możesz ją czytać, ale nie możesz jej zmieniać.",
+  "folderChangeRefused": "Serwer nie przyjął zmiany folderu „{folder}”, więc nie jest tam zapisana.",
+  "@folderChangeRefused": {
+    "description": "Notice when the server refused a change of a folder: its system prompt, its models or its knowledge. The folder is as the server has it again. On the Mac its button opens Folder Settings with what was written, where the sentence stands too.",
+    "placeholders": {
+      "folder": {"type": "String"}
+    }
+  },
   "chatChangeRefused": "Serwer nie przyjął zmiany czatu „{title}”, więc nie jest tam zapisana.",
   "@chatChangeRefused": {
     "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
@@ -7867,6 +7883,10 @@
     "placeholders": {
       "title": {"type": "String"}
     }
+  },
+  "folderChangesRefused": "Serwer nie przyjął zmian w kilku folderach.",
+  "@folderChangesRefused": {
+    "description": "One notice in place of many, when the server refused changes to more than three folders at once."
   },
   "chatChangesRefused": "Serwer nie przyjął zmian w kilku czatach.",
   "noteDeleteRefused": "Conduit nie mógł usunąć „{title}”. Notatkę mogą usunąć tylko osoby, które mogą ją edytować.",
@@ -7957,12 +7977,17 @@
   "chatBranchMessageMissing": "Ta wersja nie jest już dostępna.",
   "chatForkOffline": "Połącz się z internetem, aby rozgałęzić ten czat.",
   "chatForkForbidden": "Twoje konto nie może rozgałęziać czatów.",
+  "chatDuplicateForbidden": "Twoje konto nie może duplikować czatów.",
   "chatForkSourceMissing": "Serwer nie ma już tego czatu.",
   "chatForkUnsupported": "Ten serwer nie może rozgałęziać czatów.",
   "chatForkFailed": "Nie udało się rozgałęzić tego czatu. Spróbuj ponownie.",
   "codeInterpreter": "Interpreter kodu",
   "codeInterpreterDescription": "Uruchamiaj kod na serwerze, aby analizować dane i tworzyć pliki.",
   "codeInterpreterBrowserEngine": "Ten serwer uruchamia kod w przeglądarce internetowej, czego Conduit jeszcze nie potrafi.",
+  "codeInterpreterTerminalOn": "Najpierw wyłącz terminal",
+  "@codeInterpreterTerminalOn": {
+    "description": "Why the code interpreter can't be turned on in the composer's + menu: a terminal is on, which the model uses instead. Short, as it has one line. Use the words of chatCompareNeedsMessage."
+  },
   "codeInterpreterUnavailable": "Niedostępny dla tego serwera, konta lub modelu.",
   "folderProjectSettings": "Ustawienia folderu",
   "folderProjectSettingsDescription": "Wartości domyślne dla nowych czatów w tym folderze. Serwer stosuje jego wiedzę i prompt systemowy do każdego czatu w nim.",
@@ -8110,6 +8135,13 @@
   "calendarRsvpDeclined": "Nie biorę udziału",
   "calendarRsvpPending": "Brak odpowiedzi",
   "calendarRsvpFailed": "Nie udało się wysłać odpowiedzi.",
+  "calendarRsvpRefused": "Conduit nie mógł wysłać odpowiedzi na „{name}”. Spróbuj ponownie.",
+  "@calendarRsvpRefused": {
+    "description": "Notice when the server did not take the answer to an invitation, once the event is no longer shown.",
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "calendarEventEdit": "Edytuj",
   "calendarEventEditSeries": "Edytuj serię",
   "calendarEventDelete": "Usuń",
@@ -9257,6 +9289,22 @@
       }
     }
   },
+  "promptAnswerSending": "Wysyłanie odpowiedzi…",
+  "@promptAnswerSending": {
+    "description": "On the card of a question or an approval, below the answer just given, until the server has taken it."
+  },
+  "promptAnswerUnsure": "Nie przyszło żadne potwierdzenie. Nie wiadomo, czy odpowiedź dotarła.",
+  "@promptAnswerUnsure": {
+    "description": "On the card of a question or an approval, below the answer given: the connection ended before the server said that it has it."
+  },
+  "promptAnswerCountsOnce": "Możesz wysłać tę samą odpowiedź ponownie. Liczy się tylko raz.",
+  "@promptAnswerCountsOnce": {
+    "description": "After promptAnswerUnsure, above the button promptAnswerSendAgain."
+  },
+  "promptAnswerSendAgain": "Wyślij ponownie",
+  "@promptAnswerSendAgain": {
+    "description": "Button under promptAnswerCountsOnce: sends the very same answer once more."
+  },
   "libreChatAnswerFailed": "Nie udało się wysłać odpowiedzi. Spróbuj ponownie.",
   "libreChatApprovalRespond": "Odpowiedz",
   "libreChatApprovalArguments": "Argumenty (JSON)",
@@ -9377,6 +9425,10 @@
   "hermesUndoLastTurn": "Cofnij ostatnią wymianę",
   "@hermesUndoLastTurn": {
     "description": "Hermes reply menu action that removes the last message and its reply from the chat and from the Hermes server."
+  },
+  "hermesUndoingLastTurn": "Cofanie…",
+  "@hermesUndoingLastTurn": {
+    "description": "Notice while Hermes undoes the chat's last turn, after Undo Last Turn. hermesUndoLastTurnDone follows it. Use the verb of hermesUndoLastTurn."
   },
   "hermesUndoLastTurnDone": "Cofnięto ostatnią wymianę.",
   "@hermesUndoLastTurnDone": {

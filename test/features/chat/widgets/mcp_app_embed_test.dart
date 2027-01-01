@@ -432,10 +432,19 @@ void main() {
       );
       expect(
         app.view.initialSettings!.contentBlockers!.map((rule) => rule.toMap()),
-        webViewHostRules(
-          hosts: ['wss://live.tides.example', 'https://cdn.tides.example'],
-          frameHosts: ['https://map.example'],
-        ),
+        [
+          for (final rule in webViewHostRulesWithoutPlainHttp(
+            hosts: ['wss://live.tides.example', 'https://cdn.tides.example'],
+            frameHosts: ['https://map.example'],
+          ))
+            {
+              ...rule,
+              'trigger': {
+                'url-filter-is-case-sensitive': false,
+                ...rule['trigger']!,
+              },
+            },
+        ],
       );
       // The plugin sets the rules before a page given with the web view.
       expect(app.view.initialData, isNotNull);

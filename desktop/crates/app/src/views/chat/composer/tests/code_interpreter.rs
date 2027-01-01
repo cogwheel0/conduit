@@ -26,18 +26,23 @@ fn rows(offered: bool, block: Option<&str>, cx: &mut TestAppContext) -> Vec<(Str
     })
 }
 
-/// Where the server leaves the code to a web browser, the row is there but
-/// can't be chosen, and the line under it says why.
+/// Where the server leaves the code to a web browser, or a terminal is on, the row
+/// is there but can't be chosen, and the line under it says why.
 #[gpui_kit::test]
 fn one_the_browser_would_run_is_greyed_and_says_why(cx: &mut TestAppContext) {
     let l10n = L10n::new("en");
-    let rows = rows(true, Some("unsupportedEngine"), cx);
-    let at = rows
-        .iter()
-        .position(|(label, _)| *label == l10n.code_interpreter())
-        .expect("the row");
-    assert!(rows[at].1, "it can be chosen");
-    assert_eq!(rows[at + 1], (l10n.code_interpreter_browser_engine(), true));
+    for (block, why) in [
+        ("unsupportedEngine", l10n.code_interpreter_browser_engine()),
+        ("terminalActive", l10n.code_interpreter_terminal_on()),
+    ] {
+        let rows = rows(true, Some(block), cx);
+        let at = rows
+            .iter()
+            .position(|(label, _)| *label == l10n.code_interpreter())
+            .expect("the row");
+        assert!(rows[at].1, "it can be chosen");
+        assert_eq!(rows[at + 1], (why, true));
+    }
 }
 
 /// One that runs has no such line, and one that is not offered no row.

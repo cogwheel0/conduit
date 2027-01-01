@@ -40,9 +40,9 @@ use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::views::forms::{
-    self, HeaderError, HeaderRow, PemFile, PemLabels, field_locked, form_error, form_group,
-    form_note, form_row, header_rows_locked, headers_edit, headers_from_rows, normalize_url,
-    pem_picker, pick_pem,
+    self, HeaderError, HeaderRow, PemFile, PemLabels, field_locked, form_error,
+    form_error_standing, form_group, form_note_answered, form_row, header_rows_locked,
+    headers_edit, headers_from_rows, normalize_url, pem_picker, pick_pem,
 };
 use crate::views::settings::controls::{self, Choice};
 use crate::views::words;
@@ -760,6 +760,7 @@ impl DirectView {
     }
 
     pub fn test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy || self.testing {
             return;
         }
@@ -798,6 +799,7 @@ impl DirectView {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy || self.testing {
             return;
         }
@@ -1524,7 +1526,7 @@ impl DirectView {
         }
         d = d.child(self.connection_group(&l10n, window, cx));
         if self.open_web_ui && self.editing.as_ref().is_some_and(|c| !c.compatible) {
-            d = d.child(form_error(
+            d = d.child(form_error_standing(
                 "direct-unsupported",
                 l10n.open_web_ui_direct_connection_unsupported_auth(),
                 cx,
@@ -1539,7 +1541,7 @@ impl DirectView {
             d = d.child(form_error("direct-error", e, cx));
         }
         if let Some((text, ok)) = self.note_text(&l10n) {
-            d = d.child(form_note(text, ok, cx));
+            d = d.child(form_note_answered(text, ok, 0, cx));
         }
         d.into_any_element()
     }

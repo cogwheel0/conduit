@@ -440,7 +440,7 @@ impl NotePane {
         let (words, chars) = self.editor.read(cx).doc.counts();
         let status = match (self.save, self.refused) {
             (_, Some(_)) => l.desktop_note_not_saved(),
-            (SaveState::Saved, _) if self.copy.holds_shown => l.desktop_note_shown_in_copy(),
+            (SaveState::Saved, _) if self.copy.holds_shown => l.note_shown_in_copy(),
             (SaveState::Saved, _) => l.desktop_note_saved(),
             (SaveState::Edited, _) => l.desktop_note_edited(),
             (SaveState::Saving, _) => l.desktop_saving(),

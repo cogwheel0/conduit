@@ -103,6 +103,7 @@ pub fn focus_invalid(state: &Entity<InputState>, window: &mut Window, cx: &mut A
         s.focus(window, cx);
         s.select_all(window, cx);
     });
+    crate::views::sheet::field_refused(state.entity_id(), cx);
 }
 
 /// The width of a form's label column: every row of every form starts its
@@ -403,6 +404,9 @@ fn field_with(
                 div()
                     .id(help_id)
                     .when(error.is_some(), |d| {
+                        d.debug_selector(|| "field-refused".into())
+                    })
+                    .when(error.is_some(), |d| {
                         d.role(Role::Alert).aria_label(h.clone())
                     })
                     // Heard when it appears, as the phone's field errors.
@@ -422,12 +426,33 @@ fn field_with(
                     .child(h),
             )
         });
-    div().relative().w_full().child(labelled_row(
-        &label,
-        value.into_any_element(),
-        Some(field_height(cx)),
-        cx,
-    ))
+    div()
+        .relative()
+        .w_full()
+        .child(labelled_row(
+            &label,
+            value.into_any_element(),
+            Some(field_height(cx)),
+            cx,
+        ))
+        .child(crate::views::sheet::field_place(
+            state.entity_id(),
+            error.is_some(),
+        ))
+        // What a request found wrong with it, where nothing gives it the keyboard.
+        .children(error.filter(|_| attempt > 0).map(|error| {
+            let of = ("field-answer", state.entity_id());
+            crate::views::sheet::answer_place(of, error, attempt)
+        }))
+}
+
+/// A form-level error that stands there from the start: no answer to anything.
+pub fn form_error_standing(
+    id: &'static str,
+    message: impl Into<SharedString>,
+    cx: &App,
+) -> gpui_kit::Stateful<Div> {
+    error_line(id, message.into(), 0, cx)
 }
 
 /// A form-level error, announced when it appears.
@@ -447,12 +472,23 @@ pub fn form_error_answered(
     attempt: u64,
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
+    let message = message.into();
+    let place = crate::views::sheet::answer_place("answer-place", message.clone(), attempt);
+    error_line(id, message, attempt, cx).relative().child(place)
+}
+
+fn error_line(
+    id: &'static str,
+    message: SharedString,
+    attempt: u64,
+    cx: &App,
+) -> gpui_kit::Stateful<Div> {
     let t = cx.conduit().clone();
     let r = t.roles;
-    let message = message.into();
     let color = conduit_components::theme::legible_text(r.danger, r.text, t.surfaces.window, 4.5);
     div()
         .id(id)
+        .debug_selector(move || id.into())
         .role(Role::Alert)
         .aria_label(message.clone())
         .w_full()
@@ -479,15 +515,15 @@ pub fn form_error_answered(
         .child(live_text("live", Some(message), Priority::High).attempt(attempt))
 }
 
-/// A status line under a form (a test result, "Saved"), announced when it
-/// appears or changes.
+/// A status line under a form (what a step is for, "Saved"), announced when it
+/// appears or changes. What a request found is a [`form_note_answered`].
 #[track_caller]
 pub fn form_note(message: impl Into<SharedString>, ok: bool, cx: &App) -> gpui_kit::Stateful<Div> {
-    form_note_answered(message, ok, 0, cx)
+    note(message.into(), ok, 0, cx)
 }
 
-/// [`form_note`] answering a request: heard again for each `attempt` (see
-/// [`field_answered`]).
+/// [`form_note`] for what a request found: brought into view as it comes, as a
+/// [`form_error`] is, and heard again for each `attempt` (see [`field_answered`]).
 #[track_caller]
 pub fn form_note_answered(
     message: impl Into<SharedString>,
@@ -495,6 +531,16 @@ pub fn form_note_answered(
     attempt: u64,
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
+    let message = message.into();
+    let place = crate::views::sheet::answer_place("answer-place", message.clone(), attempt);
+    note(message, ok, attempt, cx)
+        .debug_selector(|| "form-answer".into())
+        .relative()
+        .child(place)
+}
+
+#[track_caller]
+fn note(message: SharedString, ok: bool, attempt: u64, cx: &App) -> gpui_kit::Stateful<Div> {
     let t = cx.conduit().clone();
     let r = t.roles;
     let color = if ok {
@@ -502,7 +548,6 @@ pub fn form_note_answered(
     } else {
         r.text_subtle
     };
-    let message = message.into();
     div()
         // A page can have several: each by where it is made.
         .id(ElementId::CodeLocation(*std::panic::Location::caller()))

@@ -32,6 +32,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::chat::ChatStore;
 use crate::stores::chat::queue_calls::{QueueRow, RemovedDraft, queue_rows};
+use crate::stores::hermes_admin::Opened;
 use crate::views::chat_pane::ChatPane;
 use crate::views::chat_pane::send_refusal::queue_refusal_text;
 
@@ -523,6 +524,8 @@ pub struct HermesQueueEditing {
     pub input: Entity<InputState>,
     /// The Hermes connection the queue was read on when the edit began.
     pub connection: Option<String>,
+    /// The one in use then: what comes of a save is told under it alone.
+    pub opened: Opened,
     /// The id the last save whose outcome was not known answered with: the
     /// next save goes under it, so the gateway makes the edit once.
     pub edit_id: Option<String>,

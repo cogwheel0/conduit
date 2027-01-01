@@ -26,6 +26,9 @@ class _Hermes {
   String? leavesAt;
   bool historyStays = true;
   void Function()? asItLeaves;
+
+  /// The messages in its queue. One that comes while nothing runs is asked at once.
+  final waiting = <String>[];
   String _said = '';
   int _turns = 0;
   int _row = 14;
@@ -68,18 +71,26 @@ class _Hermes {
       case 'prompt.submit':
         if (refusesPrompts) throw const GatewayRefusal(4001, 'refused');
         cut(params['truncate_before_row_id']);
-        running = true;
-        _said = '';
-        _turns++;
-        stored.transcript = [
-          ...stored.transcript,
-          {'id': ++_row, 'role': 'user', 'content': params['text']},
-        ];
+        if (params['queued'] == true && running) {
+          waiting.add('${params['text']}');
+          return {'status': 'queued', 'admission_id': 'adm-waits'};
+        }
+        _asks(params['text']);
         return gateway.authority
             ? {'admission_id': 'adm-$_turns'}
             : {'status': 'streaming'};
     }
     return null;
+  }
+
+  void _asks(Object? text) {
+    running = true;
+    _said = '';
+    _turns++;
+    stored.transcript = [
+      ...stored.transcript,
+      {'id': ++_row, 'role': 'user', 'content': text},
+    ];
   }
 
   void _tell(String type, Map<String, Object?> payload) => gateway.incoming.add(
@@ -99,6 +110,13 @@ class _Hermes {
     if (_said.isEmpty) _tell('message.start', {});
     _said += words;
     _tell('message.delta', {'text': words});
+  }
+
+  /// Its turn fails: what was said of it is not stored.
+  void breaksOff() {
+    running = false;
+    _tell('error', {'message': 'Synthetic failure'});
+    _tell('session.info', {'running': false});
   }
 
   void unwinds() => ends(status: 'interrupted');
@@ -122,6 +140,7 @@ class _Hermes {
         },
     });
     _tell('session.info', {'running': false});
+    if (waiting.isNotEmpty) _asks(waiting.removeAt(0));
   }
 
   bool get wasStopped =>
@@ -172,6 +191,12 @@ class _ApiServer extends HermesApiService {
     return stored[id] ?? const [];
   }
 
+  /// Whether its responses say which session they made.
+  bool namesSession = true;
+
+  /// When set, the next response begins once it completes.
+  Completer<void>? holdResponse;
+
   /// When set, a session is read once it completes.
   Completer<void>? holdRead;
 
@@ -187,9 +212,18 @@ class _ApiServer extends HermesApiService {
     CancelToken? cancelToken,
   }) async {
     if (refuses) _refuse();
+    if (holdResponse case final held?) {
+      holdResponse = null;
+      await held.future;
+      return HermesResponseStream(
+        sessionId: 'made-late',
+        events: const Stream.empty(),
+      );
+    }
     turn = StreamController<HermesRunEvent>();
+    final session = 'made-${++_sessions}';
     return HermesResponseStream(
-      sessionId: 'made-${++_sessions}',
+      sessionId: namesSession ? session : null,
       events: turn.stream,
     );
   }
@@ -375,7 +409,7 @@ class _Chat {
       hermesApiServiceProvider.overrideWith((ref) => ref.watch(connection)),
       if (api != null)
         hermesCapabilitiesProvider.overrideWith(
-          (_) async => const HermesCapabilities(),
+          (_) async => const HermesCapabilities(inputImages: true),
         ),
       modelsProvider.overrideWith(_Models.new),
       selectedModelProvider.overrideWith(
@@ -458,6 +492,22 @@ class _Chat {
     return chat;
   }
 
+  /// "Drinks?" had a picture, which goes to the API server by its Responses alone.
+  void asksWithPicture() => app
+      .read(chatMessagesProvider.notifier)
+      .updateMessageById(
+        'u2',
+        (it) => it.copyWith(
+          files: const [
+            {
+              'type': 'image',
+              'name': 'tide.png',
+              'url': 'data:image/png;base64,AQID',
+            },
+          ],
+        ),
+      );
+
   String get session =>
       app.read(activeConversationProvider)!.metadata['hermesSessionId']! as String;
 
@@ -491,6 +541,17 @@ class _Chat {
     newText: words,
     onTaken: () => taken++,
   );
+
+  Future<void> regenerate() => regenerateHistoricalMessageById(app, 'a2');
+
+  /// Sends [words] behind the answer that is being written.
+  Future<bool> sendsNext(String words) => app
+      .read(hermesBusyTurnControllerProvider)
+      .submit(
+        action: HermesBusyTurnAction.sendNext,
+        text: words,
+        localStreaming: app.read(isChatStreamingProvider),
+      );
 
   List<ChatMessage> get messages => app.read(chatMessagesProvider);
 

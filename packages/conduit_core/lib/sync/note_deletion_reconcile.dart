@@ -98,7 +98,13 @@ class NoteDeletionReconcile {
     }
   }
 
-  Future<ReconcileResult> run(ReconcileReason reason) async {
+  /// [foundGone] is a note that Open WebUI just answered a 404 for. Missing from
+  /// the list too, it goes before anything else is asked for: somebody has it
+  /// open.
+  Future<ReconcileResult> run(
+    ReconcileReason reason, {
+    String? foundGone,
+  }) async {
     final reader = _readerAccountId?.call();
     final now = _clock.nowEpochSeconds();
     if (reason == ReconcileReason.background) {
@@ -157,6 +163,14 @@ class NoteDeletionReconcile {
     }
 
     // 2. Diff against local server-keyed, non-tombstoned notes.
+    var purged = 0;
+    if (foundGone != null && !listed.containsKey(foundGone)) {
+      await _locks.runExclusive(foundGone, () async {
+        final row = await _db.notesDao.getNote(foundGone);
+        if (row == null || row.deleted) return;
+        if (await _letGo(foundGone, reader) == _Left.gone) purged++;
+      });
+    }
     final localServerIds = await _db.notesDao.allServerNoteIds();
     final candidates = [
       for (final id in localServerIds)
@@ -172,7 +186,7 @@ class NoteDeletionReconcile {
     }
     if (candidates.isEmpty) {
       await _db.syncMetaDao.setNotesLastFullReconcileAt(now);
-      return const ReconcileResult(ran: true);
+      return ReconcileResult(ran: true, purged: purged);
     }
 
     // 3. Safety valve: an implausibly-LARGE candidate set (above an absolute
@@ -188,6 +202,7 @@ class NoteDeletionReconcile {
       return ReconcileResult(
         ran: true,
         candidates: candidates.length,
+        purged: purged,
         aborted: true,
       );
     }
@@ -201,7 +216,6 @@ class NoteDeletionReconcile {
     //    run; unlike chats, note 404 is not ambiguous with auth failure, so
     //    per-candidate full-list checks would only add O(library * candidates)
     //    work.
-    var purged = 0;
     var skipped = 0;
     var sessionDead = false;
     var unknown = false;
@@ -260,31 +274,16 @@ class NoteDeletionReconcile {
           skipped++;
           return;
         }
-        // Asked right before: a recording filed later is one of a note that is
-        // gone.
-        final waits = await _waits(id);
-        if (waits == null) {
-          unknown = true;
-          skipped++;
-          return;
+        switch (await _letGo(id, reader)) {
+          case _Left.gone:
+            purged++;
+          case _Left.unknown:
+            unknown = true;
+            skipped++;
+          case _Left.sessionOver:
+            sessionDead = true;
+            skipped++;
         }
-        // The session ended meanwhile: a copy would have no owner to name.
-        if (_readerAccountId?.call() != reader) {
-          sessionDead = true;
-          skipped++;
-          return;
-        }
-        await _db.notesDao.letGoneNoteGo(
-          id,
-          recordingWaits: waits,
-          accountId: reader,
-        );
-        purged++;
-        DebugLogger.log(
-          'note-reconcile-purged',
-          scope: 'sync/reconcile',
-          data: {'noteId': id},
-        );
       });
     }
 
@@ -309,6 +308,28 @@ class NoteDeletionReconcile {
       purged: purged,
       skipped: skipped,
     );
+  }
+
+  /// Note [id], which is gone from the server, leaves this device. Caller holds
+  /// the note lock.
+  Future<_Left> _letGo(String id, String? reader) async {
+    // Asked right before: a recording filed later is one of a note that is
+    // gone.
+    final waits = await _waits(id);
+    if (waits == null) return _Left.unknown;
+    // The session ended meanwhile: a copy would have no owner to name.
+    if (_readerAccountId?.call() != reader) return _Left.sessionOver;
+    await _db.notesDao.letGoneNoteGo(
+      id,
+      recordingWaits: waits,
+      accountId: reader,
+    );
+    DebugLogger.log(
+      'note-reconcile-purged',
+      scope: 'sync/reconcile',
+      data: {'noteId': id},
+    );
+    return _Left.gone;
   }
 
   /// The list is the server's answer to which notes [reader] may read, as a
@@ -450,3 +471,7 @@ class NoteDeletionReconcile {
     await _db.notesDao.retireNoteReadEvidence(id, accountId: reader);
   }
 }
+
+/// What came of a note that is gone from the server: it left, whether a recording
+/// waits for it can't be told, or the session ended.
+enum _Left { gone, unknown, sessionOver }

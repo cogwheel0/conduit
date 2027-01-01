@@ -813,6 +813,7 @@ impl HermesConnectionSheet {
     }
 
     pub fn test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         let Some(edit) = self.edit(cx) else {
             forms::focus_invalid(&self.invalid_field(), window, cx);
             return;
@@ -903,6 +904,7 @@ impl HermesConnectionSheet {
         cx: &mut Context<Self>,
         done: fn(&mut Self, HermesConnections, &mut Window, &mut Context<Self>),
     ) {
+        crate::views::sheet::asked(cx);
         let Some(edit) = self.edit(cx) else {
             forms::focus_invalid(&self.invalid_field(), window, cx);
             return;
@@ -1898,7 +1900,7 @@ impl Render for HermesConnectionSheet {
                 d.child(forms::form_error("hermes-connection-error", e, cx))
             })
             .when_some(note, |d, (text, ok)| {
-                d.child(forms::form_note(text, ok, cx))
+                d.child(forms::form_note_answered(text, ok, 0, cx))
             })
     }
 }

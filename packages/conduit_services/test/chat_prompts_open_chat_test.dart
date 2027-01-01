@@ -323,6 +323,33 @@ void main() {
     check(prompts.current(chatId)).isNull();
   });
 
+  test('a saved prompt answered on another device meanwhile goes, and says that '
+      'this answer was not taken', () async {
+    const chatId = 'chat-shelf';
+    seed(chatId, asking: true);
+    await openInApp(chatId);
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+    final stored = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    final answer =
+        (stored['history'] as Map<String, dynamic>)['messages']['a-shelf']
+            as Map<String, dynamic>;
+    (answer['output'] as List).first['status'] = 'rejected';
+    owui.chats.answeredElsewhere = true;
+
+    final late = await prompts.decide(
+      ChatPromptDecision(chatId: chatId, promptId: offered.id, approved: true),
+    );
+    check(late.accepted).isFalse();
+    check(prompts.current(chatId)).isNull();
+    check(
+      findPendingOpenWebUiToolPrompt(
+        runtime.container.read(chatMessagesProvider),
+      ),
+    ).isNull();
+  });
+
   test('a question raised live in the app\'s open chat is offered, answered '
       'there once, and its card goes', () async {
     const chatId = 'chat-bin';

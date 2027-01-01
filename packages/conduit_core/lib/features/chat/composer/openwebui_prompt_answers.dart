@@ -5,6 +5,7 @@
 // [OpenWebUiPromptAnswers.onChanged] fires.
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/services/answer_arrival.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 
 /// One prompt's answers, the question being shown, and whether an answer or
@@ -17,6 +18,8 @@ class OpenWebUiPromptAnswers {
   var _questionIndex = 0;
   var _busy = false;
   var _failed = false;
+  var _unsure = false;
+  FutureOr<void> Function()? _last;
 
   /// The index of the question on screen.
   int get questionIndex => _questionIndex;
@@ -35,6 +38,11 @@ class OpenWebUiPromptAnswers {
 
   /// The last answer or decision failed.
   bool get failed => _failed;
+
+  /// An answer or decision was sent, and nothing says whether it arrived. Only
+  /// the same one goes out then ([sendAgain]): the server takes one. It stays so
+  /// where sending it again [failed]: that says nothing of the first time.
+  bool get unsure => _unsure && !_busy;
 
   /// The recorded answer to [questionId].
   Map<String, dynamic>? answerFor(String questionId) => _answers[questionId];
@@ -110,24 +118,45 @@ class OpenWebUiPromptAnswers {
   };
 
   /// Runs [action] (an answer or a decision) once at a time. While it runs
-  /// the prompt is busy; a throw clears busy and marks the prompt failed. A
-  /// success leaves it busy: the prompt goes away when the turn resumes.
-  /// [onChanged] fires on each transition.
-  Future<void> run(
+  /// the prompt is busy; a throw clears busy and marks the prompt failed, or
+  /// [unsure]. A success leaves it busy, as does a prompt that was settled
+  /// before, which it answers: it goes away when the turn resumes. [onChanged]
+  /// fires on each transition.
+  Future<bool> run(
     FutureOr<void> Function() action, {
     void Function()? onChanged,
   }) async {
-    if (_busy) return;
+    if (_busy || _unsure) return false;
+    _last = action;
+    return _send(action, onChanged);
+  }
+
+  /// Sends the answer again of which nothing is known.
+  Future<void> sendAgain({void Function()? onChanged}) async {
+    final last = _last;
+    if (_busy || !_unsure || last == null) return;
+    await _send(last, onChanged);
+  }
+
+  Future<bool> _send(
+    FutureOr<void> Function() action,
+    void Function()? onChanged,
+  ) async {
     _busy = true;
     _failed = false;
     onChanged?.call();
     try {
       await action();
-    } catch (_) {
+    } on PromptAlreadySettled {
+      return true;
+    } catch (error) {
       _busy = false;
-      _failed = true;
+      final mayHaveArrived = answerMayHaveArrived(error);
+      _unsure = _unsure || mayHaveArrived;
+      _failed = !mayHaveArrived;
       onChanged?.call();
     }
+    return false;
   }
 }
 

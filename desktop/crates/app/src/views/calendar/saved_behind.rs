@@ -18,6 +18,8 @@ use crate::views::sheet;
 /// A form as it was filled in.
 #[derive(Clone)]
 pub(super) struct Filled {
+    /// The agenda's item it is of.
+    pub key: Option<String>,
     /// With the fields of the event as it was stored.
     pub editor: CalendarEditor,
     pub fields: CalendarEventFields,
@@ -41,7 +43,13 @@ pub(super) fn send(stores: &Stores, filled: Filled, cx: &mut App) {
         cx.update(|cx| {
             // Opened meanwhile, an event shows as it was to be, and a series when it was.
             if let Some(open) = sheet::current::<EventSheet>(cx) {
-                open.update(cx, |s, cx| s.load(cx));
+                open.update(cx, |s, cx| {
+                    // The next account can have the same event open.
+                    if !matches!(&result, Ok(state) if state.saved) && asked_in.lasts(cx) {
+                        s.goes_back(&filled, cx);
+                    }
+                    s.load(cx)
+                });
             }
             let l = cx.l10n().clone();
             let failed = l.calendar_save_failed();
@@ -70,11 +78,11 @@ fn offer_again(stores: Stores, filled: Filled, text: String, asked_in: InSession
     };
     let about = format!("calendar-save:{}", filled.editor.token);
     let (toasts, said) = (stores.toasts.clone(), text.clone());
-    let quits = sheet::quit_waits(cx);
     let reopen = move |cx: &mut App| -> bool {
         let (stores, filled, said) = (stores.clone(), filled.clone(), said.clone());
         let main = |cx: &App| cx.try_global::<crate::AppState>()?.main_window;
-        let window = cx.active_window().or_else(|| main(cx));
+        // A sheet that is just closing can still be the active one.
+        let window = main(cx).or_else(|| cx.active_window());
         let Some(window) = window.filter(|_| asked_in.lasts(cx)) else {
             return false;
         };
@@ -88,20 +96,28 @@ fn offer_again(stores: Stores, filled: Filled, text: String, asked_in: InSession
             .unwrap_or(false)
     };
     let again = reopen.clone();
-    // Pressed, its window is the active one, and busy until the press is over.
+    // Pressed, its window is busy until the press is over.
     let run = Retry::new(move |cx| {
         let again = again.clone();
         cx.defer(move |cx| {
             again(cx);
         })
     });
+    let notice = move |cx: &mut App| {
+        toasts.update(cx, |t, cx| {
+            t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
+        })
+    };
     // Nobody would see a notice of an app that is quitting, unless another form keeps it.
-    if quits && !sheet::is_open(cx) && reopen(cx) {
-        return;
+    if sheet::quit_waits(cx) && !sheet::holds_quit(cx) {
+        sheet::make_way(cx, move |cx| {
+            if !reopen(cx) {
+                notice(cx)
+            }
+        });
+    } else {
+        notice(cx)
     }
-    toasts.update(cx, |t, cx| {
-        t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
-    });
 }
 
 #[cfg(test)]
@@ -134,7 +150,7 @@ mod tests {
     }
 
     /// Quit waits for a change on its way. Refused then, the form is there again as it was
-    /// filled in, and the app stays.
+    /// filled in, and the app stays, also where an event was opened meanwhile.
     #[gpui_kit::test]
     fn quit_waits_for_a_change_and_a_refusal_keeps_the_app(cx: &mut gpui_kit::TestAppContext) {
         use std::{cell::Cell, rc::Rc};
@@ -144,7 +160,9 @@ mod tests {
         let form = |vcx: &mut gpui_kit::VisualTestContext| {
             vcx.update(|_, cx| sheet::current::<EventEditor>(cx))
         };
-        for refused in [false, true] {
+        for (refused, event) in [(false, false), (true, false), (true, true)] {
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
             let s = stores.clone();
             vcx.update(|window, cx| {
                 super::super::editor::open(s, Some("ev".into()), None, window, cx)
@@ -175,7 +193,22 @@ mod tests {
             });
             vcx.run_until_parked();
             assert_eq!(quits.get(), 0, "it didn't wait");
+            if event {
+                vcx.update(|window, cx| {
+                    super::super::event_sheet::open(stores.clone(), "ev".into(), window, cx)
+                });
+                vcx.run_until_parked();
+                assert!(
+                    vcx.update(|_, cx| sheet::current::<EventSheet>(cx))
+                        .is_some()
+                );
+                vcx.update(|window, _| window.activate_window());
+            }
             held.release();
+            vcx.run_until_parked();
+            // A sheet that Quit closes has a moment to go.
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
             vcx.run_until_parked();
             assert_eq!(quits.get(), usize::from(!refused));
             assert_eq!(form(vcx).is_some(), refused);
@@ -219,6 +252,7 @@ mod tests {
                     )
                 });
                 let filled = Filled {
+                    key: None,
                     editor,
                     fields: fields(title),
                     start: None,
@@ -333,6 +367,92 @@ mod tests {
             assert_eq!(e.issues, ["titleRequired"]);
         });
         assert_eq!(stores.toasts.read_with(vcx, |t, _| t.toasts.len()), 0);
+    }
+
+    /// An open event is as it was stored once its change is refused, before it has been
+    /// read again: a series repeats again, and keeps its times. Another event's sheet stays
+    /// as it is, and so does the same event's in the next account.
+    #[gpui_kit::test]
+    fn an_open_event_goes_back_at_once(cx: &mut gpui_kit::TestAppContext) {
+        for (open, series, switched, title, hour) in [
+            ("ev", false, false, "Seed swap", 9),
+            ("ev", true, false, "Seed swap", 18),
+            ("other", false, false, "Seed fair", 18),
+            ("ev", false, true, "Seed fair", 18),
+        ] {
+            let (daemon, stores, vcx) = bench(cx);
+            editing(&daemon);
+            if series {
+                daemon.on::<methods::CalendarEditor>(|_| {
+                    Ok(json!({
+                        "token": "ed-1", "isNew": false, "series": true, "calendars": [],
+                        "fields": {
+                            "title": "Seed swap", "calendarId": "c", "repeat": "weekly",
+                            "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+                        },
+                    }))
+                });
+            }
+            daemon.once::<methods::CalendarSave>(Err(conduit_daemon::RpcError::internal("no")));
+            let s = stores.clone();
+            vcx.update(|window, cx| {
+                super::super::editor::open(s, Some("ev".into()), None, window, cx)
+            });
+            vcx.run_until_parked();
+            let held = daemon.hold::<methods::CalendarSave>();
+            let editor = vcx
+                .update(|_, cx| sheet::current::<EventEditor>(cx))
+                .expect("the form");
+            editor.update_in(vcx, |e, window, cx| {
+                e.type_title("Seed fair", window, cx);
+                e.save(window, cx)
+            });
+            vcx.run_until_parked();
+            if switched {
+                crate::views::sheet::bench::switch_account(&stores, vcx);
+            }
+            daemon.on::<methods::CalendarEvent>(move |_| {
+                Ok(json!({
+                    "item": {
+                        "key": open, "kind": "event", "id": open, "title": "Seed fair",
+                        "calendarId": "c", "location": "Pier", "time": {"kind": "range"},
+                        "start": {"year": 2026, "month": 11, "day": 12, "hour": 18, "minute": 0},
+                    },
+                    "description": "Bring a rope", "attendeeCount": 2, "status": "fresh",
+                }))
+            });
+            vcx.update(|window, cx| {
+                super::super::event_sheet::open(stores.clone(), open.into(), window, cx)
+            });
+            vcx.run_until_parked();
+            let reads = daemon.hold::<methods::CalendarEvent>();
+            held.release();
+            vcx.run_until_parked();
+            let event = vcx
+                .update(|_, cx| sheet::current::<EventSheet>(cx))
+                .expect("the event");
+            event.read_with(vcx, |s, _| {
+                let shown = s.detail.as_ref().expect("no gap while it is read");
+                assert_eq!(
+                    (shown.item.title.as_str(), shown.item.start.hour),
+                    (title, hour)
+                );
+                let typed = open == "other" || switched;
+                assert_eq!(shown.item.recurring, series);
+                assert_eq!(shown.repeat, if series { "weekly" } else { "none" });
+                assert_eq!(shown.item.location.is_some(), typed);
+                assert_eq!(shown.description.is_some(), typed);
+                assert_eq!(shown.attendee_count, if typed { 2 } else { 0 });
+            });
+            assert_eq!(
+                daemon.calls::<methods::CalendarEvent>().len(),
+                2,
+                "read again"
+            );
+            reads.release();
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
+        }
     }
 
     /// The form goes with Save. Refused, a notice says so, and its button opens the form

@@ -195,6 +195,22 @@ abstract class FolderUpdate with _$FolderUpdate {
       _$FolderUpdateFromJson(json);
 }
 
+/// Payload of `folders.changeRefused`: a change of a folder that the server
+/// refused after it was answered as saved. The folder is as the server has it
+/// again, and [change] is what was asked for, kept nowhere else: a window says
+/// so and offers it again.
+@freezed
+abstract class FolderChangeRefused with _$FolderChangeRefused {
+  const factory FolderChangeRefused({
+    /// The folder's name.
+    required String name,
+    required FolderUpdate change,
+  }) = _FolderChangeRefused;
+
+  factory FolderChangeRefused.fromJson(Map<String, dynamic> json) =>
+      _$FolderChangeRefusedFromJson(json);
+}
+
 /// Reply to `folders.draftModel`: what a new chat in the folder starts on.
 @freezed
 abstract class FolderDraftModel with _$FolderDraftModel {

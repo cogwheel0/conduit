@@ -26,6 +26,7 @@ use crate::stores::Stores;
 use crate::stores::chat_list::ChatsDeleted;
 use crate::stores::hermes_admin::{Opened, follow::tell};
 use crate::stores::navigation::{AreaItem, hermes_chat_id};
+use crate::stores::toasts::Whose;
 use gpui_kit::component::native_menu::NativeMenu;
 
 /// One command on a Hermes session.
@@ -527,6 +528,16 @@ pub fn branch(stores: &Stores, chat_id: &str, message_id: &str, cx: &mut App) {
 /// Undo Last Turn of Hermes chat `chat_id` (a Desktop Gateway's): said
 /// once it is done; the chat reads itself again.
 pub fn undo(stores: &Stores, chat_id: &str, cx: &mut App) {
+    let (about, text) = (
+        format!("undo:{chat_id}"),
+        cx.l10n().hermes_undoing_last_turn(),
+    );
+    let undoing = (stores.toasts).update(cx, |t, cx| {
+        t.start(&about, Whose::HermesConnection, text, cx)
+    });
+    let Some(undoing) = undoing else {
+        return;
+    };
     let call = stores
         .connection
         .read(cx)
@@ -537,6 +548,7 @@ pub fn undo(stores: &Stores, chat_id: &str, cx: &mut App) {
     let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
+        (stores.toasts).update(cx, |t, cx| t.done(undoing, cx));
         cx.update(|cx| match result {
             Ok(done) if done.ok => {
                 let text = cx.l10n().hermes_undo_last_turn_done();
@@ -652,6 +664,46 @@ mod tests {
         assert_eq!(asked(&daemon), (3, 0));
         forks.release();
         assert_eq!(said(vcx), 0);
+    }
+
+    /// Undo Last Turn is said while Hermes takes its time, and is one. Once another
+    /// connection is in use nothing is left of it.
+    #[gpui_kit::test]
+    fn an_undo_is_said_while_hermes_makes_it(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::sheet::bench::{bench, hermes};
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.on::<methods::HermesHistoryUndo>(|_| Ok(serde_json::json!({"ok": true})));
+        let uses = |id: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            (stores.hermes_admin).update(vcx, |s, cx| s.adopt_connections(hermes(id), cx));
+            vcx.run_until_parked();
+        };
+        uses("a", vcx);
+        let said = |ms: u64, vcx: &mut gpui_kit::VisualTestContext| -> Vec<String> {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(ms));
+            vcx.run_until_parked();
+            let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+            toasts.into_iter().map(|t| t.message).collect()
+        };
+        let l = L10n::new("en");
+        let held = daemon.hold::<methods::HermesHistoryUndo>();
+        for _ in 0..2 {
+            vcx.update(|_, cx| undo(&stores, "local:hermes_s1", cx));
+        }
+        assert!(said(200, vcx).is_empty());
+        assert_eq!(said(1000, vcx), [l.hermes_undoing_last_turn()]);
+        assert_eq!(daemon.calls::<methods::HermesHistoryUndo>().len(), 1);
+        held.release();
+        assert_eq!(said(0, vcx), [l.hermes_undo_last_turn_done()]);
+
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        let held = daemon.hold::<methods::HermesHistoryUndo>();
+        vcx.update(|_, cx| undo(&stores, "local:hermes_s1", cx));
+        assert_eq!(said(1000, vcx).len(), 1);
+        uses("b", vcx);
+        assert!(said(0, vcx).is_empty());
+        held.release();
+        assert!(said(1000, vcx).is_empty());
     }
 
     /// Undo Last Turn that Hermes did not answer may have been made: it

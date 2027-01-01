@@ -4,6 +4,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../database/daos/sent_words.dart';
+import '../../../services/share_staging_cleanup.dart';
+import '../../../services/stored_file_names.dart';
 import '../../../utils/debug_logger.dart';
 import 'composer_draft_context.dart';
 import 'composer_draft_store.dart';
@@ -43,7 +45,8 @@ final class SentMessages {
   /// Without [withItems] the message takes nothing that is attached there.
   /// [boxTakesBack] says that the message box shows it again where it fails and
   /// can't be sent again from its chat; with
-  /// [takes] the stored draft is emptied, in the same write. [model] is the one it
+  /// [takes] the stored draft is emptied, in the same write, also where that says
+  /// [typedFrom], which became [text] in the box. [model] is the one it
   /// goes to, whatever the draft is for; undecided where that isn't known.
   /// [picked] is what was picked in a plain [text] ([StoredPicks]).
   SentMessage? keep(
@@ -54,6 +57,7 @@ final class SentMessages {
     bool withItems = true,
     bool boxTakesBack = false,
     bool takes = false,
+    String? typedFrom,
     String? picked,
   }) {
     final store = from.store;
@@ -68,6 +72,7 @@ final class SentMessages {
       withItems: withItems,
       boxTakesBack: boxTakesBack,
       takes: takes,
+      typedFrom: typedFrom,
       picked: picked,
     );
     _kept.add(message);
@@ -184,6 +189,7 @@ final class SentMessage {
     required bool withItems,
     required this.boxTakesBack,
     required bool takes,
+    required String? typedFrom,
     required String? picked,
   }) : _rows = [_Row(store, words)],
        waited = false {
@@ -196,6 +202,7 @@ final class SentMessage {
         words,
         withItems: withItems,
         takes: takes,
+        typedFrom: typedFrom,
         picked: picked,
         model: model,
       ),
@@ -266,6 +273,29 @@ final class SentMessage {
   /// The disk knows where it goes ([goesOut], [goesInto]).
   Future<void> told = Future<void>.value();
 
+  /// It has what [write] writes beside its words, which no draft had. It doesn't go
+  /// out before that is on the disk, or can't be.
+  void holds(
+    Future<List<String>> Function(void Function(String kept) begins) write,
+  ) {
+    _items = _Row._logged(
+      () => storeKeptFiles((begins) async {
+        final held = await write(begins);
+        if (held.isEmpty) return;
+        _files.addAll(held.expand(StoredComposerItem.fileNames));
+        await Future.wait([
+          for (final row in _rows)
+            row.then((store) => store.sendingWith(row.id, held)),
+        ]);
+      }),
+    );
+  }
+
+  /// The files written for it alone.
+  final _files = <String>{};
+
+  Future<void> _items = Future<void>.value();
+
   /// It goes to Hermes as the edited message [messageId], which keeps that id, and
   /// nobody gives it up any more. An earlier edit of that message, which failed, is
   /// over with that. [place] is null where it goes into a session still to be made
@@ -274,7 +304,8 @@ final class SentMessage {
     final earlier = _messages.of(messageId);
     if (!identical(earlier, this)) earlier?.safe().ignore();
     _edits = messageId;
-    told = _tell((words) => words.at(place));
+    _acceptedIn.clear();
+    told = Future.wait([_tell((words) => words.at(place)), _items]);
   }
 
   /// An edit goes into a session made for it.
@@ -322,13 +353,38 @@ final class SentMessage {
     await Future.wait([
       for (final row in _rows) row.then((store) => store.safe(row.id)),
     ]);
+    await _items;
+    if (_files.isEmpty) return;
+    // Those that something stored still names stay.
+    await sweepStagedFiles(
+      named: _files,
+      runBegan: DateTime.fromMillisecondsSinceEpoch(0),
+      storedNames: () => _messages.container.read(storedFileNamesProvider)(),
+    );
   }
 
   /// It is stored in its chat, its server has it, or its words are in a message
-  /// box.
+  /// box. Done once nothing of it is kept any more.
   Future<void> safe() {
-    if (!_end(safe: true)) return Future<void>.value();
-    return _drop();
+    if (!_end(safe: true)) return _dropped;
+    return _dropped = _drop();
+  }
+
+  Future<void> _dropped = Future<void>.value();
+
+  /// Its server has it, by [run]. An edit in Hermes is kept until its [answered] all
+  /// the same: a turn that fails there can end without the question in its history.
+  void accepted(Object run) {
+    _acceptedIn.add(run);
+    isEdit ? isOpen = true : safe().ignore();
+  }
+
+  final _acceptedIn = <Object>{};
+
+  /// The [run] ended without an error. Its server answered it, if it was [accepted] in
+  /// that one: one that is sent again can be stopped before.
+  void answered(Object run) {
+    if (_acceptedIn.contains(run)) safe().ignore();
   }
 
   /// It was refused, and who sent it has its words, also where it is [notSent].
@@ -383,7 +439,7 @@ final class SentMessage {
     if (!_messages._closing) await _readAgain?.call();
   }
 
-  /// Nobody knows yet whether Hermes has it: its history will say.
+  /// Nobody knows yet whether Hermes has it, or keeps it: its history will say.
   bool isOpen = false;
 
   /// [notSent], and in the draft again at once.

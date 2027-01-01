@@ -9,6 +9,7 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        HermesDecisionAnswerOutcome,
         chatMessagesProvider,
         durableSend,
         pendingHermesApprovalOf,
@@ -699,7 +700,7 @@ void main() {
           approval,
           choice: 'once',
         ),
-      ).isTrue();
+      ).equals(HermesDecisionAnswerOutcome.answered);
 
       await settled(request.requestId);
       check(
