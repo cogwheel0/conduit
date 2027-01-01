@@ -22,6 +22,25 @@ void main() {
     check(container.read(activeChatIdsProvider)).contains('c1');
   });
 
+  test('a list without a chat says that it ended, from when it was asked for', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final chats = container.read(activeChatIdsProvider.notifier)
+      ..setActive('c1');
+    final before = chats.mark();
+    final list = chats.mark();
+    final after = chats.mark();
+    chats.setAll(const {}, since: list);
+    check(container.read(activeChatIdsProvider)).isEmpty();
+    check(chats.endedSince('c1', before)).isTrue();
+    check(chats.endedSince('c1', after)).isFalse();
+
+    // It answers again: an older list doesn't end that.
+    chats.setActive('c1');
+    chats.setAll(const {}, since: after);
+    check(container.read(activeChatIdsProvider)).deepEquals({'c1'});
+  });
+
   test('setInactiveIfUnchanged clears when not re-activated', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);

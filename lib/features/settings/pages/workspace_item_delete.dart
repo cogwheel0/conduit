@@ -16,6 +16,7 @@ Future<void> closeDeletedItem(
   required String id,
   required Future<void> deletion,
   required bool Function() stillIn,
+  String Function(Object error)? why,
 }) async {
   unawaited(
     tellRefusedDelete(
@@ -25,6 +26,7 @@ Future<void> closeDeletedItem(
       id: id,
       deletion: deletion,
       stillIn: stillIn,
+      why: why,
     ),
   );
   await surface.closeDetail(pageId);
@@ -32,7 +34,7 @@ Future<void> closeDeletedItem(
 
 /// Where the [deletion] of item [name] (or [id], without one) is refused, it is in
 /// its list again. That is told wherever Settings is by then, to the account that
-/// asked ([stillIn]).
+/// asked ([stillIn]), with [why], else with what the server said.
 Future<void> tellRefusedDelete(
   SettingsSurface surface,
   AppLocalizations l10n, {
@@ -40,6 +42,7 @@ Future<void> tellRefusedDelete(
   required String id,
   required Future<void> deletion,
   required bool Function() stillIn,
+  String Function(Object error)? why,
 }) async {
   try {
     await deletion;
@@ -53,13 +56,12 @@ Future<void> tellRefusedDelete(
       stackTrace: stackTrace,
     );
     if (!stillIn()) return;
+    final refused = l10n.deleteRefused(name.trim().isEmpty ? id : name);
     await surface.say(
       l10n,
-      withServerSaid(
-        l10n,
-        l10n.deleteRefused(name.trim().isEmpty ? id : name),
-        serverSaid(error),
-      ),
+      why == null
+          ? withServerSaid(l10n, refused, serverSaid(error))
+          : '$refused\n${why(error)}',
       isError: true,
       foreignWords: true,
       whileMeant: stillIn,

@@ -257,10 +257,13 @@ class HermesRoomContext {
       saved != null &&
       !tooLong &&
       !missingLead &&
-      (purpose.trim() != saved.purpose.trim() ||
-          notes.trim() != saved.notes.trim() ||
-          routing != saved.routing ||
-          leadMemberId != saved.leadMemberId);
+      !isSameAs(saved);
+
+  bool isSameAs(HermesRoomContext other) =>
+      purpose.trim() == other.purpose.trim() &&
+      notes.trim() == other.notes.trim() &&
+      routing == other.routing &&
+      leadMemberId == other.leadMemberId;
 
   static HermesRoomContext? fromJson(Object? json) {
     if (json is! Map) return null;

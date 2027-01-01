@@ -1071,8 +1071,9 @@ impl AssistantRow {
         let button = |id: &str, label: String, run: fn(&mut Self, &mut Context<Self>)| {
             let this = this.clone();
             Button::new(ElementId::Name(format!("{id}-{key}").into()), label).on_click(
-                std::rc::Rc::new(move |_, _, cx| {
+                std::rc::Rc::new(move |_, window, cx| {
                     let _ = this.update(cx, run);
+                    back_to_message_box(window, cx);
                 }),
             )
         };
@@ -3148,6 +3149,11 @@ impl UserRow {
     }
 }
 
+/// After a click on a button of an edit: the click gives the keyboard to the row, which stays.
+fn back_to_message_box(window: &mut Window, cx: &mut App) {
+    window.dispatch_action(Box::new(crate::actions::FocusComposer), cx);
+}
+
 impl Render for UserRow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // An edit the chat kept for this message, with no field open here
@@ -3289,8 +3295,9 @@ impl Render for UserRow {
                                 )
                                 .on_click(std::rc::Rc::new({
                                     let this = cx.entity().downgrade();
-                                    move |_, _, cx| {
+                                    move |_, window, cx| {
                                         let _ = this.update(cx, |row, cx| row.cancel(cx));
+                                        back_to_message_box(window, cx);
                                     }
                                 })),
                             )
@@ -3302,8 +3309,9 @@ impl Render for UserRow {
                                 .primary()
                                 .on_click(std::rc::Rc::new({
                                     let this = cx.entity().downgrade();
-                                    move |_, _, cx| {
+                                    move |_, window, cx| {
                                         let _ = this.update(cx, |row, cx| row.save(cx));
+                                        back_to_message_box(window, cx);
                                     }
                                 })),
                             ),

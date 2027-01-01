@@ -56,11 +56,13 @@ CodeInterpreterBlock? _codeInterpreterBlockForModel(
 
 /// [codeInterpreterBlockProvider]'s answer for [model], which need not be the
 /// one selected, in a chat whose folder fixes [folderTerminal] (an `id` of null:
-/// it runs on none; null: the folder fixes nothing).
+/// it runs on none; null: the folder fixes nothing). [chatTerminal] is the one the chat
+/// was put on, where that says it, in place of the one selected.
 CodeInterpreterBlock? codeInterpreterBlockFor(
   ChatModelRead read,
   Model? model, {
   required ({String? id})? folderTerminal,
+  ({String? id})? chatTerminal,
 }) {
   final api = read(apiServiceProvider);
   if (api == null ||
@@ -77,9 +79,10 @@ CodeInterpreterBlock? codeInterpreterBlockFor(
     user: read(currentUserProvider2),
     permissions: read(accountPermissionsProvider),
     model: model,
-    terminalId: folderTerminal == null
-        ? read(selectedTerminalIdProvider)
-        : folderTerminal.id,
+    terminalId: switch (folderTerminal ?? chatTerminal) {
+      null => selectedTerminalIdForChat(read),
+      (:final id) => id,
+    },
     folderFixesTerminal: folderTerminal != null,
   );
 }
@@ -499,7 +502,9 @@ class CodeInterpreterEnabledNotifier extends Notifier<bool> {
     // composer.
     ref.listen<String?>(selectedTerminalIdProvider, (_, terminalId) {
       if (state &&
-          _resolveTerminalIdForRequest(selectedTerminalId: terminalId) !=
+          _resolveTerminalIdForRequest(
+                selectedTerminalId: terminalIdForChat(ref.read, terminalId),
+              ) !=
               null &&
           modelSupportsTerminal(ref.read(selectedModelProvider))) {
         state = false;

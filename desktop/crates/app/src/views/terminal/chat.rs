@@ -16,12 +16,13 @@ use conduit_protocol::{
 };
 use futures::FutureExt as _;
 use futures::future::Shared;
-use gpui_kit::{AnyWindowHandle, App, AsyncApp, Global, Task, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Entity, Global, Task, Window};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::InSession;
 use crate::stores::areas::Refused;
+use crate::stores::composer::ComposerStore;
 use crate::stores::rpc::Rpc;
 
 use super::viewer::{Asked, Turn, Until};
@@ -260,6 +261,7 @@ pub fn offered(
         .iter()
         // The selected one stays, so a chat that can't use it can still
         // clear it.
+        .filter(|t| !t.page_only)
         .filter(|t| saved || !t.requires_saved_chat || selected == Some(t.id.as_str()))
         .map(|t| {
             let name = if t.name.trim().is_empty() {
@@ -313,6 +315,43 @@ pub fn select_server(
             }
         }
     })
+}
+
+/// The composer's Terminal section in `chat`, where each has its own: `id` becomes
+/// its terminal, or (it was `now` already) none. No other chat's changes.
+pub fn toggle_chats_own(
+    id: String,
+    chat: String,
+    now: Option<String>,
+    composer: Entity<ComposerStore>,
+    cx: &mut App,
+) {
+    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
+        return;
+    };
+    let name = (stores.areas.read(cx).terminals.iter().flatten())
+        .find(|t| t.id == id && !t.name.trim().is_empty())
+        .map_or_else(|| id.clone(), |t| t.name.clone());
+    let next = (now.as_deref() != Some(id.as_str())).then_some(id);
+    let rpc = stores.connection.read(cx).rpc();
+    let began = InSession::now(&stores.accounts, cx);
+    composer.update(cx, |c, cx| c.put_on_terminal(next.clone(), cx));
+    let asked = select_server(&rpc, next.clone(), Some(chat), cx);
+    cx.spawn(async move |cx| {
+        // Taken, where only the list after it could not be read.
+        let refused = matches!(asked.await, Err(picked) if picked.as_ref() != Some(&next));
+        cx.update(|cx| {
+            if !began.lasts(cx) {
+                return;
+            }
+            composer.update(cx, |c, cx| c.refresh_options(cx));
+            if refused {
+                let text = cx.l10n().desktop_hermes_setting_save_failed(&name);
+                crate::stores::files::say_failed(text, cx)
+            }
+        });
+    })
+    .detach();
 }
 
 /// The composer's Terminal section in `chat` (None: a new chat): `id`
@@ -372,6 +411,7 @@ mod tests {
             kind: "system".into(),
             requires_saved_chat,
             device: false,
+            page_only: false,
         }
     }
 
@@ -421,6 +461,13 @@ mod tests {
                 ),
             ]
         );
+
+        // One its server takes for no chat is the page's alone, also while it is open there.
+        let own = TerminalServerDto {
+            page_only: true,
+            ..terminal("http://shed.example", "Shed", false)
+        };
+        assert!(offered(&[own], Some("http://shed.example"), Some("chat-lighthouse")).is_empty());
 
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::TerminalSelect>(TerminalServers::default());

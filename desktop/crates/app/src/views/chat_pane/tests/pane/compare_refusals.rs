@@ -416,6 +416,51 @@ fn what_became_of_a_chat_is_told_to_its_own_account_alone(cx: &mut TestAppContex
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// That the chat is being compacted is said until the answer, whatever that is:
+/// one notice then, of what came of it.
+#[gpui_kit::test]
+fn compacting_is_said_until_its_answer(cx: &mut TestAppContext) {
+    let l10n = crate::l10n::L10n::new("en");
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.on::<methods::ChatsGet>(|_| {
+        Ok(serde_json::json!({"chat": {
+            "summary": {"id": "c1", "title": "Pond liner sizes", "updatedAtMs": 1},
+            "abilities": {"compact": true}
+        }}))
+    });
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let done = conduit_protocol::ChatCompacted {
+        compacted: true,
+        skipped: None,
+        chat: None,
+    };
+    for (answer, want) in [
+        (Ok(done), l10n.hermes_context_compacted()),
+        (
+            Err(refusal("net.serverError", &[])),
+            l10n.hermes_context_compact_failed(),
+        ),
+    ] {
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        daemon.once::<methods::ChatsCompact>(answer);
+        let held = daemon.hold::<methods::ChatsCompact>();
+        pane.update_in(vcx, |p, window, cx| p.compact_chat(window, cx));
+        let said = |ms: u64, vcx: &mut gpui_kit::VisualTestContext| -> Vec<String> {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(ms));
+            vcx.run_until_parked();
+            let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+            toasts.into_iter().map(|t| t.message).collect()
+        };
+        // Longer than a notice's own time: the server takes as long as it does.
+        said(1000, vcx);
+        assert_eq!(said(20_000, vcx), [l10n.desktop_compact_running()]);
+        held.release();
+        assert_eq!(said(0, vcx), [want]);
+    }
+}
+
 /// The chat's model is gone: a send and a regenerate say so in the phone's
 /// words, and the draft stays.
 #[gpui_kit::test]

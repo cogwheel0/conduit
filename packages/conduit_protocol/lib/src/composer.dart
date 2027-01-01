@@ -250,6 +250,12 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// chat's folder holds every chat in it to (Open WebUI 0.13.5). Null where a
     /// terminal can be chosen, as in a new chat in which an agent was only picked.
     FolderTerminal? folderTerminal,
+
+    /// The terminal the saved chat is on where each chat has its own (Open WebUI
+    /// 0.13.4 and later): the Terminal section ticks it, and `terminal.select` from
+    /// the chat changes that chat's alone. Null where `terminal.servers` says it
+    /// for all: in a new chat, on an older server, and under [folderTerminal].
+    ChatTerminal? chatTerminal,
   }) = _ComposerOptions;
 
   factory ComposerOptions.fromJson(Map<String, dynamic> json) =>
@@ -322,6 +328,19 @@ abstract class ComparisonFeaturesDto with _$ComparisonFeaturesDto {
 
   factory ComparisonFeaturesDto.fromJson(Map<String, dynamic> json) =>
       _$ComparisonFeaturesDtoFromJson(json);
+}
+
+/// The terminal a chat is on ([ComposerOptions.chatTerminal]).
+@freezed
+abstract class ChatTerminal with _$ChatTerminal {
+  const factory ChatTerminal({
+    /// As `terminal.select` names it; null for none, and for one that the account
+    /// can't use or that is gone: its turns name none then.
+    String? id,
+  }) = _ChatTerminal;
+
+  factory ChatTerminal.fromJson(Map<String, dynamic> json) =>
+      _$ChatTerminalFromJson(json);
 }
 
 /// The one machine a chat's turns run on: the one its folder fixes, or its coding

@@ -19,6 +19,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_mcp_cli
 import 'package:conduit_core/features/direct_connections/services/direct_mcp_oauth.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_mcp_server_store.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show connectionFailureKind;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 
@@ -424,12 +426,18 @@ final _directMcpServerSpecsProvider =
     });
 
 const _unreachable = 'unreachable';
+const _unlisted = 'unlisted';
 
 /// Whether [tool] is a server of this device that could not be reached when it was
 /// last asked ([directMcpToolsProvider]).
 bool directMcpToolIsAway(Tool tool) =>
     tool.id.startsWith(kDirectMcpToolIdPrefix) &&
     tool.meta?[_unreachable] == true;
+
+/// Whether [tool] is a server of this device that was reached, but of which no tools
+/// can be used: it refused to list them, or they are more than is taken here.
+bool directMcpToolIsUnlisted(Tool tool) =>
+    tool.id.startsWith(kDirectMcpToolIdPrefix) && tool.meta?[_unlisted] == true;
 
 /// The servers switched on in Settings, for the Direct composer: each from the
 /// start, whether it has answered or not. Never persisted to Drift.
@@ -446,22 +454,26 @@ final directMcpToolsProvider = FutureProvider<List<Tool>>((ref) async {
             specs: asked.value ?? const [],
             meta: {
               'source': 'local_mcp',
-              if (asked.hasError) _unreachable: true,
+              if (asked.hasError)
+                connectionFailureKind(asked.error) == null
+                        ? _unlisted
+                        : _unreachable:
+                    true,
             },
           ),
   ]);
 });
 
-/// Asks the servers that could not be reached again: they can be back by now.
+/// Asks the servers that gave no list again, but for one that is being asked: they can
+/// be back by now.
 void askDirectMcpServersAgain(ProviderContainer container) {
   // Reading the list is what asks them first, which only a Direct chat does.
   if (!container.read(directMcpToolsProvider.exists)) return;
   for (final tool in container.read(directMcpToolsProvider).value ?? const <Tool>[]) {
-    if (!directMcpToolIsAway(tool)) continue;
-    container.invalidate(
-      _directMcpServerSpecsProvider(
-        tool.id.substring(kDirectMcpToolIdPrefix.length),
-      ),
+    if (!directMcpToolIsAway(tool) && !directMcpToolIsUnlisted(tool)) continue;
+    final server = _directMcpServerSpecsProvider(
+      tool.id.substring(kDirectMcpToolIdPrefix.length),
     );
+    if (!container.read(server).isLoading) container.invalidate(server);
   }
 }

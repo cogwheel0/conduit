@@ -27,6 +27,7 @@ import '../../../shared/widgets/sidebar_layout_constants.dart'
 
 import 'dart:async';
 
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/attachments/known_files.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
@@ -184,7 +185,6 @@ import '../voice_call/presentation/voice_call_launcher.dart';
 import '../voice_call/presentation/voice_call_not_started.dart';
 import '../../../core/services/media_upload_controller.dart';
 
-import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../../release_notes/widgets/release_notes_banner.dart';
 
@@ -205,6 +205,7 @@ import '../../../shared/widgets/server_version_warning_card.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/markdown/markdown_loading_skeleton.dart';
+import '../../../shared/utils/chat_action_notices.dart';
 import '../../../shared/utils/chat_title_text.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
@@ -886,6 +887,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
     final sourceConversationGeneration = _conversationOwnerGeneration;
     final sourceId = conversationScopedId(ref.read(activeConversationProvider)!);
+    final ended = startChatSave(context, sourceId);
+    if (ended == null) return;
     setState(() {
       _isSavingTemporary = true;
     });
@@ -896,7 +899,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         isCurrentOwner: () =>
             mounted &&
             _conversationOwnerGeneration == sourceConversationGeneration,
-      );
+      ).whenComplete(ended);
       if (!mounted) return;
       switch (outcome) {
         case TemporaryChatSaveOutcome.saved:
@@ -2047,7 +2050,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
       // The tools belong to the chat, not the draft: a tapped follow-up
       // takes them too.
-      final toolIds = ref.read(selectedToolIdsProvider);
+      final toolIds = ref.read(toolIdsInUseProvider);
       final wasOffline = !ref.read(isOnlineProvider);
       final activeChat = ref.read(activeConversationProvider);
       final routeFacts = chatSendRouteFactsFor(

@@ -793,6 +793,8 @@ pub enum AreaHint {
     /// Hermes's bots, or its rooms, could not be read: Try Again.
     BotsFailed,
     RoomsFailed,
+    /// Group by Project is on and this Hermes is too old for it.
+    ProjectsTooOld,
 }
 
 /// What the areas other than Chats list (`None`: not listed yet).
@@ -821,6 +823,8 @@ pub struct AreaLists<'a> {
     pub collapsed: Option<&'a BTreeSet<String>>,
     /// Show Archived is ticked in Hermes's filter menu.
     pub hermes_archived: bool,
+    /// The projects closed in its list, by [`crate::stores::sections::project_key`].
+    pub closed_projects: Option<&'a BTreeSet<String>>,
     /// Hermes is beside an account: the connection row, Scheduled Agents
     /// and Hidden Chats lead its list (with Hermes alone the footer's row
     /// is the switcher and the two are top rows).
@@ -915,6 +919,8 @@ pub enum SidebarItem {
         expanded: bool,
         can_create: bool,
     },
+    /// A project's heading, over its conversations.
+    HermesProject(HermesProjectHead),
     /// The Hermes connection in use, atop its section (the phone's
     /// switcher tile): with more than one saved, it switches.
     HermesConnection {
@@ -1215,15 +1221,14 @@ fn hermes_rows<Tz: TimeZone>(
                 let recent: Vec<&HermesSessionDto> =
                     hermes.sessions.iter().filter(|s| !s.pinned).collect();
                 let hidden_runs = hermes.hidden_scheduled_runs.max(0) as usize;
+                if hermes.projects_too_old {
+                    let hint = AreaHint::ProjectsTooOld;
+                    out.push(SidebarItem::AreaHint { area, hint });
+                }
                 if !recent.is_empty() {
-                    for (bucket, sessions) in hermes_dated(&recent, now) {
-                        let section = Section::HermesDate(bucket);
-                        let shown = !lists.closed(&section.key());
-                        out.push(SidebarItem::Header(section, None));
-                        if shown {
-                            out.extend(sessions.iter().map(|s| SidebarItem::AreaRow(session(s))));
-                        }
-                    }
+                    out.extend(hermes_conversations::rows(
+                        lists, hermes, &recent, &session, now,
+                    ));
                 } else if hidden_runs > 0 {
                     // Only runs left out: the row says so, rather than "no
                     // conversations".
@@ -1263,28 +1268,6 @@ fn hermes_rows<Tz: TimeZone>(
             }
         }
     }
-    out
-}
-
-/// `sessions` (newest first) under the dates the chats use
-/// ([`bucket_for`]), newest section first. A session with no time takes the
-/// section of the one before it (the first, Today): the gateway's order
-/// stands, and no date is made up for it.
-pub fn hermes_dated<'a, Tz: TimeZone>(
-    sessions: &[&'a HermesSessionDto],
-    now: &DateTime<Tz>,
-) -> Vec<(DateBucket, Vec<&'a HermesSessionDto>)> {
-    let mut out: Vec<(DateBucket, Vec<&HermesSessionDto>)> = vec![];
-    let mut last = DateBucket::Today;
-    for &s in sessions {
-        let bucket = s.updated_at_ms.map_or(last, |ms| bucket_for(ms, now));
-        last = bucket;
-        match out.iter_mut().find(|(b, _)| *b == bucket) {
-            Some((_, list)) => list.push(s),
-            None => out.push((bucket, vec![s])),
-        }
-    }
-    out.sort_by_key(|(b, _)| b.order());
     out
 }
 
@@ -1707,7 +1690,9 @@ pub fn parse_snippet(snippet: &str) -> (String, Vec<std::ops::Range<usize>>) {
     (text, ranges)
 }
 
+mod hermes_conversations;
 mod hermes_groups;
+pub use hermes_conversations::{HermesProjectHead, hermes_dated};
 
 #[cfg(test)]
 mod tests {
@@ -2397,6 +2382,7 @@ mod tests {
             kind: "system".into(),
             requires_saved_chat,
             device: false,
+            page_only: false,
         };
         let both = [
             terminal("per-chat", true),

@@ -216,10 +216,15 @@ class LocalReasoningEfforts extends _$LocalReasoningEfforts {
       updated[normalizedKey] = normalizeReasoningEffort(effort);
     }
     state = Map.unmodifiable(updated);
-    await PreferencesStore.put(
-      PreferenceKeys.reasoningEffortByModel,
-      jsonEncode(updated),
-    );
+    try {
+      await PreferencesStore.putOrKeep(
+        PreferenceKeys.reasoningEffortByModel,
+        jsonEncode(updated),
+      );
+    } catch (_) {
+      if (ref.mounted) state = build();
+      rethrow;
+    }
   }
 }
 

@@ -499,6 +499,10 @@
           "icon": "hermes"
         },
         {
+          "text": "Anders dan eerst: het tabblad Notities heet Bibliotheek als je account artefacten mag gebruiken, en je notities staan er nog steeds in. Met Open WebUI 0.13.4 of nieuwer opent een chat met de terminal die hij in de browser had. Nieuwe chats beginnen met het Standaardmodel uit Instellingen, wat je ook koos toen je Conduit instelde. Staan meldingen aan in je account, dan kan Conduit één keer vragen of dit apparaat ze mag tonen.",
+          "icon": "polish"
+        },
+        {
           "text": "Antwoorden: woorden komen gelijkmatig in plaats van met sprongen, met elke server en elk model. Na het laatste woord beweegt er niets meer, en eerdere berichten zijn niet meer even weg als je iets opnieuw vraagt of een vraag bewerkt. Een antwoord dat je op een ander apparaat hebt gestart, gaat verder in de open chat. Formules worden ook in de redenering van een model getekend, en Kopiëren met redenering staat in het menu Meer van een antwoord.",
           "icon": "polish"
         },
@@ -519,7 +523,7 @@
           "icon": "direct"
         },
         {
-          "text": "Hermes: een antwoord gaat door als je de app sluit en staat er als je terugkomt, met de stopknop en met wat Hermes je vraagt. Wat het zegt voordat het een tool gebruikt, blijft in het antwoord staan, en de redenering ook, als jouw Hermes die toont. Ruimtes met iets nieuws hebben een stip. Is je aanmelding bij een Hermes met een inlogpagina beëindigd, dan biedt de app Opnieuw inloggen aan.",
+          "text": "Hermes: een antwoord gaat door als je de app sluit en staat er als je terugkomt, met de stopknop en met wat Hermes je vraagt. Wat het zegt voordat het een tool gebruikt, blijft in het antwoord staan, en de redenering ook, als jouw Hermes die toont. Ruimtes met iets nieuws hebben een stip. Is je aanmelding bij een Hermes met een inlogpagina beëindigd, dan biedt de app Opnieuw inloggen aan. Kies je een andere Hermes-verbinding, dan gaat een antwoord door bij de verbinding die je verlaat en kan het daar tokens kosten.",
           "icon": "hermes"
         }
       ]

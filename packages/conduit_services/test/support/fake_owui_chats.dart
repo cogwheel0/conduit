@@ -132,6 +132,10 @@ final class FakeOwuiChats {
   /// completes as one reaches it.
   Completer<void>? holdChatReads;
 
+  /// While set, the next read of a chat it keeps is made as it is asked for, and answered
+  /// once [answer] completes: [asked] does as it is made.
+  ({Completer<void> asked, Completer<void> answer})? lateChatRead;
+
   /// How often each chat it keeps was read.
   final Map<String, int> chatReads = <String, int>{};
   int chatReadsToPass = 0;
@@ -1086,6 +1090,14 @@ final class FakeOwuiChats {
     if (chatId != null && stored.containsKey(chatId)) {
       final row = stored[chatId]!;
       if (!post) chatReads.update(chatId, (n) => n + 1, ifAbsent: () => 1);
+      if (lateChatRead case final late? when !post) {
+        lateChatRead = null;
+        final copy = jsonDecode(jsonEncode(row));
+        await request.drain<void>();
+        late.asked.complete();
+        await late.answer.future;
+        return json(copy);
+      }
       var held = post ? holdChatSaves : holdChatReads;
       if (held != null && !post && chatReadsToPass > 0) {
         chatReadsToPass--;

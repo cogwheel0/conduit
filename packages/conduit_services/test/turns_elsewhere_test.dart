@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/models/model.dart' as core;
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -416,7 +417,10 @@ void main() {
         ..holdChatReads = read;
       final ends = owui.chats.runElsewhere(chatId);
       owui.chats.chatActive(chatId, active: true, by: by);
+      // A sync can read the chat before the news is here: that is waited for.
+      await answering();
       await clock.during(owui.chats.chatReadAsked.future);
+      await pumpEventQueue();
       expect(
         heard(ConduitEvents.queueChanged).any((e) => e.payload['stop'] == true),
         by == 'user-ada',
@@ -494,6 +498,48 @@ void main() {
       expect((last.id, last.content, last.streaming), (answer, 'Eggs, flour.', false));
     });
   }
+
+  test('a copy of the chat made before the end of an answer asked elsewhere, and heard '
+      'before a newer one, does not have it written on', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    show();
+    final list = owui.chats.lateTaskList = (
+      asked: Completer<void>(),
+      answer: Completer<void>(),
+    );
+    final ends = askedElsewhere();
+    final answer = answerId();
+    await clock.during(list.asked.future);
+    final copy = owui.chats.lateChatRead = (
+      asked: Completer<void>(),
+      answer: Completer<void>(),
+    );
+    list.answer.complete();
+    await clock.during(copy.asked.future);
+    // The server is as slow with the chat as it is once the answer is over.
+    final newer = owui.chats.holdChatReads = Completer<void>();
+    await end(ends);
+    owui.chats.say(chatId, answer, {'content': 'Eggs, flour.', 'done': true});
+    await clock.during(pumpEventQueue(times: 400));
+    window.clear();
+
+    copy.answer.complete();
+    await clock.during(pumpEventQueue(times: 400));
+    expect(heard(ConduitEvents.turnStarted), isEmpty);
+    expect(
+      heard(ConduitEvents.queueChanged)
+          .where((e) => e.payload['answering'] == true),
+      isEmpty,
+    );
+    expect(turns.isRunning(chatId), isFalse);
+    expect(runtime.container.read(answeringChatIdsProvider), isEmpty);
+
+    owui.chats.holdChatReads = null;
+    newer.complete();
+    await clock.during(syncAtRest(runtime));
+    expect(turns.isRunning(chatId), isFalse);
+    expect(runtime.container.read(answeringChatIdsProvider), isEmpty);
+  });
 
   test('a chat whose server only makes a title is told as answering no longer '
       'than it is read', () async {

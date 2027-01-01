@@ -18375,6 +18375,11 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// chat's folder holds every chat in it to (Open WebUI 0.13.5). Null where a
   /// terminal can be chosen, as in a new chat in which an agent was only picked.
   public var folderTerminal: FolderTerminal?
+  /// The terminal the saved chat is on where each chat has its own (Open WebUI
+  /// 0.13.4 and later): the Terminal section ticks it, and `terminal.select` from
+  /// the chat changes that chat's alone. Null where `terminal.servers` says it
+  /// for all: in a new chat, on an older server, and under [folderTerminal].
+  public var chatTerminal: ChatTerminal?
 
   public init(
     placeholderName: String? = nil,
@@ -18408,7 +18413,8 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     agentChat: Bool = false,
     ownEffortControl: Bool = false,
     chatInFolder: Bool = false,
-    folderTerminal: FolderTerminal? = nil
+    folderTerminal: FolderTerminal? = nil,
+    chatTerminal: ChatTerminal? = nil
   ) {
     self.placeholderName = placeholderName
     self.webSearch = webSearch
@@ -18442,6 +18448,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.ownEffortControl = ownEffortControl
     self.chatInFolder = chatInFolder
     self.folderTerminal = folderTerminal
+    self.chatTerminal = chatTerminal
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -18477,6 +18484,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case ownEffortControl
     case chatInFolder
     case folderTerminal
+    case chatTerminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -18513,6 +18521,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.ownEffortControl = try container.decodeIfPresent(Bool.self, forKey: .ownEffortControl) ?? false
     self.chatInFolder = try container.decodeIfPresent(Bool.self, forKey: .chatInFolder) ?? false
     self.folderTerminal = try container.decodeIfPresent(FolderTerminal.self, forKey: .folderTerminal)
+    self.chatTerminal = try container.decodeIfPresent(ChatTerminal.self, forKey: .chatTerminal)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18549,6 +18558,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.ownEffortControl, forKey: .ownEffortControl)
     try container.encode(self.chatInFolder, forKey: .chatInFolder)
     try container.encodeIfPresent(self.folderTerminal, forKey: .folderTerminal)
+    try container.encodeIfPresent(self.chatTerminal, forKey: .chatTerminal)
   }
 }
 
@@ -18688,6 +18698,33 @@ public struct ComparisonFeaturesDto: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.webSearch, forKey: .webSearch)
     try container.encode(self.images, forKey: .images)
+  }
+}
+
+/// The terminal a chat is on ([ComposerOptions.chatTerminal]).
+public struct ChatTerminal: Codable, Equatable, Sendable {
+  /// As `terminal.select` names it; null for none, and for one that the account
+  /// can't use or that is gone: its turns name none then.
+  public var id: String?
+
+  public init(
+    id: String? = nil
+  ) {
+    self.id = id
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decodeIfPresent(String.self, forKey: .id)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.id, forKey: .id)
   }
 }
 
@@ -47335,19 +47372,24 @@ public struct TerminalServerDto: Codable, Equatable, Sendable {
   /// One of the user's own devices, which the server reaches through
   /// Tether: listed under Your Devices.
   public var device: Bool
+  /// For the terminal page alone: one of the account's own, which its server
+  /// takes for no chat any more (Open WebUI 0.13.4).
+  public var pageOnly: Bool
 
   public init(
     id: String,
     name: String = "",
     kind: String = "system",
     requiresSavedChat: Bool = false,
-    device: Bool = false
+    device: Bool = false,
+    pageOnly: Bool = false
   ) {
     self.id = id
     self.name = name
     self.kind = kind
     self.requiresSavedChat = requiresSavedChat
     self.device = device
+    self.pageOnly = pageOnly
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -47356,6 +47398,7 @@ public struct TerminalServerDto: Codable, Equatable, Sendable {
     case kind
     case requiresSavedChat
     case device
+    case pageOnly
   }
 
   public init(from decoder: Decoder) throws {
@@ -47365,6 +47408,7 @@ public struct TerminalServerDto: Codable, Equatable, Sendable {
     self.kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "system"
     self.requiresSavedChat = try container.decodeIfPresent(Bool.self, forKey: .requiresSavedChat) ?? false
     self.device = try container.decodeIfPresent(Bool.self, forKey: .device) ?? false
+    self.pageOnly = try container.decodeIfPresent(Bool.self, forKey: .pageOnly) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -47374,6 +47418,7 @@ public struct TerminalServerDto: Codable, Equatable, Sendable {
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.requiresSavedChat, forKey: .requiresSavedChat)
     try container.encode(self.device, forKey: .device)
+    try container.encode(self.pageOnly, forKey: .pageOnly)
   }
 }
 
@@ -47441,7 +47486,8 @@ public struct TerminalServers: Codable, Equatable, Sendable {
 public struct TerminalSelect: Codable, Equatable, Sendable {
   public var serverId: String?
   /// The chat it is selected from, empty for none: a server that needs a
-  /// saved chat is selected from a saved one only.
+  /// saved chat is selected from a saved one only. Where each chat has its own
+  /// (`ComposerOptions.chatTerminal`), a saved one's is that chat's alone.
   public var scopeId: String
 
   public init(
@@ -60588,6 +60634,7 @@ public enum Conformance {
     "ChatSystemPrompt",
     "ChatTagEdit",
     "ChatTaskDto",
+    "ChatTerminal",
     "ChatTree",
     "ChatTreeNode",
     "ChatUsageDto",
@@ -61497,6 +61544,7 @@ public enum Conformance {
     case "ChatSystemPrompt": return try json.roundTrip(ChatSystemPrompt.self)
     case "ChatTagEdit": return try json.roundTrip(ChatTagEdit.self)
     case "ChatTaskDto": return try json.roundTrip(ChatTaskDto.self)
+    case "ChatTerminal": return try json.roundTrip(ChatTerminal.self)
     case "ChatTree": return try json.roundTrip(ChatTree.self)
     case "ChatTreeNode": return try json.roundTrip(ChatTreeNode.self)
     case "ChatUsageDto": return try json.roundTrip(ChatUsageDto.self)
@@ -62419,6 +62467,7 @@ let wireEntries: [UInt64] = [
   0x2bf6fecc4cb7, // dto ChatSystemPrompt
   0x3661b9d7d6f5, // dto ChatTagEdit
   0x5a753d68e806, // dto ChatTaskDto
+  0x24ef0cba887e, // dto ChatTerminal
   0x19878f0e3214, // dto ChatTree
   0xbc03ff00ca72, // dto ChatTreeNode
   0x79a7edbafc5d, // dto ChatUsageDto
@@ -62430,7 +62479,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x9ca38fe65eeb, // dto ComposerOptions
+  0x685987307ac5, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0xdd7e81171b16, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
@@ -62958,7 +63007,7 @@ let wireEntries: [UInt64] = [
   0x29b4f54234c3, // dto TerminalPreview
   0xa39aef50716f, // dto TerminalScope
   0xc06b0dcbce08, // dto TerminalSelect
-  0x7cd119d5d2d5, // dto TerminalServerDto
+  0x595d4679c7f4, // dto TerminalServerDto
   0x3b1cba052c34, // dto TerminalServers
   0x6b7f387783df, // dto TerminalShellDto
   0x479ab655e0a5, // dto TerminalShellRef

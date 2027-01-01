@@ -82,7 +82,7 @@ typedef DirectHistoryPolicyWriter = Future<void> Function(
 /// on platform-specific preference write timing.
 final directHistoryPolicyWriterProvider = Provider<DirectHistoryPolicyWriter>(
   (ref) =>
-      (policy) => PreferencesStore.put(
+      (policy) => PreferencesStore.putOrKeep(
         PreferenceKeys.directHistoryPolicy,
         policy.storageValue,
       ),
@@ -161,7 +161,7 @@ class DirectContextLengthOverridesController
 
   Future<void> _persist(String modelId, int contextLength) async {
     final updated = Map<String, int>.of(state)..[modelId] = contextLength;
-    await PreferencesStore.put(
+    await PreferencesStore.putOrKeep(
       PreferenceKeys.directContextLengthOverrides,
       jsonEncode(updated),
     );
@@ -228,7 +228,7 @@ class DirectMaxImagesPerRequestController extends Notifier<int> {
   }
 
   Future<void> _persist(int count) async {
-    await PreferencesStore.put(PreferenceKeys.directMaxImagesPerRequest, count);
+    await PreferencesStore.putOrKeep(PreferenceKeys.directMaxImagesPerRequest, count);
     if (ref.mounted) state = count;
   }
 }
@@ -260,7 +260,7 @@ abstract class _QueuedBoolPreferenceController extends Notifier<bool> {
   }
 
   Future<void> _persist(bool enabled) async {
-    await PreferencesStore.put(preferenceKey, enabled);
+    await PreferencesStore.putOrKeep(preferenceKey, enabled);
     if (ref.mounted) state = enabled;
   }
 }

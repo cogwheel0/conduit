@@ -1149,7 +1149,7 @@ Future<void> _sendMessageInternal(
   // Picked once: the settings are read for it.
   final selectedTerminalId = choices != null
       ? choices.terminalId
-      : ref.read(selectedTerminalIdProvider) as String?;
+      : selectedTerminalIdForChat(ref.read);
   final serverFiles = <Map<String, dynamic>>[];
 
   if (!reviewerMode && api != null) {

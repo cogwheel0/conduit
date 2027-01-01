@@ -40,10 +40,10 @@ class UtilityRow extends StatefulWidget {
   final String title;
   final String? subtitle;
   final Widget? subtitleTrailing;
-  final int subtitleMaxLines;
 
-  /// Lines the title may take before it is cut, unless the text is large,
-  /// when it always wraps whole, as with null.
+  /// Lines the title and the subtitle may take before they are cut, unless the
+  /// text is large, when they always wrap whole, as with null.
+  final int? subtitleMaxLines;
   final int? titleMaxLines;
   final Widget? leading;
   final Widget? trailing;
@@ -208,7 +208,9 @@ class _UtilityRowState extends State<UtilityRow> {
                                         maxLines: usesLargeText
                                             ? null
                                             : widget.subtitleMaxLines,
-                                        overflow: usesLargeText
+                                        overflow:
+                                            usesLargeText ||
+                                                widget.subtitleMaxLines == null
                                             ? TextOverflow.visible
                                             : TextOverflow.ellipsis,
                                         style: AppTypography.bodySmallStyle

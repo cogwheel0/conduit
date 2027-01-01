@@ -50,13 +50,20 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart'
         TerminalServerInfo,
         isSavedTerminalChatScopeId,
         terminalPageScopeId;
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         ChatMachine,
         FolderMachine,
         chatMachineFor,
+        chatTerminalPicksProvider,
+        chatsHaveTheirOwnTerminalProvider,
         folderMachineFor,
+        pickedTerminalServer,
+        terminalAsListed,
         terminalAvailableServersProvider,
+        terminalPicksProvider,
+        terminalSaidBy,
         terminalServiceProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -305,12 +312,16 @@ final class ComposerService {
       account,
       chatId: chatId,
     );
+    final chatTerminal = held == null && chatId != null
+        ? await _terminalOfChat(chatId, conversation)
+        : null;
     // The interpreter as the + menu offers it with nothing chosen yet; why it
     // would not run, for a choice the window holds.
     final block = codeInterpreterBlockFor(
       read,
       answersFor,
       folderTerminal: held == null ? null : (id: held.selectionId),
+      chatTerminal: chatTerminal,
     );
     // Where this message's files go is the core's to say; the composer draws
     // it and holds no rule of its own. Not known -- the chat named but not
@@ -366,6 +377,12 @@ final class ComposerService {
               id: held.selectionId,
               name: held.name,
               ofAgent: held.ofAgent,
+            ),
+      chatTerminal: chatTerminal == null
+          ? null
+          : ChatTerminal(
+              id: chatTerminal.id ??
+                  (_saidBy(conversation) == null ? await _switchedOn() : null),
             ),
       agentChat: agentChat,
       ownEffortControl:
@@ -703,11 +720,18 @@ final class ComposerService {
   /// folder's: the terminal chosen for chats counts then. A chat that can't be read
   /// is `unread`, and so is one whose folder can't be: it may be held to a machine,
   /// so no other may be taken for it.
-  Future<({String? id, bool unread})> fixedMachineOf(String chatId) async {
-    if (!isSavedTerminalChatScopeId(chatId)) return (id: null, unread: false);
+  ///
+  /// `own` where the chat itself says which it is on ([terminalSaidBy]), with no `id`
+  /// for none.
+  Future<({String? id, bool unread, bool own})> fixedMachineOf(
+    String chatId,
+  ) async {
+    if (!isSavedTerminalChatScopeId(chatId)) {
+      return (id: null, unread: false, own: false);
+    }
     final account = AccountScope.capture(_container);
     final read = await _conversation(chatId);
-    if (read.unread) return (id: null, unread: true);
+    if (read.unread) return (id: null, unread: true, own: false);
     final folder = await _folderMachine(
       read.chat?.folderId,
       account,
@@ -722,11 +746,48 @@ final class ComposerService {
             isTerminalAgentModelId(saved)
         ? await _agentTerminalIn(chatId, saved: saved)
         : null;
+    final held = agents ?? folder.machine?.selectionId;
+    final own = held == null && folder.machine == null && !folder.unread
+        ? _saidBy(read.chat)
+        : null;
     return (
-      id: account.isCurrent ? agents ?? folder.machine?.selectionId : null,
+      id: account.isCurrent ? held ?? own?.id : null,
       unread: agents == null && folder.unread,
+      own: account.isCurrent && own != null,
     );
   }
+
+  ({String? id})? _saidBy(Conversation? chat) =>
+      terminalSaidBy(_container.read(chatTerminalPicksProvider), chat);
+
+  /// The terminal the saved [chat] is on where each has its own: what it says itself,
+  /// if it may use that, else the one chosen for chats. Null where that is everyone's.
+  Future<({String? id})?> _terminalOfChat(
+    String chatId,
+    Conversation? chat,
+  ) async {
+    if (chat == null ||
+        !isSavedTerminalChatScopeId(chatId) ||
+        !_container.read(chatsHaveTheirOwnTerminalProvider)) {
+      return null;
+    }
+    final own = _saidBy(chat);
+    if (own == null) return (id: selectedTerminalIdForChat(_container.read));
+    if (own.id == null) return own;
+    return terminalAsListed(
+      own.id!,
+      await _serversIn(chatId),
+      picked: _container.read(chatTerminalPicksProvider).containsKey(chat.id),
+    );
+  }
+
+  /// The one of their own that the account's settings switch on, for a saved chat
+  /// with none chosen: it goes with every message ([pickedTerminalServer]).
+  Future<String?> _switchedOn() async => pickedTerminalServer(
+    [...terminalsForChat(_container.read, await _serversIn(null) ?? const [])],
+    null,
+    letGo: _container.read(terminalPicksProvider),
+  )?.selectionId;
 
   /// The terminal of the coding agent that a turn in [chatId] runs with, if any:
   /// while that can't be said, of the one the chat was [saved] with.
@@ -966,11 +1027,14 @@ final class ComposerService {
           );
     if (folder?.unread ?? false) return null;
     final fixed = folder?.machine;
+    final own = fixed == null ? _saidBy(saved?.chat) : null;
     final id = terminalIdForModelRequest(
       model,
-      selectedTerminalId: fixed == null
-          ? _container.read(selectedTerminalIdProvider)
-          : fixed.selectionId,
+      selectedTerminalId: fixed != null
+          ? fixed.selectionId
+          : own != null
+          ? own.id
+          : selectedTerminalIdForChat(_container.read),
     );
     if (id == null || !account.isCurrent) return null;
     final server = servers.where((server) => server.isNamed(id)).firstOrNull;

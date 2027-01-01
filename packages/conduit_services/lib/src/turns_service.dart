@@ -15,6 +15,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/daos/stored_chat_params.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesBackendService;
 import 'package:conduit_core/database/local_conversation_loader.dart'
@@ -69,6 +70,7 @@ import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show
         DirectChatInputException,
@@ -103,17 +105,26 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
     show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
-    show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage;
+    show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage, hermesSameQuestion;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/hermes/services/hermes_kept_turn.dart'
+    show hermesRowsEndInWords;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         FolderMachine,
         TerminalFileRequest,
         chatFolderMachineProvider,
-        terminalDisplayFileProvider;
+        chatOwnTerminal,
+        chatOwnTerminalProvider,
+        chatTerminalPicksProvider,
+        terminalAvailableServersProvider,
+        terminalDisplayFileProvider,
+        terminalSaidBy;
+import 'package:conduit_core/features/terminal/models/terminal_models.dart'
+    show isSavedTerminalChatScopeId;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
     show
         isTerminalAgentModelId,
@@ -125,6 +136,8 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/file_info.dart';
+import 'package:conduit_core/models/machine_id.dart'
+    show kChatMachineMetadataKey;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart'
@@ -222,6 +235,7 @@ part 'turns_model.dart';
 part 'turns_pending.dart';
 part 'turns_session.dart';
 part 'turns_steer.dart';
+part 'turns_terminal.dart';
 part 'turns_turn.dart';
 
 /// Implements `turns.*` by driving the core's chat library, the one mobile
@@ -363,13 +377,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The terminal the account selects (`terminal.select`) is every open
       // chat's from then on: whichever way its next turn goes out (typed,
       // a queued batch, words in a call), its tools run there.
-      _container.listen<String?>(selectedTerminalIdProvider, (previous, next) {
-        for (final session in _sessions) {
-          if (!session.scope.isDisposed) {
-            _followAccountTerminal(session.scope.container);
-          }
-        }
-      }),
+      _container.listen<String?>(
+        selectedTerminalIdProvider,
+        (_, _) => _sessionsFollowTerminal(),
+      ),
+      // One picked in a chat is that chat's, as soon as it is picked.
+      _container.listen<Map<String, String?>>(
+        chatTerminalPicksProvider,
+        (_, _) => _sessionsFollowTerminal(),
+      ),
       if (followsAppChat)
         _container.listen<Conversation?>(
           activeConversationProvider,
@@ -378,6 +394,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       else ...[
         ..._followKeptForms(),
         ..._followHermesOnceThere(),
+        _container.listen<AppDatabase?>(
+          appDatabaseProvider,
+          (_, _) => _followStoredTerminals(),
+        ),
         _container.listen<Set<String>>(
           activeChatIdsProvider,
           (_, _) => _followElsewhere(),
@@ -1068,6 +1088,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool wants(String event) =>
         subscription.events.isEmpty || subscription.events.contains(event);
     _followElsewhere();
+    _followStoredTerminals();
     final opened = subscription.scopes.toSet().difference(alreadySubscribed);
     _followLibreChat(opened);
     _followHermes(opened);
@@ -1835,7 +1856,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // The tools belong to the chat: the app's open chat sends with the
       // ones its composer has chosen, as the app's own send does.
       final tools = session.root
-          ? scope.read(selectedToolIdsProvider)
+          ? toolIdsInUseFor(scope.read, model)
           : request.toolIds;
       // No wait without a yes: the app could open another chat in it.
       final agreed = earlier == null ? null : await _yesTo(earlier, session);
@@ -2074,7 +2095,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The tools belong to the chat: the app's open chat compares with the
     // ones its composer has chosen, as the app's own comparison does.
     final tools = session.root
-        ? scope.read(selectedToolIdsProvider)
+        ? scope.read(toolIdsInUseProvider)
         : request.toolIds;
     var first = true;
     return _run(
@@ -3117,6 +3138,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_answerOf(session, turn) case final it? when _isHermesElsewhere(it)) {
       await _stopHermesSession(session, turn);
     } else if (turn.clientOwned) {
+      _hearLateFailure(session, turn.messageId);
       await _stopClientRun(session, turn);
     } else {
       await _stopInScope(session);
@@ -3586,6 +3608,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return stops.answered();
   }
 
+  /// By the id of a chat that a window shows ([_followStoredTerminals]).
+  final _storedTerminals =
+      <String, ({AppDatabase from, StreamSubscription<Object?> watch})>{};
+
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
@@ -3593,6 +3619,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     await _startsElsewhere?.cancel();
     await _idles?.cancel();
     _hearHermesSessions(null);
+    for (final chat in _storedTerminals.values) {
+      unawaited(chat.watch.cancel());
+    }
     for (final watch in _accountWatches) {
       watch.close();
     }
@@ -5419,7 +5448,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     if (chatId == null) return _openSession(null, account);
     final existing = _sessionOf(chatId);
-    if (existing != null) {
+    // One still being opened may not know its terminal: waited for below.
+    if (existing != null && !(_opening[chatId]?.account.isCurrent ?? false)) {
       // Held by this request until it has started its turn or failed.
       existing.linger?.cancel();
       existing.holds++;
@@ -5594,6 +5624,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
         chatFolderMachineProvider,
         (_, _) => _followAccountTerminal(scope.container),
       ),
+      // So may the chat itself, known once the terminals have been read.
+      scope.container.listen<({String? id})?>(
+        chatOwnTerminalProvider,
+        (_, _) => _followAccountTerminal(scope.container),
+      ),
+      _tellsOfNewTerminal(scope.container),
       // The messages queued behind the answer, and whether one may be. The
       // chat's own queue, which [_queueState] reads, not the list it follows:
       // told of that list first, it would read the queue as it was before.
@@ -5645,6 +5681,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope.container
           .read(activeConversationProvider.notifier)
           .set(conversation);
+      await _awaitTerminalOf(conversation, scope.container);
+      if (scope.isDisposed) {
+        account.require('the chat opened');
+      } else {
+        _followAccountTerminal(scope.container);
+      }
     }
     return session;
   }
@@ -5870,6 +5912,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       subscription.close();
     }
     session.subscriptions.clear();
+    session.lateFailure?.close();
+    session.lateFailure = null;
     if (!session.root && !session.scope.isDisposed) {
       // Also one that no window was told of.
       for (final message in session.scope.messages) {
@@ -6143,31 +6187,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         .read(hermesFastTierSelectionProvider.notifier)
         .set(_container.read(hermesFastTierSelectionProvider));
     _followAccountTerminal(scope);
-  }
-
-  /// Gives [scope] the terminal chats use: the account's (`terminal.select`,
-  /// the composer's Terminal section), as on mobile, or a coding agent's own
-  /// when the scope's model is one (it runs nowhere else). A chat whose
-  /// folder fixes its machine runs on that one (Open WebUI refuses any
-  /// other). One a folder only suggests is not applied: the account's
-  /// selection is every chat's, so none selected cannot tell "none" from
-  /// "not chosen". The one place a scope's terminal is set: when the scope
-  /// opens, when a turn chooses its composer or its folder, when the
-  /// folder's machine is read, and whenever the account selects another, so
-  /// every send reads the selection current when it goes out.
-  void _followAccountTerminal(ProviderContainer scope) {
-    // The app's own terminal choice is the app's.
-    if (identical(scope, _container)) return;
-    final agent = terminalAgentTerminalId(scope.read(selectedModelProvider));
-    final folder = scope.read(chatFolderMachineProvider);
-    final terminal =
-        agent ??
-        (folder != null && folder.fixed
-            ? folder.selectionId
-            : _container.read(selectedTerminalIdProvider));
-    if (scope.read(selectedTerminalIdProvider) != terminal) {
-      scope.read(selectedTerminalIdProvider.notifier).set(terminal);
-    }
   }
 
   /// The Hermes agent cards (`hermes.*` work and decisions), told about
@@ -6625,19 +6644,21 @@ final class TurnsService implements ChatTurns, AddressReplies {
     for (final delay in <Duration>[Duration.zero, ...syncRetryDelays]) {
       if (delay > Duration.zero) await Future<void>.delayed(delay);
       if (over()) return;
-      await _pull(chatId());
+      final read = await _pull(chatId());
       // A disposal under way waits only for what was out as it began.
       if (over()) return;
       // No answer to wait for (a failed turn's): one pull is all it gets.
       if (answerId == null ||
-          await _hasAnswer(chatId(), answerId, stopped: stopped)) {
+          await _hasAnswer(chatId(), answerId, stopped: stopped, read: read)) {
         break;
       }
     }
     if (!over()) _announce(chatId());
   }
 
-  Future<void> _pull(String chatId) => _synced(() async {
+  /// Whether the chat could be read.
+  Future<bool> _pull(String chatId) => _synced(() async {
+    var read = true;
     final database = _container.read(appDatabaseProvider);
     try {
       final libreChat = _container.read(libreChatSyncEngineProvider);
@@ -6648,7 +6669,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
     } on Object catch (error) {
       // Its account was left meanwhile, and reads the chat again once it is back.
-      if (database?.isClosing ?? false) return;
+      if (database?.isClosing ?? false) return false;
+      read = false;
       DebugLogger.error(
         'post-turn-pull-failed',
         scope: 'daemon/turns',
@@ -6656,6 +6678,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     _container.invalidate(loadConversationProvider(chatId));
+    return read;
   });
 
   /// Whether [answerId] is stored as it ended. LibreChat saves half of an answer
@@ -6664,13 +6687,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String chatId,
     String answerId, {
     required bool stopped,
+    required bool read,
   }) => _synced(() async {
     try {
       // The copy the pull stored. Opening the chat would schedule a pull of
       // its own, which nothing waits for.
       final stored = await readStoredConversation(_container, chatId);
-      // Nothing stored to look in: announce what there is.
-      if (stored == null) return true;
+      // Nothing stored to look in, such as a new chat that couldn't be [read]: no
+      // window can show that one. Else announce what there is.
+      if (stored == null) return read;
       return stored.messages.any(
         (message) =>
             message.id == answerId &&

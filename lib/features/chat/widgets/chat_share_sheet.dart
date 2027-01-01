@@ -697,127 +697,129 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
           Spacing.lg,
           Spacing.lg,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SheetHandle(),
-            Row(
-              children: [
-                Icon(
-                  CupertinoIcons.link,
-                  color: theme.iconPrimary,
-                  size: IconSize.lg,
-                ),
-                const SizedBox(width: Spacing.sm),
-                Expanded(
-                  child: Text(
-                    l10n.shareChat,
-                    style: AppTypography.headlineSmallStyle.copyWith(
-                      color: theme.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                SheetCloseButton(
-                  tooltip: l10n.closeButtonSemantic,
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  color: theme.iconSecondary,
-                ),
-              ],
-            ),
-            const SizedBox(height: Spacing.md),
-            Text(
-              hasExistingShare
-                  ? l10n.shareChatExisting
-                  : nothingToShare ?? l10n.shareChatDescription,
-              style: AppTypography.bodyMediumStyle.copyWith(
-                color: theme.textSecondary,
-                height: 1.35,
-              ),
-            ),
-            if (rows.contains(ChatShareSheetRow.shareLink) || asIs) ...[
-              const SizedBox(height: Spacing.lg),
-              ConduitButton(
-                key: const Key('chat-share-copy'),
-                text: rows.contains(ChatShareSheetRow.updateAndCopyLink)
-                    ? l10n.updateAndCopyLink
-                    : l10n.copyLink,
-                onPressed: _isDeleting || _isLookingUp
-                    ? null
-                    : () => _copyLink(asIs: asIs),
-                isLoading: _isSharing || _isLookingUp,
-                icon: CupertinoIcons.square_on_square,
-                isFullWidth: true,
-              ),
-              const SizedBox(height: Spacing.sm),
-              ConduitButton(
-                key: const Key('chat-share-system'),
-                text: l10n.shareSystemSheet,
-                onPressed: _isDeleting || _isLookingUp
-                    ? null
-                    : () => _shareLink(asIs: asIs),
-                isSecondary: true,
-                icon: CupertinoIcons.share,
-                isFullWidth: true,
-              ),
-            ],
-            if (rows.contains(ChatShareSheetRow.audience)) ...[
-              const SizedBox(height: Spacing.lg),
-              InsetGroupedList(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SheetHandle(),
+              Row(
                 children: [
-                  UtilityRow(
-                    key: const Key('chat-share-audience'),
-                    title: l10n.chatShareAudience,
-                    subtitle: l10n.chatShareAudienceDescription,
-                    leading: Icon(
-                      CupertinoIcons.person_2,
-                      color: theme.iconPrimary,
-                      size: IconSize.medium,
-                    ),
-                    showChevron: true,
-                    onTap: () => ResourceSharingSheet.showWith(
-                      context,
-                      _audience!,
-                      resourceName: chatTitleText(
-                        l10n,
-                        widget.conversation.title,
+                  Icon(
+                    CupertinoIcons.link,
+                    color: theme.iconPrimary,
+                    size: IconSize.lg,
+                  ),
+                  const SizedBox(width: Spacing.sm),
+                  Expanded(
+                    child: Text(
+                      l10n.shareChat,
+                      style: AppTypography.headlineSmallStyle.copyWith(
+                        color: theme.textPrimary,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                ],
-              ),
-            ],
-            if (rows.contains(ChatShareSheetRow.deleteLink)) ...[
-              const SizedBox(height: Spacing.md),
-              InsetGroupedList(
-                children: [
-                  UtilityRow(
-                    key: const Key('chat-share-delete'),
-                    // Like the native sheet: the action, then what it means.
-                    title: l10n.shareChatDeleteLink,
-                    subtitle: l10n.shareChatDeleteAndCreate,
-                    leading: Icon(
-                      CupertinoIcons.trash,
-                      color: theme.error,
-                      size: IconSize.medium,
-                    ),
-                    destructive: true,
-                    enabled: !_isSharing && !_isLookingUp,
-                    trailing: _isDeleting
-                        ? const ConduitLoadingIndicator(
-                            size: IconSize.small,
-                            isCompact: true,
-                          )
-                        : null,
-                    onTap: _isDeleting || _isSharing || _isLookingUp
-                        ? null
-                        : _deleteLink,
+                  SheetCloseButton(
+                    tooltip: l10n.closeButtonSemantic,
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    color: theme.iconSecondary,
                   ),
                 ],
               ),
+              const SizedBox(height: Spacing.md),
+              Text(
+                hasExistingShare
+                    ? l10n.shareChatExisting
+                    : nothingToShare ?? l10n.shareChatDescription,
+                style: AppTypography.bodyMediumStyle.copyWith(
+                  color: theme.textSecondary,
+                  height: 1.35,
+                ),
+              ),
+              if (rows.contains(ChatShareSheetRow.shareLink) || asIs) ...[
+                const SizedBox(height: Spacing.lg),
+                ConduitButton(
+                  key: const Key('chat-share-copy'),
+                  text: rows.contains(ChatShareSheetRow.updateAndCopyLink)
+                      ? l10n.updateAndCopyLink
+                      : l10n.copyLink,
+                  onPressed: _isDeleting || _isLookingUp
+                      ? null
+                      : () => _copyLink(asIs: asIs),
+                  isLoading: _isSharing || _isLookingUp,
+                  icon: CupertinoIcons.square_on_square,
+                  isFullWidth: true,
+                ),
+                const SizedBox(height: Spacing.sm),
+                ConduitButton(
+                  key: const Key('chat-share-system'),
+                  text: l10n.shareSystemSheet,
+                  onPressed: _isDeleting || _isLookingUp
+                      ? null
+                      : () => _shareLink(asIs: asIs),
+                  isSecondary: true,
+                  icon: CupertinoIcons.share,
+                  isFullWidth: true,
+                ),
+              ],
+              if (rows.contains(ChatShareSheetRow.audience)) ...[
+                const SizedBox(height: Spacing.lg),
+                InsetGroupedList(
+                  children: [
+                    UtilityRow(
+                      key: const Key('chat-share-audience'),
+                      title: l10n.chatShareAudience,
+                      subtitle: l10n.chatShareAudienceDescription,
+                      leading: Icon(
+                        CupertinoIcons.person_2,
+                        color: theme.iconPrimary,
+                        size: IconSize.medium,
+                      ),
+                      showChevron: true,
+                      onTap: () => ResourceSharingSheet.showWith(
+                        context,
+                        _audience!,
+                        resourceName: chatTitleText(
+                          l10n,
+                          widget.conversation.title,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (rows.contains(ChatShareSheetRow.deleteLink)) ...[
+                const SizedBox(height: Spacing.md),
+                InsetGroupedList(
+                  children: [
+                    UtilityRow(
+                      key: const Key('chat-share-delete'),
+                      // Like the native sheet: the action, then what it means.
+                      title: l10n.shareChatDeleteLink,
+                      subtitle: l10n.shareChatDeleteAndCreate,
+                      leading: Icon(
+                        CupertinoIcons.trash,
+                        color: theme.error,
+                        size: IconSize.medium,
+                      ),
+                      destructive: true,
+                      enabled: !_isSharing && !_isLookingUp,
+                      trailing: _isDeleting
+                          ? const ConduitLoadingIndicator(
+                              size: IconSize.small,
+                              isCompact: true,
+                            )
+                          : null,
+                      onTap: _isDeleting || _isSharing || _isLookingUp
+                          ? null
+                          : _deleteLink,
+                    ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

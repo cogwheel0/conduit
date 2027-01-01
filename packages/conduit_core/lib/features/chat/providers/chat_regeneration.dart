@@ -1298,7 +1298,7 @@ Future<void> regenerateMessage(
       selectedModel,
       selectedTerminalId: choices != null
           ? choices.terminalId
-          : ref.read(selectedTerminalIdProvider) as String?,
+          : selectedTerminalIdForChat(ref.read),
     );
     await _untilFolderChangeSent(ref, chatId: regenerationOwner.chatId);
     final turnUserSettings =

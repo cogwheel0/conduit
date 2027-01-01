@@ -11,7 +11,9 @@ import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dar
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/sheet_handle.dart';
@@ -56,20 +58,46 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
   HermesRoomContext? _saved;
   HermesRoomRouting? _routing;
   String? _lead;
-  bool _saving = false;
   String? _error;
+
+  /// Why what is typed here was not saved.
+  Object? _refused;
 
   @override
   void initState() {
     super.initState();
-    _adopt(ref.read(hermesRoomProvider(widget.roomId)).context);
+    _fill(ref.read(hermesRoomProvider(widget.roomId)));
     _purpose.addListener(_changed);
     _notes.addListener(_changed);
-    // Settings that arrive after the sheet opened fill it once.
-    ref.listenManual(hermesRoomProvider(widget.roomId), (_, next) {
-      if (_saved == null && next.context != null) {
-        _adopt(next.context);
-        setState(() {});
+    ref.listenManual(hermesRoomProvider(widget.roomId), _follow);
+  }
+
+  /// The room's settings, or what was typed for them before and refused.
+  void _fill(HermesRoomView view) {
+    final context = view.context;
+    if (context == null) return;
+    _adopt(view.unsaved?.context ?? context);
+    _saved = context;
+    _refused = view.unsaved?.error;
+  }
+
+  /// What counts as saved is what the room shows. The fields follow until something is
+  /// typed in them, or was refused.
+  void _follow(HermesRoomView? last, HermesRoomView next) {
+    final (saved, context) = (_saved, next.context);
+    if (context == null) return;
+    final unsaved = next.unsaved;
+    setState(() {
+      if (saved == null) {
+        _fill(next);
+      } else if (unsaved != null && unsaved != last?.unsaved) {
+        // Typed in a sheet that was closed since, where nothing newer is in this one.
+        if (_draft.isSameAs(saved)) _adopt(unsaved.context);
+        _saved = context;
+        _refused = unsaved.error;
+      } else if (!context.isSameAs(saved)) {
+        final typed = !_draft.isSameAs(saved);
+        typed ? _saved = context : _adopt(context);
       }
     });
   }
@@ -81,7 +109,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
     super.dispose();
   }
 
-  void _changed() => setState(() => _error = null);
+  void _changed() => setState(() => _error = _refused = null);
 
   /// Shows [context] as saved; edits made since are replaced.
   void _adopt(HermesRoomContext? context) {
@@ -100,35 +128,39 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
   ).normalized();
 
   Future<void> _save() async {
-    if (_saving ||
-        !_draft.canSaveOver(_saved) ||
+    if (!_draft.canSaveOver(_saved) ||
         !ref.read(hermesRoomProvider(widget.roomId)).actions.manage) {
       return;
     }
     final l10n = AppLocalizations.of(context)!;
-    final draft = _draft;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
+    final container = ProviderScope.containerOf(context, listen: false);
+    final owner = ref.read(hermesApiServiceProvider);
+    _changed();
     try {
-      // What Hermes saved, never a read from before the save.
-      final saved = await ref
+      await ref
           .read(hermesRoomProvider(widget.roomId).notifier)
-          .saveContext(draft);
-      if (!mounted) return;
-      _adopt(saved);
-      setState(() => _saving = false);
+          .saveContext(_draft);
     } catch (error) {
-      if (!mounted) return;
-      final detail = hermesRoomRefusalDetail(error);
-      setState(() {
-        _saving = false;
-        _error = detail == null
-            ? l10n.hermesRoomActionFailed
-            : l10n.hermesRoomRefused(detail);
-      });
+      // The sheet that is open says it ([_follow]).
+      if (mounted) return;
+      bool stillIn() =>
+          identical(owner, container.read(hermesApiServiceProvider));
+      final page = NavigationService.context;
+      if (page == null || !page.mounted || !stillIn()) return;
+      UiUtils.showMessage(
+        page,
+        _reason(l10n, error),
+        isError: true,
+        whileMeant: stillIn,
+      );
     }
+  }
+
+  static String _reason(AppLocalizations l10n, Object error) {
+    final detail = hermesRoomRefusalDetail(error);
+    return detail == null
+        ? l10n.hermesRoomActionFailed
+        : l10n.hermesRoomRefused(detail);
   }
 
   Future<void> _rename(HermesRoom room) async {
@@ -152,12 +184,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
       await ref.read(hermesRoomProvider(widget.roomId).notifier).rename(title);
     } catch (error) {
       if (!mounted) return;
-      final detail = hermesRoomRefusalDetail(error);
-      setState(
-        () => _error = detail == null
-            ? l10n.hermesRoomActionFailed
-            : l10n.hermesRoomRefused(detail),
-      );
+      setState(() => _error = _reason(l10n, error));
     }
   }
 
@@ -181,7 +208,10 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
     );
     final actions = view.actions;
     final draft = _draft;
-    final editable = actions.manage && !_saving && _saved != null;
+    final editable = actions.manage && _saved != null;
+    final refused = _refused;
+    final error =
+        _error ?? (refused == null ? null : _reason(l10n, refused));
     final routing = _routing;
     final modes = hermesRoomRoutingModes(routing, view.driver?.routingModes);
     final label = AppTypography.bodySmallStyle.copyWith(
@@ -306,16 +336,15 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                   HermesRoomRouting.auto => l10n.hermesRoomRoutingAutoHint,
                 }, style: hint),
               ],
-              if (_error != null) ...[
+              if (error != null) ...[
                 const SizedBox(height: Spacing.sm),
-                Text(_error!, style: hint.copyWith(color: theme.error)),
+                Text(error, style: hint.copyWith(color: theme.error)),
               ],
               const SizedBox(height: Spacing.md),
               ConduitButton(
                 key: const ValueKey<String>('hermes-room-save'),
                 text: l10n.save,
                 isFullWidth: true,
-                isLoading: _saving,
                 onPressed: editable && draft.canSaveOver(_saved) ? _save : null,
               ),
               const SizedBox(height: Spacing.lg),

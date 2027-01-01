@@ -188,6 +188,35 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
     );
   }
 
+  /// Where a room is not disbanded after all, it is in the list again.
+  static Future<void> _tellRefusedDisband(
+    ProviderContainer container,
+    Object? owner,
+    String name,
+    Future<void> sent,
+  ) async {
+    try {
+      await sent;
+    } catch (error) {
+      bool stillIn() =>
+          identical(owner, container.read(hermesApiServiceProvider));
+      final context = NavigationService.context;
+      if (context == null || !context.mounted || !stillIn()) return;
+      final l10n = AppLocalizations.of(context)!;
+      final detail = hermesRoomRefusalDetail(error);
+      UiUtils.showMessage(
+        context,
+        [
+          l10n.deleteRefused(name),
+          if (detail != null) l10n.hermesRoomRefused(detail),
+        ].join('\n'),
+        isError: true,
+        foreignWords: true,
+        whileMeant: stillIn,
+      );
+    }
+  }
+
   /// The message stands in the room from the press on, and says itself that it
   /// wasn't sent, and why.
   Future<void> _following(Future<void> sent) async {
@@ -244,16 +273,16 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
         if (actions.discuss) await _stop();
       case HermesRoomInfoAction.disband:
         if (!actions.manage) return;
-        try {
-          await _room.disband();
-          if (mounted) {
-            NavigationService.returnToPreviousPage(
-              fallback: Routes.hermesSessions,
-            );
-          }
-        } catch (error) {
-          _showError(error);
-        }
+        // The page closes with it, and may be another's as it is answered.
+        unawaited(
+          _tellRefusedDisband(
+            ProviderScope.containerOf(context, listen: false),
+            owner,
+            ref.read(hermesRoomProvider(widget.roomId)).room?.name ?? '',
+            _room.disband(),
+          ),
+        );
+        NavigationService.returnToPreviousPage(fallback: Routes.hermesSessions);
       case null:
         break;
     }

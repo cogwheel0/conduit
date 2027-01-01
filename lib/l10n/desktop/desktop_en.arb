@@ -7055,6 +7055,10 @@
   "@desktopSharedChatsNone": {
     "description": "Settings › Data Controls › Shared Chats in the desktop app, when the account has no share links."
   },
+  "desktopEmojiPanel": "Emoji & Symbols",
+  "@desktopEmojiPanel": {
+    "description": "VoiceOver name and tooltip of the button beside the field for a folder's icon, in the desktop app's Folder Settings. It opens the Mac's own panel, which the Edit menu calls Emoji & Symbols: use Apple's name for it."
+  },
   "desktopStatusEmoji": "Emoji",
   "@desktopStatusEmoji": {
     "description": "Label of the field for the emoji of the account's status, in the desktop app's Settings › Profile › Status (Open WebUI 0.13 statuses)."

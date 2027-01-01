@@ -12,6 +12,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2, isAuthenticatedProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -44,6 +45,8 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../../support/on_fake_time.dart';
+
+part 'chat_own_terminal_cases.dart';
 
 const _server = ServerConfig(
   id: 'server-1',
@@ -706,6 +709,8 @@ void main() {
       });
     });
   }
+
+  _ownTerminalTests(open, () => db);
 
   /// The tasks [turn] asks for on [server].
   Future<Object?> tasksOf(

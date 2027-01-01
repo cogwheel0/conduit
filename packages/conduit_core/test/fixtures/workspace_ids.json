@@ -1,0 +1,95 @@
+{
+  "about": "What an ID is made from a name while nobody has typed one: `id` of a model, a skill and a prompt's command, `toolId` of a tool.",
+  "cases": [
+    {
+      "name": "words",
+      "typed": "  Trail Notes 2 ",
+      "id": "trail-notes-2",
+      "toolId": "trail_notes_2"
+    },
+    {
+      "name": "signs are left out",
+      "typed": "Ünïcode & more!",
+      "id": "unicode--more",
+      "toolId": "unicode_more"
+    },
+    {
+      "name": "an accent",
+      "typed": "Café Guide 3.5",
+      "id": "cafe-guide-35",
+      "toolId": "cafe_guide_3_5"
+    },
+    {
+      "name": "a rare accent",
+      "typed": "Dvořák",
+      "id": "dvorak",
+      "toolId": "dvorak"
+    },
+    {
+      "name": "letters with a stroke",
+      "typed": "Żółw Łódź",
+      "id": "zolw-lodz",
+      "toolId": "zolw_lodz"
+    },
+    {
+      "name": "two accents on one letter",
+      "typed": "Đà Nẵng",
+      "id": "da-nang",
+      "toolId": "da_nang"
+    },
+    {
+      "name": "two letters in one",
+      "typed": "Ægir Øst Œuvre Straße",
+      "id": "aegir-ost-oeuvre-strasse",
+      "toolId": "aegir_ost_oeuvre_strasse"
+    },
+    {
+      "name": "accents written after their letter",
+      "typed": "Résumé",
+      "id": "resume",
+      "toolId": "resume"
+    },
+    {
+      "name": "hyphens and underscores",
+      "typed": "multi_word-name",
+      "id": "multi_word-name",
+      "toolId": "multi_word_name"
+    },
+    {
+      "name": "another script beside a word",
+      "typed": "調査 Bot",
+      "id": "-bot",
+      "toolId": "bot"
+    },
+    {
+      "name": "another script",
+      "typed": "調査",
+      "id": "",
+      "toolId": ""
+    },
+    {
+      "name": "words in another script",
+      "typed": "Мой бот",
+      "id": "",
+      "toolId": ""
+    },
+    {
+      "name": "signs alone",
+      "typed": "- _",
+      "id": "",
+      "toolId": ""
+    },
+    {
+      "name": "a digit first",
+      "typed": "3D tools",
+      "id": "3d-tools",
+      "toolId": "_3d_tools"
+    },
+    {
+      "name": "nothing",
+      "typed": "  ",
+      "id": "",
+      "toolId": ""
+    }
+  ]
+}

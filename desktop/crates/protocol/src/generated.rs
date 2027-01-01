@@ -8131,6 +8131,12 @@ pub struct ComposerOptions {
     /// terminal can be chosen, as in a new chat in which an agent was only picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_terminal: Option<FolderTerminal>,
+    /// The terminal the saved chat is on where each chat has its own (Open WebUI
+    /// 0.13.4 and later): the Terminal section ticks it, and `terminal.select` from
+    /// the chat changes that chat's alone. Null where `terminal.servers` says it
+    /// for all: in a new chat, on an older server, and under `folderTerminal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_terminal: Option<ChatTerminal>,
 }
 
 impl Default for ComposerOptions {
@@ -8168,6 +8174,7 @@ impl Default for ComposerOptions {
             own_effort_control: Default::default(),
             chat_in_folder: Default::default(),
             folder_terminal: None,
+            chat_terminal: None,
         }
     }
 }
@@ -8238,6 +8245,16 @@ pub struct ComparisonFeaturesDto {
     pub web_search: Vec<String>,
     #[serde(default)]
     pub images: Vec<String>,
+}
+
+/// The terminal a chat is on (`ComposerOptions.chatTerminal`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatTerminal {
+    /// As `terminal.select` names it; null for none, and for one that the account
+    /// can't use or that is gone: its turns name none then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 /// The one machine a chat's turns run on: the one its folder fixes, or its coding
@@ -20268,6 +20285,10 @@ pub struct TerminalServerDto {
     /// Tether: listed under Your Devices.
     #[serde(default)]
     pub device: bool,
+    /// For the terminal page alone: one of the account's own, which its server
+    /// takes for no chat any more (Open WebUI 0.13.4).
+    #[serde(default)]
+    pub page_only: bool,
 }
 
 fn default_terminal_server_dto_kind() -> String {
@@ -20303,7 +20324,8 @@ pub struct TerminalSelect {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_id: Option<String>,
     /// The chat it is selected from, empty for none: a server that needs a
-    /// saved chat is selected from a saved one only.
+    /// saved chat is selected from a saved one only. Where each chat has its own
+    /// (`ComposerOptions.chatTerminal`), a saved one's is that chat's alone.
     #[serde(default)]
     pub scope_id: String,
 }
@@ -33921,6 +33943,7 @@ pub mod conformance {
         "ChatSystemPrompt",
         "ChatTagEdit",
         "ChatTaskDto",
+        "ChatTerminal",
         "ChatTree",
         "ChatTreeNode",
         "ChatUsageDto",
@@ -34844,6 +34867,7 @@ pub mod conformance {
             "ChatSystemPrompt" => roundtrip::<super::ChatSystemPrompt>(json),
             "ChatTagEdit" => roundtrip::<super::ChatTagEdit>(json),
             "ChatTaskDto" => roundtrip::<super::ChatTaskDto>(json),
+            "ChatTerminal" => roundtrip::<super::ChatTerminal>(json),
             "ChatTree" => roundtrip::<super::ChatTree>(json),
             "ChatTreeNode" => roundtrip::<super::ChatTreeNode>(json),
             "ChatUsageDto" => roundtrip::<super::ChatUsageDto>(json),
@@ -35776,6 +35800,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2bf6fecc4cb7, // dto ChatSystemPrompt
     0x3661b9d7d6f5, // dto ChatTagEdit
     0x5a753d68e806, // dto ChatTaskDto
+    0x24ef0cba887e, // dto ChatTerminal
     0x19878f0e3214, // dto ChatTree
     0xbc03ff00ca72, // dto ChatTreeNode
     0x79a7edbafc5d, // dto ChatUsageDto
@@ -35787,7 +35812,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x9ca38fe65eeb, // dto ComposerOptions
+    0x685987307ac5, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0xdd7e81171b16, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
@@ -36315,7 +36340,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x29b4f54234c3, // dto TerminalPreview
     0xa39aef50716f, // dto TerminalScope
     0xc06b0dcbce08, // dto TerminalSelect
-    0x7cd119d5d2d5, // dto TerminalServerDto
+    0x595d4679c7f4, // dto TerminalServerDto
     0x3b1cba052c34, // dto TerminalServers
     0x6b7f387783df, // dto TerminalShellDto
     0x479ab655e0a5, // dto TerminalShellRef

@@ -195,4 +195,30 @@ void main() {
       check(await handed()).deepEquals(['given Now']);
     },
   );
+
+  test('over the sheet, too, nothing is said that is no longer meant', () async {
+    const alerts = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.conduit.NativeSheetHostApi.presentAlert',
+      NativeSheetHostApi.pigeonChannelCodec,
+    );
+    final said = <String>[];
+    messenger.setMockDecodedMessageHandler<Object?>(alerts, (message) async {
+      final request = (message! as List<Object?>).single!;
+      said.add((request as PlatformNativeSheetAlertRequest).title);
+      return <Object?>['ok'];
+    });
+    addTearDown(
+      () => messenger.setMockDecodedMessageHandler<Object?>(alerts, null),
+    );
+    bridge
+      ..debugIsIOSOverride = true
+      ..debugSettingsSheetOpen = true;
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final surface = container.read(settingsSurfaceProvider);
+    await surface.say(_l10n, 'Not meant', whileMeant: () => false);
+    await surface.say(_l10n, 'Meant', whileMeant: () => true);
+    check(said).deepEquals(['Meant']);
+  });
 }

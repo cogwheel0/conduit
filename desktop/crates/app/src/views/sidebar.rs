@@ -112,6 +112,8 @@ pub enum HermesFilter {
     /// Scheduled agents' runs among the conversations (the app's setting,
     /// as Settings › Hermes Agent and the phone have it).
     ScheduledRuns,
+    /// The conversations by project, not by date (the app's setting too).
+    Projects,
 }
 
 /// A choice of the Chats heading's menu: which chats the account's Chats section shows.
@@ -192,7 +194,9 @@ mod empty_list;
 mod folder_empty;
 mod folder_menu;
 mod hermes_commands;
+mod hermes_filters;
 mod hermes_footer;
+mod hermes_projects;
 mod name_refused;
 mod schedules;
 use area_hint::{area_hint_button, area_hint_text};
@@ -1546,6 +1550,7 @@ impl SidebarView {
                 .as_ref()
                 .map(|l| l.connections.len())
                 .unwrap_or(0);
+            let connection_id = self.hermes_connection_id(cx);
             let area_lists = AreaLists {
                 notes: lists.notes.as_deref(),
                 channels: lists.channels.as_deref(),
@@ -1561,6 +1566,9 @@ impl SidebarView {
                 rooms_failed: hermes_rooms.rooms_missing(),
                 collapsed: sections.collapsed_keys(),
                 hermes_archived: self.hermes_archived(cx),
+                closed_projects: connection_id
+                    .as_deref()
+                    .and_then(|id| sections.closed_projects(id)),
                 hermes_links: self.areas(cx).contains(&Area::Chats),
             };
             let parts = ChatParts {
@@ -2337,6 +2345,11 @@ impl SidebarView {
                     )
                     .into_any_element()
             }
+            SidebarItem::HermesProject(p) => self.hermes_project(p, t, window, cx),
+            SidebarItem::AreaHint {
+                hint: AreaHint::ProjectsTooOld,
+                ..
+            } => hermes_projects::too_old_row(&l, t),
             SidebarItem::AreaHint { area, hint } => {
                 let text = area_hint_text(*area, *hint, &l);
                 let retry = !matches!(hint, AreaHint::Loading | AreaHint::Empty);
@@ -3492,42 +3505,6 @@ impl SidebarView {
             .is_some_and(|id| self.stores.sections.read(cx).shows_hermes_archived(&id))
     }
 
-    /// What Hermes's filter menu offers and ticks, in its order. Show
-    /// Archived is kept per connection: offered once the one in use is
-    /// known.
-    pub fn hermes_filters(&self, cx: &App) -> Vec<(HermesFilter, bool)> {
-        let archived = self
-            .hermes_connection_id(cx)
-            .is_some()
-            .then(|| (HermesFilter::Archived, self.hermes_archived(cx)));
-        let runs = (
-            HermesFilter::ScheduledRuns,
-            self.stores
-                .app_settings
-                .read(cx)
-                .settings()
-                .hermes_show_scheduled_sessions,
-        );
-        archived.into_iter().chain([runs]).collect()
-    }
-
-    /// A filter menu item: Show Archived for this connection's list; Show
-    /// Scheduled Runs as Settings › Hermes Agent sets it.
-    pub fn set_hermes_filter(&mut self, filter: HermesFilter, on: bool, cx: &mut Context<Self>) {
-        match filter {
-            HermesFilter::Archived => {
-                if let Some(id) = self.hermes_connection_id(cx) {
-                    self.stores
-                        .sections
-                        .update(cx, |s, cx| s.set_hermes_archived(&id, on, cx));
-                }
-            }
-            HermesFilter::ScheduledRuns => {
-                crate::views::settings::hermes::set_show_scheduled_runs(&self.stores, on, cx)
-            }
-        }
-    }
-
     /// Hermes's filter menu, under its button.
     /// The menu of Hermes's Conversations heading: its filters, then Mark
     /// All as Read where the Hermes server keeps read state.
@@ -3556,6 +3533,7 @@ impl SidebarView {
                     let label = match filter {
                         HermesFilter::Archived => l.desktop_hermes_show_archived(),
                         HermesFilter::ScheduledRuns => l.hermes_show_scheduled_runs(),
+                        HermesFilter::Projects => l.hermes_group_by_project(),
                     };
                     menu.menu_with_check(label, on, Box::new(HermesListFilter { filter, on: !on }))
                 }
@@ -3638,7 +3616,7 @@ impl SidebarView {
     }
 
     /// Opens what holds Hermes session `session`'s row: Pinned, or its
-    /// date under Conversations; Archived, ticked, for an archived one.
+    /// date or project under Conversations; Archived, ticked, for an archived one.
     /// `false` when it cannot yet: Show Archived is kept per connection,
     /// so an archived session waits for the connection in use to be known.
     fn open_hermes_section_of(
@@ -3654,6 +3632,8 @@ impl SidebarView {
             vec![HermesGroup::Archived.key().into()]
         } else if session.pinned {
             vec![Section::HermesPinned.key()]
+        } else if self.open_hermes_project_of(&session.id, cx) {
+            vec![HermesGroup::Conversations.key().into()]
         } else {
             let now = list_now();
             let date = self.stores.areas.read(cx).hermes.as_ref().and_then(|h| {
@@ -4659,6 +4639,7 @@ impl SidebarView {
             ListMove::ToggleArea(area) => self.toggle_area(area, cx),
             ListMove::ToggleGroup(group) => self.toggle_group(group, cx),
             ListMove::ToggleHermesGroup(group) => self.toggle_hermes_group(group, cx),
+            ListMove::ToggleHermesProject(id) => self.toggle_hermes_project(id.as_deref(), cx),
             ListMove::ToggleSection(section) => {
                 let key = section.key();
                 self.stores
@@ -4729,6 +4710,7 @@ impl SidebarView {
             Some(KeyRow::Area(area)) => self.toggle_area(area, cx),
             Some(KeyRow::Group(group)) => self.toggle_group(group, cx),
             Some(KeyRow::HermesGroup(group)) => self.toggle_hermes_group(group, cx),
+            Some(KeyRow::HermesProject(id)) => self.toggle_hermes_project(id.as_deref(), cx),
             Some(KeyRow::Section(section)) => {
                 let key = section.key();
                 self.stores
@@ -6371,6 +6353,7 @@ fn header_gap(item: &SidebarItem, previous: Option<&SidebarItem>) -> f32 {
         item,
         SidebarItem::Header(..)
             | SidebarItem::HermesGroup { .. }
+            | SidebarItem::HermesProject(_)
             | SidebarItem::AreaHeader { .. }
             | SidebarItem::GroupHeader { .. }
     );
@@ -6431,7 +6414,8 @@ fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitThe
         SidebarItem::Header(..)
         | SidebarItem::AreaHeader { .. }
         | SidebarItem::GroupHeader { .. }
-        | SidebarItem::HermesGroup { .. } => {
+        | SidebarItem::HermesGroup { .. }
+        | SidebarItem::HermesProject(_) => {
             t.metrics.section_height + 1. + header_gap(item, previous)
         }
         SidebarItem::Folder { .. } | SidebarItem::NewFolder { .. } => {
@@ -6442,7 +6426,7 @@ fn row_height(item: &SidebarItem, previous: Option<&SidebarItem>, t: &ConduitThe
         SidebarItem::Top { row: top, .. } if *top == TopRow::HermesJobs => row + DETAIL_LINE,
         SidebarItem::Hint(_) => 52.,
         SidebarItem::AreaHint {
-            hint: AreaHint::SignedOut,
+            hint: AreaHint::SignedOut | AreaHint::ProjectsTooOld,
             ..
         } => row * 2.,
         _ => row,
@@ -6818,6 +6802,7 @@ mod selection_tests {
     mod footer_ring;
     mod generate_title;
     mod hermes_footer;
+    mod hermes_projects;
     mod more_menu_cases;
     mod name_field;
     mod not_reached;
@@ -10307,6 +10292,7 @@ mod selection_tests {
             kind: "system".into(),
             requires_saved_chat,
             device: false,
+            page_only: false,
         };
         let click = |vcx: &mut VisualTestContext| {
             stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));

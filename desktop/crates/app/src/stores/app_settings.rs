@@ -42,6 +42,8 @@ pub struct AppSettingsStore {
     /// Show Scheduled Runs changes asked so far: a refusal is said only
     /// while no newer change of it was asked.
     pub scheduled_runs_writes: u64,
+    /// The same for Group by Project.
+    pub group_by_project_writes: u64,
     _fetch: Option<Task<()>>,
     _health: Option<Task<()>>,
 }
@@ -100,6 +102,7 @@ impl AppSettingsStore {
             error: None,
             generation: 0,
             scheduled_runs_writes: 0,
+            group_by_project_writes: 0,
             _fetch: None,
             _health: None,
         }

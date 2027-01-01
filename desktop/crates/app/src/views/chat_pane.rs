@@ -62,6 +62,7 @@ use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
 use crate::stores::session::SessionEvent;
+use crate::stores::toasts::Whose;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
@@ -1391,27 +1392,40 @@ impl ChatPane {
             && self.saves(cx)
             && self.chat.as_ref().is_some_and(|c| {
                 let s = c.store.read(cx);
-                s.is_temporary() && !s.messages().is_empty() && !s.is_streaming()
+                s.is_temporary()
+                    && !s.messages().is_empty()
+                    && !s.is_streaming()
+                    && !self.composer_store.read(cx).is_saving(s.chat_id())
             })
     }
 
     /// Save Chat: the open temporary chat becomes a stored one, and stays
-    /// open under its new id. A chat opened meanwhile stays instead.
+    /// open under its new id. A chat opened meanwhile stays instead. All of it goes to
+    /// the server, which can take its time.
     pub fn save_temporary(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(chat) = &self.chat else {
             return;
         };
         let from = chat.store.read(cx).chat_id().to_string();
+        let toasts = self.stores.toasts.clone();
+        let (about, text) = (format!("save:{from}"), cx.l10n().desktop_saving());
+        let saving = toasts.update(cx, |t, cx| t.start(&about, Whose::Account, text, cx));
+        let Some(saving) = saving else {
+            return;
+        };
         let task = chat.store.update(cx, |s, cx| s.save_temporary(cx));
         let asked = self.asked_under(cx);
         let words = self.composer.read(cx).text(cx);
         self.composer_store
             .update(cx, |c, _| c.saving(&from, &words));
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let saved = task.await;
+            toasts.update(cx, |t, cx| t.done(saving, cx));
             let _ = this.update(cx, |p, cx| {
                 let Some(saved) = saved else {
                     p.composer_store.update(cx, |c, cx| c.not_saved(&from, cx));
+                    cx.notify();
                     return;
                 };
                 let shown = p.chat.as_ref().map(|c| c.store.read(cx).chat_id());
@@ -3905,7 +3919,10 @@ impl ChatPane {
             .read(cx)
             .settings()
             .computer_enabled;
-        let selected = self.stores.areas.read(cx).terminal_selected.clone();
+        let selected = match &self.composer_store.read(cx).options.chat_terminal {
+            Some(own) => own.id.clone(),
+            None => self.stores.areas.read(cx).terminal_selected.clone(),
+        };
         let key = (chat_id.clone(), enabled, selected, self.computer_revision);
         if self.computer_key.as_ref() == Some(&key) {
             return;
@@ -4227,13 +4244,21 @@ impl ChatPane {
             .list_answered()
             .then(|| composer.selected_model().map(|m| m.id.clone()))
             .flatten();
-        let Some(task) = chat.store.update(cx, |s, cx| s.compact(model, cx)) else {
+        let toasts = self.stores.toasts.clone();
+        let about = format!("compact:{}", chat.store.read(cx).chat_id());
+        let running = l10n.desktop_compact_running();
+        let under_way = toasts.update(cx, |t, cx| t.start(&about, Whose::Account, running, cx));
+        let Some(under_way) = under_way else {
             return;
         };
-        self.toast(NoticeLevel::Info, l10n.desktop_compact_running(), cx);
+        let Some(task) = chat.store.update(cx, |s, cx| s.compact(model, cx)) else {
+            toasts.update(cx, |t, cx| t.done(under_way, cx));
+            return;
+        };
         let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
+            toasts.update(cx, |t, cx| t.done(under_way, cx));
             let _ = this.update(cx, |this, cx| {
                 if this.stores.accounts.read(cx).is_another(&asked) {
                     return;

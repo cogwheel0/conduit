@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/integrations/views/personal_connection_messages.dart';
 import 'package:conduit/features/settings/pages/personal_connection_settings_pages.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
@@ -827,6 +828,68 @@ void main() {
       expect(rig.closed, isEmpty);
     });
 
+    test('once another account is signed in, Delete deletes nothing and says why', () async {
+      final rig = await pump();
+      await rig.open(_alpha);
+      final writes = rig.writes.length;
+
+      rig.current = false;
+      await rig.change(_row('delete'));
+
+      expect(rig.writes, hasLength(writes));
+      expect(rig.closed, isEmpty);
+      expect(
+        rig.titles(_alpha),
+        contains(
+          personalConnectionSaveError(
+            _l10n,
+            const PersonalConnectionsOwnerChanged(),
+          ),
+        ),
+      );
+    });
+
+    test('one without a key stays gone while it is deleted, though another '
+        'before it has gone', () async {
+      final rig = await pump();
+      Map<String, dynamic> keyless(String name) =>
+          _tool('', name, url: 'https://$name.example')..remove('id');
+      final both = [keyless('reef'), keyless('kelp')];
+      List<String> listed(List<Map<String, dynamic>> list) =>
+          buildPersonalConnectionsPage(
+            _l10n,
+            PersonalConnectionsListState(
+              advanced: true,
+              snapshot: PersonalConnectionsSnapshot(
+                session: rig.container.read(personalConnectionsSessionProvider)!,
+                serverId: 'server-1',
+                accountName: 'Alex',
+                toolServers: [
+                  for (var i = 0; i < list.length; i++)
+                    PersonalConnectionEntry(
+                      kind: _tools,
+                      index: i,
+                      identity: personalConnectionIdentity(_tools, list, i),
+                      raw: list[i],
+                      list: list,
+                    ),
+                ],
+                terminals: const [],
+              ),
+              leaving: {
+                (
+                  kind: _tools,
+                  identity: personalConnectionIdentity(_tools, both, 1),
+                ),
+              },
+            ),
+          ).sections.expand((s) => s.items).map((row) => row.title).toList();
+      for (final list in [both, [both[1]]]) {
+        expect(listed(list), isNot(contains('kelp')));
+      }
+      expect(listed(both), contains('reef'));
+    });
+
     test('a form opened before any account loaded acts only for the '
         'one that filled it', () async {
       final rig = await pump(signedOut: true);
@@ -885,6 +948,25 @@ void main() {
       ]);
       expect(rig.storedTools, isEmpty);
       expect(rig.closed, [_alpha]);
+    });
+
+    test('a deleted one and its page are gone at once, and it is listed again '
+        'where that is refused', () async {
+      final rig = await pump();
+      await rig.open(_list);
+      await rig.open(_alpha);
+      rig.server
+        ..refusePosts = 1
+        ..gateFirstPost();
+      await rig.change(_row('delete'));
+      await rig.server.postEntered.future;
+      expect(rig.closed, [_alpha]);
+      expect(rig.row(_list, _alpha), isNull);
+
+      rig.server.releasePost.complete();
+      await rig.settle(Future<void>.value());
+      expect(rig.row(_list, _alpha), isNotNull);
+      expect(rig.storedTools, hasLength(1));
     });
 
     test('an editor left keeps nothing that was typed, the key '

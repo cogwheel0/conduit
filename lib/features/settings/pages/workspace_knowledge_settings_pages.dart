@@ -1387,7 +1387,6 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
     switch (field) {
       case 'name' || 'description' || 'max-count' || 'max-size'
           when value is String && !editor.fieldsReadOnly && !editor.busy:
-        final wasDirty = editor.dirty;
         switch (field) {
           case 'name':
             editor.name = value;
@@ -1398,8 +1397,10 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
           default:
             editor.maxFileSize = value;
         }
+        // Each text is drawn: several handed over at once wait their turn, and the
+        // page drawn for one still says of the others what it said before.
         editor.dirty = true;
-        if (!wasDirty) await _applyEditor(l10n, editor, withPages: false);
+        await _applyEditor(l10n, editor, withPages: false);
       case 'save':
         await _save(l10n, editor);
       case 'export':
@@ -1451,15 +1452,12 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
         );
         final draft = editor.forms[pageId];
         if (draft == null || draft.busy) return true;
-        final wasEdited = draft.edited;
         if (field == 'form-name') {
           draft.name = value;
         } else {
           draft.content = value;
         }
-        if (wasEdited != draft.edited) {
-          await _applyForm(l10n, editor, form.kind, form.target);
-        }
+        await _applyForm(l10n, editor, form.kind, form.target);
       case 'form-done':
         final form = parseWorkspaceFormExtra(row.extra);
         if (form != null) {

@@ -244,6 +244,46 @@ void _startedTurnCases(
     });
   }
 
+  for (final (hears, says) in <(String, Object? Function()?)>[
+    ('refuses the Stop', () => throw const _Refusal(-32000, 'busy')),
+    (
+      'is out of reach',
+      () {
+        scheduleMicrotask(
+          () => gateway().incoming.addError(StateError('dropped')),
+        );
+        return _Authority.silent;
+      },
+    ),
+    ('stops', null),
+  ]) {
+    test('sent from here ends at the press, and says '
+        '${says == null ? 'nothing' : 'that its end is not known'} where Hermes '
+        '$hears', () async {
+      open(_NativeHermesChat.new);
+      await service().readQueue('local-1');
+      durableSend(app, 'When does the ferry go?', null).ignore();
+      await _settle();
+      await pumpEventQueue();
+      turn('message.start', 'adm-1');
+      turn('message.delta', 'adm-1', {'text': 'At '});
+      await _settle();
+      if (says != null) {
+        gateway().handler = (method, params) => method == 'prompt.cancel'
+            ? says()
+            : gateway().defaults(method, params);
+      }
+      await app.read(stopGenerationSettledProvider)();
+      check(shown().last).equals(('assistant', 'At ', false));
+      await _settle();
+      await pumpEventQueue();
+      check(gateway().calls('prompt.cancel')).isNotEmpty();
+      check(app.read(chatMessagesProvider).last.error?.turnMayHaveRun ?? false)
+          .equals(says != null);
+      check(app.read(hermesStopsRefusedProvider)).equals(0);
+    });
+  }
+
   test('that began by itself is stopped by Stop', () async {
     open(_NativeHermesChat.new);
     await service().readQueue('local-1');

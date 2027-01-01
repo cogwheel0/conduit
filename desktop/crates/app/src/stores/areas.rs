@@ -885,6 +885,7 @@ mod tests {
                 kind: "system".into(),
                 requires_saved_chat: true,
                 device: false,
+                page_only: false,
             }],
             selected_id: None,
         });

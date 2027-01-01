@@ -21,12 +21,14 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import '../../terminal/providers/terminal_providers.dart';
 import '../../terminal/widgets/terminal_section_components.dart'
     show chatMachineNote;
 
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
@@ -383,7 +385,7 @@ class _ComposerAttachmentKeyboardState
 
     final selectedToolIds = widget.localAttachmentsOnly
         ? const <String>[]
-        : ref.watch(selectedToolIdsProvider);
+        : ref.watch(toolIdsInUseProvider);
     final selectedTerminalId = restrictedMode
         ? null
         : ref.watch(selectedTerminalIdProvider);
@@ -467,6 +469,9 @@ class _ComposerAttachmentKeyboardState
                   l10n: l10n,
                   availableTools: tools,
                   selectedToolIds: selectedToolIds,
+                  restingTools: directMode
+                      ? restingComposerTools(l10n, ref.watch)
+                      : const {},
                 );
                 if (toolItems.isEmpty && deviceTerminals.isEmpty) {
                   return [_buildInfoCard(l10n.noToolsAvailable)];
@@ -555,7 +560,7 @@ class _ComposerAttachmentKeyboardState
                 // A device's terminals are listed with its tools, above.
                 final terminalTiles = availableTerminalServersAsync!.maybeWhen(
                   data: (servers) => [
-                    for (final server in servers)
+                    for (final server in terminalsForChat(ref.watch, servers))
                       if (!server.isTetherDevice) terminalTile(server),
                   ],
                   orElse: () => const <Widget>[],

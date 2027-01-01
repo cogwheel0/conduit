@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_events_watcher.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
@@ -29,6 +30,8 @@ import 'event_bus.dart';
 import 'https_only_args.dart';
 import 'settled.dart';
 import 'terminal_model_scope.dart';
+
+part 'terminals_service_chats.dart';
 
 /// The chat scope the terminal page uses when no chat is open, as mobile's
 /// sidebar terminal does.
@@ -126,7 +129,8 @@ final class TerminalsService {
     this._container, {
     EventBus? events,
     Future<String> Function(String? chatId)? modelFor,
-    Future<({String? id, bool unread})> Function(String chatId)? fixedMachineOf,
+    Future<({String? id, bool unread, bool own})> Function(String chatId)?
+    fixedMachineOf,
   }) : _events = events,
        _modelFor = modelFor,
        _fixedMachineOf = fixedMachineOf {
@@ -147,7 +151,7 @@ final class TerminalsService {
   final ProviderContainer _container;
   final EventBus? _events;
   final Future<String> Function(String? chatId)? _modelFor;
-  final Future<({String? id, bool unread})> Function(String chatId)?
+  final Future<({String? id, bool unread, bool own})> Function(String chatId)?
   _fixedMachineOf;
   late final ProviderSubscription<Object?> _accountWatch;
 
@@ -220,17 +224,8 @@ final class TerminalsService {
     final servers = scopeId.trim().isEmpty
         ? await _windowServers()
         : await _available(scopeId);
-    final held = await _fixedMachineOf?.call(scopeId.trim());
-    final fixed = held?.id;
-    final selected = held?.unread ?? false
-        ? null
-        : fixed == null
-        ? pickedTerminalServer(
-            servers,
-            _container.read(selectedTerminalIdProvider),
-            letGo: _container.read(terminalPicksProvider),
-          )
-        : servers.where((server) => server.isNamed(fixed)).firstOrNull;
+    final selected = await _selectedIn(scopeId.trim(), servers);
+    final ownRemoved = _container.read(ownConnectionsRemovedProvider);
     return TerminalServers(
       servers: <TerminalServerDto>[
         for (final server in servers)
@@ -241,6 +236,7 @@ final class TerminalsService {
             requiresSavedChat:
                 server.requiresSavedChatContext || server.needsModel,
             device: server.isTetherDevice,
+            pageOnly: server.isDirect && ownRemoved,
           ),
       ],
       selectedId: selected?.selectionId,
@@ -257,6 +253,11 @@ final class TerminalsService {
   }) async {
     final session = _session();
     _service();
+    final chat = scopeId.trim();
+    if (isSavedTerminalChatScopeId(chat) &&
+        _container.read(chatsHaveTheirOwnTerminalProvider)) {
+      return _selectFor(chat, serverId, session);
+    }
     final selection = _container.read(selectedTerminalIdProvider.notifier);
     var taken = false;
     // Before anything is read: a message sent right after goes with it.

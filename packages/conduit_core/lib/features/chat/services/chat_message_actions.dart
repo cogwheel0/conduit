@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
@@ -33,7 +34,6 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
-import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -594,7 +594,7 @@ Future<bool> _resendEdited(
         .setMessages(keep);
     cut = ref.read(chatMessagesProvider) as List<ChatMessage>;
     cutFor = captureChatSendOwner(ref);
-    final toolIds = ref.read(selectedToolIdsProvider) as List<String>;
+    final toolIds = ref.read(toolIdsInUseProvider) as List<String>;
     await durableSend(
       ref,
       text,

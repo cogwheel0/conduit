@@ -5,12 +5,12 @@ import 'dart:math';
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/computer_port_access.dart';
 import 'package:conduit_core/features/terminal/services/computer_service.dart';
 import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
-import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -79,7 +79,7 @@ final class ComputerRpcService {
   ComputerRpcService(
     this._container, {
     Future<String> Function(String? chatId)? modelFor,
-    Future<({String? id, bool unread})> Function(String chatId)? fixedMachineOf,
+    Future<({String? id, bool unread, bool own})> Function(String chatId)? fixedMachineOf,
     TerminalsService? terminals,
   }) : _modelFor = modelFor,
        _fixedMachineOf = fixedMachineOf,
@@ -98,7 +98,7 @@ final class ComputerRpcService {
 
   final ProviderContainer _container;
   final Future<String> Function(String? chatId)? _modelFor;
-  final Future<({String? id, bool unread})> Function(String chatId)?
+  final Future<({String? id, bool unread, bool own})> Function(String chatId)?
   _fixedMachineOf;
   final TerminalsService? _terminals;
   late final ProviderSubscription<Object?> _accountWatch;
@@ -175,7 +175,8 @@ final class ComputerRpcService {
     final held = await _fixedMachineOf?.call(scope);
     if (held?.unread ?? false) return null;
     final fixed = held?.id;
-    final selected = fixed ?? _container.read(selectedTerminalIdProvider);
+    if (fixed == null && (held?.own ?? false)) return null;
+    final selected = fixed ?? selectedTerminalIdForChat(_container.read);
     if (selected == null) return null;
     final terminal = _container.read(terminalServiceProvider);
     if (terminal == null) return null;
