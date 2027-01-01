@@ -46,7 +46,6 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::date_picker::{PickerSpec, pick, wall_of};
 use crate::stores::chat::{AccountMark, ChatStore, HeldEdits, PromptGiven};
-use crate::views::approvals::folded::unconfirmed_words;
 use crate::views::approvals::{ApprovalsView, tool_question};
 use crate::views::chat::elicitation::dates::{self, DateAct, OnDate};
 use crate::views::chat::elicitation::{self, ElicitDraft};
@@ -129,6 +128,8 @@ pub struct PromptCard {
     other: Entity<InputState>,
     /// The last prompt drawn, shown while its card leaves.
     last: Option<ChatPromptDto>,
+    /// How it was drawn then.
+    look: fold::Look,
     /// The prompt and question whose own words the Other field holds.
     other_for: Option<(String, usize)>,
     /// What an MCP server's form holds so far.
@@ -190,6 +191,7 @@ impl PromptCard {
             answers: HashMap::new(),
             other,
             last: None,
+            look: fold::Look::default(),
             other_for: None,
             elicit: None,
             _elicit_inputs: Vec::new(),
@@ -777,7 +779,8 @@ impl Render for PromptCard {
                 && let Some(last) = self.last.clone()
             {
                 // Leaving: the last card, as it was, its buttons shielded.
-                let card = self.card(&last, &l10n, window, cx).room(self.room);
+                let look = self.look.clone();
+                let card = self.drawn_as(&last, look, &l10n, window, cx);
                 let card = div()
                     .relative()
                     .w_full()
@@ -796,40 +799,9 @@ impl Render for PromptCard {
             self.load_other(&prompt, window, cx);
         }
         self.last = Some(prompt.clone());
-        let (busy, unsure, failed, invalid) = self
-            .store
-            .as_ref()
-            .map(|s| {
-                let s = s.read(cx);
-                let invalid = s.prompt_invalid.clone();
-                (s.prompt_busy, s.prompt_unsure, s.prompt_failed, invalid)
-            })
-            .unwrap_or_default();
-        let folded =
-            (self.fold(cx)).map(|(given, unsure)| self.folded(&prompt, &given, unsure, &l10n, cx));
-        let mut card = match folded {
-            Some(card) => card,
-            None => self.card(&prompt, &l10n, window, cx),
-        }
-        .room(self.room);
-        let unsure = unsure && !busy;
-        if unsure {
-            let mut words = unconfirmed_words(true, &l10n);
-            if failed {
-                words = format!("{words}\n{}", l10n.libre_chat_answer_failed());
-            }
-            card = card.alert(words);
-        } else if busy {
-            card = card.note(l10n.prompt_answer_sending());
-        } else if prompt.reconnecting {
-            card = card.note(l10n.computer_reconnecting());
-        } else if failed {
-            card = card.note(l10n.desktop_approval_failed());
-        } else if let (Some(field), Some(form)) = (invalid, &prompt.elicitation) {
-            card = card.alert(
-                l10n.desktop_elicitation_invalid_value(&elicitation::field_title(form, &field)),
-            );
-        }
+        self.look = self.look_now(&prompt, &l10n, cx);
+        let look = self.look.clone();
+        let card = self.drawn_as(&prompt, look, &l10n, window, cx);
         let card: AnyElement = div()
             .id("chat-prompt")
             .tab_group()

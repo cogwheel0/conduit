@@ -3,7 +3,7 @@
 //! goes then.
 
 use super::*;
-use crate::stores::ui_requests::{Unconfirmed, is_hermes_question, unconfirmed};
+use crate::stores::ui_requests::{ClarifyQuestion, Unconfirmed, is_hermes_question, unconfirmed};
 
 /// What a card says where nothing is known of its answer.
 pub fn unconfirmed_words(again: bool, l10n: &L10n) -> String {
@@ -26,6 +26,16 @@ pub fn send_again(id: &str, l10n: &L10n, on_click: impl Fn(&mut App) + 'static) 
     .on_click(Rc::new(
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| on_click(cx),
     ))
+}
+
+/// Whether the card of `top` folds with the press: a question's does, but for one of
+/// several of LibreChat's that the next follows, as they are sent together.
+fn folds_at_once(top: &UiRequest) -> bool {
+    is_hermes_question(top)
+        || matches!(
+            card(top),
+            Card::LibreChatQuestion(q) if q.progress.is_none_or(|(index, count)| index == count)
+        )
 }
 
 /// What a folded card shows.
@@ -90,7 +100,7 @@ impl ApprovalsView {
         cx: &App,
     ) -> Option<Folded> {
         let last = unconfirmed(top);
-        if last.is_none() && !(answering && is_hermes_question(top)) {
+        if last.is_none() && !(answering && folds_at_once(top)) {
             return None;
         }
         let (title, answer, icon) = self.folded_to(top, last.as_ref(), l10n, cx)?;
@@ -193,9 +203,25 @@ impl ApprovalsView {
                 let title = l10n.libre_chat_approval_run(&librechat_tool_name(&t.tool));
                 (title, label, IconName::Bot)
             }
-            Card::LibreChatQuestion(q) => (q.question.text, given, IconName::MessageSquare),
+            Card::LibreChatQuestion(q) => {
+                let answer = given.or_else(|| self.words_for(&q.question, cx));
+                (q.question.text, answer, IconName::MessageSquare)
+            }
             _ => return None,
         })
+    }
+
+    /// What is picked or typed for LibreChat's `question`, whose choices go by their place.
+    fn words_for(&self, question: &ClarifyQuestion, cx: &App) -> Option<String> {
+        let (draft, typed) = self.draft_of(question, cx);
+        let picked: Vec<_> = (question.choices.iter())
+            .filter(|choice| draft.choices.contains(&choice.value))
+            .map(|choice| choice.label.clone())
+            .collect();
+        if picked.is_empty() {
+            return draft.answer(question, &typed);
+        }
+        Some(picked.join(", "))
     }
 
     /// Sends the last answer to `request_id` once more.
@@ -309,6 +335,58 @@ mod tests {
         ask(&b, asked(failed), vcx);
         let both = format!("{unsure}\nCouldn't send your answer. Try again.");
         assert_eq!(shown(&b, vcx), Some((white, both, true)));
+    }
+
+    /// A question of LibreChat's folds to what was picked or typed, too; one that another
+    /// follows is not sent yet, and stays as it is.
+    #[gpui_kit::test]
+    fn a_librechat_question_folds_to_its_answer(cx: &mut TestAppContext) {
+        let (b, vcx) = bench(cx);
+        (b.stores.navigation).update(vcx, |n, cx| n.open("chat-a", cx));
+        let trails = json!([
+            {"label": "North Ridge", "value": "north"},
+            {"label": "Lake Loop", "value": "lake"},
+            {"label": "Old Mill", "value": "mill"},
+        ]);
+        for (id, progress, options, answer) in [
+            ("q1", None, trails.clone(), Some("North Ridge, Lake Loop")),
+            ("q2", Some("2/2"), json!([]), Some("Ridge")),
+            ("q3", Some("1/2"), trails, None),
+        ] {
+            let detail = json!({
+                "question": "Which trails?", "options": options,
+                "multiSelect": answer != Some("Ridge"),
+            });
+            let mut question = request(id, UiRequestKind::LibreChatQuestion, detail);
+            question
+                .message_args
+                .insert("chatId".into(), "chat-a".into());
+            if let Some(progress) = progress {
+                question
+                    .message_args
+                    .insert("progress".into(), progress.into());
+            }
+            ask(&b, question, vcx);
+            assert_eq!(shown(&b, vcx), None, "{id}");
+            let field = (b.view).read_with(vcx, |v, _| v.clarify_inputs.values().next().cloned());
+            b.view.update_in(vcx, |v, window, cx| match &field {
+                Some(field) => field.update(cx, |i, cx| i.set_value("Ridge", window, cx)),
+                None => {
+                    v.pick(0, "1".into(), window, cx);
+                    v.pick(0, "0".into(), window, cx);
+                }
+            });
+            vcx.run_until_parked();
+            let held = b.daemon.hold::<methods::UiRespond>();
+            b.view.update(vcx, |v, cx| assert!(v.allow(cx), "{id}"));
+            vcx.run_until_parked();
+            let sending = "Sending your answer…".to_string();
+            let folded = answer.map(|words| (Some(words.to_string()), sending, false));
+            assert_eq!(shown(&b, vcx), folded, "{id}");
+            held.release();
+            (b.stores.ui_requests).update(vcx, |u, cx| u.on_settled(id, cx));
+            vcx.run_until_parked();
+        }
     }
 
     /// What was typed as a secret is on no folded card.
