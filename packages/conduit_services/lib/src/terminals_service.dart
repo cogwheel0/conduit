@@ -120,16 +120,16 @@ final class _Handle {
 /// previews.
 final class TerminalsService {
   /// [modelFor] is the model a turn in a chat (null: a new chat) runs with,
-  /// which a terminal made per model is used for. [folderMachineOf] is the
-  /// one that a chat's folder holds it to, if any.
+  /// which a terminal made per model is used for. [fixedMachineOf] is the
+  /// one that a chat is held to, if any.
   TerminalsService(
     this._container, {
     EventBus? events,
     Future<String> Function(String? chatId)? modelFor,
-    Future<({String? id, bool unread})> Function(String chatId)? folderMachineOf,
+    Future<({String? id, bool unread})> Function(String chatId)? fixedMachineOf,
   }) : _events = events,
        _modelFor = modelFor,
-       _folderMachineOf = folderMachineOf {
+       _fixedMachineOf = fixedMachineOf {
     // A handle, and every preview and watch it opened, belongs to the
     // account it was attached under: a system terminal's base and its token
     // are that account's. When the account changes they go, so an old handle
@@ -147,7 +147,8 @@ final class TerminalsService {
   final ProviderContainer _container;
   final EventBus? _events;
   final Future<String> Function(String? chatId)? _modelFor;
-  final Future<({String? id, bool unread})> Function(String chatId)? _folderMachineOf;
+  final Future<({String? id, bool unread})> Function(String chatId)?
+  _fixedMachineOf;
   late final ProviderSubscription<Object?> _accountWatch;
 
   /// From the first `terminal.watch` on.
@@ -213,15 +214,15 @@ final class TerminalsService {
   /// The servers [scopeId]'s chat may use. With none, every one the
   /// account's chats may use: the window offers one that needs a saved chat
   /// only to a saved chat, and never on the page, which opens outside any.
-  /// The one selected is the one the chat uses: its folder's, or else the one
-  /// chosen for chats.
+  /// The one selected is the one the chat uses: its coding agent's, its
+  /// folder's, or else the one chosen for chats.
   Future<TerminalServers> servers(String scopeId) async {
     final servers = scopeId.trim().isEmpty
         ? await _windowServers()
         : await _available(scopeId);
-    final folder = await _folderMachineOf?.call(scopeId.trim());
-    final fixed = folder?.id;
-    final selected = folder?.unread ?? false
+    final held = await _fixedMachineOf?.call(scopeId.trim());
+    final fixed = held?.id;
+    final selected = held?.unread ?? false
         ? null
         : fixed == null
         ? resolveSelectedTerminalServerForTest(

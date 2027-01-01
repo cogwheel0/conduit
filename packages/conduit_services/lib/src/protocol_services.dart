@@ -390,12 +390,12 @@ final class ProtocolServices {
       container,
       events: events,
       modelFor: models.modelFor,
-      folderMachineOf: composer.folderMachineOf,
+      fixedMachineOf: composer.fixedMachineOf,
     );
     _computer = ComputerRpcService(
       container,
       modelFor: models.modelFor,
-      folderMachineOf: composer.folderMachineOf,
+      fixedMachineOf: composer.fixedMachineOf,
       terminals: _terminals,
     );
     _voice = VoiceService(

@@ -40,7 +40,10 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesConfigProvider,
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
-    show isTerminalAgentModel, isTerminalAgentModelId;
+    show
+        isTerminalAgentModel,
+        isTerminalAgentModelId,
+        parseTerminalAgentModelId;
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
     show
         HalfReadTerminalServers,
@@ -627,11 +630,12 @@ final class ComposerService {
 
   static const _folderReadWait = Duration(seconds: 3);
 
-  /// The machine that the folder of the saved chat [chatId] holds it to. Null
-  /// where none does, and where the account can't use it: the terminal chosen
-  /// for chats counts then. A chat that can't be read is `unread`: its folder
-  /// may hold it to a machine, so no other may be taken for it.
-  Future<({String? id, bool unread})> folderMachineOf(String chatId) async {
+  /// The machine that the saved chat [chatId] is held to: a coding agent's own,
+  /// wherever the chat is, as its turns run there ([terminalIdForModelRequest]), or
+  /// else its folder's. Null where neither is, and where the account can't use the
+  /// folder's: the terminal chosen for chats counts then. A chat that can't be read
+  /// is `unread`: it may be held to a machine, so no other may be taken for it.
+  Future<({String? id, bool unread})> fixedMachineOf(String chatId) async {
     if (!isSavedTerminalChatScopeId(chatId)) return (id: null, unread: false);
     final account = AccountScope.capture(_container);
     final read = await _conversation(chatId);
@@ -641,7 +645,27 @@ final class ComposerService {
       account,
       chatId: chatId,
     );
-    return (id: account.isCurrent ? folder?.id : null, unread: false);
+    // An agent has its conversation to itself: no other chat can be one's.
+    final saved = read.chat?.model;
+    final agents = folder != null || isTerminalAgentModelId(saved)
+        ? await _agentTerminalIn(chatId, saved: saved)
+        : null;
+    return (
+      id: account.isCurrent ? agents ?? folder?.id : null,
+      unread: false,
+    );
+  }
+
+  /// The terminal of the coding agent that a turn in [chatId] runs with, if any:
+  /// while that can't be said, of the one the chat was [saved] with.
+  Future<String?> _agentTerminalIn(String chatId, {String? saved}) async {
+    String? model;
+    try {
+      model = await _modelNow?.call(chatId);
+    } on Object {
+      model = saved;
+    }
+    return parseTerminalAgentModelId(model)?.terminalId;
   }
 
   /// Whether a voice call may start with [model]: the core's admission, as

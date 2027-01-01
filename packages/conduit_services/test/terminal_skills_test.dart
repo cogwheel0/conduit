@@ -140,6 +140,14 @@ final class _NoFolders extends Folders {
 const _tide = Model(id: 'tide', name: 'Tide');
 final _hermes = hermesSyntheticModel();
 
+/// The chats with a coding agent, on a terminal of its own.
+const agents = {
+  'agent-in-shed': 'agent:quay:claude-code:tide',
+  'agent-alone': 'agent:loom:claude-code:tide',
+  'lost-agent-in-shed': 'agent:gone:claude-code:tide',
+  'unlisted-agent-in-shed': 'agent:quay:claude-code:tide',
+};
+
 final class _Models extends Models {
   @override
   Future<List<Model>> build() async => [
@@ -164,12 +172,13 @@ final class _Tide extends SelectedModel {
   Model? build() => _tide;
 }
 
-Conversation _chat(String id, {String? folderId}) => Conversation(
+Conversation _chat(String id, {String? folderId, String? model}) => Conversation(
   id: id,
   title: 'Tides',
   createdAt: DateTime.utc(2026),
   updatedAt: DateTime.utc(2026),
   folderId: folderId,
+  model: model,
 );
 
 final class _NothingKept implements OptimizedStorageService {
@@ -250,10 +259,14 @@ void main() {
                 'in-shed' => 'shed',
                 'in-yard' => 'yard',
                 'in-attic' => 'attic',
+                _ when id.endsWith('agent-in-shed') => 'shed',
                 _ => null,
               },
+              model: agents[id],
             ),
       modelNow: (id) async => switch (id) {
+        'unlisted-agent-in-shed' => throw StateError('no list'),
+        _ when agents.containsKey(id) => agents[id]!,
         'on-quiet' => 'quiet',
         'on-hermes' => _hermes.id,
         'refused' => throw StateError('its model is gone'),
@@ -263,12 +276,12 @@ void main() {
     await container.read(modelsProvider.future);
     terminals = TerminalsService(
       container,
-      folderMachineOf: composer.folderMachineOf,
+      fixedMachineOf: composer.fixedMachineOf,
     );
     addTearDown(terminals.dispose);
     computer = ComputerRpcService(
       container,
-      folderMachineOf: composer.folderMachineOf,
+      fixedMachineOf: composer.fixedMachineOf,
     );
     addTearDown(computer.dispose);
   });
@@ -462,6 +475,10 @@ void main() {
     ('in such a folder, with none chosen', 'in-attic', false, null),
     // Its folder may hold it to another.
     ('that can\'t be read', 'unread', true, null),
+    ('with an agent, in a folder with another', 'agent-in-shed', false, 'quay'),
+    ('with an agent, unlisted', 'unlisted-agent-in-shed', false, 'quay'),
+    ('with an agent, another chosen', 'agent-alone', true, 'loom'),
+    ('with an agent whose own is gone', 'lost-agent-in-shed', true, null),
   ]) {
     test('a file an answer shows and Computer are on the machine of a chat '
         '$what: $machine', () async {
