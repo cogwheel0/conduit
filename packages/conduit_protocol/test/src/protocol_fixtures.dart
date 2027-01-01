@@ -149,6 +149,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     },
     timeoutMs: 120000,
   ),
+  'uiRequestUnconfirmed': const UiRequest(
+    requestId: 'req_11',
+    kind: UiRequestKind.hermesDecision,
+    messageCode: 'hermes.approval',
+    messageArgs: <String, String>{'summary': 'Clean the build folder'},
+    detail: <String, dynamic>{
+      'choices': <String>['once'],
+      UiRequestDetail.unconfirmed: UiRequestDetail.again,
+      UiRequestDetail.given: 'once',
+    },
+    defaultChoice: 'none',
+  ),
   'uiRequestSelect': const UiRequest(
     requestId: 'req_8',
     kind: UiRequestKind.inputPrompt,
