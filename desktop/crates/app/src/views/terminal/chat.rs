@@ -261,6 +261,7 @@ pub fn offered(
         .iter()
         // The selected one stays, so a chat that can't use it can still
         // clear it.
+        .filter(|t| !t.page_only)
         .filter(|t| saved || !t.requires_saved_chat || selected == Some(t.id.as_str()))
         .map(|t| {
             let name = if t.name.trim().is_empty() {
@@ -410,6 +411,7 @@ mod tests {
             kind: "system".into(),
             requires_saved_chat,
             device: false,
+            page_only: false,
         }
     }
 
@@ -459,6 +461,13 @@ mod tests {
                 ),
             ]
         );
+
+        // One its server takes for no chat is the page's alone, also while it is open there.
+        let own = TerminalServerDto {
+            page_only: true,
+            ..terminal("http://shed.example", "Shed", false)
+        };
+        assert!(offered(&[own], Some("http://shed.example"), Some("chat-lighthouse")).is_empty());
 
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::TerminalSelect>(TerminalServers::default());

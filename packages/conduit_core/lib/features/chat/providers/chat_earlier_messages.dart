@@ -621,7 +621,7 @@ Future<void>? readyToTakeEarlierMessages(
     toolIds: List.unmodifiable(
       toolIds ?? ref.read(selectedToolIdsProvider) as List<String>,
     ),
-    terminalId: ref.read(selectedTerminalIdProvider) as String?,
+    terminalId: selectedTerminalIdForChat(ref.read),
     webSearch:
         ref.read(webSearchEnabledProvider) == true &&
         webSearchAvailableFor(ref.read, asked),

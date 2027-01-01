@@ -47372,19 +47372,24 @@ public struct TerminalServerDto: Codable, Equatable, Sendable {
   /// One of the user's own devices, which the server reaches through
   /// Tether: listed under Your Devices.
   public var device: Bool
+  /// For the terminal page alone: one of the account's own, which its server
+  /// takes for no chat any more (Open WebUI 0.13.4).
+  public var pageOnly: Bool
 
   public init(
     id: String,
     name: String = "",
     kind: String = "system",
     requiresSavedChat: Bool = false,
-    device: Bool = false
+    device: Bool = false,
+    pageOnly: Bool = false
   ) {
     self.id = id
     self.name = name
     self.kind = kind
     self.requiresSavedChat = requiresSavedChat
     self.device = device
+    self.pageOnly = pageOnly
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -47393,6 +47398,7 @@ public struct TerminalServerDto: Codable, Equatable, Sendable {
     case kind
     case requiresSavedChat
     case device
+    case pageOnly
   }
 
   public init(from decoder: Decoder) throws {
@@ -47402,6 +47408,7 @@ public struct TerminalServerDto: Codable, Equatable, Sendable {
     self.kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "system"
     self.requiresSavedChat = try container.decodeIfPresent(Bool.self, forKey: .requiresSavedChat) ?? false
     self.device = try container.decodeIfPresent(Bool.self, forKey: .device) ?? false
+    self.pageOnly = try container.decodeIfPresent(Bool.self, forKey: .pageOnly) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -47411,6 +47418,7 @@ public struct TerminalServerDto: Codable, Equatable, Sendable {
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.requiresSavedChat, forKey: .requiresSavedChat)
     try container.encode(self.device, forKey: .device)
+    try container.encode(self.pageOnly, forKey: .pageOnly)
   }
 }
 
@@ -62999,7 +63007,7 @@ let wireEntries: [UInt64] = [
   0x29b4f54234c3, // dto TerminalPreview
   0xa39aef50716f, // dto TerminalScope
   0xc06b0dcbce08, // dto TerminalSelect
-  0x7cd119d5d2d5, // dto TerminalServerDto
+  0x595d4679c7f4, // dto TerminalServerDto
   0x3b1cba052c34, // dto TerminalServers
   0x6b7f387783df, // dto TerminalShellDto
   0x479ab655e0a5, // dto TerminalShellRef

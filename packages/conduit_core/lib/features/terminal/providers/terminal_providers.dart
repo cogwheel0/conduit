@@ -29,6 +29,7 @@ import 'package:conduit_core/utils/server_version_compat.dart';
 import '../models/terminal_agent_model.dart' show terminalAgentTerminalId;
 import '../models/terminal_models.dart';
 import '../services/terminal_service.dart';
+import 'chat_terminals.dart' show isOwnTerminalId;
 
 /// Opens a socket to a terminal at `uri`, an address `service` gave. For
 /// Open WebUI's own terminals the handshake goes as that service's other
@@ -564,7 +565,8 @@ final chatsHaveTheirOwnTerminalProvider = Provider<bool>((ref) {
   if (chat == null) return null;
   if (picks.containsKey(chat.id)) return (id: picks[chat.id]);
   return switch (chat.metadata[kChatMachineMetadataKey]) {
-    '' => (id: null),
+    // One of the account's own: a server that keeps a chat's takes none of those.
+    final String own when own.isEmpty || isOwnTerminalId(own) => (id: null),
     final String own => (id: own),
     _ => null,
   };

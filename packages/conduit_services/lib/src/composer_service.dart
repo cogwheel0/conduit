@@ -50,6 +50,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart'
         TerminalServerInfo,
         isSavedTerminalChatScopeId,
         terminalPageScopeId;
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         ChatMachine,
@@ -771,7 +772,7 @@ final class ComposerService {
       return null;
     }
     final own = _saidBy(chat);
-    if (own == null) return (id: _container.read(selectedTerminalIdProvider));
+    if (own == null) return (id: selectedTerminalIdForChat(_container.read));
     if (own.id == null) return own;
     return terminalAsListed(
       own.id!,
@@ -783,7 +784,7 @@ final class ComposerService {
   /// The one of their own that the account's settings switch on, for a saved chat
   /// with none chosen: it goes with every message ([pickedTerminalServer]).
   Future<String?> _switchedOn() async => pickedTerminalServer(
-    await _serversIn(null) ?? const [],
+    [...terminalsForChat(_container.read, await _serversIn(null) ?? const [])],
     null,
     letGo: _container.read(terminalPicksProvider),
   )?.selectionId;
@@ -1033,7 +1034,7 @@ final class ComposerService {
           ? fixed.selectionId
           : own != null
           ? own.id
-          : _container.read(selectedTerminalIdProvider),
+          : selectedTerminalIdForChat(_container.read),
     );
     if (id == null || !account.isCurrent) return null;
     final server = servers.where((server) => server.isNamed(id)).firstOrNull;

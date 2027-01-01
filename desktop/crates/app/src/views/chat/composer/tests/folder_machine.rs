@@ -25,6 +25,7 @@ fn items(options: ComposerOptions, cx: &mut TestAppContext) -> Vec<(String, bool
                     kind: "system".into(),
                     requires_saved_chat: false,
                     device,
+                    page_only: false,
                 })
                 .into(),
             );

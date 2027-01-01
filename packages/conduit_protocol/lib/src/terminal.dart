@@ -21,6 +21,10 @@ abstract class TerminalServerDto with _$TerminalServerDto {
     /// One of the user's own devices, which the server reaches through
     /// Tether: listed under Your Devices.
     @Default(false) bool device,
+
+    /// For the terminal page alone: one of the account's own, which its server
+    /// takes for no chat any more (Open WebUI 0.13.4).
+    @Default(false) bool pageOnly,
   }) = _TerminalServerDto;
 
   factory TerminalServerDto.fromJson(Map<String, dynamic> json) =>

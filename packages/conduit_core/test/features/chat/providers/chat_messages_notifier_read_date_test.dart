@@ -71,9 +71,11 @@ ChatRows _copy(
 class _Terminals extends Fake implements TerminalService {
   @override
   Future<List<TerminalServerInfo>> getAvailableServers() async => [
-    for (final id in ['kiln', 'loom', 'quay'])
+    for (final id in ['kiln', 'loom', 'quay', _shed])
       TerminalServerInfo(
-        kind: TerminalServerKind.system,
+        kind: id == _shed
+            ? TerminalServerKind.direct
+            : TerminalServerKind.system,
         selectionId: id,
         systemServerId: id,
         baseUrl: Uri.parse('https://terminals.example.test/$id'),
@@ -173,6 +175,9 @@ void _failFilters(ProviderContainer container) =>
         .fail();
 
 const _said = ['Robin?', 'robin'];
+
+/// A terminal of the account's own.
+const _shed = 'https://shed.example.test';
 
 // The page takes newer messages from the store, which the open chat's own
 // list does not follow. A change beside the messages carries that list on.
@@ -350,6 +355,8 @@ void main() {
     ('one', const <String, String?>{}, {'terminal_id': 'loom'}, 'loom'),
     ('none', {'machine_id': 'kiln'}, {'machine_id': null}, null),
     ('nothing', {'machine_id': 'kiln'}, const <String, String?>{}, null),
+    // No server that keeps a chat's terminal takes one of the account's own.
+    ('none', {'machine_id': 'kiln'}, {'terminal_id': _shed}, null),
   ]) {
     test('the open chat is on $what that it was put on in the browser, once '
         'its copy is here, unless one was picked in it', () async {

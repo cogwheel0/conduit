@@ -172,7 +172,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   // The single request carries one terminal id and one interpreter flag for
   // every answer, so the models must agree about them.
   final resolvedTerminalId = _resolveTerminalIdForRequest(
-    selectedTerminalId: ref.read(selectedTerminalIdProvider),
+    selectedTerminalId: selectedTerminalIdForChat(ref.read),
   );
   String? terminalIdForCompletion;
   if (resolvedTerminalId != null) {
