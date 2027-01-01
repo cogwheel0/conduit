@@ -357,6 +357,14 @@ void main() {
         (c.read(appSettingsProvider.notifier) as _Settings).choose(id);
         openChatOn(c, 'storm-desk');
         await pumpEventQueue();
+        // Nor does one picked there come before it.
+        chooseModelByHand(
+          c,
+          c
+              .read(modelsProvider)
+              .value!
+              .singleWhere((m) => m.id == 'harbour-desk'),
+        );
         startNewChat(c);
         check(shown(c)).equals(name);
       }

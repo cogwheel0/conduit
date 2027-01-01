@@ -1071,6 +1071,7 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         DefaultModel,
         OwnPick,
         OwnPickSent,
+        OwnPickSentWithDefault,
         OwnPickAndATemporaryChatSent,
         LeftMeanwhile,
         ListedAgainMeanwhile,
@@ -1083,6 +1084,7 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         (With::DefaultModel, "harbour"),
         (With::OwnPick, "kite"),
         (With::OwnPickSent, "storm"),
+        (With::OwnPickSentWithDefault, "harbour"),
         (With::OwnPickAndATemporaryChatSent, "kite"),
         (With::LeftMeanwhile, "storm"),
         (With::ListedAgainMeanwhile, "harbour"),
@@ -1112,7 +1114,8 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
             ModelList {
                 models: vec![model("harbour", "harbour"), model("kite", "kite"), storm],
                 selected_id: Some(selected.into()),
-                default_id: (with == With::DefaultModel).then(|| "harbour".into()),
+                default_id: matches!(with, With::DefaultModel | With::OwnPickSentWithDefault)
+                    .then(|| "harbour".into()),
                 featured_ids,
                 ..Default::default()
             }
@@ -1140,13 +1143,16 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         cx.run_until_parked();
         if matches!(
             with,
-            With::OwnPick | With::OwnPickSent | With::OwnPickAndATemporaryChatSent
+            With::OwnPick
+                | With::OwnPickSent
+                | With::OwnPickSentWithDefault
+                | With::OwnPickAndATemporaryChatSent
         ) {
             store.update(cx, |s, cx| s.select_model("kite", cx));
             cx.run_until_parked();
             assert_eq!(shown(&store, cx).as_deref(), Some("kite"));
         }
-        if with == With::OwnPickSent {
+        if matches!(with, With::OwnPickSent | With::OwnPickSentWithDefault) {
             store.update(cx, |s, _| s.own_model_sent());
         }
         if with == With::OwnPickAndATemporaryChatSent {
@@ -1173,4 +1179,283 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         cx.run_until_parked();
         assert_eq!(shown(&store, cx).as_deref(), Some(then), "{with:?}");
     }
+}
+
+/// What is begun in a new chat stays with the model it was begun under, whatever the
+/// daemon has the next ones on meanwhile, and goes to that one. An empty one follows.
+#[gpui_kit::test]
+fn a_begun_chat_keeps_the_model_shown(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Chat {
+        New,
+        Temporary,
+        QuickAsk,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum With {
+        Nothing,
+        Words,
+        AnItem,
+        WordsTakenOut,
+    }
+    for chat in [Chat::New, Chat::Temporary, Chat::QuickAsk] {
+        for with in [
+            With::Nothing,
+            With::Words,
+            With::AnItem,
+            With::WordsTakenOut,
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.on_unless_set::<methods::ComposerOptions>(verdicts(None));
+            daemon.returns::<methods::DraftsGet>(Draft::default());
+            daemon.returns::<methods::DraftsSave>(Draft::default());
+            let has = |selected: &str| {
+                daemon.returns::<methods::ModelsList>(ModelList {
+                    models: ["first", "later", "last"].map(|id| model(id, id)).to_vec(),
+                    selected_id: Some(selected.into()),
+                    ..Default::default()
+                });
+            };
+            has("first");
+            let store = store(&daemon, Arc::default(), cx);
+            store.update(cx, |s, cx| {
+                cx.observe_self(ComposerStore::keep_new_chats_model)
+                    .detach();
+                match chat {
+                    Chat::QuickAsk => s.saves_without_draft = true,
+                    _ => s.switch_new_chat(None, false, false, "", cx),
+                }
+                if chat == Chat::Temporary {
+                    s.set_temporary(true, cx);
+                }
+                s.refresh_models(cx);
+            });
+            cx.run_until_parked();
+            if with == With::AnItem {
+                store.update(cx, |s, cx| {
+                    s.add_knowledge(
+                        serde_json::from_value(json!({"id": "tides", "name": "Tides"})).unwrap(),
+                        cx,
+                    )
+                });
+            } else if with != With::Nothing {
+                write(&store, "When is it", cx);
+            }
+            let listed = |selected: &str, cx: &mut TestAppContext| {
+                has(selected);
+                store.update(cx, |s, cx| s.refresh_models(cx));
+                cx.run_until_parked();
+                let turn = store.read_with(cx, |s, _| s.turn_options(vec![]).model);
+                assert_eq!(turn, shown(&store, cx), "it goes to the one shown");
+                turn
+            };
+            let first = listed("later", cx);
+            let kept = with != With::Nothing;
+            let then = if kept { "first" } else { "later" };
+            assert_eq!(first.as_deref(), Some(then), "{chat:?} {with:?}");
+            // What waits for the next new chat was picked in another box, not here.
+            let picked = store.read_with(cx, |s, _| s.turn_options(vec![]).picked);
+            assert_eq!(picked.as_deref(), kept.then_some(""), "{chat:?} {with:?}");
+            if with == With::WordsTakenOut {
+                write(&store, "", cx);
+                assert_eq!(shown(&store, cx).as_deref(), Some("later"), "{chat:?}");
+                write(&store, "How deep", cx);
+                assert_eq!(listed("last", cx).as_deref(), Some("later"), "{chat:?}");
+            }
+        }
+    }
+}
+
+/// Back from another chat, the words are still for the model they were begun under, and
+/// an empty box is on the one the daemon has by then, both from the first frame.
+#[gpui_kit::test]
+fn a_begun_chat_keeps_its_model_while_another_is_open(cx: &mut TestAppContext) {
+    for words in ["When is it", ""] {
+        let disk = Disk::default();
+        let (daemon, store) = disk.run(&["first", "later"], cx);
+        write(&store, "When is it", cx);
+        disk.offer(&daemon, &["later", "first"]);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx).as_deref(), Some("first"));
+        write(&store, words, cx);
+        store.update(cx, |s, cx| s.switch_draft(Some(key(Some("a"))), words, cx));
+        cx.run_until_parked();
+
+        let read = daemon.hold::<methods::DraftsGet>();
+        store.update(cx, |s, cx| s.switch_new_chat(None, false, false, "", cx));
+        let then = if words.is_empty() { "later" } else { "first" };
+        assert_eq!(shown(&store, cx).as_deref(), Some(then), "at once");
+        cx.run_until_parked();
+        read.release();
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx).as_deref(), Some(then));
+        assert_eq!(disk.of("new").1, "", "nobody picked one");
+    }
+}
+
+/// Nothing that only passes by changes the model of what was begun: a pick that is
+/// refused, a look at New Chat before its draft is read, a while as a temporary chat.
+#[gpui_kit::test]
+fn a_begun_chat_keeps_its_model_through(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Through {
+        ARefusedPick,
+        ALookBeforeTheRead,
+        Temporary,
+    }
+    for through in [
+        Through::ARefusedPick,
+        Through::ALookBeforeTheRead,
+        Through::Temporary,
+    ] {
+        let disk = Disk::default();
+        let (daemon, store) = disk.run(&["first", "later", "last"], cx);
+        write(&store, "When is it", cx);
+        disk.offer(&daemon, &["later", "first", "last"]);
+        let listed = |cx: &mut TestAppContext| {
+            store.update(cx, |s, cx| s.refresh_models(cx));
+            cx.run_until_parked();
+        };
+        listed(cx);
+        assert_eq!(shown(&store, cx).as_deref(), Some("first"));
+        let mut then = "first";
+        match through {
+            Through::ARefusedPick => {
+                daemon.on::<methods::ModelsSelect>(|_| {
+                    Err(RpcError::new(conduit_protocol::ErrorCode::Timeout))
+                });
+                let held = daemon.hold::<methods::ModelsSelect>();
+                pick(&store, "last", cx);
+                listed(cx);
+                assert_eq!(shown(&store, cx).as_deref(), Some("last"));
+                held.release();
+                cx.run_until_parked();
+            }
+            Through::ALookBeforeTheRead => {
+                go_to(&store, "a", "When is it", cx);
+                let read = daemon.hold::<methods::DraftsGet>();
+                new_chat(&store, None, "", cx);
+                go_to(&store, "b", "", cx);
+                read.release();
+                new_chat(&store, None, "", cx);
+            }
+            Through::Temporary => {
+                // Written anew there, under the one shown by then.
+                store.update(cx, |s, cx| {
+                    s.ask_temporary(true);
+                    s.set_temporary(true, cx)
+                });
+                cx.run_until_parked();
+                write(&store, "", cx);
+                then = "later";
+                // Another new chat's place: the model that went along ends with it.
+                let place = crate::stores::navigation::NewChatPlace {
+                    id: 2,
+                    usually: true,
+                    ..Default::default()
+                };
+                store.update(cx, |s, cx| s.file_new_chat(place, cx));
+                assert_eq!(shown(&store, cx).as_deref(), Some(then));
+                write(&store, "How deep", cx);
+                store.update(cx, |s, cx| {
+                    s.ask_temporary(false);
+                    s.set_temporary(false, cx)
+                });
+                cx.run_until_parked();
+            }
+        }
+        listed(cx);
+        assert_eq!(shown(&store, cx).as_deref(), Some(then), "{through:?}");
+    }
+}
+
+/// With the last of what was in the box, the model it was begun under gives way, and the
+/// daemon is asked what the one shown then takes: a file added next waits for that.
+#[gpui_kit::test]
+fn an_emptied_box_asks_what_the_model_shown_takes(cx: &mut TestAppContext) {
+    #[derive(Clone, Copy, Debug)]
+    enum Was {
+        Knowledge,
+        Context,
+        Words,
+        WordsTyped,
+    }
+    for was in [Was::Knowledge, Was::Context, Was::Words, Was::WordsTyped] {
+        let disk = Disk::default();
+        let (daemon, store) = disk.run(&["first", "later"], cx);
+        let says = |text: &str, cx: &mut TestAppContext| match was {
+            Was::WordsTyped => {
+                store.update(cx, |s, cx| s.draft_changed(text, vec![], cx));
+                cx.executor().advance_clock(Duration::from_millis(500));
+                cx.run_until_parked();
+            }
+            _ => write(&store, text, cx),
+        };
+        match was {
+            Was::Knowledge => store.update(cx, |s, cx| {
+                let item = json!({"id": "tides", "name": "Tides"});
+                s.add_knowledge(serde_json::from_value(item).unwrap(), cx)
+            }),
+            Was::Context => store.update(cx, |s, cx| {
+                let item = json!({"id": "pond", "kind": "note", "name": "Pond"});
+                s.add_context(serde_json::from_value(item).unwrap(), cx)
+            }),
+            Was::Words | Was::WordsTyped => says("When is it", cx),
+        }
+        disk.offer(&daemon, &["later", "first"]);
+        store.update(cx, |s, cx| s.refresh_models(cx));
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx).as_deref(), Some("first"), "{was:?}");
+        match was {
+            Was::Knowledge => store.update(cx, |s, cx| s.remove_knowledge("tides", cx)),
+            Was::Context => store.update(cx, |s, cx| s.remove_context("pond", cx)),
+            Was::Words | Was::WordsTyped => says("", cx),
+        }
+        cx.run_until_parked();
+        assert_eq!(shown(&store, cx).as_deref(), Some("later"), "{was:?}");
+        assert!(store.read_with(cx, |s, _| s.options_answered()), "{was:?}");
+    }
+}
+
+/// New Chat opened, and left before its draft is read, has begun nothing: back in it,
+/// it is on the model the account is on by then, also while the draft is read.
+#[gpui_kit::test]
+fn a_look_at_an_unread_new_chat_begins_nothing(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store) = disk.run(&["first", "later"], cx);
+    go_to(&store, "a", "", cx);
+    let read = daemon.hold::<methods::DraftsGet>();
+    new_chat(&store, None, "", cx);
+    assert_eq!(shown(&store, cx).as_deref(), Some("first"));
+    go_to(&store, "a", "", cx);
+    disk.offer(&daemon, &["later", "first"]);
+    new_chat(&store, None, "", cx);
+    assert!(store.read_with(cx, |s, _| s.draft_reading()));
+    assert_eq!(shown(&store, cx).as_deref(), Some("later"));
+    read.release();
+    cx.run_until_parked();
+    assert_eq!(shown(&store, cx).as_deref(), Some("later"));
+}
+
+/// Nor does one in which everything was deleted again, where its draft couldn't be read.
+#[gpui_kit::test]
+fn words_deleted_from_an_unread_new_chat_begin_nothing(cx: &mut TestAppContext) {
+    let disk = Disk::default();
+    let (daemon, store) = disk.run(&["first", "later"], cx);
+    go_to(&store, "a", "", cx);
+    daemon.once::<methods::DraftsGet>(Err(RpcError::new(conduit_protocol::ErrorCode::Timeout)));
+    new_chat(&store, None, "", cx);
+    assert!(!store.read_with(cx, |s, _| s.draft_reading()));
+    write(&store, "When is it", cx);
+    write(&store, "", cx);
+    go_to(&store, "a", "", cx);
+    disk.offer(&daemon, &["later", "first"]);
+    let read = daemon.hold::<methods::DraftsGet>();
+    new_chat(&store, None, "", cx);
+    assert!(store.read_with(cx, |s, _| s.draft_reading()));
+    assert_eq!(shown(&store, cx).as_deref(), Some("later"));
+    read.release();
+    cx.run_until_parked();
+    assert_eq!(shown(&store, cx).as_deref(), Some("later"));
 }

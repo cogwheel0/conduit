@@ -30,7 +30,7 @@ pub fn chat_row_label(chat: &ChatRow, state: RowState) -> String {
         );
         return label;
     }
-    if chat.unread && !chat.streaming && !state.selected {
+    if chat.shows_unread(state.selected) && !chat.streaming {
         label.push_str(", ");
         label.push_str(chat.unread_spoken.as_ref().map_or("unread", |s| s.as_ref()));
     }
