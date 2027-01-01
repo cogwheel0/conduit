@@ -545,7 +545,7 @@ NativeSheetDetailConfig buildHermesJobEditorPage(
     HermesJobFieldError? error,
     int max,
   ) => draft.showErrors
-      ? hermesJobFieldRefusal(l10n, '$pageId-$field', error, max)
+      ? hermesJobFieldRefusal(l10n, hermesJobRowId(field, key), error, max)
       : null;
   return NativeSheetDetailConfig(
     id: pageId,
