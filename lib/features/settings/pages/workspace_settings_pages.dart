@@ -371,6 +371,11 @@ NativeSheetDetailConfig buildWorkspaceListPage(
   final running = state.running;
   // Import and export of a whole section are for all but Knowledge.
   final transfers = section != WorkspaceSection.knowledge;
+  final retry = workspaceRetryRow(
+    l10n,
+    workspaceRowId('list-retry', key),
+    l10n.workspaceLoadFailed,
+  );
   return NativeSheetDetailConfig(
     id: pageId,
     title: title,
@@ -444,13 +449,7 @@ NativeSheetDetailConfig buildWorkspaceListPage(
         items: [
           // A list that could not be read, or read again while empty.
           if ((items == null || items.isEmpty) && state.loadFailed)
-            NativeSheetItemConfig(
-              id: workspaceRowId('list-retry', key),
-              title: l10n.workspaceLoadFailed,
-              subtitle: l10n.workspaceRetry,
-              sfSymbol: 'exclamationmark.triangle',
-              showsDisclosure: false,
-            )
+            retry
           else if (items == null || (state.loading && items.isEmpty))
             buildNativeLoadingItem(l10n, id: '$pageId-loading')
           else if (items.isEmpty)
@@ -473,7 +472,7 @@ NativeSheetDetailConfig buildWorkspaceListPage(
               disabled: state.loadingMore,
             ),
           if (items != null && items.isNotEmpty && state.loadFailed)
-            workspaceWarning('$pageId-failed', l10n.workspaceLoadFailed),
+            retry,
         ],
       ),
       if (caps.manage || (transfers && (caps.importItems || caps.exportItems)))
