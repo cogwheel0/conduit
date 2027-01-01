@@ -37,6 +37,7 @@ use super::rpc::Rpc;
 use super::session::coming_back::Following;
 use super::session::{Backend, Route};
 
+mod hermes_back;
 mod hermes_connection;
 pub use hermes_connection::once_hermes_read;
 mod offered;
@@ -116,6 +117,8 @@ pub struct AreasStore {
     hermes_out: bool,
     /// Somebody asked for the one that is out, or for one it replaced.
     hermes_asked: bool,
+    /// What failed is being read as the gateway comes back.
+    hermes_returning: super::list_retry::Returning,
 }
 
 impl AreasStore {
@@ -349,6 +352,7 @@ impl AreasStore {
                 self.hermes = None;
                 self.hermes_out = false;
                 self.hermes_asked = false;
+                self.hermes_returning = Default::default();
                 self.hermes_hidden = None;
                 self.hermes_hidden_known.clear();
                 self.hermes_unread_here.clear();
@@ -399,11 +403,11 @@ impl AreasStore {
     }
 
     /// Whether Hermes's conversations, and the archived ones with them, are
-    /// being read because somebody asked: neither's failure shows then. One
-    /// read by itself (an event, the network's return) leaves it on screen,
-    /// or it would come and go with each.
+    /// being read because somebody asked, or the gateway is back: neither's
+    /// failure shows then. One read by itself (an event, the network's return)
+    /// leaves it on screen, or it would come and go with each.
     pub fn hermes_asked(&self) -> bool {
-        self.hermes_out && self.hermes_asked
+        self.hermes_out && (self.hermes_asked || self.hermes_returning.quiet())
     }
 
     /// Hermes's conversations are read once more when they, or the archived
@@ -513,6 +517,7 @@ impl AreasStore {
                                     s.failed.insert(Area::Hermes);
                                 }
                             }
+                            s.hermes_read_ended(cx);
                             s.changed(cx);
                         }
                     })

@@ -54,6 +54,7 @@ mod aside;
 mod compare_with;
 mod comparison;
 mod draft_words;
+mod event;
 mod folder_pair;
 mod handed_over;
 mod kept_model;
@@ -74,9 +75,11 @@ mod terminal_skills;
 mod whose;
 pub use aside::RequestTicket;
 pub use draft_words::DraftWords;
+pub use event::ComposerEvent;
 pub use lasting::{Copies, NoCopy};
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
+pub use no_model::{Composed, NoModel};
 pub use owed::WayHome;
 pub use whose::DraftsRead;
 pub(crate) mod tool_sign_in;
@@ -908,126 +911,6 @@ pub fn is_hermes_agent_id(id: &str) -> bool {
     id.starts_with("hermes:agent:")
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum ComposerEvent {
-    /// The account in charge has other stored drafts now ([`same_drafts`]).
-    DraftsReplaced,
-    /// A file could not be added or uploaded (`id`: its chip, if it has
-    /// one; `https_only`: for the server's address, as
-    /// [`Retry::HttpsOnly`]; `said`: [`UploadError::said`]).
-    AttachmentFailed {
-        id: Option<u64>,
-        name: String,
-        https_only: Option<HttpsOnly>,
-        said: Option<Box<RpcError>>,
-    },
-    /// A file attached for another model (or held for another destination)
-    /// stays out of the next message, which goes elsewhere now: Try Again
-    /// attaches it for where it goes.
-    LeftOutForAnotherModel { id: u64, name: String },
-    /// Where the next message's files go could not be read: they wait,
-    /// and it is asked again.
-    VerdictUnavailable,
-    /// Files were offered in a Hermes chat whose connection takes none (an
-    /// API server, an older gateway).
-    HermesFilesRefused,
-    /// Files were offered for a Hermes agent in a chat that is not a Hermes
-    /// chat of its own: stored on its server, with its files.
-    HermesFilesOnlyInHermesChats,
-    /// Files were offered for a message the core says would be refused
-    /// ([`Files::Refused`]).
-    FilesRefusedForMessage,
-    /// The same, as it would start a temporary chat the account may not have.
-    FilesRefusedForTemporaryChat,
-    /// Files were refused, as the account may add none.
-    FilesNotAllowed,
-    /// A file for a Direct (or Apple) model was refused by the core's limits
-    /// (its reason, `DirectAttachmentRefusal`, with the limit it met).
-    DirectFileRefused {
-        id: u64,
-        name: String,
-        reason: String,
-        limit: Option<u64>,
-    },
-    /// Something is wrong with a file itself ([`Refusal::File`]).
-    FileRefused {
-        id: u64,
-        name: String,
-        reason: String,
-        limit: Option<u64>,
-    },
-    /// A comparison was chosen beside a file held on this computer
-    /// ([`ComposerStore::compares_held_files`]): nothing was sent.
-    HeldFilesNotCompared,
-    /// Several models were chosen where only one may answer now: the message
-    /// went to `answers`, the first of them.
-    ComparisonOff { answers: String },
-    /// An MCP item's text was given up: the field holds too much for it.
-    ContentTooLarge,
-    /// A folder saved models to compare that can't all be used: its new chat
-    /// starts with fewer of them.
-    FolderModelsLeftOut,
-    /// The message may not be queued ([`ComposerStore::queueable`]) and stays
-    /// in the box until the answer ends, or (`waits`) has been sent.
-    KeptForAnswer { waits: bool },
-    /// `#` context (`names`: knowledge bases, then notes, files and pages)
-    /// stays out of the next message, whose model takes none
-    /// ([`ComposerStore::context_left_out`]): Send waits for its removal.
-    ContextLeftOut { names: Vec<String> },
-    /// The context left out goes with the message again, or is gone: what
-    /// [`Self::ContextLeftOut`] said goes too.
-    ContextBack,
-    /// A file's chip left the composer (removed, sent, tried again, or its
-    /// draft gone): what was said about it goes too.
-    FileGone { id: u64 },
-    /// A tool's sign-in did not finish (no error: no window to show it in).
-    ToolSignInFailed(Option<RpcError>),
-    /// A tool's sign-in page can't be shown: a list of saved servers could
-    /// not be read.
-    ToolSignInServersUnread,
-    /// A tool's sign-in led to a page its window does not load, at this host.
-    ToolSignInBlocked(String),
-    /// Another sign-in began: what was said about the last goes.
-    ToolSignInBegun,
-    /// `models.setControl` or `models.setReasoningEffort` was refused: the
-    /// picker shows what still goes out.
-    ControlNotSaved(String),
-    /// `models.select` was refused.
-    ModelNotSelected(String),
-    /// `models.setPinned` was refused: the model is as it was.
-    PinNotSaved,
-    /// Hermes didn't change its approval mode: the one it has, None when that
-    /// can't be read either.
-    ApprovalModeNotChanged { kept: Option<String> },
-    /// The chat's models couldn't be read, and none are held for it.
-    ModelsNotRead(conduit_protocol::ErrorCode, Option<String>),
-    /// Send, in a new chat that has no model: whether there is one to choose.
-    NoModelChosen { any: bool },
-    /// Send, while a file waits for a model, in a chat whose own is gone.
-    OwnModelGone,
-    /// The chat has a model by now: what was said of it goes.
-    ModelChosen,
-    /// Another change of the approval mode was asked for: what was said of
-    /// the last one is over.
-    ApprovalModeChangeBegun,
-    /// What came from outside is left for another chat: the box still shows it
-    /// ([`ComposerStore::leave_mentions`]).
-    OutsideLeft,
-    /// Another chat's draft is now the composer's: what it showed goes.
-    DraftSwitched,
-    /// The draft for [`DraftKey`] was read: the composer shows it.
-    DraftLoaded { key: DraftKey, words: DraftWords },
-    /// The draft read ended, however it ended (read, failed, another chat
-    /// or account): what waited for it goes on. After [`Self::DraftLoaded`]
-    /// when it was read.
-    DraftReadEnded,
-    /// New Chat shows this text now, in place of what the box holds: its draft
-    /// that was put aside, or what came from outside.
-    DraftBack(String, Vec<ComposerMentionDto>),
-    /// A file, a knowledge base or a page was removed by hand.
-    ItemRemoved,
-}
-
 /// One of LibreChat's composer switches.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LibreChatTool {
@@ -1090,6 +973,8 @@ pub struct ComposerStore {
     looks_for_model: bool,
     /// [`ComposerEvent::NoModelChosen`] was said, and is not taken back yet.
     said_no_model: bool,
+    /// Send in a new chat without a model asks the servers for one.
+    model_ask: Option<no_model::ModelAsk>,
     /// The chat, model and new chat's folder the options shown answered
     /// ([`Self::options_key`]): Regenerate and the other agent-chat rules
     /// follow the options of the chat and model on screen, and a folder's
@@ -1372,6 +1257,7 @@ impl ComposerStore {
             list_failed: None,
             looks_for_model: false,
             said_no_model: false,
+            model_ask: None,
             options_for: None,
             mention_route: None,
             _mention_route: None,
@@ -1660,6 +1546,7 @@ impl ComposerStore {
         self.read_what_waited(cx);
         self.hold_gateway_files_again();
         self.forget_models();
+        self.ask_this_daemon(cx);
         cx.notify();
         self.refresh_models(cx);
         // An `@` model's verdict asked of the last session is dropped when it
@@ -1725,6 +1612,7 @@ impl ComposerStore {
                             s.look_for_model(cx);
                         }
                         s.model_may_have_come(cx);
+                        s.model_ask_listed(cx);
                     }
                     Err(e) => {
                         log::warn!("models.list: {e}");
@@ -1736,6 +1624,7 @@ impl ComposerStore {
                             let reason = e.args.get("reason").cloned();
                             cx.emit(ComposerEvent::ModelsNotRead(e.code.clone(), reason));
                         }
+                        s.model_ask_listed(cx);
                     }
                 });
             }),
@@ -2123,6 +2012,7 @@ impl ComposerStore {
         self.show_folder_pair();
         self.comparison_changed(cx);
         self.models_for = Some(query);
+        self.begin_once_shown();
         self.keep_picker_list();
         self.list_failed = None;
         self.follow_model_options(cx);
@@ -2319,8 +2209,13 @@ impl ComposerStore {
         self.image_generation &= options.image_generation;
         // A choice made stays visible to be turned off, with why it will not
         // run ([`Self::code_interpreter_block`]), as mobile's pill does; it
-        // goes only where no Open WebUI turn will take it.
-        if !options.code_interpreter && options.code_interpreter_block.is_none() {
+        // goes only where no Open WebUI turn will take it, and for good with a
+        // terminal, as in Open WebUI and on the phones.
+        let terminal = matches!(
+            options.code_interpreter_block.as_deref(),
+            Some("terminalActive" | "terminalFixed")
+        );
+        if terminal || !options.code_interpreter && options.code_interpreter_block.is_none() {
             self.code_interpreter = false;
         }
         let librechat = self.librechat_tools();
@@ -3175,6 +3070,7 @@ impl ComposerStore {
 
     pub fn remove_context(&mut self, id: &str, cx: &mut Context<Self>) {
         self.context.retain(|c| c.id != id);
+        self.box_emptied(cx);
         self.say_context_left_out(cx);
         cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
@@ -3191,6 +3087,7 @@ impl ComposerStore {
 
     pub fn remove_knowledge(&mut self, id: &str, cx: &mut Context<Self>) {
         self.knowledge.retain(|k| k.id != id);
+        self.box_emptied(cx);
         self.say_context_left_out(cx);
         cx.emit(ComposerEvent::ItemRemoved);
         cx.notify();
@@ -4427,6 +4324,7 @@ impl ComposerStore {
             cx,
         );
         self.attachments.retain(|a| a.local_id != local_id);
+        self.box_emptied(cx);
         cx.emit(ComposerEvent::FileGone { id: local_id });
         cx.emit(ComposerEvent::ItemRemoved);
         self.end_finished_wait();
@@ -5220,7 +5118,7 @@ impl ComposerStore {
         cx: &mut Context<Self>,
     ) {
         self.box_mentions = mentions;
-        self.box_says(text);
+        self.box_says(text, cx);
         if self.from_outside() {
             self.outside_changed(text, cx);
             return;
@@ -5266,6 +5164,7 @@ impl ComposerStore {
                     if kept && s.may_store(&words) {
                         s.save_now(&key, words.clone(), cx);
                         s.draft_saved = words;
+                        s.box_emptied(cx);
                     }
                 });
             }),
@@ -6158,6 +6057,7 @@ mod tests {
 
     fn laid_out() -> ModelList {
         ModelList {
+            account_unread: false,
             show_image_generation_model: false,
             models: vec![
                 summary("a", true),
@@ -9242,31 +9142,6 @@ mod tests {
                 s.take_turn(vec![], cx).unwrap().filter_ids,
                 vec!["tidy".to_string()]
             );
-            // The interpreter: on only where offered, off always.
-            s.toggle_code_interpreter(cx);
-            assert!(!s.code_interpreter);
-            s.set_options(
-                ComposerOptions {
-                    code_interpreter: true,
-                    ..Default::default()
-                },
-                cx,
-            );
-            s.toggle_code_interpreter(cx);
-            assert!(s.code_interpreter);
-            // It stays chosen, with why, where it will not run.
-            s.set_options(
-                ComposerOptions {
-                    code_interpreter: false,
-                    code_interpreter_block: Some("unsupportedEngine".into()),
-                    ..Default::default()
-                },
-                cx,
-            );
-            assert!(s.code_interpreter);
-            assert_eq!(s.code_interpreter_block(), Some("unsupportedEngine"));
-            s.toggle_code_interpreter(cx);
-            assert!(!s.code_interpreter);
         });
     }
 
@@ -11099,6 +10974,7 @@ mod tests {
     }
 
     mod approval;
+    mod code_interpreter;
     mod kept_model;
     mod lasting;
     mod left;

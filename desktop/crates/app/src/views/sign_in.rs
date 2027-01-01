@@ -40,8 +40,8 @@ use crate::shell::sso::{SsoOutcome, run_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::views::forms::{
-    self, field, field_hinted, form_buttons, form_error, form_group, form_note, group_footer,
-    host_of,
+    self, field, field_hinted, form_buttons, form_error, form_group, form_note, form_note_answered,
+    group_footer, host_of,
 };
 use crate::views::two_step::TwoStepView;
 use crate::views::{privacy, words};
@@ -839,7 +839,9 @@ impl SignInView {
             .when_some(error.filter(|e| *e != subtitle), |d, e| {
                 d.child(form_error("sign-in-error", e, cx))
             })
-            .when_some(self.note.clone(), |d, n| d.child(form_note(n, false, cx)))
+            .when_some(self.note.clone(), |d, n| {
+                d.child(form_note_answered(n, false, 0, cx))
+            })
             // Why the last session ended, until the next sign-in begins.
             .when_some(session_notice(&self.stores, cx), |d, n| {
                 d.child(form_note(n, false, cx))

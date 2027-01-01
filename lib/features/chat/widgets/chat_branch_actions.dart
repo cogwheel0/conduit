@@ -18,7 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
-import '../../../shared/utils/chat_copying.dart';
+import '../../../shared/utils/chat_action_notices.dart';
 import '../../../shared/utils/server_said_text.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
 

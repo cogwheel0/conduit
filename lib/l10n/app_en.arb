@@ -11461,6 +11461,10 @@
   "@hermesUndoLastTurn": {
     "description": "Hermes reply menu action that removes the last message and its reply from the chat and from the Hermes server."
   },
+  "hermesUndoingLastTurn": "Undoing…",
+  "@hermesUndoingLastTurn": {
+    "description": "Notice while Hermes undoes the chat's last turn, after Undo Last Turn. hermesUndoLastTurnDone follows it. Use the verb of hermesUndoLastTurn."
+  },
   "hermesUndoLastTurnDone": "Last turn undone.",
   "@hermesUndoLastTurnDone": {
     "description": "Confirmation shown after the last turn of a Hermes chat is undone."
@@ -13763,7 +13767,7 @@
   },
   "voiceCallModelsUnread": "The list of models couldn't be loaded. Try again.",
   "@voiceCallModelsUnread": {
-    "description": "Why a voice call can't start: no model is chosen yet, because the Open WebUI server's list of models could not be loaded. Trying again may help."
+    "description": "Why a voice call can't start, or on the Mac a message can't be sent: no model is chosen yet, because the server's list of models could not be loaded. Trying again may help."
   },
   "voiceCallNotAllowed": "Your account can't make voice calls on this server.",
   "@voiceCallNotAllowed": {

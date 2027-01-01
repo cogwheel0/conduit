@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:riverpod/misc.dart' show ProviderBase;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/hermes/providers/hermes_lists_return.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_news.dart';
@@ -97,17 +97,9 @@ final hermesRoomsOnScreenProvider = Provider.autoDispose<void>((ref) {
 /// last read failed. One already being read again is left to finish.
 void readFailedHermesListsAgain(
   ProviderContainer container, [
-  List<ProviderBase<AsyncValue<Object?>>>? lists,
+  List<HermesListProvider>? lists,
 ]) {
-  for (final list
-      in lists ??
-          <ProviderBase<AsyncValue<Object?>>>[
-            hermesSessionsProvider,
-            hermesArchivedSessionsProvider,
-            hermesBotsProvider,
-            hermesRoomCapabilitiesProvider,
-            hermesRoomsProvider,
-          ]) {
+  for (final list in lists ?? hermesTabLists) {
     // The rooms of a gateway that has none are never asked for.
     if (!container.read(list.exists)) continue;
     final state = container.read(list);

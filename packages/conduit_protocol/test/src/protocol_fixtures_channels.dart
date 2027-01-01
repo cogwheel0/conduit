@@ -48,6 +48,28 @@ final Map<String, Object> channelFixtures = <String, Object>{
     ],
     hasOlder: true,
     parent: ChannelMessageDto(id: 'm1', channelId: 'c1', createdAtMs: 0),
+    unsent: <ChannelUnsentDto>[
+      ChannelUnsentDto(
+        message: ChannelMessageDto(
+          id: 'sending-1',
+          channelId: 'c1',
+          parentId: 'm1',
+          content: 'Later then',
+          createdAtMs: 3,
+          mine: true,
+        ),
+        afterMs: 1,
+      ),
+    ],
+  ),
+  'channelUnsent': const ChannelUnsentDto(
+    message: ChannelMessageDto(
+      id: 'sending-1',
+      channelId: 'c1',
+      content: 'Later then',
+      createdAtMs: 3,
+      mine: true,
+    ),
   ),
   'channelPost': const ChannelPost(
     channelId: 'c1',
