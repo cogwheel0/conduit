@@ -592,8 +592,10 @@ final class NotesService {
         )) {
       throw _notReached(requested);
     }
+    // Another account is in charge by now: its copy is no answer to this one.
+    if (!account.isCurrent) return null;
     try {
-      return await get(requested, pageId: pageId);
+      return await get(requested, pageId: pageId, from: from);
     } on Object {
       // The words are gone by now, whether or not the note can be read.
       return null;
@@ -1151,13 +1153,14 @@ final class NotesService {
   /// it, as the phone plays a recording before it is uploaded).
   Future<({Uint8List bytes, String contentType})> waitingRecording(
     String noteId,
-    String id,
-  ) async {
+    String id, {
+    String? from,
+  }) async {
     // Played only under the account the note was opened under, and only
     // while it is still the one active (checked again after each wait).
-    final account = _recordingAccount(noteId, null);
+    final account = _recordingAccount(noteId, from);
     final recorder = await _recorderFor(noteId);
-    _requireRecordingStill(noteId, account, null);
+    _requireRecordingStill(noteId, account, from);
     final item = recorder.controller.pending
         .where((p) => p.id == id)
         .firstOrNull;
@@ -1169,7 +1172,7 @@ final class NotesService {
       );
     }
     final bytes = await file.readAsBytes();
-    _requireRecordingStill(noteId, account, null);
+    _requireRecordingStill(noteId, account, from);
     return (bytes: bytes, contentType: audioTypeOf(item!.fileName));
   }
 

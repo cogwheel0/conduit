@@ -174,6 +174,37 @@ void main() {
     );
   });
 
+  for (final (tab, type) in [
+    (SidebarTabId.chats, ChatsDrawer),
+    (SidebarTabId.hermes, HermesSessionsTab),
+    (SidebarTabId.notes, NotesListTab),
+    (SidebarTabId.terminal, TerminalTab),
+    (SidebarTabId.channels, ChannelListTab),
+  ]) {
+    testWidgets('the ${tab.name} list keeps clear of a notch at the side', (
+      tester,
+    ) async {
+      const notch = FakeViewPadding(left: 62, right: 44);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(900, 420)
+        ..padding = notch
+        ..viewPadding = notch;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        sidebarTestBuildHarness(
+          controllers: SidebarTestSidebarHarnessControllers(initialTab: tab),
+          hermesEnabled: true,
+          slidingSidebarEnabled: false,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final list = tester.getRect(find.byType(type));
+      check((list.left, list.right)).equals((62, 856));
+    });
+  }
+
   testWidgets('sidebar mounts only chat history', (tester) async {
     await tester.pumpWidget(
       sidebarTestBuildHarness(

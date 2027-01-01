@@ -60,6 +60,19 @@ mixin _NotesApi on _ApiServiceBase {
     }
   }
 
+  /// GET `/api/v1/notes/pinned` — every note the account has pinned, in one unpaged
+  /// answer. Throws when it is no list.
+  Future<List<Map<String, dynamic>>> getPinnedNoteListRaw({
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final response = await _dio.get(
+      '/api/v1/notes/pinned',
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
+    if (response.data case final List<dynamic> notes) return notes.cast();
+    throw const FormatException('The pinned notes are not a list');
+  }
+
   /// Search notes by title/content.
   Future<List<Map<String, dynamic>>> searchNotes({
     String? query,

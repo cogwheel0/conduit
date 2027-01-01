@@ -498,6 +498,10 @@ class FakeSyncApiClient implements SyncApiClient {
   /// note watermark stays frozen).
   bool failNoteList = false;
 
+  /// When set, [getPinnedNoteIds] throws.
+  bool failPinnedNotes = false;
+  int pinnedNoteRequests = 0;
+
   /// When set, every [getNoteListRaw] awaits this future before returning.
   Future<void>? noteListGate;
 
@@ -561,6 +565,13 @@ class FakeSyncApiClient implements SyncApiClient {
       return (const <Map<String, dynamic>>[], false);
     }
     return (server.getNotes(page: page), true);
+  }
+
+  @override
+  Future<Set<String>> getPinnedNoteIds() async {
+    pinnedNoteRequests++;
+    if (failPinnedNotes) throw StateError('injected pinned notes failure');
+    return server.getPinnedNoteIds().toSet();
   }
 
   @override

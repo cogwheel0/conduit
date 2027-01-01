@@ -162,7 +162,8 @@ void main() {
     await pumpEventQueue();
   }
 
-  File take() => File('${dir.path}/take.m4a')..writeAsBytesSync([1, 2, 3]);
+  File audio() => File('${dir.path}/take.m4a');
+  File take() => audio()..writeAsBytesSync([1, 2, 3]);
 
   Future<Map<String, Object?>> stored(String account) async {
     final row = await databases[account]!.notesDao.getNote(_note);
@@ -247,9 +248,27 @@ void main() {
         check(await refusal(ask(_a)), because: '$name, $seen').equals('account');
       }
       check(await stored(_b)).deepEquals(before);
-      check(take().existsSync()).isTrue();
+      check(audio().existsSync()).isTrue();
       check((await notes.recordings(_note)).recordings).isEmpty();
     }
+  });
+
+  test('a recording that waits plays for its account, whoever opened the note '
+      'last', () async {
+    await notes.get(_note);
+    final kept = await notes.addRecording(
+      NoteRecordingAdd(noteId: _note, path: take().path, accountId: _a),
+    );
+    final id = kept.recordings.single.id;
+    await to(_b);
+    await notes.get(_note);
+    check(
+      await refusal(notes.waitingRecording(_note, id, from: _a)),
+    ).equals('account');
+    await to(_a);
+    check(await refusal(notes.waitingRecording(_note, id))).equals('account');
+    final played = await notes.waitingRecording(_note, id, from: _a);
+    check(played.bytes).deepEquals([1, 2, 3]);
   });
 
   test('somebody else signed in to the account takes none of it', () async {

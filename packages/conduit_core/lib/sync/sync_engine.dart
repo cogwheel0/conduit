@@ -1288,6 +1288,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
             'watermarkAdvanced': noteResult.watermarkAdvanced,
           },
         );
+        if (noteResult.success && _cycleStillBound(cycleEpoch, 'note-pins')) {
+          await noteAdapter.readPinsFurtherDown();
+        }
       } catch (error, stackTrace) {
         DebugLogger.error(
           'note-pull-failed',

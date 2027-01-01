@@ -15,6 +15,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../support/on_fake_time.dart';
+
 void main() {
   late _CapturingSocket socket;
   late ProviderContainer container;
@@ -54,32 +56,35 @@ void main() {
 
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
-  test('a top-level message joins the channel list', () async {
+  fakeTimeTest('a top-level message joins the channel list', () async {
     socket.deliver(messageEvent({'id': 'm1', 'content': 'hi'}));
     await settle();
     check(container.read(channelMessagesProvider('c1')).value!.map((m) => m.id))
         .deepEquals(['m1']);
   });
 
-  test('a thread reply goes to its open thread, not the channel', () async {
-    container.listen(threadMessagesProvider('c1', 'p1'), (_, _) {});
-    await container.read(threadMessagesProvider('c1', 'p1').future);
+  fakeTimeTest(
+    'a thread reply goes to its open thread, not the channel',
+    () async {
+      container.listen(threadMessagesProvider('c1', 'p1'), (_, _) {});
+      await container.read(threadMessagesProvider('c1', 'p1').future);
 
-    socket.deliver(
-      messageEvent({'id': 'r1', 'content': 'reply', 'parent_id': 'p1'}),
-    );
-    await settle();
+      socket.deliver(
+        messageEvent({'id': 'r1', 'content': 'reply', 'parent_id': 'p1'}),
+      );
+      await settle();
 
-    check(container.read(channelMessagesProvider('c1')).value!).isEmpty();
-    check(
-      container
-          .read(threadMessagesProvider('c1', 'p1'))
-          .value!
-          .map((m) => m.id),
-    ).deepEquals(['r1']);
-  });
+      check(container.read(channelMessagesProvider('c1')).value!).isEmpty();
+      check(
+        container
+            .read(threadMessagesProvider('c1', 'p1'))
+            .value!
+            .map((m) => m.id),
+      ).deepEquals(['r1']);
+    },
+  );
 
-  test('a thread reply for a closed thread is dropped', () async {
+  fakeTimeTest('a thread reply for a closed thread is dropped', () async {
     socket.deliver(
       messageEvent({'id': 'r2', 'content': 'reply', 'parent_id': 'p2'}),
     );
@@ -149,7 +154,7 @@ void main() {
   });
 
   // The page never says that somebody has stopped.
-  test('whose message has come types no more', () async {
+  fakeTimeTest('whose message has come types no more', () async {
     Map<String, dynamic> said(String id, {String? parent}) => {
       ...messageEvent({'id': id, 'content': 'hi', 'parent_id': parent}),
       'user': {'id': 'u9', 'name': 'Robin'},
@@ -319,139 +324,154 @@ void main() {
     });
   }
 
-  test('an update without a user keeps the sender and the reactions', () async {
-    // The edit endpoint and message:update carry the bare MessageModel.
-    socket.deliver(
-      messageEvent({
-        'id': 'm1',
-        'content': 'hi',
-        'user': {'id': 'u1', 'name': 'Ada'},
-        'reactions': [
-          {'name': 'tada', 'count': 1},
-        ],
-        'reply_count': 2,
-      }),
-    );
-    await settle();
+  fakeTimeTest(
+    'an update without a user keeps the sender and the reactions',
+    () async {
+      // The edit endpoint and message:update carry the bare MessageModel.
+      socket.deliver(
+        messageEvent({
+          'id': 'm1',
+          'content': 'hi',
+          'user': {'id': 'u1', 'name': 'Ada'},
+          'reactions': [
+            {'name': 'tada', 'count': 1},
+          ],
+          'reply_count': 2,
+        }),
+      );
+      await settle();
 
-    socket.deliver({
-      'channel_id': 'c1',
-      'message_id': 'm1',
-      'data': {
-        'type': 'message:update',
-        'data': {'id': 'm1', 'content': 'hi edited', 'data': {}},
-      },
-    });
-    await settle();
-
-    final message = container.read(channelMessagesProvider('c1')).value!.single;
-    check(message.content).equals('hi edited');
-    check(message.userName).equals('Ada');
-    check(message.reactions.map((r) => r.name)).deepEquals(['tada']);
-    check(message.replyCount).equals(2);
-  });
-
-  test('a webhook keeps its name when its message is read again', () async {
-    // GET /channels/{id}/messages/{message_id} names the user who made the
-    // webhook as the sender (routers/channels.py, get_channel_message).
-    final reader = ProviderContainer(
-      overrides: [
-        socketServiceProvider.overrideWithValue(socket),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-        apiServiceProvider.overrideWithValue(_WebhookApi()),
-        channelsListProvider.overrideWith(_ListedChannels.new),
-      ],
-    );
-    addTearDown(reader.dispose);
-    reader.listen(channelSocketHandlerProvider, (_, _) {});
-    await reader.read(channelMessagesProvider('c1').future);
-    await reader.read(threadMessagesProvider('c1', 'm1').future);
-    reader.read(channelSocketHandlerProvider.notifier).subscribe('c1');
-
-    for (final id in ['m1', 'r1']) {
       socket.deliver({
         'channel_id': 'c1',
-        'message_id': id,
+        'message_id': 'm1',
         'data': {
-          'type': 'message:reaction:add',
-          'data': {'id': id, 'name': 'tada'},
+          'type': 'message:update',
+          'data': {'id': 'm1', 'content': 'hi edited', 'data': {}},
         },
       });
-    }
-    await settle();
+      await settle();
 
-    for (final message in [
-      reader.read(channelMessagesProvider('c1')).value!.single,
-      reader.read(threadMessagesProvider('c1', 'm1')).value!.single,
-    ]) {
+      final message = container
+          .read(channelMessagesProvider('c1'))
+          .value!
+          .single;
+      check(message.content).equals('hi edited');
+      check(message.userName).equals('Ada');
       check(message.reactions.map((r) => r.name)).deepEquals(['tada']);
-      check(message.userName).equals('Kiln');
-    }
-  });
+      check(message.replyCount).equals(2);
+    },
+  );
 
-  test('a thread reply edit keeps the sender and the reactions', () async {
-    container.listen(threadMessagesProvider('c1', 'p1'), (_, _) {});
-    await container.read(threadMessagesProvider('c1', 'p1').future);
-    socket.deliver(
-      messageEvent({
-        'id': 'r1',
-        'content': 'reply',
-        'parent_id': 'p1',
-        'user': {'id': 'u1', 'name': 'Ada'},
-        'reactions': [
-          {'name': 'tada', 'count': 1},
+  fakeTimeTest(
+    'a webhook keeps its name when its message is read again',
+    () async {
+      // GET /channels/{id}/messages/{message_id} names the user who made the
+      // webhook as the sender (routers/channels.py, get_channel_message).
+      final reader = ProviderContainer(
+        overrides: [
+          socketServiceProvider.overrideWithValue(socket),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          apiServiceProvider.overrideWithValue(_WebhookApi()),
+          channelsListProvider.overrideWith(_ListedChannels.new),
         ],
-      }),
-    );
-    await settle();
+      );
+      addTearDown(reader.dispose);
+      reader.listen(channelSocketHandlerProvider, (_, _) {});
+      await reader.read(channelMessagesProvider('c1').future);
+      await reader.read(threadMessagesProvider('c1', 'm1').future);
+      reader.read(channelSocketHandlerProvider.notifier).subscribe('c1');
 
-    socket.deliver({
-      'channel_id': 'c1',
-      'message_id': 'r1',
-      'data': {
-        'type': 'message:update',
-        'data': {
+      for (final id in ['m1', 'r1']) {
+        socket.deliver({
+          'channel_id': 'c1',
+          'message_id': id,
+          'data': {
+            'type': 'message:reaction:add',
+            'data': {'id': id, 'name': 'tada'},
+          },
+        });
+      }
+      await settle();
+
+      for (final message in [
+        reader.read(channelMessagesProvider('c1')).value!.single,
+        reader.read(threadMessagesProvider('c1', 'm1')).value!.single,
+      ]) {
+        check(message.reactions.map((r) => r.name)).deepEquals(['tada']);
+        check(message.userName).equals('Kiln');
+      }
+    },
+  );
+
+  fakeTimeTest(
+    'a thread reply edit keeps the sender and the reactions',
+    () async {
+      container.listen(threadMessagesProvider('c1', 'p1'), (_, _) {});
+      await container.read(threadMessagesProvider('c1', 'p1').future);
+      socket.deliver(
+        messageEvent({
           'id': 'r1',
-          'content': 'reply edited',
+          'content': 'reply',
           'parent_id': 'p1',
-          'data': {},
-        },
-      },
-    });
-    await settle();
+          'user': {'id': 'u1', 'name': 'Ada'},
+          'reactions': [
+            {'name': 'tada', 'count': 1},
+          ],
+        }),
+      );
+      await settle();
 
-    final reply = container
-        .read(threadMessagesProvider('c1', 'p1'))
-        .value!
-        .single;
-    check(reply.content).equals('reply edited');
-    check(reply.userName).equals('Ada');
-    check(reply.reactions.map((r) => r.name)).deepEquals(['tada']);
-  });
+      socket.deliver({
+        'channel_id': 'c1',
+        'message_id': 'r1',
+        'data': {
+          'type': 'message:update',
+          'data': {
+            'id': 'r1',
+            'content': 'reply edited',
+            'parent_id': 'p1',
+            'data': {},
+          },
+        },
+      });
+      await settle();
+
+      final reply = container
+          .read(threadMessagesProvider('c1', 'p1'))
+          .value!
+          .single;
+      check(reply.content).equals('reply edited');
+      check(reply.userName).equals('Ada');
+      check(reply.reactions.map((r) => r.name)).deepEquals(['tada']);
+    },
+  );
 
   // Open WebUI 0.12.1 sends channel:mute to the user's own sessions.
-  test('channel:mute sets the listed channel to mentions only', () async {
-    await container.read(channelsListProvider.future);
-    Map<String, dynamic> muteEvent(Object? muted) => {
-      'channel_id': 'c1',
-      'data': {
-        'type': 'channel:mute',
-        'data': {'is_channel_muted': muted},
-      },
-    };
-    bool muted() =>
-        container.read(channelsListProvider).value!.single.isChannelMuted;
+  fakeTimeTest(
+    'channel:mute sets the listed channel to mentions only',
+    () async {
+      await container.read(channelsListProvider.future);
+      Map<String, dynamic> muteEvent(Object? muted) => {
+        'channel_id': 'c1',
+        'data': {
+          'type': 'channel:mute',
+          'data': {'is_channel_muted': muted},
+        },
+      };
+      bool muted() =>
+          container.read(channelsListProvider).value!.single.isChannelMuted;
 
-    socket.deliver(muteEvent(true));
-    check(muted()).isTrue();
+      socket.deliver(muteEvent(true));
+      check(muted()).isTrue();
 
-    // A malformed event changes nothing.
-    socket.deliver(muteEvent('yes'));
-    check(muted()).isTrue();
+      // A malformed event changes nothing.
+      socket.deliver(muteEvent('yes'));
+      check(muted()).isTrue();
 
-    socket.deliver(muteEvent(false));
-    check(muted()).isFalse();
-  });
+      socket.deliver(muteEvent(false));
+      check(muted()).isFalse();
+    },
+  );
 
   test('parseChannelMuteEvent reads only channel:mute events', () {
     check(

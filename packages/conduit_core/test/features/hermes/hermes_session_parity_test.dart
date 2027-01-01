@@ -985,8 +985,8 @@ void main() {
           : null;
 
       final events = await dropped.events;
-
       check(_text(events)).equals('Tide tables are posted.');
+      check(events.whereType<HermesWordsMissed>().last.missed).isFalse();
       check(events.whereType<HermesRunError>()).isEmpty();
       final asked = gateway.calls('session.events.since').single;
       check(asked['session_id']).equals('rt-1');

@@ -187,145 +187,152 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
               ? Border(left: BorderSide(color: theme.dividerColor))
               : null,
         ),
-        child: Column(
-          children: [
-            _ThreadHeader(theme: theme, onClose: widget.onClose),
-            const Divider(height: 1),
-            Expanded(
-              child: Stack(
-                children: [
-                  // The parent scrolls with the replies: a long one held in
-                  // place above them pushed them off the screen. Another
-                  // thread opened in this panel starts at its top.
-                  Positioned.fill(
-                    child: CustomScrollView(
-                      key: ValueKey<String>(widget.parentMessage.id),
-                      slivers: [
-                        if (!refused)
-                          SliverToBoxAdapter(
-                            child: _ParentMessageTile(
-                              message:
-                                  changes[parentId]?.over(parent, me) ?? parent,
+        // On its own in a phone's sheet, too.
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: Column(
+            children: [
+              _ThreadHeader(theme: theme, onClose: widget.onClose),
+              const Divider(height: 1),
+              Expanded(
+                child: Stack(
+                  children: [
+                    // The parent scrolls with the replies: a long one held in
+                    // place above them pushed them off the screen. Another
+                    // thread opened in this panel starts at its top.
+                    Positioned.fill(
+                      child: CustomScrollView(
+                        key: ValueKey<String>(widget.parentMessage.id),
+                        slivers: [
+                          if (!refused)
+                            SliverToBoxAdapter(
+                              child: _ParentMessageTile(
+                                message:
+                                    changes[parentId]?.over(parent, me) ??
+                                    parent,
+                                api: api,
+                                theme: theme,
+                                appReplies: appReplyActions,
+                              ),
+                            ),
+                          const SliverToBoxAdapter(child: Divider(height: 1)),
+                          ChannelReadState(
+                            read: threadAsync,
+                            own: own,
+                            refused: refused,
+                            empty:
+                                sends.isEmpty &&
+                                !(threadAsync.value ?? const []).any(
+                                  (m) => m.id != widget.parentMessage.id,
+                                ),
+                            onRetry: () => ref.invalidate(thread),
+                            loading: _ThreadStatus(
+                              bottomPadding: repliesBottomPadding,
+                              child: const AdaptiveProgressIndicator(),
+                            ),
+                            failed: (reason) => SliverPadding(
+                              padding: EdgeInsets.only(
+                                bottom: repliesBottomPadding,
+                              ),
+                              sliver: SliverToBoxAdapter(child: reason),
+                            ),
+                            data: (messages) => _ThreadReplies(
+                              messages: withChannelSends(
+                                shownChannelMessages(
+                                  messages,
+                                  changes,
+                                  me,
+                                ).where((m) => m.id != parentId).toList(),
+                                sends.values,
+                              ),
+                              sends: sends,
+                              onRetry: _sendAgain,
+                              onDrop: (send) => ref
+                                  .read(channelSendsProvider.notifier)
+                                  .drop(send.id),
                               api: api,
                               theme: theme,
+                              currentUserId: ref
+                                  .watch(currentUserProvider)
+                                  .value
+                                  ?.id,
+                              onReactionTap: widget.onReactionTap,
                               appReplies: appReplyActions,
+                              bottomPadding: repliesBottomPadding,
                             ),
                           ),
-                        const SliverToBoxAdapter(child: Divider(height: 1)),
-                        ChannelReadState(
-                          read: threadAsync,
-                          own: own,
-                          refused: refused,
-                          empty:
-                              sends.isEmpty &&
-                              !(threadAsync.value ?? const []).any(
-                                (m) => m.id != widget.parentMessage.id,
-                              ),
-                          onRetry: () => ref.invalidate(thread),
-                          loading: _ThreadStatus(
-                            bottomPadding: repliesBottomPadding,
-                            child: const AdaptiveProgressIndicator(),
-                          ),
-                          failed: (reason) => SliverPadding(
-                            padding: EdgeInsets.only(
-                              bottom: repliesBottomPadding,
-                            ),
-                            sliver: SliverToBoxAdapter(child: reason),
-                          ),
-                          data: (messages) => _ThreadReplies(
-                            messages: withChannelSends(
-                              shownChannelMessages(
-                                messages,
-                                changes,
-                                me,
-                              ).where((m) => m.id != parentId).toList(),
-                              sends.values,
-                            ),
-                            sends: sends,
-                            onRetry: _sendAgain,
-                            onDrop: (send) => ref
-                                .read(channelSendsProvider.notifier)
-                                .drop(send.id),
-                            api: api,
-                            theme: theme,
-                            currentUserId: ref
-                                .watch(currentUserProvider)
-                                .value
-                                ?.id,
-                            onReactionTap: widget.onReactionTap,
-                            appReplies: appReplyActions,
-                            bottomPadding: repliesBottomPadding,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: bottomInset,
-                    child: ConduitChromeGradientFade.bottom(
-                      contentHeight: (_composerHeight - Spacing.xl).clamp(
-                        0.0,
-                        double.infinity,
+                        ],
                       ),
-                      fadeHeight: Spacing.md,
                     ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: bottomInset,
-                    child: RepaintBoundary(
-                      child: MeasureSize(
-                        onChange: (size) {
-                          if (!mounted) return;
-                          setState(() => _composerHeight = size.height);
-                        },
-                        child: SafeArea(
-                          top: false,
-                          left: false,
-                          right: false,
-                          minimum: const EdgeInsets.only(bottom: Spacing.sm),
-                          child: ChannelReadOnlyGate(
-                            accepts: accepts,
-                            input: (onHasWords) => ProviderScope(
-                              overrides: [
-                                ...accountComposerSpeech(ref),
-                                composerDraftContextProvider.overrideWithValue(
-                                  ephemeralComposerDraftContext(
-                                    scope: 'thread:${widget.channelId}',
-                                    chatId: widget.parentMessage.id,
-                                    session: (
-                                      ref.watch(apiServiceProvider),
-                                      ref.watch(
-                                        openWebUiAuthSessionEpochProvider,
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: bottomInset,
+                      child: ConduitChromeGradientFade.bottom(
+                        contentHeight: (_composerHeight - Spacing.xl).clamp(
+                          0.0,
+                          double.infinity,
+                        ),
+                        fadeHeight: Spacing.md,
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: bottomInset,
+                      child: RepaintBoundary(
+                        child: MeasureSize(
+                          onChange: (size) {
+                            if (!mounted) return;
+                            setState(() => _composerHeight = size.height);
+                          },
+                          child: SafeArea(
+                            top: false,
+                            left: false,
+                            right: false,
+                            minimum: const EdgeInsets.only(bottom: Spacing.sm),
+                            child: ChannelReadOnlyGate(
+                              accepts: accepts,
+                              input: (onHasWords) => ProviderScope(
+                                overrides: [
+                                  ...accountComposerSpeech(ref),
+                                  composerDraftContextProvider
+                                      .overrideWithValue(
+                                        ephemeralComposerDraftContext(
+                                          scope: 'thread:${widget.channelId}',
+                                          chatId: widget.parentMessage.id,
+                                          session: (
+                                            ref.watch(apiServiceProvider),
+                                            ref.watch(
+                                              openWebUiAuthSessionEpochProvider,
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ),
+                                ],
+                                child: ModernChatInput(
+                                  onSendMessage: _sendReply,
+                                  onPostDraft: _sendReply,
+                                  onHasWords: onHasWords,
+                                  placeholder: l10n.replyInputPlaceholder,
+                                  overflowButtonBuilder: accepts == false
+                                      ? noComposerOverflowButton
+                                      : widget.overflowButtonBuilder,
+                                  bottomPadding: 0,
+                                  canSend: accepts != false,
                                 ),
-                              ],
-                              child: ModernChatInput(
-                                onSendMessage: _sendReply,
-                                onPostDraft: _sendReply,
-                                onHasWords: onHasWords,
-                                placeholder: l10n.replyInputPlaceholder,
-                                overflowButtonBuilder: accepts == false
-                                    ? noComposerOverflowButton
-                                    : widget.overflowButtonBuilder,
-                                bottomPadding: 0,
-                                canSend: accepts != false,
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

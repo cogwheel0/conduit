@@ -154,7 +154,7 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
         id: id.to_string(),
         page_id: None,
         newest: true,
-        account_id: None,
+        account_id: stores.accounts.read(cx).active().map(|a| a.id.clone()),
     });
     let stores = stores.clone();
     let asked_under = stores.accounts.read(cx).scope_key();

@@ -3077,8 +3077,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<void> _stopTurn(_ChatSession session, _Turn turn) async {
     turn.stopped = true;
     _withdrawLibreChatPause(session);
-    if (_answerOf(session, turn) case final it?
-        when isRestoredHermesDesktopRunningMessage(it)) {
+    if (_answerOf(session, turn) case final it? when _isHermesElsewhere(it)) {
       await _stopHermesSession(session, turn);
     } else if (turn.clientOwned) {
       await _stopClientRun(session, turn);
@@ -4827,6 +4826,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final failed = ended.failed != null;
     if (hermesSessionOf(turn.chatId) case final sessionId?) {
       _hermes?.setRunning(sessionId, false);
+      unawaited(_fillHermesHoles(session, sessionId));
     } else if (_hermesSessionAskedIn(turn.chatId) != null) {
       _hermes?.announceSessions();
     }

@@ -86,6 +86,7 @@ impl NotePane {
         let source = AudioSource::Waiting {
             note_id: self.id.clone(),
             id: id.to_string(),
+            account: self.opened_under.clone(),
         };
         let key = format!("waiting:{id}");
         let account = self.active_account(cx);
