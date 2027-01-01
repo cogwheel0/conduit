@@ -42,7 +42,11 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModel, isTerminalAgentModelId;
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'
-    show TerminalServerInfo, terminalPageScopeId;
+    show
+        HalfReadTerminalServers,
+        TerminalServerInfo,
+        isSavedTerminalChatScopeId,
+        terminalPageScopeId;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
         folderMachineFor,
@@ -295,6 +299,7 @@ final class ComposerService {
     final folderTerminal = await _folderTerminal(
       chatId == null ? query.folderId : conversation?.folderId,
       account,
+      chatId: chatId,
     );
     // Where this message's files go is the core's to say; the composer draws
     // it and holds no rule of its own. Not known -- the chat named but not
@@ -539,12 +544,14 @@ final class ComposerService {
   /// The machine [folderId]'s folder holds its chats to (Open WebUI 0.13.5),
   /// as the chat's turns use it ([chatFolderMachineProvider]). The server's
   /// folder list carries no folder settings, so the folder is read again
-  /// first; its cached settings stand when that fails or is slow. [servers]
-  /// are those the chat may use, where they are known; else those a new one
-  /// may.
+  /// first; its cached settings stand when that fails or is slow. It is one of
+  /// [servers], those the chat may use, where the caller has them. Else they are
+  /// read: for the saved chat [chatId] its own, as it may use some that a new one
+  /// may not.
   Future<FolderTerminal?> _folderTerminal(
     String? folderId,
     AccountScope account, {
+    String? chatId,
     List<TerminalServerInfo>? servers,
   }) async {
     if (folderId == null || folderId.isEmpty || !account.isCurrent) {
@@ -588,10 +595,23 @@ final class ComposerService {
     } on Object {
       return null;
     }
+    if (folderMachineFor(folder, null) == null) return null;
     try {
-      // A list that failed is tried again meanwhile: nothing to wait for.
-      if (servers == null &&
-          !_container.read(terminalAvailableServersProvider).retrying) {
+      if (servers != null) {
+        // Known.
+      } else if (chatId != null && isSavedTerminalChatScopeId(chatId)) {
+        final service = _container.read(terminalServiceProvider);
+        final listed = await service?.getAvailableServers().timeout(
+          _folderReadWait,
+        );
+        // Half a list doesn't say that the machine is gone.
+        if (listed is! HalfReadTerminalServers) {
+          servers = listed
+              ?.where((server) => server.isAvailableForChatScope(chatId))
+              .toList();
+        }
+        // A list that failed is tried again meanwhile: nothing to wait for.
+      } else if (!_container.read(terminalAvailableServersProvider).retrying) {
         servers = await readFirstAnswer(
           _container,
           terminalAvailableServersProvider,

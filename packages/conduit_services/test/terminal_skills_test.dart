@@ -15,6 +15,8 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -29,6 +31,7 @@ final class _Web implements HttpClientAdapter {
   /// A terminal of the person's own, by its address.
   final String own;
   final asked = <RequestOptions>[];
+  bool terminalsFail = false;
 
   /// The machine skills were asked of, and for which chat.
   List<(String, Object?)> get machines => [
@@ -111,7 +114,9 @@ final class _Web implements HttpClientAdapter {
     };
     return ResponseBody.fromString(
       jsonEncode(body),
-      200,
+      terminalsFail && options.uri.path.startsWith('/api/v1/terminals')
+          ? 503
+          : 200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },
@@ -162,6 +167,20 @@ Conversation _chat(String id, {String? folderId}) => Conversation(
   folderId: folderId,
 );
 
+final class _NothingKept implements OptimizedStorageService {
+  @override
+  Future<List<Tool>> getLocalTools() async => const [];
+
+  @override
+  Future<void> saveLocalTools(List<Tool> tools) async {}
+
+  @override
+  Future<bool> getReviewerMode() async => false;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 final class _Quay extends SelectedTerminalId {
   @override
   String? build() => 'quay';
@@ -204,6 +223,8 @@ void main() {
         isAuthenticatedProvider2.overrideWithValue(true),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         foldersProvider.overrideWith(_NoFolders.new),
+        optimizedStorageServiceProvider.overrideWithValue(_NothingKept()),
+        userPermissionsProvider.overrideWith((ref) => <String, dynamic>{}),
         selectedTerminalIdProvider.overrideWith(_Quay.new),
         terminalSkillsSupportedProvider.overrideWithValue(true),
         modelsProvider.overrideWith(_Models.new),
@@ -220,6 +241,7 @@ void main() {
               folderId: switch (id) {
                 'in-shed' => 'shed',
                 'in-yard' => 'yard',
+                'in-attic' => 'attic',
                 _ => null,
               },
             ),
@@ -374,4 +396,40 @@ void main() {
           .deepEquals([if (made != null) 'terminal:$made']);
     });
   }
+
+  for (final (what, chat, machine) in [
+    (
+      'a saved chat, one made for each chat',
+      const ComposerOptionsQuery(chatId: 'in-yard'),
+      const FolderTerminal(id: 'kiln', name: 'Kiln'),
+    ),
+    (
+      'a saved chat, one for all',
+      const ComposerOptionsQuery(chatId: 'in-shed'),
+      const FolderTerminal(id: 'loom', name: 'Loom room'),
+    ),
+    (
+      'a new chat, one made for each chat: not yet',
+      const ComposerOptionsQuery(folderId: 'yard'),
+      const FolderTerminal(name: 'kiln'),
+    ),
+    (
+      'a saved chat, one the account can\'t use',
+      const ComposerOptionsQuery(chatId: 'in-attic'),
+      const FolderTerminal(name: 'gone'),
+    ),
+  ]) {
+    test('the message box names its folder\'s machine in $what', () async {
+      check((await composer.options(chat)).folderTerminal).equals(machine);
+    });
+  }
+
+  test('in a saved chat the folder\'s machine is taken as usable while the '
+      'terminals can\'t be read', () async {
+    web.terminalsFail = true;
+    check(
+      (await composer.options(const ComposerOptionsQuery(chatId: 'in-yard')))
+          .folderTerminal,
+    ).equals(const FolderTerminal(id: 'kiln', name: 'kiln'));
+  });
 }
