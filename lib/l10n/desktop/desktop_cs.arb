@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "Smaže se všem, se kterými je sdílený, i se vším, co je v něm uložené. Tuto akci nelze vrátit zpět.",
   "desktopArtifactNotDeleted": "Artefakt nebyl smazán.",
   "desktopArtifactDeleteOffline": "Váš server není dostupný, takže artefakt možná nebyl smazán.",
-  "desktopArtifactOpen": "Otevřít"
+  "desktopArtifactOpen": "Otevřít",
+  "desktopHoldToTalkKey": "Můžete také podržet {keys}.",
+  "desktopCallHoldToTalk": "Mluvte, dokud držíte mikrofon nebo {keys}"
 }

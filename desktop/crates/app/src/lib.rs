@@ -44,6 +44,7 @@ pub mod diagram_fixture;
 pub mod e2e;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod fixture;
+pub mod hold;
 pub mod intents;
 pub mod keymap;
 pub mod l10n;
@@ -815,6 +816,8 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         let services = shell::services::install();
         gpui_kit::init(cx);
+        #[cfg(target_os = "macos")]
+        shell::hold_key::install(cx);
         menus::KitBindings::capture(cx);
         #[cfg(target_os = "linux")]
         cx.set_global(conduit_components::window::WindowAppId(

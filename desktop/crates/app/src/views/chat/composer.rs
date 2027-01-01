@@ -252,6 +252,7 @@ mod comparison;
 mod empty_menu;
 mod given;
 mod held;
+mod held_to_talk;
 pub(crate) mod keyboard;
 mod lit_row;
 mod outside;
@@ -357,6 +358,9 @@ pub struct ChatComposer {
     /// The dictation under way ended with its final words (not a failure
     /// that left the words heard so far): what Auto-Send may send.
     dictation_done: bool,
+    /// The dictation was taken from the user's hand ([`crate::hold`]): its words
+    /// don't go out by themselves.
+    pub(crate) dictation_taken: bool,
     /// The prompt being rendered: its request, where its text goes, and the
     /// draft it was asked over ([`Self::render_prompt`]).
     rendering: Option<(u64, usize, String)>,
@@ -736,6 +740,7 @@ impl ChatComposer {
             held: None,
             dictation_base: None,
             dictation_done: false,
+            dictation_taken: false,
             rendering: None,
             transcribing: None,
             waiting: Vec::new(),
@@ -923,7 +928,8 @@ impl ChatComposer {
             }
             DictationEvent::Ended { restore } => {
                 let base = self.dictation_base.take();
-                let finished = std::mem::take(&mut self.dictation_done);
+                let finished = std::mem::take(&mut self.dictation_done)
+                    & !std::mem::take(&mut self.dictation_taken);
                 if let Some(base) = &base
                     && *restore
                 {
@@ -5363,6 +5369,7 @@ mod tests {
     mod dictation;
     #[cfg(target_os = "macos")]
     mod folder_machine;
+    mod held_to_talk;
     mod keyboard;
     mod mcp_content;
     mod menu_keys;

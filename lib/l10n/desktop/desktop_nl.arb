@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "Het wordt verwijderd voor iedereen met wie het is gedeeld, samen met alles wat erin is opgeslagen. Dit kan niet ongedaan worden gemaakt.",
   "desktopArtifactNotDeleted": "Het artefact is niet verwijderd.",
   "desktopArtifactDeleteOffline": "Je server is niet bereikbaar, dus het artefact is misschien niet verwijderd.",
-  "desktopArtifactOpen": "Openen"
+  "desktopArtifactOpen": "Openen",
+  "desktopHoldToTalkKey": "Je kunt ook {keys} ingedrukt houden.",
+  "desktopCallHoldToTalk": "Houd de microfoon of {keys} ingedrukt om te praten"
 }

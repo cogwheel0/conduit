@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "共有している全員から削除され、中に保存された内容もすべて失われます。この操作は取り消せません。",
   "desktopArtifactNotDeleted": "アーティファクトは削除されませんでした。",
   "desktopArtifactDeleteOffline": "サーバーに接続できないため、アーティファクトは削除されていない可能性があります。",
-  "desktopArtifactOpen": "開く"
+  "desktopArtifactOpen": "開く",
+  "desktopHoldToTalkKey": "{keys}を押し続けることもできます。",
+  "desktopCallHoldToTalk": "マイクまたは{keys}を押し続けて話す"
 }

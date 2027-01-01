@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "Il est supprimé pour toutes les personnes avec qui il est partagé, avec tout ce qui y est enregistré. Cette action est irréversible.",
   "desktopArtifactNotDeleted": "L’artefact n’a pas été supprimé.",
   "desktopArtifactDeleteOffline": "Votre serveur est injoignable : l’artefact n’a peut-être pas été supprimé.",
-  "desktopArtifactOpen": "Ouvrir"
+  "desktopArtifactOpen": "Ouvrir",
+  "desktopHoldToTalkKey": "Vous pouvez aussi maintenir {keys}.",
+  "desktopCallHoldToTalk": "Maintenez le micro ou {keys} pour parler"
 }

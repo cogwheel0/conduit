@@ -38,6 +38,8 @@ pub enum WorkerMsg {
     /// The recognizer heard no speech in a while (it may say so on its
     /// own, before the pause would).
     NoSpeech,
+    /// Whether it goes on through pauses ([`Session::through_pauses`]).
+    ThroughPauses(bool),
     /// The window's Stop: transcribe what was said.
     Stop,
     /// The window's Cancel: drop it.
@@ -135,6 +137,8 @@ pub struct SessionConfig {
     pub limit_ms: u32,
     /// Keep every sample for a server's or whisper's transcription.
     pub keep_pcm: bool,
+    /// It begins held to talk ([`Session::through_pauses`]).
+    pub through_pauses: bool,
     /// How long the recognizer may take over its last words.
     pub final_wait: Duration,
 }
@@ -146,6 +150,7 @@ impl SessionConfig {
             no_speech_ms: 90_000,
             limit_ms: 600_000,
             keep_pcm,
+            through_pauses: false,
             final_wait: Duration::from_millis(2_500),
         }
     }
@@ -170,6 +175,12 @@ impl Session {
             .name("conduit-dictation".into())
             .spawn(move || run(config, input, recognizer, worker_tx, rx, events));
         Self { control: tx }
+    }
+
+    /// Whether it goes on through pauses, as the microphone is held
+    /// ([`Endpointer::set_through_pauses`]).
+    pub fn through_pauses(&self, on: bool) {
+        let _ = self.control.send(WorkerMsg::ThroughPauses(on));
     }
 
     /// Ends it and transcribes what was said.
@@ -240,6 +251,7 @@ fn run(
                 return;
             }
         };
+        w.endpointer.set_through_pauses(w.config.through_pauses);
         w.send(SessionEvent::Started);
         let ending = loop {
             let msg = match rx.recv_timeout(Duration::from_millis(250)) {
@@ -364,6 +376,10 @@ impl Worker {
             // Before anything was said it changes nothing: the pause and the
             // wait for speech decide.
             WorkerMsg::NoSpeech => Step::Go,
+            WorkerMsg::ThroughPauses(on) => {
+                self.endpointer.set_through_pauses(on);
+                Step::Go
+            }
             WorkerMsg::Stop => Step::End(EndReason::Stopped),
             WorkerMsg::Cancel => Step::End(EndReason::Cancelled),
         }

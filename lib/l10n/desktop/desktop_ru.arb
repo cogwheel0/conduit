@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "Он будет удалён у всех, с кем им поделились, вместе со всем, что в нём сохранено. Это действие нельзя отменить.",
   "desktopArtifactNotDeleted": "Артефакт не удалён.",
   "desktopArtifactDeleteOffline": "Ваш сервер недоступен, поэтому артефакт, возможно, не удалён.",
-  "desktopArtifactOpen": "Открыть"
+  "desktopArtifactOpen": "Открыть",
+  "desktopHoldToTalkKey": "Можно также удерживать {keys}.",
+  "desktopCallHoldToTalk": "Удерживайте микрофон или {keys}, чтобы говорить"
 }

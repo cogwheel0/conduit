@@ -44,6 +44,7 @@ use crate::actions::{
     ChooseModel, CopyLastCodeBlock, CopyLastResponse, FocusComposer, FocusModelPicker,
     StopGenerating, ToggleSidebar,
 };
+use crate::hold;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::{AccountsEvent, UploadAccounts, greets::Greets};
@@ -5064,8 +5065,12 @@ pub fn register_actions(cx: &mut App) {
         with_pane(cx, |p, _, cx| p.copy_selection(cx))
     });
     cx.on_action(|_: &crate::actions::Dictate, cx| {
-        with_pane(cx, |p, w, cx| {
-            p.composer.update(cx, |c, cx| c.toggle_dictation(w, cx))
+        let key = hold::pressed_key();
+        with_pane(cx, move |p, w, cx| {
+            let call = p.stores.call.clone();
+            if !key.is_some_and(|k| hold::press_call(&call, hold::By::Key(k), w, cx)) {
+                p.composer.update(cx, |c, cx| c.dictate_key(key, w, cx))
+            }
         })
     });
     cx.on_action(|_: &crate::actions::ExpandEditor, cx| {

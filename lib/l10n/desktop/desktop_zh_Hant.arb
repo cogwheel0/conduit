@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "它會從所有分享對象那裡一併刪除，其中儲存的所有內容也會刪除。此動作無法復原。",
   "desktopArtifactNotDeleted": "成品未被刪除。",
   "desktopArtifactDeleteOffline": "無法連線至你的伺服器，成品可能未被刪除。",
-  "desktopArtifactOpen": "開啟"
+  "desktopArtifactOpen": "開啟",
+  "desktopHoldToTalkKey": "你也可以按住 {keys}。",
+  "desktopCallHoldToTalk": "按住麥克風或 {keys} 說話"
 }
