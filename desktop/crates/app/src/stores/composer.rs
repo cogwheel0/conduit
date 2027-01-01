@@ -2209,8 +2209,13 @@ impl ComposerStore {
         self.image_generation &= options.image_generation;
         // A choice made stays visible to be turned off, with why it will not
         // run ([`Self::code_interpreter_block`]), as mobile's pill does; it
-        // goes only where no Open WebUI turn will take it.
-        if !options.code_interpreter && options.code_interpreter_block.is_none() {
+        // goes only where no Open WebUI turn will take it, and for good with a
+        // terminal, as in Open WebUI and on the phones.
+        let terminal = matches!(
+            options.code_interpreter_block.as_deref(),
+            Some("terminalActive" | "terminalFixed")
+        );
+        if terminal || !options.code_interpreter && options.code_interpreter_block.is_none() {
             self.code_interpreter = false;
         }
         let librechat = self.librechat_tools();
@@ -9137,31 +9142,6 @@ mod tests {
                 s.take_turn(vec![], cx).unwrap().filter_ids,
                 vec!["tidy".to_string()]
             );
-            // The interpreter: on only where offered, off always.
-            s.toggle_code_interpreter(cx);
-            assert!(!s.code_interpreter);
-            s.set_options(
-                ComposerOptions {
-                    code_interpreter: true,
-                    ..Default::default()
-                },
-                cx,
-            );
-            s.toggle_code_interpreter(cx);
-            assert!(s.code_interpreter);
-            // It stays chosen, with why, where it will not run.
-            s.set_options(
-                ComposerOptions {
-                    code_interpreter: false,
-                    code_interpreter_block: Some("unsupportedEngine".into()),
-                    ..Default::default()
-                },
-                cx,
-            );
-            assert!(s.code_interpreter);
-            assert_eq!(s.code_interpreter_block(), Some("unsupportedEngine"));
-            s.toggle_code_interpreter(cx);
-            assert!(!s.code_interpreter);
         });
     }
 
@@ -10994,6 +10974,7 @@ mod tests {
     }
 
     mod approval;
+    mod code_interpreter;
     mod kept_model;
     mod lasting;
     mod left;
