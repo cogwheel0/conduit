@@ -128,8 +128,8 @@ class NoteLowNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Positioned(
-    left: Spacing.inputPadding,
-    right: Spacing.inputPadding,
+    left: Spacing.inputPadding + MediaQuery.paddingOf(context).left,
+    right: Spacing.inputPadding + MediaQuery.paddingOf(context).right,
     top: below,
     bottom: above,
     child: Align(

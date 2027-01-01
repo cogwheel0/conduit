@@ -37,7 +37,7 @@ class AdaptiveRouteShell extends StatelessWidget {
   /// Optional floating action button.
   final Widget? floatingActionButton;
 
-  /// Whether to wrap the body with a `SafeArea`.
+  /// Whether the body keeps clear of the top and bottom safe areas.
   final bool bodySafeArea;
 
   /// Whether to apply top safe-area padding when [bodySafeArea] is true.
@@ -46,25 +46,23 @@ class AdaptiveRouteShell extends StatelessWidget {
   /// Whether to apply bottom safe-area padding when [bodySafeArea] is true.
   final bool safeAreaBottom;
 
-  /// Whether to apply left safe-area padding when [bodySafeArea] is true.
+  /// Whether the body keeps clear of a left safe area, whatever [bodySafeArea] says: a
+  /// notch in landscape, or Android's buttons at the side. A page that draws up to the
+  /// edge there turns it off and keeps its content clear itself.
   final bool safeAreaLeft;
 
-  /// Whether to apply right safe-area padding when [bodySafeArea] is true.
+  /// As [safeAreaLeft], on the right.
   final bool safeAreaRight;
 
   @override
   Widget build(BuildContext context) {
-    Widget content = body;
-
-    if (bodySafeArea) {
-      content = SafeArea(
-        top: safeAreaTop,
-        bottom: safeAreaBottom,
-        left: safeAreaLeft,
-        right: safeAreaRight,
-        child: content,
-      );
-    }
+    Widget content = SafeArea(
+      top: bodySafeArea && safeAreaTop,
+      bottom: bodySafeArea && safeAreaBottom,
+      left: safeAreaLeft,
+      right: safeAreaRight,
+      child: body,
+    );
 
     if (backgroundColor case final color?) {
       content = ColoredBox(color: color, child: content);
