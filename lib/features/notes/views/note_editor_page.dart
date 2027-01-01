@@ -41,6 +41,7 @@ import 'package:conduit_core/features/notes/services/note_attachments_controller
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show SpeechAccountChangedException;
 import 'package:conduit_core/features/notes/services/note_dictation.dart';
+import 'package:conduit_core/features/notes/services/note_conflict_copy.dart';
 import 'package:conduit_core/features/notes/services/note_editor_persistence.dart';
 import 'package:conduit/features/notes/utils/note_editor_address.dart';
 import 'package:conduit/features/notes/utils/note_file_download.dart'
@@ -96,6 +97,7 @@ import '../widgets/note_editor_theme.dart';
 import '../widgets/note_file_attachment.dart';
 import '../widgets/note_floating_actions.dart';
 
+part 'note_editor_copy.dart';
 part 'note_editor_opening.dart';
 part 'note_editor_page_formatting.dart';
 
@@ -173,6 +175,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   ProviderSubscription<AsyncValue<StoredNoteStanding>>? _standingSub;
 
   bool get _unsent => _persistence.dirty || _draftStored;
+
+  var _copy = NoteConflictCopy();
+
+  /// Runs while somebody writes here, or did a moment ago ([kNoteRest]).
+  Timer? _rest;
+
+  /// The note has another text, which shows once the writing rests.
+  bool _awaitsRest = false;
 
   /// The server refused to show the note (403), which is not a missing note.
   bool _loadForbidden = false;
@@ -350,6 +360,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
             setState(() {
               _standing = null;
               _note = note;
+              _endRest();
+              _copy = NoteConflictCopy();
               _pageId = kNoteMainPageId;
               _linkBase = _pageMarkdown(note);
               _persistence.recovered(
@@ -455,6 +467,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   void dispose() {
     _address.dispose();
     _persistence.cancel();
+    _rest?.cancel();
     unawaited(sendRestingNotes(_container));
     _voiceSub?.cancel();
     _recovery.dispose();
@@ -570,6 +583,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         _titleController.text = copy.title;
       }
       _note = copy;
+      _endRest();
+      _copy = NoteConflictCopy();
       _pageId = kNoteMainPageId;
       _linkBase = stored;
       if (!same) {
@@ -703,6 +718,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     });
     // Taking the stored title is no edit to save.
     _persistence.cancel();
+    _endRest();
+    await _nameCopy(note.id);
   }
 
   /// The note as stored now, or null without a database (or a stored copy).
@@ -839,6 +856,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (!_persistence.dirty) {
       setState(() => _persistence.dirty = true);
     }
+    _wroteNow();
     _debounceSave();
     _updateWordCount();
   }
@@ -904,6 +922,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     final note = _note;
     if (note == null || !mounted) return;
     final write = _writeSnapshot();
+    NoteCopyFill? copy;
+    var wroteText = false;
     try {
       final result = await _persistence.save(
         write: write,
@@ -918,6 +938,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         readDraft: _draftSnapshot,
         persist: (edit) {
           if (mounted) setState(() {});
+          wroteText = edit.namesText;
           return persistNoteUpdate(
             ref,
             noteId: widget.noteId,
@@ -929,6 +950,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
             dataFrom: edit.merge,
             pageId: edit.pageId,
             seen: edit.seen,
+            onCopy: (filled) => copy = filled,
             authEpoch: _openAuthEpoch,
             accountId: _openUserId,
             isStillOpen: () => mounted,
@@ -937,6 +959,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         accept: (stored) {
           _takeStoredNote(stored);
           _showFileLinksOf(stored);
+          if (copy case final copy?) _savedBeside(copy, wroteText: wroteText);
         },
         readStored: _readStoredNote,
         missing: (stored) {
@@ -2607,8 +2630,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
             _linkBase = text;
             _persistence.dirty = false;
             _persistence.cancel();
+            _endRest();
             _updateWordCount();
           });
+          if (stored != null) unawaited(_nameCopy(stored.id));
           if (pageRemoved && mounted) {
             AdaptiveSnackBar.show(
               context,
@@ -2955,6 +2980,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       return l10n.noteAccessRevokedNotice;
     }
     if (_persistence.pageMissing) return l10n.notePageMissingNotice;
+    if (_tellsCopy) {
+      return _copy.shown ? l10n.noteCopyKept : l10n.noteShownInCopy;
+    }
     return switch (noteWriteAccess(note, accountId: _openUserId)) {
       NoteWriteAccess.allowed => null,
       NoteWriteAccess.denied => switch (_sharedOwnerName(note)) {
@@ -3097,19 +3125,26 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     });
   }
 
-  Widget _buildAccessNotice(String notice) => NoteAccessNotice(
-    notice: notice,
-    icon: switch ((Platform.isIOS, _isGone)) {
-      (true, true) => CupertinoIcons.info,
-      (true, false) => CupertinoIcons.lock,
-      (false, true) => Icons.info_outline,
-      (false, false) => Icons.lock_outline,
-    },
-    onSaveAsOwn: _savingAsOwnNote ? null : _saveDraftAsOwnNote,
-    onDiscard: _savingAsOwnNote ? null : _discardDraft,
-    offersDraft: _offersDraft,
-    failed: _draftFailed,
-  );
+  Widget _buildAccessNotice(String notice) {
+    final l10n = AppLocalizations.of(context)!;
+    final copyKept = notice == l10n.noteCopyKept;
+    final informs = _isGone || copyKept || notice == l10n.noteShownInCopy;
+    return NoteAccessNotice(
+      notice: notice,
+      icon: switch ((Platform.isIOS, informs)) {
+        (true, true) => CupertinoIcons.info,
+        (true, false) => CupertinoIcons.lock,
+        (false, true) => Icons.info_outline,
+        (false, false) => Icons.lock_outline,
+      },
+      onSaveAsOwn: _savingAsOwnNote ? null : _saveDraftAsOwnNote,
+      onDiscard: _savingAsOwnNote ? null : _discardDraft,
+      offersDraft: _offersDraft,
+      onOpenCopy: copyKept ? _openCopy : null,
+      onCopyKnown: _dismissCopy,
+      failed: _draftFailed,
+    );
+  }
 
   /// Whether there are words that only this page has, to keep or to discard.
   bool get _offersDraft =>

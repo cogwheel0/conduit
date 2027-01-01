@@ -2330,6 +2330,18 @@
   "@noteConflictCopyBadge": {
     "description": "Badge label shown on a conflict-copy note in the list and editor so the user understands two copies of the note exist."
   },
+  "noteShownInCopy": "Tekst widoczny tutaj jest w kopii konfliktowej. Sama notatka ma drugą wersję.",
+  "@noteShownInCopy": {
+    "description": "In an open note, while somebody writes in it: the note was changed on another device too, the text on screen was kept in a conflict copy, and the note holds the other device's text, which shows once the writing rests. In the Mac app it stands in the footer in place of 'Saved'. Use the words of noteCopyKept."
+  },
+  "noteCopyKept": "Ta notatka została zmieniona w dwóch miejscach. Druga wersja jest w kopii konfliktowej.",
+  "@noteCopyKept": {
+    "description": "Quiet notice in an open note, with noteOpenCopy and Done: the note was changed here and on another device, and the text that isn't shown was kept as a note of its own. It can be either one's text. Use the words of the note list's badge 'Conflict copy' (noteConflictCopyBadge)."
+  },
+  "noteOpenCopy": "Otwórz kopię",
+  "@noteOpenCopy": {
+    "description": "Button beside noteCopyKept: opens the conflict copy. Title Case."
+  },
   "createFirstNoteHint": "Dotknij przycisku +, aby utworzyć pierwszą notatkę.",
   "@createFirstNoteHint": {
     "description": "Hint text encouraging user to create their first note."

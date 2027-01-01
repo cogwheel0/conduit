@@ -17,7 +17,9 @@ extension _NoteOpening on _NoteEditorPageState {
           widget.noteId,
           userId: _openUserId,
         );
-        if (stored != null && mounted) await _readStanding(stored.id);
+        if (stored != null && mounted) {
+          await (_readStanding(stored.id), _nameCopy(stored.id)).wait;
+        }
         if (!mounted) return;
         if (stored != null && _isOpenSessionCurrent) {
           _showNote(stored);
@@ -28,7 +30,9 @@ extension _NoteOpening on _NoteEditorPageState {
         ref.invalidate(noteByIdProvider(widget.noteId));
       }
       final note = await _readNoteById(widget.noteId);
-      if (mounted && note != null) await _readStanding(note.id);
+      if (mounted && note != null) {
+        await (_readStanding(note.id), _nameCopy(note.id)).wait;
+      }
       if (mounted) {
         // The provider may have rebuilt for another account while loading; its
         // note is not this page's to show.
@@ -165,6 +169,7 @@ extension _NoteOpening on _NoteEditorPageState {
     _rebuild(() => _readingBehind = true);
     var forbidden = false;
     Note? answer;
+    NoteCopyFill? copy;
     var result = NoteRefreshResult.stale;
     try {
       result = await _persistence.refresh(
@@ -181,14 +186,18 @@ extension _NoteOpening on _NoteEditorPageState {
           }
         },
         reconcile: () async {},
-        read: () async => answer = await readLocalNote(db, id),
+        read: () async {
+          answer = await readLocalNote(db, id);
+          copy = await db.notesDao.conflictCopyOf(id);
+          return answer;
+        },
         recover: () => _recovery.followGone(_recoverySession),
         // One that is gone is followed where the store says so.
         publish: (stored) {
           if (stored == null) return;
           // Refused words stay in sight, with what can be done with them.
           if (forbidden && _draftStored) return;
-          _rebuild(() => forbidden ? _closeRefused() : _takeAnswer(stored));
+          _rebuild(() => forbidden ? _closeRefused() : _meet(stored, copy!));
         },
       );
     } catch (error, stackTrace) {
@@ -228,13 +237,13 @@ extension _NoteOpening on _NoteEditorPageState {
   /// Takes in [note], the server's, with nothing unsaved here.
   void _takeAnswer(Note note) {
     // Its words are being worked on: a save goes by those it was given.
-    final busy =
-        _isRecording || _dictationStarting || _isEnhancing || _removingFile;
+    final busy = _busy;
     if (noteWriteAccess(note, accountId: _openUserId) !=
         NoteWriteAccess.allowed) {
       _dropDictation();
     }
     _persistence.writeRefused = _draftStored;
+    _awaitsRest = false;
     if (busy || !noteEditorHasPage(note, _pageId)) return _takeStoredNote(note);
     _setNote(note);
     final text = _pageMarkdown(note);
@@ -254,6 +263,7 @@ extension _NoteOpening on _NoteEditorPageState {
     // Taking the stored words is no edit to save.
     _persistence.dirty = false;
     _persistence.cancel();
+    _endRest();
   }
 
   /// Puts [markdown] in the editor, the caret staying at the words it is at.
