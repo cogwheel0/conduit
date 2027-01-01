@@ -4,6 +4,7 @@ import 'package:conduit_core/features/navigation/models/sidebar_navigation_model
 import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
 import 'package:conduit_core/features/navigation/providers/sidebar_active_tab_provider.dart';
 
+import '../../artifacts/providers/library_providers.dart';
 import '../widgets/sidebar_tab_registry.dart';
 
 export 'sidebar_search_providers.dart';
@@ -18,7 +19,12 @@ final sidebarNavigationSnapshotProvider = Provider<SidebarNavigationSnapshot>((
   ref,
 ) {
   final availability = ref.watch(sidebarTabAvailabilityProvider);
-  final tabs = visibleSidebarTabIds(availability);
+  final tabs = visibleSidebarTabIds(
+    availability,
+    artifacts: ref.watch(
+      libraryContentProvider.select((content) => content.hasArtifacts),
+    ),
+  );
   final persistedTab = ref.watch(sidebarActiveTabProvider);
   final legacyIndex = ref
       .read(sidebarActiveTabProvider.notifier)

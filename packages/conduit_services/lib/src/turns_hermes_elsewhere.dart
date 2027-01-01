@@ -532,6 +532,7 @@ extension _HermesElsewhere on TurnsService {
     bool over() =>
         session.scope.isDisposed || turn.finished || gone.isCompleted;
     Map<String, String>? heldBack;
+    var failed = false;
     while (true) {
       final choice = await ask.askHermesApproval(
         summary: approval.summary ?? '',
@@ -541,6 +542,7 @@ extension _HermesElsewhere on TurnsService {
         approvalKind: approval.kind,
         access: approval.access,
         heldBack: heldBack,
+        last: OpenChatApprovals._lastAnswer(approval, failed: failed),
         until: until,
       );
       if (choice == null || over()) return;
@@ -555,16 +557,13 @@ extension _HermesElsewhere on TurnsService {
       DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
       if (over()) return;
       heldBack = sent.heldBack;
+      failed = sent.told == HermesDecisionAnswerOutcome.failed;
       _tellApproval(sent.told);
       final now = session.scope.messages
           .where((message) => message.id == approval.messageId)
           .map((m) => pendingHermesApprovalOf(session.scope.container, m))
           .firstOrNull;
-      if (now == null ||
-          now.promptKey != approval.promptKey ||
-          !OpenChatApprovals._takesAnswer(now)) {
-        return;
-      }
+      if (now == null || now.promptKey != approval.promptKey) return;
       approval = now;
     }
   }

@@ -202,11 +202,15 @@ final class FolderSettingsService {
       await _requirePromptAccess();
     }
     final name = request.name?.trim();
-    final icon = request.icon == null
+    final chosen = request.icon == null
         ? null
         : normalizeFolderIconAlias(request.icon) ?? '';
-    if ((name != null && name != folder.name) ||
-        (icon != null && icon != (_icon(folder) ?? ''))) {
+    // An emoji the folder has already stays as it was saved.
+    final iconChanged = chosen != null && chosen != (_icon(folder) ?? '');
+    final icon = chosen != null && iconChanged && lastEmojiIn(chosen) == chosen
+        ? folderIconForEmoji(chosen)
+        : chosen;
+    if ((name != null && name != folder.name) || iconChanged) {
       if (api == null) _throwNoClient();
       ensureOwner();
       try {
