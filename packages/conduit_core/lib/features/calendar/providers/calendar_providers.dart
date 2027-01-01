@@ -266,6 +266,8 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// was read after the server took it.
   final _answers = <String, _Answer>{};
 
+  final _answersTo = <String, int>{};
+
   /// The other changes shown at once, in the order asked for, each until an
   /// agenda that was read after the server took it.
   final _changes = <_Change>[];
@@ -631,6 +633,7 @@ class CalendarAgenda extends _$CalendarAgenda {
     if (!calendarRsvpChoices.contains(status)) {
       return Future.error(ArgumentError.value(status, 'status'));
     }
+    _answersTo[event.id] = answersTo(event.id) + 1;
     // As a page reads it ([agendaOf]), also while the agenda is built anew.
     final access = agendaOf(owner)?.access;
     if (access == null || !event.isStored || !access.canRsvp(event)) {
@@ -643,6 +646,10 @@ class CalendarAgenda extends _$CalendarAgenda {
     _showChanges();
     return mine.result = _answer(event, mine, before)..ignore();
   }
+
+  /// How often event [eventId] was answered from here, whatever page it was. One that
+  /// was replaced ends as the newest does: what it is refused with is that one's to tell.
+  int answersTo(String eventId) => _answersTo[eventId] ?? 0;
 
   /// An answer that no agenda shows yet, or one to be refused.
   Future<CalendarRsvp> _answerUnseen(

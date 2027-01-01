@@ -3225,6 +3225,7 @@
     "description": "Button label to delete a channel"
   },
   "channelLeaveRefused": "Conduit nemohl opustit „{channel}“. Zkuste to znovu.",
+  "deleteRefused": "Conduit nemohl smazat „{name}“. Zkuste to znovu.",
   "channelDeleteRefused": "Conduit nemohl smazat „{channel}“. Zkuste to znovu.",
   "channelEdit": "Upravit kanál",
   "@channelEdit": {
@@ -6416,6 +6417,7 @@
   "calendarRsvpDeclined": "Nezúčastním se",
   "calendarRsvpPending": "Zatím bez odpovědi",
   "calendarRsvpFailed": "Vaši odpověď se nepodařilo odeslat.",
+  "calendarRsvpRefused": "Conduit nemohl odeslat vaši odpověď na „{name}“. Zkuste to znovu.",
   "calendarEventEdit": "Upravit",
   "calendarEventEditSeries": "Upravit sérii",
   "calendarEventDelete": "Smazat",

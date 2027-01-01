@@ -3225,6 +3225,7 @@
     "description": "Button label to delete a channel"
   },
   "channelLeaveRefused": "「{channel}」を退出できませんでした。もう一度お試しください。",
+  "deleteRefused": "「{name}」を削除できませんでした。もう一度お試しください。",
   "channelDeleteRefused": "「{channel}」を削除できませんでした。もう一度お試しください。",
   "channelEdit": "チャンネルを編集",
   "@channelEdit": {
@@ -6110,6 +6111,7 @@
   "calendarRsvpDeclined": "不参加",
   "calendarRsvpPending": "未回答",
   "calendarRsvpFailed": "返答を送信できませんでした。",
+  "calendarRsvpRefused": "「{name}」への返答を送信できませんでした。もう一度お試しください。",
   "calendarEventEdit": "編集",
   "calendarEventEditSeries": "シリーズを編集",
   "calendarEventDelete": "削除",
