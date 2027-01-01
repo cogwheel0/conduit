@@ -9882,6 +9882,14 @@ mod selection_tests {
             let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
             toasts.iter().filter(|t| t.message == copying).count()
         };
+        let wait = |ms: u64, vcx: &mut VisualTestContext| {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(ms));
+            vcx.run_until_parked();
+        };
+        wait(200, vcx);
+        assert_eq!(said(vcx), 0, "it can be there any moment");
+        wait(1800, vcx);
         assert_eq!(said(vcx), 1);
         assert_eq!(watched.calls::<methods::ChatsClone>().len(), 1);
         stores.accounts.update(vcx, |a, cx| {
@@ -9904,11 +9912,19 @@ mod selection_tests {
                 "the last account's copy opened in the new account"
             );
         });
-        // Answered, it can be copied again.
-        view.update(vcx, |s, cx| s.duplicate("chat-a", cx));
-        vcx.run_until_parked();
-        assert_eq!(watched.calls::<methods::ChatsClone>().len(), 2);
-        assert_eq!(said(vcx), 0);
+        // Answered, it can be copied again: after 200 ms with nothing said, after 450
+        // ms with the sign for as long as it takes to come and go.
+        for (calls, taken, shows) in [(2, 200, 0), (3, 450, 1)] {
+            let held = watched.hold::<methods::ChatsClone>();
+            view.update(vcx, |s, cx| s.duplicate("chat-a", cx));
+            wait(taken, vcx);
+            held.release();
+            wait(200, vcx);
+            assert_eq!(watched.calls::<methods::ChatsClone>().len(), calls);
+            assert_eq!(said(vcx), shows, "{taken} ms");
+            wait(150, vcx);
+            assert_eq!(said(vcx), 0, "{taken} ms");
+        }
     }
 
     #[gpui_kit::test]

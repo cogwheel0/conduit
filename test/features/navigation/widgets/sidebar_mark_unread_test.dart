@@ -231,22 +231,40 @@ void main() {
       (action) => action.label == l10n.libreChatDuplicateChat,
     );
     final duplicating = duplicate.onSelected();
+    await duplicate.onSelected();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text(l10n.chatCopying), findsNothing);
+    await tester.pump(const Duration(milliseconds: 1800));
     await tester.pumpAndSettle();
     expect(find.text(l10n.chatCopying), findsOne);
     await duplicate.onSelected();
-    await tester.pumpAndSettle();
-    expect(find.text(l10n.chatCopying), findsOne);
     api.held!.complete();
     await tester.pumpAndSettle();
     await duplicating;
 
     expect(find.text(l10n.chatCopying), findsNothing);
     expect(api.cloned, ['server']);
-    final opened = selection.opened.single;
+
+    // There after 200 ms: nothing but the copy. After 450 ms: the sign, for as long
+    // as it takes to come and go.
+    for (final (taken, said) in [(200, findsNothing), (450, findsOne)]) {
+      api.held = Completer<void>();
+      final again = duplicate.onSelected();
+      await tester.pump(Duration(milliseconds: taken));
+      api.held!.complete();
+      await again;
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(l10n.chatCopying), said, reason: '$taken ms');
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.chatCopying), findsNothing);
+    }
+    expect(selection.opened.map((chat) => chat.id), everyElement('copy-1'));
+    final opened = selection.opened.first;
     expect(opened.id, 'copy-1');
     expect(chatStorageKindOf(opened), ChatStorageKind.openWebUi);
     // The menu is on a row of the sidebar, which would cover the copy.
-    expect(sidebar.read(sidebarOverlayDismissRequestProvider), 1);
+    expect(sidebar.read(sidebarOverlayDismissRequestProvider), 3);
   });
 
   testWidgets('a Duplicate the server gave no answer to says that, one it '

@@ -12,9 +12,9 @@
 //! takes charge ([`wire`]): it may name the last one's files or say its server's
 //! words, and its button would act for the next one.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use conduit_components::announce::{Priority, announce};
 use conduit_protocol::NoticeLevel;
@@ -104,9 +104,23 @@ pub struct ToastStore {
     /// own time is up, long after it has faded out.
     pub pushed_out: Vec<u64>,
     outlasting: bool,
-    /// What the notices of [`Self::start`] are about, until [`Self::done`].
-    under_way: HashSet<String>,
+    /// What [`Self::start`] was told of, until [`Self::done`].
+    under_way: HashMap<String, UnderWay>,
+    started: u64,
 }
+
+/// Something under way, as its notice stands.
+struct UnderWay {
+    number: u64,
+    /// The notice's id, and when it came. None before, or once it went with its account.
+    shown: Option<(u64, Instant)>,
+}
+
+/// What is done by then is done without a word.
+const QUIET: Duration = Duration::from_millis(400);
+
+/// What a toast takes to come in and to go out (`motion::specs::TOAST_*`).
+const IN_AND_OUT: Duration = Duration::from_millis(350);
 
 /// Takes the last account's toasts away once another one is in charge, or none.
 /// While that isn't known, as a daemon starts again, they stay. The banner about a
@@ -220,28 +234,69 @@ impl ToastStore {
     /// One that stays until it is dismissed is left to whoever shows it: it can
     /// be the next account's already, told before the window hears of the switch.
     pub(super) fn leave_account(&mut self, cx: &mut Context<Self>) {
-        for about in &self.under_way {
-            (self.toasts).retain(|t| t.about.as_ref() != Some(about));
+        for under_way in self.under_way.values_mut() {
+            under_way.number = 0;
+            if let Some((id, _)) = under_way.shown.take() {
+                self.toasts.retain(|t| t.id != id);
+            }
         }
         self.keep(|t| t.outlasts || t.stays, cx);
         cx.notify();
     }
 
-    /// Says `message` while `about` is under way, until [`Self::done`]. False, with
-    /// nothing said, where it is already: a second press does nothing.
+    /// Says `message` where `about` is under way for longer than [`QUIET`], until
+    /// [`Self::done`]. False where it is already: a second press does nothing.
     pub fn start(&mut self, about: &str, message: String, cx: &mut Context<Self>) -> bool {
-        if !self.under_way.insert(about.to_string()) {
+        if self.under_way.contains_key(about) {
             return false;
         }
-        announce(message.clone(), priority(NoticeLevel::Info), cx);
-        let about = Some(about.to_string());
-        self.put(NoticeLevel::Info, message, None, about, true, cx);
+        self.started += 1;
+        let (number, shown) = (self.started, None);
+        self.under_way
+            .insert(about.to_string(), UnderWay { number, shown });
+        let about = about.to_string();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(QUIET).await;
+            let _ = this.update(cx, |s, cx| {
+                let still =
+                    |s: &Self| (s.under_way.get(&about)).is_some_and(|u| u.number == number);
+                if !still(s) {
+                    return;
+                }
+                announce(message.clone(), priority(NoticeLevel::Info), cx);
+                let now = cx.background_executor().now();
+                s.put(
+                    NoticeLevel::Info,
+                    message,
+                    None,
+                    Some(about.clone()),
+                    true,
+                    cx,
+                );
+                let id = s.next;
+                if let Some(under_way) = s.under_way.get_mut(&about) {
+                    under_way.shown = Some((id, now));
+                }
+            });
+        })
+        .detach();
         true
     }
 
     pub fn done(&mut self, about: &str, cx: &mut Context<Self>) {
-        self.under_way.remove(about);
-        self.dismiss_about(about, cx);
+        let Some((id, since)) = self.under_way.remove(about).and_then(|u| u.shown) else {
+            return;
+        };
+        let executor = cx.background_executor().clone();
+        let left = IN_AND_OUT.saturating_sub(executor.now().saturating_duration_since(since));
+        if left.is_zero() {
+            return self.dismiss(id, cx);
+        }
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            executor.timer(left).await;
+            let _ = this.update(cx, |s, cx| s.dismiss(id, cx));
+        })
+        .detach();
     }
 
     /// [`Self::start`] for a copy of chat or session `id` that its server makes.
