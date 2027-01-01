@@ -1,4 +1,5 @@
 import 'package:conduit/features/channels/views/channel_page.dart';
+import 'package:conduit/features/channels/widgets/thread_panel.dart';
 import 'package:conduit/features/chat/services/voice_input_service.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -34,6 +35,11 @@ Map<String, dynamic> _posted(String id, {String? parentId}) => {
   'user_id': 'birch',
   'parent_id': parentId,
   'content': 'Build 12 is green',
+  'created_at':
+      DateTime.now()
+          .subtract(Duration(hours: parentId == null ? 5 : 2, minutes: 30))
+          .microsecondsSinceEpoch *
+      1000,
   'meta': {
     'webhook': {'id': 'hook-1'},
   },
@@ -140,6 +146,20 @@ void main() {
     expect(find.text('Kiln'), findsWidgets);
     expect(find.text('Birch'), findsNothing);
     expect(pictures(tester).toSet(), {_picture});
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('every reply in a thread says whose it is and when it was made, '
+      'as the message that began it does', (tester) async {
+    await pump(tester, const ChannelPage(channelId: 'c1', openThreadId: 'm1'));
+    Finder inThread(String text) => find.descendant(
+      of: find.byType(ThreadPanel),
+      matching: find.text(text),
+    );
+    final replies = inThread('2h ago').evaluate().length;
+    expect(replies, greaterThan(1));
+    expect(inThread('5h ago'), findsOneWidget);
+    expect(inThread('Kiln'), findsNWidgets(replies + 1));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

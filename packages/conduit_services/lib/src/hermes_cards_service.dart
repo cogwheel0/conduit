@@ -1179,6 +1179,13 @@ final class HermesCardsService {
       _settle(offer, choice: 'deny');
       return const HermesDecisionResult(status: HermesDecisionStatus.settled);
     }
+    final before = offer.unconfirmed;
+    final again =
+        before != null && request.answers.isEmpty && request.value == null;
+    // No other answer goes after one that may have arrived.
+    if (before != null && !again) {
+      return const HermesDecisionResult(status: HermesDecisionStatus.failed);
+    }
     offer.answering = true;
     final decision = offer.decision;
     // The question as asked now: a replay meanwhile ([_renew]) makes this
@@ -1194,14 +1201,18 @@ final class HermesCardsService {
       for (final question in decision.questions)
         if (question.locked) question.id,
     };
-    final answers = <String, String?>{
+    final answers = again
+        ? before.answers
+        : <String, String?>{
       for (final answer in request.answers)
         if (!locked.contains(answer.questionId))
           answer.questionId: answer.answer,
     };
     // A plain reply (asked without question text) takes its one answer as
     // a value.
-    final value = decision.isForm
+    final value = again
+        ? before.value
+        : decision.isForm
         ? null
         : request.value ?? answers[kHermesSingleClarifyQuestionId];
     HermesDecisionAnswerOutcome outcome;
@@ -1245,6 +1256,16 @@ final class HermesCardsService {
             : HermesDecisionStatus.failed,
       );
     }
+    final failed = outcome == HermesDecisionAnswerOutcome.failed;
+    offer.unconfirmed = outcome == HermesDecisionAnswerOutcome.unsure
+        ? (answers: answers, value: value)
+        // That sending it again failed says nothing of the first.
+        : failed
+        ? before
+        : null;
+    if (before != null || offer.unconfirmed != null) {
+      _refresh(offer, failed: failed);
+    }
     switch (outcome) {
       case HermesDecisionAnswerOutcome.answered:
         offer.took = true;
@@ -1285,17 +1306,35 @@ final class HermesCardsService {
     offer.decision = decision;
     offer.turn++;
     _offered[offer.key] = offer.requestId;
-    _refreshQuestions(offer);
+    // Hermes waits still: the answer didn't arrive.
+    final before = offer.unconfirmed;
+    offer.unconfirmed = null;
+    before == null ? _refreshQuestions(offer) : _refresh(offer);
   }
 
   /// Puts [offer]'s form again, as the same request, when its questions
   /// changed: one locked on another surface is shown read only.
   void _refreshQuestions(_Offer offer) {
-    if (offer.decision.kind != HermesDecisionKind.clarification) return;
-    _uiRequests?.refresh(
-      offer.requestId,
-      _detail(offer.chatId, offer.decision),
-    );
+    if (offer.decision.kind == HermesDecisionKind.clarification) _refresh(offer);
+  }
+
+  /// [failed]: sending the unconfirmed answer again did.
+  void _refresh(_Offer offer, {bool failed = false}) {
+    final unconfirmed = offer.unconfirmed;
+    _uiRequests?.refresh(offer.requestId, {
+      ..._detail(offer.chatId, offer.decision),
+      if (unconfirmed != null)
+        ...lastAnswerDetail((
+          failed: failed,
+          unsure: true,
+          again: true,
+          given: offer.decision.sensitive
+              ? null
+              : offer.decision.isForm
+              ? unconfirmed.answers.values.nonNulls.join('\n')
+              : unconfirmed.value,
+        )),
+    });
   }
 
   void _settle(_Offer offer, {required String choice}) {
@@ -1307,6 +1346,7 @@ final class HermesCardsService {
   void _forget(_Offer offer) {
     if (offer.done) return;
     offer.done = true;
+    offer.unconfirmed = null;
     offer.ended.complete();
     _offers.remove(offer.requestId);
     if (_offered[offer.key] == offer.requestId) _offered.remove(offer.key);
@@ -1419,6 +1459,10 @@ final class _Offer {
   /// that was asked. Null for a window's chat.
   final Future<void>? until;
   final bool Function()? holds;
+
+  /// The answer of which nothing is known, to send once more: a password or a
+  /// secret too, so it goes with the card, and no window is told of it.
+  ({Map<String, String?> answers, String? value})? unconfirmed;
 
   /// Hermes took an answer, or had already settled the question.
   bool took = false;

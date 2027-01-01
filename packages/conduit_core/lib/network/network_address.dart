@@ -29,6 +29,10 @@ String networkHost(String host) {
   return key.contains('%') ? host : '$key${_finalDots.stringMatch(name)}';
 }
 
+/// Whether [a] and [b], as `Uri.host` gives them, name one host.
+bool sameNetworkHost(String a, String b) =>
+    networkHost(a).toLowerCase() == networkHost(b).toLowerCase();
+
 /// Whether the origins [a] and [b] (`scheme://host:port`) are one server's.
 /// An international name counts the same as typed and in the form lookups
 /// need. To compare only: a stored origin, or what is found by one, keeps the

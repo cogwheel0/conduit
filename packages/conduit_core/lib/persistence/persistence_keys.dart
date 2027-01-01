@@ -29,6 +29,9 @@ final class PreferenceKeys {
       'openrouter_image_generation_model_v1';
   static const String voiceLocaleId = 'voice_locale_id';
   static const String voiceHoldToTalk = 'voice_hold_to_talk';
+
+  /// Per account ([BegunShells]).
+  static const String terminalShellsBegun = 'terminal_shells_begun';
   static const String assistantCallEndsAfterAnswer =
       'assistant_call_ends_after_answer';
   static const String voiceAutoSendFinal = 'voice_auto_send_final';
@@ -336,6 +339,7 @@ final class PreferenceKeys {
   /// [drawerShowRecent]).
   static const String notesListShowPinned = 'notes_list_show_pinned';
   static const String notesListShowRecent = 'notes_list_show_recent';
+  static const String libraryShowsArtifacts = 'library_shows_artifacts';
 
   /// Bots section visibility in the sidebar Hermes tab.
   static const String hermesShowBots = 'hermes_show_bots';

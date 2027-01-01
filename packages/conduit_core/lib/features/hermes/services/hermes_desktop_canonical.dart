@@ -135,6 +135,16 @@ void _sendOnlyIf(bool Function()? stillValid) {
   if (stillValid?.call() == false) throw const HermesDecisionAnswerWithdrawn();
 }
 
+/// [answering] once Hermes is connected, by HTTP. The answer itself goes over the
+/// socket ([_answerTaken]), so a request by HTTP that failed was one before it.
+Future<void> _answerSentLast(Future<void> answering) async {
+  try {
+    await answering;
+  } on DioException {
+    throw const HermesDecisionAnswerNotSent();
+  }
+}
+
 /// What came of [sent], the request that carries an answer.
 Future<Object?> _answerTaken(Future<Object?> sent) async {
   try {

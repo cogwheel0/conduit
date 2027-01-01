@@ -15,6 +15,8 @@ struct Press {
 pub struct Pressed {
     last: u64,
     out: HashMap<String, Press>,
+    /// The newest press of each that was confirmed.
+    confirmed: HashMap<String, u64>,
 }
 
 impl Pressed {
@@ -36,8 +38,14 @@ impl Pressed {
         })
     }
 
-    /// The daemon answered a press of `id` with `said`. Refused after that, it is there.
-    pub fn confirmed(&mut self, id: &str, said: bool) {
+    /// The daemon answered press `number` of `id` with `said`. Refused after that, it is
+    /// there, unless a newer press was confirmed before: this answer is only late.
+    pub fn confirmed(&mut self, id: &str, number: u64, said: bool) {
+        let newest = self.confirmed.entry(id.into()).or_default();
+        if number < *newest {
+            return;
+        }
+        *newest = number;
         if let Some(press) = self.out.get_mut(id) {
             press.said = said;
         }

@@ -1,0 +1,54 @@
+{
+  "longestMs": 300000,
+  "cases": [
+    {
+      "name": "a click",
+      "heldMs": 0,
+      "onButton": true,
+      "takenAway": false,
+      "end": "tap"
+    },
+    {
+      "name": "just a tap",
+      "heldMs": 299,
+      "onButton": true,
+      "takenAway": false,
+      "end": "tap"
+    },
+    {
+      "name": "the shortest hold",
+      "heldMs": 300,
+      "onButton": true,
+      "takenAway": false,
+      "end": "send"
+    },
+    {
+      "name": "a tap that left the button",
+      "heldMs": 299,
+      "onButton": false,
+      "takenAway": false,
+      "end": "undo"
+    },
+    {
+      "name": "a hold that left the button",
+      "heldMs": 300,
+      "onButton": false,
+      "takenAway": false,
+      "end": "discard"
+    },
+    {
+      "name": "a tap the system took away",
+      "heldMs": 299,
+      "onButton": true,
+      "takenAway": true,
+      "end": "undo"
+    },
+    {
+      "name": "a hold the system took away",
+      "heldMs": 300,
+      "onButton": true,
+      "takenAway": true,
+      "end": "discard"
+    }
+  ]
+}

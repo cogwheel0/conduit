@@ -11,6 +11,7 @@ import 'package:conduit/features/navigation/providers/sidebar_providers.dart'
     show sidebarOverlayDismissRequestProvider;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter/widgets.dart';
@@ -20,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../calendar/views/calendar_harness.dart';
 import '../../support/attached_router.dart';
+
+part 'calendar_new_event_page_cases.dart';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -97,84 +100,6 @@ final class _Queue extends SettingsController {
 
   @override
   int? get controlHandled => handling;
-}
-
-/// Settings as an iPhone draws it: a page's redraw ends once it is acknowledged.
-final class _HeldSurface extends SettingsSurface {
-  _HeldSurface(super.ref);
-
-  /// Holds the acknowledgements of a page's redraws, while set.
-  (String page, Completer<void> until)? holds;
-
-  /// What was asked over Settings, each answered with [answer], and the pages
-  /// opened from here.
-  final asked = <({String title, List<String> answers})>[];
-  String? answer;
-  final opened = <String>[];
-
-  /// What was said where Settings is, or over the app once it closed.
-  final said = <String>[];
-
-  /// Those with a server's words in them, which can be any length.
-  final foreign = <String>[];
-
-  /// Whether the last one still means something.
-  bool Function()? isMeant;
-
-  @override
-  Future<void> say(
-    AppLocalizations l10n,
-    String message, {
-    bool isError = false,
-    bool foreignWords = false,
-    bool Function()? whileMeant,
-  }) async {
-    said.add(message);
-    isMeant = whileMeant;
-    if (foreignWords) foreign.add(message);
-  }
-
-  @override
-  Future<String?> ask({
-    required String title,
-    String? message,
-    required List<NativeSheetAlertAction> actions,
-  }) async {
-    asked.add((title: title, answers: [for (final a in actions) a.label]));
-    return answer;
-  }
-
-  @override
-  Future<bool> openDetail(String detailId) async {
-    opened.add(detailId);
-    return true;
-  }
-
-  @override
-  Future<bool> applyDetailPatch({
-    required String detailId,
-    required List<NativeSheetItemConfig> items,
-    List<NativeSheetSectionConfig> sections = const [],
-    String? title,
-    String? subtitle,
-    bool clearSubtitle = false,
-    List<NativeSheetDetailConfig> detailSheets = const [],
-    NativeSheetDetailConfig? whole,
-  }) async {
-    final held = holds?.$1 == detailId ? holds?.$2 : null;
-    final shown = await super.applyDetailPatch(
-      detailId: detailId,
-      items: items,
-      sections: sections,
-      title: title,
-      subtitle: subtitle,
-      clearSubtitle: clearSubtitle,
-      detailSheets: detailSheets,
-      whole: whole,
-    );
-    await held?.future;
-    return shown;
-  }
 }
 
 Future<_Rig> _open(
@@ -1048,6 +973,8 @@ void main() {
       expect(rig.closed, contains(newEditor));
     });
 
+    _newEventCases();
+
     group('of an event there is', () {
       final editor = calendarEditorPageId(calendarEditorKey('ev-mine'));
       String field(String name) =>
@@ -1120,6 +1047,29 @@ void main() {
         await rig.open(editor);
         await rig.change(field('save'), true);
         expect(rig.wire.stored('ev-mine')!['title'], 'Renamed');
+      });
+
+      testWidgets('refused once Settings was closed and opened again, has the '
+          'way back to its form there', (tester) async {
+        final rig = await renamed(tester);
+        final hold = rig.wire.holdWrites = Completer<void>();
+        await rig.change(field('save'), true);
+        rig.module.settingsClosed();
+        final pages = rig.container.read(settingsPagesProvider.notifier);
+        final month = rig.page(calendarMonthPageId);
+        pages
+          ..clear()
+          ..register([month]);
+        surface._known.retainAll({calendarMonthPageId});
+        await rig.open(calendarMonthPageId);
+
+        rig.wire.rejectWrites = (status: 500, detail: 'no');
+        surface.answer = 'edit';
+        hold.complete();
+        await rig._settle(Future<void>.value());
+
+        expect(surface.opened, [editor]);
+        expect(rig.row(editor, field('title')).value, 'Renamed');
       });
 
       for (final readAgain in [true, false]) {

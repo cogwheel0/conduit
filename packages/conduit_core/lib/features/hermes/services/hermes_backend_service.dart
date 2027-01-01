@@ -336,6 +336,14 @@ final class HermesDecisionAnswerUncertain implements Exception {
   String toString() => 'Hermes did not confirm the answer.';
 }
 
+/// Hermes couldn't be reached to send it an answer: nothing of that went out.
+final class HermesDecisionAnswerNotSent implements Exception {
+  const HermesDecisionAnswerNotSent();
+
+  @override
+  String toString() => 'The answer was not sent: Hermes was not reached.';
+}
+
 /// An answer was held back just before it was sent: the chat or card it
 /// was given in had gone. Nothing reached Hermes.
 final class HermesDecisionAnswerWithdrawn implements Exception {

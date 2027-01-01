@@ -21,6 +21,18 @@ bool workspaceBool(dynamic value, [bool fallback = false]) => switch (value) {
   _ => fallback,
 };
 
+/// The item that the server answers to a change it took. Open WebUI (0.8 to 0.14.3)
+/// leaves out there what the account may do with it, and whoever's change was taken may
+/// write it.
+Map<String, dynamic> workspaceWritten(Map<dynamic, dynamic> answer) => {
+  ...Map<String, dynamic>.from(answer),
+  'write_access': answer['write_access'] ?? true,
+};
+
+/// [workspaceWritten] for a knowledge base: there the server says false whoever asks.
+Map<String, dynamic> workspaceKnowledgeWritten(Map<dynamic, dynamic> answer) =>
+    {...Map<String, dynamic>.from(answer), 'write_access': true};
+
 @immutable
 class WorkspaceOwnerPreview {
   const WorkspaceOwnerPreview({

@@ -406,12 +406,18 @@ impl NotePane {
                 account_id: self.opened_under.clone(),
             });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Ok(list) = call.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.adopt_recordings(list.recordings, cx);
-                    cx.notify();
-                });
-            }
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok(list) => this.adopt_recordings(list.recordings, cx),
+                    Err(e) => {
+                        log::warn!("notes.retryRecording: {}", e.code);
+                        let text = this.l(cx).desktop_action_failed();
+                        this.toast(NoticeLevel::Error, text, cx);
+                    }
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -443,8 +449,21 @@ impl NotePane {
             }
             let result = rpc.call::<methods::NotesRemoveRecording>(&recording).await;
             let _ = this.update(cx, |this, cx| {
-                if let Ok(list) = result {
-                    this.adopt_recordings(list.recordings, cx);
+                let stays = match result {
+                    Ok(list) => {
+                        // One that could not be deleted is in the list still.
+                        let stays = list.recordings.iter().any(|r| r.id == recording.id);
+                        this.adopt_recordings(list.recordings, cx);
+                        stays
+                    }
+                    Err(e) => {
+                        log::warn!("notes.removeRecording: {}", e.code);
+                        true
+                    }
+                };
+                if stays {
+                    let text = this.l(cx).recording_discard_failed();
+                    this.toast(NoticeLevel::Error, text, cx);
                 }
                 cx.notify();
             });

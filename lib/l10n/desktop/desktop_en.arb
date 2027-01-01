@@ -2331,7 +2331,7 @@
   },
   "desktopWorkspaceModelOptionsUnread": "What this model can use couldn’t be loaded.",
   "@desktopWorkspaceModelOptionsUnread": {
-    "description": "In the model editor: the knowledge, tools, skills, filters and actions to choose from could not be read; Try Again reads them again."
+    "description": "In the model editor, under Base Model and above Knowledge: the base models, knowledge, tools, skills, filters and actions to choose from could not be read; Try Again reads them again."
   },
   "desktopWorkspaceModelActions": "Actions",
   "@desktopWorkspaceModelActions": {
@@ -3767,10 +3767,6 @@
   "desktopAllModels": "All Models",
   "@desktopAllModels": {
     "description": "Section label in the model picker."
-  },
-  "desktopAnswering": "Sending your answer…",
-  "@desktopAnswering": {
-    "description": "Shown on an approval card while its answer is sent."
   },
   "desktopApprovalFailed": "Your answer didn't arrive. Try again.",
   "@desktopApprovalFailed": {
