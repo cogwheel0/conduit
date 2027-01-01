@@ -492,26 +492,58 @@ void main() {
       check(harness.mutations).length.equals(1);
     });
 
-    test('a second change while one is running is refused', () async {
-      final removal = Completer<ResponseBody>();
+    test('members removed one after the other are gone at once, asked for in '
+        'turn, and back in their places where that fails', () async {
+      final removals = <Completer<ResponseBody>>[];
       late final _Harness harness;
       harness = await _Harness.open(
         directory: _people(1, 5),
         channel: _groupChannel(),
-        handler: (request) =>
-            request.method == 'POST' ? removal.future : harness.serve(request),
+        handler: (request) {
+          if (request.method != 'POST') return harness.serve(request);
+          removals.add(Completer<ResponseBody>());
+          return removals.last.future;
+        },
       );
       final controller = harness.controller();
       await harness.settled();
+      (List<String>, int?) shown() => (
+        [for (final member in harness.state().members) member.id],
+        harness.state().total,
+      );
 
-      final first = controller.removeMember('user-3');
+      final first = controller.removeMember('user-2');
+      final second = controller.removeMember('user-3');
+      const without = (['user-1', 'user-4', 'user-5'], 3);
+      check(shown().$1).deepEquals(without.$1);
+      check(shown().$2).equals(without.$2);
       await pumpEventQueue();
-      check(await controller.removeMember('user-4'))
+      check(removals).length.equals(1);
+      check(await controller.addMembers(userIds: ['user-6']))
           .equals(ChannelMemberMutationResult.busy);
 
-      removal.complete(_json(true));
-      check(await first).equals(ChannelMemberMutationResult.done);
-      check(harness.mutations).length.equals(1);
+      // A list read meanwhile still has them.
+      await controller.reload();
+      check(shown().$1).deepEquals(without.$1);
+      check(shown().$2).equals(without.$2);
+
+      removals.single.complete(_json({'detail': 'no'}, statusCode: 403));
+      check(await first).equals(ChannelMemberMutationResult.denied);
+      check(shown().$1).deepEquals(['user-1', 'user-2', 'user-4', 'user-5']);
+      check(shown().$2).equals(4);
+
+      await pumpEventQueue();
+      harness.directory.removeWhere((person) => person['id'] == 'user-3');
+      final phases = <ChannelMembersPhase>{};
+      harness.container.listen(
+        channelMembersControllerProvider(harness.owner),
+        (_, next) => phases.add(next.phase),
+      );
+      removals.last.complete(_json(true));
+      check(await second).equals(ChannelMemberMutationResult.done);
+      check(shown().$1).deepEquals(['user-1', 'user-2', 'user-4', 'user-5']);
+      check(shown().$2).equals(4);
+      check(phases).deepEquals({ChannelMembersPhase.ready});
     });
   });
 }

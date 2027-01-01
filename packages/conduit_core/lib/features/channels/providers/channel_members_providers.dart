@@ -14,6 +14,7 @@ import 'package:conduit_core/features/workspace/models/workspace_capabilities.da
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/unanswered_deletes.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -366,6 +367,13 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
   /// left and is dropped.
   int _generation = 0;
 
+  final _leaving = UnansweredDeletes<String, ChannelMember>(
+    (member) => member.id,
+  );
+
+  /// The end of the change that runs.
+  Future<void>? _change;
+
   @override
   ChannelMembersState build() {
     void check<T>(ProviderListenable<T> provider) =>
@@ -425,10 +433,11 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
       final result = await _readPage(query, 1);
       if (!_mayApply(generation)) return;
       final members = _dedupe(const [], result.users);
+      final shown = _leaving.left(members);
       state = state.copyWith(
         phase: ChannelMembersPhase.ready,
-        members: members,
-        total: result.total,
+        members: shown,
+        total: result.total - (members.length - shown.length),
         nextPage: 2,
         hasMore: _hasMore(members.length, members.length, result.total),
       );
@@ -513,9 +522,10 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
       if (!_mayApply(generation)) return;
       final held = state.members;
       final members = _dedupe(held, result.users);
+      final shown = _leaving.left(members);
       state = state.copyWith(
-        members: members,
-        total: result.total,
+        members: shown,
+        total: result.total - (members.length - shown.length),
         nextPage: page + 1,
         hasMore: _hasMore(
           members.length,
@@ -550,28 +560,116 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
         (userIds.isNotEmpty || groupIds.isNotEmpty),
   );
 
-  /// Removes one user, then reads the list again from the server.
-  Future<ChannelMemberMutationResult> removeMember(String userId) {
-    if (!ref.mounted) {
-      return Future.value(ChannelMemberMutationResult.ownerChanged);
-    }
+  /// Removes one user, who leaves the list at once and is back in it where that
+  /// fails. It waits for a change that runs.
+  Future<ChannelMemberMutationResult> removeMember(String userId) async {
+    if (!ref.mounted) return ChannelMemberMutationResult.ownerChanged;
     // The web client disables removing yourself.
     if (userId == ref.read(currentUserProvider2)?.id) {
-      return Future.value(ChannelMemberMutationResult.notPermitted);
+      return ChannelMemberMutationResult.notPermitted;
     }
-    return _mutate(
-      (api, snapshot) => api.removeChannelMembers(
-        _owner.channelId,
-        userIds: [userId],
-        authSnapshot: snapshot,
-      ),
-      admits: (_) => true,
-    );
+    if (!_ownerIsCurrent) {
+      _retire();
+      return ChannelMemberMutationResult.ownerChanged;
+    }
+    if (_leaving.isOut(userId)) return ChannelMemberMutationResult.busy;
+    var result = ChannelMemberMutationResult.failed;
+    try {
+      await _leaving.press(
+        userId,
+        shows: () {
+          if (!ref.mounted || state.phase != ChannelMembersPhase.ready) return;
+          final before = state.members;
+          final members = _leaving.left(_leaving.back(userId, before));
+          final total = state.total;
+          state = state.copyWith(
+            members: List.unmodifiable(members),
+            total: total == null
+                ? null
+                : total + members.length - before.length,
+          );
+        },
+        send: () async {
+          while (_change != null) {
+            await _change;
+          }
+          if (!ref.mounted) {
+            result = ChannelMemberMutationResult.ownerChanged;
+          } else {
+            result = await _mutate(
+              (api, snapshot) => api.removeChannelMembers(
+                _owner.channelId,
+                userIds: [userId],
+                authSnapshot: snapshot,
+              ),
+              admits: (_) => true,
+              readAgain: _readAgain,
+            );
+          }
+          if (result != ChannelMemberMutationResult.done) {
+            throw StateError('The member was not removed.');
+          }
+        },
+      );
+    } on StateError {
+      // [result] says why.
+    }
+    return result;
+  }
+
+  /// Reads the pages shown once more, which stay until the answer is there.
+  Future<void> _readAgain() async {
+    final generation = ++_generation;
+    final pages = state.nextPage - 1;
+    if (state.phase != ChannelMembersPhase.ready) {
+      return _loadFirstPage(state.query);
+    }
+    state = state.copyWith(loadingMore: false);
+    try {
+      var members = const <ChannelMember>[];
+      var total = 0;
+      var hasMore = true;
+      var page = 1;
+      for (; page <= pages && hasMore; page++) {
+        final read = await _readPage(state.query, page);
+        if (!_mayApply(generation)) return;
+        final held = members.length;
+        members = _dedupe(members, read.users);
+        total = read.total;
+        hasMore = _hasMore(members.length, members.length - held, total);
+      }
+      final shown = _leaving.left(members);
+      state = state.copyWith(
+        members: shown,
+        total: total - (members.length - shown.length),
+        nextPage: page,
+        hasMore: hasMore,
+      );
+    } catch (error, stackTrace) {
+      if (!_mayApply(generation)) return;
+      _logFailure('reload', error, stackTrace);
+    }
   }
 
   Future<ChannelMemberMutationResult> _mutate(
     Future<void> Function(ApiService api, ApiAuthSnapshot snapshot) send, {
     required bool Function(ChannelMemberManagement management) admits,
+    Future<void> Function()? readAgain,
+  }) async {
+    final ended = Completer<void>();
+    _change ??= ended.future;
+    try {
+      return await _mutateNow(send, admits: admits, readAgain: readAgain);
+    } finally {
+      if (identical(_change, ended.future)) _change = null;
+      ended.complete();
+    }
+  }
+
+  Future<ChannelMemberMutationResult> _mutateNow(
+    Future<void> Function(ApiService api, ApiAuthSnapshot snapshot) send, {
+    required bool Function(ChannelMemberManagement management) admits,
+    Future<void> Function()? readAgain,
   }) async {
     if (!_ownerIsCurrent) {
       _retire();
@@ -601,7 +699,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
       return ChannelMemberMutationResult.ownerChanged;
     }
     state = state.copyWith(mutating: false);
-    await _loadFirstPage(state.query);
+    await (readAgain?.call() ?? _loadFirstPage(state.query));
     return ChannelMemberMutationResult.done;
   }
 
