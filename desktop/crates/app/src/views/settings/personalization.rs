@@ -24,7 +24,7 @@ use gpui_kit::{
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::memories::{Reading, Refused};
 use crate::views::forms;
@@ -385,7 +385,7 @@ impl PersonalizationPane {
             l10n.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -409,7 +409,7 @@ impl PersonalizationPane {
             l10n.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -850,9 +850,9 @@ impl Render for PersonalizationPane {
             let view = match self.librechat.clone() {
                 Some(view) => view,
                 None => {
-                    let rpc = self.rpc(cx);
+                    let stores = self.stores.clone();
                     let view = cx.new(|cx| {
-                        super::librechat_memories::LibreChatMemoriesView::new(rpc, window, cx)
+                        super::librechat_memories::LibreChatMemoriesView::new(stores, window, cx)
                     });
                     self.librechat = Some(view.clone());
                     view
@@ -1051,5 +1051,34 @@ mod tests {
             vcx.run_until_parked();
             assert_eq!(shown(&view, vcx), Some(("Prefers tea".into(), true)));
         }
+    }
+
+    /// The question before a memory, or all of them, is deleted is one account's.
+    #[gpui_kit::test]
+    fn memories_are_deleted_for_the_account_that_was_asked(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::other;
+        use crate::views::sheet::bench::{bench, wrongly_asked};
+        let mut wrong = vec![];
+        for all in [false, true] {
+            for next in [None, Some(other())] {
+                let (daemon, stores, vcx) = bench(cx);
+                let s = stores.clone();
+                let pane =
+                    vcx.update(|window, cx| cx.new(|cx| PersonalizationPane::new(s, window, cx)));
+                vcx.run_until_parked();
+                let sent = || {
+                    daemon.calls::<methods::MemoriesDelete>().len()
+                        + daemon.calls::<methods::MemoriesClear>().len()
+                };
+                let found = wrongly_asked(&stores, next, sent, vcx, |vcx| {
+                    pane.update_in(vcx, |p, window, cx| match all {
+                        true => p.clear_memories(window, cx),
+                        false => p.delete_memory("m1".into(), window, cx),
+                    })
+                });
+                wrong.extend(found.map(|w| format!("all {all}, {w}")));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

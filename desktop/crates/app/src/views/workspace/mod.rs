@@ -55,7 +55,7 @@ use gpui_kit::{
 
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::leaving::Leaving;
@@ -698,7 +698,7 @@ impl WorkspacePane {
             l10n.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         let handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if ask.await {
@@ -904,17 +904,10 @@ impl WorkspacePane {
             ItemCommand::Hide => model::toggle_hidden(self, id, cx),
             ItemCommand::Delete => {
                 let spec = delete_spec(section, &name, &l10n);
-                let ask = present_sheet(window, spec, cx);
-                let account = active_account(&self.stores, cx);
+                let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
                 cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     if ask.await {
-                        let _ = this.update(cx, |s, cx| {
-                            // Asked under another account: its item is not
-                            // this one's to delete.
-                            if active_account(&s.stores, cx) == account {
-                                s.delete(section, id, cx)
-                            }
-                        });
+                        let _ = this.update(cx, |s, cx| s.delete(section, id, cx));
                     }
                 })
                 .detach();
@@ -2103,5 +2096,29 @@ mod tests {
         });
         online(true, vcx);
         assert_eq!(daemon.calls::<methods::WorkspaceList>().len(), 2);
+    }
+
+    /// The question before an item is deleted closes as another account takes charge.
+    #[gpui_kit::test]
+    fn an_items_delete_is_asked_of_one_account(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::accounts::tests::other;
+        use crate::views::sheet::bench::{bench, wrongly_asked};
+        let mut wrong = vec![];
+        for next in [None, Some(other())] {
+            let (daemon, stores, vcx) = bench(cx);
+            let s = stores.clone();
+            let pane = vcx.update(|window, cx| {
+                cx.new(|cx| WorkspacePane::new(s, WorkspaceSection::Models, window, cx))
+            });
+            vcx.run_until_parked();
+            let sent = || daemon.calls::<methods::WorkspaceDelete>().len();
+            wrong.extend(wrongly_asked(&stores, next, sent, vcx, |vcx| {
+                pane.update_in(vcx, |p, window, cx| {
+                    let (models, id) = (WorkspaceSection::Models, "trail-guide".into());
+                    p.run(models, id, ItemCommand::Delete, window, cx)
+                })
+            }));
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

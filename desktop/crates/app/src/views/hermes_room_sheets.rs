@@ -146,7 +146,7 @@ impl CreateRoomSheet {
             }),
         ];
         let mut subscriptions = subscriptions;
-        subscriptions.push(sheet::close_with_account(&stores, cx));
+        subscriptions.push(sheet::close_with_open_web_ui(&stores, cx));
         let connection = stores.hermes_rooms.read(cx).connection();
         let bound = stores.hermes_rooms.read(cx).generation();
         Self {
@@ -583,7 +583,7 @@ impl RoomInfoSheet {
                 }
                 cx.notify()
             }),
-            sheet::close_with_account(&stores, cx),
+            sheet::close_with_open_web_ui(&stores, cx),
         ];
         let bound = stores.hermes_rooms.read(cx).generation();
         let mut this = Self {

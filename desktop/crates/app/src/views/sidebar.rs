@@ -5681,7 +5681,7 @@ impl SidebarView {
             l.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         let id = folder.id;
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             if !ask.await {
@@ -5720,7 +5720,7 @@ impl SidebarView {
             )
         }
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             if !ask.await {
                 return;
@@ -6798,6 +6798,7 @@ impl Render for SidebarView {
 #[cfg(test)]
 mod selection_tests {
     mod chat_marks;
+    mod delete_asked;
     mod delete_kept;
     mod footer_ring;
     mod generate_title;

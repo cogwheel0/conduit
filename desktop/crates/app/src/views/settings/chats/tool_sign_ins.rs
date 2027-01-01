@@ -13,7 +13,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AsyncApp, Context, ElementId, SharedString, Task, WeakEntity, Window};
 
 use crate::l10n::ActiveL10n as _;
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::composer::tool_sign_in::{ToolSignOut, replaced};
 use crate::stores::connection::ConnectionEvent;
@@ -99,7 +99,7 @@ impl ToolSignInsSection {
             l10n.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         let id = tool.id.clone();
         let accounts = self.stores.accounts.clone();
         let account = accounts.read(cx).scope_key();
@@ -332,5 +332,28 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::ComposerSignOutTool>().len(), calls);
         assert_eq!(rows(vcx), [row("ferry", None)]);
+    }
+
+    /// The question before a tool is signed out of closes as another account takes charge.
+    #[gpui_kit::test]
+    fn a_tools_sign_out_is_asked_of_one_account(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::other;
+        use crate::views::sheet::bench::{bench, wrongly_asked};
+        let mut wrong = vec![];
+        for next in [None, Some(other())] {
+            let (daemon, stores, vcx) = bench(cx);
+            let s = stores.clone();
+            let view = vcx.update(|_, cx| cx.new(|cx| ToolSignInsSection::new(s, cx)));
+            vcx.run_until_parked();
+            let tool: ToolSummary = serde_json::from_value(serde_json::json!({
+                "id": "ferry", "name": "Ferry desk", "signedIn": true,
+            }))
+            .unwrap();
+            let sent = || daemon.calls::<methods::ComposerSignOutTool>().len();
+            wrong.extend(wrongly_asked(&stores, next, sent, vcx, |vcx| {
+                view.update_in(vcx, |s, window, cx| s.sign_out(&tool, window, cx))
+            }));
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

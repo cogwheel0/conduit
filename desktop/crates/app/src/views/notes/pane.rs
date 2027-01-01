@@ -69,7 +69,7 @@ use super::element::is_audio;
 use super::recorder::{Phase as RecordPhase, Recorder, RecorderEvent};
 use crate::actions::{FindInChat, FindNext, FindPrevious, StopGenerating};
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::composer::DraftsRead;
 use crate::stores::connection::ConnectionEvent;

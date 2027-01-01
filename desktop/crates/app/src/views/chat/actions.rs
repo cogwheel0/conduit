@@ -24,6 +24,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::chat::{ChatAction, ChatStore};
 use crate::views::chat_pane::ChatPane;
 use crate::views::quick_ask::QuickAskView;
+use crate::views::sheet::ask_for_account;
 
 /// One message action, by its stable id (core's `messageActionIds`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -208,6 +209,15 @@ impl RowContext {
         } else {
             self.parts.clone()
         }
+    }
+
+    /// The stores of the window it stands in.
+    fn stores(&self, cx: &App) -> Option<crate::stores::Stores> {
+        if let Some(pane) = self.pane.as_ref().and_then(|p| p.upgrade()) {
+            return Some(pane.read(cx).stores().clone());
+        }
+        let quick_ask = self.quick_ask.as_ref()?.upgrade()?;
+        Some(quick_ask.read(cx).stores().clone())
     }
 }
 
@@ -479,7 +489,10 @@ fn confirm_delete(ctx: RowContext, window: &mut Window, cx: &mut App) {
                 l10n.cancel(),
             )
             .destructive();
-            present_sheet(window, spec, cx)
+            match ctx.stores(cx) {
+                Some(stores) => ask_for_account(&stores, window, spec, cx),
+                None => present_sheet(window, spec, cx),
+            }
         });
         let Ok(asked) = asked else {
             return;

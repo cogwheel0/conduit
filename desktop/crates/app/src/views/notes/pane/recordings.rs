@@ -436,7 +436,7 @@ impl NotePane {
             l.cancel(),
         )
         .destructive();
-        let ask = present_sheet(window, spec, cx);
+        let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
         let rpc = self.rpc.clone();
         let recording = NoteRecordingRef {
             note_id: self.id.clone(),

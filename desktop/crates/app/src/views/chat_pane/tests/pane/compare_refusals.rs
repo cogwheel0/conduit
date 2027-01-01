@@ -701,3 +701,49 @@ fn what_was_made_of_a_chat_is_told_to_its_own_account_alone(cx: &mut TestAppCont
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// The question before a message is deleted closes as another account takes charge.
+#[gpui_kit::test]
+fn a_messages_delete_is_asked_of_one_account(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{other, two};
+    use crate::views::chat::actions::{RowCommand, RowContext, run};
+    use crate::views::sheet::bench::{libre_chat, wrongly_asked};
+    let mut wrong = vec![];
+    for (first, next) in [
+        (two(), None),
+        (two(), Some(other())),
+        (two(), Some(libre_chat("l"))),
+    ] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        stores.accounts.update(vcx, |a, cx| a.adopt(first, cx));
+        let mut chat = chat_a(serde_json::json!([
+            {"id": "u1", "role": "user", "content": "Any herons?", "timestampMs": 1},
+        ]));
+        if let Some(d) = chat.chat.as_mut() {
+            d.abilities.delete_messages = true;
+        }
+        daemon.returns::<methods::ChatsGet>(chat);
+        daemon.on::<methods::MessagesDelete>(|_| Ok(serde_json::json!({"count": 1})));
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+        let ctx = RowContext {
+            store: store.downgrade(),
+            pane: Some(pane.downgrade()),
+            quick_ask: None,
+            key: "u1".into(),
+            target: "u1".into(),
+            parts: vec![],
+            mergeable: vec![],
+            position: gpui_kit::Point::default(),
+        };
+        let sent = || {
+            let calls = daemon.calls::<methods::MessagesDelete>();
+            calls.iter().filter(|c| c["dryRun"] == false).count()
+        };
+        wrong.extend(wrongly_asked(&stores, next, sent, vcx, |vcx| {
+            vcx.update(|window, cx| run(ctx, RowCommand::Delete, window, cx))
+        }));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

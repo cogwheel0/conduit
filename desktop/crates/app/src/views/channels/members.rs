@@ -27,7 +27,7 @@ use gpui_kit::{
 
 use super::model::initials;
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::leaving::Leaving;
 use crate::stores::rpc::Rpc;
@@ -331,7 +331,7 @@ impl MembersSheet {
             l.cancel(),
         )
         .destructive();
-        let answer = present_sheet(window, spec, cx);
+        let answer = sheet::ask_for_account(&self.stores, window, spec, cx);
         let rpc = self.rpc.clone();
         let channel_id = self.channel_id.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -970,5 +970,35 @@ mod tests {
         sheet.read_with(vcx, |s, _| {
             assert!(!s.busy && s.chosen.is_empty(), "the adding was forgotten")
         });
+    }
+
+    /// Remove is asked of one account, also where the next is LibreChat's.
+    #[gpui_kit::test]
+    fn a_member_is_removed_for_the_account_that_was_asked(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::sheet::bench::{libre_chat, wrongly_asked};
+        let mut wrong = vec![];
+        for next in [None, Some(libre_chat("l"))] {
+            let (daemon, stores, vcx) = bench(cx);
+            daemon.on::<methods::ChannelsMemberPage>(|_| {
+                Ok(serde_json::json!({
+                    "channelId": "c1", "canManage": true, "allowUsers": true, "allowGroups": true
+                }))
+            });
+            let s = stores.clone();
+            vcx.update(|window, cx| open(s, "c1".into(), window, cx));
+            vcx.run_until_parked();
+            let sheet = vcx
+                .update(|_, cx| sheet::current::<MembersSheet>(cx))
+                .expect("the sheet opens");
+            let member: ChannelMemberDto =
+                serde_json::from_value(serde_json::json!({"id": "noor", "name": "Noor"})).unwrap();
+            let sent = || daemon.calls::<methods::ChannelsRemoveMember>().len();
+            wrong.extend(wrongly_asked(&stores, next, sent, vcx, |vcx| {
+                sheet.update_in(vcx, |s, window, cx| s.remove(member, window, cx))
+            }));
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

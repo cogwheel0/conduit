@@ -30,7 +30,7 @@ use super::editor::{self, EditorEvent, Frame, ItemEditor};
 use super::{WorkspacePane, sheets};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
-use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::leaving::Leaving;
 use crate::stores::navigation::WorkspaceSection;
@@ -578,17 +578,11 @@ impl PromptEditor {
                     l.cancel(),
                 )
                 .destructive();
-                let ask = present_sheet(window, spec, cx);
+                let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
                 let call_rpc = self.rpc.clone();
                 let version_id = version.id.clone();
-                let stores = self.stores.clone();
-                let account = super::active_account(&stores, cx);
                 cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     if !ask.await {
-                        return;
-                    }
-                    // Asked under one account: never deleted under the next.
-                    if cx.update(|cx| super::active_account(&stores, cx)) != account {
                         return;
                     }
                     let first = this.update(cx, |s, cx| {
