@@ -35,6 +35,7 @@ import 'package:conduit_core/sync/pull_fetch_memo.dart';
 import 'package:conduit_core/sync/read_state_sync.dart';
 import 'package:conduit_core/sync/chat_merger.dart' show MergeOutcome;
 import 'package:conduit_core/sync/server_print.dart';
+import 'package:conduit_core/utils/looped_chats.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -67,7 +68,7 @@ typedef ChatRowsParseOffload = Future<ChatRows> Function(
 /// Top-level callback used by [WorkerManager] through the injected
 /// [ChatRowsParseOffload]. Keeping this pure also makes it directly testable.
 ChatRows parseChatRowsWorker(Map<String, dynamic> response) =>
-    _chatRowsFromResponse(response);
+    _chatRowsFromResponse(chatResponsePutBack(response));
 
 /// The server's copy of a chat as a pull takes it: its rows, and what each of
 /// its messages says there ([messagePrint]), by id.
@@ -79,8 +80,11 @@ typedef PulledChatParseOffload =
 /// [PulledChatParseOffload] for a worker: both take long for a long chat.
 PulledChat parsePulledChatWorker(Map<String, dynamic> response) {
   final rows = _chatRowsFromResponse(response);
+  final putBack = chatResponsePutBack(response);
   return (
-    rows: rows,
+    rows: identical(putBack, response) ? rows : _chatRowsFromResponse(putBack),
+    // As the server has them: a question put back differs from that, and so
+    // goes along with the next save of the chat.
     prints: {
       for (final message in rows.messages)
         message.id: messagePrint(message.payload, message.parentId),

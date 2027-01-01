@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:conduit_core/conduit_core.dart';
 import 'package:drift/drift.dart';
 
@@ -13,6 +15,7 @@ import 'daos/notes_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'daos/search_dao.dart';
 import 'daos/sync_meta_dao.dart';
+import '../utils/looped_chats.dart';
 import 'fts/fts_ddl.dart';
 import 'tables/app_cache.dart';
 import 'tables/attachment_queue.dart';
@@ -38,6 +41,7 @@ part 'app_database.g.dart';
 /// Version 11 adds local-only composer drafts, outside the sync/outbox data.
 /// Version 12 adds recoverable PCM recording chunks owned by those drafts.
 /// Version 18 adds what those drafts hold beside their words.
+/// Version 19 changes no table: it puts back questions stored in a loop.
 ///
 /// One database file exists per [ServerConfig]; lifecycle (open/close/delete
 /// on server switch or removal) is owned by [DatabaseManager].
@@ -127,7 +131,7 @@ class AppDatabase extends _$AppDatabase {
   }) => AppDatabase(opener.open(serverId));
 
   @override
-  int get schemaVersion => 18;
+  int get schemaVersion => 19;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -251,12 +255,63 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(attachmentQueue, attachmentQueue.sourcePath);
         }
       }
+      if (from >= 2 && from < 19) await _putQuestionsBack();
     },
     beforeOpen: (details) async {
       // Required for the messages -> chats cascade.
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// Puts back the questions stored in a loop ([questionsPutBack]), as a pull
+  /// does with each copy it stores. No message is marked as changed, so nothing
+  /// is sent for it: it goes along with the chat's next save.
+  Future<void> _putQuestionsBack() async {
+    final found = await customSelect(
+      'SELECT DISTINCT question.chat_id AS chat_id FROM messages AS question '
+      'JOIN messages AS parent ON parent.chat_id = question.chat_id '
+      'AND parent.id = question.parent_id '
+      "WHERE question.role = 'user' "
+      'AND parent.created_at > question.created_at',
+    ).get();
+    for (final chat in found) {
+      final chatId = chat.read<String>('chat_id');
+      final rows = await customSelect(
+        'SELECT message.id, message.payload, chat.current_message_id '
+        'FROM messages AS message JOIN chats AS chat '
+        'ON chat.id = message.chat_id WHERE message.chat_id = ? '
+        'ORDER BY message.order_index, message.id',
+        variables: [Variable.withString(chatId)],
+      ).get();
+      if (rows.isEmpty) continue;
+      final Map<String, dynamic> stored;
+      try {
+        stored = {
+          for (final row in rows)
+            row.read<String>('id'): jsonDecode(row.read<String>('payload')),
+        };
+      } on FormatException {
+        continue;
+      }
+      final putBack = questionsPutBack(
+        stored,
+        rows.first.readNullable<String>('current_message_id'),
+      );
+      if (putBack == null) continue;
+      await customStatement(
+        'UPDATE chats SET current_message_id = ? WHERE id = ?',
+        [putBack.currentId, chatId],
+      );
+      for (final MapEntry(key: id, value: message)
+          in putBack.messages.entries) {
+        await customStatement(
+          'UPDATE messages SET parent_id = ?, payload = ? '
+          'WHERE chat_id = ? AND id = ?',
+          [message['parentId'], jsonEncode(message), chatId, id],
+        );
+      }
+    }
+  }
 
   /// Drift's `@TableIndex` cannot express DESC/partial indexes; create them
   /// by hand (CDT-RFC-001 §10).

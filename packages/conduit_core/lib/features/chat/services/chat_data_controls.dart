@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert' show jsonDecode;
 import 'dart:typed_data';
 
+import 'package:conduit_core/utils/looped_chats.dart';
 import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:meta/meta.dart';
 
@@ -380,7 +381,7 @@ final class ChatDataControlsService {
     _requireOwner();
     if (!_isChatEnvelope(server) || server!['id'] != chatId) return null;
     return ChatExport(
-      envelope: server,
+      envelope: chatResponsePutBack(server),
       hasUnsyncedChanges: false,
       fromServer: true,
     );

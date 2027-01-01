@@ -360,6 +360,40 @@ void main() {
       check(api.calls).deepEquals(['raw:c1']);
     });
 
+    test("the server's copy is exported without the loop an earlier version "
+        'saved', () async {
+      Map<String, dynamic> message(String id, String? parent, int at) => {
+        'id': id,
+        'parentId': parent,
+        'childrenIds': <String>[],
+        'role': id.startsWith('q') ? 'user' : 'assistant',
+        'content': 'Text of $id',
+        'timestamp': at,
+      };
+      await seed('c1', _branchedBlob());
+      api.raw['c1'] = _serverEnvelope('c1', {
+        'title': 'Server',
+        'history': {
+          'messages': {
+            'q1': message('q1', null, 1),
+            'a1': message('a1', 'q1', 2),
+            'q2': message('q2', 'b2', 3),
+            'b2': message('b2', 'q2', 4),
+          },
+          'currentId': 'b2',
+        },
+      });
+
+      final transcript = await service().exportChatTranscript('c1');
+      check(transcript).contains('Text of a1');
+      final export = await service().exportChat('c1');
+      check(export.fromServer).isTrue();
+      check(
+        (((export.envelope['chat'] as Map)['history'] as Map)['messages']
+            as Map)['q2'] as Map,
+      )['parentId'].equals('a1');
+    });
+
     test(
       'falls back to the complete stored copy when the server read fails',
       () async {

@@ -23,6 +23,7 @@ import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 
+import '../utils/looped_chats.dart';
 import '../utils/message_tree_utils.dart' as message_tree;
 import '../features/chat/utils/server_written_messages.dart'
     show serverWrittenChatsOf, serverWrittenKindOf, serverWrittenProcessesOf;
@@ -138,7 +139,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     if (history is Map<String, dynamic>) {
       if (history['messages'] is Map<String, dynamic>) {
         historyMessagesMap = history['messages'] as Map<String, dynamic>;
-        messagesList = _buildMessagesListFromHistory(history);
+        messagesList = _buildMessagesListFromHistory(historyPutBack(history));
       }
     }
 
