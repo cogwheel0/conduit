@@ -26,7 +26,7 @@ class PushSettingsStore {
       PreferencesStore.getBool(PreferenceKeys.pushAutoUpdatePlugins) ?? true;
 
   Future<void> setAutoUpdatePlugins(bool value) =>
-      PreferencesStore.put(PreferenceKeys.pushAutoUpdatePlugins, value);
+      PreferencesStore.putOrKeep(PreferenceKeys.pushAutoUpdatePlugins, value);
 
   /// Per scope, the plugin update that did not finish, as stored.
   Map<String, Object?> pluginUpdateFailures() {

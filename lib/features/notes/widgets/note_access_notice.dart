@@ -38,6 +38,14 @@ class NoteAccessNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
+    final error = offersDraft && failed
+        ? Text(
+            l10n.errorMessage,
+            style: theme.bodySmall?.copyWith(color: theme.error),
+          )
+        : null;
+    // Large buttons can leave a low page no room for a line of its own.
+    final errorFirst = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     return DecoratedBox(
       key: const ValueKey<String>('note-access-notice'),
       decoration: BoxDecoration(
@@ -54,9 +62,15 @@ class NoteAccessNotice extends StatelessWidget {
             // In a low page the words give way, and what answers them stays in sight.
             Flexible(
               child: SingleChildScrollView(
+                // An error that comes is in sight, however far these were scrolled.
+                key: ValueKey(errorFirst && error != null),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (errorFirst && error != null) ...[
+                      error,
+                      const SizedBox(height: Spacing.xs),
+                    ],
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -81,12 +95,9 @@ class NoteAccessNotice extends StatelessWidget {
               ),
             ),
             if (offersDraft) ...[
-              if (failed) ...[
+              if (!errorFirst && error != null) ...[
                 const SizedBox(height: Spacing.xs),
-                Text(
-                  l10n.errorMessage,
-                  style: theme.bodySmall?.copyWith(color: theme.error),
-                ),
+                error,
               ],
               const SizedBox(height: Spacing.sm),
               Wrap(

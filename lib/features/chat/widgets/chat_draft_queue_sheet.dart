@@ -821,8 +821,8 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet>
               ),
             ),
           const SizedBox(height: Spacing.xs),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          ConduitButtonRow(
+            spacing: Spacing.xs,
             children: editing
                 ? [
                     ConduitButton(
@@ -831,7 +831,6 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet>
                       isCompact: true,
                       onPressed: () => setState(() => _editingId = null),
                     ),
-                    const SizedBox(width: Spacing.xs),
                     ValueListenableBuilder<TextEditingValue>(
                       valueListenable: _editController,
                       builder: (context, value, _) => ConduitButton(
@@ -845,25 +844,30 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet>
                     ),
                   ]
                 : [
-                    ConduitIconButton(
-                      key: Key('chat-draft-edit-action-${draft.id}'),
-                      tooltip: l10n.edit,
-                      isCompact: true,
-                      icon: Platform.isIOS
-                          ? CupertinoIcons.pencil
-                          : Icons.edit_outlined,
-                      onPressed: frozen ? null : () => _startEdit(draft),
-                    ),
-                    ConduitIconButton(
-                      key: Key('chat-draft-delete-${draft.id}'),
-                      tooltip: l10n.delete,
-                      isCompact: true,
-                      icon: Platform.isIOS
-                          ? CupertinoIcons.trash
-                          : Icons.delete_outline,
-                      onPressed: frozen
-                          ? null
-                          : () => _removeDraft(queue, draft),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConduitIconButton(
+                          key: Key('chat-draft-edit-action-${draft.id}'),
+                          tooltip: l10n.edit,
+                          isCompact: true,
+                          icon: Platform.isIOS
+                              ? CupertinoIcons.pencil
+                              : Icons.edit_outlined,
+                          onPressed: frozen ? null : () => _startEdit(draft),
+                        ),
+                        ConduitIconButton(
+                          key: Key('chat-draft-delete-${draft.id}'),
+                          tooltip: l10n.delete,
+                          isCompact: true,
+                          icon: Platform.isIOS
+                              ? CupertinoIcons.trash
+                              : Icons.delete_outline,
+                          onPressed: frozen
+                              ? null
+                              : () => _removeDraft(queue, draft),
+                        ),
+                      ],
                     ),
                     // Only while there is an answer to stop, or a refused
                     // Stop to ask again (the core's rule): held or refused,
@@ -872,7 +876,6 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet>
                       queue,
                       answering: ref.watch(chatMainAnswerActiveProvider),
                     )) ...[
-                      const SizedBox(width: Spacing.xs),
                       ConduitButton(
                         key: Key('chat-draft-send-now-${draft.id}'),
                         text: l10n.queuedDraftSendNow,

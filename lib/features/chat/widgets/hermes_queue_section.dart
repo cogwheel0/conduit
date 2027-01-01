@@ -414,8 +414,8 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
               ),
             ),
           const SizedBox(height: Spacing.xs),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          ConduitButtonRow(
+            spacing: Spacing.xs,
             children: editing
                 ? [
                     ConduitButton(
@@ -424,7 +424,6 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
                       isCompact: true,
                       onPressed: _saving ? null : _cancelEdit,
                     ),
-                    const SizedBox(width: Spacing.xs),
                     if (_copyNotice != null)
                       ConduitButton(
                         key: Key('hermes-queued-copy-${turn.id}'),
@@ -450,28 +449,34 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
                       ),
                   ]
                 : [
-                    if (turn.editable)
-                      ConduitIconButton(
-                        key: Key('hermes-queued-edit-${turn.id}'),
-                        tooltip: l10n.edit,
-                        isCompact: true,
-                        icon: Platform.isIOS
-                            ? CupertinoIcons.pencil
-                            : Icons.edit_outlined,
-                        onPressed: removing || _saving || _editing != null
-                            ? null
-                            : () => _startEdit(turn),
-                      ),
-                    ConduitIconButton(
-                      key: Key('hermes-queued-delete-${turn.id}'),
-                      tooltip: l10n.delete,
-                      isCompact: true,
-                      icon: Platform.isIOS
-                          ? CupertinoIcons.trash
-                          : Icons.delete_outline,
-                      onPressed: removing
-                          ? null
-                          : () => unawaited(_remove(turn)),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (turn.editable)
+                          ConduitIconButton(
+                            key: Key('hermes-queued-edit-${turn.id}'),
+                            tooltip: l10n.edit,
+                            isCompact: true,
+                            icon: Platform.isIOS
+                                ? CupertinoIcons.pencil
+                                : Icons.edit_outlined,
+                            onPressed:
+                                removing || _saving || _editing != null
+                                ? null
+                                : () => _startEdit(turn),
+                          ),
+                        ConduitIconButton(
+                          key: Key('hermes-queued-delete-${turn.id}'),
+                          tooltip: l10n.delete,
+                          isCompact: true,
+                          icon: Platform.isIOS
+                              ? CupertinoIcons.trash
+                              : Icons.delete_outline,
+                          onPressed: removing
+                              ? null
+                              : () => unawaited(_remove(turn)),
+                        ),
+                      ],
                     ),
                   ],
           ),

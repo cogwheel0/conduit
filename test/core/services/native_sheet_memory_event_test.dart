@@ -29,11 +29,12 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart' show Scaffold;
+import 'package:material_ui/material_ui.dart' show Scaffold, ThemeMode;
 import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
+import 'package:conduit/shared/theme/theme_providers.dart' show appThemeModeProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
@@ -1261,6 +1262,21 @@ void main() {
         expect(rows(), isNot(contains('$page-error')));
       });
     }
+
+    testWidgets('a look the device refuses is told, and the last one shown', (
+      tester,
+    ) async {
+      final native = await _pumpApp(tester);
+      final storage = native.container.read(optimizedStorageServiceProvider);
+      when(() => storage.setThemeMode(any()))
+          .thenAnswer((_) async => throw StateError('full'));
+      final drawn = native.patches.length;
+      await native.control('theme-light', 'dark');
+      expect(native.container.read(appThemeModeProvider), ThemeMode.system);
+      expect(find.text(AppLocalizationsEn().errorMessage), findsOneWidget);
+      expect(native.patches.length, greaterThan(drawn));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+    });
 
     testWidgets('Retry holds up no other change while it reads', (
       tester,
