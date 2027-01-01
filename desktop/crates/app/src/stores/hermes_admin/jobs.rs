@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use conduit_protocol::{
-    HermesJobDto, HermesJobNotice, HermesJobToggle, HermesJobs, NoticeLevel, methods,
+    HermesJobDto, HermesJobNotice, HermesJobRef, HermesJobToggle, HermesJobs, NoticeLevel, methods,
 };
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
@@ -20,6 +20,13 @@ fn turn(job: &mut HermesJobDto, on: bool) {
     job.enabled = on;
     let state = if on { "scheduled" } else { "paused" };
     job.state = job.state.take().map(|_| state.to_string());
+}
+
+/// What a job is called: its name, or else the start of its prompt.
+pub fn job_name(job: &HermesJobDto) -> String {
+    (job.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| job.prompt.lines().next().unwrap_or_default().to_string())
 }
 
 impl HermesAdminStore {
@@ -78,10 +85,64 @@ impl HermesAdminStore {
         .detach();
     }
 
+    /// Deletes job `id`: gone at once, and back in its place where that is refused.
+    pub fn delete_job(&mut self, stores: &Stores, id: &str, cx: &mut Context<Self>) {
+        let Some(rpc) = self.rpc() else { return };
+        if !self.jobs_leaving.leave(id) {
+            return;
+        }
+        let mut name = id.to_string();
+        if let Some(Loaded::Ready(list)) = &mut self.jobs {
+            if let Some(job) = list.jobs.iter().find(|job| job.id == id) {
+                name = job_name(job);
+            }
+            self.jobs_leaving.hide(&mut list.jobs, |job| &job.id);
+        }
+        self.changed(cx);
+        let ticket = self.ask_jobs();
+        let call = rpc.call::<methods::HermesDeleteJob>(&HermesJobRef {
+            id: id.to_string(),
+            connection: self.connection(),
+        });
+        let id = id.to_string();
+        let (stores, opened) = (stores.clone(), self.opened());
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                // Another connection's jobs now.
+                if !s.is_current(ticket.generation) {
+                    return;
+                }
+                match result {
+                    Ok(jobs) => {
+                        s.jobs_leaving.gone(&id);
+                        s.answer_jobs(ticket, jobs, cx);
+                    }
+                    Err(e) => {
+                        log::info!("hermes.deleteJob: {e}");
+                        match &mut s.jobs {
+                            Some(Loaded::Ready(list)) => {
+                                (s.jobs_leaving).back(&id, &mut list.jobs, |job| &job.id);
+                            }
+                            _ => s.jobs_leaving.gone(&id),
+                        }
+                        s.changed(cx);
+                        let text = cx.l10n().delete_refused(&name);
+                        cx.defer(move |cx| tell(&stores, &opened, NoticeLevel::Error, text, cx));
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
     fn show_job(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
         if let Some(Loaded::Ready(list)) = &mut self.jobs
             && let Some(job) = list.jobs.iter_mut().find(|j| j.id == id)
         {
+            turn(job, on);
+        }
+        if let Some(job) = self.jobs_leaving.saved(id) {
             turn(job, on);
         }
         self.changed(cx);
@@ -95,6 +156,7 @@ impl HermesAdminStore {
 
     /// The jobs, as they were `read` or kept from before a read that failed.
     pub(super) fn take_jobs(&mut self, mut jobs: HermesJobs, read: bool, cx: &mut Context<Self>) {
+        self.jobs_leaving.hide(&mut jobs.jobs, |job| &job.id);
         for job in &mut jobs.jobs {
             turn(job, self.jobs_pressed.shown(&job.id, job.enabled));
         }

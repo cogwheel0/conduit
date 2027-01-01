@@ -141,6 +141,7 @@ void main() {
         ),
       );
       expect(decision, NavigationActionPolicy.CANCEL);
+      params.onLoadStart!(ComputerTestWebController(), null);
       await tester.pumpWidget(const SizedBox());
     },
     variant: TargetPlatformVariant({

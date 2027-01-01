@@ -2841,6 +2841,11 @@
       "scoped": false
     },
     {
+      "name": "folders.changeRefused",
+      "payload": "FolderChangeRefused",
+      "scoped": false
+    },
+    {
       "name": "chats.openChanged",
       "payload": "OpenChat",
       "scoped": false

@@ -65,8 +65,10 @@ const PRESSES: [(&str, Press); 19] = [
             choose(s, MCP_MENU, "remove:seeds", window, cx)
         })
     }),
-    ("a server removed", |d, s, vcx| {
-        d.returns::<methods::HermesMcpRemove>(Default::default());
+    ("a server removed, the chats not told", |d, s, vcx| {
+        let mut e = conduit_daemon::protocol::error("server.error", "");
+        e.args.insert("reason".into(), "mcpNotReloaded".into());
+        d.once::<methods::HermesMcpRemove>(Err(e));
         held::<methods::HermesMcpRemove>(d, vcx, |window, cx| {
             choose(s, MCP_MENU, "remove:seeds", window, cx)
         })
@@ -180,4 +182,35 @@ fn an_answer_is_told_only_under_its_own_connection(cx: &mut TestAppContext) {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// That Hermes had its answer already is told under that Hermes alone.
+#[gpui_kit::test]
+fn an_answer_too_late_is_told_under_its_own_connection(cx: &mut TestAppContext) {
+    use conduit_protocol::{HermesDecisionResult, HermesDecisionStatus};
+    use methods::HermesDecisionsAnswer;
+
+    use crate::views::approvals::ApprovalsView;
+    for leaving in LEAVING {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.returns::<HermesDecisionsAnswer>(HermesDecisionResult {
+            status: HermesDecisionStatus::Settled,
+        });
+        let of = stores.clone();
+        let (view, _) = vcx.add_window_view(move |window, cx| ApprovalsView::new(of, window, cx));
+        let wrong = wrongly_told(&daemon, &stores, leaving, vcx, |vcx| {
+            let secret = json!({
+                "requestId": "s", "kind": "hermesSecret", "messageCode": "hermes.secret",
+                "messageArgs": {}, "detail": {}, "defaultChoice": "none",
+            });
+            (stores.ui_requests).update(vcx, |u, cx| {
+                u.on_request(serde_json::from_value(secret).unwrap(), cx)
+            });
+            vcx.run_until_parked();
+            held::<HermesDecisionsAnswer>(&daemon, vcx, |_, cx| {
+                assert!(view.update(cx, |v, cx| v.deny(cx)), "the card is skipped");
+            })
+        });
+        assert_eq!(wrong, None);
+    }
 }

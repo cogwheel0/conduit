@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
@@ -55,6 +56,9 @@ class AdaptiveSnackBar {
   /// [whileMeant] marks one the user must not miss. It waits until no native
   /// sheet lies over the app, and for those before it, and is dropped if it is
   /// false by then.
+  ///
+  /// [untilDone] marks one that stands while something is under way, until what
+  /// this returns is called: a page's lowest controls don't wait for that under it.
   static ShownNotice show(
     BuildContext context, {
     required String message,
@@ -65,6 +69,7 @@ class AdaptiveSnackBar {
     int? maxLines,
     bool ownFirst = false,
     bool Function()? whileMeant,
+    bool untilDone = false,
   }) {
     if (ownFirst && !message.contains('\n')) maxLines = null;
     // A navigator's own context (kept by callers whose page may be gone by
@@ -154,7 +159,11 @@ class AdaptiveSnackBar {
           meant: meant,
           unmeant: unmeant,
           child: _TakesRoom(
-            takes: persist && onPage,
+            after: switch (onPage) {
+              true when persist => Duration.zero,
+              true when untilDone => _aMoment,
+              _ => null,
+            },
             child: _NoticeText(
               message,
               style: status == null ? null : TextStyle(color: status.onBase),
@@ -485,32 +494,75 @@ final class _RoomTaken extends ValueNotifier<double> {
   _RoomTaken() : super(0);
 
   Object? _by;
+  Timer? _kept;
+
+  /// Whether a page is there to keep it: [RoomForNotice] says so.
+  bool isFor = false;
 
   void take(Object by, double height) {
+    _kept?.cancel();
     _by = by;
     value = height;
   }
 
-  /// The next notice can be there before the last one is gone.
-  void leave(Object by) {
-    if (identical(_by, by)) value = 0;
+  /// The room [by] took goes, [after] a while. The next notice can be there before the
+  /// last one is gone.
+  void leave(Object by, {Duration after = Duration.zero}) {
+    if (!isFor || !identical(_by, by)) return;
+    if (after <= Duration.zero) {
+      value = 0;
+    } else {
+      _kept = Timer(after, () => value = 0);
+    }
+  }
+
+  void pageLeft() {
+    isFor = false;
+    _kept?.cancel();
+    _by = null;
+    value = 0;
   }
 }
 
-/// The body of a scaffold, ending above a notice that stays until it is closed:
-/// it would keep the page's lowest controls, a chat's message box say, from
-/// somebody who can't see why they don't answer.
-class RoomForNotice extends StatelessWidget {
+/// The body of a scaffold, ending above a notice that stays until it is closed, or
+/// until something is done: it would keep the page's lowest controls, a chat's
+/// message box say, from somebody who can't see why they don't answer.
+class RoomForNotice extends StatefulWidget {
   const RoomForNotice({super.key, required this.child});
 
   final Widget child;
 
   @override
+  State<RoomForNotice> createState() => _RoomForNoticeState();
+}
+
+class _RoomForNoticeState extends State<RoomForNotice> {
+  late final _RoomTaken _room = _roomTakenIn(Scaffold.of(context));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _room.isFor = true;
+  }
+
+  @override
+  void dispose() {
+    _room.pageLeft();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: _roomTakenIn(Scaffold.of(context)),
-    builder: (_, room, child) =>
-        Padding(padding: EdgeInsets.only(bottom: room), child: child),
-    child: child,
+    valueListenable: _room,
+    builder: (_, room, child) => AnimatedPadding(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      padding: EdgeInsets.only(bottom: room),
+      child: child,
+    ),
+    child: widget.child,
   );
 }
 
@@ -550,11 +602,17 @@ EdgeInsets _noticeInsets(BuildContext context) =>
     Theme.of(context).snackBarTheme.insetPadding ??
     const EdgeInsets.fromLTRB(15, 5, 15, 10);
 
-/// Has the page keep room for the Material bar that [child] is in.
-class _TakesRoom extends StatefulWidget {
-  const _TakesRoom({required this.takes, required this.child});
+/// For how long a notice lies over the page that may go again at once, and how long
+/// the page then keeps the room it made at the least: it moves for none that is there
+/// for a moment only.
+const _aMoment = Duration(seconds: 1);
 
-  final bool takes;
+/// Has the page keep room for the Material bar that [child] is in, once that has been
+/// there for [after]; never without it.
+class _TakesRoom extends StatefulWidget {
+  const _TakesRoom({required this.after, required this.child});
+
+  final Duration? after;
   final Widget child;
 
   @override
@@ -563,9 +621,23 @@ class _TakesRoom extends StatefulWidget {
 
 class _TakesRoomState extends State<_TakesRoom> {
   _RoomTaken? _room;
+  Timer? _wait;
+  DateTime? _since;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.after case final after? when after > Duration.zero) {
+      _wait = Timer(after, () {
+        _wait = null;
+        _measure();
+        _since = clock.now();
+      });
+    }
+  }
 
   void _measure() {
-    if (!mounted) return;
+    if (!mounted || _wait != null) return;
     final scaffold = Scaffold.maybeOf(context);
     // All of the bar with its margin, and at its full height while it comes in.
     final bar = context
@@ -584,15 +656,24 @@ class _TakesRoomState extends State<_TakesRoom> {
 
   @override
   void dispose() {
+    _wait?.cancel();
     final room = _room;
     if (room != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => room.leave(this));
+      final since = _since;
+      final left = since == null
+          ? Duration.zero
+          : _aMoment - clock.now().difference(since);
+      left > Duration.zero
+          ? room.leave(this, after: left)
+          : WidgetsBinding.instance.addPostFrameCallback(
+              (_) => room.leave(this),
+            );
     }
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => widget.takes
+  Widget build(BuildContext context) => widget.after != null
       ? MeasureSize(onChange: (_) => _measure(), child: widget.child)
       : widget.child;
 }

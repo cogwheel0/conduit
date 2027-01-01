@@ -236,6 +236,17 @@ final class LibreChatMemories {
   /// The server's cap on all memories, in tokens; null when uncapped.
   final int? tokenLimit;
 
+  /// The list with [these] in place of its own, and the budget as they fill it.
+  LibreChatMemories having(List<LibreChatMemory> these) {
+    int tokens(List<LibreChatMemory> all) =>
+        all.fold(0, (sum, memory) => sum + (memory.tokenCount ?? 0));
+    return LibreChatMemories(
+      memories: these,
+      totalTokens: totalTokens - tokens(memories) + tokens(these),
+      tokenLimit: tokenLimit,
+    );
+  }
+
   /// How full the budget is, 0 to 1; null when uncapped.
   double? get usage => tokenLimit == null || tokenLimit! <= 0
       ? null
