@@ -705,6 +705,14 @@ void main() {
       (async, gateway, rest, container) {
         check(HermesProjectPlacesStore.of(hermesSetAsideScope(config)))
             .isNotNull();
+        final closed = container.read(hermesClosedProjectsProvider.notifier);
+        final harbour = HermesProject.of('p1', 'Harbour', null);
+        for (final project in [harbour, null, harbour, harbour]) {
+          closed.toggle(project);
+        }
+        async.elapse(_second);
+        check(HermesProjectPlacesStore.closed(hermesSetAsideScope(config)))
+            .deepEquals({'', 'p1'});
         unawaited(
           container
               .read(appSettingsProvider.notifier)
@@ -712,9 +720,13 @@ void main() {
         );
         async.elapse(_second);
         check(groups(container)).isNull();
-        check(store.getStringList(PreferenceKeys.hermesProjectPlaces))
-            .isNotNull()
-            .isEmpty();
+        check(container.read(hermesClosedProjectsProvider)).isEmpty();
+        for (final key in [
+          PreferenceKeys.hermesProjectPlaces,
+          PreferenceKeys.hermesClosedProjects,
+        ]) {
+          check(store.getStringList(key)).isNotNull().isEmpty();
+        }
       },
     );
   });

@@ -5627,6 +5627,11 @@
     }
   },
   "hermesShowScheduledRunsAction": "Afficher",
+  "hermesGroupByProject": "Regrouper par projet",
+  "hermesGroupByProjectDescription": "Vos discussions Hermes apparaissent sous le projet auquel elles appartiennent.",
+  "hermesGroupByProjectNeedsGateway": "Nécessite une connexion Desktop Gateway.",
+  "hermesNoProject": "Aucun projet",
+  "hermesProjectsTooOld": "Mettez Hermes à jour pour regrouper les discussions par projet.",
   "voiceCallLibreChatUnavailable": "Les appels vocaux ne sont pas disponibles dans les discussions LibreChat.",
   "voiceCallModelRequired": "Choisissez un modèle avant de lancer un appel vocal.",
   "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},

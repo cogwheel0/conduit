@@ -5393,6 +5393,11 @@
     }
   },
   "hermesShowScheduledRunsAction": "표시",
+  "hermesGroupByProject": "프로젝트별로 묶기",
+  "hermesGroupByProjectDescription": "Hermes 채팅을 각 채팅이 속한 프로젝트 아래에 표시합니다.",
+  "hermesGroupByProjectNeedsGateway": "Desktop Gateway 연결이 필요합니다.",
+  "hermesNoProject": "프로젝트 없음",
+  "hermesProjectsTooOld": "채팅을 프로젝트별로 묶으려면 Hermes를 업데이트하세요.",
   "voiceCallLibreChatUnavailable": "LibreChat 채팅에서는 음성 통화를 사용할 수 없습니다.",
   "voiceCallModelRequired": "음성 통화를 시작하기 전에 모델을 선택하세요.",
   "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},

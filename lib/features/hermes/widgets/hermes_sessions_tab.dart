@@ -23,6 +23,7 @@ import 'package:conduit_core/features/navigation/providers/drawer_section_notifi
 import 'package:conduit_core/providers/app_providers.dart'
     show readOffersAgain;
 
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart'
     show HermesSchedulesSummaryKind, hermesJobsOffered, hermesSchedulesSummary;
@@ -42,6 +43,7 @@ import 'hermes_bot_tile.dart';
 import 'hermes_jobs_sheet.dart';
 import 'hermes_list_load_error.dart';
 import 'hermes_list_look.dart';
+import 'hermes_project_list.dart';
 import 'hermes_rooms_section.dart';
 import 'hermes_session_tile.dart';
 
@@ -252,6 +254,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
   }
 
   /// Mark All as Read, where [chats] or the rooms have read state.
+  /// And Group by Project, where the connection has projects.
   Widget? _menuOver(List<HermesSessionSummary> chats) {
     final service = ref.watch(hermesApiServiceProvider);
     final anyUnread = hermesMarkAllReadOffer(
@@ -265,7 +268,10 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
                 const [],
       seen: ref.watch(hermesRoomSeenProvider),
     );
-    return anyUnread == null ? null : _SessionsMenu(anyUnread: anyUnread);
+    final canGroup = service is HermesDesktopApiService && chats.isNotEmpty;
+    return anyUnread == null && !canGroup
+        ? null
+        : _SessionsMenu(anyUnread: anyUnread, canGroup: canGroup);
   }
 
   /// The menu for the Rooms header, once it is read that no chat is listed whose
@@ -298,6 +304,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     final showScheduled = ref.watch(
       appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
     );
+    final projects = ref.watch(hermesProjectsProvider);
     final archivedAsync = ref.watch(hermesArchivedSessionsProvider);
     // A failed refresh keeps the chats it last listed for the connection in
     // use, and says it failed.
@@ -378,7 +385,13 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
               trailing: menu,
             ),
           ),
-          _sessionList(recent),
+          if (projects.tooOld)
+            SliverToBoxAdapter(child: _quietLine(l10n.hermesProjectsTooOld)),
+          if (ref.read(hermesProjectsProvider.notifier).arrange(recent)
+              case (:final unplaced, :final groups)?)
+            HermesProjectList(unplaced: unplaced, groups: groups)
+          else
+            _sessionList(recent),
         ],
         if (hiddenRuns > 0)
           SliverToBoxAdapter(
@@ -531,6 +544,19 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
       ),
     ),
   ];
+
+  Widget _quietLine(String text) => Padding(
+    padding: const EdgeInsets.symmetric(
+      horizontal: Spacing.md,
+      vertical: Spacing.xs,
+    ),
+    child: Text(
+      text,
+      style: AppTypography.bodySmallStyle.copyWith(
+        color: context.conduitTheme.textSecondary,
+      ),
+    ),
+  );
 
   Widget _sessionList(List<HermesSessionSummary> sessions) => SliverPadding(
     // The shared conversation tile supplies the 4.0.3 Hermes 8pt row
@@ -738,12 +764,29 @@ class _HiddenScheduledRuns extends StatelessWidget {
   }
 }
 
-/// The conversations' menu, where there is read state: Mark All as Read, for
-/// every room and every session, archived ones too.
+/// The conversations' menu: Mark All as Read, where there is read state, for every
+/// room and every session, archived ones too; and Group by Project.
 class _SessionsMenu extends ConsumerWidget {
-  const _SessionsMenu({required this.anyUnread});
+  const _SessionsMenu({required this.anyUnread, required this.canGroup});
 
-  final bool anyUnread;
+  /// Null where there is no read state.
+  final bool? anyUnread;
+  final bool canGroup;
+
+  static Future<void> _group(
+    AppSettingsNotifier settings,
+    bool on,
+    BuildContext page,
+    AppLocalizations l10n,
+  ) async {
+    try {
+      await settings.setHermesGroupByProject(on);
+    } on Object {
+      if (page.mounted) {
+        UiUtils.showMessage(page, l10n.errorMessage, isError: true);
+      }
+    }
+  }
 
   static Future<void> _markAllRead(
     HermesMarkAllRead marking,
@@ -768,18 +811,33 @@ class _SessionsMenu extends ConsumerWidget {
     // The open menu, and what it starts, can outlive this button: the list is
     // drawn anew.
     final marking = ref.read(hermesMarkAllReadProvider.notifier);
+    final settings = ref.read(appSettingsProvider.notifier);
+    final grouped = ref.watch(
+      appSettingsProvider.select((s) => s.hermesGroupByProject),
+    );
     final page = Navigator.of(context, rootNavigator: true).context;
     return AdaptivePopupMenuButton.widget<String>(
       key: const ValueKey<String>('hermes-sessions-menu'),
       semanticLabel: l10n.more,
       items: [
-        AdaptivePopupMenuItem(
-          value: 'mark-all-read',
-          label: l10n.markAllAsRead,
-          enabled: anyUnread && !ref.watch(hermesMarkAllReadProvider),
-        ),
+        if (anyUnread case final anyUnread?)
+          AdaptivePopupMenuItem(
+            value: 'mark-all-read',
+            label: l10n.markAllAsRead,
+            enabled: anyUnread && !ref.watch(hermesMarkAllReadProvider),
+          ),
+        if (canGroup)
+          AdaptivePopupMenuItem(
+            value: 'group-by-project',
+            label: l10n.hermesGroupByProject,
+            checked: grouped,
+          ),
       ],
-      onSelected: (_, _) => unawaited(_markAllRead(marking, page, l10n)),
+      onSelected: (_, item) => unawaited(
+        item.value == 'group-by-project'
+            ? _group(settings, !grouped, page, l10n)
+            : _markAllRead(marking, page, l10n),
+      ),
       // As New Folder beside the Chats list's Folders.
       child: SizedBox.square(
         dimension: TouchTarget.minimum,
@@ -844,7 +902,14 @@ class _SectionHeader extends StatelessWidget {
                   ),
                   const SizedBox(width: Spacing.xxs),
                 ],
-                Text(title, style: titleStyle),
+                Flexible(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: titleStyle,
+                  ),
+                ),
                 if (count != null) ...[
                   const SizedBox(width: Spacing.sm),
                   Text(

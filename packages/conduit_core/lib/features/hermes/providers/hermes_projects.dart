@@ -304,3 +304,39 @@ class HermesProjects extends Notifier<HermesProjectsState> {
     );
   }
 }
+
+/// The projects closed in the list of the connection in use, by id; '' for the chats
+/// in none.
+final hermesClosedProjectsProvider =
+    NotifierProvider<HermesClosedProjects, Set<String>>(
+      HermesClosedProjects.new,
+    );
+
+class HermesClosedProjects extends Notifier<Set<String>> {
+  @override
+  Set<String> build() {
+    final service = ref.watch(hermesApiServiceProvider);
+    final on = ref.watch(
+      appSettingsProvider.select((s) => s.hermesGroupByProject),
+    );
+    return service == null || !on
+        ? const {}
+        : HermesProjectPlacesStore.closed(hermesSetAsideScope(service.config));
+  }
+
+  void toggle(HermesProject? project) {
+    final service = ref.read(hermesApiServiceProvider);
+    if (service == null) return;
+    final id = project?.id ?? '';
+    state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
+    final closed = state;
+    unawaited(
+      _kept(
+        () => HermesProjectPlacesStore.keepClosed(
+          hermesSetAsideScope(service.config),
+          closed,
+        ),
+      ),
+    );
+  }
+}
