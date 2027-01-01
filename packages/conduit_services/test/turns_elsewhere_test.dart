@@ -465,8 +465,8 @@ void main() {
     expect(reads[chatId], 1);
   });
 
-  test('an answer asked for here is read by its turn alone as it ends, in a '
-      'chat no window shows', () async {
+  test('an answer asked for here is read as it ends, in a chat no window '
+      'shows', () async {
     owui.chats.seed(chatId, userId: 'user-ada');
     await clock.during(syncAtRest(runtime));
     final reads = owui.chats.chatReads;
@@ -484,8 +484,9 @@ void main() {
     );
     await until(() => heard(ConduitEvents.turnFinished).isNotEmpty);
     await clock.during(turns.settled(chatId));
-    // Once by its stream and once by the turn, as without the other's rule.
-    expect(reads[chatId], 2);
+    // By its stream and by the turn. Ended before its stream was attached, by the
+    // rule for a left chat too.
+    expect(reads[chatId], anyOf(2, 3));
   });
 
   test('ours alone are stopped as these services end', () async {

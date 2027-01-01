@@ -62,6 +62,7 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_librechat_chat.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/sign_in_past_the_browser.dart';
 import 'support/window.dart';
 
 /// Says when all of it is to be deleted, as a sign-out of everything does. That
@@ -567,9 +568,7 @@ void main() {
         .signOut(keepServerDetails: true);
     await secrets.deleted.future;
     await secrets.cookiesAsked.future;
-    await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-    );
+    await signInPastTheBrowser(app, auth);
     await inCharge((await accounts.list()).activeAccountId!);
     check(app.read(currentUserProvider2)?.id).equals('user-ada');
     check(app.read(chatDraftQueueProvider)).isEmpty();
@@ -625,9 +624,7 @@ void main() {
       app.read(databaseManagerProvider).openForServerIdIfReady(ada),
     ).isA<DatabaseOpenDeferred>();
     await secrets.cookiesAsked.future;
-    await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-    );
+    await signInPastTheBrowser(app, auth);
     await inCharge((await accounts.list()).activeAccountId!);
     final after = await openDatabase();
     check(after).not((it) => it.identicalTo(before));
@@ -660,9 +657,7 @@ void main() {
         .signOut(keepServerDetails: true);
     await secrets.deleted.future;
     await secrets.cookiesAsked.future;
-    await auth.loginWithPassword(
-      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
-    );
+    await signInPastTheBrowser(app, auth);
     cookies.complete();
     await signingOut;
     await inCharge((await accounts.list()).activeAccountId!);
