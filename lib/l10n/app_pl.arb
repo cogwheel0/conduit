@@ -5215,6 +5215,22 @@
   "@workspaceLoadFailed": {
     "description": "Error message shown when the Workspace fails to load."
   },
+  "workspaceModelKnowledgeUnread": "Nie można wczytać wiedzy.",
+  "@workspaceModelKnowledgeUnread": {
+    "description": "On the model editor's page that chooses them: the knowledge bases could not be read; Retry reads them again."
+  },
+  "workspaceModelSkillsUnread": "Nie można wczytać umiejętności.",
+  "@workspaceModelSkillsUnread": {
+    "description": "On the model editor's page that chooses them: the skills could not be read; Retry reads them again."
+  },
+  "workspaceModelFiltersUnread": "Nie można wczytać filtrów.",
+  "@workspaceModelFiltersUnread": {
+    "description": "On the model editor's page that chooses them: the filter functions could not be read; Retry reads them again."
+  },
+  "workspaceModelActionsUnread": "Nie można wczytać akcji.",
+  "@workspaceModelActionsUnread": {
+    "description": "On the model editor's page that chooses them: the action functions could not be read; Retry reads them again."
+  },
   "workspaceRetry": "Ponów",
   "@workspaceRetry": {
     "description": "Retry button label on the Workspace error state."
@@ -6063,10 +6079,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Ta wersja zostanie usunięta. Tej operacji nie można cofnąć.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Wersja usunięta",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Nie można usunąć aktywnej wersji produkcyjnej.",
   "@workspacePromptHistoryDeleteProduction": {
@@ -7699,6 +7711,12 @@
   "@markdownShowLess": {
     "description": "Action that collapses an expanded Markdown code block."
   },
+  "assistantCallEndsAfterAnswer": "Kończ połączenie po odpowiedzi",
+  "@assistantCallEndsAfterAnswer": {"description": "Settings › Voice: a switch. A call begun by the Android assistant, Siri or a Shortcut ends by itself after one answer."},
+  "assistantCallEndsAfterAnswerAndroid": "Połączenie rozpoczęte asystentem Androida kończy się, gdy otrzymasz odpowiedź. Jeśli odpowiedź zawiera pytanie do Ciebie na końcu, połączenie trwa dalej.",
+  "@assistantCallEndsAfterAnswerAndroid": {"description": "Explains assistantCallEndsAfterAnswer on Android."},
+  "assistantCallEndsAfterAnswerSiri": "Połączenie rozpoczęte przez Siri lub Skróty kończy się, gdy otrzymasz odpowiedź. Jeśli odpowiedź zawiera pytanie do Ciebie na końcu, połączenie trwa dalej.",
+  "@assistantCallEndsAfterAnswerSiri": {"description": "Explains assistantCallEndsAfterAnswer on iPhone and iPad. Siri and Shortcuts are Apple's names."},
   "voiceHoldToTalkDescription": "Przytrzymaj przycisk mikrofonu, gdy mówisz. Połączenia typu Standardowe zaczynają się wyciszone. Krótkie dotknięcie nadal włącza i wyłącza mikrofon.",
   "voiceCallHoldRelease": "Puść, aby wysłać",
   "voiceHoldRelease": "Puść, aby zakończyć",
@@ -11439,6 +11457,15 @@
   "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",
   "@toolSignInMessageSentWithout": {
     "description": "Status line in an answer: Open WebUI could not reach this tool because the user isn't signed in to it, and answered without it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "toolMessageSentWithout": "Wiadomość została wysłana bez narzędzia {tool}.",
+  "@toolMessageSentWithout": {
+    "description": "Status line in an answer, in place of toolSignInMessageSentWithout once the user has signed in to the tool: this answer went without it. tool is the tool's name.",
     "placeholders": {
       "tool": {
         "type": "String"

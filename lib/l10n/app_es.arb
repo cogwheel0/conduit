@@ -2310,6 +2310,10 @@
   "workspaceDenied": "No tienes permiso para gestionar esta sección del espacio de trabajo.",
   "workspaceUnsupported": "Este servidor no admite la gestión del espacio de trabajo.",
   "workspaceLoadFailed": "No se pudo cargar el espacio de trabajo.",
+  "workspaceModelKnowledgeUnread": "No se pudo cargar el conocimiento.",
+  "workspaceModelSkillsUnread": "No se pudieron cargar las habilidades.",
+  "workspaceModelFiltersUnread": "No se pudieron cargar los filtros.",
+  "workspaceModelActionsUnread": "No se pudieron cargar las acciones.",
   "workspaceRetry": "Reintentar",
   "workspaceSearchHint": "Buscar recursos del espacio de trabajo",
   "workspaceLoadMore": "Cargar más",
@@ -3034,10 +3038,6 @@
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
   },
-  "workspacePromptHistoryDeleted": "Versión eliminada",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
-  },
   "workspacePromptHistoryDeleteProduction": "No se puede eliminar la versión de producción activa.",
   "@workspacePromptHistoryDeleteProduction": {
     "description": "Error shown when trying to delete the active production version."
@@ -3710,6 +3710,9 @@
   "markdownShowMoreLines": "{count, plural, =1{Mostrar 1 línea más} other{Mostrar {count} líneas más}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Mostrar menos",
+  "assistantCallEndsAfterAnswer": "Finalizar la llamada tras la respuesta",
+  "assistantCallEndsAfterAnswerAndroid": "Una llamada que inicias con el asistente de Android termina cuando te ha respondido. Si la respuesta te pregunta algo, la llamada continúa.",
+  "assistantCallEndsAfterAnswerSiri": "Una llamada que inicias con Siri o Atajos termina cuando te ha respondido. Si la respuesta te pregunta algo, la llamada continúa.",
   "voiceHoldToTalkDescription": "Mantén presionado el botón del micrófono mientras hablas. Las llamadas Estándar empiezan silenciadas. Un toque breve sigue activando o desactivando el micrófono.",
   "voiceCallHoldRelease": "Suelta para enviar",
   "voiceHoldRelease": "Suelta para terminar",
@@ -6115,6 +6118,7 @@
   "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto. Algunos vídeos en directo en sus páginas web no funcionan.",
   "toolSignInNotSetUp": "El inicio de sesión de esta herramienta no está bien configurado en el servidor. Consulta a un administrador.",
   "toolSignInMessageSentWithout": "{tool} requiere que inicies sesión, así que tu mensaje se envió sin esa herramienta.",
+  "toolMessageSentWithout": "Tu mensaje se envió sin {tool}.",
   "toolSignInsTitle": "Sesiones de herramientas",
   "toolSignInsDescription": "Herramientas de este servidor en las que iniciaste sesión",
   "toolSignInsNone": "No has iniciado sesión en ninguna herramienta.",

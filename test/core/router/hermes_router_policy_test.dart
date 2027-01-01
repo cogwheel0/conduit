@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit/core/router/app_router.dart';
@@ -142,6 +144,10 @@ final _usableDirectProfile = DirectConnectionProfile(
 );
 
 void main() {
+  // Routing reads which account is active, and whether a switch was cut short.
+  setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+  tearDown(PreferencesStore.debugReset);
+
   test('native-sheet destinations suppress the second page transition', () {
     check(usesNoTransitionForNativeSheet(const NativeSheetNavigationOrigin()))
         .isTrue();

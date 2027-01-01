@@ -1343,6 +1343,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       cancelToken: cancelToken,
       cancellationSettled: recoverySettled.future,
       onCancelled: () {
+        if (hermesTurnIsLeft(cancelToken)) return;
         final messages = state;
         _settleColdHermesCheckpoint(owner, checkpoint, store: !ask.isStored);
         final stored = stopped = _stopStoredHermesTurn(

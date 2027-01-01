@@ -625,6 +625,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _focusNode.addListener(() {
       if (!mounted || _isDeactivated) return;
       final hasFocus = _focusNode.hasFocus;
+      // It is told of other changes, too, and words that come back are an edit.
+      final isLost = _hasComposerFocus && !hasFocus;
       if (hasFocus) {
         _keyboardShortcuts.used();
         _keyboardPutAway = false;
@@ -660,7 +662,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         // Only restore when text is non-empty (excludes post-send clear),
         // the widget is enabled, and autofocus hasn't been explicitly
         // suppressed (excludes body tap / scroll dismiss).
-        if (!hasFocus &&
+        if (isLost &&
+            !hasFocus &&
             widget.enabled &&
             !_expandModalOpen &&
             !_isFallbackAttachmentPanelVisible &&
@@ -1605,6 +1608,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     String without(String draft) =>
         MentionTextEditingController.draftWithoutSent(draft, sent);
     _draftBinding?.postBegins(origin, without);
+    final recordings = _savedRecordingIds(origin);
     setState(() => _posting = true);
     try {
       if (!await post(wireText) || !mounted) return;
@@ -1613,6 +1617,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       // The input changes at once; only its saving takes time, in which it
       // can come to show another draft.
       unawaited(_draftBinding?.takeOutSent(origin, without));
+      unawaited(_discardSentRecordings(origin, recordings));
       final left = _controller.text;
       if (_isDeactivated || left == shown) return;
       if (left.isNotEmpty) {
@@ -3630,6 +3635,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     List<IosKeyboardAttachmentActionConfig> nativeActions,
   ) async {
     ConduitHaptics.selectionClick();
+    askDirectMcpServersAgain(ProviderScope.containerOf(context, listen: false));
 
     if (!kIsWeb && Platform.isIOS && nativeActions.isNotEmpty) {
       // These actions were built by the latest build, for its account.

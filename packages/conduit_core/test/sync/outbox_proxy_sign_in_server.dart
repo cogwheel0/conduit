@@ -327,7 +327,7 @@ void _queued(
           ],
           hostNoteDeleteRefusedProvider.overrideWithValue(server.told.add),
           hostChatChangeRefusedProvider.overrideWithValue(
-            (refusal, title) => server.told.add('$refusal $title'),
+            (refusal, _, title) => server.told.add('$refusal $title'),
           ),
           if (libreChat) primarySyncProvider.overrideWithValue(_LibreChat()),
           legacyConversationCachePurgerProvider.overrideWith(

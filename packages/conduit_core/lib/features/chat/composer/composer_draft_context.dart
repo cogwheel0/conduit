@@ -52,7 +52,38 @@ typedef ComposerDraftKey = ({
   String chatId,
 });
 
-/// Non-chat composers keep input local to the mounted editor and authenticated owner.
+/// Everything kept of the message boxes of a channel and its threads.
+String channelDraftScope(String channelId) => 'channel:$channelId';
+
+/// The message box of a channel, or of the thread of message [threadId] in it: kept as
+/// a chat's is, in the database of the account the channel is of.
+ComposerDraftContext channelDraftContext(
+  ComposerDraftRead read, {
+  required String channelId,
+  String? threadId,
+}) {
+  final database = demoIsOn(read) ? null : read(appDatabaseProvider);
+  return (
+    owner: (
+      backend: 'channel',
+      account: '',
+      principal: '',
+      session: (
+        read(apiServiceProvider),
+        read(openWebUiAuthSessionEpochProvider),
+      ),
+    ),
+    scope: channelDraftScope(channelId),
+    chatId: threadId ?? channelId,
+    store: database == null
+        ? null
+        : read(_composerDraftStoreProvider(database)),
+    temporary: database == null,
+  );
+}
+
+/// Composers that belong to nothing stored keep input local to the mounted editor and
+/// authenticated owner.
 ComposerDraftContext ephemeralComposerDraftContext({
   required String scope,
   required String chatId,

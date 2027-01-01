@@ -1,0 +1,9 @@
+{
+  "id": "/srv/orchard",
+  "name": "orchard",
+  "unread": false,
+  "sessionIds": [
+    "s1",
+    "s2"
+  ]
+}

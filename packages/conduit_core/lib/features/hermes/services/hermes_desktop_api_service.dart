@@ -10,13 +10,12 @@ import 'package:meta/meta.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
-
 import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-
 import 'package:conduit_core/network/external_link.dart';
 import 'package:conduit_core/network/upload_timeout.dart';
 
+import 'package:conduit_core/features/hermes/models/hermes_project.dart';
 import 'package:conduit_core/features/hermes/models/hermes_background_work.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -80,6 +79,7 @@ part 'hermes_desktop_gateway_settings.dart';
 part 'hermes_desktop_gateway_tasks.dart';
 part 'hermes_desktop_live_runtime.dart';
 part 'hermes_desktop_live_words.dart';
+part 'hermes_desktop_projects.dart';
 part 'hermes_desktop_queue.dart';
 part 'hermes_desktop_raw_rest.dart';
 part 'hermes_desktop_rooms.dart';

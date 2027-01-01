@@ -542,12 +542,7 @@ class Models extends _$Models with HeldForAccount<List<Model>> {
           _awaitsHermesDesktopList(currentSelected)) {
         return models;
       }
-      final replacement = accountlessSelection(
-        models: models,
-        current: currentSelected,
-        preferredBackend: ref.read(preferredBackendProvider),
-        preferredModelId: _accountlessDefaultModelId(ref, currentSelected),
-      );
+      final replacement = _accountlessChoice(ref, models, currentSelected);
       if (identical(currentSelected, replacement)) return models;
 
       // Rebinding the same trusted model id after discovery should preserve a
@@ -1219,6 +1214,10 @@ class SelectedModel extends _$SelectedModel {
       directModelDiscoveryProvider,
       (previous, next) => _schedulePrimaryAccountlessRestore(),
     );
+    ref.listen<_SetDefault?>(
+      _setDefaultProvider,
+      (previous, next) => _schedulePrimaryAccountlessRestore(),
+    );
     ref.listen<ApiService?>(apiServiceProvider, (previous, next) {
       if (next != null) _scheduleAuthenticatedDefaultRestore();
     });
@@ -1255,10 +1254,10 @@ class SelectedModel extends _$SelectedModel {
     // Sign-out cleanup invalidates user-scoped model state after auth settles.
     // A retained OpenWebUI server must not make that cleanup erase the primary
     // accountless transport that the router has already admitted to chat.
-    final preferredBackend = ref.read(preferredBackendProvider);
-    if (preferredBackend != PreferredBackend.hermes &&
-        preferredBackend != PreferredBackend.direct &&
-        preferredBackend != PreferredBackend.libreChat) {
+    final primary = ref.read(preferredBackendProvider);
+    if (primary != PreferredBackend.hermes &&
+        primary != PreferredBackend.direct &&
+        primary != PreferredBackend.libreChat) {
       return (shouldReconcile: false, model: null);
     }
 
@@ -1272,35 +1271,33 @@ class SelectedModel extends _$SelectedModel {
       return (shouldReconcile: false, model: null);
     }
 
+    if (_keepsLocalModelBesideLibreChat(ref, current)) {
+      return (shouldReconcile: true, model: current);
+    }
+    final preferredBackend =
+        _setDefault(
+          ref.container.read,
+          _accountlessDefaultModelId(ref, current),
+        )?.backend ??
+        primary;
     if (preferredBackend == PreferredBackend.libreChat) {
-      if (_keepsLocalModelBesideLibreChat(ref, current)) {
-        return (shouldReconcile: true, model: current);
-      }
       final catalog = ref.read(libreChatModelCatalogProvider);
       if (!catalog.hasValue) return (shouldReconcile: false, model: null);
       return (
         shouldReconcile: true,
-        model: accountlessSelection(
-          models: catalog.requireValue,
-          current: current,
-          preferredBackend: preferredBackend,
-          preferredModelId: _accountlessDefaultModelId(ref, current),
-        ),
+        model: _accountlessChoice(ref, catalog.requireValue, current),
       );
     }
 
     if (preferredBackend == PreferredBackend.hermes) {
-      final hermesConfig = ref.read(hermesConfigProvider);
-      if (!hermesConfig.isUsable) {
+      if (!ref.read(hermesConfigProvider).isUsable) {
         // A false value can be the initial secure-secret hydration state.
         // Models owns clearing a connection that is definitively unusable.
         return (shouldReconcile: false, model: null);
       }
       return (
         shouldReconcile: true,
-        model: current != null && isHermesModel(current)
-            ? current
-            : hermesSyntheticModel(name: hermesConfig.name),
+        model: hermesModelForNewChat(ref.container.read, current: current),
       );
     }
 
@@ -1314,15 +1311,7 @@ class SelectedModel extends _$SelectedModel {
         .toList(growable: false);
     return (
       shouldReconcile: true,
-      model: accountlessSelection(
-        models: trustedModels,
-        current: current,
-        preferredBackend: preferredBackend,
-        preferredModelId:
-            current != null && ref.read(isManualModelSelectionProvider)
-            ? null
-            : ref.read(appSettingsProvider).defaultModel,
-      ),
+      model: _accountlessChoice(ref, trustedModels, current),
     );
   }
 

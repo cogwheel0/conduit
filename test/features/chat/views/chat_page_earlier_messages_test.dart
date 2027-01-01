@@ -204,6 +204,7 @@ class _Calls implements VoiceCallLauncher {
     required bool startNewConversation,
     EarlierMessagesYes? agreed,
     Object? asked,
+    bool byAssistant = false,
   }) async {
     requireEarlierMessagesSent(ref, agreed);
     // As a call does once it listens.

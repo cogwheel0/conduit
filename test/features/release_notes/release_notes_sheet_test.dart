@@ -207,7 +207,7 @@ void main() {
       tester,
       disableAnimations: true,
       notes: [
-        for (var release = 0; release < 3; release++)
+        for (var release = 2; release >= 0; release--)
           ReleaseNote(
             version: '4.0.$release',
             title: 'Release $release',
@@ -221,7 +221,8 @@ void main() {
     );
     await tester.pump();
 
-    final firstFeature = find.text('Feature 0.0');
+    expect(find.text('A warm hello from release 2.'), findsOneWidget);
+    final firstFeature = find.text('Feature 2.0');
     final featureBefore = tester.getTopLeft(firstFeature).dy;
     final reviewBefore = tester.getTopLeft(find.text('Review Conduit')).dy;
     await tester.drag(

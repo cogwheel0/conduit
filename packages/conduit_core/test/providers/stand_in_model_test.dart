@@ -7,7 +7,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show captureChatSendOwner, startNewChat;
+    show captureChatSendOwner, openHermesChat, startNewChat;
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -152,19 +152,38 @@ final class _Hermes extends HermesConfigController {
   HermesConfig build() => config;
 
   void turnOff() => state = const HermesConfig();
+  void use(HermesConfig config) => state = config;
 }
 
 final class _Discovery extends DirectModelDiscoveryController {
   _Discovery(this.models);
   final List<Model> models;
   @override
-  Future<DirectModelDiscoveryState> build() async =>
-      DirectModelDiscoveryState(models: models);
+  Future<DirectModelDiscoveryState> build() async {
+    await held?.future;
+    return DirectModelDiscoveryState(models: models);
+  }
+
+  /// While set, the next read is not answered until it completes.
+  Completer<void>? held;
   @override
   Future<void> refresh() async {}
 
-  void lose(List<Model> left) =>
-      state = AsyncData(DirectModelDiscoveryState(models: left));
+  /// The profile [unread] could not be asked. [asking], others still are.
+  void lose(List<Model> left, {String? unread, bool asking = false}) =>
+      state = AsyncData(
+        DirectModelDiscoveryState(
+          models: left,
+          errorsByProfile: {?unread: 'unreachable'},
+          isRefreshing: asking,
+        ),
+      );
+
+  /// Read anew, as after a connection was turned on.
+  void readAnew(Completer<void> until) {
+    held = until;
+    ref.invalidateSelf();
+  }
 }
 
 final class _Settings extends AppSettingsNotifier {
@@ -714,6 +733,403 @@ void main() {
     await pumpEventQueue();
     check(c.read(selectedModelProvider)?.id).equals(reef.id);
   });
+
+  const gateway = HermesConfig(
+    enabled: true,
+    mode: HermesBackendMode.desktopGateway,
+    baseUrl: 'https://hermes.example.test',
+    desktopProfile: 'default',
+  );
+  final harbourAgent = hermesDesktopModel(
+    modelId: 'harbour-large',
+    name: 'Harbour Large',
+    provider: 'harbour',
+  );
+
+  group('without an account, the Default Model set in Settings counts '
+      'whatever was chosen at setup', () {
+    Future<ProviderContainer> phone(
+      PreferredBackend setup,
+      String chosen, {
+      HermesConfig hermesConfig = gateway,
+      List<Model>? directModels,
+      List<Model> Function()? gatewayModels,
+      List<Override> more = const [],
+    }) async {
+      final c = await app(
+        _List.refused,
+        signedIn: false,
+        preferred: setup,
+        hermesConfig: hermesConfig,
+        directModels: directModels ?? [reef, cove],
+        more: [
+          hermesDesktopModelsProvider.overrideWith((ref) async {
+            ref.watch(hermesApiServiceProvider);
+            return gatewayModels?.call() ?? const [];
+          }),
+          ...more,
+        ],
+      );
+      c.listen(defaultModelSettingSelectionProvider, (_, _) {});
+      (c.read(appSettingsProvider.notifier) as _Settings).choose(chosen);
+      await c.read(modelsProvider.future);
+      await pumpEventQueue();
+      return c;
+    }
+
+    for (final (setup, default_) in [
+      (PreferredBackend.direct, 'the Hermes agent'),
+      (PreferredBackend.direct, "a model of Hermes's gateway"),
+      (PreferredBackend.direct, 'the second Direct model'),
+      (PreferredBackend.hermes, 'the Hermes agent'),
+      (PreferredBackend.hermes, "a model of Hermes's gateway"),
+      (PreferredBackend.hermes, 'the second Direct model'),
+      (PreferredBackend.unset, 'the Hermes agent'),
+      (PreferredBackend.unset, 'the second Direct model'),
+      (PreferredBackend.libreChat, 'the Hermes agent'),
+      (PreferredBackend.libreChat, 'the second Direct model'),
+    ]) {
+      test('$default_, with ${setup.name} chosen there', () async {
+        final chosen = switch (default_) {
+          'the Hermes agent' => kHermesDefaultModelId,
+          'the second Direct model' => cove.id,
+          _ => harbourAgent.id,
+        };
+        final c = await phone(
+          setup,
+          chosen,
+          gatewayModels: () => [harbourAgent],
+        );
+        // The chat before was on another service's model, picked by hand.
+        c
+            .read(selectedModelProvider.notifier)
+            .set(chosen == cove.id ? hermesSyntheticModel() : reef);
+        c.read(isManualModelSelectionProvider.notifier).set(true);
+
+        startNewChat(c);
+        check(
+          because: 'at once',
+          c.read(selectedModelProvider)?.id,
+        ).equals(chosen);
+        await pumpEventQueue();
+        check((await c.read(defaultModelProvider.future))?.id).equals(chosen);
+        check((await modelForUnpickedSend(c.read))?.id).equals(chosen);
+        check(c.read(selectedModelProvider)?.id).equals(chosen);
+
+        // The models are read again.
+        await c.read(modelsProvider.notifier).refresh();
+        await pumpEventQueue();
+        check(c.read(selectedModelProvider)?.id).equals(chosen);
+      });
+    }
+
+    test('at the next start, too', () async {
+      final c = await phone(PreferredBackend.direct, kHermesDefaultModelId);
+      c.invalidate(selectedModelProvider);
+      check(c.read(selectedModelProvider)?.id).equals(kHermesDefaultModelId);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)?.id).equals(kHermesDefaultModelId);
+    });
+
+    test('for a call, too', () async {
+      for (final (setup, chosen) in [
+        (PreferredBackend.direct, kHermesDefaultModelId),
+        (PreferredBackend.hermes, cove.id),
+      ]) {
+        final c = await phone(setup, chosen);
+        c.read(hermesSecretsLoadingProvider.notifier).set(false);
+        c.read(selectedModelProvider.notifier).clear();
+        final call = Provider(
+          (ref) =>
+              () => resolveVoiceCallEligibility(ref, newChat: true),
+        );
+        check((await c.read(call)()).model?.id).equals(chosen);
+      }
+    });
+
+    test('but not once its connection is off: setup decides again', () async {
+      final c = await phone(PreferredBackend.direct, kHermesDefaultModelId);
+      (c.read(hermesConfigProvider.notifier) as _Hermes).turnOff();
+      await pumpEventQueue();
+      startNewChat(c);
+      await pumpEventQueue();
+      check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+
+      final d = await phone(PreferredBackend.hermes, cove.id);
+      (d.read(directModelDiscoveryProvider.notifier) as _Discovery).lose([
+        reef,
+      ]);
+      await pumpEventQueue();
+      startNewChat(d);
+      await pumpEventQueue();
+      check((await modelForUnpickedSend(d.read))?.id)
+          .equals(kHermesDefaultModelId);
+    });
+
+    test('nor once its gateway no longer offers it', () async {
+      for (final (setup, takes) in [
+        (PreferredBackend.direct, reef.id),
+        (PreferredBackend.hermes, kHermesDefaultModelId),
+      ]) {
+        final c = await phone(setup, harbourAgent.id);
+        startNewChat(c);
+        await pumpEventQueue();
+        check((await modelForUnpickedSend(c.read))?.id).equals(takes);
+      }
+    });
+
+    test("one of a gateway whose list can't be read brings no other model in, "
+        'and is there once it can', () async {
+      for (final setup in [PreferredBackend.direct, PreferredBackend.hermes]) {
+        var away = true;
+        final c = await phone(
+          setup,
+          harbourAgent.id,
+          gatewayModels: () =>
+              away ? throw StateError('unreachable') : [harbourAgent],
+        );
+        startNewChat(c);
+        await pumpEventQueue();
+        check(because: setup.name, await modelForUnpickedSend(c.read)).isNull();
+        check(because: setup.name, c.read(selectedModelProvider)).isNull();
+
+        away = false;
+        c.invalidate(hermesDesktopModelsProvider);
+        await pumpEventQueue();
+        check(
+          because: setup.name,
+          c.read(selectedModelProvider)?.id,
+        ).equals(harbourAgent.id);
+
+        // Read already, it stays while the gateway is away again.
+        away = true;
+        c.invalidate(hermesDesktopModelsProvider);
+        await pumpEventQueue();
+        startNewChat(c);
+        await pumpEventQueue();
+        check(
+          because: setup.name,
+          c.read(selectedModelProvider)?.id,
+        ).equals(harbourAgent.id);
+      }
+    });
+
+    test('one of a gateway does not count on a connection that offers none, '
+        'and its agent does', () async {
+      final c = await phone(
+        PreferredBackend.direct,
+        harbourAgent.id,
+        hermesConfig: hermes,
+      );
+      startNewChat(c);
+      await pumpEventQueue();
+      check((await modelForUnpickedSend(c.read))?.id).equals(reef.id);
+
+      (c.read(appSettingsProvider.notifier) as _Settings).choose(
+        kHermesDefaultModelId,
+      );
+      startNewChat(c);
+      await pumpEventQueue();
+      check((await modelForUnpickedSend(c.read))?.id)
+          .equals(kHermesDefaultModelId);
+    });
+
+    test("another gateway whose list can't be read does not have the models of "
+        'the one before', () async {
+      var away = false;
+      final c = await phone(
+        PreferredBackend.direct,
+        harbourAgent.id,
+        gatewayModels: () =>
+            away ? throw StateError('unreachable') : [harbourAgent],
+      );
+      startNewChat(c);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)?.id).equals(harbourAgent.id);
+
+      away = true;
+      (c.read(hermesConfigProvider.notifier) as _Hermes).use(
+        gateway.copyWith(baseUrl: 'https://other-hermes.example.test'),
+      );
+      await pumpEventQueue();
+      startNewChat(c);
+      await pumpEventQueue();
+      check(await modelForUnpickedSend(c.read)).isNull();
+      check(c.read(selectedModelProvider)).isNull();
+
+      away = false;
+      c.invalidate(hermesDesktopModelsProvider);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)?.id).equals(harbourAgent.id);
+    });
+
+    final boatIsOn = effectiveDirectConnectionProfilesProvider
+        .overrideWithValue(
+          AsyncData([
+            DirectConnectionProfile(
+              id: 'boat',
+              name: 'Rig',
+              adapterKey: kOpenAiCompatibleAdapterKey,
+              baseUrl: 'https://boat.example.test/v1',
+            ),
+          ]),
+        );
+
+    for (final (why, leave) in <(String, void Function(_Discovery))>[
+      ("couldn't be read", (d) => d.lose([reef], unread: 'boat')),
+      (
+        'is not in the list kept on the device',
+        (d) {
+          d.lose([reef], asking: true);
+        },
+      ),
+      (
+        'was just turned on',
+        (d) {
+          d.lose([reef]);
+          d.readAnew(Completer<void>());
+        },
+      ),
+    ]) {
+      test('a Direct one whose connection $why brings no other service in, '
+          'and is there once it is read', () async {
+        for (final setup in [
+          PreferredBackend.direct,
+          PreferredBackend.hermes,
+        ]) {
+          final c = await phone(setup, cove.id, more: [boatIsOn]);
+          final discovery =
+              c.read(directModelDiscoveryProvider.notifier) as _Discovery;
+          leave(discovery);
+          await pumpEventQueue();
+          startNewChat(c);
+          await pumpEventQueue();
+          check(because: setup.name, c.read(selectedModelProvider)).isNull();
+
+          discovery.lose([reef, cove]);
+          await pumpEventQueue();
+          check(
+            because: setup.name,
+            c.read(selectedModelProvider)?.id,
+          ).equals(cove.id);
+
+          // Read, and without it: gone.
+          discovery.lose([reef]);
+          await pumpEventQueue();
+          startNewChat(c);
+          await pumpEventQueue();
+          check(because: setup.name, c.read(selectedModelProvider)?.id).equals(
+            setup == PreferredBackend.direct ? reef.id : kHermesDefaultModelId,
+          );
+        }
+      });
+    }
+
+    test(
+      'a call does not take the one from before when another is set while it '
+      'begins',
+      () async {
+        final c = await phone(
+          PreferredBackend.direct,
+          reef.id,
+          directModels: [reef],
+          more: [boatIsOn],
+        );
+        (c.read(directModelDiscoveryProvider.notifier) as _Discovery).lose([
+          reef,
+        ], unread: 'boat');
+        await pumpEventQueue();
+        c.read(hermesSecretsLoadingProvider.notifier).set(false);
+        c.read(selectedModelProvider.notifier).clear();
+        final given = <String?>[];
+        c.listen(selectedModelProvider, (_, model) => given.add(model?.id));
+        final call = Provider(
+          (ref) =>
+              () => resolveVoiceCallEligibility(ref, newChat: true),
+        );
+        final answer = c.read(call)();
+        // It has read the default, and has not taken it yet.
+        for (var turn = 0; turn < 50; turn++) {
+          await Future<void>.value();
+        }
+        check(given).isEmpty();
+        (c.read(appSettingsProvider.notifier) as _Settings).choose(cove.id);
+        check((await answer).model).isNull();
+        check(given).not((it) => it.contains(reef.id));
+      },
+    );
+
+    test('Hermes whose key is still being read brings no other service in, '
+        'and is there once it is', () async {
+      final c = await phone(
+        PreferredBackend.direct,
+        kHermesDefaultModelId,
+        hermesConfig: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example.test/v1',
+        ),
+      );
+      c.read(hermesSecretsLoadingProvider.notifier).set(true);
+      startNewChat(c);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)).isNull();
+      c.read(hermesSecretsLoadingProvider.notifier).set(false);
+      (c.read(hermesConfigProvider.notifier) as _Hermes).use(hermes);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)?.id).equals(kHermesDefaultModelId);
+    });
+
+    test('an open Hermes chat stays on its own service', () async {
+      final c = await phone(PreferredBackend.hermes, cove.id);
+      final chat = markNativeHermesConversation(
+        Conversation(
+          id: 'local:hermes_tide',
+          title: 'Tides',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      );
+      openHermesChat(c.read, chat, hermesSyntheticModel());
+      (c.read(directModelDiscoveryProvider.notifier) as _Discovery).lose([
+        cove,
+      ]);
+      await pumpEventQueue();
+      check(c.read(selectedModelProvider)?.id).equals(kHermesDefaultModelId);
+    });
+  });
+
+  for (final (setup, takes) in [
+    (PreferredBackend.owui, 'tide'),
+    (PreferredBackend.hermes, kHermesDefaultModelId),
+  ]) {
+    test('with an account and ${setup.name} chosen there, a call goes on '
+        "while the default's gateway can't be read", () async {
+      final c = await app(
+        _List.one,
+        preferred: setup,
+        hermesConfig: gateway,
+        more: [
+          hermesDesktopModelsProvider.overrideWith(
+            (ref) async => throw StateError('unreachable'),
+          ),
+          authNavigationStateProvider.overrideWithValue(
+            AuthNavigationState.authenticated,
+          ),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
+        ],
+      );
+      (c.read(appSettingsProvider.notifier) as _Settings).choose(
+        harbourAgent.id,
+      );
+      c.read(hermesSecretsLoadingProvider.notifier).set(false);
+      c.read(selectedModelProvider.notifier).clear();
+      final call = Provider(
+        (ref) =>
+            () => resolveVoiceCallEligibility(ref, newChat: true),
+      );
+      check((await c.read(call)()).model?.id).equals(takes);
+    });
+  }
 
   group('a model nobody picked goes with the account it was chosen for', () {
     /// What was chosen without an account, or with another, once the account

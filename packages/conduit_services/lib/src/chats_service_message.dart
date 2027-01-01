@@ -122,11 +122,12 @@ extension _ChatsServiceMessage on ChatsService {
       },
       files: chatFileDtos(message.files),
       blocks: withToolLines(
+        _container,
+        message.id,
         MessageBlocks.opened(
           parsedMessage?.blocks ?? const <MessageBlockDto>[],
           opening,
         ),
-        () => knownTools(_container),
       ),
       artifacts: parsedMessage?.artifacts ?? const <ArtifactDto>[],
       parentId: message.metadata?['parentId']?.toString(),

@@ -144,7 +144,9 @@ impl HermesAdminStore {
                                 (s.mcp_leaving)
                                     .back(&name, &mut mcp.servers, |server| &server.name);
                             }
-                            _ => s.mcp_leaving.gone(&name),
+                            _ => {
+                                s.mcp_leaving.gone(&name);
+                            }
                         }
                         s.changed(cx);
                         (NoticeLevel::Error, cx.l10n().delete_refused(&name))

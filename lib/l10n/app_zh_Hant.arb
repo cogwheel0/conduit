@@ -2310,6 +2310,10 @@
   "workspaceDenied": "您沒有權限管理工作區的這個部分。",
   "workspaceUnsupported": "此伺服器不支援工作區管理。",
   "workspaceLoadFailed": "無法載入工作區。",
+  "workspaceModelKnowledgeUnread": "無法載入知識庫。",
+  "workspaceModelSkillsUnread": "無法載入技能。",
+  "workspaceModelFiltersUnread": "無法載入篩選器。",
+  "workspaceModelActionsUnread": "無法載入動作。",
   "workspaceRetry": "重試",
   "workspaceSearchHint": "搜尋工作區資源",
   "workspaceLoadMore": "載入更多",
@@ -3034,10 +3038,6 @@
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
   },
-  "workspacePromptHistoryDeleted": "版本已刪除",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
-  },
   "workspacePromptHistoryDeleteProduction": "無法刪除目前上線的正式版本。",
   "@workspacePromptHistoryDeleteProduction": {
     "description": "Error shown when trying to delete the active production version."
@@ -3710,6 +3710,9 @@
   "markdownShowMoreLines": "再顯示 {count} 行",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "收合",
+  "assistantCallEndsAfterAnswer": "回答後結束通話",
+  "assistantCallEndsAfterAnswerAndroid": "透過 Android 助理開始的通話會在回答完後結束。如果回答最後向你提問，通話會繼續。",
+  "assistantCallEndsAfterAnswerSiri": "透過 Siri 或捷徑開始的通話會在回答完後結束。如果回答最後向你提問，通話會繼續。",
   "voiceHoldToTalkDescription": "說話時按住麥克風按鈕。「標準」通話開始時為靜音。輕點一下仍可開啟或關閉麥克風。",
   "voiceCallHoldRelease": "放開以傳送",
   "voiceHoldRelease": "放開以完成",
@@ -6115,6 +6118,7 @@
   "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。此伺服器網頁中的部分即時視訊無法使用。",
   "toolSignInNotSetUp": "此工具的登入未在伺服器上正確設定。請聯絡管理員。",
   "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。",
+  "toolMessageSentWithout": "訊息已在不使用 {tool} 的情況下傳送。",
   "toolSignInsTitle": "工具登入",
   "toolSignInsDescription": "你在此伺服器上自行登入的工具",
   "toolSignInsNone": "你未登入任何工具。",

@@ -148,7 +148,8 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
         return;
       }
       _showOpenChatAsStored(ref, db, chatId).ignore();
-      ref.read(hostChatChangeRefusedProvider)(refusal, title);
+      // Its chats have no settings of their own here.
+      ref.read(hostChatChangeRefusedProvider)(refusal, null, title);
     },
     // Read now: a pull can end after another account is in use.
     serverTitle: ref.read(activeLibreChatAccountProvider)?.serverTitle,

@@ -2323,6 +2323,10 @@
   "workspaceDenied": "У вас нет прав для управления этим разделом рабочей области.",
   "workspaceUnsupported": "Этот сервер не поддерживает управление рабочей областью.",
   "workspaceLoadFailed": "Не удалось загрузить рабочую область.",
+  "workspaceModelKnowledgeUnread": "Не удалось загрузить базу знаний.",
+  "workspaceModelSkillsUnread": "Не удалось загрузить навыки.",
+  "workspaceModelFiltersUnread": "Не удалось загрузить фильтры.",
+  "workspaceModelActionsUnread": "Не удалось загрузить действия.",
   "workspaceRetry": "Повторить",
   "workspaceSearchHint": "Поиск по ресурсам рабочей области",
   "workspaceLoadMore": "Загрузить еще",
@@ -3047,10 +3051,6 @@
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
   },
-  "workspacePromptHistoryDeleted": "Версия удалена",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
-  },
   "workspacePromptHistoryDeleteProduction": "Текущую рабочую версию нельзя удалить.",
   "@workspacePromptHistoryDeleteProduction": {
     "description": "Error shown when trying to delete the active production version."
@@ -3750,6 +3750,9 @@
     }
   },
   "markdownShowLess": "Показать меньше",
+  "assistantCallEndsAfterAnswer": "Завершать звонок после ответа",
+  "assistantCallEndsAfterAnswerAndroid": "Звонок, начатый через ассистента Android, завершается, когда вы получили ответ. Если в конце ответа вам задан вопрос, звонок продолжается.",
+  "assistantCallEndsAfterAnswerSiri": "Звонок, начатый через Siri или «Быстрые команды», завершается, когда вы получили ответ. Если в конце ответа вам задан вопрос, звонок продолжается.",
   "voiceHoldToTalkDescription": "Удерживайте кнопку микрофона, пока говорите. Звонки типа «Стандартные» начинаются с выключенным микрофоном. Короткое нажатие по-прежнему включает и выключает микрофон.",
   "voiceCallHoldRelease": "Отпустите, чтобы отправить",
   "voiceHoldRelease": "Отпустите, чтобы закончить",
@@ -6152,6 +6155,7 @@
   "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе. Некоторые живые видео на его веб-страницах не работают.",
   "toolSignInNotSetUp": "Вход для этого инструмента неправильно настроен на сервере. Обратитесь к администратору.",
   "toolSignInMessageSentWithout": "Для {tool} нужно войти, поэтому сообщение отправлено без этого инструмента.",
+  "toolMessageSentWithout": "Сообщение отправлено без инструмента {tool}.",
   "toolSignInsTitle": "Вход в инструменты",
   "toolSignInsDescription": "Инструменты этого сервера, в которые вы вошли сами",
   "toolSignInsNone": "Вы не вошли ни в один инструмент.",

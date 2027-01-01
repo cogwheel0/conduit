@@ -390,7 +390,7 @@ impl Render for ReleaseNotesSheet {
         let l10n = cx.l10n().clone();
         let intro = self
             .notes
-            .last()
+            .first()
             .map(|n| n.intro.clone())
             .unwrap_or_default();
         let bullets: Vec<_> = self

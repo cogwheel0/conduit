@@ -1,5 +1,51 @@
 part of 'workspace_settings_pages_test.dart';
 
+User _user({String role = 'user'}) =>
+    User(id: 'user-1', username: 'ada', email: 'ada@example.com', role: role);
+
+const _newModel = '$workspaceModelPagePrefix$workspaceNewKey';
+const _newPrompt = '$workspacePromptPagePrefix$workspaceNewKey';
+final _model1 = workspaceModelPageId('model-1');
+final _prompt1 = workspacePromptPageId('prompt-1');
+final _model1Key = workspaceEditorKey('model-1');
+final _prompt1Key = workspaceEditorKey('prompt-1');
+
+WorkspaceModelSummary _writableModel({bool active = true}) =>
+    WorkspaceModelSummary(
+      id: 'model-1',
+      name: 'Orbit Model',
+      userId: 'user-1',
+      baseModelId: 'base-1',
+      writeAccess: true,
+      isActive: active,
+      meta: const {'description': 'Answers about orbits'},
+    );
+
+WorkspacePromptSummary _prompt({
+  bool writeAccess = true,
+  List<String> tags = const ['travel'],
+  String? versionId = 'v2',
+  String content = 'List what to pack for {{destination}}.',
+  bool isActive = true,
+}) => WorkspacePromptSummary(
+  isActive: isActive,
+  id: 'prompt-1',
+  command: 'packing-list',
+  name: 'Packing List',
+  content: content,
+  userId: 'user-1',
+  tags: tags,
+  versionId: versionId,
+  writeAccess: writeAccess,
+  accessGrants: const [
+    WorkspaceAccessGrant(
+      principalType: WorkspacePrincipalType.group,
+      principalId: 'group-1',
+      permission: WorkspaceGrantPermission.read,
+    ),
+  ],
+);
+
 final class _Models extends WorkspaceModels {
   /// Holds the answers to a switch, when a test sets it.
   AskedSides? switching;

@@ -177,6 +177,17 @@ class FolderModelLookups extends Notifier<FolderModelLookup?> {
     }
   }
 
+  /// Takes the first of [saved], which folder [id] said just now, that the list at
+  /// hand offers. Nobody waits for a list that is just read again: it changes the
+  /// model still, unless something is written by then.
+  void _takeListed(String id, List<String> saved) {
+    final listed = ref.container.read(modelsProvider).value ?? const [];
+    final own = folderUsableDefaultModels(saved, listed).firstOrNull;
+    if (own == null || !_take(id, own)) return;
+    state?._end();
+    state = null;
+  }
+
   /// The folder has no model of its own any more: the default may take the place
   /// of the one it said, unless something is written for that.
   void _saysNone() {

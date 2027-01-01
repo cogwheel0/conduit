@@ -175,6 +175,15 @@ final class _Slow extends QueryInterceptor {
   bool writes = true;
   bool reads = true;
 
+  /// How many of the next writes fail, whatever [writes] says.
+  int refuses = 0;
+
+  void _write() {
+    if (writes && refuses == 0) return;
+    if (refuses > 0) refuses--;
+    throw StateError('full');
+  }
+
   @override
   Future<int> runInsert(
     QueryExecutor executor,
@@ -182,7 +191,7 @@ final class _Slow extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await held?.future;
-    if (!writes) throw StateError('full');
+    _write();
     return executor.runInsert(statement, args);
   }
 
@@ -193,7 +202,7 @@ final class _Slow extends QueryInterceptor {
     List<Object?> args,
   ) async {
     await held?.future;
-    if (!writes) throw StateError('full');
+    _write();
     return executor.runDelete(statement, args);
   }
 
@@ -848,4 +857,145 @@ void main() {
       async.elapse(const Duration(minutes: 1));
     }));
   }
+
+  for (final (what, arrives, isNamed) in [
+    ('and arrives meanwhile is there once', true, true),
+    ('and is on a page read meanwhile is there once', true, false),
+    ('stays stored as another one is deleted behind it', false, false),
+  ]) {
+    test('one that could not be deleted $what', () async {
+      final slow = _Slow();
+      final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+      addTearDown(device.close);
+      var run = start(on: device)..api.answers = fails;
+      await run.open();
+      await run.send('One');
+      await run.send('Two');
+      final [one, two] = [
+        for (final send in run.app.read(channelSendsProvider)) send.id,
+      ];
+      final held = slow.held = Completer();
+      slow.refuses = 1;
+      final drops = run.sends.drop(one);
+      check(run.shown()).deepEquals(['Hello', 'Ahoy', 'Two!']);
+      final alsoDrops = arrives ? null : run.sends.drop(two);
+      if (arrives) {
+        final row = ChannelMessage.fromJson(server.store('One', by: 'ada'));
+        run.app.read(channelMessagesProvider('c').notifier).prependMessage(row);
+        if (isNamed) run.sends.heard(one, row);
+      }
+      slow.held = null;
+      held.complete();
+      check(await drops).equals(arrives);
+      if (alsoDrops != null) check(await alsoDrops).isTrue();
+      await run.sends.stored('c');
+      check(slow.refuses).equals(0);
+      final row = await device.composerDraftsDao.readDraft('channel-unsent', 'c');
+      check([
+        for (final one in jsonDecode(row!.content) as List) (one as Map)['text'],
+      ]).deepEquals([arrives ? 'Two' : 'One']);
+      final shown = run.shown();
+      check(shown.toSet()).deepEquals({
+        'Hello',
+        'Ahoy',
+        ...arrives ? ['One', 'Two!'] : ['One!'],
+      });
+      check(shown).length.equals(arrives ? 4 : 3);
+      run.end();
+      run = start(on: device);
+      await run.open();
+      check(run.shown().toSet()).deepEquals(shown.toSet());
+      check(run.shown()).length.equals(shown.length);
+    });
+  }
+
+  test('a channel that is left as the app ends is nobody else\'s to clear', () async {
+    final slow = _Slow();
+    final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+    addTearDown(device.close);
+    final run = start(on: device)..api.answers = fails;
+    await run.open();
+    await run.send('Here');
+    final held = slow.held = Completer();
+    final forgets = run.sends.forget('c');
+    await pumpEventQueue();
+    run.end();
+    slow
+      ..writes = false
+      ..held = null;
+    held.complete();
+    // Nothing is thrown, here or later.
+    await forgets;
+    await pumpEventQueue();
+  });
+
+  for (final (what, row) in [
+    ('a later version stored', {'id': 'x', 'v': 9}),
+    (
+      'somebody else wrote',
+      {'id': 'x', 'by': 'bea', 'text': 'Ahoy', 'at': 1},
+    ),
+  ]) {
+    test('what $what in a channel goes with it', () async {
+      await database.composerDraftsDao.saveDraft(
+        scope: 'channel-unsent',
+        chatId: 'c',
+        content: jsonEncode([row]),
+        updatedAt: 1,
+      );
+      final run = start();
+      await run.app.read(channelsListProvider.future);
+      await run.open();
+      await run.app.read(channelsListProvider.notifier).leave('c');
+      check(await database.select(database.composerDrafts).get()).isEmpty();
+    });
+  }
+
+  test('one that is let go of as its channel is left does not come back', () =>
+      fakeAsync((async) {
+        final slow = _Slow();
+        final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+        late _Run run;
+        var steps = 0;
+        late bool isGone;
+        Future<void> both() async {
+          run = start(on: device)..api.answers = fails;
+          await run.app.read(channelsListProvider.future);
+          await run.open();
+          await run.send('Here');
+          final held = slow.held = Completer();
+          final drops = run.sends.drop(
+            run.app.read(channelSendsProvider).single.id,
+          );
+          final leaves = run.app.read(channelsListProvider.notifier).leave('c');
+          await pumpEventQueue();
+          // Neither can be written.
+          slow
+            ..writes = false
+            ..held = null;
+          held.complete();
+          isGone = await drops;
+          await leaves;
+          check(run.app.read(channelSendsProvider)).isEmpty();
+          slow.writes = true;
+          steps++;
+        }
+
+        unawaited(both());
+        async.elapse(const Duration(minutes: 2));
+        check(steps).equals(1);
+        check(isGone).isTrue();
+        late List<Object?> left;
+        unawaited(
+          device
+              .select(device.composerDrafts)
+              .get()
+              .then((rows) => left = [for (final row in rows) row.content]),
+        );
+        async.flushMicrotasks();
+        check(left).isEmpty();
+        run.end();
+        unawaited(device.close());
+        async.elapse(const Duration(minutes: 1));
+      }));
 }
