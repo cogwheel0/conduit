@@ -499,6 +499,10 @@
           "icon": "hermes"
         },
         {
+          "text": "Jinak než dosud: karta Poznámky se jmenuje Knihovna, pokud tvůj účet může používat artefakty, a tvoje poznámky jsou pořád v ní. S Open WebUI 0.13.4 nebo novějším se chat otevře s terminálem, který měl naposledy v prohlížeči. Nové chaty začínají s Výchozím modelem z Nastavení, bez ohledu na volbu při prvním nastavení Conduitu. Pokud jsou v tvém účtu zapnutá oznámení, Conduit se může jednou zeptat, jestli je toto zařízení smí zobrazovat.",
+          "icon": "polish"
+        },
+        {
           "text": "Odpovědi: slova přibývají plynule místo ve skocích, s každým serverem i modelem. Po posledním slově se už nic nehýbe a dřívější zprávy na chvíli nemizí, když se zeptáš znovu nebo upravíš otázku. Odpověď spuštěná na jiném zařízení pokračuje v otevřeném chatu. Vzorce se vykreslí i v uvažování modelu a Kopírovat s uvažováním najdeš v nabídce Více u odpovědi.",
           "icon": "polish"
         },
@@ -519,7 +523,7 @@
           "icon": "direct"
         },
         {
-          "text": "Hermes: odpověď pokračuje, i když aplikaci zavřeš, a po návratu ji najdeš i s tlačítkem pro zastavení a s tím, na co se Hermes ptá. Co řekne před použitím nástroje, zůstává v odpovědi, a jeho uvažování taky, pokud ho tvůj Hermes ukazuje. Místnosti s něčím novým mají tečku. Když skončí tvé přihlášení k Hermes s přihlašovací stránkou, aplikace nabídne Znovu se přihlásit.",
+          "text": "Hermes: odpověď pokračuje, i když aplikaci zavřeš, a po návratu ji najdeš i s tlačítkem pro zastavení a s tím, na co se Hermes ptá. Co řekne před použitím nástroje, zůstává v odpovědi, a jeho uvažování taky, pokud ho tvůj Hermes ukazuje. Místnosti s něčím novým mají tečku. Když skončí tvé přihlášení k Hermes s přihlašovací stránkou, aplikace nabídne Znovu se přihlásit. Když vybereš jiné připojení Hermes, odpověď pokračuje na tom původním a může tam spotřebovávat tokeny.",
           "icon": "hermes"
         }
       ]
