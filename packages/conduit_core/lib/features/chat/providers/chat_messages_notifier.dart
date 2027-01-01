@@ -614,13 +614,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
               return;
             }
             final generation = ++_dbMessagesGeneration;
+            final owner = openWebUiOwner;
             unawaited(
-              _onDbMessagesChanged(
-                conversation,
-                db,
-                rows,
-                generation,
-                openWebUiOwner,
+              outsideTransaction(
+                () =>
+                    _onDbMessagesChanged(conversation, db, rows, generation, owner),
               ),
             );
           },

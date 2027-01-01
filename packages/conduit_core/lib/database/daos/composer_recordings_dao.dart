@@ -40,7 +40,10 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
     );
   });
 
-  Stream<List<ComposerRecording>> watch(String scope, String chatId) async* {
+  Stream<List<ComposerRecording>> watch(String scope, String chatId) =>
+      lastingWatch(() => _watch(scope, chatId));
+
+  Stream<List<ComposerRecording>> _watch(String scope, String chatId) async* {
     final resolved = await _resolve(scope, chatId);
     yield* (select(composerRecordings)
           ..where((r) => r.scope.equals(scope) & r.chatId.equals(resolved))

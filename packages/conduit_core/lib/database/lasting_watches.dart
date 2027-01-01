@@ -23,17 +23,68 @@ mixin LastingWatches on DatabaseConnectionUser {
   ]) => lastingWatch(() => super.tableUpdates(query));
 }
 
+/// What [run] begins (a listener, a timer) reads the database outside the
+/// transaction this runs in, if any, which it can outlive.
+T outsideTransaction<T>(T Function() run) => Zone.current[_transaction] == null
+    ? run()
+    : runZoned(run, zoneValues: {_transaction: null});
+
 /// [watch], made and listened to outside the transaction this runs in, if any.
 Stream<T> lastingWatch<T>(Stream<T> Function() watch) =>
     Zone.current[_transaction] == null
     ? watch()
     : Stream.multi((out) {
-        final watching = runZoned(
+        final watching = outsideTransaction(
           () => watch().listen(out.add, onError: out.addError, onDone: out.close),
-          zoneValues: {_transaction: null},
         );
         out
           ..onPause = watching.pause
           ..onResume = watching.resume
           ..onCancel = watching.cancel;
       }, isBroadcast: true);
+
+/// [read]'s result now and after each of [changes], made after the change, as
+/// drift's `watch()` does. A result a later change made stale is dropped.
+Stream<T> readAfterEach<T>(
+  Stream<Object?> Function() changes,
+  Future<T> Function() read,
+) => lastingWatch(() {
+  late final StreamController<T> controller;
+  StreamSubscription<Object?>? changing;
+  var reading = false;
+  var changed = false;
+  Future<void> readLatest() async {
+    if (reading) {
+      changed = true;
+      return;
+    }
+    reading = true;
+    try {
+      do {
+        changed = false;
+        try {
+          final result = await read();
+          if (!changed && !controller.isClosed) controller.add(result);
+        } catch (error, stackTrace) {
+          if (!changed && !controller.isClosed) {
+            controller.addError(error, stackTrace);
+          }
+        }
+      } while (changed && !controller.isClosed);
+    } finally {
+      reading = false;
+    }
+  }
+
+  controller = StreamController<T>(
+    onListen: () {
+      changing = changes().listen(
+        (_) => readLatest(),
+        onDone: controller.close,
+      );
+      readLatest();
+    },
+    onCancel: () => changing?.cancel(),
+  );
+  return controller.stream;
+});
