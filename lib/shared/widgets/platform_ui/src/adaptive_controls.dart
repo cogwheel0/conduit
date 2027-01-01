@@ -425,7 +425,14 @@ class AdaptiveButton extends StatelessWidget {
       borderRadius: resolvedRadius,
       color: customGlass ? null : background,
       minimumSize: minSize ?? Size(0, _defaultHeight),
-      child: _semanticContent(_content(fallbackColor: foreground)),
+      child: _semanticContent(
+        style == AdaptiveButtonStyle.filled
+            ? IconTheme.merge(
+                data: IconThemeData(color: foreground),
+                child: _content(fallbackColor: foreground),
+              )
+            : _content(fallbackColor: foreground),
+      ),
     );
     final borderSide = style == AdaptiveButtonStyle.bordered
         ? BorderSide(color: color ?? accentTextOf(context))
