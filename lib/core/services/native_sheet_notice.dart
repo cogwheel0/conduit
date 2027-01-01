@@ -6,7 +6,9 @@ extension NativeSheetNotice on NativeSheetDetailConfig {
   /// change was refused, say. It comes and goes while the page is used, so it is
   /// shown over the page's lower edge, where it moves no row from under the
   /// finger. Null where the page has nothing else, and where the next row is
-  /// Retry: the two stay together.
+  /// Retry: the two stay together. One with an action of its own
+  /// ([NativeSheetItemConfig.rowActions]) has its first as a button there, on
+  /// iOS.
   NativeSheetItemConfig? get notice => _withoutNotice?.notice;
 
   /// [sections] and [items] without the [notice].

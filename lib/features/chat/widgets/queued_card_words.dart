@@ -22,6 +22,7 @@ import 'package:flutter/widgets.dart';
     QueuedCardLine.none => null,
     QueuedCardLine.tailscaleNotInBuild => l10n.tailscaleAlwaysNotInBuild,
     QueuedCardLine.tailscaleNoRoute => l10n.tailscaleAlwaysNoRoute,
+    QueuedCardLine.tailscaleNotAllowed => l10n.tailscaleNotAllowed,
     QueuedCardLine.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
     QueuedCardLine.savedServersUnread => l10n.savedServersUnread,
     QueuedCardLine.settingsUnread => l10n.settingsUnread,

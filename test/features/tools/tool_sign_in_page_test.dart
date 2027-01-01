@@ -455,6 +455,29 @@ void main() {
     expect(find.text(l10n.webPageServersUnread), findsOneWidget);
   });
 
+  testWidgets('it keeps the page it shows when that asks for another app', (
+    tester,
+  ) async {
+    await switchOn(tester);
+    final helper = WebUri('passkey-helper://sign-in');
+    check(
+      await rig.lastWebView!.shouldOverrideUrlLoading!(
+        _NoController(),
+        NavigationAction(request: URLRequest(url: helper), isForMainFrame: true),
+      ),
+    ).equals(NavigationActionPolicy.CANCEL);
+    rig.lastWebView!.onReceivedError!(
+      _NoController(),
+      WebResourceRequest(url: helper, isForMainFrame: true),
+      WebResourceError(
+        type: WebResourceErrorType.UNKNOWN,
+        description: 'domain=WebKitErrorDomain, code=102, interrupted',
+      ),
+    );
+    await settle(tester);
+    expect(find.byType(InAppWebView), findsOneWidget);
+  });
+
   testWidgets('a store that can\'t be made ready offers Retry', (tester) async {
     rig.preferences.breakFence = true;
     await switchOn(tester);

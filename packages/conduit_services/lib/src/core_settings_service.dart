@@ -52,6 +52,9 @@ final class CoreSettingsService {
       _watchOnline = _container.listen<bool>(isOnlineProvider, (was, online) {
         if (was == false && online) _tellInterfaceChanged();
       }, weak: true);
+      _untapEvents = events.tap((event, _, _) {
+        if (event == ConduitEvents.socketHealth) _socketChanged();
+      });
     }
   }
 
@@ -60,6 +63,7 @@ final class CoreSettingsService {
   ProviderSubscription<AppSettings>? _watch;
   ProviderSubscription<String?>? _watchFolder;
   ProviderSubscription<bool>? _watchOnline;
+  void Function()? _untapEvents;
 
   /// Set by [dispose]: a save still waiting on storage then finishes
   /// without announcing.
@@ -73,6 +77,8 @@ final class CoreSettingsService {
     _watchFolder = null;
     _watchOnline?.close();
     _watchOnline = null;
+    _untapEvents?.call();
+    _untapEvents = null;
   }
 
   /// What the windows were last told the settings are.
@@ -457,11 +463,41 @@ final class CoreSettingsService {
     final account = api.serverConfig.id;
     final said = _said[account]?.settings;
     final known = said ?? lastInterfaceSettings(account);
+    if (said == null) _awaitFirstWord(account);
     final read = _readInterface(api, api.captureAuthSnapshot());
     if (known == null) return interfaceDto(await read);
     // A server that is away can take its time to say so.
     read.ignore();
     return interfaceDto(known).copyWith(keptOnly: said == null);
+  }
+
+  /// The account whose server was asked and has said nothing in this run. One that
+  /// is back before [isOnlineProvider] found it away, or that a proxy stood in
+  /// for, is told by nothing but its live connection.
+  String? _awaited;
+  bool _isLive = false;
+
+  void _awaitFirstWord(String account) {
+    if (_awaited == account) return;
+    _awaited = account;
+    _isLive = false;
+  }
+
+  /// Reads the settings again as the live connection comes up, until they are
+  /// said ([_serverSaid] tells the windows). Its heartbeats come here, too.
+  void _socketChanged() {
+    final awaited = _awaited;
+    if (awaited == null || _disposed) return;
+    final socket = _container.read(socketServiceProvider);
+    final was = _isLive;
+    _isLive =
+        socket != null &&
+        socket.isConnected &&
+        socket.serverConfig.id == awaited;
+    if (was || !_isLive) return;
+    final api = _container.read(apiServiceProvider);
+    if (api == null || api.serverConfig.id != awaited) return;
+    _readInterface(api, api.captureAuthSnapshot()).ignore();
   }
 
   Future<InterfaceSettings> _readInterface(
@@ -494,6 +530,7 @@ final class CoreSettingsService {
     final last = _said[account];
     if (last != null && last.asked > asked) return last.settings;
     _said[account] = (settings: settings, asked: asked);
+    if (account == _awaited) _awaited = null;
     if (settings != last?.settings) _tellInterfaceChanged();
     if (whole) await keepInterfaceSettings(account, settings);
     return settings;

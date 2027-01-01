@@ -2140,7 +2140,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     Future<String?> Function()? selectedNow,
   }) async {
     final account = AccountScope.capture(_container);
-    _sessionOf(request.chatId)?.stopAsked = false;
+    final asked = ++_presses;
     // The model of this moment, before anything is waited for: whatever is
     // picked meanwhile is the next turn's.
     var turn = _openTurn(request.chatId);
@@ -2243,6 +2243,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         userMessageId: target.userMessage.id,
         // Until Hermes has it, the old answer can come back.
         startsOnceTaken: hermesSessionOf(request.chatId) != null,
+        askedAgainAt: asked,
         start: (_) async {
           final pending = session.pending;
           await regenerateHistoricalMessageById(
@@ -2406,7 +2407,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     final account = AccountScope.capture(_container);
     // As in [regenerate].
-    _sessionOf(request.chatId)?.stopAsked = false;
+    final asked = ++_presses;
     var turn = _openTurn(request.chatId);
     final shown = request.model != null || turn != null
         ? null
@@ -2471,6 +2472,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         modelId: model.id,
         userMessageId: null,
         startsOnceTaken: true,
+        askedAgainAt: asked,
         start: (_) async {
           final pending = session.pending;
           final bool sent;
@@ -3039,17 +3041,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
   ) async {
     // A continuation still on its way to its turn: it sends nothing.
     _continueAsks[chatId]?.stopped = true;
+    final pressed = _stops[chatId] = ++_presses;
     if (_moved(chatId) case final moved?) {
       try {
         chatId = await moved;
+        _stopsAt(chatId, pressed);
         _continueAsks[chatId]?.stopped = true;
       } on RpcError {
         // Another account in charge: nothing of the asker's to stop.
         return (null, null);
       }
     }
-    final session = _sessionOf(chatId)?..stopAsked = true;
+    final session = _sessionOf(chatId);
     final turn = session?.turn;
+    if (session?.askedSince(pressed) ?? false) return (session, null);
     if (session == null || turn == null || turn.finished) {
       // A send not yet started: dropped now, not once the server answers
       // (with no socket, only when the whole reply is written). An edit
@@ -3065,7 +3070,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         return (session, pending.assistantMessageId);
       }
       final waiting = session?.cameToWait;
-      await _stopStranded(chatId, session, account);
+      await _stopStranded(chatId, session, account, pressed);
       return (session, waiting);
     }
     await _stopTurn(session, turn);
@@ -3191,6 +3196,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String chatId,
     _ChatSession? open,
     AccountScope account,
+    int pressed,
   ) async {
     if (_disposed || open?.pending != null) return;
     final _ChatSession session;
@@ -3207,7 +3213,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return;
     }
     try {
-      if (session.scope.isDisposed) return;
+      if (session.scope.isDisposed || session.askedSince(pressed)) return;
       if (!session.scope.isStreaming) {
         // A Hermes Desktop turn the gateway runs with no stream here (the
         // chat reopened, or the turn came from elsewhere): the app's Stop
@@ -3656,6 +3662,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool refuseIfBusy = false,
     bool regenerates = false,
     bool startsOnceTaken = false,
+    int? askedAgainAt,
     Future<void> Function()? onAdmitted,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
@@ -3708,6 +3715,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         continues: continues,
         regenerates: regenerates,
         startsOnceTaken: startsOnceTaken,
+        askedAgainAt: askedAgainAt,
         start: start,
       );
     } finally {
@@ -3728,6 +3736,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool continues = false,
     bool regenerates = false,
     bool startsOnceTaken = false,
+    int? askedAgainAt,
     required Future<void> Function(
       void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
     )
@@ -3758,7 +3767,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     pending.assistantMessageId = assistantMessageId;
     pending.continues = continues;
     pending.startsOnceTaken = startsOnceTaken;
-    if (startsOnceTaken && session.stopAsked) pending.drop.complete();
+    if (askedAgainAt != null) {
+      pending.askedAgain(askedAgainAt, stopped: _stops[session.chatId]);
+    }
     pending.queues =
         _container.read(primaryAccountProvider).kind ==
         PrimaryAccountKind.openWebUi;
@@ -5516,6 +5527,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
   final Map<String, ({Future<_ChatSession> open, AccountScope account})>
   _opening = <String, ({Future<_ChatSession> open, AccountScope account})>{};
 
+  /// Counts each Stop and each question asked again, in the order they come.
+  int _presses = 0;
+
+  /// The last Stop of each chat, by its id: a question asked again before that, which has
+  /// not begun yet, does not.
+  final Map<String?, int> _stops = {};
+
+  void _stopsAt(String chatId, int pressed) =>
+      _stops.update(chatId, (at) => at > pressed ? at : pressed, ifAbsent: () => pressed);
+
   /// Opens [chatId]'s scope ([_sessionFor]), held once by the caller.
   Future<_ChatSession> _openSession(
     String? chatId,
@@ -5859,6 +5880,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_continueAsks.remove(fromId) case final ask?) {
       _continueAsks[toId] = ask;
     }
+    if (_stops.remove(fromId) case final pressed?) _stopsAt(toId, pressed);
     for (final session in _sessions) {
       if (session.turn case final turn? when turn.chatId == fromId) {
         turn.chatId = toId;

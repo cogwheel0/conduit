@@ -221,6 +221,11 @@ void main() {
       const TailscaleRouteRefused(TailscaleRefusalReason.noRoute, always: true),
       _l10n.tailscaleAlwaysNotSavedNoRoute,
     ),
+    (
+      'a device that turned this one away',
+      const TailscaleRouteRefused(TailscaleRefusalReason.notAllowed),
+      _l10n.tailscaleNotAllowed,
+    ),
     ('no answer', StateError('away'), _l10n.libreChatRoutingNotSavedUnreachable),
   ]) {
     test('$name says why and goes back to what is saved', () async {

@@ -69,6 +69,7 @@ mod pins;
 mod same_drafts;
 mod search;
 mod settings;
+mod terminal_skills;
 mod whose;
 pub use aside::RequestTicket;
 pub use draft_words::DraftWords;
@@ -1170,6 +1171,7 @@ pub struct ComposerStore {
     pub context_results: Vec<ContextSuggestion>,
     /// `$`: skills for the query typed.
     pub skill_results: Vec<SkillSummary>,
+    terminal_skills: terminal_skills::TerminalSkills,
     /// The query each list answers, once it has answered.
     searched: [Option<String>; 5],
     search_states: [SearchState; 5],
@@ -1392,6 +1394,7 @@ impl ComposerStore {
             channel: None,
             context_results: vec![],
             skill_results: vec![],
+            terminal_skills: Default::default(),
             searched: [None, None, None, None, None],
             search_states: Default::default(),
             prompts_state: SearchState::default(),
@@ -3063,17 +3066,6 @@ impl ComposerStore {
         );
     }
 
-    /// `skills.search` for what follows a `$`.
-    pub fn search_skills(&mut self, query: &str, cx: &mut Context<Self>) {
-        self.search::<methods::SkillsSearch>(
-            Search::Skills,
-            query,
-            search(query),
-            cx,
-            |s, list| s.skill_results = list.items,
-        );
-    }
-
     pub fn search_state(&self, search: Search) -> SearchState {
         self.search_states[search as usize]
     }
@@ -4714,20 +4706,19 @@ impl ComposerStore {
         }
     }
 
+    /// The id every turn names: [`Self::next_model`]'s (this chat's own agent
+    /// included), never the account's selection of the moment, which another
+    /// chat's pick can change before this chat's list catches up.
+    fn turn_model(&self) -> Option<String> {
+        (self.next_model().map(|m| m.id.clone()))
+            .or_else(|| self.waits_for_model().map(str::to_string))
+    }
+
     /// The options the next turn would take, with `mentions` from the text,
     /// leaving the composer as it is.
     pub fn turn_options(&self, mentions: Vec<ComposerMentionDto>) -> TurnOptions {
         TurnOptions {
-            model: self
-                .mention
-                .as_ref()
-                .map(|m| m.id.clone())
-                // Every turn names the model this chat shows (its own agent
-                // included): never the account's selection of the moment,
-                // which another chat's pick can change before this chat's
-                // list catches up.
-                .or_else(|| self.selected_model().map(|m| m.id.clone()))
-                .or_else(|| self.waits_for_model().map(str::to_string)),
+            model: self.turn_model(),
             folder_id: self.new_chats_folder(),
             picked: self.picked_here(),
             chat_params: self.new_chat_params(),
@@ -5585,6 +5576,7 @@ impl ComposerStore {
         self.mention_results = MentionList::default();
         self.context_results.clear();
         self.skill_results.clear();
+        self.terminal_skills = Default::default();
         self.searched = [None, None, None, None, None];
         self.search_states = Default::default();
         self.prompts_state = SearchState::default();
@@ -5652,6 +5644,7 @@ fn has_params(params: &serde_json::Value) -> bool {
 fn search(query: &str) -> ComposerSearch {
     ComposerSearch {
         query: query.to_string(),
+        ..Default::default()
     }
 }
 

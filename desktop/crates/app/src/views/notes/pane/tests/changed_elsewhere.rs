@@ -90,6 +90,7 @@ fn a_page_being_written_in_stays_until_it_rests(cx: &mut TestAppContext) {
     stored.changed(text_ops(WEB), &pane, vcx);
     wait(vcx, Duration::from_secs(2));
     assert_eq!(shown(&pane, vcx), before, "changed under the caret");
+    assert!(!says_shown_in_copy(&pane, vcx), "in no copy");
 
     write(&pane, "and moss ", vcx);
     wait(vcx, SAVE_DELAY);
@@ -203,6 +204,11 @@ fn a_file_attached_while_writing_shows_and_saves_nothing(cx: &mut TestAppContext
     assert_eq!(daemon.calls::<methods::NotesSave>().len(), 1);
 }
 
+/// Whether the footer says, in place of "Saved", that the copy has the text shown.
+fn says_shown_in_copy(pane: &Entity<NotePane>, vcx: &mut VisualTestContext) -> bool {
+    pane.read_with(vcx, |p, _| p.save == SaveState::Saved && p.copy.holds_shown)
+}
+
 fn says_copy(pane: &Entity<NotePane>, vcx: &mut VisualTestContext) -> bool {
     pane.read_with(vcx, |p, _| p.copy.shown())
 }
@@ -221,9 +227,31 @@ fn a_copy_that_comes_while_the_note_is_open_is_told(cx: &mut TestAppContext) {
     stored.has_copy(Some(("c5", 6)), 6);
     stored.changed(text_ops(WEB), &pane, vcx);
     assert!(!says_copy(&pane, vcx), "it holds the very text shown");
+    assert!(says_shown_in_copy(&pane, vcx));
+    let before = shown(&pane, vcx);
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(says_shown_in_copy(&pane, vcx), "asked once more");
+    assert_eq!(shown(&pane, vcx), before);
+    // A new title says nothing of the text.
+    pane.update_in(vcx, |p, window, cx| {
+        p.title
+            .update(cx, |t, cx| t.set_value("Trail log two", window, cx));
+        p.edited(cx)
+    });
+    wait(vcx, SAVE_DELAY + Duration::from_secs(2));
+    assert_eq!(stored.0.lock().unwrap().summary.title, "Trail log two");
+    assert!(says_shown_in_copy(&pane, vcx), "a title alone was saved");
+    assert!(!says_copy(&pane, vcx));
+    stored.has_copy(None, 6);
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(!says_shown_in_copy(&pane, vcx), "the copy was deleted");
+    stored.has_copy(Some(("c5", 6)), 6);
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(says_shown_in_copy(&pane, vcx), "filled once more");
     wait(vcx, NOTE_REST);
     assert_eq!(bench::text(&pane, vcx), WEB);
     assert!(says_copy(&pane, vcx));
+    assert!(!says_shown_in_copy(&pane, vcx));
 
     pane.update(vcx, |p, cx| p.dismiss_copy(cx));
     stored.changed(text_ops("Ridge at dusk"), &pane, vcx);
@@ -401,6 +429,120 @@ fn a_note_deleted_elsewhere_goes_on_in_what_is_left_of_it(cx: &mut TestAppContex
         assert_eq!(p.note_id(), "local:c1");
         assert!(p.recovered);
     });
+}
+
+/// Shown as it is stored, the server then says that the account may not read it any
+/// more: it closes. Any other failure leaves it.
+#[gpui_kit::test]
+fn a_note_that_may_not_be_read_any_more_closes(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    for (code, closes) in [("rpc.timeout", false), ("rpc.unauthorized", true)] {
+        daemon.on::<methods::NotesGet>(move |_| {
+            Err(conduit_daemon::protocol::error(code, "refused"))
+        });
+        pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+        vcx.run_until_parked();
+        let closed = pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)));
+        assert_eq!(closed, closes, "{code}");
+    }
+}
+
+/// So it does where something was typed and taken back meanwhile. Words that are saved
+/// nowhere stay, with what can be done with them.
+#[gpui_kit::test]
+fn words_typed_before_a_note_may_not_be_read_stay(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let refused = || {
+        Err(conduit_daemon::protocol::error(
+            "rpc.unauthorized",
+            "refused",
+        ))
+    };
+    for taken_back in [false, true] {
+        pane.update(vcx, |p, cx| {
+            p.refused = None;
+            p.editor.update(cx, |e, cx| e.set_read_only(false, cx));
+        });
+        daemon.once::<methods::NotesGet>(refused());
+        let held = daemon.hold::<methods::NotesGet>();
+        pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+        write(&pane, "Cairn ", vcx);
+        if taken_back {
+            pane.update(vcx, |p, cx| p.editor.update(cx, |e, cx| e.undo(cx)));
+        }
+        assert_eq!(pane.read_with(vcx, |p, cx| p.dirty(cx)), !taken_back);
+        drop(held);
+        vcx.run_until_parked();
+        let closed = pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)));
+        assert_eq!(closed, taken_back);
+        if !taken_back {
+            assert!(pane.read_with(vcx, |p, _| p.refused == Some(Refusal::ReadOnly)));
+            assert!(bench::text(&pane, vcx).contains("Cairn "));
+            wait(vcx, SAVE_DELAY);
+            assert_eq!(daemon.calls::<methods::NotesSave>().len(), 0);
+            pane.update(vcx, |p, cx| {
+                p.editor.update(cx, |e, cx| {
+                    e.set_read_only(false, cx);
+                    e.undo(cx)
+                })
+            });
+            vcx.run_until_parked();
+        }
+    }
+}
+
+/// A dictation under way then ends first: its last words stay with the choices, and
+/// without any the note closes.
+#[gpui_kit::test]
+fn a_dictation_ends_before_a_note_that_may_not_be_read_closes(cx: &mut TestAppContext) {
+    for heard in [false, true] {
+        let (daemon, _stores, area, vcx) = bench::open(cx);
+        let pane = bench::pane(&area, vcx);
+        let dictation = pane.read_with(vcx, |p, _| p.dictation.clone());
+        daemon.on::<methods::NotesGet>(|_| {
+            Err(conduit_daemon::protocol::error(
+                "rpc.unauthorized",
+                "refused",
+            ))
+        });
+        let held = daemon.hold::<methods::NotesGet>();
+        pane.update(vcx, |p, cx| {
+            p.changed_elsewhere(cx);
+            p.run = Some(DictationRun {
+                anchor: 0,
+                len: 0,
+                started: false,
+                revision: p.editor.read(cx).revision(),
+            });
+        });
+        drop(held);
+        vcx.run_until_parked();
+        let closed = |vcx: &mut VisualTestContext| {
+            pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)))
+        };
+        assert!(!closed(vcx), "it waits for the last words");
+        dictation.update(vcx, |_, cx| {
+            if heard {
+                cx.emit(DictationEvent::Text {
+                    text: "Cairn".into(),
+                    done: true,
+                });
+            }
+        });
+        wait(vcx, SAVE_DELAY);
+        assert_eq!(daemon.calls::<methods::NotesSave>().len(), 0);
+        dictation.update(vcx, |_, cx| {
+            cx.emit(DictationEvent::Ended { restore: false })
+        });
+        vcx.run_until_parked();
+        assert_eq!(closed(vcx), !heard);
+        if heard {
+            assert!(pane.read_with(vcx, |p, _| p.refused == Some(Refusal::ReadOnly)));
+            assert!(bench::text(&pane, vcx).contains("Cairn"));
+        }
+    }
 }
 
 /// Words that were stored before the server could refuse them, and the page

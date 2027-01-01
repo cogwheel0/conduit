@@ -35,6 +35,40 @@ pub(super) async fn still_in_use(
 }
 
 impl NotePane {
+    /// Shows the files the stored page gained, as cards at the end, and leaves
+    /// the text shown as it is. Nothing is unsaved here, and nothing is after.
+    pub(super) fn take_files(&mut self, detail: NoteDetail, cx: &mut Context<Self>) {
+        let ids = |ops: &[Value]| -> Vec<String> {
+            Doc::from_ops(ops)
+                .blocks
+                .iter()
+                .filter_map(|b| b.file_link().map(|f| f.id))
+                .collect()
+        };
+        let known = [ids(&self.base_ops), ids(&self.saved_ops)].concat();
+        let gained: Vec<FileLink> = Doc::from_ops(&detail.ops)
+            .blocks
+            .iter()
+            .filter_map(|b| b.file_link())
+            .filter(|f| !known.contains(&f.id))
+            .collect();
+        let stored = Doc::from_ops(&detail.ops).to_ops();
+        let kept = Doc::from_ops(&with_files(&self.saved_ops, &gained)).to_ops();
+        self.copy.named_while_written(&detail, stored != kept);
+        cx.notify();
+        if gained.is_empty() {
+            return;
+        }
+        self.base_ops = with_files(&self.base_ops, &gained);
+        if let Some(shown) = &mut self.detail {
+            shown.files = detail.files;
+        }
+        self.editor.update(cx, |e, cx| e.append_cards(&gained, cx));
+        self.saved_ops = self.editor.read(cx).ops();
+        self.playable_changed(cx);
+        cx.notify();
+    }
+
     pub fn file_action_for_tests(
         &mut self,
         link: FileLink,

@@ -224,6 +224,7 @@ final class StoredTranscript implements HttpClientAdapter {
 
   /// Whether the transcript can't be read.
   bool fails = false;
+  int failsWith = 502;
 
   /// Whether nothing listens there.
   bool isGone = false;
@@ -261,7 +262,7 @@ final class StoredTranscript implements HttpClientAdapter {
       final held = hold;
       hold = null;
       await held?.future;
-      if (fails) return ResponseBody.fromString('{}', 502);
+      if (fails) return ResponseBody.fromString('{}', failsWith);
       final offset = int.parse(options.uri.queryParameters['offset'] ?? '0');
       body = {'messages': transcript.skip(offset).toList()};
     } else if (other != null && others.containsKey(other.group(1))) {

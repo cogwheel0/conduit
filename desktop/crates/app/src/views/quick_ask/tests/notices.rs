@@ -145,3 +145,52 @@ fn an_answer_is_saved_unless_the_account_has_temporary_chats_alone(cx: &mut Test
         });
     }
 }
+
+/// Where Hermes is comes, or changes, once the composer has settled: Send goes by it.
+#[gpui_kit::test]
+fn send_waits_by_where_the_agent_is_now(cx: &mut TestAppContext) {
+    use conduit_daemon::rpc::{ConnectionState, Handshake};
+
+    let (_daemon, stores, view, vcx, _temp) = bench(cx);
+    let store = view.read_with(vcx, |v, _| v.composer_store.clone());
+    let agent = serde_json::json!({"id": "hermes:agent:fern", "name": "Fern"});
+    store.update(vcx, |c, cx| {
+        c.set_mention(serde_json::from_value(agent).ok(), cx)
+    });
+    stores.connection.update(vcx, |c, cx| {
+        c.rpc = ConnectionState::Connected(Handshake {
+            protocol_version: "1.0.0".into(),
+            daemon_version: "0.1.0".into(),
+            session_id: "s".into(),
+            platform: "macos".into(),
+            needs_onboarding: Some(false),
+            response: None,
+            raw: serde_json::json!({}),
+        });
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    let offline =
+        |vcx: &mut VisualTestContext| view.read_with(vcx, |v, cx| v.composer.read(cx).offline);
+    assert!(!offline(vcx), "the premise: nothing else holds Send back");
+    stores
+        .connection
+        .update(vcx, |c, cx| c.set_online(false, cx));
+    vcx.run_until_parked();
+    for (address, waits) in [
+        (None, true),
+        (Some("http://localhost:8642"), false),
+        (Some("https://hermes.example"), true),
+    ] {
+        stores.session.update(vcx, |s, cx| {
+            s.hermes = address.and_then(|address| {
+                let hermes = serde_json::json!({"enabled": true, "usable": true,
+                    "mode": "desktop", "baseUrl": address});
+                serde_json::from_value(hermes).ok()
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert_eq!(offline(vcx), waits, "{address:?}");
+    }
+}

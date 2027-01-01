@@ -52,7 +52,8 @@ void main() {
     }
   });
 
-  test('fresh details decide permission and series keep occurrence times', () {
+  test('fresh details decide permission, or else what is known of the event, and '
+      'series keep occurrence times', () {
     for (final row in rows('details')) {
       final detail = row.containsKey('status')
           ? CalendarEventDetail.failure(row['status'] as int)
@@ -75,8 +76,9 @@ void main() {
       );
       check(state.shouldFetch).equals(row['fetch'] != false);
       check(detail.refreshAgenda).equals(row['refresh'] == true);
-      check(state.canEdit).equals(row['edit']);
-      check(state.canReply).equals(row['reply']);
+      check(because: '$row', state.canEdit).equals(row['edit']);
+      check(because: '$row', state.unsure).equals(row['unsure'] == true);
+      check(because: '$row', state.canReply).equals(row['reply']);
       check(state.when.startAtNs).equals(row['when'] ?? event['start_at']);
       if (row.containsKey('answer')) {
         check(state.answer?.wire).equals(row['answer']);

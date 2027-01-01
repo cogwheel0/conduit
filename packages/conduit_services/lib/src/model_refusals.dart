@@ -47,6 +47,9 @@ RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
     ChatBackendNotReady.tailscaleNoRoute => _outOfReach(
       TailscaleRefusalReason.noRoute,
     ),
+    ChatBackendNotReady.tailscaleNotAllowed => _outOfReach(
+      TailscaleRefusalReason.notAllowed,
+    ),
     ChatBackendNotReady.savedServersUnread => _outOfReach(
       TailscaleRefusalReason.savedServersUnread,
     ),
@@ -142,9 +145,14 @@ String failureDetail(Object error, {required AnswerSource source}) {
   return withoutKeys(text, sensitiveValues: source.secrets) ?? '';
 }
 
-/// As a request to the connection would be refused.
-RpcError _outOfReach(TailscaleRefusalReason reason) =>
-    tailscaleRefusalRpcError(TailscaleRouteRefused(reason, always: true))!;
+/// As a request to the connection would be refused. A device turns one away
+/// however its server is routed, so that says nothing of it.
+RpcError _outOfReach(TailscaleRefusalReason reason) => tailscaleRefusalRpcError(
+  TailscaleRouteRefused(
+    reason,
+    always: reason != TailscaleRefusalReason.notAllowed,
+  ),
+)!;
 
 /// The reason [backendRefusal] made [error] of, or null for any other error.
 ChatBackendNotReady? backendRefusalReason(RpcError error) =>
@@ -156,6 +164,8 @@ ChatBackendNotReady? backendRefusalReason(RpcError error) =>
             ChatBackendNotReady.tailscaleNotInBuild,
           TailscaleRefusalReason.noRoute =>
             ChatBackendNotReady.tailscaleNoRoute,
+          TailscaleRefusalReason.notAllowed =>
+            ChatBackendNotReady.tailscaleNotAllowed,
           TailscaleRefusalReason.savedServersUnread =>
             ChatBackendNotReady.savedServersUnread,
           _ => ChatBackendNotReady.tailscaleNotConnected,
