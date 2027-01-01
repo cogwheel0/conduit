@@ -68,8 +68,9 @@ CodeInterpreterBlock? codeInterpreterBlockFor(
 /// What the composer shows for the interpreter, or null for nothing.
 ///
 /// The action is offered whenever the interpreter is usable. It also appears,
-/// disabled, where the server's browser engine is all that is in the way, to
-/// say so. A selection already made stays visible so the user can turn it
+/// disabled, where the server's browser engine or the terminal picked is all
+/// that is in the way, to say so: the rows below it stay where they are as a
+/// terminal is turned on and off. A selection already made stays visible so the user can turn it
 /// off, and [block] says why it will not run, if it will not. Turns that never
 /// reach an Open WebUI server get no offer.
 typedef CodeInterpreterOffer = ({bool selected, CodeInterpreterBlock? block});
@@ -90,7 +91,9 @@ CodeInterpreterOffer? _codeInterpreterOffer(Ref ref) {
 /// Whether the action is there with nothing chosen yet, where [block] says
 /// whether the interpreter may run ([CodeInterpreterOffer]).
 bool offersCodeInterpreter(CodeInterpreterBlock? block) =>
-    block == null || block == CodeInterpreterBlock.unsupportedEngine;
+    block == null ||
+    block == CodeInterpreterBlock.unsupportedEngine ||
+    block == CodeInterpreterBlock.terminalActive;
 
 /// Why Open WebUI's code interpreter cannot run a turn.
 enum CodeInterpreterBlock {
@@ -116,7 +119,8 @@ enum CodeInterpreterBlock {
   /// The model's own settings turn the interpreter off.
   modelUnsupported,
 
-  /// A terminal is selected for the turn, and it replaces the interpreter.
+  /// A terminal is selected for the turn, and it replaces the interpreter,
+  /// which would run without it.
   terminalActive,
 }
 
@@ -151,7 +155,8 @@ CodeInterpreterBlock? _evaluateCodeInterpreterSupport({
   if (_explicitModelCapability(model, 'code_interpreter') == false) {
     return CodeInterpreterBlock.modelUnsupported;
   }
-  if (_resolveTerminalIdForRequest(selectedTerminalId: terminalId) != null &&
+  if (serverBlock == null &&
+      _resolveTerminalIdForRequest(selectedTerminalId: terminalId) != null &&
       modelSupportsTerminal(model)) {
     return CodeInterpreterBlock.terminalActive;
   }

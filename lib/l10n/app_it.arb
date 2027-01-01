@@ -4105,6 +4105,7 @@
   "codeInterpreter": "Interprete di codice",
   "codeInterpreterDescription": "Esegui codice sul server per analizzare dati e creare file.",
   "codeInterpreterBrowserEngine": "Questo server esegue il codice nel browser web, cosa che Conduit non può ancora fare.",
+  "codeInterpreterTerminalOn": "Disattiva prima il terminale",
   "codeInterpreterUnavailable": "Non disponibile per questo server, account o modello.",
   "folderProjectSettings": "Impostazioni cartella",
   "folderProjectSettingsDescription": "Valori predefiniti per le nuove chat in questa cartella. Il server applica conoscenza e prompt di sistema a ogni chat al suo interno.",

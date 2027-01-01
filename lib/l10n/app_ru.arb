@@ -4142,6 +4142,7 @@
   "codeInterpreter": "Интерпретатор кода",
   "codeInterpreterDescription": "Запускайте код на сервере, чтобы анализировать данные и создавать файлы.",
   "codeInterpreterBrowserEngine": "Этот сервер выполняет код в веб-браузере, а Conduit этого пока не умеет.",
+  "codeInterpreterTerminalOn": "Сначала выключите терминал",
   "codeInterpreterUnavailable": "Недоступно для этого сервера, учётной записи или модели.",
   "folderProjectSettings": "Настройки папки",
   "folderProjectSettingsDescription": "Параметры по умолчанию для новых чатов в этой папке. Сервер применяет её знания и системный промпт к каждому чату в ней.",

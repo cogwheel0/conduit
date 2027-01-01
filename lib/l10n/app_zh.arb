@@ -4105,6 +4105,7 @@
   "codeInterpreter": "代码解释器",
   "codeInterpreterDescription": "在服务器上运行代码，以分析数据并生成文件。",
   "codeInterpreterBrowserEngine": "此服务器在网页浏览器中运行代码，Conduit 暂不支持。",
+  "codeInterpreterTerminalOn": "请先关闭终端",
   "codeInterpreterUnavailable": "此服务器、账户或模型不可用。",
   "folderProjectSettings": "文件夹设置",
   "folderProjectSettingsDescription": "此文件夹中新聊天的默认设置。服务器会对其中的每个聊天应用其知识库和系统提示词。",

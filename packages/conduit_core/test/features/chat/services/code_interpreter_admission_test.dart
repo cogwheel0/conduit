@@ -430,8 +430,9 @@ void main() {
             taggedFor: null,
             terminal: null,
           ),
+          // Without the terminal, it would not run either.
           'a terminal on a server on its browser engine': (
-            expected: CodeInterpreterBlock.terminalActive,
+            expected: CodeInterpreterBlock.unsupportedEngine,
             user: _member,
             model: null,
             serve: (s) => s.config = _serverConfig(engine: 'pyodide'),
@@ -575,6 +576,11 @@ void main() {
 
       session.selection.set(true);
       check(session.selected).isFalse();
+      // Its row stays in the menu, where the terminal was just turned on.
+      check(session.container.read(codeInterpreterOfferProvider)).equals((
+        selected: false,
+        block: CodeInterpreterBlock.terminalActive,
+      ));
 
       session.container.read(selectedTerminalIdProvider.notifier).clear();
       session.selection.set(true);
