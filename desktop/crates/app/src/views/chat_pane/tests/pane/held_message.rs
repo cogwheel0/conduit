@@ -446,10 +446,11 @@ fn a_folders_message_waits_for_the_first_list_too(cx: &mut TestAppContext) {
         vcx.run_until_parked();
         write(&pane, "Any herons?", vcx);
         press_send(&pane, vcx);
-        match folder_first {
-            true => folder.release(),
-            false => list.release(),
-        }
+        let (first, second) = match folder_first {
+            true => (folder, list),
+            false => (list, folder),
+        };
+        first.release();
         vcx.run_until_parked();
         assert_eq!(
             daemon.calls::<methods::TurnsSend>().len(),
@@ -461,10 +462,7 @@ fn a_folders_message_waits_for_the_first_list_too(cx: &mut TestAppContext) {
             vcx.debug_bounds("composer-sending").is_some(),
             "{case}, given up"
         );
-        match folder_first {
-            true => list.release(),
-            false => folder.release(),
-        }
+        second.release();
         vcx.run_until_parked();
         let sent = daemon.calls::<methods::TurnsSend>();
         assert_eq!(sent.len(), at + 1, "{case}");
