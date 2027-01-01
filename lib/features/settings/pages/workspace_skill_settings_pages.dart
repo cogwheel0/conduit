@@ -28,6 +28,7 @@ import '../settings_controller.dart';
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'workspace_access_settings_pages.dart';
+import 'workspace_item_delete.dart';
 import 'workspace_page_ids.dart';
 import 'workspace_settings_pages.dart' show workspaceSectionCapabilities;
 
@@ -874,11 +875,22 @@ class WorkspaceSkillSettingsPages extends SettingsPageModule {
   ) async {
     final summary = editor.summary;
     if (summary == null || editor.readOnly) return;
-    final ok = await _operate(l10n, editor, () => _notifier.delete(summary.id));
-    if (!ok) return;
+    if (editor.busy) return;
+    if (!_current(editor)) {
+      return _sessionEnded(l10n, editor, notSaved: true);
+    }
+    final session = editor.session!;
+    final deletion = _notifier.delete(summary.id);
     _editors.remove(editor.key);
     _access.forget(editor.key);
-    await _surface.closeDetail('$workspaceSkillPagePrefix${editor.key}');
+    await closeDeletedItem(
+      _surface,
+      l10n,
+      pageId: '$workspaceSkillPagePrefix${editor.key}',
+      name: summary.name,
+      deletion: deletion,
+      stillIn: () => session.isCurrent(_ref),
+    );
   }
 
   /// Fills a new skill from a Markdown file picked over Settings.

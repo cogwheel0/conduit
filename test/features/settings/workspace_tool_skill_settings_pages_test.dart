@@ -1366,9 +1366,7 @@ void main() {
     });
 
     testWidgets('a delete the server did not confirm, as another account '
-        'signed in, says it was not saved', (tester) async {
-      // Through the app's own provider: a session change it raises means a
-      // change taken, and an unconfirmed one must not read as one.
+        'signed in, is not told to that one', (tester) async {
       final server = _Server(false);
       api.dio.httpClientAdapter = server;
       final rig = await pump(tester, serverSkills: true);
@@ -1380,9 +1378,8 @@ void main() {
 
       check(server.writes)
           .deepEquals(['DELETE /api/v1/skills/id/skill-1/delete']);
-      await rig.open(_skill1);
-      check(rig.page(_skill1).announcement)
-          .equals(_l10n.workspaceEditorAccountChanged);
+      check(rig.closed).deepEquals([_skill1]);
+      expect(find.textContaining('Trail Planner'), findsNothing);
     });
 
     testWidgets('a duplicate refused after another account signed in makes '

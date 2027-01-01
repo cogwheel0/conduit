@@ -57,6 +57,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::leaving::Leaving;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::pressed::Pressed;
 use crate::stores::rpc::Rpc;
@@ -169,6 +170,7 @@ pub struct SectionList {
     pub loaded: bool,
     pub error: Option<String>,
     generation: u64,
+    leaving: Leaving<WorkspaceItem>,
 }
 
 impl Default for SectionList {
@@ -181,6 +183,7 @@ impl Default for SectionList {
             items: vec![],
             total: 0,
             has_more: false,
+            leaving: Leaving::default(),
             loading: false,
             loaded: false,
             error: None,
@@ -190,6 +193,11 @@ impl Default for SectionList {
 }
 
 impl SectionList {
+    /// Leaves out what is being deleted.
+    fn hide_leaving(&mut self) {
+        self.total -= self.leaving.hide(&mut self.items, |i| &i.id) as i64;
+    }
+
     /// The items in the order shown.
     pub fn shown(&self) -> Vec<WorkspaceItem> {
         let mut items = self.items.clone();
@@ -546,6 +554,7 @@ impl WorkspacePane {
                         let list = s.list(section);
                         list.items = items;
                         list.total = page.total;
+                        list.hide_leaving();
                         list.has_more = page.has_more;
                         list.loaded = true;
                         s.editor_follows_list(section, cx);
@@ -979,8 +988,27 @@ impl WorkspacePane {
         .detach();
     }
 
+    /// Deletes `id`: gone at once, with the page it is open on, and back in its place
+    /// where that is refused.
     fn delete(&mut self, section: WorkspaceSection, id: String, cx: &mut Context<Self>) {
-        let l10n = cx.l10n().clone();
+        let list = self.list(section);
+        let row = list.items.iter().find(|i| i.id == id);
+        let name = row.map_or_else(|| id.clone(), display_name);
+        if !list.leaving.leave(&id) {
+            return;
+        }
+        list.hide_leaving();
+        if self
+            .editors
+            .get(&section)
+            .is_some_and(|e| e.item_id(cx).as_deref() == Some(id.as_str()))
+        {
+            self.editors.remove(&section);
+        }
+        if self.selected.get(&section) == Some(&id) {
+            self.selected.remove(&section);
+        }
+        cx.notify();
         let call = self.rpc.call::<methods::WorkspaceDelete>(&WorkspaceRef {
             kind: kind_of(section),
             id: id.clone(),
@@ -992,22 +1020,16 @@ impl WorkspacePane {
                 // Another account's lists now: nothing of this one's.
                 _ if active_account(&s.stores, cx) != account => {}
                 Ok(_) => {
-                    s.toast(NoticeLevel::Success, deleted_text(section, &l10n), cx);
-                    if s.editors
-                        .get(&section)
-                        .is_some_and(|e| e.item_id(cx).as_deref() == Some(id.as_str()))
-                    {
-                        s.editors.remove(&section);
-                    }
-                    if s.selected.get(&section) == Some(&id) {
-                        s.selected.remove(&section);
-                    }
-                    s.list(section).items.retain(|i| i.id != id);
+                    s.list(section).leaving.gone(&id);
                     s.load(section, false, cx);
                 }
                 Err(e) => {
                     log::warn!("workspace.delete: {e}");
-                    s.toast(NoticeLevel::Error, editor::failure_text(&e, &l10n), cx);
+                    let list = s.list(section);
+                    list.total += list.leaving.back(&id, &mut list.items) as i64;
+                    let text = cx.l10n().delete_refused(&name);
+                    s.toast(NoticeLevel::Error, text, cx);
+                    cx.notify();
                 }
             });
         })
@@ -1278,17 +1300,6 @@ fn delete_spec(section: WorkspaceSection, name: &str, l: &L10n) -> SheetSpec {
         ),
     };
     SheetSpec::new(title, message, l.delete(), l.cancel()).destructive()
-}
-
-/// What a toast says once an item of `section` is gone.
-pub fn deleted_text(section: WorkspaceSection, l: &L10n) -> String {
-    match section {
-        WorkspaceSection::Models => l.desktop_workspace_model_deleted(),
-        WorkspaceSection::Knowledge => l.desktop_workspace_knowledge_deleted(),
-        WorkspaceSection::Prompts => l.desktop_workspace_prompt_deleted(),
-        WorkspaceSection::Tools => l.desktop_workspace_tool_deleted(),
-        WorkspaceSection::Skills => l.desktop_workspace_skill_deleted(),
-    }
 }
 
 // ── Drawing ────────────────────────────────────────────────────────────
@@ -1846,6 +1857,8 @@ pub fn toggled(on: bool) -> Toggled {
     if on { Toggled::True } else { Toggled::False }
 }
 
+#[cfg(test)]
+mod delete_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

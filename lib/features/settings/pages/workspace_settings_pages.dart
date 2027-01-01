@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher, Offset, Rect;
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -32,6 +31,7 @@ import '../../workspace/widgets/workspace_import_sheet.dart'
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'workspace_page_ids.dart';
+import 'workspace_share_origin.dart';
 import 'workspace_tool_settings_pages.dart' show workspaceToolIncompatibility;
 
 String workspaceSectionTitle(AppLocalizations l10n, WorkspaceSection section) =>
@@ -1150,19 +1150,6 @@ class WorkspaceSettingsPages extends SettingsPageModule {
     }
   }, failure: _saveFailed(l10n, section));
 
-  /// Where the share sheet opens from: the middle of the screen, as iPad
-  /// asks for an origin.
-  Rect? _shareOrigin() {
-    final view = PlatformDispatcher.instance.views.firstOrNull;
-    if (view == null) return null;
-    final size = view.physicalSize / view.devicePixelRatio;
-    return Rect.fromCenter(
-      center: size.center(Offset.zero),
-      width: 1,
-      height: 1,
-    );
-  }
-
   Future<void> _export(AppLocalizations l10n, WorkspaceSection section) async {
     if (_running.containsKey(section)) return;
     _running[section] = 'export';
@@ -1212,7 +1199,7 @@ class WorkspaceSettingsPages extends SettingsPageModule {
             .shareJson(
               filename: filename,
               data: payload,
-              sharePositionOrigin: _shareOrigin(),
+              sharePositionOrigin: workspaceShareOrigin(),
             );
       }
     } catch (error, stackTrace) {

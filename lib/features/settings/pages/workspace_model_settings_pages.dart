@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher, Offset, Rect;
 
 import 'package:conduit/features/settings/pages/workspace_editor_switch.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -27,7 +26,9 @@ import '../../workspace/widgets/workspace_access_grants.dart'
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'workspace_access_settings_pages.dart';
+import 'workspace_item_delete.dart';
 import 'workspace_page_ids.dart';
+import 'workspace_share_origin.dart';
 import 'workspace_settings_pages.dart'
     show workspaceExportControllerProvider, workspaceSectionCapabilities;
 import 'workspace_tags_section.dart';
@@ -1570,17 +1571,6 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
     }
   }
 
-  Rect? _shareOrigin() {
-    final view = PlatformDispatcher.instance.views.firstOrNull;
-    if (view == null) return null;
-    final size = view.physicalSize / view.devicePixelRatio;
-    return Rect.fromCenter(
-      center: size.center(Offset.zero),
-      width: 1,
-      height: 1,
-    );
-  }
-
   Future<void> _exportOne(
     AppLocalizations l10n,
     WorkspaceModelEditor editor,
@@ -1596,7 +1586,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
           .shareJson(
             filename: state.draft.id.isEmpty ? 'model' : state.draft.id,
             data: [state.draft.toForm().toJson()],
-            sharePositionOrigin: _shareOrigin(),
+            sharePositionOrigin: workspaceShareOrigin(),
           );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -1615,19 +1605,20 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
     AppLocalizations l10n,
     WorkspaceModelEditor editor,
   ) async {
-    final state = editor.state!;
-    final id = state.draft.id;
-    if (!state.writeAccess || id.isEmpty) return;
-    await _operate(
+    final WorkspaceModelEditorState(:draft, :writeAccess) = editor.state!;
+    if (!writeAccess || draft.id.isEmpty) return;
+    if (editor.busy || !_current(editor)) return;
+    final session = editor.session!;
+    final deletion = _notifier.delete(draft.id);
+    _editors.remove(editor.key)?.dispose();
+    _access.forget(editor.key);
+    await closeDeletedItem(
+      _surface,
       l10n,
-      editor,
-      () => _notifier.delete(id),
-      failure: l10n.workspaceModelSaveFailed,
-      done: () async {
-        _editors.remove(editor.key)?.dispose();
-        _access.forget(editor.key);
-        await _surface.closeDetail('$workspaceModelPagePrefix${editor.key}');
-      },
+      pageId: '$workspaceModelPagePrefix${editor.key}',
+      name: draft.name,
+      deletion: deletion,
+      stillIn: () => session.isCurrent(_ref),
     );
   }
 
