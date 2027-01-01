@@ -1485,7 +1485,11 @@ impl ChatStore {
     /// there too, unless the daemon offers the queue then: to a Direct model it
     /// would go at once.
     pub fn queue_offered(&self) -> bool {
-        self.queue.offer && (self.is_streaming() || self.answer_queued() || self.question_held())
+        self.queue.offer
+            && (self.is_streaming()
+                || self.told_of()
+                || self.answer_queued()
+                || self.question_held())
     }
 
     /// The newest message is a question the server holds until a reply

@@ -192,6 +192,18 @@ fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
                 kept && store.read_with(cx, |s, _| !s.stoppable())
             },
         ),
+        (
+            "a message written while only the daemon's word stands",
+            |daemon, cx| {
+                now(daemon, answered("Done.", false), facts(false, false));
+                let (store, _) = open(daemon, "c1", cx);
+                let before = store.read_with(cx, |s, _| s.queue_offered());
+                let mut told = facts(true, true);
+                told.offer = true;
+                hears(&store, Event::QueueChanged(told), cx);
+                !before && store.read_with(cx, |s, _| s.queue_offered())
+            },
+        ),
         ("the hand-over to the message that waits", |daemon, cx| {
             let store = running(daemon, cx);
             daemon.returns::<methods::ChatsGet>(queued_answer());
