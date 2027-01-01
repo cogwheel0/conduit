@@ -140,10 +140,11 @@ impl ApprovalsView {
             ),
             // Sent too late: Hermes had its answer from elsewhere, or gave up.
             cx.subscribe(&stores.ui_requests, move |this, _, e, cx| {
-                if !this.quick_ask && matches!(e, UiRequestsEvent::HermesSettledElsewhere) {
+                if let (false, UiRequestsEvent::HermesSettledElsewhere(opened)) =
+                    (this.quick_ask, e)
+                {
                     let text = cx.l10n().hermes_clarify_already_settled();
-                    let opened = of.hermes_admin.read(cx).opened();
-                    tell(&of, &opened, conduit_protocol::NoticeLevel::Info, text, cx);
+                    tell(&of, opened, conduit_protocol::NoticeLevel::Info, text, cx);
                 }
             }),
         ];
@@ -515,9 +516,10 @@ impl ApprovalsView {
         if self.waiting(request_id, cx).is_none() {
             return;
         }
-        self.stores
-            .ui_requests
-            .update(cx, |u, cx| u.answer_hermes(request_id, answers, value, cx));
+        let opened = self.stores.hermes_admin.read(cx).opened();
+        (self.stores.ui_requests).update(cx, |u, cx| {
+            u.answer_hermes(request_id, answers, value, opened, cx)
+        });
         cx.notify();
     }
 
