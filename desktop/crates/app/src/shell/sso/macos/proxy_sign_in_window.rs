@@ -13,7 +13,8 @@ use gpui_kit::{
 };
 use gpui_webview::WebView;
 
-use super::{SsoWindow, close, cookies_sent_to, tailscale_proxy};
+use super::sso_window::SsoWindow;
+use super::{close, cookies_sent_to, tailscale_proxy};
 use crate::shell::sso::NoPage;
 use crate::shell::sso::attempt::Attempt;
 use crate::shell::sso::proxy_sign_in::{Account, ProxyWindow, Reports, sign_in};
@@ -119,6 +120,7 @@ fn run_with_rule(
         let commits = tailscale_proxy::Commits::default();
         let seen = commits.clone();
         let stopped = commits.1.clone();
+        let new_windows = stopped.new_windows.clone();
         let server = server_url.clone();
         let origin = origin_of(&server_url);
         // Caught once: a second callback (a page sending it twice) is no
@@ -128,6 +130,7 @@ fn run_with_rule(
             // A fresh, non-persistent store: what the sign-in leaves goes
             // with the window.
             .with_incognito(true)
+            .with_new_window_req_handler(new_windows.handler())
             .with_navigation_handler(move |url: String| {
                 let prefix = nav_prefix.lock().ok().and_then(|p| p.clone());
                 let Some(prefix) = prefix else {
@@ -175,11 +178,7 @@ fn run_with_rule(
             );
             webview
         });
-        cx.new(|_| SsoWindow {
-            title: title.clone().into(),
-            webview,
-            _closed: closed_tx,
-        })
+        cx.new(|cx| SsoWindow::new(&title, webview, &new_windows, closed_tx, cx))
     });
     let (handle, view): (AnyWindowHandle, Entity<SsoWindow>) = match opened {
         Ok(opened) => opened,

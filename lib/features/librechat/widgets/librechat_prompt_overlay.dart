@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show kLibreChatPendingActionKey;
+    show HermesDecisionAnswerOutcome, kLibreChatPendingActionKey;
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart'
     show HermesDecisionKind;
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
@@ -14,6 +14,7 @@ import 'package:conduit_core/models/chat_message.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../chat/services/tailscale_held_answer.dart';
 import '../../hermes/widgets/hermes_decision_card.dart';
@@ -122,12 +123,25 @@ final class _LibreChatComposerPromptOverlayState
 
   /// Takes an answer through the controller, showing it going out and what
   /// came of it.
-  Future<LibreChatPauseStep> _take(Future<LibreChatPauseStep> step) async {
+  Future<LibreChatPauseStep> _take(
+    Future<LibreChatPauseStep> step, {
+    bool again = false,
+  }) async {
     setState(() {});
     final result = await step;
-    if (mounted) setState(() {});
+    if (!mounted) return result;
+    setState(() {});
+    if (result == LibreChatPauseStep.settled && !again) {
+      UiUtils.showMessage(
+        context,
+        AppLocalizations.of(context)!.hermesClarifyAlreadySettled,
+        isError: true,
+      );
+    }
     return result;
   }
+
+  void _sendAgain() => _take(_pause.sendAgain(), again: true);
 
   Widget _approvalCard(LibreChatToolCard card, AppLocalizations l10n) {
     final request = card.request;
@@ -142,6 +156,8 @@ final class _LibreChatComposerPromptOverlayState
           ? null
           : description,
       sending: _pause.sending,
+      unsure: _pause.unsure,
+      onSendAgain: _sendAgain,
       onDecision: (decision) {
         if (_pause.sending) return;
         _take(_pause.decide(card.id, decision));
@@ -164,16 +180,24 @@ final class _LibreChatComposerPromptOverlayState
       choices: [for (final choice in card.choices) choice.label],
       multiSelect: card.multiSelect,
       onSubmit: (value) async {
-        if (_pause.sending) return false;
-        final step = await _take(
-          _pause.answer(card.id, card.answerFor(value)),
+        if (_pause.sending) return HermesDecisionAnswerOutcome.failed;
+        return _outcome(
+          await _take(_pause.answer(card.id, card.answerFor(value))),
         );
-        return step == LibreChatPauseStep.next ||
-            step == LibreChatPauseStep.sent;
       },
+      onSendAgain: () async =>
+          _outcome(await _take(_pause.sendAgain(), again: true)),
     );
   }
 }
+
+HermesDecisionAnswerOutcome _outcome(LibreChatPauseStep step) => switch (step) {
+  LibreChatPauseStep.next ||
+  LibreChatPauseStep.sent => HermesDecisionAnswerOutcome.answered,
+  LibreChatPauseStep.unsure => HermesDecisionAnswerOutcome.unsure,
+  LibreChatPauseStep.settled => HermesDecisionAnswerOutcome.settled,
+  _ => HermesDecisionAnswerOutcome.failed,
+};
 
 /// One paused tool call: the decisions LibreChat allows for it, in the
 /// server's order. Approve and Deny answer at once; Edit asks for the
@@ -185,6 +209,8 @@ final class _LibreChatApprovalCard extends StatefulWidget {
     required this.question,
     required this.description,
     required this.sending,
+    required this.unsure,
+    required this.onSendAgain,
     required this.onDecision,
   });
 
@@ -192,6 +218,8 @@ final class _LibreChatApprovalCard extends StatefulWidget {
   final String question;
   final String? description;
   final bool sending;
+  final bool unsure;
+  final VoidCallback onSendAgain;
   final void Function(LibreChatToolDecisionInput decision) onDecision;
 
   @override
@@ -201,6 +229,9 @@ final class _LibreChatApprovalCard extends StatefulWidget {
 final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
   /// Edit or respond while its field is open, else null.
   LibreChatToolDecision? _composing;
+
+  /// The decision last pressed.
+  LibreChatToolDecision? _given;
   late final TextEditingController _edited = TextEditingController(
     text: widget.card.editableArguments,
   );
@@ -218,6 +249,7 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
     switch (decision) {
       case LibreChatToolDecision.approve:
       case LibreChatToolDecision.reject:
+        _given = decision;
         widget.onDecision(LibreChatToolDecisionInput(decision));
       case LibreChatToolDecision.edit:
       case LibreChatToolDecision.respond:
@@ -234,6 +266,7 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
       setState(() => _editInvalid = true);
       return;
     }
+    _given = LibreChatToolDecision.edit;
     widget.onDecision(
       LibreChatToolDecisionInput(
         LibreChatToolDecision.edit,
@@ -245,6 +278,7 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
   void _sendResponse() {
     final text = _response.text.trim();
     if (text.isEmpty) return;
+    _given = LibreChatToolDecision.respond;
     widget.onDecision(
       LibreChatToolDecisionInput(
         LibreChatToolDecision.respond,
@@ -271,6 +305,21 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
         ? null
         : widget.card.argumentsText;
     final allowed = widget.card.allowed.toSet();
+    final given = _given;
+    if (given != null && (sending || widget.unsure)) {
+      return ComposerPromptAnswered(
+        title: l10n.hermesApprovalRequired,
+        answer: [
+          widget.question,
+          if (given == LibreChatToolDecision.respond)
+            _response.text.trim()
+          else
+            _label(l10n, given),
+        ].join('\n'),
+        unsure: widget.unsure,
+        onSendAgain: widget.onSendAgain,
+      );
+    }
     return ComposerPromptSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

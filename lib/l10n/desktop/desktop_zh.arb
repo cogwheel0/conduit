@@ -316,6 +316,8 @@
   "desktopSsoFailed": "单点登录失败。请重试。",
   "desktopWebSignInNotFinished": "登录未完成。请重试。",
   "desktopSignInPageNotLoaded": "无法加载登录页面。请检查网络连接和服务器地址，然后重试。",
+  "desktopSignInPageBlocked": "Conduit 阻止了此登录的一个页面：{address}",
+  "desktopSignInNoSecondWindow": "Conduit 不会为登录打开第二个窗口：{address}",
   "desktopPastedTokenRetired": "此服务器不再接受粘贴的令牌。请选择其他登录方式。",
   "desktopUseDifferentServer": "使用其他服务器",
   "desktopWrongCredentials": "电子邮件或密码不匹配。请重试。",

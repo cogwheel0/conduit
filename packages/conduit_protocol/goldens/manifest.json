@@ -431,6 +431,7 @@
   "fileLinkRef": "FileLinkRef",
   "fileLinkTarget": "FileLinkTarget",
   "folderAutomationDto": "FolderAutomationDto",
+  "folderChangeRefused": "FolderChangeRefused",
   "folderContents": "FolderContents",
   "folderCreated": "FolderCreated",
   "folderDraftModel": "FolderDraftModel",

@@ -27,6 +27,7 @@ import 'speech.dart';
 import 'apple.dart';
 import 'location.dart';
 import 'calls.dart';
+import 'folders.dart';
 import 'voice.dart';
 import 'workspace.dart';
 
@@ -74,6 +75,11 @@ abstract final class ConduitEventSpecs {
   static const chatsChangeRefused = ConduitEventSpec<ChatChangeRefused>(
     ConduitEvents.chatsChangeRefused,
     payload: ChatChangeRefused.fromJson,
+    scoped: false,
+  );
+  static const foldersChangeRefused = ConduitEventSpec<FolderChangeRefused>(
+    ConduitEvents.foldersChangeRefused,
+    payload: FolderChangeRefused.fromJson,
     scoped: false,
   );
   static const chatsOpenChanged = ConduitEventSpec<OpenChat>(
@@ -345,6 +351,7 @@ abstract final class ConduitEventSpecs {
         turnFinished,
         chatsChanged,
         chatsChangeRefused,
+        foldersChangeRefused,
         chatsOpenChanged,
         accountsChanged,
         serversChanged,

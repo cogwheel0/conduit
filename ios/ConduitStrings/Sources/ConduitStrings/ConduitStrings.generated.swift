@@ -2297,7 +2297,7 @@ extension ConduitStrings {
         "libreChatApprovalRespond": .text("Répondre"),
         "libreChatApprovalArguments": .text("Arguments (JSON)"),
         "libreChatQuestionProgress": .format("Question %1$ld sur %2$ld"),
-        "libreChatAnswerFailed": .text("Impossible d’envoyer ta réponse. Réessaie."),
+        "libreChatAnswerFailed": .text("Impossible d’envoyer votre réponse. Réessayez."),
         "workspaceModelInvalidJson": .text("Saisissez un objet JSON valide."),
         "validationMissingRequired": .text("Veuillez remplir tous les champs obligatoires."),
         "tools": .text("Outils"),

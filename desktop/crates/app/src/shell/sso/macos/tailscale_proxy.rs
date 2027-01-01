@@ -120,6 +120,7 @@ impl Commits {
     pub fn saw(&self, event: &wry::PageLoadEvent) {
         if matches!(event, wry::PageLoadEvent::Started) {
             self.0.set(true);
+            self.1.new_windows.page_shown();
         }
     }
 }
@@ -145,9 +146,7 @@ pub(super) fn follow(
 ) {
     let refuse = Refuse::new(refuse);
     let failed = refuse.clone();
-    let failures = load_failure::tell(webview, commits.1.clone(), move || {
-        failed.with(NoPage::NotLoaded)
-    });
+    let failures = load_failure::tell(webview, commits.1.clone(), move |why| failed.with(why));
     let shown = std::cell::RefCell::new(shown);
     let target = target_url.clone();
     let take = move |webview: &mut gpui_webview::WebView,
@@ -190,7 +189,11 @@ impl Refuse {
 
     fn with(&self, why: NoPage) {
         if let Some(refuse) = self.0.take() {
-            log::warn!("sso: the window ends: {why:?}");
+            // A blocked page's host is the user's own business.
+            match &why {
+                NoPage::Blocked(_) => log::warn!("sso: the window ends: a page was blocked"),
+                _ => log::warn!("sso: the window ends: {why:?}"),
+            }
             let _ = refuse.send(why);
         }
     }

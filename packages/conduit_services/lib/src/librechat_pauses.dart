@@ -89,6 +89,12 @@ Future<LibreChatPauseOutcome> answerLibreChatPause(
     switch (step) {
       case LibreChatPauseStep.sent:
         return LibreChatPauseOutcome.resumed;
+      case LibreChatPauseStep.settled:
+        return LibreChatPauseOutcome.left;
+      case LibreChatPauseStep.unsure:
+        pause.answerAnew();
+        problem = null;
+        typed = null;
       case LibreChatPauseStep.next ||
           LibreChatPauseStep.failed ||
           LibreChatPauseStep.stale ||

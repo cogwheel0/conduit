@@ -228,6 +228,8 @@ pub enum WebSignInOutcome {
     ServersUnread,
     /// As [`super::SsoOutcome::NotLoaded`].
     NotLoaded,
+    /// As [`super::SsoOutcome::Blocked`].
+    Blocked(String),
     Failed(String),
 }
 
@@ -236,6 +238,7 @@ impl From<super::NoPage> for WebSignInOutcome {
         match why {
             super::NoPage::ServersUnread => Self::ServersUnread,
             super::NoPage::NotLoaded => Self::NotLoaded,
+            super::NoPage::Blocked(host) => Self::Blocked(host),
             super::NoPage::Rule(why) => Self::Failed(why),
         }
     }
