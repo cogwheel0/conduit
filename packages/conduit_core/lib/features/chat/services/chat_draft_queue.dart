@@ -248,6 +248,12 @@ final activeChatDraftQueueProvider = Provider<ChatDraftQueue?>(
 ChatDraftQueue? _activeChatDraftQueue(Ref ref) =>
     _queueForActive(ref.watch, ref.watch(chatDraftQueueProvider));
 
+/// Whether the conversation on screen has a message waiting to be sent.
+final activeChatHasDraftsProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(activeChatDraftQueueProvider)?.drafts.isNotEmpty ?? false,
+);
+
 final chatDraftQueueProvider =
     NotifierProvider<ChatDraftQueueController, List<ChatDraftQueue>>(
       ChatDraftQueueController.new,

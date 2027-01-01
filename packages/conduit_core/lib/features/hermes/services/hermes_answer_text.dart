@@ -288,11 +288,12 @@ String answerWordsAlone(
   required String? chatId,
   required String? model,
   bool streaming = false,
-}) => _isOfHermes(chatId, model)
+}) => isAnswerOfHermes(chatId, model)
     ? readableHermesLines(text, streaming: streaming)
     : text;
 
-bool _isOfHermes(String? chatId, String? model) =>
+/// Whether an answer by [model] in chat [chatId] is Hermes's.
+bool isAnswerOfHermes(String? chatId, String? model) =>
     (chatId?.startsWith(kHermesSessionConversationIdPrefix) ?? false) ||
     (model?.startsWith(kHermesModelIdPrefix) ?? false);
 
@@ -311,7 +312,7 @@ String answerWithThoughts(
   bool streaming = false,
 }) {
   final thoughts = hermesThoughtsOf(metadata);
-  if (!shown || thoughts.isEmpty || !_isOfHermes(chatId, model)) {
+  if (!shown || thoughts.isEmpty || !isAnswerOfHermes(chatId, model)) {
     return answerWordsAlone(
       text,
       chatId: chatId,
