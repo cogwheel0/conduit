@@ -220,8 +220,9 @@ final _accountConnectionsUnreadProvider = Provider<bool>((ref) {
     final kept = ref.watch(openWebUiDirectConnectionsProvider);
     return kept.isLoading || kept.hasError;
   }
-  return ref.watch(backendConfigProvider).value?.enableDirectConnections ??
-      true;
+  // Open WebUI 0.13.4 and later keep none, and leave this out.
+  final config = ref.watch(backendConfigProvider).value;
+  return config == null || (config.enableDirectConnections ?? false);
 });
 
 /// The Hermes model that new chats start on: the Default Model in Settings while

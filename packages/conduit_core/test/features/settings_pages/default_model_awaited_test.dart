@@ -176,6 +176,47 @@ void main() {
     }
   }
 
+  fakeTimeTest('a default that is gone is awaited only until the configuration '
+      'is there, where that says nothing of Direct connections', () async {
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        isAuthLoadingProvider2.overrideWithValue(false),
+        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        modelsProvider.overrideWith(_Listed.new),
+        backendConfigProvider.overrideWithBuild(
+          (_, _) => Future.delayed(
+            const Duration(seconds: 1),
+            // As Open WebUI 0.14.3 has it, which keeps none.
+            () => BackendConfig.fromJson(const {
+              'version': '0.14.3',
+              'features': {'tether': true, 'enable_folders': true},
+            }),
+          ),
+        ),
+        openWebUiDirectConnectionsAvailableProvider.overrideWithValue(false),
+        appSettingsProvider.overrideWithValue(
+          const AppSettings(defaultModel: 'harbour-desk'),
+        ),
+        directModelDiscoveryProvider.overrideWithBuild(
+          (_, _) async => DirectModelDiscoveryState(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(defaultModelAwaitedProvider, (_, _) {});
+    bool awaited() => container.read(defaultModelAwaitedProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    check(awaited()).isTrue();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    check(awaited()).isFalse();
+  });
+
   final cove = DirectModelId.encode('shed', 'cove');
   for (final (what, before, refreshed) in [
     ('as its first list is asked for again', null, true),
