@@ -45,6 +45,9 @@ class _ArtifactsListTabState extends ConsumerState<ArtifactsListTab>
   /// Deleted with the press. One whose delete is refused is back in its place.
   final Set<String> _going = {};
 
+  /// Not while another tab is shown: this one is kept under it.
+  bool _onScreen = true;
+
   @override
   SidebarTabId get sidebarTabId => SidebarTabId.notes;
 
@@ -67,6 +70,12 @@ class _ArtifactsListTabState extends ConsumerState<ArtifactsListTab>
       // Kept from an earlier look: nothing tells of what was made since.
       if (known) unawaited(_list.refresh());
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _onScreen = TickerMode.valuesOf(context).enabled;
   }
 
   @override
@@ -94,7 +103,7 @@ class _ArtifactsListTabState extends ConsumerState<ArtifactsListTab>
       this,
       ref,
       MadeArtifact(id: artifact.id, title: artifact.title),
-      shows: () => !_going.contains(artifact.id),
+      shows: () => _onScreen && !_going.contains(artifact.id),
     ),
   );
 

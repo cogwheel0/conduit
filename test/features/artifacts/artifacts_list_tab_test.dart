@@ -10,7 +10,6 @@ import 'package:conduit/features/notes/providers/notes_providers.dart';
 import 'package:conduit/features/notes/widgets/notes_list_tab.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
-import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
@@ -36,6 +35,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/attached_router.dart';
+
 String _id(int n) =>
     '0b6f2c1e-6a53-4f0e-8f55-${n.toRadixString(16).padLeft(12, '0')}';
 
@@ -45,7 +46,7 @@ SavedArtifact _artifact(int n, String title, {bool own = true}) =>
       title: title,
       ownerId: own ? 'wren' : 'heron',
       ownerName: own ? 'Wren' : 'Heron',
-      updatedAt: DateTime.utc(2026, 12, 20, 12),
+      updatedAt: DateTime(2026, 12, 20, 12),
     );
 
 typedef _Asked = ({String query, SavedArtifactsShown shown, int page});
@@ -119,6 +120,7 @@ void main() {
   late ProviderContainer container;
   late TextEditingController search;
   late List<String> opened;
+  Completer<void>? opens;
 
   setUp(() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -130,6 +132,7 @@ void main() {
     search = TextEditingController();
     addTearDown(search.dispose);
     opened = [];
+    opens = null;
   });
 
   Future<AppLocalizations> pump(
@@ -163,6 +166,7 @@ void main() {
           bridge,
         }) async {
           opened.add(artifact.id);
+          await opens?.future;
           return ArtifactPage(
             document: '<p>Tides</p>',
             baseUrl: 'https://embed.conduit.local/',
@@ -246,6 +250,32 @@ void main() {
     await tester.pumpAndSettle();
     check(opened).deepEquals([_id(2)]);
     check(find.byType(ArtifactPageView).evaluate()).length.equals(1);
+  }, variant: _iPhone);
+
+  testWidgets('a page that comes once another tab is shown does not open', (
+    tester,
+  ) async {
+    server.all = [_artifact(1, 'Tide table')];
+    opens = Completer<void>();
+    final shown = ValueNotifier(true);
+    addTearDown(shown.dispose);
+    await pump(
+      tester,
+      shows: ValueListenableBuilder(
+        valueListenable: shown,
+        builder: (_, enabled, child) =>
+            TickerMode(enabled: enabled, child: child!),
+        child: ArtifactsListTab(searchController: search),
+      ),
+    );
+    await tester.tap(find.text('Tide table'));
+    await tester.pump();
+    check(opened).deepEquals([_id(1)]);
+    shown.value = false;
+    await tester.pump();
+    opens!.complete();
+    await tester.pumpAndSettle();
+    check(find.byType(ArtifactPageView).evaluate()).isEmpty();
   }, variant: _iPhone);
 
   testWidgets('a deleted one is gone with the press, and back in its place '
@@ -341,7 +371,7 @@ void main() {
       routes: [GoRoute(path: '/', builder: (_, _) => const SizedBox())],
     );
     addTearDown(router.dispose);
-    NavigationService.attachRouter(router);
+    attachRouterForTest(router);
     server.all = [_artifact(1, 'Tide table')];
     final l10n = await pump(
       tester,
