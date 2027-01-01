@@ -32,6 +32,7 @@ use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::stores::composer::search::fold;
 use crate::stores::leaving::Leaving;
 use crate::stores::navigation::WorkspaceSection;
 use crate::stores::rpc::Rpc;
@@ -47,18 +48,41 @@ pub fn command_is_valid(command: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// A command from a prompt's name, while the command is untouched (the
-/// phone fills it the same way): lower case, spaces to hyphens, the rest
-/// left out. The daemon checks what is saved.
+/// `name` in lower case with the plain letter in place of an accented one, for an id
+/// that takes ASCII only. Also those that are letters of their own to a search.
+pub(super) fn plain_letters(name: &str) -> String {
+    let mut plain = String::with_capacity(name.len());
+    for letter in fold(name.trim()).chars() {
+        match letter {
+            'æ' => plain.push_str("ae"),
+            'œ' => plain.push_str("oe"),
+            'ø' => plain.push('o'),
+            'ł' => plain.push('l'),
+            'đ' => plain.push('d'),
+            'ı' => plain.push('i'),
+            _ => plain.push(letter),
+        }
+    }
+    plain
+}
+
+/// A command from a prompt's name, while the command is untouched, and an id from a
+/// model's or a skill's, as the core makes them (`WorkspacePromptCommand.slugify`):
+/// lower case, spaces to hyphens, the rest left out. Empty where no letter or digit is
+/// left. The daemon checks what is saved.
 pub fn command_from_name(name: &str) -> String {
-    name.trim()
-        .to_lowercase()
+    let command: String = plain_letters(name)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join("-")
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-        .collect()
+        .collect();
+    if command.contains(|c: char| c.is_ascii_alphanumeric()) {
+        command
+    } else {
+        String::new()
+    }
 }
 
 /// What the form holds, for the edits check.
@@ -1151,6 +1175,9 @@ impl Render for PromptEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared_cases::{cases, same, str_at, verdict};
+
+    const IDS: &str = "workspace_ids.json";
 
     /// Update Details saves the name, command and tags: words changed
     /// beside them stay, still to save.
@@ -1379,7 +1406,15 @@ mod tests {
 
     #[test]
     fn a_name_fills_the_command_until_one_is_typed() {
-        assert_eq!(command_from_name("  Trail Notes 2 "), "trail-notes-2");
-        assert_eq!(command_from_name("Ünïcode & more"), "ncode--more");
+        let results = cases(IDS)
+            .iter()
+            .map(|case| {
+                let fields = case.take(&["typed", "id", "toolId"]);
+                let typed = str_at(fields, "typed").expect("a name");
+                let id = str_at(fields, "id").expect("an id").to_string();
+                (case.name.clone(), same(command_from_name(typed), id))
+            })
+            .collect();
+        verdict(IDS, results, &[]);
     }
 }
