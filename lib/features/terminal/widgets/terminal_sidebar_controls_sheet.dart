@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:conduit/features/terminal/widgets/terminal_pick.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -105,7 +106,8 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
       ),
       rethrowErrors: true,
     );
-    _applyNativeTerminalControlsResult(container, result?.actionId);
+    if (!context.mounted) return true;
+    _applyNativeTerminalControlsResult(context, container, result?.actionId);
     return true;
   }
 
@@ -179,11 +181,12 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
     return true;
   }
 
-  _applyNativeTerminalControlsResult(container, result?.actionId);
+  _applyNativeTerminalControlsResult(context, container, result?.actionId);
   return true;
 }
 
 void _applyNativeTerminalControlsResult(
+  BuildContext context,
   ProviderContainer container,
   String? actionId,
 ) {
@@ -209,7 +212,10 @@ void _applyNativeTerminalControlsResult(
     );
     if (server != null) {
       unawaited(
-        container.read(terminalSelectionControllerProvider).select(server),
+        sayTerminalPickRefused(
+          context,
+          container.read(terminalSelectionControllerProvider).select(server),
+        ),
       );
     }
     return;
@@ -286,7 +292,12 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
                     final server = servers.firstWhere(
                       (s) => s.selectionId == id,
                     );
-                    unawaited(controller.select(server));
+                    unawaited(
+                      sayTerminalPickRefused(
+                        context,
+                        controller.select(server),
+                      ),
+                    );
                     closeSheet();
                   },
                 ),

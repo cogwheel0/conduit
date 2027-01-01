@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:conduit/features/terminal/widgets/terminal_pick.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
@@ -380,9 +383,12 @@ class _ComposerAttachmentKeyboardState
           : server.subtitle,
       value: selectedTerminalId == server.selectionId,
       enabled: folderMachine?.fixed != true,
-      onChanged: (_) async {
-        await ref.read(terminalSelectionControllerProvider).toggle(server);
-      },
+      onChanged: (_) => unawaited(
+        sayTerminalPickRefused(
+          context,
+          ref.read(terminalSelectionControllerProvider).toggle(server),
+        ),
+      ),
     );
     final deviceTerminals = <TerminalServerInfo>[
       for (final server
