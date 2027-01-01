@@ -158,7 +158,7 @@ fn a_note_found_missing_stops_its_recording(cx: &mut gpui_kit::TestAppContext) {
             }),
             serde_json::json!({ "insert": "\n" }),
         ];
-        Ok(serde_json::to_value(NoteResult { note: Some(detail) }).unwrap())
+        Ok(serde_json::to_value(conduit_protocol::NoteResult { note: Some(detail) }).unwrap())
     });
     pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
     vcx.run_until_parked();
@@ -896,6 +896,76 @@ fn a_deleted_note_goes_once_its_recorder_has_ended(cx: &mut gpui_kit::TestAppCon
     drop(pane);
     vcx.run_until_parked();
     assert!(left.upgrade().is_none(), "the pane stays");
+}
+
+/// A pane kept for its recording never takes another account's copy of a shared note:
+/// its next save would put that one's words there, on that one's base.
+#[gpui_kit::test]
+fn a_kept_pane_takes_no_other_accounts_copy(cx: &mut gpui_kit::TestAppContext) {
+    use std::sync::{Arc, Mutex};
+
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    in_charge(&stores, "a", vcx);
+    let active = Arc::new(Mutex::new("a"));
+    let copies = active.clone();
+    daemon.on::<methods::NotesGet>(move |p| {
+        let active = *copies.lock().unwrap();
+        // conduitd's rule: one that names its account gets its own copy or none.
+        if p["accountId"].as_str().is_some_and(|of| of != active) {
+            let mut refused = conduit_daemon::protocol::error("auth.sessionExpired", "another");
+            refused.args.insert("reason".into(), "account".into());
+            return Err(refused);
+        }
+        let detail = bench::detail("n1", "main", &format!("The copy of {active}"));
+        Ok(serde_json::to_value(conduit_protocol::NoteResult { note: Some(detail) }).unwrap())
+    });
+    daemon.on::<methods::NotesSave>(|_| {
+        Ok(serde_json::to_value(bench::detail("n1", "main", "kept")).unwrap())
+    });
+    let open = |item: AreaItem, vcx: &mut gpui_kit::VisualTestContext| {
+        stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
+        vcx.run_until_parked();
+    };
+    open(AreaItem::AllNotes, vcx);
+    open(AreaItem::Note("n1".into()), vcx);
+    let pane = bench::pane(&area, vcx);
+    let text = |vcx: &mut gpui_kit::VisualTestContext| {
+        pane.read_with(vcx, |p, cx| p.editor.read(cx).doc.plain_text())
+    };
+    assert!(text(vcx).contains("The copy of a"), "{}", text(vcx));
+
+    let _storing = daemon.hold::<methods::NotesAddRecording>();
+    pane.update(vcx, |p, cx| {
+        p.keep_recording(bench::take(p, "main", cx), cx)
+    });
+    open(AreaItem::AllNotes, vcx);
+    *active.lock().unwrap() = "b";
+    in_charge(&stores, "b", vcx);
+    let reads = daemon.calls::<methods::NotesGet>().len();
+    pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+    vcx.run_until_parked();
+    assert_eq!(
+        daemon.calls::<methods::NotesGet>().len(),
+        reads + 1,
+        "asked"
+    );
+
+    *active.lock().unwrap() = "a";
+    in_charge(&stores, "a", vcx);
+    open(AreaItem::Note("n1".into()), vcx);
+    assert_eq!(bench::pane(&area, vcx), pane, "the one that was kept");
+    pane.update(vcx, |p, cx| {
+        p.editor.update(cx, |e, cx| e.insert_text("Cairn ", cx));
+        p.save_now(cx);
+    });
+    vcx.run_until_parked();
+    let saves = daemon.calls::<methods::NotesSave>();
+    let sent = saves.last().expect("a save");
+    for what in ["ops", "baseOps"] {
+        let text = sent[what].to_string();
+        assert!(text.contains("The copy of a"), "{what}: {text}");
+    }
 }
 
 /// What a pane asks about its note names the note's account, which another may have in
