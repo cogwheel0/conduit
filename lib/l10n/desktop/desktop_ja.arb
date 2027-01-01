@@ -207,7 +207,6 @@
   "desktopHermesMcpTestFailed": "{name} に接続できませんでした。",
   "desktopHermesMcpActionFailed": "MCP サーバーを変更できませんでした。",
   "desktopHermesMcpAdded": "{name} を追加しました。",
-  "desktopHermesMcpRemoved": "{name} を削除しました。",
   "desktopHermesMcpKeySaved": "{name} の API キーを保存しました。",
   "desktopHermesMcpSignedIn": "{name} にサインインしました。",
   "desktopHermesMcpSignInFailed": "{name} にサインインできませんでした。",

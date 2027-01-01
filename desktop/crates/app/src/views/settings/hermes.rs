@@ -1006,25 +1006,8 @@ pub fn choose(stores: &Stores, menu: &str, value: &str, window: &mut Window, cx:
                     {
                         return;
                     }
-                    let l = cx.l10n().clone();
-                    let rpc = stores.connection.read(cx).rpc();
-                    let call = rpc.call::<methods::HermesMcpRemove>(&HermesMcpRef {
-                        name: name.clone(),
-                        connection: opened.connection.clone(),
-                    });
-                    let toasts = stores.toasts.clone();
-                    let ticket = stores.hermes_admin.update(cx, |a, _| a.ask_mcp());
-                    hermes_admin::act(
-                        &stores,
-                        call,
-                        l.desktop_hermes_mcp_action_failed(),
-                        move |a, servers, cx| {
-                            a.answer_mcp(ticket, servers, cx);
-                            let text = cx.l10n().desktop_hermes_mcp_removed(&name);
-                            toasts.update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
-                        },
-                        cx,
-                    );
+                    let admin = stores.hermes_admin.clone();
+                    admin.update(cx, |a, cx| a.remove_mcp(&stores, &name, cx));
                 });
             })
             .detach();

@@ -28,8 +28,9 @@ use conduit_protocol::{
     Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesGatewayFallbacksSet,
     HermesGatewayModelChoiceDto, HermesGatewayModelSet, HermesGatewayTaskSet,
     HermesGatewayTasksReset, HermesJobDto, HermesJobNotice, HermesJobRef, HermesJobs,
-    HermesMcpCatalogEntryDto, HermesMcpServers, HermesSessionDto, HermesSettingSet,
-    HermesSettingValueDto, HermesStatus, HermesToggle, NoParams, NoticeLevel, events, methods,
+    HermesMcpCatalogEntryDto, HermesMcpServerDto, HermesMcpServers, HermesSessionDto,
+    HermesSettingSet, HermesSettingValueDto, HermesStatus, HermesToggle, NoParams, NoticeLevel,
+    events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -151,6 +152,7 @@ pub struct HermesAdminStore {
     pub busy: HashSet<String>,
     jobs_pressed: Pressed,
     jobs_leaving: Leaving<HermesJobDto>,
+    mcp_leaving: Leaving<HermesMcpServerDto>,
     /// MCP servers with an action in flight.
     pub mcp_busy: HashSet<String>,
     /// The MCP catalog as Add from Catalog last showed it, and the
@@ -374,6 +376,7 @@ impl HermesAdminStore {
         self.busy.clear();
         self.jobs_pressed.clear();
         self.jobs_leaving.clear();
+        self.mcp_leaving.clear();
         self.mcp_busy.clear();
         self.pending_notices.clear();
         self.generation += 1;
@@ -723,6 +726,7 @@ impl HermesAdminStore {
             self.busy.clear();
             self.jobs_pressed.clear();
             self.jobs_leaving.clear();
+            self.mcp_leaving.clear();
             self.mcp_busy.clear();
             self.toolsets_pressed.clear();
             self.mcp_pressed.clear();

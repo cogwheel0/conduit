@@ -207,7 +207,6 @@
   "desktopHermesMcpTestFailed": "{name}에 연결할 수 없습니다.",
   "desktopHermesMcpActionFailed": "MCP 서버를 변경할 수 없습니다.",
   "desktopHermesMcpAdded": "{name}을(를) 추가했습니다.",
-  "desktopHermesMcpRemoved": "{name}을(를) 제거했습니다.",
   "desktopHermesMcpKeySaved": "{name}의 API 키를 저장했습니다.",
   "desktopHermesMcpSignedIn": "{name}에 로그인했습니다.",
   "desktopHermesMcpSignInFailed": "{name}에 로그인할 수 없습니다.",

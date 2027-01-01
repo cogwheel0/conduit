@@ -207,7 +207,6 @@
   "desktopHermesMcpTestFailed": "Impossible de se connecter à {name}.",
   "desktopHermesMcpActionFailed": "Impossible de modifier le serveur MCP.",
   "desktopHermesMcpAdded": "{name} ajouté.",
-  "desktopHermesMcpRemoved": "{name} supprimé.",
   "desktopHermesMcpKeySaved": "Clé d’API de {name} enregistrée.",
   "desktopHermesMcpSignedIn": "Connecté à {name}.",
   "desktopHermesMcpSignInFailed": "Impossible de se connecter à {name}.",

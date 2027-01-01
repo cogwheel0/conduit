@@ -207,7 +207,6 @@
   "desktopHermesMcpTestFailed": "K {name} sa nepodarilo pripojiť.",
   "desktopHermesMcpActionFailed": "Server MCP sa nepodarilo zmeniť.",
   "desktopHermesMcpAdded": "Pridané: {name}.",
-  "desktopHermesMcpRemoved": "Odstránené: {name}.",
   "desktopHermesMcpKeySaved": "Kľúč API pre {name} bol uložený.",
   "desktopHermesMcpSignedIn": "Prihlásené do {name}.",
   "desktopHermesMcpSignInFailed": "Prihlásenie do {name} sa nepodarilo.",

@@ -6587,15 +6587,6 @@
       }
     }
   },
-  "desktopHermesMcpRemoved": "Removed {name}.",
-  "@desktopHermesMcpRemoved": {
-    "description": "Toast after removing an MCP server.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "desktopHermesMcpKeySaved": "Saved the API key for {name}.",
   "@desktopHermesMcpKeySaved": {
     "description": "Toast after setting an MCP server's API key.",

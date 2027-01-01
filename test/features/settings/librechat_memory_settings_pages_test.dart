@@ -250,6 +250,24 @@ void main() {
     expect(rig.closed, [_work]);
   });
 
+  testWidgets('a memory deleted leaves its page at once, and is said by name '
+      'when that is refused', (tester) async {
+    final rig = await _open(tester, {'work': 'Engineer'});
+    await rig.openPage(_work);
+    final answer = rig.memories.deleteGate = Completer<void>();
+
+    await rig.change(libreChatMemoryRowId('delete', _work), true);
+    expect(rig.closed, [_work]);
+    expect(rig.said, isEmpty);
+
+    answer.completeError(
+      const LibreChatApiException(message: 'Not for you.', said: true),
+    );
+    await tester.pump();
+    expect(rig.said.single, contains(_l10n.deleteRefused('work')));
+    expect(rig.said.single, contains('Not for you.'));
+  });
+
   testWidgets('without leave to change memories, rows only read and the '
       'switch is a value', (tester) async {
     final rig = await _open(tester, {
@@ -331,6 +349,9 @@ final class _FakeMemories extends LibreChatMemoriesController {
   Completer<void>? saveGate;
   final List<String> deleted = [];
 
+  /// Holds a delete back until completed, when set.
+  Completer<void>? deleteGate;
+
   /// How many reads fail before one succeeds.
   int failedReads;
 
@@ -397,9 +418,24 @@ final class _FakeMemories extends LibreChatMemoriesController {
   @override
   Future<void> delete(String key) async {
     deleted.add(key);
+    await deleteGate?.future;
     saved.remove(key);
     ref.invalidateSelf();
   }
+}
+
+/// Keeps what Settings says over its pages.
+final class _Surface extends SettingsSurface {
+  _Surface(super.ref);
+
+  final said = <String>[];
+
+  @override
+  Future<void> say(
+    AppLocalizations l10n,
+    String message, {
+    bool isError = false,
+  }) async => said.add(message);
 }
 
 /// Which kind of account is primary, swapped by a test.
@@ -457,6 +493,9 @@ final class _Rig {
     return [...detail.items, for (final s in detail.sections) ...s.items];
   }
 
+  List<String> get said =>
+      (container.read(settingsSurfaceProvider) as _Surface).said;
+
   List<String> get closed => [
     for (final MapEntry(:key, :value)
         in container.read(settingsPagesProvider).closeRequests.entries)
@@ -513,6 +552,7 @@ Future<_Rig> _open(
     // page's own handling of it shows.
     retry: (_, _) => null,
     overrides: [
+      settingsSurfaceProvider.overrideWith(_Surface.new),
       libreChatCapabilitiesProvider.overrideWith((ref) async => capabilities),
       libreChatMemoriesProvider.overrideWith(() => memories),
       activeLibreChatAccountProvider.overrideWith((ref) => ref.watch(inCharge)),

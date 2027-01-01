@@ -2,6 +2,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/providers/held_for_account.dart';
+import 'package:conduit_core/providers/unanswered_deletes.dart';
 import 'package:conduit_core/providers/unanswered_switches.dart';
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
@@ -37,6 +38,9 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
   var _switch = UnansweredSwitches<String>();
   LibreChatApiService? _switchOf;
 
+  /// The memories being deleted, by key, on [_switchOf]'s server.
+  var _deletes = UnansweredDeletes<String>();
+
   @override
   Future<LibreChatMemoryState> build() async {
     startForAccount();
@@ -44,6 +48,7 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
     if (!identical(api, _switchOf)) {
       _switchOf = api;
       _switch = UnansweredSwitches();
+      _deletes = UnansweredDeletes();
     }
     if (api == null) {
       return const LibreChatMemoryState(
@@ -58,7 +63,9 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
     final personalization =
         (results[1]! as LibreChatUser).raw['personalization'];
     return LibreChatMemoryState(
-      memories: LibreChatMemories.fromJson(results[0]! as Map<String, dynamic>),
+      memories: _left(
+        LibreChatMemories.fromJson(results[0]! as Map<String, dynamic>),
+      ),
       enabled: _switch.shown(
         _own,
         personalization is! Map || personalization['memories'] != false,
@@ -89,10 +96,48 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
     await _reload();
   }
 
+  /// Deletes the memory [key]: gone at once, and back in its place where that is
+  /// refused, which throws.
   Future<void> delete(String key) async {
-    await _requireApi().deleteMemory(key);
-    await _reload();
+    final api = _requireApi();
+    final deletes = _deletes;
+    bool still() => ref.mounted && identical(deletes, _deletes);
+    final before = state.value?.memories.memories ?? const <LibreChatMemory>[];
+    final at = before.indexWhere((memory) => memory.key == key);
+    try {
+      await deletes.press(
+        key,
+        send: () => api.deleteMemory(key),
+        shows: () {
+          final current = state.value;
+          if (!still() || current == null || at < 0) return;
+          final left = _left(current.memories);
+          state = AsyncData(
+            LibreChatMemoryState(
+              memories:
+                  deletes.isOut(key) ||
+                      left.memories.any((memory) => memory.key == key)
+                  ? left
+                  : left.having([
+                      ...left.memories.take(at),
+                      before[at],
+                      ...left.memories.skip(at),
+                    ]),
+              enabled: current.enabled,
+            ),
+          );
+        },
+      );
+    } finally {
+      // Also refused: an answer that never came leaves it open what the server has.
+      if (still()) await _reload();
+    }
   }
+
+  LibreChatMemories _left(LibreChatMemories memories) => memories.having([
+    for (final memory in memories.memories)
+      if (!_deletes.isOut(memory.key)) memory,
+  ]);
 
   /// Shown at once, and as it was again where that is refused, which throws. Answers
   /// whether it was not turned once more since.

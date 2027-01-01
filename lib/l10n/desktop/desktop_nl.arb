@@ -207,7 +207,6 @@
   "desktopHermesMcpTestFailed": "Kan geen verbinding maken met {name}.",
   "desktopHermesMcpActionFailed": "De MCP-server kon niet worden gewijzigd.",
   "desktopHermesMcpAdded": "{name} toegevoegd.",
-  "desktopHermesMcpRemoved": "{name} verwijderd.",
   "desktopHermesMcpKeySaved": "API-sleutel voor {name} bewaard.",
   "desktopHermesMcpSignedIn": "Ingelogd bij {name}.",
   "desktopHermesMcpSignInFailed": "Inloggen bij {name} is mislukt.",

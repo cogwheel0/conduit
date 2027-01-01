@@ -207,7 +207,6 @@
   "desktopHermesMcpTestFailed": "Не удалось подключиться к {name}.",
   "desktopHermesMcpActionFailed": "Не удалось изменить сервер MCP.",
   "desktopHermesMcpAdded": "{name} добавлен.",
-  "desktopHermesMcpRemoved": "{name} удалён.",
   "desktopHermesMcpKeySaved": "Ключ API для {name} сохранён.",
   "desktopHermesMcpSignedIn": "Вход в {name} выполнен.",
   "desktopHermesMcpSignInFailed": "Не удалось войти в {name}.",

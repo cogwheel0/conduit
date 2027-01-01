@@ -64,13 +64,15 @@ final class _Hermes implements HttpClientAdapter {
       );
       rpcs.add((method, params));
       if (failOnce.remove(method)) {
-        scheduleMicrotask(
-          () => incoming.add(
-            jsonEncode({
-              'jsonrpc': '2.0',
-              'id': id,
-              'error': {'code': -32000, 'message': 'Refused'},
-            }),
+        unawaited(
+          Future.sync(() => gates.remove(method)?.future).then(
+            (_) => incoming.add(
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                'error': {'code': -32000, 'message': 'Refused'},
+              }),
+            ),
           ),
         );
         return;
@@ -794,6 +796,44 @@ void main() {
     check(rig.titles(hermesMcpPageId))
       ..not((it) => it.contains('tide-notes'))
       ..contains(_l10n.hermesMcpLoadFailed);
+    await hermes.dispose();
+  });
+
+  testWidgets('a server removed is gone at once, and back with its name said '
+      'when that is refused', (tester) async {
+    final hermes = _Hermes();
+    hermes.servers.add({
+      'name': 'tide-notes',
+      'transport': 'http',
+      'url': 'https://tides.example/mcp',
+      'enabled': true,
+    });
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [hermesApiServiceProvider.overrideWithValue(hermes.service)],
+    );
+    addTearDown(container.dispose);
+    final rig = _Rig(tester, container);
+    await rig.open(hermesMcpPageId);
+
+    final gate = hermes.gates['mcp.servers.remove'] = Completer<void>();
+    hermes.failOnce.add('mcp.servers.remove');
+    unawaited(
+      rig.module.handleChange(
+        hermesMcpRowId('remove', 'tide-notes'),
+        true,
+        _l10n,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 10));
+    check(rig.titles(hermesMcpPageId)).not((it) => it.contains('tide-notes'));
+    gate.complete();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    check(rig.titles(hermesMcpPageId))
+      ..contains('tide-notes')
+      ..contains(_l10n.deleteRefused('tide-notes'));
     await hermes.dispose();
   });
 

@@ -3,7 +3,8 @@
 
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    HermesCatalog, HermesMcpServers, HermesMcpToggle, HermesToolsetToggle, NoticeLevel, methods,
+    HermesCatalog, HermesMcpRef, HermesMcpServers, HermesMcpToggle, HermesToolsetToggle,
+    NoticeLevel, methods,
 };
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
@@ -25,6 +26,8 @@ impl HermesAdminStore {
     }
 
     pub(super) fn with_servers_pressed(&mut self, mut mcp: HermesMcpServers) -> HermesMcpServers {
+        self.mcp_leaving
+            .hide(&mut mcp.servers, |server| &server.name);
         for server in &mut mcp.servers {
             server.enabled = self.mcp_pressed.shown(&server.name, server.enabled);
         }
@@ -90,6 +93,59 @@ impl HermesAdminStore {
                         let _ = toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
                     }
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// Removes MCP server `name`: gone at once, and back in its place where that is refused.
+    pub fn remove_mcp(&mut self, stores: &Stores, name: &str, cx: &mut Context<Self>) {
+        let Some(rpc) = self.rpc() else { return };
+        if !self.mcp_leaving.leave(name) {
+            return;
+        }
+        if let Some(Loaded::Ready(mcp)) = &mut self.mcp {
+            (self.mcp_leaving).hide(&mut mcp.servers, |server| &server.name);
+        }
+        self.changed(cx);
+        let call = rpc.call::<methods::HermesMcpRemove>(&HermesMcpRef {
+            name: name.to_string(),
+            connection: self.connection(),
+        });
+        let ticket = self.ask_mcp();
+        let name = name.to_string();
+        let toasts = stores.toasts.downgrade();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                // Another connection's servers now.
+                if !s.is_current(ticket.generation) {
+                    return;
+                }
+                let (level, text) = match result {
+                    Ok(servers) => {
+                        s.mcp_leaving.gone(&name);
+                        s.answer_mcp(ticket, servers, cx);
+                        return;
+                    }
+                    Err(e) if not_reloaded(&e) => {
+                        s.mcp_leaving.gone(&name);
+                        s.refresh_mcp(cx);
+                        (NoticeLevel::Info, cx.l10n().hermes_mcp_not_reloaded())
+                    }
+                    Err(e) => {
+                        log::info!("hermes.mcp.remove: {e}");
+                        match &mut s.mcp {
+                            Some(Loaded::Ready(mcp)) => {
+                                s.mcp_leaving.back(&name, &mut mcp.servers);
+                            }
+                            _ => s.mcp_leaving.gone(&name),
+                        }
+                        s.changed(cx);
+                        (NoticeLevel::Error, cx.l10n().delete_refused(&name))
+                    }
+                };
+                let _ = toasts.update(cx, |t, cx| t.show(level, text, cx));
             });
         })
         .detach();
@@ -233,5 +289,66 @@ mod tests {
         press(true, cx);
         cx.run_until_parked();
         assert!(shown(cx).1, "Hermes has it");
+    }
+
+    /// An MCP server removed is gone at the press, over a list read meanwhile too, and back
+    /// in its place, told by name, where that is refused. It stays gone where only the open
+    /// chats could not be told.
+    #[gpui_kit::test]
+    fn a_server_removed_is_gone_at_once(cx: &mut TestAppContext) {
+        let (daemon, stores, _) = crate::views::sheet::bench::bench(cx);
+        let servers = |names: &[&str]| -> HermesMcpServers {
+            let rows: Vec<_> = (names.iter())
+                .map(|name| json!({"name": name, "description": "", "enabled": true}))
+                .collect();
+            serde_json::from_value(json!({"available": true, "servers": rows})).unwrap()
+        };
+        let shown = |cx: &mut TestAppContext| {
+            stores.hermes_admin.read_with(cx, |a, _| {
+                let mcp = a.mcp.as_ref().and_then(Loaded::ready).unwrap();
+                let names = mcp.servers.iter().map(|s| s.name.clone());
+                names.collect::<Vec<_>>().join(" ")
+            })
+        };
+        let read = |cx: &mut TestAppContext| {
+            stores.hermes_admin.update(cx, |a, cx| a.refresh_mcp(cx));
+            cx.run_until_parked();
+        };
+        let remove = |cx: &mut TestAppContext| {
+            stores
+                .hermes_admin
+                .update(cx, |a, cx| a.remove_mcp(&stores, "tides", cx));
+        };
+        let connections: HermesConnections = serde_json::from_value(json!({
+            "enabled": true, "activeId": "a", "connection": "0a1b2c3d:a",
+            "connections": [{"id": "a", "name": "Shed", "mode": "desktop", "active": true}],
+        }))
+        .unwrap();
+        daemon.returns::<methods::HermesMcpList>(servers(&["tides", "winds"]));
+        (stores.hermes_admin).update(cx, |a, cx| a.adopt_connections(connections, cx));
+        read(cx);
+
+        let refused = conduit_daemon::protocol::error("server.error", "refused");
+        daemon.once::<methods::HermesMcpRemove>(Err(refused.clone()));
+        let held = daemon.hold::<methods::HermesMcpRemove>();
+        remove(cx);
+        assert_eq!(shown(cx), "winds");
+        read(cx);
+        assert_eq!(shown(cx), "winds", "a list from before it");
+        drop(held);
+        cx.run_until_parked();
+        assert_eq!(shown(cx), "tides winds", "refused");
+        let said = stores
+            .toasts
+            .read_with(cx, |t, _| t.toasts[0].message.clone());
+        assert!(said.contains("tides"), "{said}");
+
+        let mut told = refused;
+        told.args.insert("reason".into(), "mcpNotReloaded".into());
+        daemon.once::<methods::HermesMcpRemove>(Err(told));
+        remove(cx);
+        daemon.returns::<methods::HermesMcpList>(servers(&["winds"]));
+        cx.run_until_parked();
+        assert_eq!(shown(cx), "winds", "Hermes removed it");
     }
 }

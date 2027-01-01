@@ -207,7 +207,6 @@
   "desktopHermesMcpTestFailed": "无法连接到 {name}。",
   "desktopHermesMcpActionFailed": "无法更改 MCP 服务器。",
   "desktopHermesMcpAdded": "已添加 {name}。",
-  "desktopHermesMcpRemoved": "已移除 {name}。",
   "desktopHermesMcpKeySaved": "已保存 {name} 的 API 密钥。",
   "desktopHermesMcpSignedIn": "已登录 {name}。",
   "desktopHermesMcpSignInFailed": "无法登录 {name}。",

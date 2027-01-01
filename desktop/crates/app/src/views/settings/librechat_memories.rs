@@ -28,6 +28,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
+use crate::stores::leaving::Leaving;
 use crate::stores::pressed::Pressed;
 use crate::stores::rpc::{Rpc, was_written};
 use crate::views::chat::error_words::refusal_text;
@@ -64,7 +65,8 @@ pub struct LibreChatMemoriesView {
     pub failed: bool,
     unread: Option<Unread>,
     pressed: Pressed,
-    /// Why the switch went back.
+    leaving: Leaving<LibreChatMemoryDto>,
+    /// Why the switch went back, or a deleted memory came back.
     refused: Option<String>,
 }
 
@@ -89,6 +91,7 @@ impl LibreChatMemoriesView {
             failed: false,
             unread: None,
             pressed: Pressed::default(),
+            leaving: Leaving::default(),
             refused: None,
         };
         this.refresh(window, cx);
@@ -174,6 +177,7 @@ impl LibreChatMemoriesView {
     fn take(&mut self, mut list: Option<LibreChatMemories>) {
         if let Some(list) = &mut list {
             list.enabled = self.pressed.shown(OWN, list.enabled);
+            self.leaving.hide(&mut list.memories, |m| &m.key);
         }
         self.unread = list.is_none().then_some(Unread::Failed);
         self.memories = list;
@@ -293,14 +297,52 @@ impl LibreChatMemoriesView {
                 if !ask.await {
                     return;
                 }
-                let _ = this.update_in(cx, |s, window, cx| {
-                    let call = s
-                        .rpc
-                        .call::<methods::LibrechatMemoriesDelete>(&LibreChatMemoryRef { key });
-                    s.run(call, None, window, cx);
-                });
+                let _ = this.update(cx, |s, cx| s.send_delete(key, cx));
             },
         )
+        .detach();
+    }
+
+    /// Gone at once, and back in its place where that is refused, with the reason.
+    fn send_delete(&mut self, key: String, cx: &mut Context<Self>) {
+        if !self.leaving.leave(&key) {
+            return;
+        }
+        self.refused = None;
+        if let Some(list) = &mut self.memories {
+            self.leaving.hide(&mut list.memories, |m| &m.key);
+        }
+        if (self.editor.as_ref()).is_some_and(|e| e.original.as_ref() == Some(&key)) {
+            self.editor = None;
+        }
+        cx.notify();
+        let sent = LibreChatMemoryRef { key: key.clone() };
+        let call = (self.rpc).call::<methods::LibrechatMemoriesDelete>(&sent);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                match result {
+                    Ok(list) => {
+                        s.leaving.gone(&key);
+                        s.take(Some(list));
+                    }
+                    Err(e) if was_written(&e) => {
+                        s.leaving.gone(&key);
+                        s.take(None);
+                    }
+                    Err(e) => {
+                        log::warn!("librechat.memories.delete: {e}");
+                        match &mut s.memories {
+                            Some(list) => _ = s.leaving.back(&key, &mut list.memories),
+                            None => s.leaving.gone(&key),
+                        }
+                        let l10n = cx.l10n().clone();
+                        s.refused = Some(refusal_text(l10n.delete_refused(&key), &e, &l10n));
+                    }
+                }
+                cx.notify();
+            });
+        })
         .detach();
     }
 
@@ -786,5 +828,54 @@ mod tests {
             Some(serde_json::Value::Null),
             "the new memory's Save went to the closed editor's memory"
         );
+    }
+
+    /// A memory deleted is gone at the press, over a list read meanwhile too, and back in
+    /// its place, with the reason, where that is refused.
+    #[gpui_kit::test]
+    fn a_memory_deleted_is_gone_at_once(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let list = |keys: &[&str]| LibreChatMemories {
+            memories: (keys.iter())
+                .map(|key| serde_json::from_value(serde_json::json!({"key": key, "value": "x"})))
+                .collect::<Result<_, _>>()
+                .unwrap(),
+            ..Default::default()
+        };
+        daemon.returns::<methods::LibrechatMemoriesList>(list(&["home", "work"]));
+        daemon.once::<methods::LibrechatMemoriesDelete>(Err(RpcError::new(
+            conduit_daemon::protocol::ErrorCode::ServerError,
+        )));
+        daemon.once::<methods::LibrechatMemoriesDelete>(Ok(list(&["work"])));
+        cx.update(crate::views::test_globals);
+        let rpc = daemon.rpc();
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(rpc, window, cx));
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(vcx, |v, _| {
+                let keys = (v.memories.iter().flat_map(|m| &m.memories)).map(|m| m.key.clone());
+                keys.collect::<Vec<_>>().join(" ")
+            })
+        };
+        let held = daemon.hold::<methods::LibrechatMemoriesDelete>();
+        view.update(vcx, |v, cx| v.send_delete("home".into(), cx));
+        assert_eq!(shown(vcx), "work");
+        view.update_in(vcx, |v, window, cx| v.refresh(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "work", "a list from before it");
+        held.release_one();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "home work", "refused");
+        view.read_with(vcx, |v, _| {
+            let refused = v.refused.as_deref().unwrap_or_default();
+            assert!(refused.contains("home"), "{refused}");
+        });
+
+        view.update(vcx, |v, cx| v.send_delete("home".into(), cx));
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "work");
+        view.read_with(vcx, |v, _| assert!(v.refused.is_none()));
     }
 }
