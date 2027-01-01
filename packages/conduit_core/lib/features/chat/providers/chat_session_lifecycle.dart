@@ -15,6 +15,15 @@ void resetHermesForNewChat(dynamic ref) {
   ref.read(hermesActiveSessionProvider.notifier).set(null);
 }
 
+/// [leaveHermesAnswersRunning] of every one, in whatever chat.
+Future<void> leaveAllHermesAnswersRunning(ProviderContainer ref) {
+  final store = ref.read(_hermesRunProjectionStoreProvider);
+  return leaveHermesAnswersRunning(ref, {
+    for (final projection in store._byKey.values)
+      if (!projection.finalized) projection.message.id,
+  });
+}
+
 /// Lets go of the Hermes [answers] that run, by their ids, as the app ends. Hermes
 /// goes on with each: what it has said is stored, with what finds its turn at the next
 /// start, and nothing that ends here from now on counts as its end.

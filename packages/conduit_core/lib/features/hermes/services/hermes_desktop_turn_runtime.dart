@@ -910,7 +910,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         }
         text = slash.submit!;
       }
-      if (cancelToken?.isCancelled == true) {
+      // Left in between, the session would have neither the old turn nor this one.
+      bool isOver() =>
+          cancelToken?.isCancelled == true &&
+          !(transcriptCut && hermesTurnIsLeft(cancelToken));
+      if (isOver()) {
         await _detachStaged(binding.runtimeId, stagedPaths);
         throw cancelToken!.cancelError!;
       }
@@ -919,7 +923,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       promptBaseline = freshSession || canonical
           ? const <String>{}
           : await _matchingPromptMarkers(storedId, text);
-      if (cancelToken?.isCancelled == true) {
+      if (isOver()) {
         await _detachStaged(binding.runtimeId, stagedPaths);
         throw cancelToken!.cancelError!;
       }

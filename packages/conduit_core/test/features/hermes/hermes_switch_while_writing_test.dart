@@ -1,0 +1,636 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show hermesChatDrafts;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
+    show regenerateHistoricalMessageById;
+import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
+import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/cookie_jar_port.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:dio/dio.dart' show CancelToken, Dio;
+import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import '../../support/on_fake_time.dart';
+import 'support/edit_gateway.dart';
+
+part 'hermes_switch_asked_again_cases.dart';
+
+const _harbour = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const _pier = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const _asked = 'When is low tide?';
+const _half = 'Low tide ';
+const _whole = 'Low tide is at noon.';
+
+/// The Hermes at the harbour, which goes on with its turn whoever listens.
+abstract class _Hermes {
+  HermesBackendMode get mode;
+  HermesBackendService client(HermesConfig config);
+  bool get wasStopped;
+  void says(String words);
+  void ends();
+
+  /// The questions it was asked.
+  List<String> get asked;
+}
+
+final class _Gateway extends _Hermes {
+  _Gateway({required bool authority})
+    : gateway = EditGateway(authority: authority) {
+    gateway
+      ..rest = stored
+      ..handler = _answer;
+  }
+
+  final EditGateway gateway;
+  final stored = StoredTranscript([]);
+  @override
+  final asked = <String>[];
+  /// What its answer to a cut waits for.
+  Completer<void>? cutting;
+  var _running = false;
+  var _said = '';
+  int get _nextRow => (stored.transcript.lastOrNull?['id'] as int? ?? 0) + 1;
+
+  void _cut(Object? row) {
+    if (row is! int) return;
+    stored.transcript = [
+      for (final it in stored.transcript)
+        if ((it['id']! as int) < row) it,
+    ];
+  }
+
+  @override
+  HermesBackendMode get mode => HermesBackendMode.desktopGateway;
+
+  @override
+  HermesBackendService client(HermesConfig config) => HermesDesktopApiService(
+    config: config,
+    dio: Dio()..httpClientAdapter = stored,
+    rpc: HermesDesktopRpcClient(
+      channelFactory: (_, _, {httpClient}) => gateway.channel,
+    ),
+    gatewayStartRetryDelays: const [Duration.zero],
+  );
+
+  @override
+  bool get wasStopped => gateway.methods.any(
+    (it) => it == 'session.interrupt' || it == 'prompt.cancel',
+  );
+
+  Object? _answer(String method, Map<String, dynamic> params) {
+    switch (method) {
+      case 'session.create' || 'session.resume':
+        return {
+          'session_id': 'rt-1',
+          'stored_session_id': 'stored-1',
+          // A new session has nothing of a turn to tell.
+          if (method == 'session.resume') 'running': _running,
+          if (gateway.authority) ...{
+            'revision': 5,
+            'execution_generation': 2,
+            'subscription_id': 'sub-1',
+            'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
+          },
+        };
+      case 'session.mutate':
+        final row = (params['payload'] as Map)['target_message_id'];
+        _cut(row);
+        if (row == null) break;
+        if (cutting case final held?) gateway.holds[method] = held;
+      case 'prompt.submit':
+        _cut(params['truncate_before_row_id']);
+        asked.add('${params['text']}');
+        _running = true;
+        stored.transcript = [
+          ...stored.transcript,
+          {'id': _nextRow, 'role': 'user', 'content': params['text']},
+        ];
+    }
+    return null;
+  }
+
+  void _tell(String type, Map<String, Object?> payload) => gateway.incoming.add(
+    jsonEncode({
+      'jsonrpc': '2.0',
+      'method': 'event',
+      'params': {
+        'type': type,
+        'session_id': 'rt-1',
+        'payload': payload,
+        if (gateway.authority) 'admission_id': 'adm-1',
+      },
+    }),
+  );
+
+  @override
+  void says(String words) {
+    if (_said.isEmpty) _tell('message.start', {});
+    _said += words;
+    _tell('message.delta', {'text': words});
+  }
+
+  @override
+  void ends() {
+    stored.transcript = [
+      ...stored.transcript,
+      {'id': _nextRow, 'role': 'assistant', 'content': _said},
+    ];
+    _running = false;
+    _tell('message.complete', {'text': _said});
+    _tell('session.info', {'running': false});
+  }
+}
+
+final class _ApiServer extends _Hermes {
+  final _heard = StreamController<HermesRunEvent>.broadcast();
+  var _said = '';
+  var _running = true;
+  final stopped = <String>[];
+  @override
+  final asked = <String>[];
+
+  /// What the making of a session waits for.
+  Completer<void>? making;
+
+  @override
+  HermesBackendMode get mode => HermesBackendMode.responsesApi;
+
+  @override
+  HermesBackendService client(HermesConfig config) => _ApiClient(config, this);
+
+  @override
+  bool get wasStopped => stopped.isNotEmpty;
+
+  @override
+  void says(String words) {
+    _said += words;
+    _heard.add(HermesTokenDelta(words));
+  }
+
+  @override
+  void ends() => _running = false;
+}
+
+final class _ApiClient extends HermesApiService {
+  _ApiClient(HermesConfig config, this._server)
+    : super(config: config, dio: Dio());
+
+  final _ApiServer _server;
+
+  @override
+  Future<String> createSession({
+    String? title,
+    CancelToken? cancelToken,
+  }) async {
+    await _server.making?.future;
+    return 'stored-1';
+  }
+
+  @override
+  Future<String> createRun({
+    required String input,
+    String? sessionId,
+    String? instructions,
+    String? previousResponseId,
+    List<Map<String, dynamic>>? conversationHistory,
+    CancelToken? cancelToken,
+  }) async {
+    _server.asked.add(input);
+    return 'run-1';
+  }
+
+  @override
+  Future<HermesResponseStream> streamResponseWithReasoning(
+    HermesChatInput input, {
+    String? instructions,
+    String? sessionId,
+    String? conversation,
+    String? previousResponseId,
+    List<Map<String, dynamic>>? conversationHistory,
+    String? reasoningEffort,
+    CancelToken? cancelToken,
+  }) async {
+    _server.asked.add((input as HermesTextChatInput).text);
+    return HermesResponseStream(
+      sessionId: 'made-1',
+      events: _server._heard.stream,
+    );
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getSessionMessages(
+    String id, {
+    CancelToken? cancelToken,
+  }) async {
+    await _server.making?.future;
+    return [
+      for (final (at, words) in _was.indexed)
+        {
+          'id': 11 + at,
+          'role': at.isEven ? 'user' : 'assistant',
+          'content': words,
+        },
+    ];
+  }
+
+  @override
+  Stream<HermesRunEvent> runEvents(
+    String runId, {
+    String? sessionId,
+    CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
+  }) => _server._heard.stream;
+
+  @override
+  Future<void> stopRun(String runId, {CancelToken? cancelToken}) async =>
+      _server.stopped.add(runId);
+
+  @override
+  Future<Map<String, dynamic>> getRun(
+    String runId, {
+    CancelToken? cancelToken,
+  }) async => {
+    'id': runId,
+    'status': _server._running ? 'running' : 'completed',
+    if (!_server._running) 'output': _server._said,
+  };
+}
+
+/// The other Hermes, which has nothing of the chat.
+final class _Other extends HermesApiService {
+  _Other(HermesConfig config) : super(config: config, dio: Dio());
+
+  @override
+  Future<Map<String, dynamic>> getRun(
+    String runId, {
+    CancelToken? cancelToken,
+  }) => throw StateError('asked after a turn of the other Hermes');
+}
+
+final class _OpenDatabase extends OpenWebUiDatabaseAccessNotifier {
+  @override
+  OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
+}
+
+final class _Sync extends SyncEngine {
+  @override
+  SyncStatus build() => const SyncStatus();
+
+  @override
+  Stream<RemapEvent> get remapEvents => const Stream.empty();
+
+  @override
+  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}
+}
+
+final class _Cookies extends NullCookieJarPort {
+  @override
+  Future<bool> clearForOrigin(String origin) async => true;
+}
+
+final _gatewayModel = hermesDesktopModel(
+  modelId: 'tides',
+  name: 'Tides',
+  provider: 'synthetic-provider',
+);
+
+final class _Models extends Models {
+  @override
+  Future<List<Model>> build() async => [_gatewayModel, hermesSyntheticModel()];
+}
+
+final class _Selected extends SelectedModel {
+  @override
+  Model? build() => _gatewayModel;
+}
+
+final class _SelectedAgent extends SelectedModel {
+  @override
+  Model? build() => hermesSyntheticModel();
+}
+
+/// An Open WebUI chat whose question is being answered by the Hermes at the harbour,
+/// with another connection saved beside it.
+final class _App {
+  _App(this.hermes);
+
+  final _Hermes hermes;
+  final database = AppDatabase(NativeDatabase.memory());
+  final device = AppDatabase(NativeDatabase.memory());
+  late final ProviderContainer app;
+
+  HermesConfigController get connections =>
+      app.read(hermesConfigProvider.notifier);
+
+  Future<void> switchTo(String connection) async {
+    await connections.setActiveConnection(connection);
+    await pumpEventQueue();
+  }
+
+  static Future<_App> answering(_Hermes hermes) async {
+    final it = _App(hermes);
+    await it._start();
+    await it._asks();
+    return it;
+  }
+
+  Future<void> _start() async {
+    addTearDown(database.close);
+    addTearDown(device.close);
+    HermesConnectionProfile profile(String id, String name) =>
+        HermesConnectionProfile(
+          id: id,
+          name: name,
+          nameSource: HermesConnectionNameSource.user,
+          baseUrl: 'https://${name.toLowerCase()}.example',
+          mode: id == _harbour ? hermes.mode : HermesBackendMode.responsesApi,
+          documentTrustPrincipalId:
+              '${id.substring(0, 8)}-0000-4000-8000-000000000000',
+        );
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore({
+        PreferenceKeys.hermesEnabled: true,
+        PreferenceKeys.hermesConnections: HermesConnectionsDocument(
+          connections: [profile(_harbour, 'Harbour'), profile(_pier, 'Pier')],
+        ).encode(),
+        PreferenceKeys.hermesActiveConnectionId: _harbour,
+      }),
+    );
+    app = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        secureStorageProvider.overrideWithValue(
+          InMemorySecureKeyValueStore({
+            for (final id in [_harbour, _pier]) ...{
+              'hermes_api_key_v1:$id': 'invented-key',
+              'hermes_session_key_v1:$id': 'memory',
+            },
+            'hermes_desktop_credentials_v1:$_harbour':
+                '{"legacy_token":"invented-token","access_headers":{}}',
+          }),
+        ),
+        cookieJarProvider.overrideWithValue(_Cookies()),
+        directLocalDatabaseProvider.overrideWithValue(device),
+        openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabase.new),
+        appDatabaseProvider.overrideWithValue(database),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
+        modelsProvider.overrideWith(_Models.new),
+        selectedModelProvider.overrideWith(
+          hermes is _ApiServer ? _SelectedAgent.new : _Selected.new,
+        ),
+        hermesCapabilitiesProvider.overrideWith(
+          (_) async => const HermesCapabilities(),
+        ),
+        syncEngineProvider.overrideWith(_Sync.new),
+        hermesApiServiceProvider.overrideWith((ref) {
+          ref
+            ..watch(hermesConnectionGenerationProvider)
+            ..watch(
+              hermesConfigProvider.select(
+                (it) => (it.connectionId, it.baseUrl, it.isUsable),
+              ),
+            );
+          final config = ref.read(hermesConfigProvider);
+          if (!config.isUsable) return null;
+          final client = config.connectionId == _harbour
+              ? hermes.client(config)
+              : _Other(config);
+          ref.onDispose(client.close);
+          return client;
+        }),
+      ],
+    );
+    addTearDown(app.dispose);
+    await connections.waitForSecretsHydration();
+    await app.read(modelsProvider.future);
+    app
+      ..listen(chatMessagesProvider, (_, _) {})
+      ..listen(hermesOpenTurnsProvider, (_, _) {});
+  }
+
+  Future<void> _asks() async {
+    await database.chatsDao.upsertLocalOnlyChat(
+      rows: ChatBlobMapper.blobToRows(
+        blob: {
+          'title': 'Tides',
+          'history': {
+            'currentId': 'answer',
+            'messages': {
+              'question': {
+                'id': 'question',
+                'parentId': null,
+                'childrenIds': ['answer'],
+                'role': 'user',
+                'content': _asked,
+                'timestamp': 1,
+              },
+              'answer': {
+                'id': 'answer',
+                'parentId': 'question',
+                'childrenIds': <String>[],
+                'role': 'assistant',
+                'content': '',
+                'timestamp': 1,
+              },
+            },
+          },
+        },
+        chatId: 'chat-1',
+        title: 'Tides',
+        createdAt: 1,
+        updatedAt: 1,
+      ),
+    );
+    final at = DateTime.utc(2026, 12, 31);
+    final question = ChatMessage(
+      id: 'question',
+      role: 'user',
+      content: _asked,
+      timestamp: at,
+      metadata: const {
+        'childrenIds': ['answer'],
+      },
+    );
+    final answer = ChatMessage(
+      id: 'answer',
+      role: 'assistant',
+      content: '',
+      timestamp: at,
+      isStreaming: true,
+      metadata: const {
+        'transport': kHermesTransport,
+        'parentId': 'question',
+      },
+    );
+    app.read(activeConversationProvider.notifier).set(
+      withChatStorageProvenance(
+        Conversation(
+          id: 'chat-1',
+          title: 'Tides',
+          createdAt: at,
+          updatedAt: at,
+          messages: [question, answer],
+        ),
+        ChatStorageKind.openWebUi,
+      ),
+    );
+    app.read(chatMessagesProvider.notifier).setMessages([question, answer]);
+    unawaited(
+      dispatchHermesRunFromChatForTest(
+        app,
+        assistantMessageId: answer.id,
+        assistantSeed: answer,
+        input: _asked,
+        existingMessages: const [],
+      ),
+    );
+    await pumpEventQueue();
+    hermes.says(_half);
+    await pumpEventQueue();
+  }
+
+  ChatMessage get shown => app.read(chatMessagesProvider).last;
+
+  Future<int> kept() async =>
+      (await database.syncMetaDao.openHermesTurns()).length;
+
+  Future<({String content, bool done})> stored() async {
+    final row = (await database.messagesDao.getMessage('chat-1', 'answer'))!;
+    final payload = jsonDecode(row.payload) as Map<String, dynamic>;
+    return (content: row.content, done: payload['done'] == true);
+  }
+}
+
+/// Another connection is chosen, or the one in use goes, while Hermes writes an answer.
+void main() {
+  setUp(HermesMixedSessionBindingTrustStore.debugResetRuntimeState);
+  tearDown(() {
+    HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
+    HermesLocalDocumentTrustStore.debugResetRuntimeState();
+    PreferencesStore.debugReset();
+  });
+
+  for (final (wire, hermes) in <(String, _Hermes Function())>[
+    ('a gateway', () => _Gateway(authority: false)),
+    ('a session authority', () => _Gateway(authority: true)),
+    ('an API server', _ApiServer.new),
+  ]) {
+    _askedAgainCases(wire, hermes);
+    group('over $wire', () {
+      fakeTimeTest('the answer goes on there as another connection is chosen', () async {
+        final it = await _App.answering(hermes());
+        check(it.hermes.wasStopped).isFalse();
+        check(await it.kept()).equals(1);
+        await it.switchTo(_pier);
+        check(it.hermes.wasStopped).isFalse();
+        check(await it.kept()).equals(1);
+        final half = await it.stored();
+        check(half.content.trim()).equals(_half.trim());
+        check(half.done).isFalse();
+      });
+
+      for (final leaves in [false, true]) {
+        for (final early in [false, true]) {
+          fakeTimeTest('and is there whole once one comes back, '
+              '${early ? 'ended meanwhile' : 'ending then'}, the chat '
+              '${leaves ? 'closed' : 'left open'}', () async {
+            final it = await _App.answering(hermes());
+            if (leaves) it.app.read(activeConversationProvider.notifier).clear();
+            await it.switchTo(_pier);
+            void goesOn() => it.hermes
+              ..says(_whole.substring(_half.length))
+              ..ends();
+            if (early) goesOn();
+            await Future<void>.delayed(const Duration(minutes: 1));
+            check((await it.stored()).content.trim()).equals(_half.trim());
+
+            await it.switchTo(_harbour);
+            if (!early) {
+              await Future<void>.delayed(const Duration(seconds: 20));
+              if (!leaves) check(it.shown.isStreaming).isTrue();
+              goesOn();
+            }
+            await Future<void>.delayed(const Duration(minutes: 9));
+            check(await it.stored()).equals((content: _whole, done: true));
+            check(it.hermes.wasStopped).isFalse();
+            if (leaves) return;
+            check(it.shown)
+              ..has((m) => m.content, 'content').equals(_whole)
+              ..has((m) => m.isStreaming, 'isStreaming').isFalse()
+              ..has((m) => m.error, 'error').isNull();
+          });
+        }
+      }
+
+      fakeTimeTest('the open chat shows the words so far while the other is in use, '
+          'and not that they go on', () async {
+        final it = await _App.answering(hermes());
+        await it.switchTo(_pier);
+        check(it.shown)
+          ..has((m) => m.content, 'content').equals(_half)
+          ..has((m) => m.isStreaming, 'isStreaming').isFalse();
+      });
+
+      for (final (what, goes) in <(String, Future<void> Function(_App it))>[
+        ('deleted', (it) => it.connections.deleteConnection(_harbour)),
+        if (wire != 'an API server')
+          ('signed out of', (it) => it.connections.signOutDesktop()),
+        (
+          'given another address',
+          (it) => it.connections.saveConnection(
+            connectionId: _harbour,
+            baseUrl: 'https://quay.example',
+          ),
+        ),
+        ('turned off', (it) => it.connections.setEnabled(false)),
+      ]) {
+        fakeTimeTest('it is stopped as the connection is $what', () async {
+          final it = await _App.answering(hermes());
+          await goes(it);
+          await pumpEventQueue();
+          check(it.hermes.wasStopped).isTrue();
+          check(it.shown.isStreaming).isFalse();
+        });
+      }
+    });
+  }
+}
