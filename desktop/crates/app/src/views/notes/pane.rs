@@ -293,6 +293,7 @@ pub struct NotePane {
 
 mod conflict_copy;
 mod find_bar;
+mod whose;
 
 use conflict_copy::ConflictCopy;
 
@@ -395,7 +396,7 @@ impl NotePane {
         stores.connection.update(cx, |c, _| {
             c.subscribe("note-pane", &[events::NOTES_CHANGED], vec![])
         });
-        let opened_under = stores.accounts.read(cx).active().map(|a| a.id.clone());
+        let opened_under = whose::opens_under(&stores, cx);
         let person = DraftsRead::person_of(opened_under.as_deref(), cx);
         let mut this = Self {
             stores,
@@ -524,36 +525,6 @@ impl NotePane {
             || self.recordings_out > 0
             || !self.recordings_held.is_empty()
             || self.held_for_account
-    }
-
-    /// The account the note was opened under is the active one (true when
-    /// it opened with none known).
-    pub fn account_active(&self, cx: &App) -> bool {
-        let accounts = self.stores.accounts.read(cx);
-        // An account change in flight: not this account yet (conduitd may
-        // be on the next one before this window hears).
-        if accounts.busy.is_some() {
-            return false;
-        }
-        let Some(opened) = &self.opened_under else {
-            return true;
-        };
-        accounts.active().map(|a| &a.id) == Some(opened)
-    }
-
-    /// The account the note was opened under is the active one (true when
-    /// it opened with none known), even while an account change is in
-    /// flight: the pane's own account may take it back.
-    pub fn opened_under_active(&self, cx: &App) -> bool {
-        let Some(opened) = &self.opened_under else {
-            return true;
-        };
-        self.stores.accounts.read(cx).active().map(|a| &a.id) == Some(opened)
-    }
-
-    /// Who had the account as the note was opened has it still.
-    pub fn is_the_same_persons(&self, cx: &App) -> bool {
-        DraftsRead::person_of(self.opened_under.as_deref(), cx) == self.person
     }
 
     /// A refused text that only this pane holds.
