@@ -1,3 +1,4 @@
+import 'package:conduit_core/utils/first_letter.dart';
 import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:intl/intl.dart';
 
@@ -35,14 +36,4 @@ String recencySectionLabel(
           : DateFormat.yMMMM(verified);
       return capitalizeFirstLetter(format.format(month));
   }
-}
-
-/// Month and weekday names are lowercase in many languages ("septiembre",
-/// "mardi"), but a header or a list item starts with a capital, as iOS
-/// writes them.
-String capitalizeFirstLetter(String text) {
-  if (text.isEmpty) return text;
-  final first = text.runes.first;
-  final head = String.fromCharCode(first);
-  return '${head.toUpperCase()}${text.substring(head.length)}';
 }

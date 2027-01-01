@@ -1384,6 +1384,7 @@
   },
   "terminalShells": "Оболочки",
   "terminalShellsNote": "Оболочка работает на сервере, пока вы её не завершите, даже если её страница закрыта.",
+  "terminalShellsNoteDirect": "В списке только оболочки, которые Conduit запустил на этом устройстве.",
   "terminalShellsNone": "Для этой страницы нет запущенных оболочек.",
   "terminalShellsOtherChats": "В других чатах",
   "terminalShellAnotherChat": "Другой чат",
@@ -2766,7 +2767,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Не удалось создать папку.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Не удалось переименовать папку.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Переименовать папку",
   "@workspaceKnowledgeRenameFolder": {
@@ -3750,6 +3755,9 @@
     }
   },
   "markdownShowLess": "Показать меньше",
+  "assistantCallEndsAfterAnswer": "Завершать звонок после ответа",
+  "assistantCallEndsAfterAnswerAndroid": "Звонок, начатый через ассистента Android, завершается, когда вы получили ответ. Если в конце ответа вам задан вопрос, звонок продолжается.",
+  "assistantCallEndsAfterAnswerSiri": "Звонок, начатый через Siri или «Быстрые команды», завершается, когда вы получили ответ. Если в конце ответа вам задан вопрос, звонок продолжается.",
   "voiceHoldToTalkDescription": "Удерживайте кнопку микрофона, пока говорите. Звонки типа «Стандартные» начинаются с выключенным микрофоном. Короткое нажатие по-прежнему включает и выключает микрофон.",
   "voiceCallHoldRelease": "Отпустите, чтобы отправить",
   "voiceHoldRelease": "Отпустите, чтобы закончить",
@@ -6121,6 +6129,7 @@
   "chatShareUnavailableHermes": "У чатов Hermes нет ссылок для общего доступа.",
   "chatShareUnavailableReadOnly": "Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться.",
   "chatShareUnavailableUnsent": "Этого чата ещё нет на вашем сервере. Поделиться им можно будет, когда он там появится.",
+  "composerSkillsLeftOut": "Эта модель не может использовать навыки из Open WebUI, поэтому они отправляются обычным текстом: {names}",
   "chatContextNotTaken": "Эта модель не может использовать заметки, знания и веб-страницы. Удалите их, чтобы отправить.",
   "visualizationFallbackTitle": "Визуализация",
   "visualizationDrawingPreview": "Рисуется предпросмотр…",
@@ -6152,6 +6161,7 @@
   "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе. Некоторые живые видео на его веб-страницах не работают.",
   "toolSignInNotSetUp": "Вход для этого инструмента неправильно настроен на сервере. Обратитесь к администратору.",
   "toolSignInMessageSentWithout": "Для {tool} нужно войти, поэтому сообщение отправлено без этого инструмента.",
+  "toolMessageSentWithout": "Сообщение отправлено без инструмента {tool}.",
   "toolSignInsTitle": "Вход в инструменты",
   "toolSignInsDescription": "Инструменты этого сервера, в которые вы вошли сами",
   "toolSignInsNone": "Вы не вошли ни в один инструмент.",

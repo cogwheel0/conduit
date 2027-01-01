@@ -1371,6 +1371,7 @@
   },
   "terminalShells": "Shells",
   "terminalShellsNote": "Una shell se ejecuta en el servidor hasta que la finalices, aunque su página esté cerrada.",
+  "terminalShellsNoteDirect": "Solo aparecen las shells que Conduit inició en este dispositivo.",
   "terminalShellsNone": "No hay ninguna shell en ejecución para esta página.",
   "terminalShellsOtherChats": "En otros chats",
   "terminalShellAnotherChat": "Otro chat",
@@ -2753,7 +2754,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "No se pudo crear la carpeta.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "No se pudo renombrar la carpeta.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Renombrar carpeta",
   "@workspaceKnowledgeRenameFolder": {
@@ -3710,6 +3715,9 @@
   "markdownShowMoreLines": "{count, plural, =1{Mostrar 1 línea más} other{Mostrar {count} líneas más}}",
   "@markdownShowMoreLines": {"placeholders":{"count":{"type":"int"}}},
   "markdownShowLess": "Mostrar menos",
+  "assistantCallEndsAfterAnswer": "Finalizar la llamada tras la respuesta",
+  "assistantCallEndsAfterAnswerAndroid": "Una llamada que inicias con el asistente de Android termina cuando te ha respondido. Si la respuesta te pregunta algo, la llamada continúa.",
+  "assistantCallEndsAfterAnswerSiri": "Una llamada que inicias con Siri o Atajos termina cuando te ha respondido. Si la respuesta te pregunta algo, la llamada continúa.",
   "voiceHoldToTalkDescription": "Mantén presionado el botón del micrófono mientras hablas. Las llamadas Estándar empiezan silenciadas. Un toque breve sigue activando o desactivando el micrófono.",
   "voiceCallHoldRelease": "Suelta para enviar",
   "voiceHoldRelease": "Suelta para terminar",
@@ -6084,6 +6092,7 @@
   "chatShareUnavailableHermes": "Los chats de Hermes no tienen enlaces para compartir.",
   "chatShareUnavailableReadOnly": "Este chat pertenece a otra persona, así que no puedes compartirlo.",
   "chatShareUnavailableUnsent": "Este chat aún no está en tu servidor. Podrás compartirlo cuando lo esté.",
+  "composerSkillsLeftOut": "Este modelo no puede usar habilidades de Open WebUI, así que se envían como texto sin formato: {names}",
   "chatContextNotTaken": "Este modelo no puede usar notas, conocimiento ni páginas web. Quítalos para enviar.",
   "visualizationFallbackTitle": "Visualización",
   "visualizationDrawingPreview": "Dibujando vista previa…",
@@ -6115,6 +6124,7 @@
   "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto. Algunos vídeos en directo en sus páginas web no funcionan.",
   "toolSignInNotSetUp": "El inicio de sesión de esta herramienta no está bien configurado en el servidor. Consulta a un administrador.",
   "toolSignInMessageSentWithout": "{tool} requiere que inicies sesión, así que tu mensaje se envió sin esa herramienta.",
+  "toolMessageSentWithout": "Tu mensaje se envió sin {tool}.",
   "toolSignInsTitle": "Sesiones de herramientas",
   "toolSignInsDescription": "Herramientas de este servidor en las que iniciaste sesión",
   "toolSignInsNone": "No has iniciado sesión en ninguna herramienta.",

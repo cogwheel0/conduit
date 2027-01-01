@@ -103,7 +103,7 @@ class HermesRoomsSection extends ConsumerWidget {
                   ? roomsAsync.error
                   : capabilitiesAsync.error ?? roomsAsync.error,
               message: AppLocalizations.of(context)!.hermesRoomsLoadError,
-              onRetry: () => readFailedHermesListsAgain(
+              onRetry: () => askForFailedHermesLists(
                 ProviderScope.containerOf(context),
                 [hermesRoomCapabilitiesProvider, hermesRoomsProvider],
               ),

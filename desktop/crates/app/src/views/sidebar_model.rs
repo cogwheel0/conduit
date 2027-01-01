@@ -2513,6 +2513,7 @@ mod tests {
             archived: vec![hermes_session("old", ago(90), false, true)],
             archived_failed: false,
             hidden_scheduled_runs: 0,
+            ..Default::default()
         };
         let unpinned = HermesSessions {
             sessions: sessions[1..].to_vec(),

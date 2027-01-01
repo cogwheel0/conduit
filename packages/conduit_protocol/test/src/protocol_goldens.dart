@@ -4375,7 +4375,87 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "archivedFailed": false,
-  "hiddenScheduledRuns": 4
+  "hiddenScheduledRuns": 4,
+  "canGroupByProject": false,
+  "projectsTooOld": false
+}''',
+
+  'hermesSessionsByProject': r'''
+{
+  "sessions": [
+    {
+      "id": "s7",
+      "chatId": "local:hermes_s7",
+      "title": "",
+      "pinned": false,
+      "archived": false,
+      "hidden": false,
+      "running": false,
+      "unread": true
+    },
+    {
+      "id": "s8",
+      "chatId": "local:hermes_s8",
+      "title": "",
+      "pinned": false,
+      "archived": false,
+      "hidden": false,
+      "running": false
+    },
+    {
+      "id": "s9",
+      "chatId": "local:hermes_s9",
+      "title": "",
+      "pinned": false,
+      "archived": false,
+      "hidden": false,
+      "running": false
+    }
+  ],
+  "archived": [],
+  "archivedFailed": false,
+  "hiddenScheduledRuns": 0,
+  "projects": [
+    {
+      "id": "p_0f3a",
+      "name": "Harbour site",
+      "color": "#3b82f6",
+      "unread": true,
+      "sessionIds": [
+        "s7"
+      ]
+    },
+    {
+      "name": "",
+      "unread": false,
+      "sessionIds": [
+        "s8"
+      ]
+    }
+  ],
+  "canGroupByProject": true,
+  "projectsTooOld": false
+}''',
+
+  'hermesProjectGroup': r'''
+{
+  "id": "/srv/orchard",
+  "name": "orchard",
+  "unread": false,
+  "sessionIds": [
+    "s1",
+    "s2"
+  ]
+}''',
+
+  'hermesSessionsGatewayTooOld': r'''
+{
+  "sessions": [],
+  "archived": [],
+  "archivedFailed": false,
+  "hiddenScheduledRuns": 0,
+  "canGroupByProject": true,
+  "projectsTooOld": true
 }''',
 
   'hermesMarkedAllRead': r'''
@@ -4405,7 +4485,9 @@ const Map<String, String> protocolGoldens = <String, String>{
     ],
     "archived": [],
     "archivedFailed": false,
-    "hiddenScheduledRuns": 0
+    "hiddenScheduledRuns": 0,
+    "canGroupByProject": false,
+    "projectsTooOld": false
   },
   "notMarked": 1
 }''',
@@ -4426,7 +4508,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "archived": [],
   "archivedFailed": true,
-  "hiddenScheduledRuns": 0
+  "hiddenScheduledRuns": 0,
+  "canGroupByProject": false,
+  "projectsTooOld": false
 }''',
 
   'hermesHiddenSession': r'''
@@ -7700,8 +7784,9 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'chatChangeRefused': r'''
 {
-  "refusal": "moved",
-  "title": "Tide tables"
+  "refusal": "changed",
+  "title": "Tide tables",
+  "settingsOf": "chat-7c1f0b2a"
 }''',
 
   'folderChangeRefused': r'''
@@ -7935,6 +8020,16 @@ const Map<String, String> protocolGoldens = <String, String>{
       "description": "Failed to connect to MCP server 'ferry'",
       "phrase": "toolLeftOut",
       "tool": "Ferry desk",
+      "action": "tool_connection",
+      "done": true,
+      "queries": [],
+      "links": [],
+      "details": []
+    },
+    {
+      "description": "Failed to connect to MCP server 'lamp'",
+      "phrase": "sentWithoutTool",
+      "tool": "Lamp room",
       "action": "tool_connection",
       "done": true,
       "queries": [],
@@ -9572,6 +9667,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "voiceSilenceDuration": 1500,
   "voiceBargeInEnabled": true,
   "voiceAutoSendFinal": true,
+  "voiceHoldToTalk": true,
   "ttsEngine": "server",
   "ttsVoice": "com.apple.voice.compact.en-US.Samantha",
   "ttsVoiceName": "Samantha",
@@ -9582,6 +9678,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "profileId": "dc-lantern"
   },
   "hermesShowScheduledSessions": false,
+  "hermesGroupByProject": false,
   "messageActions": [
     "copy",
     "tts",
@@ -13369,11 +13466,39 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.5,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": true,
   "canResume": false,
   "startedAtMs": 1767225600000,
   "noticeCount": 0,
   "standardReason": "standardChosen"
+}''',
+
+  'callStateHeld': r'''
+{
+  "phase": "listening",
+  "call": 2,
+  "mode": "standard",
+  "chatId": "chat-harbour",
+  "transcript": "When does the tide",
+  "reply": "",
+  "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
+  "level": 0.0,
+  "muted": false,
+  "holdToTalk": true,
+  "held": true,
+  "canPause": false,
+  "canResume": false,
+  "notice": "nothingHeard",
+  "noticeCount": 1
+}''',
+
+  'callEndTalking': r'''
+{
+  "end": "discard"
 }''',
 
   'callStateAnsweredByVoice': r'''
@@ -13391,6 +13516,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": true,
   "canResume": false,
   "noticeCount": 0
@@ -13412,6 +13539,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "workRequest": 3,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": true,
   "canResume": false,
   "noticeCount": 0
@@ -13428,6 +13557,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": false,
   "canResume": false,
   "errorKind": "message",
@@ -13447,6 +13578,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": false,
   "canResume": false,
   "errorKind": "message",
@@ -13465,6 +13598,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "canStopWork": false,
   "level": 0.0,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": false,
   "canResume": false,
   "noticeCount": 0
@@ -13507,7 +13642,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   "kind": "listen",
   "listen": 2,
   "continuous": true,
+  "throughPauses": false,
   "modelId": "fake-model"
+}''',
+
+  'callCommandListenThrough': r'''
+{
+  "id": 8,
+  "kind": "listenThrough",
+  "listen": 4,
+  "continuous": false,
+  "throughPauses": true
 }''',
 
   'callCommandAudio': r'''
@@ -13516,6 +13661,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "kind": "audioStart",
   "listen": 0,
   "continuous": false,
+  "throughPauses": false,
   "path": "/calls/call-7"
 }''',
 
@@ -13525,6 +13671,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "kind": "webRtcStart",
   "listen": 0,
   "continuous": false,
+  "throughPauses": false,
   "path": "/calls/call-8"
 }''',
 

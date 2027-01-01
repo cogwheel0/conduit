@@ -56,7 +56,7 @@ fn running(daemon: &FakeDaemon, cx: &mut TestAppContext) -> Entity<ChatStore> {
 #[gpui_kit::test]
 fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
     type Row = (&'static str, fn(&FakeDaemon, &mut TestAppContext) -> bool);
-    let rows: [Row; 9] = [
+    let rows: [Row; 10] = [
         ("a continuation that added nothing", |daemon, cx| {
             now(
                 daemon,
@@ -176,6 +176,22 @@ fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
                 store.read_with(cx, |s, _| offers_stop(s))
             },
         ),
+        (
+            "a question that failed while only the daemon's word stands",
+            |daemon, cx| {
+                now(daemon, answered("Done.", false), facts(false, false));
+                let (store, _) = open(daemon, "c1", cx);
+                hears(&store, Event::QueueChanged(facts(true, true)), cx);
+                daemon.on::<methods::QueueGet>(|_| {
+                    Err(conduit_daemon::protocol::error("rpc.timeout", "busy"))
+                });
+                store.update(cx, |s, cx| s.refresh_queue(cx));
+                cx.run_until_parked();
+                let kept = store.read_with(cx, |s, _| s.told_of() && s.stoppable());
+                hears(&store, Event::QueueChanged(facts(false, false)), cx);
+                kept && store.read_with(cx, |s, _| !s.stoppable())
+            },
+        ),
         ("the hand-over to the message that waits", |daemon, cx| {
             let store = running(daemon, cx);
             daemon.returns::<methods::ChatsGet>(queued_answer());
@@ -260,7 +276,8 @@ fn an_answer_heard_to_its_end_shows_one_steady_stop(cx: &mut TestAppContext) {
         messages
     };
     hears(&store, turn_started("a2", &[]), cx);
-    assert_eq!(*seen.borrow(), [true], "at once");
+    // Told again as the chat is read for its question, which changes nothing.
+    assert_eq!(seen.borrow().first(), Some(&true), "at once");
     now(&daemon, with_next("", true), facts(true, true));
     for n in 0..60 {
         let delta = Event::TurnDelta(TurnDelta {

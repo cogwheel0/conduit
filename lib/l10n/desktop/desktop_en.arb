@@ -2331,7 +2331,7 @@
   },
   "desktopWorkspaceModelOptionsUnread": "What this model can use couldn’t be loaded.",
   "@desktopWorkspaceModelOptionsUnread": {
-    "description": "In the model editor: the knowledge, tools, skills, filters and actions to choose from could not be read; Try Again reads them again."
+    "description": "In the model editor, under Base Model and above Knowledge: the base models, knowledge, tools, skills, filters and actions to choose from could not be read; Try Again reads them again."
   },
   "desktopWorkspaceModelActions": "Actions",
   "@desktopWorkspaceModelActions": {

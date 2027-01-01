@@ -251,6 +251,8 @@ Widget _app({required List overrides, required Widget home}) => ProviderScope(
   ),
 );
 
+const _archived = [HermesSessionSummary(id: 'a1', title: 'Tides', archived: true)];
+
 final class _Chats extends HermesSessionsController {
   _Chats(this.gone);
 
@@ -689,7 +691,7 @@ void main() {
             }),
           ),
           hermesArchivedSessionsProvider.overrideWith(
-            (ref) => read('archived', const []),
+            (ref) => read('archived', [..._archived]),
           ),
           hermesBotsProvider.overrideWith((ref) => read('bots', [..._bots])),
           hermesRoomCapabilitiesProvider.overrideWith(
@@ -786,8 +788,8 @@ void main() {
         }
       }
 
-      // The rooms come back first, and the chats take long: what fails on is told
-      // without them. Back while another tab was shown, nothing is as this one is.
+      // The rooms come back first, and the chats take long: what fails on is told.
+      // Back while another tab was shown, nothing is as this one is.
       failing.addAll(['sessions', ...sections]);
       for (final shown in [true, false]) {
         hermesTabLists.forEach(container.invalidate);
@@ -804,17 +806,25 @@ void main() {
         if (!shown) await show(tab);
         await settle();
         for (final key in errors) {
-          final told = shown && key == 'hermes-bots-error';
-          expect(
-            find.byKey(ValueKey(key)),
-            told ? findsOneWidget : findsNothing,
-          );
+          final told = shown && key != 'hermes-rooms-error';
+          expect(find.byKey(ValueKey(key)), told ? findsOne : findsNothing);
         }
         (slowChats ?? slow)!.complete();
         slowChats = slow = null;
         await settle();
         failing.add('rooms');
       }
+
+      // The gateway goes, and the chats are the last to fail: one message tells of it.
+      failing.addAll(['sessions', ...sections]);
+      slowChats = Completer();
+      hermesTabLists.forEach(container.invalidate);
+      await settle();
+      expect(find.text('Retry'), findsNothing);
+      slowChats.complete();
+      await settle();
+      expect(find.text('Retry'), findsOne);
+      slowChats = null;
       failing.clear();
 
       // A pull reads them all.

@@ -424,6 +424,7 @@ final class _RecordingVoiceCallLauncher extends VoiceCallLauncher {
     required bool startNewConversation,
     Object? agreed,
     Object? asked,
+    bool byAssistant = false,
   }) async {
     launches.add(startNewConversation);
   }
@@ -441,6 +442,7 @@ final class _FailingCall extends VoiceCallLauncher {
     required bool startNewConversation,
     Object? agreed,
     Object? asked,
+    bool byAssistant = false,
   }) async {
     if (newer) _ref.read(frontRequestsProvider).ask();
     throw StateError('No microphone.');

@@ -475,6 +475,7 @@ final class _FakeVoiceCallController extends ChatVoiceModeController {
     bool? temporary,
     Object? agreed,
     bool holdToTalk = false,
+    bool oneAnswer = false,
   }) async {
     final callIndex = startCalls;
     startCalls += 1;

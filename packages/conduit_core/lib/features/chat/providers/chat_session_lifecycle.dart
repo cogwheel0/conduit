@@ -15,6 +15,32 @@ void resetHermesForNewChat(dynamic ref) {
   ref.read(hermesActiveSessionProvider.notifier).set(null);
 }
 
+/// [leaveHermesAnswersRunning] of every one, in whatever chat, and of those that were
+/// left before and are only asked after since.
+Future<void> leaveAllHermesAnswersRunning(ProviderContainer ref) async {
+  final store = ref.read(_hermesRunProjectionStoreProvider);
+  for (final projection in store._byKey.values) {
+    if (projection.finalized || projection.keeper != null) continue;
+    final turn = _openHermesTurnOf(
+      projection.message,
+      projection.sentAfterRow ?? projection.lastRowBefore,
+    );
+    if (turn == null) continue;
+    store.leftAtGateways[(turn.connection, turn.session)] = (
+      turn: turn,
+      question: projection.question,
+    );
+  }
+  await leaveHermesAnswersRunning(ref, {
+    for (final projection in store._byKey.values)
+      if (!projection.finalized) projection.message.id,
+  });
+  final registry = ref.read(hermesRunRegistryProvider);
+  for (final ask in ref.read(_hermesAsksProvider)._out.values.toList()) {
+    registry.leave(ask.cancelToken);
+  }
+}
+
 /// Lets go of the Hermes [answers] that run, by their ids, as the app ends. Hermes
 /// goes on with each: what it has said is stored, with what finds its turn at the next
 /// start, and nothing that ends here from now on counts as its end.
@@ -401,6 +427,7 @@ Future<void> restoreFolderDraftModel(
       return;
     }
 
+    lookups._takeListed(folderId, saved);
     var models = const <Model>[];
     try {
       models = await _modelsWith(ref, saved);

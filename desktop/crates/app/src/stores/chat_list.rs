@@ -1395,15 +1395,18 @@ impl ChatListStore {
         let call = self
             .rpc
             .call::<methods::ChatsUnshare>(&ChatRef { id: id.into() });
+        let account = self.account;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             if report && let Err(error) = &result {
-                this.update(cx, |_, cx| {
-                    cx.emit(ChatListEvent::Failed {
-                        action: ChatAction::Share,
-                        error: error.clone(),
-                        retry: None,
-                    })
+                this.update(cx, |s, cx| {
+                    if s.account == account {
+                        cx.emit(ChatListEvent::Failed {
+                            action: ChatAction::Share,
+                            error: error.clone(),
+                            retry: None,
+                        })
+                    }
                 })
                 .ok();
             }

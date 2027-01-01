@@ -22,6 +22,14 @@ const TOGETHER: Duration = Duration::from_secs(2);
 
 const TITLE_LENGTH: usize = 40;
 
+/// What the "Saved" of a chat's settings is about: it is told before the server has
+/// them, and goes when the server refuses them.
+pub fn about_saved(chat_id: &str) -> String {
+    format!("{SAVED}{chat_id}")
+}
+
+const SAVED: &str = "chat-saved:";
+
 #[derive(Default)]
 struct Waiting {
     refused: Vec<ChatChangeRefused>,
@@ -41,7 +49,7 @@ pub fn install(stores: &Stores, cx: &mut App) {
         },
         cx,
     );
-    let toasts = stores.toasts.clone();
+    let (toasts, all) = (stores.toasts.clone(), stores.clone());
     cx.subscribe(&stores.connection, move |_, event, cx| {
         let ConnectionEvent::Daemon(event) = event else {
             return;
@@ -49,6 +57,7 @@ pub fn install(stores: &Stores, cx: &mut App) {
         let Event::ChatsChangeRefused(refused) = event.as_ref() else {
             return;
         };
+        take_saved_away(&all, refused, cx);
         let (toasts, together) = (toasts.clone(), waiting.clone());
         let say = cx.spawn(async move |cx| {
             cx.background_executor().timer(TOGETHER).await;
@@ -79,6 +88,22 @@ pub fn install(stores: &Stores, cx: &mut App) {
         }
     })
     .detach();
+}
+
+fn take_saved_away(stores: &Stores, refused: &ChatChangeRefused, cx: &mut App) {
+    let Some(id) = refused.settings_of.as_deref() else {
+        return;
+    };
+    // Saved under the id the chat had then, it may have another by now.
+    let router = stores.router.read(cx);
+    let now = router.resolve(id);
+    let abouts = (stores.toasts.read(cx).toasts.iter()).filter_map(|t| t.about.clone());
+    let gone: Vec<String> = abouts
+        .filter(|a| (a.strip_prefix(SAVED)).is_some_and(|id| router.resolve(id) == now))
+        .collect();
+    stores.toasts.update(cx, |t, cx| {
+        gone.iter().for_each(|about| t.dismiss_about(about, cx))
+    });
 }
 
 /// Names the chat when it is only one. Two of the same title count as one:
@@ -192,14 +217,16 @@ mod tests {
 
         /// As the daemon does: only to a window that subscribed to it.
         fn refuse(&self, refusal: ChatRefusalKind, title: &str, cx: &mut TestAppContext) {
-            let title = title.to_string();
             if !self.asks(cx) {
                 return;
             }
-            self.emit(
-                Event::ChatsChangeRefused(ChatChangeRefused { refusal, title }),
-                cx,
-            );
+            let settings_of = (refusal == ChatRefusalKind::Changed).then(|| "c1".into());
+            let refused = ChatChangeRefused {
+                refusal,
+                title: title.to_string(),
+                settings_of,
+            };
+            self.emit(Event::ChatsChangeRefused(refused), cx);
         }
 
         fn in_charge(&self, id: &str, cx: &mut TestAppContext) {
@@ -263,5 +290,32 @@ mod tests {
         assert!(bench.said(cx).is_empty());
         bench.wait(TOGETHER, cx);
         assert!(bench.said(cx).is_empty());
+    }
+
+    /// The "Saved" of a chat's settings goes as the server refuses them, under whatever
+    /// id they were saved. A change refused of anything else leaves it, and so does
+    /// another chat's refusal.
+    #[gpui_kit::test]
+    fn a_refused_change_takes_the_saved_of_its_chat_away(cx: &mut TestAppContext) {
+        let bench = Bench::listed(cx);
+        bench
+            .stores
+            .router
+            .update(cx, |r, cx| r.on_remap("local:1".into(), "c1".into(), cx));
+        bench.stores.toasts.update(cx, |t, cx| {
+            for id in ["local:1", "c2"] {
+                t.show_about(NoticeLevel::Info, about_saved(id), id, cx);
+            }
+        });
+        // A pin, say, where the server took the settings.
+        let pin = ChatChangeRefused {
+            refusal: ChatRefusalKind::Changed,
+            title: "Herons".into(),
+            settings_of: None,
+        };
+        bench.emit(Event::ChatsChangeRefused(pin), cx);
+        assert_eq!(bench.said(cx), ["local:1", "c2"]);
+        bench.refuse(ChatRefusalKind::Changed, "Herons", cx);
+        assert_eq!(bench.said(cx), ["c2"]);
     }
 }

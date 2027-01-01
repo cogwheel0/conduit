@@ -291,6 +291,9 @@ pub struct ChatComposer {
     /// It only waits to be sent ([`crate::stores::chat::ChatStore::answer_waits`]):
     /// there is nothing to stop.
     pub waits: bool,
+    /// It is another device's, and only the daemon's word of it is here: Stop shows, and
+    /// what is typed is sent as ever ([`crate::stores::chat::ChatStore::told_of`]).
+    pub told: bool,
     /// No network: Send waits.
     pub offline: bool,
     /// What it says beside Send meanwhile
@@ -558,6 +561,10 @@ impl ChatComposer {
                 }
                 // Dictation follows the draft and its model.
                 this.sync_dictation_target(cx);
+                if let Some(takes) = store.read(cx).takes_skills() {
+                    let left_out = if takes { vec![] } else { this.mentions(cx) };
+                    store.update(cx, |s, cx| s.say_skills_left_out(left_out, cx));
+                }
                 let offered = store.read(cx).context_offered();
                 if std::mem::replace(&mut this.context_offered, offered) != offered
                     && offered
@@ -702,6 +709,7 @@ impl ChatComposer {
             stop_drawn: false,
             stop_since: None,
             waits: false,
+            told: false,
             follow_ups: true,
             offline: false,
             offline_word: None,

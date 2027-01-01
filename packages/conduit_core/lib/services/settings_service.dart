@@ -349,6 +349,8 @@ class SettingsService {
       _highContrastKey: settings.highContrast,
       _darkModeKey: settings.darkMode,
       _voiceHoldToTalkKey: settings.voiceHoldToTalk,
+      PreferenceKeys.assistantCallEndsAfterAnswer:
+          settings.assistantCallEndsAfterAnswer,
       _voiceAutoSendKey: settings.voiceAutoSendFinal,
       PreferenceKeys.voiceBargeInEnabled: settings.voiceBargeInEnabled,
       PreferenceKeys.voiceCallMode: settings.voiceCallMode.name,
@@ -640,6 +642,9 @@ class SettingsService {
     return _putPreference(_voiceHoldToTalkKey, value);
   }
 
+  static Future<void> setAssistantCallEndsAfterAnswer(bool value) =>
+      _putPreference(PreferenceKeys.assistantCallEndsAfterAnswer, value);
+
   static Future<bool> getVoiceAutoSendFinal() {
     final value = _getPreference<bool>(_voiceAutoSendKey);
     return Future.value(value ?? false);
@@ -812,6 +817,8 @@ class SettingsService {
           get<bool>(PreferenceKeys.showModelNameInComposer) ?? false,
       hermesShowScheduledSessions:
           get<bool>(PreferenceKeys.hermesShowScheduledSessions) ?? true,
+      hermesGroupByProject:
+          get<bool>(PreferenceKeys.hermesGroupByProject) ?? false,
       darkMode: get<bool>(_darkModeKey) ?? true,
       slidingSidebarEnabled:
           get<bool>(PreferenceKeys.slidingSidebarEnabled) ?? false,
@@ -823,6 +830,8 @@ class SettingsService {
         get<String>(_voiceLocaleKey),
       ),
       voiceHoldToTalk: get<bool>(_voiceHoldToTalkKey) ?? false,
+      assistantCallEndsAfterAnswer:
+          get<bool>(PreferenceKeys.assistantCallEndsAfterAnswer) ?? false,
       voiceAutoSendFinal:
           get<bool>(_voiceAutoSendKey) ?? false,
       voiceBargeInEnabled:
@@ -981,12 +990,19 @@ class AppSettings {
   /// Whether the Hermes chat list shows the sessions scheduled jobs (cron)
   /// start, one per run. On by default.
   final bool hermesShowScheduledSessions;
+
+  /// The Hermes chats stand under their projects.
+  final bool hermesGroupByProject;
   final bool darkMode;
   final bool slidingSidebarEnabled;
   final String? defaultModel;
   final String? openRouterImageGenerationModel;
   final String? voiceLocaleId;
   final bool voiceHoldToTalk;
+
+  /// A call the Android assistant, Siri or a Shortcut begins ends by itself
+  /// once it has answered.
+  final bool assistantCallEndsAfterAnswer;
   final bool voiceAutoSendFinal;
   final bool voiceBargeInEnabled;
   final VoiceCallMode voiceCallMode;
@@ -1055,12 +1071,14 @@ class AppSettings {
     this.showComposerNotesButton = true,
     this.showModelNameInComposer = false,
     this.hermesShowScheduledSessions = true,
+    this.hermesGroupByProject = false,
     this.darkMode = true,
     this.slidingSidebarEnabled = false,
     this.defaultModel,
     this.openRouterImageGenerationModel,
     this.voiceLocaleId,
     this.voiceHoldToTalk = false,
+    this.assistantCallEndsAfterAnswer = false,
     this.voiceAutoSendFinal = false,
     this.voiceBargeInEnabled = false,
     this.voiceCallMode = VoiceCallMode.auto,
@@ -1114,12 +1132,14 @@ class AppSettings {
     bool? showComposerNotesButton,
     bool? showModelNameInComposer,
     bool? hermesShowScheduledSessions,
+    bool? hermesGroupByProject,
     bool? darkMode,
     bool? slidingSidebarEnabled,
     Object? defaultModel = const _DefaultValue(),
     Object? openRouterImageGenerationModel = const _DefaultValue(),
     Object? voiceLocaleId = const _DefaultValue(),
     bool? voiceHoldToTalk,
+    bool? assistantCallEndsAfterAnswer,
     bool? voiceAutoSendFinal,
     bool? voiceBargeInEnabled,
     VoiceCallMode? voiceCallMode,
@@ -1176,6 +1196,7 @@ class AppSettings {
           showModelNameInComposer ?? this.showModelNameInComposer,
       hermesShowScheduledSessions:
           hermesShowScheduledSessions ?? this.hermesShowScheduledSessions,
+      hermesGroupByProject: hermesGroupByProject ?? this.hermesGroupByProject,
       darkMode: darkMode ?? this.darkMode,
       slidingSidebarEnabled:
           slidingSidebarEnabled ?? this.slidingSidebarEnabled,
@@ -1190,6 +1211,8 @@ class AppSettings {
           ? this.voiceLocaleId
           : voiceLocaleId as String?,
       voiceHoldToTalk: voiceHoldToTalk ?? this.voiceHoldToTalk,
+      assistantCallEndsAfterAnswer:
+          assistantCallEndsAfterAnswer ?? this.assistantCallEndsAfterAnswer,
       voiceAutoSendFinal: voiceAutoSendFinal ?? this.voiceAutoSendFinal,
       voiceBargeInEnabled: voiceBargeInEnabled ?? this.voiceBargeInEnabled,
       voiceCallMode: voiceCallMode ?? this.voiceCallMode,
@@ -1276,6 +1299,7 @@ class AppSettings {
         other.showComposerNotesButton == showComposerNotesButton &&
         other.showModelNameInComposer == showModelNameInComposer &&
         other.hermesShowScheduledSessions == hermesShowScheduledSessions &&
+        other.hermesGroupByProject == hermesGroupByProject &&
         other.darkMode == darkMode &&
         other.slidingSidebarEnabled == slidingSidebarEnabled &&
         other.defaultModel == defaultModel &&
@@ -1283,6 +1307,7 @@ class AppSettings {
             openRouterImageGenerationModel &&
         other.voiceLocaleId == voiceLocaleId &&
         other.voiceHoldToTalk == voiceHoldToTalk &&
+        other.assistantCallEndsAfterAnswer == assistantCallEndsAfterAnswer &&
         other.voiceAutoSendFinal == voiceAutoSendFinal &&
         other.voiceBargeInEnabled == voiceBargeInEnabled &&
         other.voiceCallMode == voiceCallMode &&
@@ -1340,12 +1365,14 @@ class AppSettings {
       showComposerNotesButton,
       showModelNameInComposer,
       hermesShowScheduledSessions,
+      hermesGroupByProject,
       darkMode,
       slidingSidebarEnabled,
       defaultModel,
       openRouterImageGenerationModel,
       voiceLocaleId,
       voiceHoldToTalk,
+      assistantCallEndsAfterAnswer,
       voiceAutoSendFinal,
       voiceBargeInEnabled,
       voiceCallMode,
@@ -1576,6 +1603,16 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     state = state.copyWith(hermesShowScheduledSessions: value);
   }
 
+  /// Saved first, then shown; one that was not saved does not count later either.
+  Future<void> setHermesGroupByProject(bool value) async {
+    if (!await _awaitHydration()) return;
+    await PreferencesStore.putOrKeep(
+      scopedPreferenceWriteKey(PreferenceKeys.hermesGroupByProject),
+      value,
+    );
+    state = state.copyWith(hermesGroupByProject: value);
+  }
+
   Future<void> setHighContrast(bool value) async {
     state = state.copyWith(highContrast: value);
     await SettingsService.setHighContrast(value);
@@ -1618,6 +1655,11 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setVoiceHoldToTalk(bool value) async {
     state = state.copyWith(voiceHoldToTalk: value);
     await SettingsService.setVoiceHoldToTalk(value);
+  }
+
+  Future<void> setAssistantCallEndsAfterAnswer(bool value) async {
+    state = state.copyWith(assistantCallEndsAfterAnswer: value);
+    await SettingsService.setAssistantCallEndsAfterAnswer(value);
   }
 
   Future<void> setVoiceAutoSendFinal(bool value) async {
@@ -1889,6 +1931,10 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     );
     await SettingsService._putOrRemove(
       PreferenceKeys.hermesShowScheduledSessions,
+      null,
+    );
+    await SettingsService._putOrRemove(
+      PreferenceKeys.hermesGroupByProject,
       null,
     );
     await SettingsService.saveSettings(defaultSettings);

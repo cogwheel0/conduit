@@ -181,6 +181,7 @@ final class CallsService {
             accounts: accounts,
             temporary: request.chatId == null ? request.temporary : null,
             agreed: hold.agreed,
+            holdToTalk: _container.read(appSettingsProvider).voiceHoldToTalk,
           )
           .then(
             (result) => _started(call, result),
@@ -256,6 +257,21 @@ final class CallsService {
   Future<CallState> pause() => _act((c) => c.pause());
   Future<CallState> resume() => _act((c) => c.resume());
   Future<CallState> mute() => _act((c) => c.toggleMute());
+  Future<CallState> beginTalking() => _act((c) => c.beginTalking());
+
+  /// The press can outlive its call: then there is nothing to end.
+  Future<CallState> endTalking(CallEndTalking params) async {
+    final controller = _controller;
+    if (controller == null || !_active) return _state;
+    await controller.endTalking(switch (params.end) {
+      CallHoldEnd.tap => HoldToTalkEnd.tap,
+      CallHoldEnd.send => HoldToTalkEnd.send,
+      CallHoldEnd.discard => HoldToTalkEnd.discard,
+      CallHoldEnd.undo => HoldToTalkEnd.undo,
+    });
+    return _state;
+  }
+
   Future<CallState> skip() => _act((c) => c.cancelSpeaking());
   Future<CallState> stopWork(CallStopWork work) =>
       _act((c) => c.stopWork(work.request));
@@ -384,6 +400,8 @@ final class CallsService {
         workRequest: snapshot.canStopWork ? snapshot.workRequest : null,
         level: (snapshot.intensity / 10).clamp(0, 1).toDouble(),
         muted: snapshot.isMuted,
+        holdToTalk: snapshot.holdToTalk,
+        held: snapshot.isHeld,
         canPause: snapshot.canPause,
         canResume: snapshot.canResume,
         startedAtMs:
@@ -446,8 +464,10 @@ final class CallsService {
     final peer = _peer;
     _peer = null;
     if (peer != null) unawaited(peer.close());
-    _ports.input._end();
-    _ports.input._dropLastWords();
+    _ports.input
+      .._end()
+      .._dropLastWords()
+      .._throughPauses = false;
     if (keep && _state.phase == CallPhase.error) {
       _publish(_state.copyWith(chatId: chatId, level: 0));
       return;
@@ -550,8 +570,8 @@ final class CallsService {
     ChatVoiceModeNotice.transcriptionFailed => CallNotice.transcriptionFailed,
     ChatVoiceModeNotice.replyIncomplete => CallNotice.replyIncomplete,
     ChatVoiceModeNotice.transcriptNotSaved => CallNotice.transcriptNotSaved,
-    // Only a phone's call is held to talk.
-    ChatVoiceModeNotice.nothingHeard || ChatVoiceModeNotice.holdTooLong => null,
+    ChatVoiceModeNotice.nothingHeard => CallNotice.nothingHeard,
+    ChatVoiceModeNotice.holdTooLong => CallNotice.holdTooLong,
   };
 
   static CallStandardReason? _reasonOf(
@@ -612,6 +632,7 @@ final class CallInputBridge implements VoiceModeInput {
   int _listen = 0;
   bool _listening = false;
   bool _continuous = false;
+  bool _throughPauses = false;
   bool _sendable = false;
 
   /// Words of an utterance the window has not finished.
@@ -703,15 +724,28 @@ final class CallInputBridge implements VoiceModeInput {
         kind: CallCommandKind.listen,
         listen: listen,
         continuous: _continuous,
+        throughPauses: _throughPauses,
         modelId: _modelId,
       ),
     );
     return words.stream;
   }
 
-  /// The Mac has no Hold to Talk.
   @override
-  set listensThroughPauses(bool value) {}
+  set listensThroughPauses(bool value) {
+    if (_throughPauses == value) return;
+    _throughPauses = value;
+    if (!_listening) return;
+    final listen = _listen;
+    _service?._tell(
+      (id) => CallCommand(
+        id: id,
+        kind: CallCommandKind.listenThrough,
+        listen: listen,
+        throughPauses: value,
+      ),
+    );
+  }
 
   @override
   Future<bool> prepareResponseWaitHandoff() async {

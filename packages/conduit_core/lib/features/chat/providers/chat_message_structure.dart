@@ -434,6 +434,39 @@ List<ChatMessage> _asRunning(
     message.copyWith(isStreaming: answerRuns(message, states[message.id])),
 ];
 
+/// [messages], a stored copy of Open WebUI chat [chatId], with the answer that ends it
+/// shown running while its server writes it for this account: another device asked, and
+/// of that the copy only says that the answer isn't done. [messages] itself otherwise.
+List<ChatMessage> withAnswerServerWrites(
+  dynamic ref,
+  String chatId,
+  List<ChatMessage> messages, {
+  required String? ownerId,
+}) {
+  final tail = messages.lastOrNull;
+  final transport = tail?.metadata?['transport'];
+  if (tail == null ||
+      tail.role != 'assistant' ||
+      tail.isStreaming ||
+      transport == kDirectTransport ||
+      transport == kHermesTransport ||
+      !_ChatMessagesDoneRecovery._serverReportsRunning(tail) ||
+      !(ref.read(activeChatIdsProvider) as Set<String>).contains(chatId) ||
+      (ref.read(onlyTasksChatIdsProvider) as Set<String>).contains(chatId) ||
+      (ref.read(activeChatIdsProvider.notifier) as ActiveChatIds).endedHere
+          .contains(chatId) ||
+      !_ChatMessagesDoneRecovery._isThisAccounts(
+        tail.authorUserId ?? ownerId,
+        (ref.read(currentUserProvider2) as User?)?.id,
+      )) {
+    return messages;
+  }
+  return [
+    ...messages.take(messages.length - 1),
+    tail.copyWith(isStreaming: true),
+  ];
+}
+
 /// Of a stored chat open nowhere: whether a reply runs in [messages], and
 /// whether it is [userId]'s to stop, as the open chat's facts say
 /// ([isChatStreamingProvider], [isOwnChatStreamingProvider]). [states] are its

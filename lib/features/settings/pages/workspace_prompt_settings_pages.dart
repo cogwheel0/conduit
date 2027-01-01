@@ -999,13 +999,13 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
           await _applyEditor(l10n, editor, withPages: false);
         }
       case 'command' when value is String && !editor.readOnly:
-        final wasError = editor.commandError;
         editor
           ..command = value
           ..commandTyped = true
           ..commandError = false
           ..dirty = true;
-        if (wasError) await _applyEditor(l10n, editor, withPages: false);
+        // Drawn anew: the page can show the command its name made.
+        await _applyEditor(l10n, editor, withPages: false);
       case 'content' || 'commit' when value is String && !editor.readOnly:
         final wasDirty = editor.dirty;
         if (field == 'content') {
