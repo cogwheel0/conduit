@@ -39,10 +39,8 @@ pub(super) fn send(stores: &Stores, filled: Filled, cx: &mut App) {
         let _on_its_way = on_its_way;
         let result = call.await;
         cx.update(|cx| {
-            // Opened meanwhile, an event shows as it was to be.
-            if !matches!(&result, Ok(state) if state.saved)
-                && let Some(open) = sheet::current::<EventSheet>(cx)
-            {
+            // Opened meanwhile, an event shows as it was to be, and a series when it was.
+            if let Some(open) = sheet::current::<EventSheet>(cx) {
                 open.update(cx, |s, cx| s.load(cx));
             }
             let l = cx.l10n().clone();
@@ -72,25 +70,34 @@ fn offer_again(stores: Stores, filled: Filled, text: String, asked_in: InSession
     };
     let about = format!("calendar-save:{}", filled.editor.token);
     let (toasts, said) = (stores.toasts.clone(), text.clone());
-    // Pressed, its window is the active one, and busy until the press is over.
-    let run = Retry::new(move |cx| {
+    let quits = sheet::quit_waits(cx);
+    let reopen = move |cx: &mut App| -> bool {
         let (stores, filled, said) = (stores.clone(), filled.clone(), said.clone());
-        let asked_in = asked_in.clone();
-        cx.defer(move |cx| {
-            let main = |cx: &App| cx.try_global::<crate::AppState>()?.main_window;
-            let window = cx.active_window().or_else(|| main(cx));
-            let Some(window) = window.filter(|_| asked_in.lasts(cx)) else {
-                return;
-            };
-            let _ = window.update(cx, |_, window, cx| {
+        let main = |cx: &App| cx.try_global::<crate::AppState>()?.main_window;
+        let window = cx.active_window().or_else(|| main(cx));
+        let Some(window) = window.filter(|_| asked_in.lasts(cx)) else {
+            return false;
+        };
+        window
+            .update(cx, |_, window, cx| {
                 sheet::open(window, WIDTH, cx, move |w, cx| {
                     EventEditor::filled_in(stores, filled, said, w, cx)
                 })
-            });
+                .is_some()
+            })
+            .unwrap_or(false)
+    };
+    let again = reopen.clone();
+    // Pressed, its window is the active one, and busy until the press is over.
+    let run = Retry::new(move |cx| {
+        let again = again.clone();
+        cx.defer(move |cx| {
+            again(cx);
         })
     });
-    if sheet::quit_waits(cx) {
-        return (run.0)(cx);
+    // Nobody would see a notice of an app that is quitting, unless another form keeps it.
+    if quits && !sheet::is_open(cx) && reopen(cx) {
+        return;
     }
     toasts.update(cx, |t, cx| {
         t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
@@ -179,6 +186,124 @@ mod tests {
         });
     }
 
+    /// Of two refused while Quit waits, the first has its form again and the second its
+    /// notice. One saved after Quit was asked for is waited for, too.
+    #[gpui_kit::test]
+    fn quit_waits_for_every_change_and_loses_none(cx: &mut gpui_kit::TestAppContext) {
+        use std::{cell::Cell, rc::Rc};
+        for refused in [false, true] {
+            let (daemon, stores, vcx) = bench(cx);
+            editing(&daemon);
+            vcx.update(|window, _| window.activate_window());
+            let fields = |title: &str| CalendarEventFields {
+                title: title.into(),
+                ..serde_json::from_value(json!({
+                    "title": "", "description": "", "location": "", "calendarId": "c",
+                    "allDay": false, "repeat": "none", "attendees": [],
+                    "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+                }))
+                .unwrap()
+            };
+            let save = |title: &str, vcx: &mut gpui_kit::VisualTestContext| {
+                let editor = serde_json::from_value(json!({
+                    "token": title, "isNew": false, "calendars": [],
+                    "fields": serde_json::to_value(fields("As it was")).unwrap(),
+                }))
+                .unwrap();
+                daemon.once::<methods::CalendarSave>(if refused {
+                    Err(conduit_daemon::RpcError::internal("no"))
+                } else {
+                    Ok(
+                        serde_json::from_value(json!({"fields": fields(title), "saved": true}))
+                            .unwrap(),
+                    )
+                });
+                let held = daemon.hold::<methods::CalendarSave>();
+                let filled = Filled {
+                    editor,
+                    fields: fields(title),
+                    start: None,
+                };
+                vcx.update(|_, cx| send(&stores, filled, cx));
+                vcx.run_until_parked();
+                held
+            };
+            let first = save("Seed fair", vcx);
+            let quits = Rc::new(Cell::new(0));
+            let counted = quits.clone();
+            vcx.update(|_, cx| {
+                sheet::quit_with(cx, Rc::new(move |_| counted.set(counted.get() + 1)))
+            });
+            vcx.run_until_parked();
+            let second = save("Plant swap", vcx);
+            first.release();
+            vcx.run_until_parked();
+            assert_eq!(quits.get(), 0, "it did not wait for the second");
+            second.release();
+            vcx.run_until_parked();
+            assert_eq!(quits.get(), usize::from(!refused));
+            let form = vcx.update(|_, cx| sheet::current::<EventEditor>(cx));
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            assert_eq!((form.is_some(), told), (refused, usize::from(refused)));
+            vcx.update(|_, cx| sheet::dismiss(cx));
+            vcx.run_until_parked();
+        }
+    }
+
+    /// A Save that waits for the check is taken back with the form, and a start picked just
+    /// before it goes along where that check fails.
+    #[gpui_kit::test]
+    fn a_save_that_waits_for_its_check(cx: &mut gpui_kit::TestAppContext) {
+        for discarded in [true, false] {
+            let (daemon, stores, vcx) = bench(cx);
+            editing(&daemon);
+            daemon
+                .on::<methods::CalendarSave>(|p| Ok(json!({"fields": p["fields"], "saved": true})));
+            vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+            vcx.update(|window, cx| {
+                super::super::editor::open(stores.clone(), Some("ev".into()), None, window, cx)
+            });
+            vcx.run_until_parked();
+            let editor = vcx
+                .update(|_, cx| sheet::current::<EventEditor>(cx))
+                .expect("the form");
+            if !discarded {
+                daemon.once::<methods::CalendarCheckDraft>(Err(
+                    conduit_daemon::RpcError::internal("no"),
+                ));
+            }
+            let check = daemon.hold::<methods::CalendarCheckDraft>();
+            let start: CalendarWallTime = serde_json::from_value(
+                json!({"year": 2026, "month": 11, "day": 14, "hour": 18, "minute": 30}),
+            )
+            .unwrap();
+            editor.update_in(vcx, |e, window, cx| {
+                if discarded {
+                    e.type_title("Seed fair", window, cx);
+                } else {
+                    e.set_start(start.clone(), cx);
+                }
+                e.save(window, cx);
+                if discarded {
+                    sheet::SheetBody::cancel(e, window, cx);
+                }
+            });
+            vcx.run_until_parked();
+            check.release();
+            vcx.run_until_parked();
+            let saves = daemon.calls::<methods::CalendarSave>();
+            if discarded {
+                assert!(saves.is_empty(), "a discarded change was saved");
+            } else {
+                assert_eq!(saves.len(), 1);
+                assert_eq!(
+                    saves[0]["movedStart"],
+                    serde_json::to_value(&start).unwrap()
+                );
+            }
+        }
+    }
+
     /// Save pressed before the daemon has said what stops it waits for that, with the form.
     #[gpui_kit::test]
     fn what_stops_a_save_is_said_in_the_form(cx: &mut gpui_kit::TestAppContext) {
@@ -236,15 +361,39 @@ mod tests {
         assert!(form(vcx).is_none(), "the form waits");
         assert_eq!(stores.toasts.read_with(vcx, |t, _| t.toasts.len()), 0);
         // Opened meanwhile, the event is read again once the change is refused.
+        let titled = |title: &str| {
+            serde_json::from_value(json!({
+                "item": {"key": "ev", "kind": "event", "title": title, "calendarId": "c"},
+                "status": "fresh",
+            }))
+            .unwrap()
+        };
+        daemon.once::<methods::CalendarEvent>(Ok(titled("Seed fair")));
+        let opening = daemon.hold::<methods::CalendarEvent>();
         vcx.update(|window, cx| {
             super::super::event_sheet::open(stores.clone(), "ev".into(), window, cx)
         });
         vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::CalendarEvent>().len(), 1);
 
+        daemon.once::<methods::CalendarEvent>(Ok(titled("Seed swap")));
+        let again = daemon.hold::<methods::CalendarEvent>();
         drop(held);
         vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::CalendarEvent>().len(), 2);
+        again.release();
+        vcx.run_until_parked();
+        opening.release();
+        vcx.run_until_parked();
+        let event = vcx
+            .update(|_, cx| sheet::current::<EventSheet>(cx))
+            .expect("the event");
+        let title = |vcx: &mut gpui_kit::VisualTestContext| {
+            event.read_with(vcx, |s, _| s.detail.as_ref().map(|d| d.item.title.clone()))
+        };
+        assert_eq!(title(vcx).as_deref(), Some("Seed swap"), "the older read");
+        daemon.once::<methods::CalendarEvent>(Err(conduit_daemon::RpcError::internal("no")));
+        event.update(vcx, |s, cx| s.load(cx));
+        vcx.run_until_parked();
+        assert_eq!(title(vcx), None, "it can be what was refused");
         vcx.update(|_, cx| sheet::dismiss(cx));
         vcx.run_until_parked();
         let toast = stores.toasts.read_with(vcx, |t, _| t.toasts[0].clone());
@@ -259,9 +408,19 @@ mod tests {
             assert_eq!(e.editor.as_ref().unwrap().fields.title, "Seed swap");
             assert_eq!(e.failure.as_deref(), Some(toast.message.as_str()));
         });
+        let held = daemon.hold::<methods::CalendarSave>();
         vcx.update(|window, cx| editor.update(cx, |e, cx| e.save(window, cx)));
         vcx.run_until_parked();
         assert!(form(vcx).is_none());
         assert_eq!(daemon.calls::<methods::CalendarSave>().len(), 2);
+        // Saved, it is read again as well: a series shows its new times only then.
+        vcx.update(|window, cx| {
+            super::super::event_sheet::open(stores.clone(), "ev".into(), window, cx)
+        });
+        vcx.run_until_parked();
+        let reads = daemon.calls::<methods::CalendarEvent>().len();
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::CalendarEvent>().len(), reads + 1);
     }
 }

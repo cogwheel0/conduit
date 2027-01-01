@@ -1,7 +1,7 @@
 //! Changes sent once their sheet has closed: Quit waits for the answer, as nobody would
 //! see a notice of an app that is gone.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use futures::FutureExt as _;
@@ -9,15 +9,24 @@ use futures::channel::oneshot;
 use futures::future::{LocalBoxFuture, Shared};
 use gpui_kit::{App, Global};
 
-/// The changes not answered yet.
+type Changes = Rc<RefCell<Vec<Shared<oneshot::Receiver<()>>>>>;
+
 #[derive(Default)]
 struct OnTheirWay {
-    changes: Vec<Shared<oneshot::Receiver<()>>>,
+    /// The changes not answered yet.
+    changes: Changes,
     /// How many Quits wait for them now.
     quits: Rc<Cell<usize>>,
 }
 
 impl Global for OnTheirWay {}
+
+/// Those of `changes` not answered yet.
+fn unanswered(changes: &Changes) -> Vec<Shared<oneshot::Receiver<()>>> {
+    let mut changes = changes.borrow_mut();
+    changes.retain(|change| change.clone().now_or_never().is_none());
+    changes.clone()
+}
 
 /// One Quit that waits, until this is dropped: they are answered, or it waited long enough.
 struct Waits(Rc<Cell<usize>>);
@@ -42,22 +51,27 @@ pub struct Held(#[allow(dead_code)] oneshot::Sender<()>);
 pub fn hold_quit(cx: &mut App) -> Held {
     if cx.try_global::<OnTheirWay>().is_none() {
         super::save_before_quit(cx, |cx| {
-            let on_their_way = cx.global_mut::<OnTheirWay>();
-            (on_their_way.changes).retain(|change| change.clone().now_or_never().is_none());
+            let on_their_way = cx.global::<OnTheirWay>();
             let changes = on_their_way.changes.clone();
-            (!changes.is_empty()).then(|| {
+            (!unanswered(&changes).is_empty()).then(|| {
                 let waits = Waits::new(&on_their_way.quits);
                 Box::pin(async move {
-                    futures::future::join_all(changes).await;
+                    // One made while it waits counts, too.
+                    loop {
+                        let left = unanswered(&changes);
+                        if left.is_empty() {
+                            break;
+                        }
+                        futures::future::join_all(left).await;
+                    }
                     drop(waits);
                 }) as LocalBoxFuture<'static, ()>
             })
         });
     }
     let (answered, answer) = oneshot::channel();
-    let on_their_way = cx.default_global::<OnTheirWay>();
-    (on_their_way.changes).retain(|change| change.clone().now_or_never().is_none());
-    on_their_way.changes.push(answer.shared());
+    let changes = cx.default_global::<OnTheirWay>().changes.clone();
+    changes.borrow_mut().push(answer.shared());
     Held(answered)
 }
 

@@ -132,6 +132,21 @@ void _shownAtOnce() {
       words.single.complete(500);
       await check(saved).throws<DioException>();
       check(mine()).isNull();
+
+      // An invitation is listed whichever calendars are shown.
+      session.server.events = [
+        _event('ev-mine', 'cal-mine', attendees: ['user-1']),
+      ];
+      await calendar.refresh(owner: owner, range: here, filter: {'cal-home'});
+      final later = calendar.updateEvent(
+        mine()!,
+        CalendarEventUpdate({'start_at': before.startAtNs + 1000}),
+        owner: owner,
+      );
+      check(mine()?.startAtNs).equals(before.startAtNs + 1000);
+      await pumpEventQueue();
+      words.last.complete(200);
+      await later;
     });
 
     test('an event read by itself has the change on its way, and not one that '
@@ -144,11 +159,72 @@ void _shownAtOnce() {
       check(calendar.isChanging('ev-mine')).isTrue();
       check((await calendar.fetchEvent('ev-mine', owner: owner)).title)
           .equals('Renamed');
+      session.server.requests.clear();
+      final held = session.server.holdReads = Completer<void>();
       final read = calendar.fetchEvent('ev-mine', owner: owner);
+      await pumpEventQueue();
+      check(session.server.requests).isNotEmpty();
       words.single.complete(500);
       await check(saved).throws<DioException>();
       check(calendar.isChanging('ev-mine')).isFalse();
+      session.server.holdReads = null;
+      held.complete();
       check((await read).title).not((it) => it.equals('Renamed'));
+    });
+
+    test('a series whose repeat was taken away stays as it is until the server '
+        'has settled that, also through a second change', () async {
+      const day = 86400000000000;
+      Map<String, dynamic> occurrence(int index) => _event(
+        'ev-mine',
+        'cal-mine',
+        rrule: 'FREQ=DAILY',
+        instanceId: 'ev-mine_$index',
+        startAt: 1791320967123456789 + index * day,
+      );
+      session.server.events = [for (var i = 0; i < 3; i++) occurrence(i)];
+      await calendar.refresh(owner: owner);
+      List<int> starts() => [
+        for (final item in shown().items.whereType<CalendarEventModel>())
+          if (item.id == 'ev-mine') item.startAtNs,
+      ];
+      final before = starts();
+      check(before).length.equals(3);
+      Future<void> change(
+        CalendarEventModel event,
+        Map<String, dynamic> fields,
+      ) => calendar
+          .updateEvent(event, CalendarEventUpdate(fields), owner: owner)
+          .then((_) {}, onError: (_) {});
+
+      final series = shown().items.whereType<CalendarEventModel>().firstWhere(
+        (event) => event.id == 'ev-mine',
+      );
+      final first = change(series, {'rrule': null});
+      final read = await calendar.fetchEvent('ev-mine', owner: owner);
+      final second = change(
+        read,
+        {'start_at': series.startAtNs + day ~/ 2, 'title': 'Once'},
+      );
+      check(starts()).deepEquals(before);
+      check(
+        shown().items.whereType<CalendarEventModel>().first.title,
+      ).equals('Once');
+      words[0].complete(500);
+      await first;
+      check(starts()).deepEquals(before);
+      await pumpEventQueue();
+      words[1].complete(500);
+      await second;
+
+      // Moved to a calendar that is not shown, it leaves the agenda whole.
+      await calendar.refresh(owner: owner, filter: {'cal-mine'});
+      final third = change(series, {'calendar_id': 'cal-rw'});
+      check(starts()).isEmpty();
+      await pumpEventQueue();
+      words[2].complete(500);
+      await third;
+      check(starts()).deepEquals(before);
     });
 
     test('a change of an event read with one on its way goes out after that, with '

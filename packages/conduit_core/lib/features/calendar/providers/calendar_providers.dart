@@ -141,8 +141,16 @@ final class CalendarAgendaData {
     final end = event.endAtNs;
     return start < range.endNs &&
         (start >= range.startNs || end != null && end > range.startNs) &&
+        shows(event);
+  }
+
+  /// Whether the agenda was read for [event]'s calendar. An invitation that was
+  /// not declined is in every one.
+  bool shows(CalendarEventModel event) {
+    final answer = access?.answers[event.id] ?? access?.ownAnswer(event);
+    return answer != null && answer != CalendarRsvp.declined ||
         (filter.isEmpty || filter.contains(event.calendarId)) &&
-        calendars.any((calendar) => calendar.id == event.calendarId);
+            calendars.any((calendar) => calendar.id == event.calendarId);
   }
 
   /// The stored calendars an event may be created in or moved to.
@@ -376,7 +384,8 @@ class CalendarAgenda extends _$CalendarAgenda {
     ];
     final shown = changes.fold(
       _stillOwned(owner, event),
-      (CalendarEventModel event, change) => event.changedBy(change.update),
+      (CalendarEventModel event, change) =>
+          event.changedBy(change.update, series: change.series),
     );
     if (changes.isNotEmpty) _changesIn[shown] = changes;
     return shown;
@@ -446,7 +455,7 @@ class CalendarAgenda extends _$CalendarAgenda {
   }) {
     final change = _Change.ofEvent(
       owner,
-      event.id,
+      event,
       update,
       builtOn: _changesIn[event] ?? const [],
     );
@@ -481,7 +490,7 @@ class CalendarAgenda extends _$CalendarAgenda {
             item is CalendarEventModel && item.id == event.id;
         final listed = data.items.whereType<CalendarEventModel>().where(mine);
         final moves =
-            !event.isRecurring &&
+            !change.series &&
             const {
               'start_at',
               'end_at',
@@ -491,14 +500,21 @@ class CalendarAgenda extends _$CalendarAgenda {
           return data.copyWith(
             items: [
               for (final item in data.items)
-                item is CalendarEventModel && mine(item)
-                    ? item.changedBy(update)
-                    : item,
+                if (item is! CalendarEventModel || !mine(item))
+                  item
+                else if (item.changedBy(update, series: change.series)
+                    case final changed
+                    when changed.calendarId == item.calendarId ||
+                        data.shows(changed))
+                  changed,
             ],
           );
         }
         // Read for the days or the calendars it goes to, the agenda lacks it.
-        final moved = (listed.firstOrNull ?? event).changedBy(update);
+        final moved = (listed.firstOrNull ?? event).changedBy(
+          update,
+          series: false,
+        );
         return data.copyWith(
           items: [
             ...data.items.whereNot(mine),
@@ -1067,21 +1083,27 @@ class CalendarAgenda extends _$CalendarAgenda {
 final class _Change {
   _Change(this.owner)
     : eventId = null,
+      series = false,
       _own = const CalendarEventUpdate({}),
       _builtOn = const [];
 
   _Change.ofEvent(
     this.owner,
-    String this.eventId,
+    CalendarEventModel event,
     this._own, {
     required List<_Change> builtOn,
-  }) : _builtOn = builtOn;
+  }) : eventId = event.id,
+       series = event.isRecurring || builtOn.any((change) => change.series),
+       _builtOn = builtOn;
 
   final CalendarOwner owner;
   late final CalendarAgendaData Function(CalendarAgendaData data) shown;
 
   /// The event it is of, where it is a change of one.
   final String? eventId;
+
+  /// Whether the server may still have that as a series, or is to make it one.
+  final bool series;
   final CalendarEventUpdate _own;
   final List<_Change> _builtOn;
 

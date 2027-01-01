@@ -2,6 +2,7 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/calendar/views/calendar_event_sheet.dart';
 import 'package:conduit/features/calendar/views/calendar_event_editor.dart';
 import 'package:conduit/features/calendar/views/calendar_calendars_sheet.dart';
+
 import 'dart:async';
 
 import 'package:conduit/shared/widgets/own_first_text.dart';
@@ -941,28 +942,35 @@ void main() {
       expect(session.wire.stored('ev-mine')!['title'], 'Renamed');
     });
 
-    testWidgets('an event opened while its change is on its way shows it, and is '
-        'as it was once that is refused', (tester) async {
-      final session = await pumpCalendar(tester);
-      await openEdit(tester);
-      await typeInto(tester, 'calendar-editor-title', 'Renamed');
-      final gate = Completer<void>();
-      session.wire
-        ..holdWrites = gate
-        ..rejectWrites = (status: 500, detail: 'No');
-      await tapSave(tester);
-      await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
-      await tester.pumpAndSettle();
-      final event = find.byType(CalendarEventSheet);
-      Finder said(String title) =>
-          find.descendant(of: event, matching: find.text(title));
-      expect(said('Renamed'), findsOneWidget);
+    for (final readAgain in [true, false]) {
+      testWidgets(
+        'an event opened while its change is on its way shows it, and is '
+        'as it was once that is refused'
+        '${readAgain ? '' : ', also where it cannot be read again'}',
+        (tester) async {
+          final session = await pumpCalendar(tester);
+          await openEdit(tester);
+          await typeInto(tester, 'calendar-editor-title', 'Renamed');
+          final gate = Completer<void>();
+          session.wire
+            ..holdWrites = gate
+            ..rejectWrites = (status: 500, detail: 'No');
+          await tapSave(tester);
+          await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
+          await tester.pumpAndSettle();
+          final event = find.byType(CalendarEventSheet);
+          Finder said(String title) =>
+              find.descendant(of: event, matching: find.text(title));
+          expect(said('Renamed'), findsOneWidget);
 
-      gate.complete();
-      await tester.pumpAndSettle();
-      expect(said('Renamed'), findsNothing);
-      expect(said('Planning'), findsOneWidget);
-    });
+          session.wire.denyDetail = !readAgain;
+          gate.complete();
+          await tester.pumpAndSettle();
+          expect(said('Renamed'), findsNothing);
+          expect(said('Planning'), findsOneWidget);
+        },
+      );
+    }
 
     testWidgets('an untouched editor still swipes away', (tester) async {
       await pumpCalendar(tester);

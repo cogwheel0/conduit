@@ -307,13 +307,16 @@ class CalendarEventModel extends CalendarAgendaItem {
     return null;
   }
 
-  /// As [update] leaves it. An occurrence of a series keeps its times: where the series
-  /// goes is the server's to say.
-  CalendarEventModel changedBy(CalendarEventUpdate update) {
+  /// As [update] leaves it. An occurrence of a [series] keeps its times: where the
+  /// series goes is the server's to say, also once its repeat was taken away here.
+  CalendarEventModel changedBy(
+    CalendarEventUpdate update, {
+    required bool series,
+  }) {
     final fields = update.fields;
     T now<T>(String key, T kept) =>
         fields.containsKey(key) ? fields[key] as T : kept;
-    final moves = !isRecurring;
+    final moves = !series;
     return CalendarEventModel(
       id: id,
       calendarId: now('calendar_id', calendarId),

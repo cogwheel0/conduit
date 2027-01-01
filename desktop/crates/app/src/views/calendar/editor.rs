@@ -328,14 +328,19 @@ impl EventEditor {
                         Err(e) => {
                             log::warn!("calendar.checkDraft: {e}");
                             // A start the daemon could not settle is not
-                            // saved behind the one the Start row shows.
-                            if moved_start.is_some() && s.pending_start == moved_start {
+                            // saved behind the one the Start row shows. With Save
+                            // pressed it goes along: the daemon settles it then.
+                            if moved_start.is_some()
+                                && s.pending_start == moved_start
+                                && !s.save_once_checked
+                            {
                                 s.pending_start = None;
                             }
                         }
                     }
                     s.check = None;
-                    if std::mem::take(&mut s.save_once_checked) {
+                    let open = sheet::current::<Self>(cx).is_some_and(|e| e == cx.entity());
+                    if std::mem::take(&mut s.save_once_checked) && open {
                         s.send(cx);
                     }
                     cx.notify();
@@ -1024,6 +1029,8 @@ impl SheetBody for EventEditor {
         if self.saving {
             return;
         }
+        // A Save that still waits for the check is taken back with it.
+        self.save_once_checked = false;
         if !self.has_edits() {
             sheet::dismiss(cx);
             return;
