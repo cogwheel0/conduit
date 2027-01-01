@@ -60,30 +60,36 @@ extension HermesUnheardEnds on HermesDesktopApiService {
 /// How long Hermes has to answer a Stop before it isn't known whether it stops.
 const _stopAnsweredWithin = Duration(seconds: 7);
 
-/// What is known of a turn's Stop.
+/// A turn's Stop: whether the prompt may be at Hermes and not have been stopped there.
+/// Whatever the turn waits for as it is stopped, that is known in time
+/// ([hermesStopUnheard]).
 final class _StopOfTurn {
-  _StopOfTurn(this._cancelled);
+  _StopOfTurn(this._token) {
+    _token?.whenCancel.then((_) {
+      if (_isStop && !_settled) _late = Timer(_stopAnsweredWithin, unheard);
+    });
+  }
 
-  final CancelToken? _cancelled;
-  final _failed = Completer<void>();
+  final CancelToken? _token;
+  Timer? _late;
+  bool _settled = false;
 
   /// Whether `prompt.submit` went out. Before it there is nothing to stop.
   bool isSent = false;
-  bool _cutShort = false;
 
-  /// Completes once the turn can go on though it was stopped.
-  Future<void> get failed => _failed.future;
+  bool get _isStop => _token?.cancelError?.error == kHermesTurnStopped;
 
-  /// Hermes refused the Stop, or didn't answer it.
-  void unheard() {
-    if (!isSent || _cutShort || _failed.isCompleted) return;
-    if (_cancelled?.cancelError?.error == kHermesTurnStopped) _failed.complete();
+  /// Hermes stopped the turn, ended it cut short, or never took the prompt.
+  void settled() {
+    _settled = true;
+    _late?.cancel();
   }
 
-  /// Hermes says itself that the turn is over, whatever it answers to the Stop.
-  void turnEnded({required bool cutShort}) {
-    _cutShort |= cutShort;
-    unheard();
+  /// Hermes refused the Stop or didn't answer it, or the turn went through to its end.
+  void unheard() {
+    if (!isSent || _settled || !_isStop) return;
+    settled();
+    tellHermesStopUnheard(_token!);
   }
 }
 

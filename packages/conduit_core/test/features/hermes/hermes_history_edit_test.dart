@@ -1187,7 +1187,7 @@ void main() {
         cancelToken: cancel,
       );
       var goesOn = false;
-      response.stopFailed!.then((_) => goesOn = true).ignore();
+      hermesStopUnheard(cancel).then((_) => goesOn = true).ignore();
       await response.events.toList().timeout(const Duration(seconds: 5));
       await _settle();
 

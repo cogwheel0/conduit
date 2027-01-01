@@ -2265,7 +2265,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           cancelToken: turnCancelToken,
         ),
         _ => throw StateError('Hermes turn transport is unavailable.'),
-      }, onStopFailed: () => reportTerminalCleanupError(
+      }, stop: turnCancelToken, onStopFailed: () => reportTerminalCleanupError(
         answerErrorFor(AnswerErrorCode.hermesUnsure, source),
       )).whenComplete(onAsked),
       sensitiveValues: hermesSentSecrets(service),

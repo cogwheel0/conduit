@@ -117,7 +117,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       promptUnsure: () => promptUnsure && !promptAcknowledged,
       transcriptCut: () => transcriptCut,
       newestRowBefore: newestRow,
-      stopFailed: stop.failed,
     );
     // Set once the gateway shows this turn running. Until then an idle
     // `session.info` is left over from before the prompt (session setup, a
@@ -327,7 +326,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           final outcome = value('outcome').toLowerCase();
           final interrupted = value('status').toLowerCase() == 'interrupted';
           final cutShort = interrupted || failed || outcome == 'cancelled';
-          stop.turnEnded(cutShort: cutShort);
+          cutShort ? stop.settled() : stop.unheard();
           if (admissionId != null &&
               event.admissionId == admissionId &&
               ((outcome == 'cancelled' && !interrupted) ||
@@ -695,8 +694,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     Future<void> interruptTurn() async {
       // A followed one is ended by [HermesDesktopQueue.stopTurn] alone.
       if (follows != null || hermesTurnIsLeft(cancelToken)) return;
-      // A connection that only swallows it says so after a minute.
-      final unanswered = Timer(_stopAnsweredWithin, stop.unheard);
       try {
         if (canonical) {
           await _canonicalInterrupt(binding, admissionId: admissionId);
@@ -709,10 +706,10 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             },
           );
         }
+        // Before the prompt was answered it can have come there after this.
+        if (promptAcknowledged) stop.settled();
       } catch (_) {
         stop.unheard();
-      } finally {
-        unanswered.cancel();
       }
     }
 
@@ -942,6 +939,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       // A typed stop phrase ended the session's voice chat: nothing was
       // admitted, so no turn runs and none is waited for.
       if (submitted is Map && submitted['voice_stopped'] == true) {
+        stop.settled();
         await _detachStaged(binding.runtimeId, stagedPaths);
         finish();
         return response();
@@ -968,6 +966,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       final unsure =
           stop.isSent &&
           !(error is HermesDesktopRpcException && !error.deliveryAmbiguous);
+      if (!unsure) stop.settled();
       // Only a lost `prompt.submit` is sent again: a slash edit that lost
       // its answer must not reach the agent as a prompt. Its kept request
       // makes repeating the command apply it once.
@@ -983,6 +982,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           final submitted = await submitPrompt();
           // A typed stop phrase ended the voice chat: nothing was admitted.
           if (submitted is Map && submitted['voice_stopped'] == true) {
+        stop.settled();
+            stop.settled();
             await _detachStaged(binding.runtimeId, stagedPaths);
             finish();
             return response();
