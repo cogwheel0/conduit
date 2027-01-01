@@ -6099,6 +6099,7 @@
   "serverTakesHttpsOnly": "Deze server neemt berichten alleen aan op zijn https-adres. Wijzig het adres in Instellingen › Accounts › Adressen.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
   "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",
+  "tailscaleNotAllowed": "Conduit mag deze server niet bereiken via je tailnet. Controleer de toegangsregels van het tailnet.",
   "savedServersUnread": "Conduit kan geen verbinding maken omdat de lijst met opgeslagen servers niet kon worden gelezen: start Conduit opnieuw of zet de Tailscale-routering van deze server op Alleen direct.",
   "webPageServersUnread": "Deze pagina kan niet worden getoond omdat Conduit de lijst met opgeslagen servers niet kon lezen. Start Conduit opnieuw.",
   "tailscaleAlwaysNotSavedNotConnected": "Niet gewijzigd: Altijd heeft Tailscale nodig, en Tailscale is niet verbonden.",

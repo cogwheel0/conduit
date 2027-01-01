@@ -546,24 +546,24 @@ void main() {
 
   test('a model whose connection is set to Always use Tailscale, which cannot '
       'reach it, is not said to be gone', () async {
+    TailscaleRouteRefused always(TailscaleRefusalReason reason) =>
+        TailscaleRouteRefused(reason, always: true);
     for (final (refusal, wanted) in [
       (
-        const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
+        always(TailscaleRefusalReason.off),
         ChatBackendNotReady.tailscaleNotConnected,
       ),
       (
-        const TailscaleRouteRefused(
-          TailscaleRefusalReason.notInBuild,
-          always: true,
-        ),
+        always(TailscaleRefusalReason.notInBuild),
         ChatBackendNotReady.tailscaleNotInBuild,
       ),
       (
-        const TailscaleRouteRefused(
-          TailscaleRefusalReason.noRoute,
-          always: true,
-        ),
+        always(TailscaleRefusalReason.noRoute),
         ChatBackendNotReady.tailscaleNoRoute,
+      ),
+      (
+        const TailscaleRouteRefused(TailscaleRefusalReason.notAllowed),
+        ChatBackendNotReady.tailscaleNotAllowed,
       ),
       (
         const TailscaleRouteRefused(TailscaleRefusalReason.savedServersUnread),

@@ -63,6 +63,10 @@ enum ChatBackendNotReady {
   tailscaleNotInBuild,
   tailscaleNoRoute,
 
+  /// As [modelUnavailable], while its connection's device turned this one away
+  /// on the tailnet, so that its models could not be read.
+  tailscaleNotAllowed,
+
   /// As [modelUnavailable], while a list of saved servers could not be read
   /// and the connection may be one set to Always use Tailscale.
   savedServersUnread,
@@ -86,6 +90,7 @@ enum ChatBackendNotReady {
     tailscaleNotConnected ||
     tailscaleNotInBuild ||
     tailscaleNoRoute ||
+    tailscaleNotAllowed ||
     savedServersUnread ||
     modelsUnread => true,
     _ => false,
@@ -170,6 +175,7 @@ ChatBackendNotReady whyModelIsGone(dynamic ref, String? id) {
     TailscaleRefusalReason.notInBuild =>
       ChatBackendNotReady.tailscaleNotInBuild,
     TailscaleRefusalReason.noRoute => ChatBackendNotReady.tailscaleNoRoute,
+    TailscaleRefusalReason.notAllowed => ChatBackendNotReady.tailscaleNotAllowed,
     TailscaleRefusalReason.savedServersUnread =>
       ChatBackendNotReady.savedServersUnread,
     _ => ChatBackendNotReady.tailscaleNotConnected,

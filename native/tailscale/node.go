@@ -154,12 +154,12 @@ func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitN
 		_, err := tailnet.routes(ctx, addr)
 		return errors.Is(err, errNoTailnetRoute)
 	}
-	proxy, err := newLocalTailscaleProxy(unanswered.watch(srv.Dial, elsewhere), unanswered.watch(func(ctx context.Context, network, addr string) (net.Conn, error) {
+	proxy, err := newLocalTailscaleProxy(unanswered.watch(saysNotAllowed(srv.Dial), elsewhere), unanswered.watch(saysNotAllowed(func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if tailnet == nil {
 			return nil, errNodeNotRunning
 		}
 		return tailnet.dial(ctx, network, addr)
-	}, nil))
+	}), nil))
 	if err != nil {
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)

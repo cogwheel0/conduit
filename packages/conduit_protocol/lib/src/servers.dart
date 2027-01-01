@@ -220,6 +220,10 @@ enum ServerAddressProblemCode {
   /// Not tried: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+
+  /// The server's device turned this one away on the tailnet.
+  tailscaleNotAllowed,
+
   /// Not tried: a list of saved servers could not be read.
   savedServersUnread,
   notOpenWebUi,

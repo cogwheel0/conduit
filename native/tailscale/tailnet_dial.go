@@ -36,6 +36,11 @@ func newTailnetDialer(srv *tsnet.Server) *tailnetDialer {
 	// tsnet sets the same lookup. It is asked only for names the tailnet does
 	// not know itself, so a device's stays with it.
 	dialer.SetUserDialResolver(notingLookup(srv.LookupIP))
+	// In its place, so that a dial which may go either way is watched as well.
+	// Nothing dials before the node has signed in.
+	notAllowed := &notAllowedDials{}
+	notAllowed.listenTo(srv.Sys().Engine.Get())
+	dialer.NetstackDialTCP = notAllowed.watch(dialer.NetstackDialTCP)
 	return &tailnetDialer{
 		plan: dialer.UserDialPlan,
 		// The node's own network stack: it has no way to the device's.
