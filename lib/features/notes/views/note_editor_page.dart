@@ -801,6 +801,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       }
     });
     unawaited(_followStanding());
+    unawaited(_followStored());
   }
 
   /// Whether the note shown is closed to edits, though it may be edited by now.
@@ -977,6 +978,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       if (result == NoteSaveResult.failed) {
         await _recovery.followGone(_recoverySession);
       }
+      await _followStored();
     } catch (error, stackTrace) {
       _logFailure('note-save-failed', error, stackTrace);
       if (mounted) {

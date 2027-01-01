@@ -355,6 +355,35 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
+    testWidgets('and says where a sync kept what was typed in a copy, once its '
+        'answer is long in', (tester) async {
+      final l10n = await openStored(tester);
+      type(tester, 11, ' sharp');
+      await tester.pump(const Duration(seconds: 1));
+      await answer(tester);
+      expect(find.text(l10n.noteShownInCopy), findsNothing);
+
+      // Sending what was typed, the sync finds another text there.
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await db.notesDao.mergeServerNote(
+        serverRaw: await api.getNoteById(_tides),
+        readerId: 'ada',
+      );
+      await settle(tester);
+      expect(await copies(), ['High at six sharp']);
+      expect(shown(tester), 'High at six sharp');
+      expect(find.text(l10n.noteShownInCopy), findsOneWidget);
+
+      await tester.pump(kNoteRest);
+      await settle(tester);
+      expect(shown(tester), 'High at seven');
+      expect(find.text(l10n.noteCopyKept), findsOneWidget);
+      await close(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('and written on in, the text shown becomes the note, the '
         'other one its copy', (tester) async {
       final l10n = await openStored(tester);

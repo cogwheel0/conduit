@@ -43,6 +43,35 @@ extension _NoteCopies on _NoteEditorPageState {
     _copy.named(copy);
   }
 
+  /// Meets the note as a sync left it, whose text may be in a copy by now. Looked at
+  /// again after a save, or the server's answer, that is under way.
+  Future<void> _followStored() async {
+    final db = _openDb;
+    final id = _note?.id;
+    bool follows() =>
+        _isOpenHere &&
+        _note?.id == id &&
+        !_isLoading &&
+        !_readingBehind &&
+        !_persistence.isSaving &&
+        !_unsent &&
+        !_persistence.writeRefused &&
+        !_persistence.pageMissing;
+    if (db == null || id == null || !follows()) return;
+    try {
+      final (row, copy) = await db.notesDao.getNoteWithCopy(id);
+      // One that is gone is followed where the store says so.
+      if (row == null || row.deleted || !follows()) return;
+      final note = Note.fromJson(noteRowToServer(row));
+      if (_persistence.known == (text: _pageMarkdown(note), title: note.title)) {
+        return;
+      }
+      _rebuild(() => _meet(note, copy));
+    } catch (error, stackTrace) {
+      _logFailure('note-not-followed', error, stackTrace);
+    }
+  }
+
   Future<void> _takeRested() async {
     final db = _openDb;
     final id = _note?.id;

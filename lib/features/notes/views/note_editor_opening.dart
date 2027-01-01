@@ -211,6 +211,7 @@ extension _NoteOpening on _NoteEditorPageState {
     // Words typed until now meet the answer as any others: the save says what
     // becomes of them.
     final note = answer;
+    unawaited(_followStored());
     if (result != NoteRefreshResult.preserved ||
         note == null ||
         !mounted ||

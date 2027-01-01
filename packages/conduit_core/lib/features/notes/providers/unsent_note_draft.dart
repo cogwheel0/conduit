@@ -14,11 +14,13 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'notes_providers.dart';
 
 /// How a stored note stands: which pages show words that its server doesn't take
-/// ([noteRowHoldsUnsentDraft]), and whether it may be edited.
+/// ([noteRowHoldsUnsentDraft]), whether it may be edited, and which of its server's
+/// versions it was last met with.
 final class StoredNoteStanding {
   const StoredNoteStanding({
     this.unsentPages = const {},
     this.mayEdit = false,
+    this.met,
   });
 
   factory StoredNoteStanding.of(NoteRow row, {required String? accountId}) {
@@ -32,12 +34,14 @@ final class StoredNoteStanding {
       mayEdit:
           noteRowWriteAccess(row, accountId: accountId) ==
           NoteWriteAccess.allowed,
+      met: row.serverUpdatedAt,
     );
   }
 
   /// Null for all of them.
   final Set<String>? unsentPages;
   final bool mayEdit;
+  final int? met;
 
   bool unsentOn(String pageId) => unsentPages?.contains(pageId) ?? true;
 
@@ -45,11 +49,15 @@ final class StoredNoteStanding {
   bool operator ==(Object other) =>
       other is StoredNoteStanding &&
       other.mayEdit == mayEdit &&
+      other.met == met &&
       const SetEquality<String>().equals(other.unsentPages, unsentPages);
 
   @override
-  int get hashCode =>
-      Object.hash(mayEdit, const SetEquality<String>().hash(unsentPages));
+  int get hashCode => Object.hash(
+    mayEdit,
+    met,
+    const SetEquality<String>().hash(unsentPages),
+  );
 }
 
 /// How note [id] stands, as that changes.
