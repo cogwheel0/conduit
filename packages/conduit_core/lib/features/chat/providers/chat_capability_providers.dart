@@ -34,18 +34,34 @@ final codeInterpreterBlockProvider = Provider<CodeInterpreterBlock?>(
   _codeInterpreterBlock,
 );
 
-CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) =>
-    codeInterpreterBlockFor(ref.watch, ref.watch(selectedModelProvider));
+CodeInterpreterBlock? _codeInterpreterBlock(Ref ref) => codeInterpreterBlockFor(
+  ref.watch,
+  ref.watch(selectedModelProvider),
+  folderTerminal: _folderTerminal(ref.watch),
+);
 
-CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) =>
-    codeInterpreterBlockFor(ref.read, model);
+CodeInterpreterBlock? _codeInterpreterBlockForModel(
+  dynamic ref,
+  Model? model,
+) => codeInterpreterBlockFor(
+  ref.read,
+  model,
+  folderTerminal: _folderTerminal(ref.read),
+);
+
+({String? id})? _folderTerminal(ChatModelRead read) {
+  final folder = read(chatFolderMachineProvider);
+  return folder != null && folder.fixed ? (id: folder.selectionId) : null;
+}
 
 /// [codeInterpreterBlockProvider]'s answer for [model], which need not be the
-/// one selected.
+/// one selected, in a chat whose folder fixes [folderTerminal] (an `id` of null:
+/// it runs on none; null: the folder fixes nothing).
 CodeInterpreterBlock? codeInterpreterBlockFor(
   ChatModelRead read,
-  Model? model,
-) {
+  Model? model, {
+  required ({String? id})? folderTerminal,
+}) {
   final api = read(apiServiceProvider);
   if (api == null ||
       model == null ||
@@ -61,7 +77,10 @@ CodeInterpreterBlock? codeInterpreterBlockFor(
     user: read(currentUserProvider2),
     permissions: read(accountPermissionsProvider),
     model: model,
-    terminalId: read(selectedTerminalIdProvider),
+    terminalId: folderTerminal == null
+        ? read(selectedTerminalIdProvider)
+        : folderTerminal.id,
+    folderFixesTerminal: folderTerminal != null,
   );
 }
 
@@ -70,9 +89,9 @@ CodeInterpreterBlock? codeInterpreterBlockFor(
 /// The action is offered whenever the interpreter is usable. It also appears,
 /// disabled, where the server's browser engine or the terminal picked is all
 /// that is in the way, to say so: the rows below it stay where they are as a
-/// terminal is turned on and off. A selection already made stays visible so the user can turn it
-/// off, and [block] says why it will not run, if it will not. Turns that never
-/// reach an Open WebUI server get no offer.
+/// terminal is turned on and off. A selection already made stays visible so the
+/// user can turn it off, and [block] says why it will not run, if it will not.
+/// Turns that never reach an Open WebUI server get no offer.
 typedef CodeInterpreterOffer = ({bool selected, CodeInterpreterBlock? block});
 
 final codeInterpreterOfferProvider = Provider<CodeInterpreterOffer?>(
@@ -122,6 +141,10 @@ enum CodeInterpreterBlock {
   /// A terminal is selected for the turn, and it replaces the interpreter,
   /// which would run without it.
   terminalActive,
+
+  /// The same with a terminal that is not the user's to turn off: the chat's
+  /// folder fixes it, or the model is a coding agent and runs on its own.
+  terminalFixed,
 }
 
 /// Open WebUI's own rule for offering the interpreter, from the same inputs:
@@ -139,6 +162,7 @@ CodeInterpreterBlock? _evaluateCodeInterpreterSupport({
   required Map<String, dynamic>? permissions,
   required Model? model,
   required String? terminalId,
+  bool folderFixesTerminal = false,
 }) {
   final serverBlock = codeInterpreterServerBlock(
     config: config,
@@ -156,9 +180,11 @@ CodeInterpreterBlock? _evaluateCodeInterpreterSupport({
     return CodeInterpreterBlock.modelUnsupported;
   }
   if (serverBlock == null &&
-      _resolveTerminalIdForRequest(selectedTerminalId: terminalId) != null &&
-      modelSupportsTerminal(model)) {
-    return CodeInterpreterBlock.terminalActive;
+      terminalIdForModelRequest(model, selectedTerminalId: terminalId) !=
+          null) {
+    return folderFixesTerminal || isTerminalAgentModel(model)
+        ? CodeInterpreterBlock.terminalFixed
+        : CodeInterpreterBlock.terminalActive;
   }
   return serverBlock;
 }
@@ -225,7 +251,7 @@ String? _reasoningEffortOf(dynamic ref, Model? model) {
 /// and the server, the account, the model and the terminal selection allow it.
 bool _admitCodeInterpreter(dynamic ref, Model? model) =>
     ref.read(codeInterpreterEnabledProvider) &&
-    codeInterpreterBlockFor(ref.read, model) == null;
+    _codeInterpreterBlockForModel(ref, model) == null;
 
 /// Raised for a queued turn that asked for the interpreter after the server,
 /// the account, or the model stopped allowing it. The turn is not sent without
@@ -243,7 +269,7 @@ class CodeInterpreterUnavailableException implements Exception {
       'Your account can no longer use the code interpreter.',
     CodeInterpreterBlock.modelUnsupported =>
       'This model no longer supports the code interpreter.',
-    CodeInterpreterBlock.terminalActive =>
+    CodeInterpreterBlock.terminalActive || CodeInterpreterBlock.terminalFixed =>
       'A terminal was selected, which replaces the code interpreter.',
     CodeInterpreterBlock.unverified || CodeInterpreterBlock.notOpenWebUi =>
       'The server did not confirm that it can run the code interpreter.',

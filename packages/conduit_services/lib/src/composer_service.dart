@@ -261,9 +261,6 @@ final class ComposerService {
     // A window that shows no model is answered for the app's selection, which
     // a call without a model starts with.
     final answersFor = model ?? _container.read(selectedModelProvider);
-    // The interpreter as the + menu offers it with nothing chosen yet; why it
-    // would not run, for a choice the window holds.
-    final block = codeInterpreterBlockFor(read, answersFor);
     final webSearch = webSearchAvailableFor(read, answersFor);
     final imageGeneration = imageGenerationAvailableFor(read, answersFor);
     // Quick pills are an Open WebUI composer's, as on mobile: chosen in
@@ -295,6 +292,13 @@ final class ComposerService {
     final folderTerminal = await _folderTerminal(
       chatId == null ? query.folderId : conversation?.folderId,
       account,
+    );
+    // The interpreter as the + menu offers it with nothing chosen yet; why it
+    // would not run, for a choice the window holds.
+    final block = codeInterpreterBlockFor(
+      read,
+      answersFor,
+      folderTerminal: folderTerminal == null ? null : (id: folderTerminal.id),
     );
     // Where this message's files go is the core's to say; the composer draws
     // it and holds no rule of its own. Not known -- the chat named but not

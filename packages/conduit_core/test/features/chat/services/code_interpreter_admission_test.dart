@@ -6,6 +6,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart';
@@ -213,6 +214,7 @@ class _Session {
     bool advanced = true,
     void Function(_Server server)? serve,
     String? configTaggedFor,
+    FolderMachine? folder,
   }) async {
     final server = _Server();
     serve?.call(server);
@@ -233,6 +235,7 @@ class _Session {
           (ref) => ref.watch(wires.authSession),
         ),
         isAuthenticatedProvider2.overrideWithValue(true),
+        chatFolderMachineProvider.overrideWithBuild((_, _) => folder),
         appSettingsProvider.overrideWith(() => _Settings(advanced)),
         backendConfigProvider.overrideWith(
           () => _FetchedConfig(api, taggedFor: configTaggedFor),
@@ -675,6 +678,58 @@ void main() {
         }
       },
     );
+
+    test('while a terminal is on, where that can be turned off', () async {
+      FolderMachine machine({String? id = 'loom', bool fixed = true}) =>
+          FolderMachine(
+            machineId: 'loom',
+            selectionId: id,
+            name: 'Loom room',
+            fixed: fixed,
+          );
+      const agent = Model(id: 'agent:loom:codex:gpt', name: 'Codex');
+      const picked = CodeInterpreterBlock.terminalActive;
+      const fixed = CodeInterpreterBlock.terminalFixed;
+      for (final (name, folder, model, terminal, offered, block) in [
+        ('picked', null, null, 'loom', true, picked),
+        ('the folder fixes it', machine(), null, 'loom', false, fixed),
+        ('the folder fixes another', machine(), null, 'shed', false, fixed),
+        (
+          'the folder fixes it, none picked',
+          machine(),
+          null,
+          null,
+          false,
+          fixed,
+        ),
+        (
+          'the folder fixes one that is not there',
+          machine(id: null),
+          null,
+          'shed',
+          true,
+          null,
+        ),
+        (
+          'the folder suggests it',
+          machine(fixed: false),
+          null,
+          'loom',
+          true,
+          picked,
+        ),
+        ("a coding agent's", null, agent, 'loom', false, fixed),
+        ("a coding agent's, none picked", null, agent, null, false, fixed),
+      ]) {
+        final session = await _Session.start(model: model, folder: folder);
+        session.container
+            .read(selectedTerminalIdProvider.notifier)
+            .set(terminal);
+        check(because: name, session.block).equals(block);
+        final offer = session.container.read(codeInterpreterOfferProvider);
+        check(because: name, offer != null).equals(offered);
+      }
+    });
 
     test(
       'and keeps an active selection in view once it may no longer run',
