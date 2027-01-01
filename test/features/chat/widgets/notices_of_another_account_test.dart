@@ -195,6 +195,8 @@ void main() {
         ..setMockDecodedMessageHandler<Object?>(sheets, null)
         ..setMockMethodCallHandler(share, null);
       NativeSheetBridge.instance.debugIsIOSOverride = null;
+      PlatformUiCapabilities.resetDebugOverrides();
+      debugDefaultTargetPlatformOverride = null;
     });
   }
 
@@ -317,8 +319,6 @@ void main() {
           expect(copied.length, button == 'chat-share-copy' ? gets : 0);
           expect(shared, button == 'chat-share-system' ? gets : 0);
           await settle(tester);
-          PlatformUiCapabilities.resetDebugOverrides();
-          debugDefaultTargetPlatformOverride = null;
         });
       }
     }
@@ -359,8 +359,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(shown, changed ? [1] : [1, 2]);
       await settle(tester);
-      PlatformUiCapabilities.resetDebugOverrides();
-      debugDefaultTargetPlatformOverride = null;
     });
   }
 }
