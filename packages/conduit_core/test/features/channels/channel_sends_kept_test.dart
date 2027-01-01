@@ -579,6 +579,86 @@ void main() {
     check(server.rows.where((row) => row['content'] == 'Yes')).length.equals(1);
   });
 
+  for (final restarts in [false, true]) {
+    final when = restarts ? 'after a restart' : 'in the same run';
+
+    test('an ordinary one of the same words is not taken for an answer that failed, '
+        '$when', () async {
+      var run = start()..api.answers = fails;
+      _Run next() {
+        if (!restarts) return run;
+        run.end();
+        return start()..api.answers = fails;
+      }
+
+      await run.open();
+      final hello = run.messages().last;
+      await run.send('Yes', replyTo: hello);
+      run = next();
+      await run.open();
+      // Written on another device: not in the list here, which hears of nothing.
+      server.store('Yes', by: 'ada');
+      server.rows.removeWhere((row) => row['id'] == hello.id);
+      for (var times = 0; times < 2; times++) {
+        final id = run.app.read(channelSendsProvider).single.id;
+        await check(run.sends.again(id)).throws<DioException>();
+        check(run.app.read(channelSendsProvider).single.failed).isTrue();
+        run = next();
+        await run.open();
+        check(run.app.read(channelSendsProvider)).length.equals(1);
+      }
+      run.api.answers = (take) async => take();
+      await run.sends.again(run.app.read(channelSendsProvider).single.id);
+      check(run.app.read(channelSendsProvider)).isEmpty();
+      check(server.rows.where((row) => row['content'] == 'Yes')).length.equals(2);
+    });
+
+    test('an answer that got there late is found once it goes out as an ordinary one, '
+        '$when', () async {
+      var run = start()..api.answers = fails;
+      await run.open();
+      final hello = run.messages().last;
+      await run.send('Yes', replyTo: hello);
+      server.rows.removeWhere((row) => row['id'] == hello.id);
+      await check(
+        run.sends.again(run.app.read(channelSendsProvider).single.id),
+      ).throws<DioException>();
+      server.store('Yes', by: 'ada', replyToId: hello.id);
+      // Further up than the page.
+      for (var i = 0; i < 70; i++) {
+        server.store('Chatter $i', by: 'bea');
+      }
+      if (restarts) {
+        run.end();
+        run = start();
+        await run.open();
+      }
+      run.api
+        ..posts.clear()
+        ..answers = (take) async => take();
+      await run.sends.again(run.app.read(channelSendsProvider).single.id);
+      check(run.api.posts).isEmpty();
+      check(run.app.read(channelSendsProvider)).isEmpty();
+      check(server.rows.where((row) => row['content'] == 'Yes')).length.equals(1);
+    });
+  }
+
+  test('an answer that got there late is found on a page that is read', () async {
+    var run = start()..api.answers = fails;
+    await run.open();
+    final hello = run.messages().last;
+    await run.send('Yes', replyTo: hello);
+    server.rows.removeWhere((row) => row['id'] == hello.id);
+    await check(
+      run.sends.again(run.app.read(channelSendsProvider).single.id),
+    ).throws<DioException>();
+    run.end();
+    server.store('Yes', by: 'ada', replyToId: hello.id);
+    run = start();
+    await run.open();
+    check(run.shown()).deepEquals(['Ahoy', 'Yes']);
+  });
+
   test('one that is let go of stays gone', () async {
     var run = start()..api.answers = fails;
     await run.open();

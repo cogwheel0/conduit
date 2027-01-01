@@ -33,6 +33,7 @@ final class ChannelSend {
     this.wentOut = false,
     this.isLeft = false,
     this.foundAs,
+    this.former,
   });
 
   /// As it is shown until the server has it. Its id is this device's, and goes
@@ -66,6 +67,9 @@ final class ChannelSend {
   /// not shown beside that.
   final String? foundAs;
 
+  /// What it answered, where that is gone and it goes out as an ordinary one now.
+  final FormerAnswer? former;
+
   String get id => message.id;
   String? get parentId => message.parentId;
 
@@ -76,6 +80,7 @@ final class ChannelSend {
     int? there,
     bool? wentOut,
     String? foundAs,
+    FormerAnswer? former,
   }) => ChannelSend._(
     message: message ?? this.message,
     channelId: channelId,
@@ -85,17 +90,24 @@ final class ChannelSend {
     wentOut: wentOut ?? this.wentOut,
     isLeft: isLeft,
     foundAs: foundAs ?? this.foundAs,
+    former: former ?? this.former,
   );
 
   /// Whether [other], the server's, can be this one where nothing names it: the
   /// same words of the same person at the same place, made after it was sent.
-  bool _canBe(ChannelMessage other) =>
-      wentOut &&
-      (other.createdAt ?? 0) > after &&
-      other.userId == message.userId &&
-      other.content == message.content &&
-      other.replyToId == message.replyToId &&
-      channelFileIds(other) == channelFileIds(message);
+  bool _canBe(ChannelMessage other) {
+    final since = switch (former) {
+      (:final replyToId, :final after) when other.replyToId == replyToId => after,
+      _ when other.replyToId == message.replyToId => after,
+      _ => null,
+    };
+    return wentOut &&
+        since != null &&
+        (other.createdAt ?? 0) > since &&
+        other.userId == message.userId &&
+        other.content == message.content &&
+        channelFileIds(other) == channelFileIds(message);
+  }
 }
 
 /// The messages sent from this device that the server doesn't have, in the
@@ -156,9 +168,6 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   /// signed in, then what isn't theirs or isn't understood.
   final _others = <String, List<Object?>>{};
 
-  /// What those answered, by their id, that go out as ordinary ones now.
-  final _answered = <String, String>{};
-
   /// The ids of all there were, in the order of [state].
   final _order = <String>[];
 
@@ -177,7 +186,6 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     _writes.clear();
     _others.clear();
     _going.clear();
-    _answered.clear();
     _order.clear();
     return const [];
   }
@@ -486,7 +494,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
             send.parentId == parentId &&
             send.message.content == content &&
             (send.message.replyToId == replyToId ||
-                replyToId != null && _answered[send.id] == replyToId) &&
+                replyToId != null && send.former?.replyToId == replyToId) &&
             channelFileIds(send.message) ==
                 channelFileIds(ChannelMessage(id: '', data: {'files': files})),
       )
@@ -507,7 +515,6 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
       await before;
       final replyToId = send.message.replyToId;
       final isGone = replyToId != null && await replyToIsThere == false;
-      if (isGone && stillOurs()) _answered[send.id] = replyToId;
       if (!stillOurs()) throw const OpenWebUiAccountChangedException();
       final posts = ref.read(channelPostsProvider);
       if (posts == null) throw const OpenWebUiNotConnectedException();
@@ -524,6 +531,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
         ],
         tempId: send.id,
         sentAfter: send.isLeft && send.wentOut ? send.after : null,
+        former: send.former,
         // Stored before it goes out: it can be the last that this run does.
         onSend: (after) => _change(
           send.id,
@@ -531,7 +539,13 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
             message: isGone
                 ? send.message.copyWith(replyToId: null, replyToMessage: null)
                 : null,
-            after: send.wentOut ? null : after,
+            former: isGone
+                ? (
+                    replyToId: replyToId,
+                    after: send.wentOut ? send.after : null,
+                  )
+                : null,
+            after: after,
             there: send.there ?? after,
             wentOut: true,
           ),
