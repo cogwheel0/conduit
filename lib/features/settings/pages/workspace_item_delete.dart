@@ -61,6 +61,8 @@ Future<void> tellRefusedDelete(
         serverSaid(error),
       ),
       isError: true,
+      foreignWords: true,
+      whileMeant: stillIn,
     );
   }
 }

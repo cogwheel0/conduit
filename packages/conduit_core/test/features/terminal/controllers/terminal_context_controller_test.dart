@@ -1424,9 +1424,6 @@ final class _FakeTerminalGateway
     currentPathChosen = chosen;
   }
 
-  @override
-  void requestRefresh() {}
-
   final List<({Uri uri, TerminalServerKind kind})> openedChannels = [];
   final List<FakeEventsChannel> channels = [];
 

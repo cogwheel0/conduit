@@ -10,6 +10,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -370,6 +371,73 @@ void main() {
     expect(find.text('High tide?'), findsOneWidget);
     expect(find.text('Not sent'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  // What an earlier run left is in the same list.
+  for (final inThread in [false, true]) {
+    testWidgets('what was not sent stands under why ${inThread ? 'a thread' : 'the channel'} '
+        'cannot be read, and with the messages once it can', (tester) async {
+      if (inThread) {
+        server.threadDown = true;
+      } else {
+        connect(false);
+      }
+      await open(tester, thread: inThread ? 'root' : null);
+      final part = inThread
+          ? find.byType(ThreadPanel)
+          : find.byType(ChannelPage);
+      Finder inPart(String text) =>
+          find.descendant(of: part, matching: find.text(text));
+      expect(inPart(_why), findsOneWidget);
+      server.down = true;
+      unawaited(
+        container
+            .read(channelSendsProvider.notifier)
+            .send('c1', content: 'High tide?', parentId: inThread ? 'root' : null)
+            .sent
+            .then((_) {}, onError: (_) {}),
+      );
+      await settle(tester);
+      expect(inPart('High tide?'), findsOneWidget);
+      expect(inPart('Not sent'), findsOneWidget);
+      expect(inPart(_why), findsOneWidget);
+      check(tester.getTopLeft(inPart(_why)).dy)
+          .isLessThan(tester.getTopLeft(inPart('High tide?')).dy);
+
+      server.threadDown = false;
+      connect(false);
+      await settle(tester);
+      connect(true);
+      await settle(tester);
+      expect(inPart(_why), findsNothing);
+      expect(inPart('High tide?'), findsOneWidget);
+      expect(inPart('Not sent'), findsOneWidget);
+      expect(inPart('Low tide at six.'), findsWidgets);
+    });
+  }
+
+  testWidgets('what was not sent does not stand in a channel the server refuses', (
+    tester,
+  ) async {
+    connect(false);
+    await open(tester);
+    unawaited(
+      container
+          .read(channelSendsProvider.notifier)
+          .send('c1', content: 'High tide?')
+          .sent
+          .then((_) {}, onError: (_) {}),
+    );
+    await settle(tester);
+    expect(find.text('High tide?'), findsOneWidget);
+    server.refusal = (status: 403, page: false);
+    connect(true);
+    await settle(tester);
+    expect(find.text('High tide?'), findsNothing);
+    expect(
+      find.text("This channel or message isn't available to you."),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a thread that could not be read says so, and loads once there '

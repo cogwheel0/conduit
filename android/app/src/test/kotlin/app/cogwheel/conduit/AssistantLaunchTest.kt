@@ -42,6 +42,21 @@ class AssistantLaunchTest {
     }
 
     @Test
+    fun aCallSaysWhetherTheAssistantAskedForIt() {
+        for (byAssistant in listOf(true, false)) {
+            val intent = Intent()
+                .putExtra(AssistantLaunchAction.EXTRA_START_VOICE_CALL, true)
+            if (byAssistant) intent.putExtra(AssistantLaunchAction.EXTRA_BY_ASSISTANT, true)
+
+            assertEquals(
+                mapOf("byAssistant" to byAssistant),
+                AssistantLaunchAction.take(intent, cacheDir)?.arguments
+            )
+            assertFalse(intent.hasExtra(AssistantLaunchAction.EXTRA_BY_ASSISTANT))
+        }
+    }
+
+    @Test
     fun aRequestIsTakenOnceSoARecreatedActivityDoesNotRepeatIt() {
         val intent = Intent()
             .putExtra(AssistantLaunchAction.EXTRA_START_VOICE_CALL, true)

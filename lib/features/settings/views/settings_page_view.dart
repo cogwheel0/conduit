@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
+import '../../../core/services/native_sheet_refusal.dart';
 import '../../../core/services/native_sheet_hydration_service.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -542,6 +543,40 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   /// The groups as the native sheet lays out a page: its own groups, or its
   /// rows with the subtitle as their footer and destructive rows apart.
   List<NativeSheetSectionConfig> get _sections {
+    final refused = {
+      for (final item in _itemsOf(widget.detail))
+        if (_textKinds.contains(item.kind) && _rewritten(item.id))
+          nativeSheetRefusalId(item.id),
+    };
+    return [
+      for (final section in _describedSections)
+        if (section.items.any((item) => refused.contains(item.id)))
+          NativeSheetSectionConfig(
+            title: section.title,
+            footer: section.footer,
+            reorderActionId: section.reorderActionId,
+            items: [
+              for (final item in section.items)
+                if (!refused.contains(item.id)) item,
+            ],
+          )
+        else
+          section,
+    ];
+  }
+
+  static const _textKinds = {
+    NativeSheetItemKind.textField,
+    NativeSheetItemKind.secureTextField,
+    NativeSheetItemKind.multilineTextField,
+  };
+
+  /// Whether field [id] holds a text the page has not judged yet. Blank, it is
+  /// what a required one was refused for.
+  bool _rewritten(String id) =>
+      (_pendingText[id] ?? _committedText[id] ?? '').trim().isNotEmpty;
+
+  List<NativeSheetSectionConfig> get _describedSections {
     final detail = widget.detail;
     if (detail.sections.isNotEmpty) return detail.shownSections;
     final plain = detail.shownItems.where((item) => !item.destructive).toList();

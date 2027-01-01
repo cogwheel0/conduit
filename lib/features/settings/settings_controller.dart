@@ -522,6 +522,10 @@ class SettingsController {
           await (event.id == 'voice-barge-in'
               ? settings.setVoiceBargeInEnabled(value)
               : settings.setVoiceHoldToTalk(value));
+        case 'assistant-call-ends-after-answer' when value is bool:
+          await ref
+              .read(appSettingsProvider.notifier)
+              .setAssistantCallEndsAfterAnswer(value);
         case 'stt-silence-duration':
           final ms = switch (value) {
             final int i => i,

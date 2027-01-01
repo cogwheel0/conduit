@@ -1370,6 +1370,25 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     ref.listen(isOnlineProvider, (_, online) {
       if (online) _readAgain(read: messagesAsync.isRead && own);
     });
+    Widget list(List<ChannelMessage> messages, {Widget? above}) =>
+        NativeContextMenuViewport(
+          padding: EdgeInsets.only(
+            top:
+                MediaQuery.viewPaddingOf(context).top +
+                conduitAdaptiveToolbarHeightOf(context),
+            bottom: math.max(0, _composerHeight - Spacing.xl),
+          ),
+          child: _buildMessageList(
+            withChannelSends(
+              shownChannelMessages(messages, changes, me),
+              sends.values,
+            ),
+            sends,
+            theme,
+            l10n,
+            above: above,
+          ),
+        );
     // Private app replies last while the channel is on screen, as on the web,
     // including while its messages reload.
     ref.watch(channelAppRepliesProvider(widget.channelId, null));
@@ -1397,24 +1416,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                         loading: const Center(
                           child: AdaptiveProgressIndicator(),
                         ),
-                        failed: (reason) => Center(child: reason),
-                        data: (messages) => NativeContextMenuViewport(
-                          padding: EdgeInsets.only(
-                            top:
-                                MediaQuery.viewPaddingOf(context).top +
-                                conduitAdaptiveToolbarHeightOf(context),
-                            bottom: math.max(0, _composerHeight - Spacing.xl),
-                          ),
-                          child: _buildMessageList(
-                            withChannelSends(
-                              shownChannelMessages(messages, changes, me),
-                              sends.values,
-                            ),
-                            sends,
-                            theme,
-                            l10n,
-                          ),
-                        ),
+                        failed: (reason) => refused || sends.isEmpty
+                            ? Center(child: reason)
+                            : list(const [], above: reason),
+                        data: list,
                       ),
                     ),
                     Positioned(
@@ -1480,12 +1485,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     );
   }
 
+  /// [above] scrolls with the first of the [messages], over it.
   Widget _buildMessageList(
     List<ChannelMessage> messages,
     Map<String, ChannelSend> sends,
     ConduitThemeExtension theme,
-    AppLocalizations? l10n,
-  ) {
+    AppLocalizations? l10n, {
+    Widget? above,
+  }) {
     if (messages.isEmpty) {
       return Center(
         child: Text(
@@ -1529,10 +1536,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             top: barBottom + Spacing.md,
             bottom: Spacing.sm + _composerHeight,
           ),
-          itemCount: messages.length + (_isLoadingMore ? 1 : 0),
+          itemCount:
+              messages.length + (_isLoadingMore || above != null ? 1 : 0),
           findChildIndexCallback: (key) =>
               key is ValueKey<String> ? indexById[key.value] : null,
           itemBuilder: (context, index) {
+            if (above != null && index == messages.length) {
+              return Center(child: above);
+            }
             if (_isLoadingMore && index == messages.length) {
               return const Padding(
                 padding: EdgeInsets.all(Spacing.md),
@@ -1548,21 +1559,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             final message = messages[index];
             final avatarUrl = _resolveAvatarUrl(api, message);
 
-            // Determine the effective sender ID for
-            // grouping consecutive messages (the core's
-            // channelMessageSender).
-            String? senderOf(ChannelMessage m) => channelMessageSender(m);
-
-            // In a reversed list, index+1 is the
-            // message visually above. Show profile
-            // only on the first message of a group.
-            // A private app reply under the message above also starts a group.
-            final prevIndex = index + 1;
-            final showProfile =
-                prevIndex >= messages.length ||
-                (days[index]?.startsDay ?? false) ||
-                senderOf(messages[prevIndex]) != senderOf(message) ||
-                repliesTo(messages[prevIndex]).isNotEmpty;
+            // In a reversed list, index + 1 is the message above.
+            final before = messages.elementAtOrNull(index + 1);
+            final showProfile = channelPostHasHeading(
+              message,
+              above: before,
+              startsDay: days[index]?.startsDay ?? false,
+              appAnswered: before != null && repliesTo(before).isNotEmpty,
+            );
 
             final send = sends[message.id];
             final bubble = _MessageBubble(
