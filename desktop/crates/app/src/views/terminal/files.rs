@@ -160,6 +160,9 @@ pub struct FilesView {
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
     generation: u64,
+    /// Somebody asked for the files as they are shown now, and has no answer yet: a
+    /// read of the page's own that overtakes theirs answers for it.
+    asked_in: Option<InSession>,
     _tasks: Vec<Task<()>>,
     esc_key: crate::views::esc_key::EscKey,
     _subscriptions: Vec<Subscription>,
@@ -208,6 +211,7 @@ impl FilesView {
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
             generation: 0,
+            asked_in: None,
             _tasks: vec![],
             esc_key: crate::views::esc_key::EscKey::new(cx),
             _subscriptions: vec![],
@@ -267,6 +271,7 @@ impl FilesView {
     /// There is no terminal to show the files of.
     pub fn lost(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.asked_in = None;
         self.handle = None;
         self.entries.clear();
         self.listed.clear();
@@ -342,6 +347,10 @@ impl FilesView {
         self.generation += 1;
         let generation = self.generation;
         let began = InSession::now(&self.stores.accounts, cx);
+        // Every change of the terminal or the folder comes by here, not following.
+        if !following {
+            self.asked_in = asked.then(|| began.clone());
+        }
         self.loading = true;
         cx.notify();
         let rpc = self.stores.connection.read(cx).rpc();
@@ -356,6 +365,7 @@ impl FilesView {
                     return;
                 }
                 f.loading = false;
+                let waited_for = f.asked_in.take().is_some_and(|asked| asked.lasts(cx));
                 match result {
                     Ok(listing) => {
                         f.failed = false;
@@ -377,7 +387,7 @@ impl FilesView {
                         }
                         f.handle_gone |= super::viewer::handle_is_missing(&e);
                         if !f.says_failed() && !over(&began, &e, cx) {
-                            match following {
+                            match following && !waited_for {
                                 true => cx.emit(NotReadAgain),
                                 false => f.say_not_read(cx),
                             }

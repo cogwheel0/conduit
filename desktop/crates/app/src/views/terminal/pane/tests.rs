@@ -1013,6 +1013,40 @@ fn files_not_read_again_are_told_of_where_they_show(cx: &mut TestAppContext) {
     });
     pane.update(vcx, |p, cx| p.attach(cx));
     vcx.run_until_parked();
+    let event_of = |reads: Reads| match reads {
+        Reads::Reconnected => Some(ConnectionEvent::Connected {
+            handshake: Box::new(handshake(Some(false))),
+            request: request(),
+        }),
+        Reads::Changed => {
+            let changed = serde_json::json!({"handle": "0.h", "files": true});
+            Some(ConnectionEvent::Daemon(Box::new(
+                conduit_protocol::Event::TerminalChanged(serde_json::from_value(changed).unwrap()),
+            )))
+        }
+        Reads::Asked => None,
+    };
+    let start = |reads: Reads, vcx: &mut gpui_kit::VisualTestContext| {
+        match event_of(reads) {
+            Some(event) => stores.connection.update(vcx, |_, cx| cx.emit(event)),
+            None => pane.update(vcx, |p, cx| p.files.update(cx, |f, cx| f.refresh(cx))),
+        }
+        vcx.run_until_parked();
+    };
+    let said = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.update(|_, cx| {
+            let text = cx.l10n().terminal_failed_to_load_files();
+            stores.toasts.update(cx, |t, _| {
+                let said = t.toasts.iter().filter(|t| t.message == text).count();
+                t.toasts.clear();
+                said
+            })
+        })
+    };
+    let refuse = || {
+        let away = conduit_daemon::protocol::error("server.error", "away");
+        daemon.once::<methods::TerminalList>(Err(away));
+    };
     let here = Some(AreaItem::Terminal("box".into()));
     let other = Some(AreaItem::Terminal("shed".into()));
     for reads in [Reads::Reconnected, Reads::Changed, Reads::Asked] {
@@ -1029,28 +1063,8 @@ fn files_not_read_again_are_told_of_where_they_show(cx: &mut TestAppContext) {
             pane.update_in(vcx, |p, window, cx| p.set_mode(mode, window, cx));
             vcx.run_until_parked();
             let asked = daemon.calls::<methods::TerminalList>().len();
-            let away = conduit_daemon::protocol::error("server.error", "away");
-            daemon.once::<methods::TerminalList>(Err(away));
-            let event = match reads {
-                Reads::Reconnected => Some(ConnectionEvent::Connected {
-                    handshake: Box::new(handshake(Some(false))),
-                    request: request(),
-                }),
-                Reads::Changed => {
-                    let changed = serde_json::from_value(serde_json::json!({
-                        "handle": "0.h", "files": true
-                    }));
-                    Some(ConnectionEvent::Daemon(Box::new(
-                        conduit_protocol::Event::TerminalChanged(changed.unwrap()),
-                    )))
-                }
-                Reads::Asked => None,
-            };
-            match event {
-                Some(event) => stores.connection.update(vcx, |_, cx| cx.emit(event)),
-                None => pane.update(vcx, |p, cx| p.files.update(cx, |f, cx| f.refresh(cx))),
-            }
-            vcx.run_until_parked();
+            refuse();
+            start(reads, vcx);
             let what = format!("{reads:?}, {shown:?}, {mode:?}");
             assert_eq!(
                 daemon.calls::<methods::TerminalList>().len(),
@@ -1059,21 +1073,56 @@ fn files_not_read_again_are_told_of_where_they_show(cx: &mut TestAppContext) {
             );
             let kept = pane.read_with(vcx, |p, cx| p.files.read(cx).entries().len());
             assert_eq!(kept, 1, "{what}: the files stay");
-            let said = vcx.update(|_, cx| {
-                let text = cx.l10n().terminal_failed_to_load_files();
-                stores.toasts.update(cx, |t, _| {
-                    let said = t.toasts.iter().filter(|t| t.message == text).count();
-                    t.toasts.clear();
-                    said
-                })
-            });
             assert_eq!(
-                said,
+                said(vcx),
                 usize::from(on_screen || reads == Reads::Asked),
                 "{what}"
             );
         }
     }
+
+    // Somebody asks, a read of the page's own overtakes theirs, and they leave.
+    for by in [Reads::Reconnected, Reads::Changed] {
+        for fails in [true, false] {
+            let what = format!("overtaken by {by:?}, which fails: {fails}");
+            stores.navigation.update(vcx, |n, cx| {
+                n.open_item(AreaItem::Terminal("box".into()), cx)
+            });
+            pane.update_in(vcx, |p, window, cx| p.set_mode(Mode::Files, window, cx));
+            vcx.run_until_parked();
+            let held = daemon.hold::<methods::TerminalList>();
+            refuse();
+            start(Reads::Asked, vcx);
+            if fails {
+                refuse();
+            }
+            start(by, vcx);
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(said(vcx), usize::from(fails), "{what}");
+            // That answered them: the next one is the page's own again.
+            refuse();
+            start(by, vcx);
+            assert_eq!(said(vcx), 0, "{what}, and then once more");
+        }
+    }
+    // Another folder is another question.
+    stores.navigation.update(vcx, |n, cx| {
+        n.open_item(AreaItem::Terminal("box".into()), cx)
+    });
+    vcx.run_until_parked();
+    let held = daemon.hold::<methods::TerminalList>();
+    start(Reads::Asked, vcx);
+    pane.update(vcx, |p, cx| {
+        p.files.update(cx, |f, cx| f.navigate("/srv".into(), cx))
+    });
+    stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+    held.release();
+    vcx.run_until_parked();
+    refuse();
+    start(Reads::Changed, vcx);
+    assert_eq!(said(vcx), 0, "in another folder");
 }
 
 /// A page that waits for its own account goes on once that is in use; one
