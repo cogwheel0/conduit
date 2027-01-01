@@ -1254,7 +1254,7 @@ impl Render for ModelEditor {
             );
         }
         basics.push(forms::form_row(l.workspace_model_base_model(), base, cx).into_any_element());
-        basics.extend(self.base_unread_row(&l, cx));
+        basics.extend(self.options_unread_row("model-base-retry", cx));
         if let Some(e) = base_error {
             basics.push(
                 forms::part_error("model-base-error", e, attempt, cx)
