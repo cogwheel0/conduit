@@ -73,3 +73,53 @@ fn a_chat_on_screen_marked_unread_shows_its_mark(cx: &mut TestAppContext) {
         "the selected row drew a mark"
     );
 }
+
+/// Mark as Unread on the Hermes chat that is open: its row, the list's
+/// selection, shows the dot and says "Unread", until the chat is opened again.
+#[gpui_kit::test]
+fn the_open_hermes_chat_marked_unread_shows_it_on_its_selected_row(cx: &mut TestAppContext) {
+    use crate::views::hermes_sessions::{self, HermesCommand};
+    use conduit_components::views::sidebar::{RowMark, chat_row_label, row_mark};
+    use conduit_protocol::{HermesSessionRef, HermesSessions, methods};
+    let listed = |unread: bool| -> HermesSessions {
+        serde_json::from_value(serde_json::json!({"sessions": [{
+            "id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times", "unread": unread,
+        }]}))
+        .unwrap()
+    };
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::HermesSessionsUpdate>(listed(true));
+    let (stores, view, vcx) = bench_on(daemon.clone(), cx);
+    let item = AreaItem::HermesSession("s1".into());
+    (stores.areas).update(vcx, |a, cx| a.adopt_hermes(listed(false), cx));
+    (stores.navigation).update(vcx, |n, cx| n.open_item(item.clone(), cx));
+    vcx.run_until_parked();
+    let shows = |vcx: &mut VisualTestContext| {
+        view.update(vcx, |s, cx| {
+            s.selected_row = s.selection(cx);
+            let session = s.stores.areas.read(cx).hermes_session("s1").cloned();
+            let (row, state) = s.hermes_row_model(&session.unwrap(), &Local::now(), cx);
+            assert!(state.selected, "the open chat's row is not the selection");
+            (row_mark(&row, state), chat_row_label(&row, state))
+        })
+    };
+    assert_eq!(shows(vcx), (RowMark::None, "Ferry times".to_string()));
+
+    let s1 = HermesSessionRef {
+        id: "s1".into(),
+        connection: None,
+    };
+    vcx.update(|window, cx| {
+        hermes_sessions::run(&stores, &s1, HermesCommand::MarkUnread, window, cx)
+    });
+    vcx.run_until_parked();
+    assert_eq!(
+        shows(vcx),
+        (RowMark::Unread, "Ferry times, Unread".to_string())
+    );
+
+    daemon.returns::<methods::HermesSessionsUpdate>(listed(false));
+    view.update(vcx, |s, cx| s.open_hermes_item(item, cx));
+    vcx.run_until_parked();
+    assert_eq!(shows(vcx), (RowMark::None, "Ferry times".to_string()));
+}
