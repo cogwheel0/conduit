@@ -426,13 +426,13 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
           unawaited(_keepOrLater(send.channelId));
           return;
         }
-        isBack = true;
         _going.remove(id);
         state = [...state]..insert(min(at, state.length), send);
-        // A page can have been read meanwhile.
+        // A page read meanwhile can have it.
         if (_loaded(send.channelId, send.parentId) case final messages?) {
           read(send.channelId, send.parentId, messages);
         }
+        isBack = _find(id) != null;
       },
     );
     if (_going[id] == send) _going.remove(id);

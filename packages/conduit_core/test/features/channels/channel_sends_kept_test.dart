@@ -858,9 +858,10 @@ void main() {
     }));
   }
 
-  for (final (what, arrives) in [
-    ('and arrives meanwhile is there once', true),
-    ('stays stored as another one is deleted behind it', false),
+  for (final (what, arrives, isNamed) in [
+    ('and arrives meanwhile is there once', true, true),
+    ('and is on a page read meanwhile is there once', true, false),
+    ('stays stored as another one is deleted behind it', false, false),
   ]) {
     test('one that could not be deleted $what', () async {
       final slow = _Slow();
@@ -881,7 +882,7 @@ void main() {
       if (arrives) {
         final row = ChannelMessage.fromJson(server.store('One', by: 'ada'));
         run.app.read(channelMessagesProvider('c').notifier).prependMessage(row);
-        run.sends.heard(one, row);
+        if (isNamed) run.sends.heard(one, row);
       }
       slow.held = null;
       held.complete();
