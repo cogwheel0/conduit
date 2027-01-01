@@ -145,10 +145,15 @@ abstract class NotePageDto with _$NotePageDto {
 }
 
 /// Params for `notes.get`: the note, and the page to read (by default the
-/// main page).
+/// main page). With [newest] the server is asked before the note stored here
+/// is taken.
 @freezed
 abstract class NoteOpen with _$NoteOpen {
-  const factory NoteOpen({required String id, String? pageId}) = _NoteOpen;
+  const factory NoteOpen({
+    required String id,
+    String? pageId,
+    @Default(false) bool newest,
+  }) = _NoteOpen;
 
   factory NoteOpen.fromJson(Map<String, dynamic> json) =>
       _$NoteOpenFromJson(json);

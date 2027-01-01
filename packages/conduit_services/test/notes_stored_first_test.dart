@@ -207,6 +207,13 @@ void main() {
     });
   }
 
+  test('the newest is the server\'s, though one is stored', () async {
+    final newest = notes.get('tides', newest: true);
+    await pumpEventQueue();
+    api.answer(note('High at nine.', at: 2));
+    expect((await newest)!.markdown, 'High at nine.');
+  });
+
   for (final status in [404, 403]) {
     test('a note the server answers $status for is told, and not shown from '
         'here again', () async {

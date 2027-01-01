@@ -2793,7 +2793,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'noteOpen': r'''
 {
   "id": "n2",
-  "pageId": "p2"
+  "pageId": "p2",
+  "newest": true
 }''',
 
   'notePage': r'''

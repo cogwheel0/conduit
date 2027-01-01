@@ -15727,13 +15727,16 @@ pub struct NotePageDto {
 }
 
 /// Params for `notes.get`: the note, and the page to read (by default the
-/// main page).
+/// main page). With `newest` the server is asked before the note stored here
+/// is taken.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteOpen {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<String>,
+    #[serde(default)]
+    pub newest: bool,
 }
 
 /// The state of a recording made in a note, while it waits to be attached.
@@ -35826,7 +35829,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x9c6e3bc238e4, // dto NoteDetail
     0xf411f8b057d0, // dto NoteFile
     0x2da4772929c8, // dto NoteList
-    0xee8e2c20dc1e, // dto NoteOpen
+    0xa6b6e2142bb9, // dto NoteOpen
     0x63507e5d4803, // dto NotePageDto
     0x8289b9fcb4a9, // dto NotePin
     0x3b4558ffda3a, // dto NoteQuery

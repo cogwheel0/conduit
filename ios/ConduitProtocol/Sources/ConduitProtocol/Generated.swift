@@ -37306,34 +37306,41 @@ public struct NotePageDto: Codable, Equatable, Sendable {
 }
 
 /// Params for `notes.get`: the note, and the page to read (by default the
-/// main page).
+/// main page). With [newest] the server is asked before the note stored here
+/// is taken.
 public struct NoteOpen: Codable, Equatable, Sendable {
   public var id: String
   public var pageId: String?
+  public var newest: Bool
 
   public init(
     id: String,
-    pageId: String? = nil
+    pageId: String? = nil,
+    newest: Bool = false
   ) {
     self.id = id
     self.pageId = pageId
+    self.newest = newest
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case pageId
+    case newest
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.newest = try container.decodeIfPresent(Bool.self, forKey: .newest) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encode(self.newest, forKey: .newest)
   }
 }
 
@@ -62298,7 +62305,7 @@ let wireEntries: [UInt64] = [
   0x9c6e3bc238e4, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
-  0xee8e2c20dc1e, // dto NoteOpen
+  0xa6b6e2142bb9, // dto NoteOpen
   0x63507e5d4803, // dto NotePageDto
   0x8289b9fcb4a9, // dto NotePin
   0x3b4558ffda3a, // dto NoteQuery

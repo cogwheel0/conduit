@@ -171,7 +171,11 @@ final class NotesService {
     return <String>{for (final row in rows) row.id};
   }
 
-  Future<NoteDetail?> get(String requested, {String? pageId}) async {
+  Future<NoteDetail?> get(
+    String requested, {
+    String? pageId,
+    bool newest = false,
+  }) async {
     var id = requested;
     // This computer's copy first, when it knows something the server does
     // not yet: a deletion or an edit still waiting in the outbox. Online,
@@ -229,6 +233,7 @@ final class NotesService {
       // Any other one stored for the account is shown as it is, and the
       // server's read behind it, unless that said it has none for it.
       if (row != null &&
+          !newest &&
           !_askFirst.contains((scope, id)) &&
           await _readableHere(db, row)) {
         account.require('note $id was read');

@@ -613,7 +613,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto NoteDetail': 0x9c6e3bc238e4,
   'dto NoteFile': 0xf411f8b057d0,
   'dto NoteList': 0x2da4772929c8,
-  'dto NoteOpen': 0xee8e2c20dc1e,
+  'dto NoteOpen': 0xa6b6e2142bb9,
   'dto NotePageDto': 0x63507e5d4803,
   'dto NotePin': 0x8289b9fcb4a9,
   'dto NoteQuery': 0x3b4558ffda3a,
