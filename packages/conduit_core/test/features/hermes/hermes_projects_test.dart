@@ -730,6 +730,38 @@ void main() {
     });
   });
 
+  for (final refused in const [
+    PreferenceKeys.hermesProjectPlaces,
+    PreferenceKeys.hermesClosedProjects,
+  ]) {
+    test("with $refused refused, the rest of a connection's projects is "
+        'forgotten, and the failure told', () async {
+      var refuses = false;
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async =>
+            refuses && key == refused ? false : null,
+      );
+      addTearDown(PreferencesStore.debugReset);
+      for (final scope in ['gone', 'stays']) {
+        await HermesProjectPlacesStore.keep(scope, {
+          'tides': HermesProject.of('/srv/pier', 'Harbour', null),
+        });
+        await HermesProjectPlacesStore.keepClosed(scope, {'/srv/pier'});
+      }
+      refuses = true;
+      await check(
+        HermesProjectPlacesStore.clearScopes((scope) => scope == 'gone'),
+      ).throws<StateError>();
+      final placesRefused = refused == PreferenceKeys.hermesProjectPlaces;
+      check(HermesProjectPlacesStore.of('gone') != null).equals(placesRefused);
+      check(HermesProjectPlacesStore.closed('gone').isNotEmpty)
+          .equals(!placesRefused);
+      check(HermesProjectPlacesStore.of('stays')).isNotNull();
+      check(HermesProjectPlacesStore.closed('stays')).isNotEmpty();
+    });
+  }
+
   test('switched off again, nothing of it is kept', () {
     shown(
       tree: () => {

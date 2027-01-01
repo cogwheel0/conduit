@@ -64,20 +64,22 @@ abstract final class HermesProjectPlacesStore {
     }),
   );
 
-  static Future<void> clearScopes(bool Function(String scope) test) async {
-    for (final key in const [
-      PreferenceKeys.hermesProjectPlaces,
-      PreferenceKeys.hermesClosedProjects,
-    ]) {
-      await _change(
-        key,
-        (records) => [
-          for (final record in records)
-            if (_scopeOf(record) case final scope? when !test(scope)) record,
-        ],
-      );
-    }
-  }
+  /// Each key is tried, whatever becomes of the other; then a failure is told.
+  static Future<void> clearScopes(bool Function(String scope) test) =>
+      Future.wait([
+        for (final key in const [
+          PreferenceKeys.hermesProjectPlaces,
+          PreferenceKeys.hermesClosedProjects,
+        ])
+          _change(
+            key,
+            (records) => [
+              for (final record in records)
+                if (_scopeOf(record) case final scope? when !test(scope))
+                  record,
+            ],
+          ),
+      ]);
 
   static List<String> _records(String key) => PreferencesStore.isReady
       ? PreferencesStore.getStringList(key) ?? const []

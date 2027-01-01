@@ -173,38 +173,41 @@ void main() {
   testWidgets('a closed project shows that something in it is unread, and is '
       'closed at the next start, too', (tester) async {
     final spoken = tester.ensureSemantics();
-    await pump(tester, chats, places);
-    check(find.byType(SidebarUnreadDot).evaluate()).length.equals(1);
-    check(find.bySemanticsLabel('Harbour, 2').evaluate()).length.equals(1);
-    await tester.tap(find.text('Harbour'));
-    await tester.tap(find.text('garden'));
-    await tester.pumpAndSettle();
-    for (var start = 0; start < 2; start++) {
-      check(order(tester, all)).deepEquals([
-        l10n.pinned,
-        'Packing list',
-        l10n.hermesConversationsTitle,
-        'Just begun',
-        'Harbour',
-        'garden',
-        l10n.hermesNoProject,
-        'Neap tide',
-      ]);
-      final dot = find.byType(SidebarUnreadDot);
-      check(dot.evaluate()).length.equals(1);
-      check(tester.getCenter(dot).dy)
-          .isCloseTo(tester.getCenter(find.text('Harbour')).dy, 2);
-      await tester.pumpWidget(const SizedBox.shrink());
+    try {
       await pump(tester, chats, places);
+      check(find.byType(SidebarUnreadDot).evaluate()).length.equals(1);
+      check(find.bySemanticsLabel('Harbour, 2').evaluate()).length.equals(1);
+      await tester.tap(find.text('Harbour'));
+      await tester.tap(find.text('garden'));
+      await tester.pumpAndSettle();
+      for (var start = 0; start < 2; start++) {
+        check(order(tester, all)).deepEquals([
+          l10n.pinned,
+          'Packing list',
+          l10n.hermesConversationsTitle,
+          'Just begun',
+          'Harbour',
+          'garden',
+          l10n.hermesNoProject,
+          'Neap tide',
+        ]);
+        final dot = find.byType(SidebarUnreadDot);
+        check(dot.evaluate()).length.equals(1);
+        check(tester.getCenter(dot).dy)
+            .isCloseTo(tester.getCenter(find.text('Harbour')).dy, 2);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pump(tester, chats, places);
+      }
+      final heading = find.semantics.byLabel(
+        'Harbour, 2, ${l10n.chatUnreadState}',
+      );
+      check(heading.evaluate()).length.equals(1);
+      tester.semantics.tap(heading);
+      await tester.pumpAndSettle();
+      check(find.text('Ferry times').evaluate()).isNotEmpty();
+    } finally {
+      spoken.dispose();
     }
-    final heading = find.semantics.byLabel(
-      'Harbour, 2, ${l10n.chatUnreadState}',
-    );
-    check(heading.evaluate()).length.equals(1);
-    tester.semantics.tap(heading);
-    await tester.pumpAndSettle();
-    check(find.text('Ferry times').evaluate()).isNotEmpty();
-    spoken.dispose();
   });
 
   testWidgets('the menu over the chats switches it on and off', (tester) async {
