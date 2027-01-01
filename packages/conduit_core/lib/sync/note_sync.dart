@@ -77,6 +77,9 @@ class NotePullSync {
   /// The notes on the pages read so far.
   final Set<String> listedIds = {};
 
+  /// Whether the server has the notes switched off, by the page read last.
+  bool notesAreOff = false;
+
   /// Whether those pages said which notes are pinned: Open WebUI does from 0.9 on.
   bool _listsPins = false;
 
@@ -261,6 +264,7 @@ class NotePullSync {
     final readAt = _db.notesDao.beginServerRead();
     final (items, featureEnabled) = await _client.getNoteListRaw(page: page);
     _onFeatureEnabled?.call(featureEnabled);
+    notesAreOff = !featureEnabled;
     listedIds.addAll([
       for (final item in items)
         if (item['id'] case final String id when id.isNotEmpty) id,
@@ -859,6 +863,17 @@ class NotePushSync {
       readerId: accountId,
     );
     return (may: detail['write_access'] == true, read: true, there: detail);
+  }
+
+  /// [NoteAdapter.sendRefusedAgain].
+  Future<void> requeueRefusedCreates(Set<int> asked, int nowEpochSeconds) async {
+    for (final op in await _db.outboxDao.parkedOfKind(OutboxKind.noteCreate)) {
+      if (!asked.add(op.seq)) continue;
+      await _db.outboxDao.requeueParked(
+        op.seq,
+        nowEpochSeconds: nowEpochSeconds,
+      );
+    }
   }
 
   // ---- noteDelete (§7.5 analog) ----
