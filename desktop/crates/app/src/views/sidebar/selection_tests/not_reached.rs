@@ -210,6 +210,10 @@ fn a_link_that_stayed_is_told_to_its_own_account_alone(cx: &mut TestAppContext) 
     for switched in [false, true] {
         let daemon = FakeDaemon::new();
         let (stores, _view, vcx) = bench_on(daemon.clone(), cx);
+        // As in the app, the list starts over with another account.
+        vcx.update(|_, cx| crate::stores::chat_list::wire(&stores, cx));
+        stores.accounts.update(vcx, |_, cx| cx.notify());
+        vcx.run_until_parked();
         let refused = conduit_daemon::protocol::error("net.serverError", "x");
         daemon.once::<methods::ChatsUnshare>(Err(refused));
         let answer = daemon.hold::<methods::ChatsUnshare>();
