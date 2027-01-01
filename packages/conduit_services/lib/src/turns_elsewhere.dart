@@ -83,23 +83,24 @@ extension _AnswersElsewhere on TurnsService {
     }
   }
 
-  /// The server says that one starts.
-  void _startedElsewhere(({String chatId, bool again}) start) {
+  /// The server says that one starts. The windows are told of another person's only once
+  /// it is read: it isn't this account's to stop.
+  void _startedElsewhere(({String chatId, bool again, bool isOthers}) start) {
     final chatId = start.chatId;
     if (_disposed || !_events.watches(chatId)) return;
     if (!start.again) {
       if (isRunning(chatId)) return;
-      _tellOf(chatId);
+      if (!start.isOthers) _tellOf(chatId);
       unawaited(_followIn(chatId));
       return;
     }
     if (_lookingElsewhere.containsKey(chatId)) {
       _startedMeanwhile.add(chatId);
-      if (!isRunning(chatId)) _tellOf(chatId);
+      if (!start.isOthers && !isRunning(chatId)) _tellOf(chatId);
     } else if (_sessionOf(chatId)?.turn?.runsElsewhere ?? false) {
       _startedMeanwhile.add(chatId);
     } else if (!isRunning(chatId)) {
-      _tellOf(chatId);
+      if (!start.isOthers) _tellOf(chatId);
       unawaited(_followIn(chatId));
     }
   }
