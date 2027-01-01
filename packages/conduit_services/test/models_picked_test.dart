@@ -6,10 +6,12 @@ import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart' hide ReviewerMode;
 import 'package:conduit_services/conduit_services.dart';
@@ -95,6 +97,7 @@ void main() {
   late List<String> offered;
   late List<TerminalServerInfo> terminals;
   ApiService? api;
+  late ServerUserSettings ofTheAccount;
   late ModelsService models;
   late ProviderContainer container;
 
@@ -105,6 +108,7 @@ void main() {
     offered = [_usual, _kestrel, _owl];
     terminals = [_north];
     api = null;
+    ofTheAccount = const ServerUserSettings();
     container = ProviderContainer(
       overrides: [
         modelsProvider.overrideWith(() => _Offered(offered)),
@@ -113,6 +117,9 @@ void main() {
         terminalAvailableServersProvider.overrideWith((ref) async => terminals),
         terminalServiceProvider.overrideWithValue(_Terminals(() => terminals)),
         reviewerModeProvider.overrideWith(_NoReviewer.new),
+        personalizationSettingsProvider.overrideWithBuild(
+          (_, _) => ofTheAccount,
+        ),
         openWebUiAccountAvailableProvider.overrideWithValue(true),
       ],
     );
@@ -270,4 +277,59 @@ void main() {
       check(await models.modelOf(turn)).equals(_usual);
     },
   );
+
+  // The phones have the same order: new_chat_default_test.dart in the core.
+  for (final (what, conduits, accounts, pickedHere, named, then)
+      in <(String, String?, String?, String?, String?, String)>[
+        (
+          'what a message names, its folder\'s say',
+          _usual,
+          null,
+          _owl,
+          'gull',
+          'gull',
+        ),
+        ('the pick made in it', _usual, null, _owl, null, _owl),
+        ('the Default Model', _usual, null, null, null, _usual),
+        (
+          'the one of Conduit before the account\'s',
+          _usual,
+          _owl,
+          null,
+          null,
+          _usual,
+        ),
+        ('the account\'s', null, _owl, null, null, _owl),
+        ('the last pick, with none set', null, null, null, null, _kestrel),
+        (
+          'the last pick, the one set being gone',
+          'heron',
+          null,
+          null,
+          null,
+          _kestrel,
+        ),
+      ]) {
+    for (final temporary in [false, true]) {
+      test('a ${temporary ? 'temporary' : 'new'} chat is on $what', () async {
+        offered = [_usual, _kestrel, _owl, 'gull'];
+        ofTheAccount = ServerUserSettings(defaultModelIds: [?accounts]);
+        await container.read(personalizationSettingsProvider.future);
+        await container
+            .read(appSettingsProvider.notifier)
+            .setDefaultModel(conduits);
+        final models = ModelsService(container, windowsPickModels: true);
+        await models.select(_kestrel, chatId: 'another');
+        if (pickedHere != null) {
+          await models.select(pickedHere, temporary: temporary);
+        }
+        final listed = await models.list(ModelListQuery(temporary: temporary));
+        if (named == null) check(listed.selectedId).equals(then);
+        final sending = await models.sending(null, temporary: temporary);
+        check(await models.modelOf(sending, named)).equals(then);
+        // The chat it was picked in stays on it.
+        check(await models.modelFor('another')).equals(_kestrel);
+      });
+    }
+  }
 }

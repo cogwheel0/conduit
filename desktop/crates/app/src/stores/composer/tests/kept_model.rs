@@ -1071,6 +1071,7 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         DefaultModel,
         OwnPick,
         OwnPickSent,
+        OwnPickSentWithDefault,
         OwnPickAndATemporaryChatSent,
         LeftMeanwhile,
         ListedAgainMeanwhile,
@@ -1083,6 +1084,7 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         (With::DefaultModel, "harbour"),
         (With::OwnPick, "kite"),
         (With::OwnPickSent, "storm"),
+        (With::OwnPickSentWithDefault, "harbour"),
         (With::OwnPickAndATemporaryChatSent, "kite"),
         (With::LeftMeanwhile, "storm"),
         (With::ListedAgainMeanwhile, "harbour"),
@@ -1112,7 +1114,8 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
             ModelList {
                 models: vec![model("harbour", "harbour"), model("kite", "kite"), storm],
                 selected_id: Some(selected.into()),
-                default_id: (with == With::DefaultModel).then(|| "harbour".into()),
+                default_id: matches!(with, With::DefaultModel | With::OwnPickSentWithDefault)
+                    .then(|| "harbour".into()),
                 featured_ids,
                 ..Default::default()
             }
@@ -1140,13 +1143,16 @@ fn new_chat_is_on_the_last_pick_at_once(cx: &mut TestAppContext) {
         cx.run_until_parked();
         if matches!(
             with,
-            With::OwnPick | With::OwnPickSent | With::OwnPickAndATemporaryChatSent
+            With::OwnPick
+                | With::OwnPickSent
+                | With::OwnPickSentWithDefault
+                | With::OwnPickAndATemporaryChatSent
         ) {
             store.update(cx, |s, cx| s.select_model("kite", cx));
             cx.run_until_parked();
             assert_eq!(shown(&store, cx).as_deref(), Some("kite"));
         }
-        if with == With::OwnPickSent {
+        if matches!(with, With::OwnPickSent | With::OwnPickSentWithDefault) {
             store.update(cx, |s, _| s.own_model_sent());
         }
         if with == With::OwnPickAndATemporaryChatSent {

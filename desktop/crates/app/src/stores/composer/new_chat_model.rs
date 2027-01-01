@@ -109,6 +109,9 @@ pub(super) struct UsualModel {
     /// It was picked in New Chat, which no other chat's pick changes until a message
     /// takes it.
     is_picked: bool,
+    /// What New Chat was on before that, where a Default Model is set: the next one is
+    /// on it again.
+    default: Option<ModelSummary>,
 }
 
 /// Where a call goes ([`ComposerStore::call_goes_to`]).
@@ -181,6 +184,10 @@ impl ComposerStore {
         }
         if asked.chat_id.is_none() {
             if !asked.temporary {
+                if !self.usual_model.is_picked {
+                    let usual = self.usual_model.model.take();
+                    self.usual_model.default = usual.filter(|_| list.default_id.is_some());
+                }
                 self.note_usual_model(list, asked);
                 self.usual_model.is_picked = true;
             }
@@ -207,7 +214,10 @@ impl ComposerStore {
         let usual = self.usual_model.model.as_ref().map(|m| m.id.as_str());
         let takes = |picked: String| usual == Some(picked.as_str());
         if !self.list_query().temporary && self.picked_here().is_none_or(takes) {
-            self.usual_model.is_picked = false;
+            let default = self.usual_model.default.take();
+            if std::mem::take(&mut self.usual_model.is_picked) && default.is_some() {
+                self.usual_model.model = default;
+            }
         }
     }
 

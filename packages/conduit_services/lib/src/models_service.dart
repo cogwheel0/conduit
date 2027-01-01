@@ -162,6 +162,7 @@ final class ModelsService {
     this._temporary,
     this._scopeOf,
     this._hermesElsewhere,
+    this._windowsPickModels = false,
     this._timer = Timer.new,
   }) : _events = events {
     _container.read(chatPicksElsewhereProvider).now = _picksNow;
@@ -395,6 +396,10 @@ final class ModelsService {
 
   final ProviderContainer _container;
 
+  /// Whether New Chat's own pick is kept here. Over an app's container it is the
+  /// account's selection, which the app keeps to its order itself.
+  final bool _windowsPickModels;
+
   /// Where `models.changed` goes (none in some tests).
   final EventBus? _events;
 
@@ -454,6 +459,11 @@ final class ModelsService {
         if (previous?.id == next?.id) return;
         _announce();
       }),
+      // New Chat starts on it, whatever is selected.
+      _container.listen(
+        appSettingsProvider.select((settings) => settings.defaultModel),
+        (_, _) => _announce(),
+      ),
       // The coding agents on offer are the selected terminal's: another
       // terminal changes the list even when the model stays.
       _container.listen<String?>(selectedTerminalIdProvider, (previous, next) {
@@ -701,17 +711,6 @@ final class ModelsService {
         featuredIds: <String>[for (final model in models) model.id],
       );
     }
-  }
-
-  /// The account's default model, as mobile's picker marks it.
-  String? _defaultModelId() {
-    final local = _container.read(appSettingsProvider).defaultModel;
-    if (!_container.read(openWebUiAccountAvailableProvider)) return local;
-    return _container
-            .read(personalizationSettingsProvider)
-            .value
-            ?.defaultModelId ??
-        local;
   }
 
   /// The account's settings (pins, default model), which the picker reads,
@@ -1072,6 +1071,7 @@ final class ModelsService {
   ///   and a turn is refused;
   /// * else, for a chat that couldn't be read, none, and a turn is refused:
   ///   its own model isn't known, and no other takes its place;
+  /// * else, for a new chat of a window's, the Default Model that is set;
   /// * else the account's selection, unless it is what the app's open chat
   ///   uses, while the server still offers it and
   ///   it is not another chat's coding agent; else the account's default,
@@ -1183,7 +1183,11 @@ final class ModelsService {
         core.Model? shownFallback;
         core.Model? runFallback;
         if (!holds && own == null) {
-          final selection = await currentModel(_container, forChat: (chatId,));
+          final selection =
+              (chatId == null && _windowsPickModels
+                  ? newChatsDefault(_container, models)
+                  : null) ??
+              await currentModel(_container, forChat: (chatId,));
           if (selection != null &&
               !isTerminalAgentModel(selection) &&
               await _stillOffered(

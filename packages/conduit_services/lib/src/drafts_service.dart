@@ -51,6 +51,7 @@ import 'composer_wire.dart' show contextToDto;
 import 'draft_items_service.dart';
 import 'draft_mentions.dart';
 import 'hermes_service.dart';
+import 'models_service.dart' show newChatsDefault;
 import 'settled.dart';
 import 'stored_chat.dart';
 import 'temporary_chats.dart';
@@ -361,11 +362,16 @@ final class DraftsService {
   StoredComposerModel _sentTo(SendTurn request) {
     if (request.compareModels.isNotEmpty) return StoredComposerModel.undecided;
     // What New Chat is on while nobody picked one there.
-    final usual = _container.read(selectedModelProvider)?.id;
-    final id = request.model ?? usual;
+    final listed = _container.read(modelsProvider).value ?? const [];
+    final usual =
+        (_windowsPickModels
+                ? newChatsDefault(_container, listed)
+                : null) ??
+        _container.read(selectedModelProvider);
+    final id = request.model ?? usual?.id;
     return id == null
         ? StoredComposerModel.undecided
-        : _picked(id, usual: id == usual);
+        : _picked(id, usual: id == usual?.id);
   }
 
   StoredComposerModel _picked(String id, {bool usual = false}) {

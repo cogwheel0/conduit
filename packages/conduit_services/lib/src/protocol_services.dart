@@ -344,6 +344,7 @@ final class ProtocolServices {
       temporary: temporaryChat,
       scopeOf: turns.scopeOf,
       hermesElsewhere: hermes.connection.elsewhere,
+      windowsPickModels: !shared,
     );
     turns
       ..modelNow = models.modelFor
