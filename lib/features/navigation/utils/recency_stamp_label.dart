@@ -1,10 +1,10 @@
+import 'package:conduit_core/utils/first_letter.dart';
 import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:intl/intl.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/utils/locale_display_formatters.dart';
-import 'recency_section_label.dart' show capitalizeFirstLetter;
 
 /// What a sidebar row shows after its title, and what VoiceOver says for it.
 @immutable

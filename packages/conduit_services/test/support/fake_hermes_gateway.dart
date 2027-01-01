@@ -59,6 +59,10 @@ final class FakeHermesGateway {
   /// that is down.
   bool refuseSockets = false;
 
+  /// While set, each connection ends before anything is answered, as behind a proxy
+  /// whose Hermes is gone.
+  bool away = false;
+
   /// Each time a socket was refused so.
   final refused = StreamController<void>.broadcast();
 
@@ -136,6 +140,10 @@ final class FakeHermesGateway {
   }
 
   Future<void> _handle(HttpRequest request) async {
+    if (away) {
+      (await request.response.detachSocket(writeHeaders: false)).destroy();
+      return;
+    }
     if (request.uri.path == '/api/ws' && refuseSockets) {
       request.response.statusCode = HttpStatus.serviceUnavailable;
       await request.response.close();

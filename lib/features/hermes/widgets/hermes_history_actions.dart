@@ -2,8 +2,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, isChatStreamingProvider;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show undoLastHermesTurn;
-import 'package:conduit_core/features/hermes/models/hermes_config.dart'
-    show hermesConnectionIdentity;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -17,7 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/utils/chat_action_notices.dart';
 import '../../../shared/utils/ui_utils.dart';
-import 'hermes_session_tile.dart' show openHermesSession;
+import 'hermes_session_tile.dart' show openHermesSession, sameHermesConnection;
 
 /// What a Hermes reply's menu may offer for the chat's history.
 typedef HermesReplyHistoryActions = ({bool branch, bool undo});
@@ -63,6 +61,7 @@ Future<void> branchHermesChatFromMessage(
 ) async {
   final l10n = AppLocalizations.of(context)!;
   final report = Navigator.of(context, rootNavigator: true).context;
+  final isSame = sameHermesConnection(context);
   final conversation = ref.read(activeConversationProvider);
   final sessionId = conversation?.metadata['hermesSessionId'];
   if (conversation == null || sessionId is! String) return;
@@ -101,7 +100,7 @@ Future<void> branchHermesChatFromMessage(
       scope: 'hermes/sessions',
       data: {'errorType': error.runtimeType.toString()},
     );
-    if (report.mounted) {
+    if (report.mounted && isSame()) {
       UiUtils.showMessage(report, l10n.hermesBranchFailed, isError: true);
     }
   } finally {
@@ -123,15 +122,11 @@ Future<void> undoLastHermesTurnInChat(BuildContext context) async {
   if (sessionId is! String) return;
   final ended = startHermesUndo(context, sessionId);
   if (ended == null) return;
-  // Another connection has nothing to hear of it.
-  Object connection() =>
-      hermesConnectionIdentity(providers.read(hermesConfigProvider));
-  final asked = connection();
-  bool isTold() => report.mounted && connection() == asked;
+  final isSame = sameHermesConnection(context);
   try {
     final undone = await undoLastHermesTurn(providers);
     ended();
-    if (undone && isTold()) {
+    if (undone && report.mounted && isSame()) {
       UiUtils.showMessage(report, l10n.hermesUndoLastTurnDone);
     }
   } catch (error) {
@@ -141,7 +136,7 @@ Future<void> undoLastHermesTurnInChat(BuildContext context) async {
       scope: 'hermes/sessions',
       data: {'errorType': error.runtimeType.toString()},
     );
-    if (isTold()) {
+    if (report.mounted && isSame()) {
       UiUtils.showMessage(report, l10n.hermesUndoLastTurnFailed, isError: true);
     }
   }

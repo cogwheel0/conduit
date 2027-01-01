@@ -40,6 +40,7 @@ import 'channel_composer.dart';
 import 'channel_message_content.dart';
 import 'channel_message_reactions.dart';
 import 'channel_read_state.dart';
+import 'channel_sender_line.dart';
 import '../../../shared/widgets/unsent_message.dart';
 import 'channel_send_state.dart';
 
@@ -308,15 +309,10 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                                   ...accountComposerSpeech(ref),
                                   composerDraftContextProvider
                                       .overrideWithValue(
-                                        ephemeralComposerDraftContext(
-                                          scope: 'thread:${widget.channelId}',
-                                          chatId: widget.parentMessage.id,
-                                          session: (
-                                            ref.watch(apiServiceProvider),
-                                            ref.watch(
-                                              openWebUiAuthSessionEpochProvider,
-                                            ),
-                                          ),
+                                        channelDraftContext(
+                                          ref.watch,
+                                          channelId: widget.channelId,
+                                          threadId: widget.parentMessage.id,
                                         ),
                                       ),
                                 ],
@@ -410,26 +406,6 @@ Widget _senderAvatar(ApiService? api, ChannelMessage message, double size) {
   );
 }
 
-/// The sender's name, with the "App" label for an app.
-Widget _senderName(ConduitThemeExtension theme, ChannelMessage message) {
-  final name = Text(
-    messageDisplayName(message),
-    style: AppTypography.bodySmallStyle.copyWith(
-      color: theme.textSecondary,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.1,
-    ),
-  );
-  if (!message.isAppMessage) return name;
-  return Row(
-    children: [
-      Flexible(child: name),
-      const SizedBox(width: Spacing.xs),
-      const ChannelAppBadge(),
-    ],
-  );
-}
-
 /// Header row with "Thread" title and a close button.
 class _ThreadHeader extends StatelessWidget {
   const _ThreadHeader({required this.theme, required this.onClose});
@@ -492,7 +468,7 @@ class _ParentMessageTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _senderName(theme, message),
+                ChannelSenderLine(message),
                 const SizedBox(height: Spacing.xxs),
                 ChannelMessageContent(
                   content: message.content,
@@ -618,7 +594,7 @@ class _ThreadReplies extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _senderName(theme, message),
+                      ChannelSenderLine(message),
                       const SizedBox(height: 2),
                       if (send != null)
                         UnsentMessage(

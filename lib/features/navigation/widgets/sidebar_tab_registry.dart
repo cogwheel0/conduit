@@ -1,9 +1,12 @@
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../channels/widgets/channel_list_tab.dart';
 import '../../hermes/widgets/hermes_sessions_tab.dart';
+import '../../artifacts/providers/library_providers.dart';
+import '../../artifacts/widgets/library_tab.dart';
 import '../../notes/widgets/notes_list_tab.dart';
 import '../../terminal/widgets/terminal_tab.dart';
 import '../../terminal/controllers/terminal_sidebar_tab_behavior.dart';
@@ -95,11 +98,14 @@ final class SidebarTabDescriptor {
 String _chatsLabel(AppLocalizations l10n) => l10n.sidebarChatsTab;
 String _hermesLabel(AppLocalizations l10n) => l10n.sidebarHermesTab;
 String _notesLabel(AppLocalizations l10n) => l10n.sidebarNotesTab;
+String _libraryLabel(AppLocalizations l10n) => l10n.sidebarLibraryTab;
+String _artifactsLabel(AppLocalizations l10n) => l10n.artifacts;
 String _terminalLabel(AppLocalizations l10n) => l10n.sidebarTerminalTab;
 String _channelsLabel(AppLocalizations l10n) => l10n.sidebarChannelsTab;
 String _conversationSearchHint(AppLocalizations l10n) =>
     l10n.searchConversations;
 String _notesSearchHint(AppLocalizations l10n) => l10n.searchNotes;
+String _artifactsSearchHint(AppLocalizations l10n) => l10n.artifactsSearch;
 String _terminalSearchHint(AppLocalizations l10n) => l10n.searchFiles;
 String _channelsSearchHint(AppLocalizations l10n) => l10n.searchChannels;
 
@@ -123,6 +129,12 @@ Widget _notesBody({
   required bool active,
   TextEditingController? searchController,
 }) => NotesListTab(searchController: searchController);
+
+Widget _libraryBody({
+  required bool showBottomNavigation,
+  required bool active,
+  TextEditingController? searchController,
+}) => LibraryTab(searchController: searchController);
 
 Widget _terminalBody({
   required bool showBottomNavigation,
@@ -222,11 +234,72 @@ const sidebarTabRegistry = <SidebarTabDescriptor>[
 SidebarTabDescriptor sidebarTabDescriptor(SidebarTabId id) =>
     sidebarTabRegistry.firstWhere((descriptor) => descriptor.id == id);
 
-List<SidebarTabId> visibleSidebarTabIds(SidebarTabAvailability availability) =>
-    [
-      for (final descriptor in sidebarTabRegistry)
-        if (descriptor.isVisible(availability)) descriptor.id,
-    ];
+/// The Library with its notes on screen.
+const _libraryNotes = SidebarTabDescriptor(
+  id: SidebarTabId.notes,
+  labelBuilder: _libraryLabel,
+  searchHintBuilder: _notesSearchHint,
+  bodyBuilder: _libraryBody,
+  materialIcon: Icons.collections_bookmark_outlined,
+  selectedMaterialIcon: Icons.collections_bookmark,
+  sfSymbol: 'books.vertical',
+  selectedSfSymbol: 'books.vertical.fill',
+  isVisible: _notesVisible,
+  createAction: noteSidebarCreateAction,
+);
+
+/// The Library with its artifacts on screen. Only a model makes one, in a chat.
+const _libraryArtifacts = SidebarTabDescriptor(
+  id: SidebarTabId.notes,
+  labelBuilder: _libraryLabel,
+  searchHintBuilder: _artifactsSearchHint,
+  bodyBuilder: _libraryBody,
+  materialIcon: Icons.collections_bookmark_outlined,
+  selectedMaterialIcon: Icons.collections_bookmark,
+  sfSymbol: 'books.vertical',
+  selectedSfSymbol: 'books.vertical.fill',
+  isVisible: _notesVisible,
+);
+
+/// The tab of an account that may use artifacts and no notes.
+const _artifactsOnly = SidebarTabDescriptor(
+  id: SidebarTabId.notes,
+  labelBuilder: _artifactsLabel,
+  searchHintBuilder: _artifactsSearchHint,
+  bodyBuilder: _libraryBody,
+  materialIcon: Icons.web_asset_outlined,
+  selectedMaterialIcon: Icons.web_asset,
+  sfSymbol: 'macwindow',
+  selectedSfSymbol: 'macwindow',
+  isVisible: _notesVisible,
+);
+
+/// [sidebarTabDescriptor] as the account has it now: its Notes tab can hold
+/// artifacts, too.
+SidebarTabDescriptor shownSidebarTab(
+  T Function<T>(ProviderListenable<T> provider) read,
+  SidebarTabId id,
+) {
+  if (id != SidebarTabId.notes) return sidebarTabDescriptor(id);
+  return switch (read(libraryContentProvider)) {
+    LibraryContent.notes => sidebarTabDescriptor(id),
+    LibraryContent.artifacts => _artifactsOnly,
+    LibraryContent.notesAndArtifacts =>
+      read(libraryShowsArtifactsProvider) ? _libraryArtifacts : _libraryNotes,
+  };
+}
+
+/// The tabs there are for [availability]. Artifacts need no notes: with
+/// [artifacts] alone, the Notes tab is theirs.
+List<SidebarTabId> visibleSidebarTabIds(
+  SidebarTabAvailability availability, {
+  bool artifacts = false,
+}) => [
+  for (final descriptor in sidebarTabRegistry)
+    if (descriptor.isVisible(availability) ||
+        artifacts && descriptor.id == SidebarTabId.notes)
+      descriptor.id,
+];
 
 /// Maps collection and detail routes to their navigation destination.
 SidebarTabId sidebarTabForLocation(String location) {

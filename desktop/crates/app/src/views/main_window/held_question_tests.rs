@@ -404,6 +404,34 @@ fn an_alert_follows_a_chat_that_moves_while_it_is_routed(cx: &mut TestAppContext
     assert_eq!(shown.as_deref(), Some("c43"));
 }
 
+/// Another chat's approval has its card under the chat on screen: it alerts only
+/// once the window with the card isn't in front.
+#[gpui_kit::test]
+fn a_question_whose_card_shows_elsewhere_is_seen(cx: &mut TestAppContext) {
+    let (daemon, stores, _view, vcx) = held(cx);
+    vcx.update(|_, cx| alerts::settled("r1", cx));
+    daemon.returns::<methods::NotificationsRoute>(NotificationRoute {
+        surface: NotifySurface::Suppressed,
+        ..Default::default()
+    });
+    let mut approval = question_as("r2", "c2");
+    approval.kind = conduit_protocol::UiRequestKind::HermesDecision;
+    let ask = approval.clone();
+    (stores.ui_requests).update(vcx, |u, cx| u.on_request(ask, cx));
+    vcx.update(|_, cx| alerts::asked(&approval, cx));
+    vcx.executor()
+        .advance_clock(crate::shell::notify::WAITING_GRACE);
+    vcx.run_until_parked();
+    let calls = daemon.calls::<methods::NotificationsRoute>();
+    assert_eq!(calls.last().expect("asked")["viewing"], true);
+    front(false, vcx);
+    vcx.deactivate_window();
+    settle(vcx);
+    let calls = daemon.calls::<methods::NotificationsRoute>();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1]["viewing"], false);
+}
+
 /// A new chat's first answer that fails at once is told before the answer to
 /// its send, which opens the chat, and a channel can be opened while the core
 /// is asked about a message in it: nothing is said over what is on screen, and

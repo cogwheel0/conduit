@@ -1487,10 +1487,7 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
       scope: 'auth/proxy',
     );
     if (leadsToAnotherApp(url)) return NavigationActionPolicy.CANCEL;
-    final stopped = await _gate?.stops(
-      request,
-      stop,
-    );
+    final stopped = await _gate?.stops(request, stop);
     return stopped != false || !mounted
         ? NavigationActionPolicy.CANCEL
         : NavigationActionPolicy.ALLOW;
@@ -1549,9 +1546,7 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
       backLabel: l10n.back,
       onBack: () => context.pop(),
       onRefresh: _controller == null ? null : _refresh,
-      bottomChrome: _shouldRenderWebView
-          ? _buildHelpBanner(l10n)
-          : null,
+      bottomChrome: _shouldRenderWebView ? _buildHelpBanner(l10n) : null,
       body: _buildBody(l10n),
     );
   }
@@ -1706,44 +1701,46 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
     return Padding(
       padding: const EdgeInsets.all(Spacing.pagePadding),
       child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Platform.isIOS
-                  ? CupertinoIcons.exclamationmark_circle
-                  : Icons.error_outline,
-              size: IconSize.xxl,
-              color: context.conduitTheme.error,
-            ),
-            const SizedBox(height: Spacing.lg),
-            Text(
-              l10n.proxyAuthFailed,
-              style: context.conduitTheme.headingMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: Spacing.sm),
-            Text(
-              why,
-              style: context.conduitTheme.bodyMedium?.copyWith(
-                color: context.conduitTheme.textSecondary,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Platform.isIOS
+                    ? CupertinoIcons.exclamationmark_circle
+                    : Icons.error_outline,
+                size: IconSize.xxl,
+                color: context.conduitTheme.error,
               ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: Spacing.xl),
-            ConduitButton(
-              text: l10n.retry,
-              icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-              onPressed: window.startOver,
-            ),
-            const SizedBox(height: Spacing.md),
-            ConduitButton(
-              text: l10n.back,
-              icon: Platform.isIOS ? CupertinoIcons.back : Icons.arrow_back,
-              onPressed: () => _leaveWith(const ProxyAuthResult.failed()),
-              isSecondary: true,
-            ),
-          ],
+              const SizedBox(height: Spacing.lg),
+              Text(
+                l10n.proxyAuthFailed,
+                style: context.conduitTheme.headingMedium,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: Spacing.sm),
+              Text(
+                why,
+                style: context.conduitTheme.bodyMedium?.copyWith(
+                  color: context.conduitTheme.textSecondary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: Spacing.xl),
+              ConduitButton(
+                text: l10n.retry,
+                icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
+                onPressed: window.startOver,
+              ),
+              const SizedBox(height: Spacing.md),
+              ConduitButton(
+                text: l10n.back,
+                icon: Platform.isIOS ? CupertinoIcons.back : Icons.arrow_back,
+                onPressed: () => _leaveWith(const ProxyAuthResult.failed()),
+                isSecondary: true,
+              ),
+            ],
+          ),
         ),
       ),
     );

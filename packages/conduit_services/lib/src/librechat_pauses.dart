@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/services/librechat_pause_controller.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_protocol/conduit_protocol.dart' show UiRequestDetail;
 
 import 'tailscale_refusal_error.dart';
 import 'ui_requests_service.dart';
@@ -59,6 +60,8 @@ Future<LibreChatPauseOutcome> answerLibreChatPause(
   // Why the card is put again, and what was typed: shown on it.
   LibreChatPauseStep? problem;
   String? typed;
+  // The answer of which nothing is known: none but it goes out from then on.
+  LastAnswer? unconfirmed;
   var over = false;
   unawaited(until.whenComplete(() => over = true));
   while (!over && asking()) {
@@ -75,41 +78,71 @@ Future<LibreChatPauseOutcome> answerLibreChatPause(
       chatId: chatId(),
       card: card,
       actionId: action.actionId,
-      failed: failed,
+      last: unconfirmed ?? (failed ? kAnswerFailed : null),
       heldBack: failed ? heldBack : null,
       refusal: problem,
       typed: typed,
       until: until,
     );
-    if (over || !asking()) return LibreChatPauseOutcome.left;
-    // Every window went, or the card was taken back: nothing was decided,
-    // and the card is put again once a window is there.
-    if (!reply.answered) continue;
-    final step = await _take(pause, card, reply.choice, reply.text);
-    switch (step) {
-      case LibreChatPauseStep.sent:
-        return LibreChatPauseOutcome.resumed;
-      case LibreChatPauseStep.settled:
-        return LibreChatPauseOutcome.left;
-      case LibreChatPauseStep.unsure:
-        pause.answerAnew();
-        problem = null;
-        typed = null;
-      case LibreChatPauseStep.next ||
-          LibreChatPauseStep.failed ||
-          LibreChatPauseStep.stale ||
-          LibreChatPauseStep.busy:
-        problem = null;
-        typed = null;
-      case LibreChatPauseStep.notAllowed ||
-          LibreChatPauseStep.invalidArguments ||
-          LibreChatPauseStep.empty:
-        problem = step;
-        typed = reply.text;
+    try {
+      if (over || !asking()) return LibreChatPauseOutcome.left;
+      // Every window went, or the card was taken back: nothing was decided,
+      // and the card is put again once a window is there.
+      if (!reply.answered) continue;
+      final before = unconfirmed;
+      if (before != null && reply.choice != UiRequestDetail.again) continue;
+      final step = before == null
+          ? await _take(pause, card, reply.choice, reply.text)
+          : await pause.sendAgain();
+      switch (step) {
+        case LibreChatPauseStep.sent:
+          return LibreChatPauseOutcome.resumed;
+        case LibreChatPauseStep.settled:
+          return LibreChatPauseOutcome.left;
+        case LibreChatPauseStep.unsure:
+          unconfirmed = (
+            failed: pause.failed,
+            unsure: true,
+            again: true,
+            given: before == null ? _given(card, reply) : before.given,
+          );
+          problem = null;
+        case LibreChatPauseStep.next ||
+            LibreChatPauseStep.failed ||
+            LibreChatPauseStep.stale ||
+            LibreChatPauseStep.busy:
+          problem = null;
+          typed = null;
+        case LibreChatPauseStep.notAllowed ||
+            LibreChatPauseStep.invalidArguments ||
+            LibreChatPauseStep.empty:
+          problem = step;
+          typed = reply.text;
+      }
+    } finally {
+      windows.answerIsOver(reply.requestId);
     }
   }
   return LibreChatPauseOutcome.left;
 }
+
+/// What a card says was answered to [card]: the decision, or what was said.
+String? _given(
+  LibreChatPauseCard card,
+  ({String requestId, String choice, String? text, bool answered}) reply,
+) => switch (card) {
+  LibreChatToolCard() =>
+    reply.choice == LibreChatToolDecision.respond.name
+        ? reply.text
+        : reply.choice,
+  LibreChatQuestionCard(:final choices) =>
+    reply.choice == 'options'
+        ? [
+            for (final place in _places(reply.text) ?? const <int>[])
+              if (place >= 0 && place < choices.length) choices[place].label,
+          ].join(', ')
+        : reply.text,
+};
 
 /// The window's answer to [card], taken by the controller.
 Future<LibreChatPauseStep> _take(

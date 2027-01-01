@@ -43,7 +43,33 @@ enum CallErrorKind {
 
 /// Something worth telling the user mid-call that does not end it: the
 /// phone's `ChatVoiceModeNotice`.
-enum CallNotice { transcriptionFailed, replyIncomplete, transcriptNotSaved }
+enum CallNotice {
+  transcriptionFailed,
+  replyIncomplete,
+  transcriptNotSaved,
+
+  /// The call was held to talk, and no words were heard.
+  nothingHeard,
+
+  /// It was held as long as it can be: what was said by then went.
+  holdTooLong,
+}
+
+/// What the end of a press on the microphone, by its button or its key, means:
+/// the core's `HoldToTalkEnd`, by the cases of its `hold_to_talk.json`.
+enum CallHoldEnd {
+  /// A tap: the call mutes, or listens on.
+  tap,
+
+  /// What was said goes.
+  send,
+
+  /// What was said is thrown away.
+  discard,
+
+  /// As [discard], too short to have been a hold: all is as before.
+  undo,
+}
 
 /// Why a call is Standard although Settings › Voice chose Realtime: the
 /// core's `RealtimeCallBlock`, or `noAudio` when the window has no realtime
@@ -123,6 +149,12 @@ abstract class CallState with _$CallState {
     /// it speaks (realtime).
     @Default(0.0) double level,
     @Default(false) bool muted,
+
+    /// Whether the call rests muted and listens while it is held
+    /// (`calls.beginTalking`), and whether it is [held] now: letting go still
+    /// decides something.
+    @Default(false) bool holdToTalk,
+    @Default(false) bool held,
     @Default(false) bool canPause,
     @Default(false) bool canResume,
 
@@ -159,6 +191,15 @@ abstract class CallStopWork with _$CallStopWork {
 
   factory CallStopWork.fromJson(Map<String, dynamic> json) =>
       _$CallStopWorkFromJson(json);
+}
+
+/// Params for `calls.endTalking`.
+@freezed
+abstract class CallEndTalking with _$CallEndTalking {
+  const factory CallEndTalking({required CallHoldEnd end}) = _CallEndTalking;
+
+  factory CallEndTalking.fromJson(Map<String, dynamic> json) =>
+      _$CallEndTalkingFromJson(json);
 }
 
 /// Params for `calls.start`: a call in chat [chatId], or in a new chat
@@ -200,6 +241,11 @@ enum CallCommandKind {
   /// said in it, then its end. Another listen may begin before they come.
   finishListen,
 
+  /// From now on [CallCommand.throughPauses] says whether a pause ends an
+  /// utterance of listen [CallCommand.listen]. Once it does again, a pause is
+  /// counted from there.
+  listenThrough,
+
   /// Open the realtime audio: the microphone and the speaker on one
   /// echo-cancelled engine, over `WS` [CallCommand.path]. Answered once
   /// the audio runs, or with why it cannot.
@@ -226,6 +272,11 @@ abstract class CallCommand with _$CallCommand {
     /// late reports are told apart.
     @Default(0) int listen,
     @Default(false) bool continuous,
+
+    /// With [CallCommandKind.listen] and [CallCommandKind.listenThrough]: no
+    /// pause, and no wait for the first word, ends an utterance, as the call is
+    /// held to talk. It goes on until the listen is stopped or finished.
+    @Default(false) bool throughPauses,
 
     /// The model whose backend transcribes (server speech).
     String? modelId,

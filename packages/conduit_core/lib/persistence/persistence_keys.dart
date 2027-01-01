@@ -29,6 +29,9 @@ final class PreferenceKeys {
       'openrouter_image_generation_model_v1';
   static const String voiceLocaleId = 'voice_locale_id';
   static const String voiceHoldToTalk = 'voice_hold_to_talk';
+
+  /// Per account ([BegunShells]).
+  static const String terminalShellsBegun = 'terminal_shells_begun';
   static const String assistantCallEndsAfterAnswer =
       'assistant_call_ends_after_answer';
   static const String voiceAutoSendFinal = 'voice_auto_send_final';
@@ -278,6 +281,9 @@ final class PreferenceKeys {
   /// Which project each listed Hermes chat is in, by connection.
   static const String hermesProjectPlaces = 'hermes_project_places_v1';
 
+  /// The projects closed in the Hermes list, by connection.
+  static const String hermesClosedProjects = 'hermes_closed_projects_v1';
+
   /// Keyed by origin, not by saved connection: the WebView cookie store is
   /// process-global, so two connections on one origin share dashboard cookies.
   static const String hermesDashboardCookieIdentities =
@@ -336,6 +342,7 @@ final class PreferenceKeys {
   /// [drawerShowRecent]).
   static const String notesListShowPinned = 'notes_list_show_pinned';
   static const String notesListShowRecent = 'notes_list_show_recent';
+  static const String libraryShowsArtifacts = 'library_shows_artifacts';
 
   /// Bots section visibility in the sidebar Hermes tab.
   static const String hermesShowBots = 'hermes_show_bots';

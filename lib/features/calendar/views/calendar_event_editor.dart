@@ -75,7 +75,7 @@ Future<void> _makeBehind(
     // With what was changed in it since; deleted since, nobody misses it.
     final unmade = calendar.unmade(event.id);
     if (unmade == null) return;
-    _tellNotSaved(
+    tellCalendarEventNotSaved(
       container,
       owner,
       CalendarEventDraft.again(
@@ -110,17 +110,10 @@ Future<void> _saveBehind(
   }
 }
 
-/// Says over the app that the change [draft] is of its event was refused with
-/// [error], with the way back to the form as it was filled in.
+/// Says over the app that the event [draft] is of, or its change of one, was refused
+/// with [error], with the way back to the form as it was filled in, while it is
+/// [stillMeant].
 void tellCalendarEventNotSaved(
-  ProviderContainer container,
-  CalendarOwner owner,
-  CalendarEventDraft draft,
-  Object error,
-) => _tellNotSaved(container, owner, draft, error);
-
-/// [tellCalendarEventNotSaved], also of a new event, while it is [stillMeant].
-void _tellNotSaved(
   ProviderContainer container,
   CalendarOwner owner,
   CalendarEventDraft draft,
@@ -445,6 +438,8 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
         l10n.calendarRecurrenceTimezoneNote,
     ];
 
+    final largest = MediaQuery.textScalerOf(context).scale(1) > 2;
+
     return DiscardChangesScope(
       dirty: dirty,
       child: CalendarSheetFrame(
@@ -470,8 +465,11 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
               ),
               const SizedBox(height: Spacing.sm),
             ],
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            OverflowBar(
+              alignment: MainAxisAlignment.end,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: Spacing.sm,
+              overflowSpacing: Spacing.sm,
               children: [
                 Builder(
                   builder: (cancelContext) => ConduitButton(
@@ -482,7 +480,6 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
                     onPressed: () => _close(anchorContext: cancelContext),
                   ),
                 ),
-                const SizedBox(width: Spacing.sm),
                 ConduitButton(
                   key: const Key('calendar-editor-save'),
                   text: l10n.save,
@@ -581,13 +578,18 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
                 UtilityRow(
                   key: const Key('calendar-editor-repeat'),
                   title: l10n.calendarFieldRepeat,
-                  status: Text(
-                    repeatLabel(l10n, draft.repeat),
-                    key: const Key('calendar-editor-repeat-value'),
-                    style: theme.bodyMedium?.copyWith(
-                      color: theme.textSecondary,
-                    ),
-                  ),
+                  // Below the title in the largest text: beside it, neither
+                  // has room for a long word.
+                  subtitle: largest ? repeatLabel(l10n, draft.repeat) : null,
+                  status: largest
+                      ? null
+                      : Text(
+                          repeatLabel(l10n, draft.repeat),
+                          key: const Key('calendar-editor-repeat-value'),
+                          style: theme.bodyMedium?.copyWith(
+                            color: theme.textSecondary,
+                          ),
+                        ),
                   showChevron: true,
                   onTap: _pickRepeat,
                 ),
@@ -768,18 +770,47 @@ class _BoundaryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final native = AdaptiveCompactDatePicker.isSupported;
-    return UtilityRow(
-      title: label,
-      semanticLabel: label,
-      // The system pills are wider than Flutter's: give them the room to keep
-      // a two-digit day and the time on one line, as Calendar does.
-      titleFlex: native ? 1 : 2,
-      statusFlex: native ? 4 : 5,
-      preserveTrailingSemantics: true,
-      status: Wrap(
-        alignment: WrapAlignment.end,
-        spacing: Spacing.xs,
-        children: native ? _nativePills() : _pickerButtons(context),
+    return Semantics(
+      label: label,
+      explicitChildNodes: true,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minWidth: double.infinity,
+          minHeight: context.usesCupertinoChrome
+              ? TouchTarget.comfortable
+              : TouchTarget.minimum,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: Spacing.md,
+            vertical: Spacing.sm,
+          ),
+          // The day and the time go below a label that large text or a long
+          // word leaves no room for beside them.
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: Spacing.md,
+            runSpacing: Spacing.xs,
+            children: [
+              ExcludeSemantics(
+                child: Text(
+                  label,
+                  style: AppTypography.bodyMediumStyle.copyWith(
+                    color: context.conduitTheme.textPrimary,
+                    fontWeight: context.usesCupertinoChrome
+                        ? FontWeight.w400
+                        : FontWeight.w600,
+                  ),
+                ),
+              ),
+              Wrap(
+                spacing: Spacing.xs,
+                children: native ? _nativePills() : _pickerButtons(context),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

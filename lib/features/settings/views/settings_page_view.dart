@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
+import '../../../core/services/native_sheet_refusal.dart';
 import '../../../core/services/native_sheet_hydration_service.dart';
 import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -449,6 +450,9 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   void commitPendingText() => _commitPendingText();
 
   final Map<String, String> _committedText = {};
+
+  /// The number of the change each of [_committedText] was sent as.
+  final Map<String, int> _sentAs = {};
   final Map<String, Object?> _chosen = {};
   final Map<String, List<String>> _order = {};
 
@@ -497,25 +501,42 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     }
     if (!identical(oldWidget.detail, widget.detail)) {
       // Text typed and not yet done stays in a field the update leaves as
-      // it was (another row filled in meanwhile, say): that field is kept,
-      // with what is in it. Every other field starts from the page.
+      // it was (another row filled in meanwhile, say), or as it was handed
+      // over (typed on after Done), or whose change still waits its turn: the
+      // page says nothing of it then. Every other field starts from the page.
+      final controller = ref.read(settingsControllerProvider);
+      _sentAs.removeWhere((_, number) => !controller.controlWaits(number));
+      String textOf(NativeSheetItemConfig item) =>
+          item.value is String ? item.value as String : '';
       final before = {
-        for (final item in _itemsOf(oldWidget.detail)) item.id: item.value,
+        for (final item in _itemsOf(oldWidget.detail)) item.id: textOf(item),
       };
-      final kept = {
-        for (final item in _itemsOf(widget.detail))
-          if (_pendingText[item.id] case final text?
-              when before.containsKey(item.id) && before[item.id] == item.value)
-            item.id: text,
-      };
+      final kept = <String, String>{};
+      // Nor does a field that shows the same as before start again: it would
+      // lose its focus, and the keyboard with it.
+      final same = <String>{};
+      for (final item in _itemsOf(widget.detail)) {
+        final was = before[item.id];
+        if (was == null) continue;
+        final value = textOf(item);
+        final given = _committedText[item.id];
+        final waits = _sentAs.containsKey(item.id);
+        if (_pendingText[item.id] case final text?
+            when waits || value == was || value == given) {
+          kept[item.id] = text;
+          same.add(item.id);
+        } else if (waits || value == (given ?? was)) {
+          same.add(item.id);
+        }
+      }
       _pendingText
         ..clear()
         ..addAll(kept);
-      _committedText.clear();
+      _committedText.removeWhere((id, _) => !_sentAs.containsKey(id));
       _chosen.clear();
       _order.clear();
       _generation++;
-      _textKeys.removeWhere((id, _) => !kept.containsKey(id));
+      _textKeys.removeWhere((id, _) => !same.contains(id));
     }
   }
 
@@ -542,6 +563,40 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   /// The groups as the native sheet lays out a page: its own groups, or its
   /// rows with the subtitle as their footer and destructive rows apart.
   List<NativeSheetSectionConfig> get _sections {
+    final refused = {
+      for (final item in _itemsOf(widget.detail))
+        if (_textKinds.contains(item.kind) && _rewritten(item.id))
+          nativeSheetRefusalId(item.id),
+    };
+    return [
+      for (final section in _describedSections)
+        if (section.items.any((item) => refused.contains(item.id)))
+          NativeSheetSectionConfig(
+            title: section.title,
+            footer: section.footer,
+            reorderActionId: section.reorderActionId,
+            items: [
+              for (final item in section.items)
+                if (!refused.contains(item.id)) item,
+            ],
+          )
+        else
+          section,
+    ];
+  }
+
+  static const _textKinds = {
+    NativeSheetItemKind.textField,
+    NativeSheetItemKind.secureTextField,
+    NativeSheetItemKind.multilineTextField,
+  };
+
+  /// Whether field [id] holds a text the page has not judged yet. Blank, it is
+  /// what a required one was refused for.
+  bool _rewritten(String id) =>
+      (_pendingText[id] ?? _committedText[id] ?? '').trim().isNotEmpty;
+
+  List<NativeSheetSectionConfig> get _describedSections {
     final detail = widget.detail;
     if (detail.sections.isNotEmpty) return detail.shownSections;
     final plain = detail.shownItems.where((item) => !item.destructive).toList();
@@ -609,6 +664,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     });
     for (final MapEntry(:key, :value) in changes.entries) {
       _send(key, value);
+      _sentAs[key] = ref.read(settingsControllerProvider).controlsQueued;
     }
     return true;
   }

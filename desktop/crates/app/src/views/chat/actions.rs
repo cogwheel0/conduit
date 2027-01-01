@@ -309,7 +309,8 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
             let Ok(source) = store.read_with(cx, |s, _| s.chat_id().to_string()) else {
                 return;
             };
-            let Ok(toasts) = pane.read_with(cx, |p, _| p.toasts()) else {
+            let Ok((toasts, asked)) = pane.read_with(cx, |p, cx| (p.toasts(), p.asked_under(cx)))
+            else {
                 return;
             };
             let Some(copying) = toasts.update(cx, |t, cx| t.start_copy(&source, cx)) else {
@@ -323,7 +324,7 @@ pub fn run(ctx: RowContext, command: RowCommand, window: &mut Window, cx: &mut A
                 };
                 toasts.update(cx, |t, cx| t.done(copying, cx));
                 if let Some(forked) = forked {
-                    let _ = pane.update(cx, |p, cx| p.open_forked(forked.chat_id, cx));
+                    let _ = pane.update(cx, |p, cx| p.open_forked(&asked, forked.chat_id, cx));
                 }
             })
             .detach();

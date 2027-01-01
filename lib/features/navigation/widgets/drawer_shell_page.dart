@@ -173,7 +173,7 @@ class _StripSections extends ConsumerWidget {
                   child: AdaptiveTabRail(
                     items: [
                       for (final id in navigation.tabs)
-                        _stripSectionItem(sidebarTabDescriptor(id), l10n),
+                        _stripSectionItem(shownSidebarTab(ref.watch, id), l10n),
                     ],
                     selectedIndex: navigation.selectedIndex,
                     tint: context.conduitTheme.accentText,
@@ -468,7 +468,10 @@ class _AppKeyboardShortcutsState extends ConsumerState<AppKeyboardShortcuts> {
       : read(sidebarNavigationSnapshotProvider).selectedTab;
 
   void _createForActiveTab() {
-    final action = sidebarTabDescriptor(_activeTab(ref.read)).createAction;
+    final action = shownSidebarTab(
+      ref.read,
+      _activeTab(ref.read),
+    ).createAction;
     if (action != null) unawaited(action.run(context, ref));
   }
 
@@ -520,14 +523,20 @@ class _AppKeyboardShortcutsState extends ConsumerState<AppKeyboardShortcuts> {
 
   /// What each shortcut is called now, for those that would do something.
   Map<AppShortcut, String> _titles(AppLocalizations l10n) {
-    final create = sidebarTabDescriptor(_activeTab(ref.watch)).createAction;
+    final create = shownSidebarTab(
+      ref.watch,
+      _activeTab(ref.watch),
+    ).createAction;
     final tabs = ref.watch(sidebarNavigationSnapshotProvider).tabs;
     return {
       AppShortcut.create: ?create?.label(l10n),
       AppShortcut.search: MaterialLocalizations.of(context).searchFieldLabel,
       for (final (index, tab) in tabs.indexed)
         if (index < AppShortcut.tabs.length)
-          AppShortcut.tabs[index]: sidebarTabDescriptor(tab).label(l10n),
+          AppShortcut.tabs[index]: shownSidebarTab(
+            ref.watch,
+            tab,
+          ).label(l10n),
       AppShortcut.settings: l10n.settingsTitle,
       AppShortcut.messageBox: l10n.shortcutFocusMessageBox,
       if (ref.watch(dictationAllowedProvider))

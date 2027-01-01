@@ -830,8 +830,21 @@ final class LibreChatAccounts {
     await _accountChanges.synchronized(() => _forget(accountId));
   }
 
-  /// [signOut]'s work, inside [_accountChanges].
+  /// [signOut]'s work, inside [_accountChanges]. Each step is tried, whatever
+  /// became of the one before, and the first failure is thrown after the last.
+  /// The account stays saved while a session of it does: one can sign out again.
   Future<void> _forget(String accountId) async {
+    Object? firstError;
+    StackTrace? firstStackTrace;
+    Future<void> attempt(Future<void> Function() step) async {
+      try {
+        await step();
+      } catch (error, stackTrace) {
+        firstError ??= error;
+        firstStackTrace ??= stackTrace;
+      }
+    }
+
     final registry = await _ref.read(libreChatRegistryProvider.future);
     final account = registry.byId(accountId);
     var session = account == null
@@ -843,19 +856,26 @@ final class LibreChatAccounts {
     final live = _ref.read(libreChatSessionProvider).asData?.value;
     if (live is LibreChatSignedInState && live.account.id == accountId) {
       session = live.handle.current ?? session;
-      await live.handle.end();
+      // Ended here even where the store refuses: it is asked again below.
+      await live.handle.end().onError((_, _) {});
     }
     // So does one switched away from, which can still be saving: what it
     // is writing lands first, and nothing it writes later is kept.
     for (final sessionId in LibreChatAccount.sessionIdsOf(accountId)) {
-      await _store.retireSessionStores(sessionId);
-      // Through a store handed out now: the one read above is retired.
-      await _store.sessionStore(sessionId).clear();
+      await attempt(() async {
+        await _store.retireSessionStores(sessionId);
+        // Through a store handed out now: the one read above is retired.
+        await _store.sessionStore(sessionId).clear();
+      });
     }
-    // Nothing here knows the session from now on: asked also when the
-    // account can't be removed, which a later try could not make up for.
+    // Asked also when the session or the account can't be removed: a later
+    // try may not know the session any more.
     if (account != null && session != null) _endOnServer(account, session);
-    await _ref.read(libreChatRegistryProvider.notifier).remove(accountId);
+    if (firstError == null) {
+      await attempt(
+        () => _ref.read(libreChatRegistryProvider.notifier).remove(accountId),
+      );
+    }
     // Its replies' notifications name its chats: they go with it.
     _scopeEnded(NotificationScope.libreChat(accountId).value);
     try {
@@ -870,6 +890,9 @@ final class LibreChatAccounts {
         keepSavedAccounts: true,
         fallback: {libreChatDatabaseFileName(accountId)},
       );
+    }
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError!, firstStackTrace!);
     }
   }
 

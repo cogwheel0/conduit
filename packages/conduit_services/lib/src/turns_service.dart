@@ -44,7 +44,7 @@ import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provi
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/chat/services/answer_arrival.dart'
-    show PromptAlreadySettled;
+    show PromptAlreadySettled, answerMayHaveArrived;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
@@ -89,6 +89,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
+import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart'
+    show HermesPendingDesktopDecision;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show
         HermesDesktopApiService,
@@ -103,7 +105,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show kHermesTransport;
+    show kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
@@ -1396,13 +1398,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
       (id) => !messages.any((m) => m.id == id && m.isStreaming),
     );
     final chatId = session.chatId;
-    if (chatId == null || !_events.watches(chatId)) return null;
     final streaming = messages.lastWhereOrNull(
       (m) => m.role == 'assistant' && m.isStreaming,
     );
     // A LibreChat answer is known by the server's ids once it names them
     // ([_maybeStart]).
-    if (streaming == null || isUnconfirmedLibreChatMessage(streaming)) {
+    if (chatId == null ||
+        streaming == null ||
+        !_tellsOf(session, chatId, streaming.id) ||
+        isUnconfirmedLibreChatMessage(streaming)) {
       return null;
     }
     // A comparison's answers, its first column the turn, as a window's own
@@ -5866,8 +5870,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       subscription.close();
     }
     session.subscriptions.clear();
-    if (turn != null && !session.root) {
-      leaveFollowedHermesAnswer(_container, turn.messageId);
+    if (!session.root && !session.scope.isDisposed) {
+      // Also one that no window was told of.
+      for (final message in session.scope.messages) {
+        leaveFollowedHermesAnswer(_container, message.id);
+      }
     }
     // A temporary chat's transcript lived in the scope; keep it for the next
     // turn and for `chats.get`. The app keeps its own open chat's.
@@ -6618,19 +6625,21 @@ final class TurnsService implements ChatTurns, AddressReplies {
     for (final delay in <Duration>[Duration.zero, ...syncRetryDelays]) {
       if (delay > Duration.zero) await Future<void>.delayed(delay);
       if (over()) return;
-      await _pull(chatId());
+      final read = await _pull(chatId());
       // A disposal under way waits only for what was out as it began.
       if (over()) return;
       // No answer to wait for (a failed turn's): one pull is all it gets.
       if (answerId == null ||
-          await _hasAnswer(chatId(), answerId, stopped: stopped)) {
+          await _hasAnswer(chatId(), answerId, stopped: stopped, read: read)) {
         break;
       }
     }
     if (!over()) _announce(chatId());
   }
 
-  Future<void> _pull(String chatId) => _synced(() async {
+  /// Whether the chat could be read.
+  Future<bool> _pull(String chatId) => _synced(() async {
+    var read = true;
     final database = _container.read(appDatabaseProvider);
     try {
       final libreChat = _container.read(libreChatSyncEngineProvider);
@@ -6641,7 +6650,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
     } on Object catch (error) {
       // Its account was left meanwhile, and reads the chat again once it is back.
-      if (database?.isClosing ?? false) return;
+      if (database?.isClosing ?? false) return false;
+      read = false;
       DebugLogger.error(
         'post-turn-pull-failed',
         scope: 'daemon/turns',
@@ -6649,6 +6659,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       );
     }
     _container.invalidate(loadConversationProvider(chatId));
+    return read;
   });
 
   /// Whether [answerId] is stored as it ended. LibreChat saves half of an answer
@@ -6657,13 +6668,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String chatId,
     String answerId, {
     required bool stopped,
+    required bool read,
   }) => _synced(() async {
     try {
       // The copy the pull stored. Opening the chat would schedule a pull of
       // its own, which nothing waits for.
       final stored = await readStoredConversation(_container, chatId);
-      // Nothing stored to look in: announce what there is.
-      if (stored == null) return true;
+      // Nothing stored to look in, such as a new chat that couldn't be [read]: no
+      // window can show that one. Else announce what there is.
+      if (stored == null) return read;
       return stored.messages.any(
         (message) =>
             message.id == answerId &&

@@ -1,4 +1,5 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/release_notes/utils/release_point.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,8 +8,6 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../models/release_note.dart';
-
-const double _releaseFooterHeight = Spacing.xl + TouchTarget.comfortable;
 
 /// The glyph for a release-note icon name, or null for a name with none
 /// (`hermes` draws [releaseNoteIconAsset] instead).
@@ -76,7 +75,7 @@ class ReleaseNotesSheet extends StatelessWidget {
             iconAsset: releaseNoteIconAsset(note.iconNameForBullet(i)),
           ),
     ];
-    final intro = notes.isEmpty ? null : notes.last.intro;
+    final intro = notes.isEmpty ? null : notes.first.intro;
     var revealIndex = 0;
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -111,8 +110,16 @@ class ReleaseNotesSheet extends StatelessWidget {
         height: sheetHeight,
         child: Stack(
           children: [
+            const PositionedDirectional(
+              start: 0,
+              end: 0,
+              bottom: 0,
+              child: ConduitChromeGradientFade.bottom(
+                contentHeight: TouchTarget.comfortable,
+                fadeHeight: Spacing.md,
+              ),
+            ),
             Positioned.fill(
-              bottom: _releaseFooterHeight,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -137,28 +144,14 @@ class ReleaseNotesSheet extends StatelessWidget {
                       compact: useCompactSupport,
                     ),
                   ),
+                  _StaggeredReveal(
+                    index: revealIndex,
+                    child: _ReleaseFooter(
+                      doneLabel: l10n.releaseNotesDoneButton,
+                      onClose: onClose,
+                    ),
+                  ),
                 ],
-              ),
-            ),
-            const PositionedDirectional(
-              start: 0,
-              end: 0,
-              bottom: 0,
-              child: ConduitChromeGradientFade.bottom(
-                contentHeight: TouchTarget.comfortable,
-                fadeHeight: Spacing.md,
-              ),
-            ),
-            PositionedDirectional(
-              start: 0,
-              end: 0,
-              bottom: 0,
-              child: _StaggeredReveal(
-                index: revealIndex,
-                child: _ReleaseFooter(
-                  doneLabel: l10n.releaseNotesDoneButton,
-                  onClose: onClose,
-                ),
               ),
             ),
           ],
@@ -223,21 +216,15 @@ class _ReleaseHeader extends StatelessWidget {
 }
 
 class _ReleaseHighlight {
-  const _ReleaseHighlight({required this.text, this.icon, this.iconAsset});
+  _ReleaseHighlight({required String text, this.icon, this.iconAsset})
+    : _parts = splitReleasePoint(text);
 
-  final String text;
+  final ({String title, String body}) _parts;
   final IconData? icon;
   final String? iconAsset;
 
-  String get title {
-    final separator = text.indexOf(':');
-    return separator == -1 ? text : text.substring(0, separator).trim();
-  }
-
-  String get body {
-    final separator = text.indexOf(':');
-    return separator == -1 ? '' : text.substring(separator + 1).trim();
-  }
+  String get title => _parts.title;
+  String get body => _parts.body;
 }
 
 class _ReleaseFeatureRow extends StatelessWidget {

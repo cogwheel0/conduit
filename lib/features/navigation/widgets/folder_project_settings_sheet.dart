@@ -599,7 +599,7 @@ class _FolderProjectSettingsSheetState
                 guarded: guarded,
                 child: DraggableScrollableSheet(
                   expand: false,
-                  initialChildSize: 0.8,
+                  initialChildSize: sheetOpenSize(context, 0.8, full: 0.95),
                   minChildSize: 0.4,
                   maxChildSize: 0.95,
                   shouldCloseOnMinExtent: !guarded,
@@ -689,8 +689,7 @@ class _FolderProjectSettingsSheetState
               ],
               const SizedBox(height: Spacing.md),
               if (picker == null)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                ConduitButtonRow(
                   children: [
                     ConduitButton(
                       key: const ValueKey('folder-project-cancel'),
@@ -699,7 +698,6 @@ class _FolderProjectSettingsSheetState
                       isCompact: true,
                       onPressed: _saving ? null : _requestClose,
                     ),
-                    const SizedBox(width: Spacing.sm),
                     ConduitButton(
                       key: const ValueKey('folder-project-save'),
                       text: l10n.save,

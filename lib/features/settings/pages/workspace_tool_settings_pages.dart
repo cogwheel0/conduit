@@ -1022,37 +1022,31 @@ class WorkspaceToolSettingsPages extends SettingsPageModule {
       return true;
     }
     if (!editor.ready) return true;
+    // Each text is drawn: several handed over at once wait their turn, and the
+    // page drawn for one still says of the others what it said before.
     switch (field) {
       case 'name' when value is String && !editor.readOnly && !editor.busy:
-        final wasDirty = editor.dirty;
         editor
           ..name = value
           ..dirty = true;
         // A new tool's id follows its name until it is typed.
         if (editor.isCreate && !editor.idTyped) {
           editor.id = WorkspaceToolContent.nameToId(value);
-          await _applyEditor(l10n, editor, withPages: false);
-        } else if (!wasDirty) {
-          await _applyEditor(l10n, editor, withPages: false);
         }
+        await _applyEditor(l10n, editor, withPages: false);
       case 'id' when value is String && editor.isCreate && !editor.busy:
-        final wasError = editor.idError;
-        final wasDirty = editor.dirty;
         editor
           ..id = value
           ..idTyped = true
           ..idError = false
           ..dirty = true;
-        if (wasError || !wasDirty) {
-          await _applyEditor(l10n, editor, withPages: false);
-        }
+        await _applyEditor(l10n, editor, withPages: false);
       case 'description'
           when value is String && !editor.readOnly && !editor.busy:
-        final wasDirty = editor.dirty;
         editor
           ..description = value
           ..dirty = true;
-        if (!wasDirty) await _applyEditor(l10n, editor, withPages: false);
+        await _applyEditor(l10n, editor, withPages: false);
       case 'content' when value is String && !editor.readOnly && !editor.busy:
         if (value == editor.content) return true;
         editor

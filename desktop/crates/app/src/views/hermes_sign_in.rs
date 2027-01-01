@@ -308,7 +308,7 @@ pub fn signed_in_again(stores: &Stores, cx: &mut App) {
         a.refresh_connections(cx);
         cx.emit(HermesAdminEvent::SignedIn);
     });
-    stores.look_at_hermes(cx);
+    stores.read_hermes_again(cx);
     stores
         .hermes_rooms
         .update(cx, |h, cx| h.read_failed_room_again(cx));

@@ -101,6 +101,7 @@ class PreferencesStore {
     _appDataClearBlocked = false;
     _activeWrites = 0;
     _writesDrained = null;
+    _choicesOut.clear();
   }
 
   // --- reads (synchronous) -------------------------------------------------
@@ -168,18 +169,27 @@ class PreferencesStore {
     }
   }
 
-  /// [putChecked], after which a value that was not stored does not count
-  /// either: until the app is closed, the store would read back what the disk
-  /// refused.
+  /// Stores something that somebody chose, or throws. A value that was not
+  /// stored does not count either: until the app is closed, the store would
+  /// read back what the disk refused. Skipped as [put] is before bootstrap.
   static Future<void> putOrKeep(String key, Object? value) async {
-    final stored = get<Object>(key);
+    if (_prefs == null) return;
+    final out = _choicesOut[key] ??= _ChoiceOut(get<Object>(key));
+    final write = ++out.last;
+    out.count++;
     try {
       await putChecked(key, value);
+      out.stored = value;
     } catch (_) {
-      await put(key, stored).onError((_, _) {});
+      // A later one is in the store by now, and answers for itself.
+      if (write == out.last) await put(key, out.stored).onError((_, _) {});
       rethrow;
+    } finally {
+      if (--out.count == 0) _choicesOut.remove(key);
     }
   }
+
+  static final _choicesOut = <String, _ChoiceOut>{};
 
   /// Persists a security-sensitive value only if [canWrite] still owns the
   /// mutation at the exact synchronous cache-write boundary.
@@ -321,4 +331,14 @@ class PreferencesStore {
       await putChecked(entry.key, entry.value, bypassAppDataClearBarrier: true);
     }
   }
+}
+
+/// The writes of one key that [PreferencesStore.putOrKeep] waits for.
+final class _ChoiceOut {
+  _ChoiceOut(this.stored);
+
+  /// What the device last said it has.
+  Object? stored;
+  int last = 0;
+  int count = 0;
 }

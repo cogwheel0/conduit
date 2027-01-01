@@ -61,9 +61,7 @@ Future<void> _signInThenSwitchOn(
   final session = container.read(openWebUiAuthSessionEpochProvider);
   FocusManager.instance.primaryFocus?.unfocus();
   final signedIn = await Navigator.of(context, rootNavigator: true).push<bool>(
-    buildPlatformPageRoute<bool>(
-      builder: (_) => ToolSignInPage(tool: tool),
-    ),
+    buildPlatformPageRoute<bool>(builder: (_) => ToolSignInPage(tool: tool)),
   );
   // Another chat, or another session of the account, which closed the page:
   // the picks there are not this one's.
@@ -480,23 +478,25 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
   Widget _failed(AppLocalizations l10n, String message) => Padding(
     padding: const EdgeInsets.all(Spacing.pagePadding),
     child: Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            message,
-            style: context.conduitTheme.headingMedium,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: Spacing.xl),
-          ConduitButton(text: l10n.retry, onPressed: _start),
-          const SizedBox(height: Spacing.md),
-          ConduitButton(
-            text: l10n.back,
-            onPressed: () => Navigator.of(context).pop(),
-            isSecondary: true,
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              message,
+              style: context.conduitTheme.headingMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: Spacing.xl),
+            ConduitButton(text: l10n.retry, onPressed: _start),
+            const SizedBox(height: Spacing.md),
+            ConduitButton(
+              text: l10n.back,
+              onPressed: () => Navigator.of(context).pop(),
+              isSecondary: true,
+            ),
+          ],
+        ),
       ),
     ),
   );

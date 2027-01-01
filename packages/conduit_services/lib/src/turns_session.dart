@@ -127,6 +127,9 @@ final class _ChatSession {
   /// Those Tailscale held an answer back for, and why.
   final Map<String, Map<String, String>> appApprovalsHeldBack = {};
 
+  /// Those an answer did not arrive for.
+  final Set<String> appApprovalsFailed = <String>{};
+
   /// Completes once a window's own Hermes approval gives way to the next.
   Completer<void>? hermesApprovalGone;
 

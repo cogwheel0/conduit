@@ -985,36 +985,33 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
     }
     if (field == 'active') unawaited(_toggleActive(l10n, editor));
     if (!editor.ready || editor.busy) return true;
+    // Each text is drawn: several handed over at once wait their turn, and the
+    // page drawn for one still says of the others what it said before.
     switch (field) {
       case 'name' when value is String && !editor.readOnly:
-        final wasDirty = editor.dirty;
         editor
           ..name = value
           ..dirty = true;
         // A new prompt's command follows its name until it is typed.
         if (editor.isCreate && !editor.commandTyped) {
           editor.command = WorkspacePromptCommand.slugify(value);
-          await _applyEditor(l10n, editor, withPages: false);
-        } else if (!wasDirty) {
-          await _applyEditor(l10n, editor, withPages: false);
         }
+        await _applyEditor(l10n, editor, withPages: false);
       case 'command' when value is String && !editor.readOnly:
-        final wasError = editor.commandError;
         editor
           ..command = value
           ..commandTyped = true
           ..commandError = false
           ..dirty = true;
-        if (wasError) await _applyEditor(l10n, editor, withPages: false);
+        await _applyEditor(l10n, editor, withPages: false);
       case 'content' || 'commit' when value is String && !editor.readOnly:
-        final wasDirty = editor.dirty;
         if (field == 'content') {
           editor.content = value;
         } else {
           editor.commit = value;
         }
         editor.dirty = true;
-        if (!wasDirty) await _applyEditor(l10n, editor, withPages: false);
+        await _applyEditor(l10n, editor, withPages: false);
       case 'production' when value is bool && !editor.readOnly:
         editor
           ..isProduction = value

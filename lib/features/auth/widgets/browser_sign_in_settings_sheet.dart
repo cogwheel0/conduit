@@ -502,24 +502,19 @@ class _BrowserSignInSettingsSheetState
         ConnectionAttemptBanner(state: ConnectionAttemptState.failed(error)),
       ],
       const SizedBox(height: Spacing.lg),
-      Row(
+      ConduitButtonRow.equal(
         children: [
-          Expanded(
-            child: ConduitButton(
-              key: const ValueKey<String>('browser-sign-in-test'),
-              text: l10n.browserSignInTest,
-              isSecondary: true,
-              onPressed: _busy ? null : _test,
-            ),
+          ConduitButton(
+            key: const ValueKey<String>('browser-sign-in-test'),
+            text: l10n.browserSignInTest,
+            isSecondary: true,
+            onPressed: _busy ? null : _test,
           ),
-          const SizedBox(width: Spacing.sm),
-          Expanded(
-            child: ConduitButton(
-              key: const ValueKey<String>('browser-sign-in-save'),
-              text: l10n.save,
-              isLoading: _busy,
-              onPressed: _busy ? null : _save,
-            ),
+          ConduitButton(
+            key: const ValueKey<String>('browser-sign-in-save'),
+            text: l10n.save,
+            isLoading: _busy,
+            onPressed: _busy ? null : _save,
           ),
         ],
       ),

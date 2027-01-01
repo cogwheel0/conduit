@@ -187,8 +187,7 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
     final ServerConfig? account;
     try {
       // As long as every other sign-in waits for the two together.
-      account = await _readAccount()
-          .timeout(const Duration(seconds: 15));
+      account = await _readAccount().timeout(const Duration(seconds: 15));
     } catch (_) {
       if (!mounted) return;
       DebugLogger.warning('sso-account-not-ready', scope: 'auth/sso');
@@ -710,10 +709,7 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
       scope: 'auth/sso',
     );
     if (leadsToAnotherApp(url)) return NavigationActionPolicy.CANCEL;
-    final stopped = await _gate?.stops(
-      request,
-      stop,
-    );
+    final stopped = await _gate?.stops(request, stop);
     if (stopped != false || !mounted) return NavigationActionPolicy.CANCEL;
 
     // Allow all other navigation - OAuth flows require redirects to external
@@ -916,44 +912,46 @@ class _SsoWindowState extends ConsumerState<_SsoWindow>
     return Padding(
       padding: const EdgeInsets.all(Spacing.pagePadding),
       child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Platform.isIOS
-                  ? CupertinoIcons.exclamationmark_circle
-                  : Icons.error_outline,
-              size: IconSize.xxl,
-              color: context.conduitTheme.error,
-            ),
-            const SizedBox(height: Spacing.lg),
-            Text(
-              l10n.ssoAuthFailed,
-              style: context.conduitTheme.headingMedium,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: Spacing.sm),
-            Text(
-              why,
-              style: context.conduitTheme.bodyMedium?.copyWith(
-                color: context.conduitTheme.textSecondary,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Platform.isIOS
+                    ? CupertinoIcons.exclamationmark_circle
+                    : Icons.error_outline,
+                size: IconSize.xxl,
+                color: context.conduitTheme.error,
               ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: Spacing.xl),
-            ConduitButton(
-              text: l10n.retry,
-              icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-              onPressed: window.startOver,
-            ),
-            const SizedBox(height: Spacing.md),
-            ConduitButton(
-              text: l10n.back,
-              icon: Platform.isIOS ? CupertinoIcons.back : Icons.arrow_back,
-              onPressed: () => context.pop(),
-              isSecondary: true,
-            ),
-          ],
+              const SizedBox(height: Spacing.lg),
+              Text(
+                l10n.ssoAuthFailed,
+                style: context.conduitTheme.headingMedium,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: Spacing.sm),
+              Text(
+                why,
+                style: context.conduitTheme.bodyMedium?.copyWith(
+                  color: context.conduitTheme.textSecondary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: Spacing.xl),
+              ConduitButton(
+                text: l10n.retry,
+                icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
+                onPressed: window.startOver,
+              ),
+              const SizedBox(height: Spacing.md),
+              ConduitButton(
+                text: l10n.back,
+                icon: Platform.isIOS ? CupertinoIcons.back : Icons.arrow_back,
+                onPressed: () => context.pop(),
+                isSecondary: true,
+              ),
+            ],
+          ),
         ),
       ),
     );

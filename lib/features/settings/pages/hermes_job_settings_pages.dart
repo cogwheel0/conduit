@@ -24,13 +24,12 @@ import '../../../core/utils/native_sheet_utils.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../automations/scheduled_task_format.dart';
 import '../../hermes/services/hermes_schedule_text.dart';
-import '../../hermes/widgets/hermes_job_delivery_field.dart'
-    show describeHermesJobDelivery, hermesDeliveryOptionLabel;
-import '../../hermes/widgets/hermes_job_editor.dart' show hermesJobCatchUpLabel;
+import '../../hermes/widgets/hermes_job_labels.dart';
 import '../../hermes/widgets/hermes_session_tile.dart'
     show openHermesSessionReading;
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
+import 'hermes_job_field_refusal.dart';
 import 'hermes_page_ids.dart';
 
 /// Prefix of a scheduled agent's page; its URI-encoded id follows.
@@ -519,7 +518,6 @@ final class HermesJobDraft extends HermesJobEditorDraft {
 
   final String? notifyHint;
 
-  bool shownEdited = false;
   bool showErrors = false;
   bool saving = false;
   String? notice;
@@ -541,13 +539,13 @@ NativeSheetDetailConfig buildHermesJobEditorPage(
     prompt: draft.prompt,
     schedule: draft.schedule,
   );
-  String? errorText(HermesJobFieldError? error, int maximum) =>
-      switch (draft.showErrors ? error : null) {
-        null => null,
-        HermesJobFieldError.required => l10n.requiredFieldHelper,
-        HermesJobFieldError.tooLong => l10n.hermesJobTooLong(maximum),
-        HermesJobFieldError.invalidSchedule => l10n.hermesJobScheduleInvalid,
-      };
+  NativeSheetItemConfig? refusal(
+    String field,
+    HermesJobFieldError? error,
+    int max,
+  ) => draft.showErrors
+      ? hermesJobFieldRefusal(l10n, hermesJobRowId(field, key), error, max)
+      : null;
   return NativeSheetDetailConfig(
     id: pageId,
     title: draft.jobId == null
@@ -577,33 +575,30 @@ NativeSheetDetailConfig buildHermesJobEditorPage(
           NativeSheetItemConfig(
             id: hermesJobRowId('name', key),
             title: l10n.name,
-            subtitle: errorText(errors.name, kMaxHermesJobNameCharacters),
             sfSymbol: 'textformat',
             kind: NativeSheetItemKind.textField,
             value: draft.name,
             placeholder: l10n.hermesJobNameHint,
           ),
+          ?refusal('name', errors.name, kMaxHermesJobNameCharacters),
           NativeSheetItemConfig(
             id: hermesJobRowId('prompt', key),
             title: l10n.hermesJobPromptLabel,
-            subtitle: errorText(errors.prompt, kMaxHermesJobPromptCharacters),
             sfSymbol: 'text.bubble',
             kind: NativeSheetItemKind.multilineTextField,
             value: draft.prompt,
             placeholder: l10n.hermesJobPromptHint,
           ),
+          ?refusal('prompt', errors.prompt, kMaxHermesJobPromptCharacters),
           NativeSheetItemConfig(
             id: hermesJobRowId('schedule', key),
             title: l10n.hermesJobScheduleLabel,
-            subtitle: errorText(
-              errors.schedule,
-              kMaxHermesJobScheduleCharacters,
-            ),
             sfSymbol: 'clock',
             kind: NativeSheetItemKind.textField,
             value: draft.schedule,
             placeholder: l10n.hermesJobScheduleHint,
           ),
+          ?refusal('schedule', errors.schedule, kMaxHermesJobScheduleCharacters),
         ],
       ),
       if (scheduling)
@@ -1252,7 +1247,6 @@ class HermesJobSettingsPages extends SettingsPageModule {
     bool withPages = true,
   }) async {
     if (!identical(_drafts[key], draft)) return;
-    draft.shownEdited = draft.edited;
     final scheduling = _desktop;
     await _surface.applyDetail(
       buildHermesJobEditorPage(
@@ -1691,11 +1685,9 @@ class HermesJobSettingsPages extends SettingsPageModule {
             if (draft.schedule == value) return true;
             draft.schedule = value;
         }
-        // Errors already shown follow the text as it is fixed; the editor
-        // says whether it holds an edit as that changes.
-        if (draft.showErrors || draft.edited != draft.shownEdited) {
-          await _applyEditor(l10n, key, draft, withPages: false);
-        }
+        // Each text is drawn: several handed over at once wait their turn, and the
+        // page drawn for one still says of the others what it said before.
+        await _applyEditor(l10n, key, draft, withPages: false);
       case 'notify' when value is bool:
         final draft = _drafts[key];
         if (draft == null || draft.notifyHint != null) return true;
@@ -1706,9 +1698,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
         final choice = HermesJobCatchUp.values.asNameMap()[value];
         if (draft == null || choice == null) return true;
         draft.catchUp = choice;
-        if (draft.edited != draft.shownEdited) {
-          await _applyEditor(l10n, key, draft, withPages: false);
-        }
+        await _applyEditor(l10n, key, draft, withPages: false);
       case 'deliver' when extra != null && value is bool:
         final draft = _drafts[key];
         if (draft == null) return true;

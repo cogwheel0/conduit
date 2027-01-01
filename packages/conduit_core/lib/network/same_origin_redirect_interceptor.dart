@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/network/unanswered.dart'
     show askedAheadOf, noteHandedOver;
 import 'package:dio/dio.dart';
@@ -27,7 +28,7 @@ bool isCredentialSafeRedirectTarget(Uri from, Uri to) {
   final fromScheme = from.scheme.toLowerCase();
   final toScheme = to.scheme.toLowerCase();
   if (toScheme != 'http' && toScheme != 'https') return false;
-  if (to.host.isEmpty || to.host.toLowerCase() != from.host.toLowerCase()) {
+  if (to.host.isEmpty || !sameNetworkHost(to.host, from.host)) {
     return false;
   }
   if (toScheme == fromScheme) {
@@ -133,7 +134,7 @@ Uri? _httpsOfItsHost(Response<dynamic>? response) {
   return to != null &&
           to.isScheme('https') &&
           from.isScheme('http') &&
-          to.host == from.host
+          sameNetworkHost(to.host, from.host)
       ? to
       : null;
 }

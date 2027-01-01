@@ -1,3 +1,4 @@
+import 'package:conduit_core/utils/plain_letters.dart';
 import 'workspace_skill_content.dart';
 
 /// Helpers for the Python-source identity of a workspace tool.
@@ -21,7 +22,6 @@ abstract final class WorkspaceToolContent {
   // and lowercases it. Mirror that rule client-side.
   static final RegExp _validId = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$');
   static final RegExp _nonWord = RegExp(r'[^A-Za-z0-9_]+');
-  static final RegExp _combiningMarks = RegExp('[̀-ͯ]');
   static final RegExp _trimUnderscores = RegExp(r'^_+|_+$');
 
   // GitHub `tree` (folder) URL → raw `main.py`, mirroring the server's
@@ -59,13 +59,7 @@ abstract final class WorkspaceToolContent {
   /// `nameToId`: fold accents, replace every run of non-word characters with a
   /// single underscore, trim leading/trailing underscores, and lowercase.
   static String nameToId(String name) {
-    final lowered = name.trim().toLowerCase().replaceAll(_combiningMarks, '');
-    final folded = StringBuffer();
-    for (final ch in lowered.split('')) {
-      folded.write(_accentFolds[ch] ?? ch);
-    }
-    return folded
-        .toString()
+    return plainLetters(name.trim())
         .replaceAll(_nonWord, '_')
         .replaceAll(_trimUnderscores, '');
   }
@@ -192,37 +186,4 @@ abstract final class WorkspaceToolContent {
     }
     return 0;
   }
-
-  static const Map<String, String> _accentFolds = {
-    'à': 'a',
-    'á': 'a',
-    'â': 'a',
-    'ã': 'a',
-    'ä': 'a',
-    'å': 'a',
-    'æ': 'ae',
-    'ç': 'c',
-    'è': 'e',
-    'é': 'e',
-    'ê': 'e',
-    'ë': 'e',
-    'ì': 'i',
-    'í': 'i',
-    'î': 'i',
-    'ï': 'i',
-    'ñ': 'n',
-    'ò': 'o',
-    'ó': 'o',
-    'ô': 'o',
-    'õ': 'o',
-    'ö': 'o',
-    'ø': 'o',
-    'ù': 'u',
-    'ú': 'u',
-    'û': 'u',
-    'ü': 'u',
-    'ý': 'y',
-    'ÿ': 'y',
-    'ß': 'ss',
-  };
 }

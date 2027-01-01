@@ -199,3 +199,19 @@ fn send_waits_by_where_the_agent_is_now(cx: &mut TestAppContext) {
         assert_eq!(offline(vcx), waits, "{address:?}");
     }
 }
+
+/// What a skill left out says goes once the model can use it again.
+#[gpui_kit::test]
+fn a_skills_notice_goes_with_the_model(cx: &mut TestAppContext) {
+    let (_daemon, _stores, view, vcx, _temp) = bench(cx);
+    let store = view.read_with(vcx, |v, _| v.composer_store.clone());
+    let skill: conduit_protocol::ComposerMentionDto = serde_json::from_value(serde_json::json!({
+        "start": 0, "end": 12, "id": "tide-tables", "label": "Tide Tables", "kind": "skill",
+    }))
+    .unwrap();
+    let shown = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.notice.clone());
+    store.update(vcx, |s, cx| s.say_skills_left_out(vec![skill], cx));
+    assert!(shown(vcx).is_some_and(|said| said.contains("Tide Tables")));
+    store.update(vcx, |s, cx| s.say_skills_left_out(vec![], cx));
+    assert_eq!(shown(vcx), None, "stayed though the skill goes again");
+}

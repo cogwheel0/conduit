@@ -91,6 +91,21 @@ void main() {
   void frame(String type, [Map<String, Object?> payload = const {}]) =>
       gateway.event('stored-1', type, payload);
 
+  /// An event of the running turn, numbered as a gateway numbers a session's.
+  Map<String, Object?> numbered(
+    int seq,
+    String type, [
+    Map<String, Object?> payload = const {},
+  ]) => {
+    'type': type,
+    'session_id': 'stored-1',
+    'payload': payload,
+    'admission_id': 'adm-1',
+    'execution_generation': 2,
+    'replay_epoch': 'epoch-1',
+    'seq': seq,
+  };
+
   Iterable<String> sent(Set<String> methods) => [
     for (final (method, _) in gateway.calls)
       if (methods.contains(method)) method,
@@ -382,6 +397,15 @@ void main() {
 
   test('asks a question, which is answered here', () async {
     begins(waits: [question]);
+    gateway.answers['session.events.since'] = (_) => {
+      'epoch': 'epoch-1',
+      'truncated': false,
+      'events': [numbered(3, 'message.start')],
+    };
+    gateway.answers['clarify.respond'] = (_) {
+      prompts.clear();
+      return const {'status': 'ok'};
+    };
     await open();
     final card = UiRequest.fromJson(
       (await event(ConduitEvents.uiRequest)).payload,
@@ -400,7 +424,85 @@ void main() {
     );
     check(gateway.paramsOf('clarify.respond').single['answer'])
         .equals('The old one');
+
+    // Words come while the chat is read again: they are drawn on what was read before.
+    final reads = Completer<void>();
+    final held = Completer<void>();
+    asRead = () {
+      reads.complete();
+      return held.future;
+    };
+    frame('clarify.settled', {'prompt_id': 'prompt-1'});
+    await reads.future;
+    gateway.frame(numbered(8, 'message.delta', {'text': 'It is tidy.'}));
+    await event(
+      ConduitEvents.turnBlocks,
+      (it) => '${it['blocks']}'.contains('It is tidy.'),
+    );
+    held.complete();
+    await asksNoMore();
+    check(of(ConduitEvents.uiRequest)).length.equals(1);
   });
+
+  for (final arrives in [false, true]) {
+    test('a form whose answer goes out as the connection is lost is '
+        '${arrives ? 'done where Hermes has it' : 'asked again where Hermes has it not'}',
+        () async {
+      var listed = <Map<String, Object?>>[
+        {
+          'id': 'srq-1',
+          'method': 'clarify',
+          'params': {
+            'session_id': 'stored-1',
+            'questions': [
+              {'qid': 'q0', 'question': 'Which list?'},
+            ],
+          },
+        },
+      ];
+      final resumes = gateway.answers['session.resume']!;
+      gateway.answers['session.resume'] = (params) => {
+        ...resumes(params)! as Map<String, Object?>,
+        'open_requests': listed,
+      };
+      begins();
+      await open();
+      Future<String> answered(int shown) async {
+        await event(
+          ConduitEvents.uiRequest,
+          (_) => of(ConduitEvents.uiRequest).length >= shown,
+        );
+        final card = UiRequest.fromJson(
+          of(ConduitEvents.uiRequest).last.payload,
+        );
+        check(card.messageCode).equals('hermes.clarify');
+        final given = cards.answer(
+          HermesDecisionAnswer(
+            requestId: card.requestId,
+            answers: const [
+              HermesClarifyAnswer(questionId: 'q0', answer: 'The old one'),
+            ],
+          ),
+        );
+        if (arrives) listed = [];
+        await given;
+        await event(
+          ConduitEvents.uiSettled,
+          (it) => it['requestId'] == card.requestId,
+        );
+        return card.requestId;
+      }
+
+      final first = await answered(1);
+      await gateway.dropSockets();
+      if (arrives) {
+        await asksNoMore();
+        check(of(ConduitEvents.uiRequest)).length.equals(1);
+        return;
+      }
+      check(await answered(2)).not((it) => it.equals(first));
+    });
+  }
 
   test('is stopped at Hermes by Stop, once', () async {
     begins(waits: [approval]);
@@ -723,21 +825,6 @@ void main() {
     }
   }
 
-  /// An event of the running turn, numbered as a gateway numbers a session's.
-  Map<String, Object?> numbered(
-    int seq,
-    String type, [
-    Map<String, Object?> payload = const {},
-  ]) => {
-    'type': type,
-    'session_id': 'stored-1',
-    'payload': payload,
-    'admission_id': 'adm-1',
-    'execution_generation': 2,
-    'replay_epoch': 'epoch-1',
-    'seq': seq,
-  };
-
   /// Once the window is told that the turn says [words].
   Future<void> says(String words) => event(
     ConduitEvents.turnBlocks,
@@ -877,6 +964,69 @@ void main() {
         ('assistant', 'The list is tidy.', false),
       ]);
       check(of(ConduitEvents.turnStarted)).length.equals(1);
+      check(turns.isRunning(_chat)).isFalse();
+      check(stops()).isEmpty();
+    });
+  }
+
+  for (final here in [true, false]) {
+    test('of a message that waited in a chat left since '
+        '${here ? 'has its card, which is answered here' : 'asks nothing here, sent '
+              'by another device'}', () async {
+      final frames = <Map<String, Object?>>[];
+      gateway.answers['session.events.since'] = (_) => {
+        'epoch': 'epoch-1',
+        'truncated': false,
+        'events': [...frames],
+      };
+      void tells(String type, [Map<String, Object?> payload = const {}]) {
+        frames.add(numbered(frames.length + 8, type, payload));
+        gateway.frame(frames.last);
+      }
+
+      await open();
+      if (here) await desktop().queue('stored-1', 'Tidy the boat shed list.');
+      final waiting = {
+        ...startedRow('adm-1', 'Tidy the boat shed list.'),
+        if (here)
+          'input_id': gateway.paramsOf('prompt.submit').single['submission_id'],
+      };
+      pending = [
+        {...waiting, 'status': 'queued'},
+      ];
+      tells('session.info', {'running': false, 'pending': pending});
+      await asksNoMore();
+      subscribeWindow(events, turns, 'window', const []);
+      cards.forgetWindow('window');
+      await asksNoMore();
+
+      tells('message.start');
+      running = true;
+      pending = [waiting];
+      tells('session.info', {'running': true, 'pending': pending});
+      prompts.add(approval);
+      tells('approval.request', approval);
+      if (!here) {
+        await asksNoMore();
+        check(of(ConduitEvents.uiRequest)).isEmpty();
+        return;
+      }
+      final card = UiRequest.fromJson(
+        (await event(ConduitEvents.uiRequest)).payload,
+      );
+      check(card.messageCode).equals('hermes.approval');
+      check(card.detail['chatId']).equals(_chat);
+      final answered = asked('approval.respond');
+      requests.respond(UiResponse(requestId: card.requestId, choice: 'once'));
+      await answered;
+      check(gateway.paramsOf('approval.respond').single['prompt_id'])
+          .equals('prompt-1');
+      prompts.clear();
+      running = false;
+      pending = [];
+      tells('message.complete', {'text': 'The list is tidy.'});
+      tells('session.info', {'running': false, 'pending': <Object?>[]});
+      await asksNoMore();
       check(turns.isRunning(_chat)).isFalse();
       check(stops()).isEmpty();
     });

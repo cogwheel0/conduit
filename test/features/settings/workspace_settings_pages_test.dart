@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/settings/pages/workspace_model_labels.dart';
 import 'package:conduit/features/settings/pages/workspace_model_settings_pages.dart';
 import 'package:conduit/features/settings/pages/workspace_page_ids.dart';
 import 'package:conduit/features/settings/pages/workspace_prompt_settings_pages.dart';
@@ -46,27 +47,6 @@ const _server = ServerConfig(
   url: 'https://owui.example',
 );
 
-User _user({String role = 'user'}) =>
-    User(id: 'user-1', username: 'ada', email: 'ada@example.com', role: role);
-
-const _newModel = '$workspaceModelPagePrefix$workspaceNewKey';
-const _newPrompt = '$workspacePromptPagePrefix$workspaceNewKey';
-final _model1 = workspaceModelPageId('model-1');
-final _prompt1 = workspacePromptPageId('prompt-1');
-final _model1Key = workspaceEditorKey('model-1');
-final _prompt1Key = workspaceEditorKey('prompt-1');
-
-WorkspaceModelSummary _writableModel({bool active = true}) =>
-    WorkspaceModelSummary(
-      id: 'model-1',
-      name: 'Orbit Model',
-      userId: 'user-1',
-      baseModelId: 'base-1',
-      writeAccess: true,
-      isActive: active,
-      meta: const {'description': 'Answers about orbits'},
-    );
-
 const _readOnlyModel = WorkspaceModelSummary(
   id: 'model-1',
   name: 'Orbit Model',
@@ -81,31 +61,6 @@ List<WorkspaceAccessGrantInput> _withoutEveryone(
   for (final grant in grants)
     if (grant.principalId != '*') grant,
 ];
-
-WorkspacePromptSummary _prompt({
-  bool writeAccess = true,
-  List<String> tags = const ['travel'],
-  String? versionId = 'v2',
-  String content = 'List what to pack for {{destination}}.',
-  bool isActive = true,
-}) => WorkspacePromptSummary(
-  isActive: isActive,
-  id: 'prompt-1',
-  command: 'packing-list',
-  name: 'Packing List',
-  content: content,
-  userId: 'user-1',
-  tags: tags,
-  versionId: versionId,
-  writeAccess: writeAccess,
-  accessGrants: const [
-    WorkspaceAccessGrant(
-      principalType: WorkspacePrincipalType.group,
-      principalId: 'group-1',
-      permission: WorkspaceGrantPermission.read,
-    ),
-  ],
-);
 
 final class _Tools extends WorkspaceTools {
   @override
@@ -240,78 +195,6 @@ final class _Export extends WorkspaceExportController {
   }
 }
 
-final class _Rig {
-  _Rig(this.tester, this.container, this.surface, this.export);
-
-  final WidgetTester tester;
-  final ProviderContainer container;
-  final _Surface surface;
-  final _Export export;
-
-  T module<T extends SettingsPageModule>() =>
-      container.read(settingsPageModulesProvider).whereType<T>().single;
-
-  SettingsPageModule _owner(String id) => container
-      .read(settingsPageModulesProvider)
-      .firstWhere((module) => module.ownsPage(id));
-
-  NativeSheetDetailConfig page(String id) =>
-      container.read(settingsPagesProvider)[id]!;
-
-  List<NativeSheetItemConfig> rows(String id) {
-    final detail = page(id);
-    return [...detail.items, for (final s in detail.sections) ...s.items];
-  }
-
-  NativeSheetItemConfig? row(String pageId, String rowId) =>
-      rows(pageId).where((row) => row.id == rowId).firstOrNull;
-
-  Iterable<String> titles(String pageId) => rows(pageId).map((r) => r.title);
-
-  List<String> get closed => [
-    for (final MapEntry(:key, :value)
-        in container.read(settingsPagesProvider).closeRequests.entries)
-      for (var i = 0; i < value; i++) key,
-  ];
-
-  Future<void> open(String id) async {
-    if (!container.read(settingsPagesProvider).contains(id)) {
-      container.read(settingsPagesProvider.notifier).register([
-        buildNativeLoadingDetail(l10n: _l10n, id: id, title: ''),
-      ]);
-    }
-    await settle(_owner(id).hydrate(id, _l10n));
-  }
-
-  /// A row change, handed to the modules as the controller does.
-  Future<void> change(
-    String id, [
-    Object? value = true,
-    AppLocalizations? l10n,
-  ]) => settle(() async {
-    for (final module in container.read(settingsPageModulesProvider)) {
-      if (await module.handleChange(id, value, l10n ?? _l10n)) return;
-    }
-  }());
-
-  void leave(String id) => _owner(id).pageLeft(id);
-
-  Future<void> settle(Future<Object?> work) async {
-    var done = false;
-    unawaited(work.whenComplete(() => done = true));
-    for (var round = 0; round < 60 && !done; round++) {
-      await tester.pump(const Duration(milliseconds: 10));
-    }
-    for (var round = 0; round < 3; round++) {
-      await tester.pump(const Duration(milliseconds: 10));
-    }
-    await work;
-  }
-}
-
-String _modelRow(String field, [String? key, String? extra]) =>
-    workspaceRowId('model-$field', key ?? workspaceNewKey, extra);
-
 void main() {
   late ApiService api;
 
@@ -334,12 +217,16 @@ void main() {
     String? importFile,
     Future<String?> Function()? picker,
     Future<List<WorkspaceRelationshipOption>> Function()? baseModels,
+    Future<List<WorkspaceFunctionRef>> Function()? functions,
+    Duration? triesAgain,
   }) async {
     late final _Surface surface;
     final export = _Export();
     final container = ProviderContainer(
-      retry: (_, _) => null,
+      retry: (_, _) => triesAgain,
       overrides: [
+        if (functions != null)
+          workspaceFunctionsProvider.overrideWith((ref) => functions()),
         reviewerModeProvider.overrideWithValue(reviewer),
         currentUserProvider2.overrideWith(
           (ref) => ref.watch(_signedInProvider) ?? _user(role: role),
@@ -738,6 +625,33 @@ void main() {
       check(rig.closed).deepEquals([_newModel]);
     });
 
+    testWidgets("a new model's id follows its name until it is typed", (
+      tester,
+    ) async {
+      final rig = await pump(tester);
+      await rig.open(_newModel);
+      String? id() => rig.row(_newModel, _modelRow('id'))!.value as String?;
+      await rig.change(_modelRow('name'), 'Café');
+      await rig.change(_modelRow('name'), 'Café Guide 3.5');
+      check(id()).equals('cafe-guide-35');
+      await rig.change(_modelRow('name'), 'Мой бот');
+      await rig.change(_modelRow('save'));
+      check(rig.page(_newModel).announcement)
+          .equals(_l10n.workspaceModelIdRequired);
+      await rig.change(_modelRow('id'), 'guide');
+      check(id()).equals('guide');
+      await rig.change(_modelRow('name'), 'Harbour Guide');
+      await rig.change(_modelRow('base'), 'base-1');
+      check(id()).equals('guide');
+
+      // Done with the id, the page was drawn while these waited their turn.
+      for (final field in ['description', 'system', 'name']) {
+        await rig.change(_modelRow(field), 'Of the tides');
+        check(rig.row(_newModel, _modelRow(field))!.value)
+            .equals('Of the tides');
+      }
+    });
+
     testWidgets('saves nothing while a required field is empty', (
       tester,
     ) async {
@@ -1022,6 +936,45 @@ void main() {
       check(reads).equals(2);
       check(rig.row(_newModel, _modelRow('base', workspaceNewKey))!.disabled)
           .isFalse();
+    });
+
+    testWidgets('a refused list is said at once, and a try behind it takes '
+        'that back', (tester) async {
+      var offline = true;
+      const base = WorkspaceRelationshipOption(id: 'base-1', label: 'One');
+      const action = WorkspaceFunctionRef(
+        id: 'tidy',
+        name: 'Tidy',
+        type: 'action',
+      );
+      Future<List<T>> read<T>(T one) async =>
+          offline ? throw StateError('offline') : [one];
+      final rig = await pump(
+        tester,
+        baseModels: () => read(base),
+        functions: () => read(action),
+        triesAgain: const Duration(seconds: 5),
+      );
+      const kind = WorkspaceModelRelationshipKind.actions;
+      final actions = workspaceModelRelationshipPageId(kind, workspaceNewKey);
+      final refused = [
+        (_newModel, _modelRow('base-retry')),
+        (actions, _modelRow('relationship-retry', null, kind.name)),
+      ];
+      await rig.open(_newModel);
+      await rig.open(actions);
+      for (final (page, row) in refused) {
+        check(rig.row(page, row)).isNotNull();
+      }
+
+      offline = false;
+      await tester.pump(const Duration(seconds: 5));
+      await rig.settle(Future<void>.value());
+      for (final (page, row) in refused) {
+        check(rig.row(page, row)).isNull();
+      }
+      check(rig.row(_newModel, _modelRow('base'))!.disabled).isFalse();
+      check(rig.titles(actions)).contains('Tidy');
     });
 
     testWidgets('base models that could not be read offer Retry', (
@@ -1622,7 +1575,11 @@ void main() {
 
       await rig.change(_promptRow('name'), 'Weekend Plans');
       await rig.change(_promptRow('command'), '/weekend');
+      check(rig.row(_newPrompt, _promptRow('command'))!.value)
+          .equals('/weekend');
       await rig.change(_promptRow('content'), 'Plan a weekend.');
+      check(rig.row(_newPrompt, _promptRow('content'))!.value)
+          .equals('Plan a weekend.');
       await rig.change(_promptRow('save'));
 
       check(prompts.created.single.command).equals('weekend');

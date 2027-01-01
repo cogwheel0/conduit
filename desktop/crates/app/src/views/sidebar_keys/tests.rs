@@ -130,6 +130,38 @@ fn hermes_headings_are_stops_that_open_and_close() {
     assert_eq!(go_landing(&r, Area::Hermes), Some(0));
 }
 
+/// A project's heading is a stop: → opens it and steps in, ← closes it.
+#[test]
+fn a_project_opens_and_closes_from_the_keyboard() {
+    let project = |id: Option<&str>, expanded: bool| {
+        SidebarItem::HermesProject(crate::views::sidebar_model::HermesProjectHead {
+            id: id.map(String::from),
+            name: "Lighthouse".into(),
+            color: None,
+            count: 1,
+            expanded,
+        })
+    };
+    let rows = [
+        project(Some("p_light"), true),
+        chat("lens", 0),
+        project(None, false),
+    ];
+    let toggle = |id: Option<&str>| ListMove::ToggleHermesProject(id.map(String::from));
+    assert_eq!(
+        navigate(&rows, Some(0), ListKey::Right),
+        ListMove::Cursor(1)
+    );
+    assert_eq!(navigate(&rows, Some(1), ListKey::Left), ListMove::Cursor(0));
+    assert_eq!(
+        navigate(&rows, Some(0), ListKey::Left),
+        toggle(Some("p_light"))
+    );
+    assert_eq!(navigate(&rows, Some(1), ListKey::Down), ListMove::Cursor(2));
+    assert_eq!(navigate(&rows, Some(2), ListKey::Right), toggle(None));
+    assert_eq!(index_of(&rows, &KeyRow::HermesProject(None)), Some(2));
+}
+
 #[test]
 fn from_outside_the_list_down_starts_at_the_top_and_up_at_the_bottom() {
     let r = rows();
