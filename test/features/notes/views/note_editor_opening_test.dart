@@ -11,6 +11,7 @@ import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -163,9 +164,12 @@ void main() {
     }
   }
 
-  Future<AppLocalizations> open(WidgetTester tester) async {
+  Future<AppLocalizations> open(
+    WidgetTester tester, {
+    String id = _tides,
+  }) async {
     final router = GoRouter(
-      initialLocation: Routes.notePath(_tides),
+      initialLocation: Routes.notePath(id),
       routes: [
         GoRoute(
           path: Routes.noteEditor,
@@ -250,6 +254,26 @@ void main() {
         if (row.isConflictCopy)
           Note.fromJson(noteRowToServer(row)).markdownContent,
     ];
+
+    testWidgets('also by the id it had before its server took it', (
+      tester,
+    ) async {
+      await open(tester);
+      await close(tester);
+      await db.syncMetaDao.setValue(
+        SyncMetaDao.noteRemapKey('local:copy'),
+        _tides,
+      );
+      api.held = Completer<void>();
+      await open(tester, id: 'local:copy');
+      expect(shown(tester), 'High at six');
+      api
+        ..text = 'High at seven'
+        ..updatedAt += 60000000000;
+      await answer(tester);
+      expect(shown(tester), 'High at seven');
+      await close(tester);
+    });
 
     testWidgets('and stays as it is when the answer is the same', (
       tester,

@@ -11,22 +11,24 @@ extension _NoteOpening on _NoteEditorPageState {
     });
 
     try {
+      // By the server's id, where a note made here has one by now.
+      final stored = await noteStoredHere(
+        _openDb,
+        widget.noteId,
+        userId: _openUserId,
+      );
+      if (stored != null && mounted) {
+        await (_readStanding(stored.id), _nameCopy(stored.id)).wait;
+      }
+      if (!mounted) return;
+      if (stored != null && _isOpenSessionCurrent) {
+        _showNote(stored);
+        if (!stored.id.startsWith('local:')) await _readBehind();
+        return;
+      }
+      // The kept answer may be from before a change made elsewhere. A note
+      // the server doesn't know yet has none but that.
       if (!widget.noteId.startsWith('local:')) {
-        final stored = await noteStoredHere(
-          _openDb,
-          widget.noteId,
-          userId: _openUserId,
-        );
-        if (stored != null && mounted) {
-          await (_readStanding(stored.id), _nameCopy(stored.id)).wait;
-        }
-        if (!mounted) return;
-        if (stored != null && _isOpenSessionCurrent) {
-          _showNote(stored);
-          return await _readBehind();
-        }
-        // The kept answer may be from before a change made elsewhere. A note
-        // the server doesn't know yet has none but that.
         ref.invalidate(noteByIdProvider(widget.noteId));
       }
       final note = await _readNoteById(widget.noteId);
