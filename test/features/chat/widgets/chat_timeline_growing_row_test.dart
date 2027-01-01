@@ -7,9 +7,10 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/answer_words.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_sliver_list.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/chat/widgets/held_line.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/chunked_block_column.dart';
 import 'package:conduit_core/database/models/chat_transcript_window.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart' show RenderObject, RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -387,9 +388,14 @@ void main() {
       final lines = ValueNotifier(4);
       addTearDown(lines.dispose);
       late BuildContext first;
+      final list = ChatTimelineViewportController();
+      final told = <(bool, double?)>[];
       await _openRows(
         tester,
         4,
+        controller: list,
+        onMetrics: (_) =>
+            told.add((list.hasOpened, _onScreen(tester)['later 11'])),
         (index) => switch (index) {
           1 => _Coming(
             child: ValueListenableBuilder(
@@ -422,12 +428,17 @@ void main() {
       lines.value = 20;
       await tester.pumpAndSettle();
       final before = _onScreen(tester);
+      told.clear();
       AnswerWholeNotification(first).dispatch(first);
       await tester.pumpAndSettle();
       if (moved) {
         check(_onScreen(tester)).deepEquals(before);
       } else {
         check(_onScreen(tester)['later 11']).equals(60);
+        // The page follows the end again only from a place that is found.
+        check([for (final (isFound, top) in told) if (isFound) top])
+          ..isNotEmpty()
+          ..every((it) => it.equals(60));
       }
     });
   }
@@ -459,6 +470,49 @@ void main() {
     }
     check(list.hasOpened).isTrue();
     check(_onScreen(tester)['step $steps']).isNotNull().isCloseTo(40, 1);
+  });
+
+  testWidgets('words that are there twice are found where the same ones follow, in their '
+      'order', (tester) async {
+    Future<List<RenderObject>> show(List<List<String>> rows) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Column(
+            children: [
+              for (final (i, row) in rows.indexed)
+                Column(
+                  key: ValueKey(i),
+                  children: [
+                    for (final words in row)
+                      SizedBox(height: 40, child: Text(words)),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      );
+      return [
+        for (var i = 0; i < rows.length; i++)
+          tester.renderObject(find.byKey(ValueKey(i))),
+      ];
+    }
+
+    final [written] = await show([
+      ['rope', 'note', 'next'],
+    ]);
+    final at = (words: HeldLine.of(written, from: 0)!.apart, offset: 120.0);
+    final rows = await show([
+      ['note', 'next', 'rope'],
+      ['rope'],
+      ['note'],
+      ['next'],
+    ]);
+    check(
+      nearestMoveOf(at, [
+        for (final (i, row) in rows.indexed)
+          (row: row, top: const [0.0, 120.0, 160.0, 200.0][i]),
+      ]),
+    ).equals(0);
   });
 
   testWidgets('a chat left far up opens there after a longer one was at its end', (

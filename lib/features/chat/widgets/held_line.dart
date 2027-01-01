@@ -154,9 +154,8 @@ class HeldLine {
       (box: null, words: words, line: line, top: top),
   ]);
 
-  /// Where [top] is in [row] now, or null when none of the words are left, or with
-  /// [itsFirst] not the first of them.
-  double? topIn(RenderObject row, {bool itsFirst = false}) {
+  /// Where [top] is in [row] now, or null when none of the words are left.
+  double? topIn(RenderObject row) {
     final first = _found.first;
     // All of them: a box can hold the same words from another place by now.
     if (_found.every((text) => _isStill(text, row))) {
@@ -171,7 +170,7 @@ class HeldLine {
       for (final (words, box, top) in now)
         if (words == text.words) top + _lineTop(box, text.line) - text.top,
     ];
-    for (final text in itsFirst ? [first] : _found) {
+    for (final text in _found) {
       final moves = movesOf(text);
       if (moves.isEmpty) continue;
       // The same words can be there twice: those around them tell which.
@@ -187,19 +186,6 @@ class HeldLine {
       return first.top + moves.first;
     }
     return null;
-  }
-
-  /// Which of the words [row] has.
-  Set<int> _wordsIn(RenderObject row) {
-    final has = <String>{};
-    _visitTexts(row, 0, (box, _) {
-      has.add(box.text.toPlainText());
-      return true;
-    });
-    return {
-      for (final (i, text) in _found.indexed)
-        if (has.contains(text.words)) i,
-    };
   }
 
   static bool _isStill(_Text text, RenderObject row) {
@@ -225,8 +211,7 @@ class _HeldSpot extends HeldLine {
   final bool below;
 
   @override
-  double? topIn(RenderObject row, {bool itsFirst = false}) =>
-      HeldLine._spotTop(row, 0, below);
+  double? topIn(RenderObject row) => HeldLine._spotTop(row, 0, below);
 }
 
 /// Words on screen, and where they are from the list's top inset.
@@ -235,29 +220,61 @@ typedef WordsAtTop = ({HeldLine words, double offset});
 /// How far the words [at] the top are from where they were, in [rows] with their tops from
 /// the list's top inset, one under the other. Read as several messages an answer is higher
 /// or lower than it was as one, so the distance can lead to one before or after theirs.
-/// Where several have the words, those around them tell which, in the next one too, and
-/// then the distance.
+/// Where the words are there more than once, those that followed them tell which, and then
+/// the distance.
 double? nearestMoveOf(
   WordsAtTop at,
-  List<({RenderObject row, double top})> rows,
+  Iterable<({RenderObject row, double top})> rows,
 ) {
-  final there = [for (final (:row, top: _) in rows) at.words._wordsIn(row)];
-  for (final itsFirst in [true, false]) {
+  final now = <(String, RenderParagraph, double)>[];
+  for (final (:row, :top) in rows) {
+    _visitTexts(row, top, (box, top) {
+      now.add((box.text.toPlainText(), box, top));
+      return true;
+    });
+  }
+  final found = at.words._found;
+  for (final (i, text) in found.indexed) {
     (int, double)? best;
-    for (final (i, (:row, :top)) in rows.indexed) {
-      final inRow = at.words.topIn(row, itsFirst: itsFirst);
-      if (inRow == null) continue;
-      final by = top + inRow - at.offset;
-      final around = {...there[i], ...?there.elementAtOrNull(i + 1)}.length;
+    for (final (place, (words, box, top)) in now.indexed) {
+      if (words != text.words) continue;
+      final by =
+          top +
+          HeldLine._lineTop(box, text.line) -
+          (text.top - found.first.top) -
+          at.offset;
+      final apart = _apart(now, place, found.skip(i + 1));
       if (best == null ||
-          around > best.$1 ||
-          around == best.$1 && by.abs() < best.$2.abs()) {
-        best = (around, by);
+          apart < best.$1 ||
+          apart == best.$1 && by.abs() < best.$2.abs()) {
+        best = (apart, by);
       }
     }
     if (best != null) return best.$2;
   }
   return null;
+}
+
+/// How much stands between the text at [place] of [now] and [next], one after the other.
+/// One that doesn't come soon counts as the furthest.
+int _apart(
+  List<(String, RenderParagraph, double)> now,
+  int place,
+  Iterable<_Text> next,
+) {
+  const furthest = 8;
+  var apart = 0;
+  for (final text in next) {
+    final until = min(place + 1 + furthest, now.length);
+    final at = now.indexWhere((it) => it.$1 == text.words, place + 1);
+    if (at < 0 || at >= until) {
+      apart += furthest;
+    } else {
+      apart += at - place - 1;
+      place = at;
+    }
+  }
+  return apart;
 }
 
 /// [top] is of [line] in it, or of the text itself where that is null.

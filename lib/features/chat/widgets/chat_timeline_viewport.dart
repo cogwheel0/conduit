@@ -227,6 +227,7 @@ class ChatTimelineViewportController {
   /// Whether the chat stands where it was to open, and no row is waited for there.
   bool get hasOpened =>
       (_state?._initialPositionResolved ?? false) &&
+      _state?._walksOn == false &&
       _state?._awaitedPlace == null;
 
   /// Whether it opened at its end, with no message of the place it was to open at.
@@ -557,10 +558,9 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// It is looked for in the messages after that one, though the chat is open.
   bool _walksOn = false;
 
-  /// How far the search for the place has come, in the messages after its first.
+  /// How far the search for the place has come, in the messages after its first, and the
+  /// message it last went to because it wasn't laid out: once for each.
   ChatScrollAnchor? _walkedTo;
-
-  /// The message the search last went to because it wasn't laid out: once for each.
   String? _soughtRow;
 
   /// The answer another version was chosen of, until the next touch: what was
@@ -1966,8 +1966,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     final rect = _rowRect(saved.messageId);
     final viewport = _viewportRect;
     if (rect == null && viewport != null && _soughtRow != saved.messageId) {
-      // The list still stands as far down as the chat before was scrolled, say. The
-      // row's blocks come from its next frame on: this one is no attempt.
+      // The list stands as far down as in the chat before. This frame is no attempt.
       _soughtRow = saved.messageId;
       _recenterForSeek(saved.messageId, 0);
       _scheduleInitialPositionCallback(
@@ -2151,6 +2150,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   void _finishInitialPosition(int ownerGeneration) {
     if (!_ownsInitialPosition(ownerGeneration) || _awaitsText()) return;
     _invalidateInitialPositionCallback();
+    if (_walksOn) _lastReportedMetrics = null; // So that it is told of the place.
     _walksOn = false;
     _walkedTo = null;
     _soughtRow = null;
