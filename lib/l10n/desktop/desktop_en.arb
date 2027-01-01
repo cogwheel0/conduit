@@ -2159,10 +2159,6 @@
   "@desktopWorkspaceKnowledgeDeleteFolderConfirmTitle": {
     "description": "Confirmation dialog title for deleting a knowledge base directory. (Desktop copy of the phone's workspaceKnowledgeDeleteFolderConfirmTitle, translated for the desktop.)"
   },
-  "desktopWorkspaceKnowledgeDeleted": "Knowledge base deleted.",
-  "@desktopWorkspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted. (Desktop copy of the phone's workspaceKnowledgeDeleted, translated for the desktop.)"
-  },
   "desktopWorkspaceKnowledgeDescription": "Description",
   "@desktopWorkspaceKnowledgeDescription": {
     "description": "Label for the knowledge base description field. (Desktop copy of the phone's workspaceKnowledgeDescription, translated for the desktop.)"
@@ -2352,10 +2348,6 @@
   "@desktopWorkspaceModelDeleteConfirmTitle": {
     "description": "Confirmation dialog title for deleting a model. (Desktop copy of the phone's workspaceModelDeleteConfirmTitle, translated for the desktop.)"
   },
-  "desktopWorkspaceModelDeleted": "Model deleted.",
-  "@desktopWorkspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted. (Desktop copy of the phone's workspaceModelDeleted, translated for the desktop.)"
-  },
   "desktopWorkspaceModelDescription": "Description",
   "@desktopWorkspaceModelDescription": {
     "description": "Label for the model description field. (Desktop copy of the phone's workspaceModelDescription, translated for the desktop.)"
@@ -2501,10 +2493,6 @@
   "@desktopWorkspacePromptDeleteConfirmTitle": {
     "description": "Confirmation dialog title for deleting a prompt. (Desktop copy of the phone's workspacePromptDeleteConfirmTitle, translated for the desktop.)"
   },
-  "desktopWorkspacePromptDeleted": "Prompt deleted.",
-  "@desktopWorkspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted. (Desktop copy.) (Desktop copy of the phone's workspacePromptDeleted, translated for the desktop.)"
-  },
   "desktopWorkspacePromptDetailsSaved": "Name and command saved.",
   "@desktopWorkspacePromptDetailsSaved": {
     "description": "Confirmation that prompt name and command were updated. (Desktop copy.) (Desktop copy of the phone's workspacePromptDetailsSaved, translated for the desktop.)"
@@ -2630,10 +2618,6 @@
   "@desktopWorkspaceSkillDeleteConfirmTitle": {
     "description": "Confirmation dialog title for deleting a skill. (Desktop copy of the phone's workspaceSkillDeleteConfirmTitle, translated for the desktop.)"
   },
-  "desktopWorkspaceSkillDeleted": "Skill deleted.",
-  "@desktopWorkspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted. (Desktop copy.) (Desktop copy of the phone's workspaceSkillDeleted, translated for the desktop.)"
-  },
   "desktopWorkspaceSkillDescription": "Description",
   "@desktopWorkspaceSkillDescription": {
     "description": "Label for the optional skill description field. (Desktop copy of the phone's workspaceSkillDescription, translated for the desktop.)"
@@ -2706,10 +2690,6 @@
   "desktopWorkspaceToolDeleteConfirmTitle": "Delete tool?",
   "@desktopWorkspaceToolDeleteConfirmTitle": {
     "description": "Title of the tool delete confirmation dialog. (Desktop copy of the phone's workspaceToolDeleteConfirmTitle, translated for the desktop.)"
-  },
-  "desktopWorkspaceToolDeleted": "Tool deleted.",
-  "@desktopWorkspaceToolDeleted": {
-    "description": "Confirmation that a tool was deleted. (Desktop copy.) (Desktop copy of the phone's workspaceToolDeleted, translated for the desktop.)"
   },
   "desktopWorkspaceToolDescription": "Description",
   "@desktopWorkspaceToolDescription": {
@@ -6597,15 +6577,6 @@
   "desktopHermesMcpAdded": "Added {name}.",
   "@desktopHermesMcpAdded": {
     "description": "Toast after adding an MCP server.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopHermesMcpRemoved": "Removed {name}.",
-  "@desktopHermesMcpRemoved": {
-    "description": "Toast after removing an MCP server.",
     "placeholders": {
       "name": {
         "type": "String"

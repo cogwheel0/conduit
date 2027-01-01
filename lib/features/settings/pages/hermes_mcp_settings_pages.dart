@@ -601,6 +601,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
 
   final Ref _ref;
   List<HermesMcpServer>? _servers;
+  bool _listShown = false;
   bool _failed = false;
   final Map<String, HermesMcpTestResult> _testResults = {};
   final Set<String> _testing = {};
@@ -669,9 +670,12 @@ class HermesMcpSettingsPages extends SettingsPageModule {
       detailId.startsWith(hermesMcpKeyPagePrefix);
 
   List<HermesMcpServer>? get _shownServers {
-    final switches = _ref.read(hermesSwitchesProvider).mcpServers;
+    final HermesSwitches(mcpServers: switches, :mcpRemovals) = _ref.read(
+      hermesSwitchesProvider,
+    );
     return _servers
-        ?.map((it) => it.turned(switches.shown(it.name, it.enabled)))
+        ?.where((it) => !mcpRemovals.isOut(it.name))
+        .map((it) => it.turned(switches.shown(it.name, it.enabled)))
         .toList(growable: false);
   }
 
@@ -714,6 +718,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
   Future<void> hydrate(String detailId, AppLocalizations l10n) async {
     _forgetOtherConnection();
     if (detailId == hermesMcpPageId) {
+      _listShown = true;
       await _applyList(l10n);
       await _load(l10n);
     } else if (detailId.startsWith(hermesMcpServerPagePrefix)) {
@@ -768,12 +773,14 @@ class HermesMcpSettingsPages extends SettingsPageModule {
       _formVisit++;
       _key = '';
     } else if (detailId == hermesMcpPageId) {
+      _listShown = false;
       _notice = null;
     }
   }
 
   @override
   void settingsClosed() {
+    _listShown = false;
     _formShown = null;
     _add.clear();
     _entryShown = null;
@@ -1089,23 +1096,44 @@ class HermesMcpSettingsPages extends SettingsPageModule {
   }
 
   Future<void> _remove(AppLocalizations l10n, String name) async {
+    final service = _service;
+    if (service == null) return;
     final connection = _readFor;
-    final removed = await _run(l10n, name, _busy, (service) async {
-      await service.removeMcpServer(name);
-      // Another connection's list is shown now: this removal says nothing
-      // of it, and its page by the same name is not this one's to close.
-      if (_ref.read(hermesActiveConnectionIdProvider) != connection) return;
-      // Removed, whatever the read after it says: it leaves the list now.
+    bool current() =>
+        _ref.read(hermesActiveConnectionIdProvider) == connection;
+    _notice = null;
+    final removal = _ref
+        .read(hermesSwitchesProvider)
+        .removeMcpServer(
+          service,
+          name,
+          shows: () => unawaited(_applyList(l10n)),
+        );
+    unawaited(_surface.closeDetail(hermesMcpServerPageId(name)));
+    try {
+      final reloaded = await removal;
+      // Another connection's list is shown now.
+      if (!current()) return;
+      // Removed, whatever the read after it says.
       _servers = [
         for (final server in _servers ?? const <HermesMcpServer>[])
           if (server.name != name) server,
       ];
       _testResults.remove(name);
+      if (!reloaded) _notice = l10n.hermesMcpNotReloaded;
       await _readAfter(l10n, service);
-    });
-    if (removed && _ref.read(hermesActiveConnectionIdProvider) == connection) {
-      await _surface.closeDetail(hermesMcpServerPageId(name));
+    } catch (error) {
+      DebugLogger.warning(
+        'mcp-action-failed',
+        scope: 'settings/hermes-mcp',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      if (!current()) return;
+      final refused = l10n.deleteRefused(name);
+      if (!_listShown) return _surface.say(l10n, refused, isError: true);
+      _notice = refused;
     }
+    await _applyList(l10n);
   }
 
   /// Reads the list after a change that went through. Not read, the change
@@ -1386,7 +1414,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
         // Not awaited: Settings hands over the next press once this is done.
         unawaited(_setEnabled(l10n, argument, value));
       case 'remove':
-        await _remove(l10n, argument);
+        unawaited(_remove(l10n, argument));
       case 'add-name' ||
               'add-url' ||
               'add-command' ||

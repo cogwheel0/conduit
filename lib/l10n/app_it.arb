@@ -2592,10 +2592,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Modello eliminato.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nuova base di conoscenza",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2619,10 +2615,6 @@
   "workspaceKnowledgeSaveFailed": "Impossibile salvare la base di conoscenza.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Base di conoscenza eliminata.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Elimina base di conoscenza",
   "@workspaceKnowledgeDelete": {
@@ -2958,10 +2950,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt eliminato",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt salvato",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3151,10 +3139,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Skill eliminata",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importa skill",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3195,7 +3179,6 @@
   "workspaceToolContentRequired": "Aggiungi il codice sorgente Python prima di salvare.",
   "workspaceToolWarning": "Gli strumenti eseguono codice Python arbitrario sul server. Aggiungi solo codice da fonti attendibili.",
   "workspaceToolSaved": "Strumento salvato",
-  "workspaceToolDeleted": "Strumento eliminato",
   "workspaceToolSaveFailed": "Impossibile salvare lo strumento.",
   "workspaceToolManageAccess": "Gestisci l'accesso",
   "workspaceToolClone": "Duplica",
@@ -3767,8 +3750,6 @@
   "hermesJobUpdated": "Attività pianificata aggiornata.",
   "hermesJobDeleteTitle": "Elimina attività",
   "hermesJobDeleteMessage": "Eliminare questa attività pianificata? Questa azione non può essere annullata.",
-  "hermesJobDeleteFailed": "Impossibile eliminare l'attività pianificata.",
-  "hermesJobDeleted": "Attività pianificata eliminata.",
   "hermesJobEditorEditTitle": "Modifica attività",
   "hermesJobNameHint": "Riepilogo giornaliero",
   "hermesJobPromptLabel": "Prompt",

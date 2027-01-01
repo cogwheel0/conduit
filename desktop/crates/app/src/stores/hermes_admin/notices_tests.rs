@@ -65,8 +65,10 @@ const PRESSES: [(&str, Press); 19] = [
             choose(s, MCP_MENU, "remove:seeds", window, cx)
         })
     }),
-    ("a server removed", |d, s, vcx| {
-        d.returns::<methods::HermesMcpRemove>(Default::default());
+    ("a server removed, the chats not told", |d, s, vcx| {
+        let mut e = conduit_daemon::protocol::error("server.error", "");
+        e.args.insert("reason".into(), "mcpNotReloaded".into());
+        d.once::<methods::HermesMcpRemove>(Err(e));
         held::<methods::HermesMcpRemove>(d, vcx, |window, cx| {
             choose(s, MCP_MENU, "remove:seeds", window, cx)
         })

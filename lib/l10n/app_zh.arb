@@ -2592,10 +2592,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "模型已删除。",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "新建知识库",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2619,10 +2615,6 @@
   "workspaceKnowledgeSaveFailed": "无法保存知识库。",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "知识库已删除。",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "删除知识库",
   "@workspaceKnowledgeDelete": {
@@ -2958,10 +2950,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "提示词已删除",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "提示词已保存",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3151,10 +3139,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "技能已删除",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "导入技能",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3195,7 +3179,6 @@
   "workspaceToolContentRequired": "保存前请添加 Python 源代码。",
   "workspaceToolWarning": "工具会在服务器上运行任意 Python 代码。请只添加来自可信来源的代码。",
   "workspaceToolSaved": "工具已保存",
-  "workspaceToolDeleted": "工具已删除",
   "workspaceToolSaveFailed": "无法保存工具。",
   "workspaceToolManageAccess": "管理访问权限",
   "workspaceToolClone": "复制",
@@ -3767,8 +3750,6 @@
   "hermesJobUpdated": "定时任务已更新。",
   "hermesJobDeleteTitle": "删除任务",
   "hermesJobDeleteMessage": "要删除此定时任务吗？此操作无法撤销。",
-  "hermesJobDeleteFailed": "无法删除定时任务。",
-  "hermesJobDeleted": "定时任务已删除。",
   "hermesJobEditorEditTitle": "编辑任务",
   "hermesJobNameHint": "每日摘要",
   "hermesJobPromptLabel": "提示词",

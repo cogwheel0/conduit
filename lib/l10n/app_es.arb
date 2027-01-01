@@ -2592,10 +2592,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Modelo eliminado.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nueva base de conocimientos",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2619,10 +2615,6 @@
   "workspaceKnowledgeSaveFailed": "No se pudo guardar la base de conocimientos.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Base de conocimientos eliminada.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Eliminar base de conocimientos",
   "@workspaceKnowledgeDelete": {
@@ -2958,10 +2950,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt eliminado",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt guardado",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3151,10 +3139,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Habilidad eliminada",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importar habilidades",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3195,7 +3179,6 @@
   "workspaceToolContentRequired": "Añade el código fuente Python antes de guardar.",
   "workspaceToolWarning": "Las herramientas ejecutan código Python arbitrario en el servidor. Añade solo código de fuentes de confianza.",
   "workspaceToolSaved": "Herramienta guardada",
-  "workspaceToolDeleted": "Herramienta eliminada",
   "workspaceToolSaveFailed": "No se pudo guardar la herramienta.",
   "workspaceToolManageAccess": "Gestionar acceso",
   "workspaceToolClone": "Duplicar",
@@ -3747,10 +3730,8 @@
   "hermesJobCreateFailed": "No se pudo crear la tarea programada.",
   "hermesJobCreated": "Tarea programada creada.",
   "hermesJobDelete": "Eliminar tarea programada",
-  "hermesJobDeleteFailed": "No se pudo eliminar la tarea programada.",
   "hermesJobDeleteMessage": "¿Eliminar esta tarea programada? Esta acción no se puede deshacer.",
   "hermesJobDeleteTitle": "Eliminar tarea",
-  "hermesJobDeleted": "Tarea programada eliminada.",
   "hermesJobEdit": "Editar tarea programada",
   "hermesJobEditorEditTitle": "Editar tarea",
   "hermesJobEmptyMessage": "Crea una tarea programada para ejecutar una instrucción automáticamente.",

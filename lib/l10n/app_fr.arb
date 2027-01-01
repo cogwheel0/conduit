@@ -2592,10 +2592,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Modèle supprimé.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nouvelle base de connaissances",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2619,10 +2615,6 @@
   "workspaceKnowledgeSaveFailed": "Impossible d'enregistrer la base de connaissances.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Base de connaissances supprimée.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Supprimer la base de connaissances",
   "@workspaceKnowledgeDelete": {
@@ -2958,10 +2950,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt supprimé",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt enregistré",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3151,10 +3139,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Compétence supprimée",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importer des compétences",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3195,7 +3179,6 @@
   "workspaceToolContentRequired": "Ajoutez le code source Python avant d'enregistrer.",
   "workspaceToolWarning": "Les outils exécutent du code Python arbitraire sur le serveur. N'ajoutez que du code provenant de sources de confiance.",
   "workspaceToolSaved": "Outil enregistré",
-  "workspaceToolDeleted": "Outil supprimé",
   "workspaceToolSaveFailed": "Impossible d'enregistrer l'outil.",
   "workspaceToolManageAccess": "Gérer l'accès",
   "workspaceToolClone": "Dupliquer",
@@ -3747,10 +3730,8 @@
   "hermesJobCreateFailed": "Impossible de créer la tâche planifiée.",
   "hermesJobCreated": "Tâche planifiée créée.",
   "hermesJobDelete": "Supprimer la tâche planifiée",
-  "hermesJobDeleteFailed": "Impossible de supprimer la tâche planifiée.",
   "hermesJobDeleteMessage": "Supprimer cette tâche planifiée ? Cette action est irréversible.",
   "hermesJobDeleteTitle": "Supprimer la tâche",
-  "hermesJobDeleted": "Tâche planifiée supprimée.",
   "hermesJobEdit": "Modifier la tâche planifiée",
   "hermesJobEditorEditTitle": "Modifier la tâche",
   "hermesJobEmptyMessage": "Créez une tâche planifiée pour exécuter automatiquement une invite.",

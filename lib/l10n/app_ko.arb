@@ -2364,10 +2364,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "모델을 삭제했습니다.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "새 지식 베이스",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2391,10 +2387,6 @@
   "workspaceKnowledgeSaveFailed": "지식 베이스를 저장할 수 없습니다.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "지식 베이스를 삭제했습니다.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "지식 베이스 삭제",
   "@workspaceKnowledgeDelete": {
@@ -2730,10 +2722,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "프롬프트를 삭제했습니다",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "프롬프트를 저장했습니다",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -2923,10 +2911,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "스킬을 삭제했습니다",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "스킬 가져오기",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -2967,7 +2951,6 @@
   "workspaceToolContentRequired": "저장하기 전에 Python 소스를 추가하세요.",
   "workspaceToolWarning": "도구는 서버에서 임의의 Python 코드를 실행합니다. 신뢰할 수 있는 출처의 코드만 추가하세요.",
   "workspaceToolSaved": "도구를 저장했습니다",
-  "workspaceToolDeleted": "도구를 삭제했습니다",
   "workspaceToolSaveFailed": "도구를 저장할 수 없습니다.",
   "workspaceToolManageAccess": "접근 권한 관리",
   "workspaceToolClone": "복제",
@@ -3539,8 +3522,6 @@
   "hermesJobUpdated": "예약 작업을 업데이트했습니다.",
   "hermesJobDeleteTitle": "작업 삭제",
   "hermesJobDeleteMessage": "이 예약 작업을 삭제할까요? 이 작업은 취소할 수 없습니다.",
-  "hermesJobDeleteFailed": "예약 작업을 삭제할 수 없습니다.",
-  "hermesJobDeleted": "예약 작업을 삭제했습니다.",
   "hermesJobEditorEditTitle": "작업 편집",
   "hermesJobNameHint": "일일 요약",
   "hermesJobPromptLabel": "프롬프트",

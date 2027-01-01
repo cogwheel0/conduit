@@ -4435,10 +4435,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "モデルを削除しました。",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "新しいナレッジベース",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4462,10 +4458,6 @@
   "workspaceKnowledgeSaveFailed": "ナレッジベースを保存できませんでした。",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "ナレッジベースを削除しました。",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "ナレッジベースを削除",
   "@workspaceKnowledgeDelete": {
@@ -4801,10 +4793,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "プロンプトを削除しました",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "プロンプトを保存しました",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -4994,10 +4982,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "スキルを削除しました",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "スキルをインポート",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -5038,7 +5022,6 @@
   "workspaceToolContentRequired": "保存する前に Python ソースを追加してください。",
   "workspaceToolWarning": "ツールはサーバー上で任意の Python コードを実行します。信頼できるソースのコードのみ追加してください。",
   "workspaceToolSaved": "ツールを保存しました",
-  "workspaceToolDeleted": "ツールを削除しました",
   "workspaceToolSaveFailed": "ツールを保存できませんでした。",
   "workspaceToolManageAccess": "アクセスを管理",
   "workspaceToolClone": "複製",
@@ -5610,8 +5593,6 @@
   "hermesJobUpdated": "スケジュールジョブを更新しました。",
   "hermesJobDeleteTitle": "ジョブを削除",
   "hermesJobDeleteMessage": "このスケジュールジョブを削除しますか？この操作は取り消せません。",
-  "hermesJobDeleteFailed": "スケジュールジョブを削除できませんでした。",
-  "hermesJobDeleted": "スケジュールジョブを削除しました。",
   "hermesJobEditorEditTitle": "ジョブを編集",
   "hermesJobNameHint": "毎日のまとめ",
   "hermesJobPromptLabel": "プロンプト",
