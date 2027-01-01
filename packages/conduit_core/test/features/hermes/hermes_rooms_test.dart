@@ -20,6 +20,8 @@ import 'package:test/test.dart';
 
 import '../../support/socket_gateway.dart';
 
+part 'hermes_room_disband_cases.dart';
+
 /// [value] as Hermes's socket sends it: Python's `json.dumps` with its
 /// default separators, `", "` and `": "`.
 String _spacedJson(Object? value) => switch (value) {
@@ -1311,38 +1313,25 @@ void main() {
       saving.complete();
       await refused;
       check(sub.read().context!.purpose).equals('Newer');
-      check(room.unsaved?.purpose).equals('Newest');
+      check(sub.read().unsaved?.context.purpose).equals('Newest');
+
+      // The older of two is refused, and the newer taken: nothing is left to type on.
+      saving = Completer<void>();
+      refuses = true;
+      final older = check(
+        room.saveContext(const HermesRoomContext(purpose: 'Older')),
+      ).throws<Object>();
+      check(sub.read().unsaved).isNull();
+      final newer = room.saveContext(const HermesRoomContext(purpose: 'Last'));
+      saving.complete();
+      await older;
+      refuses = false;
+      check((await newer).purpose).equals('Last');
+      check(sub.read().context!.purpose).equals('Last');
+      check(sub.read().unsaved).isNull();
     });
 
-    test('a room disbanded is left out with the press, and is in the list again '
-        'where that is refused', () async {
-      for (final refuses in [true, false]) {
-        final answer = Completer<void>();
-        final gateway = SocketGateway((method, params) {
-          if (method != 'groups.disband') return null;
-          return answer.future.then(
-            (_) => refuses
-                ? {
-                    'error': {'code': 5000, 'message': 'not now'},
-                  }
-                : <String, Object?>{},
-          );
-        });
-        final container = containerFor(socketHermes(gateway));
-        final sent = container
-            .read(hermesRoomsLeavingProvider.notifier)
-            .disband('standup');
-        sent.ignore();
-        check(
-          container.read(hermesRoomsLeavingProvider),
-        ).deepEquals({'standup'});
-        answer.complete();
-        refuses ? await check(sent).throws<Object>() : await sent;
-        check(
-          container.read(hermesRoomsLeavingProvider),
-        ).deepEquals({if (!refuses) 'standup'});
-      }
-    });
+    _disbandTests(containerFor);
 
     test('a failed capabilities read is not a gateway without rooms', () async {
       var code = 5000;

@@ -37,6 +37,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'drawn_switch.dart';
 
+part 'workspace_prompt_live_cases.dart';
 part 'workspace_settings_pages_fakes.dart';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
@@ -2106,27 +2107,7 @@ void main() {
         await rig.open(history);
         final version = workspacePromptVersionPageId(_prompt1Key, 'v1');
         await rig.open(version);
-        bool live() => rig
-            .row(history, version)!
-            .subtitle!
-            .startsWith(_l10n.workspacePromptHistoryLive);
-        final answer = prompts.versionGate = Completer<void>();
-        final pressed = rig
-            .module<WorkspacePromptSettingsPages>()
-            .handleChange(
-              _promptRow('version-live', _prompt1Key, 'v1'),
-              true,
-              _l10n,
-            );
-        await tester.pump(const Duration(milliseconds: 20));
-        check(live()).isTrue();
-        answer.complete();
-        await rig.settle(pressed);
-
-        check(live()).isFalse();
-        check(rig.page(version).announcement)
-            .equals(_l10n.workspacePromptSaveFailed);
-        check(rig.titles(version)).contains(_l10n.workspacePromptSaveFailed);
+        await _refusedLive(tester, rig, prompts, history, version);
       });
 
       testWidgets('a deleted version is gone at once, and back in its place '

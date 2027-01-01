@@ -116,6 +116,65 @@ void main() {
     }
   });
 
+  testWidgets('a refusal that comes after something newer was asked of the memory '
+      'leaves nothing on its page', (tester) async {
+    for (final newer in ['save', 'delete']) {
+      final rig = await _open(tester, {'work': 'Engineer'});
+      await rig.openPage(_work);
+      await rig.change(libreChatMemoryRowId('value', _work), 'Older');
+      final older = rig.memories.saveGate = Completer<void>();
+      await rig.change(libreChatMemoryRowId('save', _work), true);
+
+      await rig.openPage(libreChatMemoriesPageId);
+      await rig.openPage(_work);
+      await rig.change(libreChatMemoryRowId('value', _work), 'Newer');
+      rig.memories
+        ..saveGate = null
+        ..deleteGate = Completer<void>();
+      await rig.change(libreChatMemoryRowId(newer, _work), true);
+      older.completeError(
+        const LibreChatApiException(message: 'No.', said: true),
+      );
+      await tester.pump();
+      expect(rig.said, hasLength(1));
+
+      for (final page in [_work, libreChatMemoryNewPageId]) {
+        await rig.openPage(libreChatMemoriesPageId);
+        await rig.openPage(page);
+        final shown = rig.rows(page).map((row) => '${row.title} ${row.value}');
+        expect(shown.join(), isNot(contains('Older')));
+        expect(shown.join(), isNot(contains('No.')));
+      }
+    }
+  });
+
+  testWidgets('two memories added one after the other, and both refused, are each '
+      'there to add again', (tester) async {
+    final rig = await _open(tester, {}, refusal: 'Too many memories.');
+    const page = libreChatMemoryNewPageId;
+    final gate = rig.memories.saveGate = Completer<void>();
+    for (final key in ['tone', 'pace']) {
+      await rig.openPage(libreChatMemoriesPageId);
+      await rig.openPage(page);
+      await rig.change(libreChatMemoryRowId('key', page), key);
+      await rig.change(libreChatMemoryRowId('save', page), true);
+    }
+    gate.complete();
+    await tester.pump();
+    final again = <Object?>[];
+    for (var i = 0; i < 2; i++) {
+      await rig.openPage(libreChatMemoriesPageId);
+      await rig.openPage(page);
+      again.add(
+        rig
+            .rows(page)
+            .singleWhere((row) => row.id == libreChatMemoryRowId('key', page))
+            .value,
+      );
+    }
+    expect(again, unorderedEquals(['tone', 'pace']));
+  });
+
   testWidgets('what one account typed is on no page of the next', (
     tester,
   ) async {

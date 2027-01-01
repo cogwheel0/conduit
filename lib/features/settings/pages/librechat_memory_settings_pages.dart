@@ -7,6 +7,7 @@ import 'package:conduit_core/features/librechat/models/librechat_capabilities.da
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_memories_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/providers/refused_drafts.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -232,6 +233,9 @@ NativeSheetDetailConfig buildLibreChatMemoryPage(
   );
 }
 
+/// What a change is of: the memory there is, by its key, or one that is added.
+typedef _MemoryAsked = ({String? original, String? added});
+
 /// The LibreChat account's memories: the page listing them, each memory's
 /// page, and the page adding one. Every change goes to the account the list
 /// was opened for, and is read back from its server.
@@ -249,10 +253,16 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
   final Map<String, String> _notices = {};
 
   /// What was typed on a page and refused once that had closed, with the reason:
-  /// the page has it again when it is opened next.
-  final Map<String, ({({String key, String value}) draft, String reason})>
-  _unsaved = {};
+  /// the page has it again when it is opened next, or the one that adds a memory where
+  /// this one is gone by then.
+  var _unsaved = _nothingUnsaved();
   String? _unsavedOf;
+
+  static RefusedDrafts<
+    _MemoryAsked,
+    ({({String key, String value}) draft, String reason})
+  >
+  _nothingUnsaved() => RefusedDrafts();
   String? _listNotice;
 
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
@@ -306,7 +316,16 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     }
     final memory = _memory(detailId);
     if (_sameAccount && !_drafts.containsKey(detailId)) {
-      if (_unsaved.remove(detailId) case final unsaved?) {
+      bool isThisPages(_MemoryAsked asked) {
+        final page = asked.original == null
+            ? null
+            : _memoryPageId(asked.original!);
+        return page == detailId ||
+            detailId == libreChatMemoryNewPageId &&
+                (page == null || _memory(page) == null);
+      }
+
+      if (_unsaved.take(isThisPages) case final unsaved?) {
         _drafts[detailId] = unsaved.draft;
         _notices[detailId] = unsaved.reason;
       }
@@ -328,7 +347,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
         ? _ref.read(activeLibreChatAccountProvider)?.id
         : null;
     if (_unsavedOf != _accountId) {
-      _unsaved.clear();
+      _unsaved = _nothingUnsaved();
       _unsavedOf = _accountId;
     }
     await _applyList(l10n);
@@ -530,6 +549,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
           key: edit.key,
           value: edit.value,
         ),
+        (original: edit.originalKey, added: memory == null ? edit.key : null),
         otherwise: l10n.artifactSaveFailed,
         typed: draft,
       ),
@@ -542,6 +562,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
         l10n,
         pageId,
         _memories.delete(key),
+        (original: key, added: null),
         otherwise: l10n.deleteRefused(key),
       );
 
@@ -550,11 +571,13 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
   Future<void> _sent(
     AppLocalizations l10n,
     String pageId,
-    Future<void> sent, {
+    Future<void> sent,
+    _MemoryAsked asked, {
     required String otherwise,
     ({String key, String value})? typed,
   }) async {
     final account = _accountId;
+    final keep = _unsaved.ask(asked);
     sent.ignore();
     _drafts.remove(pageId);
     _notices.remove(pageId);
@@ -570,13 +593,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
         error,
         aMessage: false,
       );
-      if (typed != null) {
-        // A memory that is gone by now can still be one of its own.
-        final page = _memory(pageId) == null
-            ? libreChatMemoryNewPageId
-            : pageId;
-        _unsaved[page] = (draft: typed, reason: reason);
-      }
+      if (typed != null) keep((draft: typed, reason: reason));
       await _applyList(l10n);
       await _surface.say(l10n, reason, isError: true);
     }

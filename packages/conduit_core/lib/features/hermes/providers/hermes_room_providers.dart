@@ -17,6 +17,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/refused_drafts.dart';
 import 'package:conduit_core/providers/unanswered_changes.dart';
 
 /// The most events a room keeps on screen; older ones drop off the top.
@@ -145,6 +146,7 @@ class HermesRoomView {
     this.readError,
     this.gone = false,
     this.unsent = const [],
+    this.unsaved,
   });
 
   final HermesRoomState? snapshot;
@@ -161,6 +163,10 @@ class HermesRoomView {
 
   /// The messages written here that [events] doesn't show yet.
   final List<HermesRoomUnsent> unsent;
+
+  /// What was typed for its [context] last and refused, and why. [context] is without
+  /// it again.
+  final ({HermesRoomContext context, Object error})? unsaved;
 
   HermesRoom? get room => snapshot?.room;
   HermesRoomContext? get context => snapshot?.context;
@@ -181,6 +187,7 @@ class HermesRoomView {
     Object? readError = _keep,
     bool? gone,
     List<HermesRoomUnsent>? unsent,
+    ({HermesRoomContext context, Object error})? Function()? unsaved,
   }) => HermesRoomView(
     snapshot: snapshot ?? this.snapshot,
     events: events ?? this.events,
@@ -188,6 +195,7 @@ class HermesRoomView {
     readError: identical(readError, _keep) ? this.readError : readError,
     gone: gone ?? this.gone,
     unsent: unsent ?? this.unsent,
+    unsaved: unsaved == null ? this.unsaved : unsaved(),
   );
 }
 
@@ -208,8 +216,9 @@ class HermesRoomController extends Notifier<HermesRoomView> {
   /// What it is for and who answers, as saved here and not answered yet.
   var _contexts = UnansweredChanges<HermesRoomContext>();
 
-  /// What was typed for it and refused, for the sheet that is opened next.
-  HermesRoomContext? unsaved;
+  /// What was typed of that and refused ([HermesRoomView.unsaved]).
+  var _refused =
+      RefusedDrafts<String, ({HermesRoomContext context, Object error})>();
   Future<void>? _refreshing;
   int? _epoch;
   int _seq = 0;
@@ -223,7 +232,7 @@ class HermesRoomController extends Notifier<HermesRoomView> {
     _service = service is HermesDesktopApiService ? service : null;
     _said = null;
     _contexts = UnansweredChanges();
-    unsaved = null;
+    _refused = RefusedDrafts();
     _refreshing = null;
     _epoch = null;
     _seq = 0;
@@ -423,33 +432,37 @@ class HermesRoomController extends Notifier<HermesRoomView> {
 
   /// Saves [context], which the room shows at once; returns what Hermes saved, or
   /// [context] when it did not say. The room shows it even when the read after the
-  /// save fails. Refused, it is as it was, [context] is [unsaved], and this throws.
+  /// save fails. Refused, it is as it was, [context] is [HermesRoomView.unsaved] unless
+  /// something newer was saved since, and this throws.
   Future<HermesRoomContext> saveContext(HermesRoomContext context) async {
     final service = _api;
     final contexts = _contexts;
-    unsaved = null;
-    final HermesRoomContext saved;
-    try {
-      saved = await contexts.change(
-        over: (_) => context,
-        send: () async {
-          final saved =
-              await service.setRoomContext(roomId, context) ?? context;
-          // A read under way can be from before.
-          if (ref.mounted) await _settleReads();
-          return saved;
-        },
-        taken: (_, saved) => saved,
-        shows: () {
-          final said = _said;
-          if (said == null || !_current(service)) return;
-          state = state.copyWith(snapshot: _named(said));
-        },
-      );
-    } catch (_) {
-      if (_current(service)) unsaved = context;
-      rethrow;
-    }
+    final drafts = _refused;
+    final keep = drafts.ask(roomId);
+    final saved = await contexts.change(
+      over: (_) => context,
+      send: () async {
+        final HermesRoomContext saved;
+        try {
+          saved = await service.setRoomContext(roomId, context) ?? context;
+        } catch (error) {
+          keep((context: context, error: error));
+          rethrow;
+        }
+        // A read under way can be from before.
+        if (ref.mounted) await _settleReads();
+        return saved;
+      },
+      taken: (_, saved) => saved,
+      shows: () {
+        if (!_current(service)) return;
+        final said = _said;
+        state = state.copyWith(
+          snapshot: said == null ? null : _named(said),
+          unsaved: () => drafts[roomId],
+        );
+      },
+    );
     if (_current(service)) await refresh();
     return saved;
   }

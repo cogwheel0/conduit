@@ -573,6 +573,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
       return ChannelMemberMutationResult.ownerChanged;
     }
     if (_leaving.isOut(userId)) return ChannelMemberMutationResult.busy;
+    final query = state.query;
     var result = ChannelMemberMutationResult.failed;
     try {
       await _leaving.press(
@@ -580,7 +581,10 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
         shows: () {
           if (!ref.mounted || state.phase != ChannelMembersPhase.ready) return;
           final before = state.members;
-          final members = _leaving.left(_leaving.back(userId, before));
+          // Another search may not find them.
+          final members = _leaving.left(
+            state.query == query ? _leaving.back(userId, before) : before,
+          );
           final total = state.total;
           state = state.copyWith(
             members: List.unmodifiable(members),
@@ -605,7 +609,12 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
         },
       );
     } on StateError {
-      // [result] says why.
+      // [result] says why. A search they were left out of may be theirs after all.
+      if (_ownerIsCurrent &&
+          state.phase == ChannelMembersPhase.ready &&
+          state.query != query) {
+        unawaited(_readAgain());
+      }
     }
     return result;
   }
