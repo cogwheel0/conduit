@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -28,6 +29,8 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
+import 'package:conduit_core/features/push/providers/push_providers.dart';
+import 'package:conduit_core/features/push/services/push_backend_factory.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -61,6 +64,10 @@ abstract class _Hermes {
   HermesBackendMode get mode;
   HermesBackendService client(HermesConfig config);
   bool get wasStopped;
+  bool away = false;
+
+  /// The tokens that a client for the connection is given on its first request.
+  HermesDesktopTokenSet? renewed;
   void says(String words);
   void ends();
 
@@ -204,6 +211,9 @@ final class _ApiServer extends _Hermes {
 
   @override
   void ends() => _running = false;
+
+  /// The stream of a response was closed before its end.
+  var isCut = false;
 }
 
 final class _ApiClient extends HermesApiService {
@@ -246,11 +256,31 @@ final class _ApiClient extends HermesApiService {
     CancelToken? cancelToken,
   }) async {
     _server.asked.add((input as HermesTextChatInput).text);
+    // As Hermes does: nobody listens, so it stops.
+    unawaited(cancelToken?.whenCancel.then((_) => _server.isCut = true));
     return HermesResponseStream(
       sessionId: 'made-1',
       events: _server._heard.stream,
     );
   }
+
+  @override
+  Future<Map<String, dynamic>> getResponse(
+    String responseId, {
+    CancelToken? cancelToken,
+  }) async => {
+    'id': responseId,
+    'status': _server.isCut ? 'incomplete' : 'in_progress',
+    'output': [
+      {
+        'type': 'message',
+        'role': 'assistant',
+        'content': [
+          {'type': 'output_text', 'text': _server._said},
+        ],
+      },
+    ],
+  };
 
   @override
   Future<List<Map<String, dynamic>>> getSessionMessages(
@@ -290,6 +320,32 @@ final class _ApiClient extends HermesApiService {
     'status': _server._running ? 'running' : 'completed',
     if (!_server._running) 'output': _server._said,
   };
+}
+
+/// Opens a client for a saved connection that isn't in use.
+final class _Clients implements PushBackendFactory {
+  _Clients(this._ref, this._hermes);
+
+  final Ref _ref;
+  final _Hermes _hermes;
+
+  @override
+  Future<HermesBackendService> openHermesService(String connection) async {
+    final config = await _ref
+        .read(hermesConfigProvider.notifier)
+        .savedConnectionConfig(connection);
+    if (connection != _harbour) return _Other(config);
+    if (_hermes.away) throw StateError('out of reach');
+    if (_hermes.renewed case final tokens?) {
+      await _ref.read(hermesConfigProvider.notifier).tokenAccessFor(config).write(
+        HermesDesktopCredentials(nativeTokens: tokens),
+      );
+    }
+    return _hermes.client(config);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// The other Hermes, which has nothing of the chat.
@@ -363,10 +419,10 @@ final class _App {
     await pumpEventQueue();
   }
 
-  static Future<_App> answering(_Hermes hermes) async {
+  static Future<_App> answering(_Hermes hermes, {bool asResponse = false}) async {
     final it = _App(hermes);
     await it._start();
-    await it._asks();
+    await it._asks(asResponse: asResponse);
     return it;
   }
 
@@ -421,6 +477,7 @@ final class _App {
           (_) async => const HermesCapabilities(),
         ),
         syncEngineProvider.overrideWith(_Sync.new),
+        pushBackendFactoryProvider.overrideWith((ref) => _Clients(ref, hermes)),
         hermesApiServiceProvider.overrideWith((ref) {
           ref
             ..watch(hermesConnectionGenerationProvider)
@@ -447,7 +504,7 @@ final class _App {
       ..listen(hermesOpenTurnsProvider, (_, _) {});
   }
 
-  Future<void> _asks() async {
+  Future<void> _asks({required bool asResponse}) async {
     await database.chatsDao.upsertLocalOnlyChat(
       rows: ChatBlobMapper.blobToRows(
         blob: {
@@ -521,9 +578,13 @@ final class _App {
         assistantSeed: answer,
         input: _asked,
         existingMessages: const [],
+        responseInput: asResponse ? HermesChatInput.text(_asked) : null,
       ),
     );
     await pumpEventQueue();
+    if (asResponse) {
+      (hermes as _ApiServer)._heard.add(const HermesResponseCreated('resp-1'));
+    }
     hermes.says(_half);
     await pumpEventQueue();
   }
@@ -630,7 +691,77 @@ void main() {
           check(it.hermes.wasStopped).isTrue();
           check(it.shown.isStreaming).isFalse();
         });
+
+        // Only the connection in use is signed out of.
+        if (what == 'signed out of') continue;
+        for (final away in [false, true]) {
+          fakeTimeTest('left at it, it is ${away ? 'let be' : 'stopped'} as the '
+              'connection is $what${away ? ' and out of reach' : ''}', () async {
+            final it = await _App.answering(hermes());
+            await it.switchTo(_pier);
+            check(it.hermes.wasStopped).isFalse();
+            it.hermes.away = away;
+            await goes(it);
+            await pumpEventQueue();
+            check(it.hermes.wasStopped).equals(!away);
+          });
+        }
       }
+
+      fakeTimeTest('taken up again, it goes on as the other is chosen once more', () async {
+        final it = await _App.answering(hermes());
+        await it.switchTo(_pier);
+        await it.switchTo(_harbour);
+        await Future<void>.delayed(const Duration(seconds: 20));
+        check(it.shown.isStreaming).isTrue();
+        await it.switchTo(_pier);
+        await pumpEventQueue();
+        check(it.hermes.wasStopped).isFalse();
+        check(await it.kept()).equals(1);
+        check((await it.stored()).done).isFalse();
+
+        it.hermes
+          ..says(_whole.substring(_half.length))
+          ..ends();
+        await it.switchTo(_harbour);
+        await Future<void>.delayed(const Duration(minutes: 9));
+        check(await it.stored()).equals((content: _whole, done: true));
+      });
     });
   }
+
+  fakeTimeTest('a sign-in that is renewed to stop an answer is kept, and nothing waits '
+      'for it, as Hermes is turned off', () async {
+    final it = await _App.answering(_Gateway(authority: true));
+    await it.switchTo(_pier);
+    it.hermes.renewed = HermesDesktopTokenSet(
+      accessToken: 'invented-access',
+      refreshToken: 'invented-refresh',
+      expiresAt: clock.now().add(const Duration(hours: 1)),
+    );
+    final before = clock.now();
+    await it.connections.setEnabled(false);
+    check(clock.now().difference(before)).isLessThan(const Duration(seconds: 1));
+    check(it.hermes.wasStopped).isTrue();
+    final saved = await it.connections.savedConnectionConfig(_harbour);
+    check(saved.desktopCredentials?.nativeTokens?.refreshToken)
+        .equals('invented-refresh');
+  });
+
+  // Hermes stops a response as its stream is closed, and has no other way to hear it.
+  fakeTimeTest('over the Responses of an API server, the answer ends with the words '
+      'so far as another connection is chosen', () async {
+    final it = await _App.answering(_ApiServer(), asResponse: true);
+    await it.switchTo(_pier);
+    check((it.hermes as _ApiServer).isCut).isTrue();
+    check((await it.stored()).content.trim()).equals(_half.trim());
+    check(it.shown.isStreaming).isFalse();
+
+    await it.switchTo(_harbour);
+    await Future<void>.delayed(const Duration(minutes: 9));
+    check((await it.stored()).content.trim()).equals(_half.trim());
+    check((await it.stored()).done).isTrue();
+    check(await it.kept()).equals(0);
+    check(it.shown.isStreaming).isFalse();
+  });
 }

@@ -176,8 +176,57 @@ extension HermesConnectionSave on HermesConfigController {
 
 extension on HermesConfigController {
   /// The answers end here at once; their server may never say so.
-  Future<void> _stopRunsForAppDataClear() => _cancelActiveRuns().timeout(
-    const Duration(seconds: 5),
-    onTimeout: () {},
-  );
+  Future<void> _stopRunsForAppDataClear() =>
+      Future.wait([
+        _cancelActiveRuns(),
+        _stopLeft(_profiles.map((profile) => profile.id)),
+      ]).then<void>((_) {}).timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {},
+      );
+}
+
+/// A step that a change of the connections waits for. What it has to store itself, a
+/// token renewed for a last request, doesn't wait behind that change, which would wait
+/// for it. Everybody else's does, and so does its own once the step is over.
+final class _StepOfChange {
+  _StepOfChange._();
+
+  var _open = true;
+  final _stores = <Future<void>>[];
+
+  static _StepOfChange? get _current =>
+      Zone.current[_StepOfChange] as _StepOfChange?;
+
+  static bool get isOpen => _current?._open ?? false;
+
+  static Future<void> join(Future<void> store) {
+    _current!._stores.add(store.then<void>((_) {}, onError: (Object _) {}));
+    return store;
+  }
+
+  static Future<void> run(Future<void> Function() step) async {
+    final it = _StepOfChange._();
+    try {
+      await runZoned(step, zoneValues: {_StepOfChange: it});
+    } finally {
+      it._open = false;
+      await Future.wait(it._stores);
+    }
+  }
+}
+
+HermesConnectionProfile? _mostRecentlyUsed(
+  Iterable<HermesConnectionProfile> profiles,
+) {
+  HermesConnectionProfile? best;
+  for (final profile in profiles) {
+    final used = profile.lastUsedAt;
+    final bestUsed = best?.lastUsedAt;
+    if (best == null ||
+        (used != null && (bestUsed == null || used.isAfter(bestUsed)))) {
+      best = profile;
+    }
+  }
+  return best;
 }

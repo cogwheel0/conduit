@@ -764,9 +764,13 @@ void main() {
         },
       });
       if (authority) fake.ready = {'session_authority': true, 'replay_epoch': 'epoch-1'};
+      final arrived = Completer<void>();
       Completer<void>? taken;
       fake.answers['session.resume'] = (_) async {
-        await taken?.future;
+        if (taken case final held?) {
+          if (!arrived.isCompleted) arrived.complete();
+          await held.future;
+        }
         return {
         'session_id': runtime,
         'stored_session_id': session,
@@ -917,6 +921,7 @@ void main() {
 
       if (ends == _Ends.meanwhile) end();
       if (ends == _Ends.asItIsTakenUp) taken = Completer();
+      /// Looks with each event the window hears, and waits for no clock.
       Future<void> until(FutureOr<bool> Function() ok) async {
         final news = StreamController<void>.broadcast();
         final untap = bench.events.tap((_, _, _) => news.add(null));
@@ -924,7 +929,7 @@ void main() {
           while (true) {
             final next = news.stream.first..ignore();
             if (await ok()) return;
-            await next.timeout(const Duration(seconds: 3));
+            await next;
           }
         } finally {
           untap();
@@ -934,7 +939,7 @@ void main() {
 
       await bench.use(harbour);
       if (ends == _Ends.asItIsTakenUp) {
-        await pumpEventQueue(times: 60);
+        await arrived.future;
         end();
         taken!.complete();
       }
