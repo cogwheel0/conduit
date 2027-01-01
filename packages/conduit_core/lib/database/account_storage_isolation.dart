@@ -937,6 +937,18 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
       // since may have opened this account's database again, and a retry
       // would delete it from under that.
       if (attempt > 1 && (_disposed || generation != _purgeGeneration)) return;
+      // Each is tried, whatever became of the one before.
+      Object? firstError;
+      StackTrace? firstStackTrace;
+      Future<void> attemptStep(Future<void> Function() step) async {
+        try {
+          await step();
+        } catch (error, stackTrace) {
+          firstError ??= error;
+          firstStackTrace ??= stackTrace;
+        }
+      }
+
       try {
         final ownerMarker = ref
             .read(openWebUiAccountOwnerMarkerStoreProvider)
@@ -945,35 +957,52 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
         if (ownerMarker != null &&
             ownerUserId != null &&
             ownerUserId.isNotEmpty) {
-          for (final key in openWebUiAccountOwnerProofKeys(ownerMarker)) {
-            final storageAccountIdentity =
-                HermesMixedSessionBindingTrustStore.durableStorageAccountIdentity(
-                  serverId: serverId,
-                  userId: ownerUserId,
-                  tokenFingerprint: key,
-                );
-            // If later cleanup fails, retry it without turning an already
-            // committed trust revocation into another fallible preference
-            // write. A changed owner is still revoked independently in this
-            // generation.
-            if (!revokedStorageAccountIdentities.contains(
+          // If later cleanup fails, retry it without turning an already
+          // committed trust revocation into another fallible preference
+          // write. A changed owner is still revoked independently in this
+          // generation.
+          Future<void> revoke(String storageAccountIdentity) async {
+            if (revokedStorageAccountIdentities.contains(
               storageAccountIdentity,
             )) {
-              await HermesMixedSessionBindingTrustStore.forgetStorageAccount(
-                storageAccountIdentity,
-              );
-              revokedStorageAccountIdentities.add(storageAccountIdentity);
+              return;
             }
+            await HermesMixedSessionBindingTrustStore.forgetStorageAccount(
+              storageAccountIdentity,
+            );
+            revokedStorageAccountIdentities.add(storageAccountIdentity);
           }
+
+          await attemptStep(
+            () => Future.wait([
+              for (final key in openWebUiAccountOwnerProofKeys(ownerMarker))
+                revoke(
+                  HermesMixedSessionBindingTrustStore
+                      .durableStorageAccountIdentity(
+                        serverId: serverId,
+                        userId: ownerUserId,
+                        tokenFingerprint: key,
+                      ),
+                ),
+            ]),
+          );
         }
         // The cache clear acts on whichever account is active when it runs,
         // not on [serverId]. A switch since this purge began made another
         // account active; clearing now would empty that account's cache. The
         // database and marker below are this account's and still go.
         if (generation == _purgeGeneration) {
-          await ref.read(openWebUiAccountCacheClearProvider)();
+          await attemptStep(
+            () => ref.read(openWebUiAccountCacheClearProvider)(),
+          );
         }
-        await ref.read(openWebUiDatabasePurgeProvider)(serverId);
+        await attemptStep(
+          () => ref.read(openWebUiDatabasePurgeProvider)(serverId),
+        );
+        // The marker is how the next try finds what is left.
+        if (firstError != null) {
+          Error.throwWithStackTrace(firstError!, firstStackTrace!);
+        }
         await _removeOwnerMarker(serverId);
         // Whatever a logout that kept the account left is gone now too.
         // Cleared before the database opens, or this fails: a record left

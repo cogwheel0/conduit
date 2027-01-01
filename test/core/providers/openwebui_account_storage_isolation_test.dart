@@ -46,6 +46,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 
 part 'openwebui_account_storage_isolation_notes.dart';
+part 'openwebui_account_storage_isolation_purge.dart';
 part 'openwebui_account_storage_isolation_renewal.dart';
 
 const _server = ServerConfig(
@@ -1505,7 +1506,8 @@ void main() {
 
       check(revocationWrites).equals(2);
       check(cacheClearCalls).equals(2);
-      check(purgeCalls).equals(1);
+      // The database went in the first try, too.
+      check(purgeCalls).equals(2);
       check(harness.markerStore.read(_server.id)?.userId).equals(_userB.id);
     },
   );
@@ -3181,5 +3183,6 @@ void main() {
     });
   });
 
+  _purgeTests();
   _renewalTests();
 }
