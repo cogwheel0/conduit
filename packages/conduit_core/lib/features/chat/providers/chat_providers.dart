@@ -302,7 +302,7 @@ import 'package:conduit_core/features/push/models/push_target.dart'
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart'
-    show HermesStartedTurn;
+    show HermesStartedTurn, HermesTurnRows;
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';

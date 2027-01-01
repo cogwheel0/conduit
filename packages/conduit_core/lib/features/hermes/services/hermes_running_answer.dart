@@ -191,24 +191,51 @@ List<ChatMessage> hermesMessagesOnceOver(List<ChatMessage> messages) => [
           : message,
 ];
 
+/// [messages] without those of the turn that comes after [turn], from its question on: the
+/// chat can have been read since that began. All of them where [turn] isn't known.
+List<ChatMessage> hermesMessagesThrough(
+  List<ChatMessage> messages,
+  HermesTurnRows? turn,
+) {
+  if (turn == null) return messages;
+  final next = messages.indexWhere(
+    (message) =>
+        message.role == 'user' &&
+        (hermesChatMessageRowId(message) ?? 0) > turn.last,
+  );
+  return next < 0 ? messages : messages.sublist(0, next);
+}
+
+/// The row of the last question in [messages].
+int? hermesLastQuestionRow(Iterable<ChatMessage> messages) {
+  final asked = messages.where((message) => message.role == 'user').lastOrNull;
+  return asked == null ? null : hermesChatMessageRowId(asked);
+}
+
 /// [messages], up to [question], with their last answer as [stored], the session's
-/// transcript, has it. The chat can have been read since [question] was stored: then
-/// they end in it, and it goes, for no answer follows it there. The same words asked
-/// before have theirs.
+/// transcript from that answer's question on, has it: the rows of [turn]. Where the
+/// gateway named none, it is what follows the last question. The chat can have been read
+/// since [question] was stored: then they end in it, and it goes, for no answer follows it
+/// there.
 List<ChatMessage> withHermesAnswerRead(
   List<ChatMessage> messages,
   List<ChatMessage> stored, {
   required ChatMessage question,
+  HermesTurnRows? turn,
 }) {
-  final asked = messages.lastIndexWhere((message) => message.role == 'user');
-  final after = asked < 0 ? null : hermesChatMessageRowId(messages[asked]);
-  if (after == null) return messages;
-  final answer = stored
-      .where((message) => (hermesChatMessageRowId(message) ?? 0) > after)
-      .takeWhile((message) => message.role != 'user')
-      .toList();
+  final after = turn?.asked ?? hermesLastQuestionRow(messages);
+  final asked = messages.lastIndexWhere(
+    (message) => after != null && hermesChatMessageRowId(message) == after,
+  );
+  if (after == null || asked < 0) return messages;
+  final rows = stored.where(
+    (message) => (hermesChatMessageRowId(message) ?? 0) > after,
+  );
+  final answer = turn == null
+      ? rows.takeWhile((message) => message.role != 'user').toList()
+      : hermesMessagesThrough(rows.toList(), turn);
   if (answer.isEmpty) {
-    return hermesSameQuestion(messages[asked], question)
+    return turn == null && hermesSameQuestion(messages[asked], question)
         ? messages.sublist(0, asked)
         : messages;
   }

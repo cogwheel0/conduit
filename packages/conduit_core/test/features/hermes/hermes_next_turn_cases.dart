@@ -109,14 +109,28 @@ void _nextTurnCases() {
     return input;
   }
 
-  /// adm-1 ends, and adm-2 begins at once.
-  void turns(String text, String input) {
+  /// adm-1 ends with the row [last], and adm-2 begins at once. [isRead]: its answer can
+  /// be read by then. [isListed]: the gateway had stored it as it said which rows the turn
+  /// has.
+  void turns(
+    String text,
+    String input, {
+    int last = 5,
+    bool isRead = true,
+    bool isListed = true,
+  }) {
     gateway.handler = null;
-    rows.add(stored(5, 'assistant', 'At nine.'));
-    event('message.complete', 'adm-1', {'text': 'At nine.'});
+    if (isRead) rows.add(stored(last, 'assistant', 'At nine.'));
+    event('message.complete', 'adm-1', {
+      'text': 'At nine.',
+      'persisted_turn': {
+        'user_row_id': 3,
+        'row_ids': [for (var id = 3; id < last + (isListed ? 1 : 0); id++) id],
+      },
+    });
     final next = _pendingRow('adm-2', 2, text: text, inputId: input);
     info('adm-1', [next], running: false);
-    rows.add(stored(6, 'user', text));
+    if (isRead) rows.add(stored(last + 1, 'user', text));
     event('message.start', 'adm-2');
     info('adm-2', [
       {...next, 'status': 'started'},
@@ -209,4 +223,75 @@ void _nextTurnCases() {
     await pumpEventQueue();
     check(shown().skip(3)).deepEquals(['At nine.', '> And back?', 'At ten~']);
   });
+
+  test('is there once where the chat was read with the first step of its answer',
+      () async {
+    final input = await opened('And back?', here: true);
+    rows.addAll([
+      stored(5, 'assistant', 'At nine.'),
+      stored(6, 'user', 'And back?'),
+      stored(7, 'assistant', 'I will ask.'),
+    ]);
+    final read = await reading();
+    rows.removeRange(rows.length - 3, rows.length);
+    app.read(chatMessagesProvider.notifier).setMessages(read);
+    turns('And back?', input);
+    rows.add(stored(7, 'assistant', 'I will ask.'));
+    event('message.delta', 'adm-2', {'text': 'At ten'});
+    await _settle();
+    await pumpEventQueue();
+    check(shown().skip(2)).deepEquals([
+      '> When does the ferry go?',
+      'At nine.',
+      '> And back?',
+      'At ten~',
+    ]);
+  });
+
+  test('leaves a question of the same words there that has no answer to read yet',
+      () async {
+    const same = 'When does the ferry go?';
+    final input = await opened(same, here: true);
+    turns(same, input, isRead: false);
+    event('message.delta', 'adm-2', {'text': 'At ten'});
+    await _settle();
+    await pumpEventQueue();
+    check(shown().skip(2)).deepEquals(['> $same', '> $same', 'At ten~']);
+  });
+
+  test('has the end of the answer before it that was stored last', () async {
+    rows.add(stored(4, 'assistant', 'I will look.'));
+    final input = await opened('And back?', here: true);
+    turns('And back?', input, isListed: false);
+    event('message.delta', 'adm-2', {'text': 'At ten'});
+    await _settle();
+    await pumpEventQueue();
+    check(shown().skip(3)).deepEquals([
+      'I will look.',
+      'At nine.',
+      '> And back?',
+      'At ten~',
+    ]);
+  });
+
+  for (final steps in [30, 49, 60, 130]) {
+    test('leaves all $steps steps of the answer before it there', () async {
+      final all = [for (var step = 1; step <= steps; step++) 'Step $step.'];
+      rows.add(stored(4, 'assistant', all.first));
+      final input = await opened('And back?', here: true);
+      for (final (at, step) in all.skip(1).indexed) {
+        rows.add(stored(5 + at, 'assistant', step));
+      }
+      turns('And back?', input, last: 4 + steps);
+      event('message.delta', 'adm-2', {'text': 'At ten'});
+      await _settle();
+      await pumpEventQueue();
+      check(shown().skip(3)).deepEquals([
+        ...all,
+        'At nine.',
+        '> And back?',
+        'At ten~',
+      ]);
+    });
+  }
 }

@@ -644,12 +644,19 @@ void _hermesBegins() {
     });
 
   // The chat stands at its end, and the answer before is there in the frame in which
-  // the next turn begins, or a little earlier.
-  for (final (visited, renamed) in [(false, false), (true, false), (true, true)]) {
+  // the next turn begins, or a little earlier. One that hardly fills the page shows no way
+  // to its end, however much of it the message box covers.
+  for (final (visited, renamed, hour) in [
+    (false, false, 5),
+    (true, false, 5),
+    (true, false, 0),
+    (true, true, 5),
+  ]) {
     for (final gap in [0, 320]) {
     testWidgets('a waiting message goes to the top from the end of a chat'
         '${visited ? ' that was left there' : ''}'
-        '${renamed ? ' and is read anew' : ''}, ${gap > 0 ? 'just after' : 'together '
+        '${renamed ? ' and is read anew' : ''}'
+        '${hour == 0 ? ' with more behind the message box' : ''}, ${gap > 0 ? 'just after' : 'together '
         'with'} the long answer before it', (tester) async {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
       addTearDown(PreferencesStore.debugReset);
@@ -664,15 +671,16 @@ void _hermesBegins() {
         ],
       );
       try {
+        final at = DateTime(2026, 7, 13, hour, 30);
         final first = said('q2', 'user', 'markSecondx and tides?')
-            .copyWith(metadata: const {kHermesRowIdMeta: 3});
+            .copyWith(timestamp: at, metadata: const {kHermesRowIdMeta: 3});
         final history = [
-          messages.first,
+          messages.first.copyWith(timestamp: at),
           said(
             'a',
             'assistant',
             [for (var i = 0; i < 7; i++) 'mark${i}x line.'].join('\n\n'),
-          ).copyWith(metadata: const {kHermesRowIdMeta: 2}),
+          ).copyWith(timestamp: at, metadata: const {kHermesRowIdMeta: 2}),
         ];
         final active = app.read(activeConversationProvider.notifier);
         if (visited) {
@@ -721,6 +729,13 @@ void _hermesBegins() {
         );
         await _settle(tester);
         check(toLatest().evaluate()).isEmpty();
+        if (hour == 0) {
+          final list = tester.widget<ChatTimelineViewport>(
+            find.byType(ChatTimelineViewport),
+          );
+          check(list.controller.liveDistanceFromLatest).isNotNull()
+              .isGreaterThan(48);
+        }
         await gateway.service.readQueue('tides');
         unawaited(gateway.service.queue('tides', next));
         await _settle(tester);
