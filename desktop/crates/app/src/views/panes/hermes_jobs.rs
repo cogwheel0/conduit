@@ -1172,6 +1172,30 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(shown(vcx), "j2");
         assert_eq!(daemon.calls::<methods::HermesDeleteJob>().len(), 2);
+
+        // The pause before it is refused, too: the job runs, as it did.
+        let refused = || Err(conduit_daemon::RpcError::internal("no"));
+        daemon.returns::<methods::HermesJobs>(
+            serde_json::from_value(json!({"jobs": [
+                {"id": "j1", "prompt": "Water", "enabled": true, "state": "scheduled"}
+            ]}))
+            .unwrap(),
+        );
+        stores.hermes_admin.update(vcx, |a, cx| a.refresh_jobs(cx));
+        vcx.run_until_parked();
+        daemon.once::<methods::HermesSetJobEnabled>(refused());
+        daemon.once::<methods::HermesDeleteJob>(refused());
+        let held = daemon.hold::<methods::HermesDeleteJob>();
+        (stores.hermes_admin).update(vcx, |a, cx| a.set_job_enabled(&stores, "j1", false, cx));
+        delete(vcx);
+        vcx.run_until_parked();
+        drop(held);
+        vcx.run_until_parked();
+        stores.hermes_admin.read_with(vcx, |a, _| {
+            let jobs = a.jobs.as_ref().and_then(hermes_admin::Loaded::ready);
+            let job = &jobs.unwrap().jobs[0];
+            assert!(job.enabled && job.state.as_deref() == Some("scheduled"));
+        });
     }
 
     /// Run Now answered for the last connection leaves the busy mark of the

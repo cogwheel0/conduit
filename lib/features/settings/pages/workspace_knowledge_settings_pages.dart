@@ -1720,6 +1720,7 @@ class WorkspaceKnowledgeSettingsPages extends SettingsPageModule {
       l10n,
       pageId: '$workspaceKnowledgePagePrefix${editor.key}',
       name: summary.name,
+      id: summary.id,
       deletion: deletion,
       stillIn: () => session.isCurrent(_ref),
     );

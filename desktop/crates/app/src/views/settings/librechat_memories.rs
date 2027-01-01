@@ -68,6 +68,8 @@ pub struct LibreChatMemoriesView {
     leaving: Leaving<LibreChatMemoryDto>,
     /// Why the switch went back, or a deleted memory came back.
     refused: Option<String>,
+    /// What is said of a memory that could not be deleted.
+    not_deleted: Option<String>,
 }
 
 impl LibreChatMemoriesView {
@@ -93,6 +95,7 @@ impl LibreChatMemoriesView {
             pressed: Pressed::default(),
             leaving: Leaving::default(),
             refused: None,
+            not_deleted: None,
         };
         this.refresh(window, cx);
         this
@@ -303,12 +306,25 @@ impl LibreChatMemoriesView {
         .detach();
     }
 
+    /// What went wrong with the memories, else how much of the server's budget they use.
+    fn footer(&self, list: &LibreChatMemories, l10n: &L10n) -> String {
+        if self.failed {
+            l10n.desktop_action_failed()
+        } else if let Some(said) = &self.not_deleted {
+            said.clone()
+        } else if let Some(limit) = list.token_limit {
+            l10n.libre_chat_memory_usage(list.total_tokens, limit)
+        } else {
+            l10n.manage_memories_description()
+        }
+    }
+
     /// Gone at once, and back in its place where that is refused, with the reason.
     fn send_delete(&mut self, key: String, cx: &mut Context<Self>) {
         if !self.leaving.leave(&key) {
             return;
         }
-        self.refused = None;
+        self.not_deleted = None;
         if let Some(list) = &mut self.memories {
             self.leaving.hide(&mut list.memories, |m| &m.key);
         }
@@ -333,11 +349,20 @@ impl LibreChatMemoriesView {
                     Err(e) => {
                         log::warn!("librechat.memories.delete: {e}");
                         match &mut s.memories {
-                            Some(list) => _ = s.leaving.back(&key, &mut list.memories),
+                            Some(list) => {
+                                s.leaving.back(&key, &mut list.memories, |m| &m.key);
+                            }
                             None => s.leaving.gone(&key),
                         }
                         let l10n = cx.l10n().clone();
-                        s.refused = Some(refusal_text(l10n.delete_refused(&key), &e, &l10n));
+                        let sentence = l10n.delete_refused(&key);
+                        let why = refusal_text(sentence.clone(), &e, &l10n);
+                        // A reason of the server's own takes the sentence's place.
+                        s.not_deleted = Some(if why.starts_with(&sentence) {
+                            why
+                        } else {
+                            format!("{sentence}\n{why}")
+                        });
                     }
                 }
                 cx.notify();
@@ -527,14 +552,7 @@ impl Render for LibreChatMemoriesView {
                     .into_any_element(),
             );
         }
-        // How much of the server's budget the memories use.
-        let footer = if self.failed {
-            l10n.desktop_action_failed()
-        } else if let Some(limit) = list.token_limit {
-            l10n.libre_chat_memory_usage(list.total_tokens, limit)
-        } else {
-            l10n.manage_memories_description()
-        };
+        let footer = self.footer(&list, &l10n);
         let mut buttons = vec![];
         if list.can_create {
             buttons.push(
@@ -843,9 +861,11 @@ mod tests {
             ..Default::default()
         };
         daemon.returns::<methods::LibrechatMemoriesList>(list(&["home", "work"]));
-        daemon.once::<methods::LibrechatMemoriesDelete>(Err(RpcError::new(
-            conduit_daemon::protocol::ErrorCode::ServerError,
-        )));
+        let mut error = RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
+        for (key, value) in [("name", "LibreChat"), ("failure", "unreachable")] {
+            error.args.insert(key.into(), value.into());
+        }
+        daemon.once::<methods::LibrechatMemoriesDelete>(Err(error));
         daemon.once::<methods::LibrechatMemoriesDelete>(Ok(list(&["work"])));
         cx.update(crate::views::test_globals);
         let rpc = daemon.rpc();
@@ -867,15 +887,17 @@ mod tests {
         held.release_one();
         vcx.run_until_parked();
         assert_eq!(shown(vcx), "home work", "refused");
+        // Also for who may not turn them off.
         view.read_with(vcx, |v, _| {
-            let refused = v.refused.as_deref().unwrap_or_default();
-            assert!(refused.contains("home"), "{refused}");
+            let said = v.footer(v.memories.as_ref().unwrap(), &L10n::new("en"));
+            let lines: Vec<_> = said.lines().collect();
+            assert!(lines.len() == 2 && lines[0].contains("home"), "{said}");
         });
 
         view.update(vcx, |v, cx| v.send_delete("home".into(), cx));
         drop(held);
         vcx.run_until_parked();
         assert_eq!(shown(vcx), "work");
-        view.read_with(vcx, |v, _| assert!(v.refused.is_none()));
+        view.read_with(vcx, |v, _| assert!(v.not_deleted.is_none()));
     }
 }

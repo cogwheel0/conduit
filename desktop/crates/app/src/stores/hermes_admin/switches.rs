@@ -50,6 +50,9 @@ impl HermesAdminStore {
         {
             server.enabled = on;
         }
+        if let Some(server) = self.mcp_leaving.saved(name) {
+            server.enabled = on;
+        }
         self.changed(cx);
     }
 
@@ -138,7 +141,8 @@ impl HermesAdminStore {
                         log::info!("hermes.mcp.remove: {e}");
                         match &mut s.mcp {
                             Some(Loaded::Ready(mcp)) => {
-                                s.mcp_leaving.back(&name, &mut mcp.servers);
+                                (s.mcp_leaving)
+                                    .back(&name, &mut mcp.servers, |server| &server.name);
                             }
                             _ => s.mcp_leaving.gone(&name),
                         }
@@ -343,6 +347,20 @@ mod tests {
             .toasts
             .read_with(cx, |t, _| t.toasts[0].message.clone());
         assert!(said.contains("tides"), "{said}");
+
+        // The switch before it is refused, too: the server is on, as it was.
+        daemon.once::<methods::HermesMcpSetEnabled>(Err(refused.clone()));
+        daemon.once::<methods::HermesMcpRemove>(Err(refused.clone()));
+        let held = daemon.hold::<methods::HermesMcpRemove>();
+        (stores.hermes_admin).update(cx, |a, cx| a.set_mcp_enabled(&stores, "tides", false, cx));
+        remove(cx);
+        cx.run_until_parked();
+        drop(held);
+        cx.run_until_parked();
+        stores.hermes_admin.read_with(cx, |a, _| {
+            let mcp = a.mcp.as_ref().and_then(Loaded::ready).unwrap();
+            assert!(mcp.servers[0].name == "tides" && mcp.servers[0].enabled);
+        });
 
         let mut told = refused;
         told.args.insert("reason".into(), "mcpNotReloaded".into());

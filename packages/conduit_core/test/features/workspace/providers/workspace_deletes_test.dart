@@ -53,8 +53,10 @@ final class _Workspace implements HttpClientAdapter {
       ids = [...ids]..remove('tides');
       return _json(true);
     }
+    final query = options.uri.queryParameters['query'] ?? '';
     final items = [
       for (final id in ids)
+        if (id.contains(query))
         {'id': id, 'name': id, 'command': id, 'user_id': 'ada'},
     ];
     final held = holdList;
@@ -118,6 +120,7 @@ void main() {
           WorkspaceCollectionState<Object?> Function() shown,
           Future<void> Function() refresh,
           Future<void> Function() delete,
+          Future<void> Function(String query) search,
         })
       >{
         'models': (
@@ -127,6 +130,8 @@ void main() {
               container.read(workspaceModelsProvider.notifier).refresh(),
           delete: () =>
               container.read(workspaceModelsProvider.notifier).delete('tides'),
+          search: (query) =>
+              container.read(workspaceModelsProvider.notifier).setQuery(query),
         ),
         'knowledge': (
           read: () => container.read(workspaceKnowledgeProvider.future),
@@ -136,6 +141,8 @@ void main() {
           delete: () => container
               .read(workspaceKnowledgeProvider.notifier)
               .delete('tides'),
+          search: (query) =>
+              container.read(workspaceKnowledgeProvider.notifier).setQuery(query),
         ),
         'prompts': (
           read: () => container.read(workspacePromptsProvider.future),
@@ -144,6 +151,8 @@ void main() {
               container.read(workspacePromptsProvider.notifier).refresh(),
           delete: () =>
               container.read(workspacePromptsProvider.notifier).delete('tides'),
+          search: (query) =>
+              container.read(workspacePromptsProvider.notifier).setQuery(query),
         ),
         'tools': (
           read: () => container.read(workspaceToolsProvider.future),
@@ -152,6 +161,8 @@ void main() {
               container.read(workspaceToolsProvider.notifier).refresh(),
           delete: () =>
               container.read(workspaceToolsProvider.notifier).delete('tides'),
+          search: (query) =>
+              container.read(workspaceToolsProvider.notifier).setQuery(query),
         ),
         'skills': (
           read: () => container.read(workspaceSkillsProvider.future),
@@ -160,6 +171,8 @@ void main() {
               container.read(workspaceSkillsProvider.notifier).refresh(),
           delete: () =>
               container.read(workspaceSkillsProvider.notifier).delete('tides'),
+          search: (query) =>
+              container.read(workspaceSkillsProvider.notifier).setQuery(query),
         ),
       };
 
@@ -198,6 +211,29 @@ void main() {
       await gone;
       await again;
       check((shown(), server.deletes)).equals((('winds', 1), 2));
+    });
+
+    test('an item whose delete from $name is refused stays out of another search',
+        () async {
+      await list.read();
+      server.refuses = true;
+      final held = server.holdDelete = Completer<void>();
+      final refused = check(list.delete()).throws<DioException>();
+      await list.search('winds');
+      held.complete();
+      await refused;
+      await pumpEventQueue();
+      (String, int) shown() {
+        final now = list.shown();
+        final ids = [
+          for (final item in now.items) (item as dynamic).id as String,
+        ];
+        return (ids.join(' '), now.total);
+      }
+
+      check(shown()).equals(('winds', 1));
+      await list.search('');
+      check(shown()).equals(('tides winds', 2));
     });
   }
 }

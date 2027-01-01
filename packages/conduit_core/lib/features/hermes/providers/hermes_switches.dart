@@ -19,7 +19,9 @@ class HermesSwitches {
   final _notReloaded = <String>{};
 
   /// The MCP servers being removed.
-  final mcpRemovals = UnansweredDeletes<String>();
+  final mcpRemovals = UnansweredDeletes<String, HermesMcpServer>(
+    (server) => server.name,
+  );
 
   /// Turns toolset [name] on or off for new chats. Answers as
   /// [UnansweredSwitches.press].

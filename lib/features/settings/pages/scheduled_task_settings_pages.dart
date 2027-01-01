@@ -2384,7 +2384,8 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         );
         return true;
       case 'delete' when view != null:
-        await _delete(l10n, key, view);
+        // Not awaited: Settings hands over the next press once this is done.
+        unawaited(_delete(l10n, key, view));
         return true;
       case 'delete':
         unawaited(

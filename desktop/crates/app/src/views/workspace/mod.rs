@@ -16,6 +16,7 @@
 //! which refreshes the section and an editor without edits.
 
 mod columns;
+mod deleting;
 pub mod editor;
 pub mod knowledge;
 pub mod model;
@@ -193,6 +194,11 @@ impl Default for SectionList {
 }
 
 impl SectionList {
+    /// What it was searched and filtered by.
+    fn asked(&self) -> (String, String, String) {
+        (self.query.clone(), self.view.clone(), self.source.clone())
+    }
+
     /// Leaves out what is being deleted.
     fn hide_leaving(&mut self) {
         self.total -= self.leaving.hide(&mut self.items, |i| &i.id) as i64;
@@ -983,54 +989,6 @@ impl WorkspacePane {
                         s.toast(NoticeLevel::Error, text, cx);
                     }
                 });
-            });
-        })
-        .detach();
-    }
-
-    /// Deletes `id`: gone at once, with the page it is open on, and back in its place
-    /// where that is refused.
-    fn delete(&mut self, section: WorkspaceSection, id: String, cx: &mut Context<Self>) {
-        let list = self.list(section);
-        let row = list.items.iter().find(|i| i.id == id);
-        let name = row.map_or_else(|| id.clone(), display_name);
-        if !list.leaving.leave(&id) {
-            return;
-        }
-        list.hide_leaving();
-        if self
-            .editors
-            .get(&section)
-            .is_some_and(|e| e.item_id(cx).as_deref() == Some(id.as_str()))
-        {
-            self.editors.remove(&section);
-        }
-        if self.selected.get(&section) == Some(&id) {
-            self.selected.remove(&section);
-        }
-        cx.notify();
-        let call = self.rpc.call::<methods::WorkspaceDelete>(&WorkspaceRef {
-            kind: kind_of(section),
-            id: id.clone(),
-        });
-        let account = active_account(&self.stores, cx);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| match result {
-                // Another account's lists now: nothing of this one's.
-                _ if active_account(&s.stores, cx) != account => {}
-                Ok(_) => {
-                    s.list(section).leaving.gone(&id);
-                    s.load(section, false, cx);
-                }
-                Err(e) => {
-                    log::warn!("workspace.delete: {e}");
-                    let list = s.list(section);
-                    list.total += list.leaving.back(&id, &mut list.items) as i64;
-                    let text = cx.l10n().delete_refused(&name);
-                    s.toast(NoticeLevel::Error, text, cx);
-                    cx.notify();
-                }
             });
         })
         .detach();

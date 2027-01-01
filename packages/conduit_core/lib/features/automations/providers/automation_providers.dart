@@ -204,10 +204,13 @@ class Automations extends _$Automations {
   final _asked = <String, _SwitchPress>{};
 
   /// The tasks being deleted, for the session [_deletesOf].
-  var _deletes = UnansweredDeletes<String>();
+  var _deletes = _noDeletes();
   Object? _deletesOf;
   String _query = '';
   AutomationStatusFilter _status = AutomationStatusFilter.all;
+
+  static UnansweredDeletes<String, Automation> _noDeletes() =>
+      UnansweredDeletes((task) => task.id);
 
   @override
   Future<AutomationsData> build() async {
@@ -219,7 +222,7 @@ class Automations extends _$Automations {
     final session = (server, ref.watch(openWebUiAuthSessionEpochProvider));
     if (session != _deletesOf) {
       _deletesOf = session;
-      _deletes = UnansweredDeletes();
+      _deletes = _noDeletes();
     }
     ref.watch(automationsAvailableProvider);
     final apiAlive = ref.watch(apiServiceProvider.select((a) => a != null));
@@ -238,14 +241,13 @@ class Automations extends _$Automations {
   /// deleted.
   AutomationsData _shown(AutomationsData data) {
     final items = [
-      for (final task in data.items)
-        if (!_deletes.isOut(task.id))
-          switch (_asked[task.id]) {
-            final press?
-                when press.active != task.isActive && _isCurrent(press.owner) =>
-              task.withActive(press.active),
-            _ => task,
-          },
+      for (final task in _deletes.left(data.items))
+        switch (_asked[task.id]) {
+          final press?
+              when press.active != task.isActive && _isCurrent(press.owner) =>
+            task.withActive(press.active),
+          _ => task,
+        },
     ];
     return data.copyWith(
       items: List.unmodifiable(items),

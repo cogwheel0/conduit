@@ -122,7 +122,7 @@ impl HermesAdminStore {
                         log::info!("hermes.deleteJob: {e}");
                         match &mut s.jobs {
                             Some(Loaded::Ready(list)) => {
-                                s.jobs_leaving.back(&id, &mut list.jobs);
+                                (s.jobs_leaving).back(&id, &mut list.jobs, |job| &job.id);
                             }
                             _ => s.jobs_leaving.gone(&id),
                         }
@@ -140,6 +140,9 @@ impl HermesAdminStore {
         if let Some(Loaded::Ready(list)) = &mut self.jobs
             && let Some(job) = list.jobs.iter_mut().find(|j| j.id == id)
         {
+            turn(job, on);
+        }
+        if let Some(job) = self.jobs_leaving.saved(id) {
             turn(job, on);
         }
         self.changed(cx);

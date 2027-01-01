@@ -1397,6 +1397,7 @@ class WorkspaceToolSettingsPages extends SettingsPageModule {
       l10n,
       pageId: '$workspaceToolPagePrefix${editor.key}',
       name: summary.name,
+      id: summary.id,
       deletion: deletion,
       stillIn: () => session.isCurrent(_ref),
     );

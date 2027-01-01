@@ -127,6 +127,16 @@ final class _Surface extends SettingsSurface {
 
   String? answer;
   final asked = <String>[];
+  final said = <String>[];
+
+  @override
+  Future<void> say(
+    AppLocalizations l10n,
+    String message, {
+    bool isError = false,
+    bool foreignWords = false,
+    bool Function()? whileMeant,
+  }) async => said.add(message);
 
   /// Runs once, as the next page is drawn, then is cleared.
   void Function()? onNextApply;
@@ -1379,7 +1389,8 @@ void main() {
       check(server.writes)
           .deepEquals(['DELETE /api/v1/skills/id/skill-1/delete']);
       check(rig.closed).deepEquals([_skill1]);
-      expect(find.textContaining('Trail Planner'), findsNothing);
+      final surface = rig.container.read(settingsSurfaceProvider) as _Surface;
+      check(surface.said).isEmpty();
     });
 
     testWidgets('a duplicate refused after another account signed in makes '

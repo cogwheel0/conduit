@@ -79,7 +79,7 @@ final class _Hermes implements HttpClientAdapter {
       }
       if (method == 'mcp.servers.list' &&
           failListOnceAdded &&
-          servers.isNotEmpty) {
+          (servers.isNotEmpty || calls('mcp.servers.remove').isNotEmpty)) {
         scheduleMicrotask(
           () => incoming.add(
             jsonEncode({
@@ -95,6 +95,7 @@ final class _Hermes implements HttpClientAdapter {
         'mcp.servers.list' => {'servers': servers},
         'mcp.catalog' => {'servers': gatewayCatalog},
         'mcp.servers.add' => _added(params['name'] as String),
+        'mcp.servers.remove' => _removed(params['name'] as String),
         'session.resume' => {
           'session_id': 'runtime-bot',
           'stored_session_id': 'stored-bot',
@@ -179,6 +180,11 @@ final class _Hermes implements HttpClientAdapter {
       'enabled': true,
     });
     return {'ok': true, 'name': name};
+  }
+
+  Map<String, Object?> _removed(String name) {
+    servers.removeWhere((server) => server['name'] == name);
+    return {'ok': true};
   }
 
   List<Map<String, dynamic>> calls(String method) => [
@@ -773,13 +779,7 @@ void main() {
 
   testWidgets('a server removed whose list then cannot be read is still '
       'gone', (tester) async {
-    final hermes = _Hermes();
-    hermes.servers.add({
-      'name': 'tide-notes',
-      'transport': 'http',
-      'url': 'https://tides.example/mcp',
-      'enabled': true,
-    });
+    final hermes = _Hermes().._added('tide-notes');
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [hermesApiServiceProvider.overrideWithValue(hermes.service)],
@@ -791,6 +791,7 @@ void main() {
 
     hermes.failListOnceAdded = true;
     await rig.change(hermesMcpRowId('remove', 'tide-notes'));
+    await rig.frames();
 
     check(hermes.calls('mcp.servers.remove')).length.equals(1);
     check(rig.titles(hermesMcpPageId))
@@ -801,13 +802,7 @@ void main() {
 
   testWidgets('a server removed is gone at once, and back with its name said '
       'when that is refused', (tester) async {
-    final hermes = _Hermes();
-    hermes.servers.add({
-      'name': 'tide-notes',
-      'transport': 'http',
-      'url': 'https://tides.example/mcp',
-      'enabled': true,
-    });
+    final hermes = _Hermes().._added('tide-notes');
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [hermesApiServiceProvider.overrideWithValue(hermes.service)],
@@ -818,14 +813,15 @@ void main() {
 
     final gate = hermes.gates['mcp.servers.remove'] = Completer<void>();
     hermes.failOnce.add('mcp.servers.remove');
+    var done = false;
     unawaited(
-      rig.module.handleChange(
-        hermesMcpRowId('remove', 'tide-notes'),
-        true,
-        _l10n,
-      ),
+      rig.module
+          .handleChange(hermesMcpRowId('remove', 'tide-notes'), true, _l10n)
+          .whenComplete(() => done = true),
     );
     await tester.pump(const Duration(milliseconds: 10));
+    // Settings hands over no other press before that.
+    check(done).isTrue();
     check(rig.titles(hermesMcpPageId)).not((it) => it.contains('tide-notes'));
     gate.complete();
     for (var i = 0; i < 10; i++) {
@@ -1008,13 +1004,7 @@ void main() {
 
   testWidgets('a list read again that fails keeps the list, with word that '
       'it could not be read', (tester) async {
-    final hermes = _Hermes();
-    hermes.servers.add({
-      'name': 'tide-notes',
-      'transport': 'http',
-      'url': 'https://tides.example/mcp',
-      'enabled': true,
-    });
+    final hermes = _Hermes().._added('tide-notes');
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [hermesApiServiceProvider.overrideWithValue(hermes.service)],
@@ -1084,13 +1074,7 @@ void main() {
 
   testWidgets('a test answered after another connection took over says '
       'nothing there', (tester) async {
-    final hermes = _Hermes();
-    hermes.servers.add({
-      'name': 'tide-notes',
-      'transport': 'http',
-      'url': 'https://tides.example/mcp',
-      'enabled': true,
-    });
+    final hermes = _Hermes().._added('tide-notes');
     final (rig, active) = await onConnection(tester, hermes);
     final server = hermesMcpServerPageId('tide-notes');
     await rig.open(server);
@@ -1128,13 +1112,7 @@ void main() {
 
   testWidgets("another connection's page shows none of the last one's "
       'servers', (tester) async {
-    final hermes = _Hermes();
-    hermes.servers.add({
-      'name': 'tide-notes',
-      'transport': 'http',
-      'url': 'https://tides.example/mcp',
-      'enabled': true,
-    });
+    final hermes = _Hermes().._added('tide-notes');
     final active = NotifierProvider<_Active, String?>(_Active.new);
     final container = ProviderContainer(
       retry: (_, _) => null,
@@ -1279,6 +1257,15 @@ void main() {
     await rig.change(id, true);
     await rig.frames();
     check(rig.page(page).announcement).isNull();
+
+    // Hermes removed it, though the open chats could not be told.
+    hermes.failOnce.add('reload.mcp');
+    await rig.change(hermesMcpRowId('remove', 'tides'), true);
+    await rig.frames();
+    check(hermes.calls('mcp.servers.remove')).length.equals(1);
+    check(rig.titles(hermesMcpPageId))
+      ..not((it) => it.contains('tides'))
+      ..contains(_l10n.hermesMcpNotReloaded);
     await hermes.dispose();
   });
 

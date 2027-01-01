@@ -1617,6 +1617,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
       l10n,
       pageId: '$workspaceModelPagePrefix${editor.key}',
       name: draft.name,
+      id: draft.id,
       deletion: deletion,
       stillIn: () => session.isCurrent(_ref),
     );

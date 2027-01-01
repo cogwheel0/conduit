@@ -1300,6 +1300,7 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
       l10n,
       pageId: '$workspacePromptPagePrefix${editor.key}',
       name: summary.name,
+      id: WorkspacePromptCommand.display(summary.command),
       deletion: deletion,
       stillIn: () => session.isCurrent(_ref),
     );

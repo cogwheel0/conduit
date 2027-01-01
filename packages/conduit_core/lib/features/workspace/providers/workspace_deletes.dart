@@ -8,15 +8,6 @@ import 'package:conduit_core/providers/unanswered_deletes.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:riverpod/riverpod.dart';
 
-/// The items of one list that the account in use is deleting.
-final _deletesProvider = Provider.family<UnansweredDeletes<String>, Type>((
-  ref,
-  _,
-) {
-  ref.watch(openWebUiAuthSessionEpochProvider);
-  return UnansweredDeletes();
-});
-
 /// Deletes the items of a list: gone from it at once, and back in their place where
 /// that is refused.
 mixin WorkspaceDeleting<T>
@@ -25,6 +16,19 @@ mixin WorkspaceDeleting<T>
           AsyncValue<WorkspaceCollectionState<T>>,
           WorkspaceCollectionState<T>
         > {
+  /// The items being deleted, for the session [_deletesOf].
+  late UnansweredDeletes<String, T> _held;
+  Object? _deletesOf;
+
+  UnansweredDeletes<String, T> get _deletes {
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
+    if (!identical(session, _deletesOf)) {
+      _deletesOf = session;
+      _held = UnansweredDeletes(idOf);
+    }
+    return _held;
+  }
+
   String idOf(T item);
 
   Future<void> refresh();
@@ -40,11 +44,7 @@ mixin WorkspaceDeleting<T>
 
   /// [list] without what is being deleted.
   WorkspaceCollectionState<T> left(WorkspaceCollectionState<T> list) {
-    final deletes = ref.read(_deletesProvider(T));
-    final items = [
-      for (final item in list.items)
-        if (!deletes.isOut(idOf(item))) item,
-    ];
+    final items = _deletes.left(list.items);
     final gone = list.items.length - items.length;
     return gone == 0
         ? list
@@ -59,9 +59,12 @@ mixin WorkspaceDeleting<T>
     required Future<void> Function(WorkspaceSessionIdentity session) after,
   }) {
     final session = WorkspaceSessionIdentity.read(ref);
-    final deletes = ref.read(_deletesProvider(T));
-    final before = state.asData?.value.items ?? <T>[];
-    final at = before.indexWhere((item) => idOf(item) == id);
+    final deletes = _deletes;
+    (String, String, String)? listed() => switch (state.asData?.value) {
+      final list? => (list.query, list.view, list.source),
+      null => null,
+    };
+    final from = listed();
     return deletes.press(
       id,
       shows: () {
@@ -69,12 +72,15 @@ mixin WorkspaceDeleting<T>
         if (list == null) return;
         if (deletes.isOut(id)) {
           state = AsyncData(list);
-        } else if (at >= 0 && !list.items.any((item) => idOf(item) == id)) {
+        } else if (listed() != from) {
+          // Another search or filter by now, which may not have the item.
+          refresh().ignore();
+        } else {
+          final items = deletes.back(id, list.items);
           state = AsyncData(
             list.copyWith(
-              items: [...list.items]
-                ..insert(math.min(at, list.items.length), before[at]),
-              total: list.total + 1,
+              items: items,
+              total: list.total + items.length - list.items.length,
             ),
           );
         }

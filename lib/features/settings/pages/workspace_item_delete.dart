@@ -7,7 +7,7 @@ import 'package:conduit_core/features/workspace/providers/workspace_session.dart
 import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
-/// Closes page [pageId] of item [name] as its [deletion] goes out. Where that is
+/// Closes page [pageId] of item [name] (or [id], without one) as its [deletion] goes out. Where that is
 /// refused the item is in its list again, which is told wherever Settings is by then,
 /// to the account that asked ([stillIn]).
 Future<void> closeDeletedItem(
@@ -15,6 +15,7 @@ Future<void> closeDeletedItem(
   AppLocalizations l10n, {
   required String pageId,
   required String name,
+  required String id,
   required Future<void> deletion,
   required bool Function() stillIn,
 }) async {
@@ -33,7 +34,7 @@ Future<void> closeDeletedItem(
       if (!stillIn()) return;
       await surface.say(
         l10n,
-        withServerSaid(l10n, l10n.deleteRefused(name), serverSaid(error)),
+        withServerSaid(l10n, l10n.deleteRefused(name.trim().isEmpty ? id : name), serverSaid(error)),
         isError: true,
       );
     }

@@ -516,6 +516,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
 
   /// The memory and its page are gone at once; refused, it is in the list again.
   Future<void> _delete(AppLocalizations l10n, String pageId, String key) async {
+    final account = _accountId;
     final sent = _memories.delete(key)..ignore();
     _drafts.remove(pageId);
     _notices.remove(pageId);
@@ -523,7 +524,9 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     try {
       await sent;
     } catch (error) {
-      if (!_sameAccount) return;
+      // The list may have been opened for another account since.
+      if (!_sameAccount || _accountId != account) return;
+      await _applyList(l10n);
       await _surface.say(
         l10n,
         libreChatRefusalSentence(

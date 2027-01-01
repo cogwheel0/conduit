@@ -24,8 +24,11 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
 
   /// The jobs being paused or resumed, and those being deleted, on [_switchesOf].
   var _switches = UnansweredSwitches<String>();
-  var _deletes = UnansweredDeletes<String>();
+  var _deletes = _noDeletes();
   HermesBackendService? _switchesOf;
+
+  static UnansweredDeletes<String, HermesJob> _noDeletes() =>
+      UnansweredDeletes((job) => job.id);
 
   @override
   Future<List<HermesJob>> build() async {
@@ -34,16 +37,15 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
     if (!identical(service, _switchesOf)) {
       _switchesOf = service;
       _switches = UnansweredSwitches();
-      _deletes = UnansweredDeletes();
+      _deletes = _noDeletes();
     }
     if (service == null) return const [];
     return reading(() async => _shown(await _load(service)));
   }
 
   List<HermesJob> _shown(List<HermesJob> jobs) => [
-    for (final job in jobs)
-      if (!_deletes.isOut(job.id))
-        job.turned(_switches.shown(job.id, job.enabled)),
+    for (final job in _deletes.left(jobs))
+      job.turned(_switches.shown(job.id, job.enabled)),
   ];
 
   /// Runs [change], marking the list read before it and while it runs as
@@ -234,6 +236,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
           shows: (on) {
             final jobs = state.value;
             if (!still() || jobs == null) return;
+            _deletes.change(id, (job) => job.turned(on));
             publish([
               for (final job in jobs) job.id == id ? job.turned(on) : job,
             ]);
@@ -263,8 +266,6 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
     final service = _service;
     final deletes = _deletes;
     bool still() => ref.mounted && identical(deletes, _deletes);
-    final before = state.value ?? const <HermesJob>[];
-    final at = before.indexWhere((job) => job.id == id);
     try {
       await _changing(
         () => deletes.press(
@@ -272,16 +273,8 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
           send: () => service.deleteJob(id),
           shows: () {
             final jobs = state.value;
-            if (!still() || jobs == null || at < 0) return;
-            final others = [
-              for (final job in jobs)
-                if (job.id != id) job,
-            ];
-            publish([
-              ...others.take(at),
-              if (!deletes.isOut(id)) before[at],
-              ...others.skip(at),
-            ]);
+            if (!still() || jobs == null) return;
+            publish(deletes.back(id, deletes.left(jobs)));
           },
         ),
       );

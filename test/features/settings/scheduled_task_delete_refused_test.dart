@@ -22,12 +22,13 @@ void main() {
           '/api/v1/automations/a/delete',
         );
 
-        final change = session.module.handleChange(
-          _delete,
-          true,
-          automationL10n,
-        );
+        var done = false;
+        final change = session.module
+            .handleChange(_delete, true, automationL10n)
+            .whenComplete(() => done = true);
         await reach(tester, hold);
+        // Settings hands over no other press before that.
+        expect(done, isTrue);
         expect(session.row(_list, _page), isNull);
         expect(session.closed, [if (from == _page) _page]);
         if (!listed) await session.leave(_list);

@@ -888,6 +888,7 @@ class WorkspaceSkillSettingsPages extends SettingsPageModule {
       l10n,
       pageId: '$workspaceSkillPagePrefix${editor.key}',
       name: summary.name,
+      id: summary.id,
       deletion: deletion,
       stillIn: () => session.isCurrent(_ref),
     );

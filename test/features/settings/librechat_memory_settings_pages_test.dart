@@ -259,13 +259,32 @@ void main() {
     await rig.change(libreChatMemoryRowId('delete', _work), true);
     expect(rig.closed, [_work]);
     expect(rig.said, isEmpty);
+    Iterable<String?> listed() =>
+        rig.rows(libreChatMemoriesPageId).map((row) => row.title);
+    await rig.openPage(libreChatMemoriesPageId);
+    expect(listed(), isNot(contains('work')));
 
     answer.completeError(
       const LibreChatApiException(message: 'Not for you.', said: true),
     );
     await tester.pump();
+    expect(listed(), contains('work'));
     expect(rig.said.single, contains(_l10n.deleteRefused('work')));
     expect(rig.said.single, contains('Not for you.'));
+  });
+
+  testWidgets('a refused delete is not told to the account whose list was '
+      'opened since', (tester) async {
+    final rig = await _open(tester, {'work': 'Engineer'});
+    await rig.openPage(_work);
+    final answer = rig.memories.deleteGate = Completer<void>();
+    await rig.change(libreChatMemoryRowId('delete', _work), true);
+    rig.switchAccount();
+    await rig.openPage(libreChatMemoriesPageId);
+
+    answer.completeError(const LibreChatApiException(message: 'No.'));
+    await tester.pump();
+    expect(rig.said, isEmpty);
   });
 
   testWidgets('without leave to change memories, rows only read and the '
@@ -351,6 +370,7 @@ final class _FakeMemories extends LibreChatMemoriesController {
 
   /// Holds a delete back until completed, when set.
   Completer<void>? deleteGate;
+  String? _leaving;
 
   /// How many reads fail before one succeeds.
   int failedReads;
@@ -372,7 +392,8 @@ final class _FakeMemories extends LibreChatMemoriesController {
     memories: LibreChatMemories(
       memories: [
         for (final entry in saved.entries)
-          LibreChatMemory(key: entry.key, value: entry.value, tokenCount: 5),
+          if (entry.key != _leaving)
+            LibreChatMemory(key: entry.key, value: entry.value, tokenCount: 5),
       ],
       totalTokens: saved.length * 5,
       tokenLimit: 20,
@@ -418,9 +439,15 @@ final class _FakeMemories extends LibreChatMemoriesController {
   @override
   Future<void> delete(String key) async {
     deleted.add(key);
-    await deleteGate?.future;
-    saved.remove(key);
-    ref.invalidateSelf();
+    _leaving = key;
+    state = AsyncData(_read());
+    try {
+      await deleteGate?.future;
+      saved.remove(key);
+    } finally {
+      _leaving = null;
+      state = AsyncData(_read());
+    }
   }
 }
 
@@ -436,6 +463,7 @@ final class _Surface extends SettingsSurface {
     String message, {
     bool isError = false,
     bool foreignWords = false,
+    bool Function()? whileMeant,
   }) async => said.add(message);
 }
 

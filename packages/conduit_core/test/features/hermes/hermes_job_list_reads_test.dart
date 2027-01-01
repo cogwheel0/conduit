@@ -528,6 +528,40 @@ void main() {
     check(shown()).deepEquals(['job-2']);
   });
 
+  test('a job whose switch and then its delete are refused is back as Hermes has '
+      'it', () async {
+    final adapter = _RoutesAdapter({
+      'GET /api/cron/jobs': (
+        200,
+        [
+          {
+            'id': 'job-1',
+            'prompt': 'Water',
+            'schedule': '0 7 * * *',
+            'enabled': true,
+          },
+        ],
+      ),
+      'DELETE /api/cron/jobs/job-1': (503, <String, Object?>{}),
+      'POST /api/cron/jobs/job-1/pause': (503, <String, Object?>{}),
+    });
+    final container = containerFor(_service(adapter));
+    container.listen(hermesJobsProvider, (_, _) {});
+    final jobs = container.read(hermesJobsProvider.notifier);
+    await container.read(hermesJobsProvider.future);
+    final shown = <bool>[];
+    container.listen(hermesJobsProvider, (_, next) {
+      if (next.value case [final job]) shown.add(job.enabled);
+    });
+    final held = adapter.hold = Completer<void>();
+    final paused = check(jobs.setEnabled('job-1', false)).throws<Object>();
+    final kept = check(jobs.delete('job-1')).throws<Object>();
+    held.complete();
+    await paused;
+    await kept;
+    check(shown.skip(1)).every((it) => it.isTrue());
+  });
+
   test("a job turned off just before a switch says nothing of the next "
       "connection's", () async {
     _RoutesAdapter gateway() => _RoutesAdapter({

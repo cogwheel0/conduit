@@ -1414,7 +1414,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
         // Not awaited: Settings hands over the next press once this is done.
         unawaited(_setEnabled(l10n, argument, value));
       case 'remove':
-        await _remove(l10n, argument);
+        unawaited(_remove(l10n, argument));
       case 'add-name' ||
               'add-url' ||
               'add-command' ||

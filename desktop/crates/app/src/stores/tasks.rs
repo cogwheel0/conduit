@@ -428,6 +428,11 @@ impl TasksStore {
                 task.active = press.active;
             }
         }
+        for (id, press) in &self.pressed {
+            if let Some(task) = self.leaving.saved(id) {
+                task.active = press.active;
+            }
+        }
     }
 
     /// Run Now for `id`.
@@ -508,6 +513,7 @@ impl TasksStore {
         }
         cx.notify();
         let generation = self.generation;
+        let from = (self.query.clone(), self.status.clone());
         let (id, name) = (id.to_string(), name.to_string());
         let call = rpc.call::<methods::AutomationsDelete>(&AutomationRef { id: id.clone() });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -524,10 +530,16 @@ impl TasksStore {
                     }
                     Err(e) => {
                         log::warn!("automations.delete: {e}");
-                        if let Some(list) = &mut s.list {
-                            list.total += s.leaving.back(&id, &mut list.items) as i64;
-                        } else {
-                            s.leaving.gone(&id);
+                        match &mut s.list {
+                            Some(list) if (&s.query, &s.status) == (&from.0, &from.1) => {
+                                let back = s.leaving.back(&id, &mut list.items, |t| &t.id);
+                                list.total += back as i64;
+                            }
+                            // Another search or filter by now, which may not have it.
+                            _ => {
+                                s.leaving.gone(&id);
+                                s.fetch_list(AutomationQuery::default(), cx);
+                            }
                         }
                         cx.emit(DeleteRefused(name));
                     }
@@ -916,5 +928,44 @@ mod tests {
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert_eq!(shown(s), "t2"));
         assert_eq!(daemon.calls::<methods::AutomationsDelete>().len(), 2);
+
+        // Its switch is refused first: it is back on, as it was.
+        store.update(cx, |s, cx| s.search("", cx));
+        cx.run_until_parked();
+        let was = store.read_with(cx, |s, _| s.shows_active("t1").unwrap());
+        let refused = || RpcError::internal("no");
+        daemon.once::<methods::AutomationsSetActive>(Err(refused()));
+        daemon.once::<methods::AutomationsDelete>(Err(refused()));
+        let held = daemon.hold::<methods::AutomationsDelete>();
+        store.update(cx, |s, cx| {
+            s.set_active("t1", !was, cx);
+            s.delete("t1", "Digest", cx);
+        });
+        cx.run_until_parked();
+        held.release_one();
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                (shown(s).as_str(), s.shows_active("t1")),
+                ("t1 t2", Some(was))
+            )
+        });
+
+        // Filtered meanwhile: the list for that is read again, and not added to.
+        daemon.once::<methods::AutomationsDelete>(Err(refused()));
+        store.update(cx, |s, cx| s.delete("t1", "Digest", cx));
+        daemon.returns::<methods::AutomationsList>(list(&["t2"]));
+        store.update(cx, |s, cx| s.filter("paused", cx));
+        cx.run_until_parked();
+        let reads = daemon.calls::<methods::AutomationsList>().len();
+        drop(held);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(
+                (shown(s).as_str(), s.list.as_ref().unwrap().total),
+                ("t2", 1)
+            )
+        });
+        assert_eq!(daemon.calls::<methods::AutomationsList>().len(), reads + 1);
     }
 }

@@ -24,6 +24,7 @@ final class _Surface extends SettingsSurface {
     String message, {
     bool isError = false,
     bool foreignWords = false,
+    bool Function()? whileMeant,
   }) async => said.add(message);
 }
 
@@ -32,10 +33,29 @@ final _surface = Provider<_Surface>(_Surface.new);
 void main() {
   final l10n = AppLocalizationsEn();
 
-  for (final (how, error, stillIn, told) in [
-    ('refused', StateError('no'), true, [l10n.deleteRefused('Tides')]),
-    ('refused for an account since gone', StateError('no'), false, <String>[]),
-    ('taken for one', const WorkspaceSessionChanged(), true, <String>[]),
+  for (final (how, name, error, stillIn, told) in [
+    ('refused', 'Tides', StateError('no'), true, [l10n.deleteRefused('Tides')]),
+    (
+      'refused without a name',
+      ' ',
+      StateError('no'),
+      true,
+      [l10n.deleteRefused('tides-1')],
+    ),
+    (
+      'refused for an account since gone',
+      'Tides',
+      StateError('no'),
+      false,
+      <String>[],
+    ),
+    (
+      'taken for one',
+      'Tides',
+      const WorkspaceSessionChanged(),
+      true,
+      <String>[],
+    ),
   ]) {
     test("a deleted item's page closes at once; $how, ${told.length} is "
         'told', () async {
@@ -47,7 +67,8 @@ void main() {
         surface,
         l10n,
         pageId: 'page',
-        name: 'Tides',
+        name: name,
+        id: 'tides-1',
         deletion: answer.future,
         stillIn: () => stillIn,
       );

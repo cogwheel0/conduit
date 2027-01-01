@@ -39,7 +39,10 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
   LibreChatApiService? _switchOf;
 
   /// The memories being deleted, by key, on [_switchOf]'s server.
-  var _deletes = UnansweredDeletes<String>();
+  var _deletes = _noDeletes();
+
+  static UnansweredDeletes<String, LibreChatMemory> _noDeletes() =>
+      UnansweredDeletes((memory) => memory.key);
 
   @override
   Future<LibreChatMemoryState> build() async {
@@ -48,7 +51,7 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
     if (!identical(api, _switchOf)) {
       _switchOf = api;
       _switch = UnansweredSwitches();
-      _deletes = UnansweredDeletes();
+      _deletes = _noDeletes();
     }
     if (api == null) {
       return const LibreChatMemoryState(
@@ -102,27 +105,17 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
     final api = _requireApi();
     final deletes = _deletes;
     bool still() => ref.mounted && identical(deletes, _deletes);
-    final before = state.value?.memories.memories ?? const <LibreChatMemory>[];
-    final at = before.indexWhere((memory) => memory.key == key);
     try {
       await deletes.press(
         key,
         send: () => api.deleteMemory(key),
         shows: () {
           final current = state.value;
-          if (!still() || current == null || at < 0) return;
+          if (!still() || current == null) return;
           final left = _left(current.memories);
           state = AsyncData(
             LibreChatMemoryState(
-              memories:
-                  deletes.isOut(key) ||
-                      left.memories.any((memory) => memory.key == key)
-                  ? left
-                  : left.having([
-                      ...left.memories.take(at),
-                      before[at],
-                      ...left.memories.skip(at),
-                    ]),
+              memories: left.having(deletes.back(key, left.memories)),
               enabled: current.enabled,
             ),
           );
@@ -134,10 +127,8 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState>
     }
   }
 
-  LibreChatMemories _left(LibreChatMemories memories) => memories.having([
-    for (final memory in memories.memories)
-      if (!_deletes.isOut(memory.key)) memory,
-  ]);
+  LibreChatMemories _left(LibreChatMemories memories) =>
+      memories.having(_deletes.left(memories.memories));
 
   /// Shown at once, and as it was again where that is refused, which throws. Answers
   /// whether it was not turned once more since.
