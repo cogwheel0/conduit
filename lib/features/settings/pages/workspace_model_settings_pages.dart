@@ -733,7 +733,7 @@ class WorkspaceModelSettingsPages extends SettingsPageModule {
   bool _dropStale(String? key) {
     final editor = key == null ? null : _editors[key];
     if (key == null || editor == null || _current(editor)) return false;
-    _editors.remove(key);
+    _editors.remove(key)?.dispose();
     _access.forget(key);
     return true;
   }
