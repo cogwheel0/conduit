@@ -95,10 +95,10 @@ impl NotePane {
                     });
                 }
                 self.end_run();
-                if let Some((error, page)) = self.refused_in_run.take()
+                if let Some(page) = self.refused_in_run.take()
                     && page == self.page_asked
                 {
-                    self.read_refused(error, cx);
+                    self.read_refused(cx);
                 }
                 if let Some(notice) = self.dictation.read(cx).notice.clone() {
                     self.say_notice(&notice, cx);

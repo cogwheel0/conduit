@@ -221,10 +221,22 @@ impl PromptEditor {
     /// A save answered while the form had changed since it was sent: the
     /// saved item is the one shown now (its id, its detail, what counts as
     /// unchanged), and the form keeps what was typed since.
-    fn saved_under_edits(&mut self, detail: WorkspaceDetail, sent: PromptForm) {
+    fn saved_under_edits(
+        &mut self,
+        detail: WorkspaceDetail,
+        sent: PromptForm,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(id) = detail.prompt.as_ref().map(|i| i.id.clone()) else {
             return;
         };
+        // Made under this command: a name typed on since doesn't move it.
+        if !self.command_typed {
+            self.command
+                .update(cx, |s, cx| s.set_value(sent.command.clone(), window, cx));
+            self.command_typed = true;
+        }
         self.id = Some(id);
         self.detail = Some(detail);
         self.initial = sent;
@@ -393,7 +405,7 @@ impl PromptEditor {
                             }
                             let kept = s.form(cx) != saved;
                             if kept {
-                                s.saved_under_edits(detail, saved);
+                                s.saved_under_edits(detail, saved, window, cx);
                             } else {
                                 s.adopt(detail, window, cx);
                             }
@@ -1365,6 +1377,54 @@ mod tests {
             assert!(e.is_dirty(cx), "the later words count as saved");
         });
         assert_eq!(daemon.calls::<methods::WorkspaceSave>().len(), 1);
+    }
+
+    /// A name typed on while the prompt is being made moves its command no more: the
+    /// next save would rename it. One typed meanwhile stays.
+    #[gpui_kit::test]
+    fn a_prompt_keeps_the_command_it_was_made_with(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::workspace::editor::bench;
+        for typed in [None, Some("hike")] {
+            let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+            daemon.returns::<methods::WorkspaceSave>(bench::detail(
+                WorkspaceKind::Prompts,
+                serde_json::json!({"id": "p1", "command": "trail", "name": "Trail", "content": "Plan a hike", "tags": [], "active": true, "production": true}),
+            ));
+            let editor = vcx.update(|window, cx| {
+                cx.new(|cx| {
+                    PromptEditor::new(
+                        stores.clone(),
+                        WeakEntity::new_invalid(),
+                        None,
+                        bench::manage(),
+                        window,
+                        cx,
+                    )
+                })
+            });
+            let set = |field: &str, text: &str, vcx: &mut gpui_kit::VisualTestContext| {
+                vcx.update(|window, cx| {
+                    editor.update(cx, |e, cx| e.set_field(field, text, window, cx))
+                });
+                vcx.run_until_parked();
+            };
+            set("name", "Trail", vcx);
+            set("content", "Plan a hike", vcx);
+            let held = daemon.hold::<methods::WorkspaceSave>();
+            vcx.update(|window, cx| editor.update(cx, |e, cx| e.save(window, cx)));
+            vcx.run_until_parked();
+            set("name", "Trail guide", vcx);
+            if let Some(command) = typed {
+                set("command", command, vcx);
+                editor.update(vcx, |e, _| e.command_typed = true);
+            }
+            drop(held);
+            vcx.run_until_parked();
+            set("name", "Trail guide 2", vcx);
+            let form = editor.read_with(vcx, |e, cx| e.form(cx));
+            assert_eq!(form.command, typed.unwrap_or("trail"));
+            assert_eq!(form.name, "Trail guide 2");
+        }
     }
 
     #[test]

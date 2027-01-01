@@ -165,7 +165,6 @@ impl NotePane {
             block: self.editor.read(cx).card_block(&link.id),
             page: self.page_asked,
         };
-        self.ai = None;
         let account = self.account_of_note(cx);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result: Result<String, RpcError> = async {
@@ -430,6 +429,9 @@ impl NotePane {
         match command {
             Command::GenerateTitle => self.generate_title(window, cx),
             Command::Enhance => self.enhance(window, cx),
+            Command::StopEnhancing => {
+                self.stop_enhancing(cx);
+            }
             Command::ShowPage(page) => self.show_page(page, window, cx),
             Command::Style(kind) => self.editor.update(cx, |e, cx| e.toggle_kind(kind, cx)),
             Command::AttachFile => self.attach_files(cx),

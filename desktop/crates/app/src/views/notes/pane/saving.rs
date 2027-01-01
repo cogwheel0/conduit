@@ -213,16 +213,16 @@ impl NotePane {
 
     /// The account may not read the note any more: it closes, unless it holds words
     /// that are saved nowhere.
-    pub(super) fn read_refused(&mut self, error: String, cx: &mut Context<Self>) {
+    pub(super) fn read_refused(&mut self, cx: &mut Context<Self>) {
         if self.run.is_some() {
-            self.refused_in_run = Some((error, self.page_asked));
+            self.refused_in_run = Some(self.page_asked);
             self.dictation.update(cx, |d, cx| d.stop(cx));
             return;
         }
         if self.dirty(cx) {
             self.refuse(Refusal::ReadOnly, cx);
         } else {
-            self.set_load(Load::Failed(error), cx);
+            self.set_load(Load::NoAccess, cx);
         }
         self._debounce = None;
         self.retrying = false;
@@ -352,6 +352,7 @@ impl NotePane {
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.leaving = true;
+        self.stop_enhancing(cx);
         // A pane whose save is still out stays alive a while after it is
         // left: its recording stops now, not when the pane goes.
         self.stop_audio(cx);

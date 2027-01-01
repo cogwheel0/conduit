@@ -441,7 +441,7 @@ fn a_note_that_may_not_be_read_any_more_closes(cx: &mut TestAppContext) {
         });
         pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
         vcx.run_until_parked();
-        let closed = pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)));
+        let closed = pane.read_with(vcx, |p, _| p.load == Load::NoAccess);
         assert_eq!(closed, closes, "{code}");
     }
 }
@@ -473,7 +473,7 @@ fn words_typed_before_a_note_may_not_be_read_stay(cx: &mut TestAppContext) {
         assert_eq!(pane.read_with(vcx, |p, cx| p.dirty(cx)), !taken_back);
         drop(held);
         vcx.run_until_parked();
-        let closed = pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)));
+        let closed = pane.read_with(vcx, |p, _| p.load == Load::NoAccess);
         assert_eq!(closed, taken_back);
         if !taken_back {
             assert!(pane.read_with(vcx, |p, _| p.refused == Some(Refusal::ReadOnly)));
@@ -517,9 +517,8 @@ fn a_dictation_ends_before_a_note_that_may_not_be_read_closes(cx: &mut TestAppCo
         });
         drop(held);
         vcx.run_until_parked();
-        let closed = |vcx: &mut VisualTestContext| {
-            pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)))
-        };
+        let closed =
+            |vcx: &mut VisualTestContext| pane.read_with(vcx, |p, _| p.load == Load::NoAccess);
         assert!(!closed(vcx), "it waits for the last words");
         dictation.update(vcx, |_, cx| {
             if heard {
