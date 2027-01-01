@@ -1473,6 +1473,8 @@ mod tests {
     }
 }
 
+mod on_their_way;
+pub use on_their_way::{hold_quit, quit_waits};
 mod scroll;
 
 pub use scroll::{reveal, scroll_to};

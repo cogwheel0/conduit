@@ -30,6 +30,7 @@ use gpui_kit::{
 };
 
 use super::format;
+use super::saved_behind::Filled;
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::date_picker::{PickerMode, PickerSpec, pick};
@@ -92,6 +93,10 @@ pub struct EventEditor {
     pub adding_people: bool,
     search: Option<Task<()>>,
     check: Option<Task<()>>,
+    /// The daemon has said what stops a save of the fields as they are.
+    checked: bool,
+    /// Save was pressed before that.
+    save_once_checked: bool,
     /// A start the user picked that the daemon has not settled yet.
     pending_start: Option<CalendarWallTime>,
     _subscriptions: Vec<Subscription>,
@@ -105,6 +110,36 @@ impl EventEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let mut this = Self::empty(stores, window, cx);
+        this.load(key, day, window, cx);
+        this
+    }
+
+    /// As it was filled in when its change was refused, which `said` tells.
+    pub(super) fn filled_in(
+        stores: Stores,
+        filled: Filled,
+        said: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self::empty(stores, window, cx);
+        let stored = filled.editor.fields.clone();
+        let typed = CalendarEditor {
+            fields: filled.fields,
+            ..filled.editor
+        };
+        this.pending_start = filled.start;
+        this.adopt(typed, window, cx);
+        if let Some(editor) = &mut this.editor {
+            editor.fields = stored;
+        }
+        this.attempted = true;
+        this.failure = Some(said);
+        this
+    }
+
+    fn empty(stores: Stores, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let l = cx.l10n().clone();
         let title = forms::input(l.calendar_field_title(), false, window, cx);
         let location = forms::input(l.calendar_field_location(), false, window, cx);
@@ -152,7 +187,7 @@ impl EventEditor {
         ];
         // The event is saved for the account it opened under, never the next.
         subscriptions.push(sheet::close_with_account(&stores, cx));
-        let mut this = Self {
+        Self {
             stores,
             focus: cx.focus_handle(),
             editor: None,
@@ -172,11 +207,11 @@ impl EventEditor {
             adding_people: false,
             search: None,
             check: None,
+            checked: false,
+            save_once_checked: false,
             pending_start: None,
             _subscriptions: subscriptions,
-        };
-        this.load(key, day, window, cx);
-        this
+        }
     }
 
     fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
@@ -280,20 +315,33 @@ impl EventEditor {
                 fields,
                 moved_start: moved_start.clone(),
             });
+        self.checked = false;
         self.check = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     match result {
-                        Ok(state) => s.take_state(state, moved_start.is_some()),
+                        Ok(state) => {
+                            s.take_state(state, moved_start.is_some());
+                            s.checked = true;
+                        }
                         Err(e) => {
                             log::warn!("calendar.checkDraft: {e}");
                             // A start the daemon could not settle is not
-                            // saved behind the one the Start row shows.
-                            if moved_start.is_some() && s.pending_start == moved_start {
+                            // saved behind the one the Start row shows. With Save
+                            // pressed it goes along: the daemon settles it then.
+                            if moved_start.is_some()
+                                && s.pending_start == moved_start
+                                && !s.save_once_checked
+                            {
                                 s.pending_start = None;
                             }
                         }
+                    }
+                    s.check = None;
+                    let open = sheet::current::<Self>(cx).is_some_and(|e| e == cx.entity());
+                    if std::mem::take(&mut s.save_once_checked) && open {
+                        s.send(cx);
                     }
                     cx.notify();
                 });
@@ -492,13 +540,31 @@ impl EventEditor {
 
     // ── Save ───────────────────────────────────────────────────────────
 
-    pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn save(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if self.saving {
             return;
         }
+        // A change closes the form, and says what stops it before that.
+        if self.editor.as_ref().is_some_and(|e| !e.is_new) && self.check.is_some() {
+            self.save_once_checked = true;
+            return;
+        }
+        self.send(cx);
+    }
+
+    fn send(&mut self, cx: &mut Context<Self>) {
         let (Some(editor), Some(fields)) = (self.editor.as_ref(), self.fields.clone()) else {
             return;
         };
+        if !editor.is_new && self.checked && self.issues.is_empty() {
+            let filled = Filled {
+                editor: editor.clone(),
+                fields,
+                start: self.pending_start.clone(),
+            };
+            sheet::dismiss(cx);
+            return super::saved_behind::send(&self.stores, filled, cx);
+        }
         self.saving = true;
         self.failure = None;
         cx.notify();
@@ -511,7 +577,6 @@ impl EventEditor {
                 // A start move not settled yet still counts.
                 moved_start: self.pending_start.clone(),
             });
-        let _ = window;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
@@ -964,6 +1029,8 @@ impl SheetBody for EventEditor {
         if self.saving {
             return;
         }
+        // A Save that still waits for the check is taken back with it.
+        self.save_once_checked = false;
         if !self.has_edits() {
             sheet::dismiss(cx);
             return;

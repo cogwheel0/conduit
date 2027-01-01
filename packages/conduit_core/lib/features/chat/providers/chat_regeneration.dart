@@ -1220,6 +1220,9 @@ Future<void> regenerateMessage(
   if (!reviewerMode) await _requireServerHasChat(ref, regenerationMutationOwner);
   if (!ownsCurrentPreparationState()) return;
   activeConversation = ref.read(activeConversationProvider);
+  final database = regenerationMutationOwner.openWebUiDatabase;
+  await sendQuestionsPutBack(ref, database, activeConversation.id);
+  if (!ownsCurrentPreparationState()) return;
   final noteAnswerer = answererToNote(
     ref,
     [selectedModel],

@@ -6,13 +6,13 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/testing/still_time.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/step_clock.dart';
-import 'support/still_time.dart';
 
 /// What a window is told of a message in the demo, whose answers the core writes
 /// itself.

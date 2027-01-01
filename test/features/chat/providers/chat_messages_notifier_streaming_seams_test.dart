@@ -3478,7 +3478,7 @@ void main() {
               connectionIdentity: connectionIdentity,
               sessionId: 'responses-session-2',
             );
-        check(regeneratedTrust).length.equals(1);
+        check(regeneratedTrust.difference(trustedKeys)).length.equals(1);
         final reopenedRegeneration = hermesMessagesToChatMessages(
           await service.getSessionMessages('responses-session-2'),
           trustedLocalDocumentKeys: regeneratedTrust,
@@ -3496,7 +3496,7 @@ void main() {
             connectionIdentity: connectionIdentity,
             sessionId: 'responses-session-2',
           ),
-        ).length.equals(1);
+        ).deepEquals(regeneratedTrust);
       },
     );
 

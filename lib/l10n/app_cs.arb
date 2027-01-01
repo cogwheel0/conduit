@@ -8249,6 +8249,7 @@
   "serverTakesHttpsOnly": "Tento server přijímá zprávy jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení.",
   "tailscaleAlwaysNoRoute": "Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
+  "tailscaleNotAllowed": "Conduit nemá povoleno připojit se k tomuto serveru přes váš tailnet. Zkontrolujte přístupová pravidla tailnetu.",
   "savedServersUnread": "Conduit se nemůže připojit, protože se nepodařilo načíst seznam uložených serverů: restartujte Conduit, nebo u tohoto serveru nastavte Směrování Tailscale na Pouze přímo.",
   "webPageServersUnread": "Tuto stránku nelze zobrazit, protože se nepodařilo načíst seznam uložených serverů. Restartujte Conduit.",
   "tailscaleAlwaysNotSavedNotConnected": "Nezměněno: volba Vždy potřebuje Tailscale a Tailscale není připojen.",

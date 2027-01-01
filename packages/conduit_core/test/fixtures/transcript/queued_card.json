@@ -37,6 +37,11 @@
       "expected": {"title": "pending", "line": "tailscaleNoRoute"}
     },
     {
+      "name": "its server's device turned this one away on the tailnet",
+      "waits": {"alwaysRefused": "notAllowed"},
+      "expected": {"title": "pending", "line": "tailscaleNotAllowed"}
+    },
+    {
       "name": "this build has no Tailscale",
       "waits": {"alwaysRefused": "notInBuild"},
       "expected": {"title": "pending", "line": "tailscaleNotInBuild"}

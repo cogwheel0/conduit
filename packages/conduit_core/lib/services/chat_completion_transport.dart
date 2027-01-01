@@ -324,6 +324,13 @@ const String kTailscaleNoRouteMessage =
     'This server is set to always use Tailscale, but Tailscale has no route '
     'to its address.';
 
+/// The error of a reply whose server's device turned this one away on the
+/// tailnet: nothing went to the server. The apps show it in the user's
+/// language.
+const String kTailscaleNotAllowedMessage =
+    "Conduit isn't allowed to reach this server over your tailnet. Check the "
+    "tailnet's access rules.";
+
 /// The error of a reply refused because a list of saved servers could not be
 /// read, so its server may be one set to Always: nothing went to it. The apps
 /// show it in the user's language.
@@ -342,6 +349,7 @@ String? tailscaleAlwaysRefusalMessage(Object? error) => whenAlwaysRefused(
   notConnected: kTailscaleNotConnectedMessage,
   notInBuild: kTailscaleNotInBuildMessage,
   noRoute: kTailscaleNoRouteMessage,
+  notAllowed: kTailscaleNotAllowedMessage,
   listUnread: kSavedServersUnreadMessage,
 );
 
@@ -357,6 +365,10 @@ bool isTailscaleNotInBuildError(String? message) =>
 bool isTailscaleNoRouteError(String? message) =>
     message?.trim() == kTailscaleNoRouteMessage;
 
+/// Whether a stored reply error is [kTailscaleNotAllowedMessage].
+bool isTailscaleNotAllowedError(String? message) =>
+    message?.trim() == kTailscaleNotAllowedMessage;
+
 /// Whether a stored reply error is [kSavedServersUnreadMessage].
 bool isSavedServersUnreadError(String? message) =>
     message?.trim() == kSavedServersUnreadMessage;
@@ -366,6 +378,7 @@ bool isTailscaleAlwaysRefusal(String? message) =>
     isTailscaleNotConnectedError(message) ||
     isTailscaleNotInBuildError(message) ||
     isTailscaleNoRouteError(message) ||
+    isTailscaleNotAllowedError(message) ||
     isSavedServersUnreadError(message);
 
 /// Ends the byte stream of a held completion whose saved reply was still not

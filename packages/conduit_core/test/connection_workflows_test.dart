@@ -33,6 +33,7 @@ void main() {
         tailscaleAlwaysNotConnected: '',
         tailscaleAlwaysNotInBuild: '',
         tailscaleAlwaysNoRoute: '',
+        tailscaleNotAllowed: '',
         savedServersUnread: '',
         saveConflict: '',
         saveFailed: '',
@@ -76,6 +77,7 @@ void main() {
           tailscaleAlwaysNotConnected: '',
           tailscaleAlwaysNotInBuild: '',
           tailscaleAlwaysNoRoute: '',
+          tailscaleNotAllowed: '',
           savedServersUnread: '',
           persistenceFailed: '',
           activationFailed: '',
@@ -126,6 +128,7 @@ void _refusedProbes() {
     tailscaleAlwaysNotConnected: 'not connected',
     tailscaleAlwaysNotInBuild: 'not in build',
     tailscaleAlwaysNoRoute: 'no route',
+    tailscaleNotAllowed: 'not allowed',
     savedServersUnread: 'list unread',
     persistenceFailed: '',
     activationFailed: '',
@@ -144,6 +147,13 @@ void _refusedProbes() {
     'a tailnet address set to Automatic': (
       () => swallowed(automatic, false),
       'unreachable',
+    ),
+    'one whose device turned this one away': (
+      () => swallowed(
+        const TailscaleRouteRefused(TailscaleRefusalReason.notAllowed),
+        false,
+      ),
+      'not allowed',
     ),
   };
   for (final MapEntry(key: how, value: (probe, words))
@@ -180,6 +190,7 @@ void _refusedProbes() {
     tailscaleAlwaysNotConnected: 'not connected',
     tailscaleAlwaysNotInBuild: 'not in build',
     tailscaleAlwaysNoRoute: 'no route',
+    tailscaleNotAllowed: 'not allowed',
     savedServersUnread: 'list unread',
     saveConflict: '',
     saveFailed: '',
@@ -195,6 +206,11 @@ void _refusedProbes() {
             always: true,
           ),
           'not in build',
+        ),
+        'thrown, turned away by its device': (
+          () async =>
+              throw const TailscaleRouteRefused(TailscaleRefusalReason.notAllowed),
+          'not allowed',
         ),
         // The adapter's catch turns it into its answer.
         'swallowed': (

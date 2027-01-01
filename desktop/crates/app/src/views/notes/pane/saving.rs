@@ -67,6 +67,10 @@ impl NotePane {
             self.settle(cx);
             return;
         }
+        // What becomes of the words is said once the dictation has ended.
+        if self.refused_in_run.is_some() {
+            return;
+        }
         if self.saving_rev.is_some() {
             self.save_again = true;
             return;
@@ -120,7 +124,12 @@ impl NotePane {
                     self.recovered = true;
                 }
                 self.follow_id(&detail.summary.id, cx);
-                self.copy.named(&detail);
+                // With the title alone saved, the note's text is still the other one.
+                if self.copy.holds_shown && ops == self.saved_ops {
+                    self.copy.named_while_written(&detail, true);
+                } else {
+                    self.copy.named(&detail);
+                }
                 self.saved_ops = ops;
                 self.saved_title = title;
                 // Files the stored page gained meanwhile (a recording
@@ -152,11 +161,7 @@ impl NotePane {
                 }
             }
             Err(e) if is_refusal(&e, "readOnly") => {
-                self.refused = Some(Refusal::ReadOnly);
-                self.refusal_offered = false;
-                self.editor.update(cx, |e, cx| e.set_read_only(true, cx));
-                self.save = SaveState::Failed;
-                self.save_again = false;
+                self.refuse(Refusal::ReadOnly, cx);
             }
             Err(e) if is_reason(&e, "account") => {
                 // Opened under an account no longer active: the text never
@@ -181,11 +186,7 @@ impl NotePane {
                 self.set_load(Load::Missing, cx);
             }
             Err(e) if is_refusal(&e, "page") => {
-                self.refused = Some(Refusal::PageMissing);
-                self.refusal_offered = false;
-                self.editor.update(cx, |e, cx| e.set_read_only(true, cx));
-                self.save = SaveState::Failed;
-                self.save_again = false;
+                self.refuse(Refusal::PageMissing, cx);
             }
             Err(e) => {
                 log::warn!("notes.save: {e}");
@@ -199,6 +200,34 @@ impl NotePane {
         } else {
             self.settle(cx);
         }
+    }
+
+    /// The words shown can't be saved where they are: what to do with them is offered.
+    fn refuse(&mut self, refusal: Refusal, cx: &mut Context<Self>) {
+        self.refused = Some(refusal);
+        self.refusal_offered = false;
+        self.editor.update(cx, |e, cx| e.set_read_only(true, cx));
+        self.save = SaveState::Failed;
+        self.save_again = false;
+    }
+
+    /// The account may not read the note any more: it closes, unless it holds words
+    /// that are saved nowhere.
+    pub(super) fn read_refused(&mut self, error: String, cx: &mut Context<Self>) {
+        if self.run.is_some() {
+            self.refused_in_run = Some((error, self.page_asked));
+            self.dictation.update(cx, |d, cx| d.stop(cx));
+            return;
+        }
+        if self.dirty(cx) {
+            self.refuse(Refusal::ReadOnly, cx);
+        } else {
+            self.set_load(Load::Failed(error), cx);
+        }
+        self._debounce = None;
+        self.retrying = false;
+        self.settle(cx);
+        cx.notify();
     }
 
     /// A failed save is tried again after a while (or on the next edit);
@@ -422,6 +451,7 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesDiscardDraft>(&NoteOpen {
             id: self.id.clone(),
             page_id: Some(self.page_id.clone()),
+            newest: false,
             account_id: self.opened_under.clone(),
         });
         cx.spawn_in(window, async move |this, cx| {

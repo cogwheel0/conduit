@@ -172,6 +172,84 @@ void main() {
         .isFalse();
   });
 
+  /// The chat as an earlier version saved it, on the server and, put back,
+  /// here.
+  Future<void> loopedChat() async {
+    Map<String, dynamic> message(String id, String? parent, int at) => {
+      'id': id,
+      'parentId': parent,
+      'childrenIds': <String>[],
+      'role': id.startsWith('q') ? 'user' : 'assistant',
+      'content': 'Text of $id',
+      'timestamp': 1764000000 + at,
+      if (!id.startsWith('q')) ...{'model': 'kiln-model', 'done': true},
+    };
+    owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
+    (owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>)['history'] = {
+      'currentId': 'b2',
+      'messages': <String, dynamic>{
+        'q1': message('q1', null, 0),
+        'a1': message('a1', 'q1', 1),
+        'q2': message('q2', 'a2', 2),
+        'a2': message('a2', 'q2', 3),
+        'b2': message('b2', 'q2', 4),
+      },
+    };
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
+    check((serverMessages()['q2'] as Map)['parentId']).equals('a2');
+  }
+
+  test('a chat put back here is compacted in the right order', () async {
+    await signIn();
+    await loopedChat();
+
+    check((await chats.compact(compact)).compacted).isTrue();
+
+    check((serverMessages()['q2'] as Map)['parentId']).equals('a1');
+  });
+
+  test("one account's chat is never saved as the next one's", () async {
+    await signIn();
+    final ada = runtime.container.read(appDatabaseProvider)!;
+    await signIn(email: 'bob@example.com', password: 'pw-bob');
+    // Theirs has the same id, and was put back here as well.
+    final bob = runtime.container.read(appDatabaseProvider)!;
+    await bob.customStatement(
+      'INSERT INTO chats (id, title, created_at, updated_at, '
+      'server_updated_at, body_synced, current_message_id, blob_meta) '
+      "VALUES (?, 'Theirs', 1, 1, 1, 1, 'a2', ?)",
+      [
+        chatId,
+        '{"blobHadHistory":true,"historyHadMessages":true,'
+            '"historyHadCurrentId":true}',
+      ],
+    );
+    for (final (id, role, parent, print) in [
+      ('q2', 'user', null, 'hash a2'),
+      ('a2', 'assistant', 'q2', null),
+    ]) {
+      await bob.customStatement(
+        'INSERT INTO messages (id, chat_id, parent_id, role, content, '
+        'created_at, order_index, payload, server_print) '
+        "VALUES (?, ?, ?, ?, 'Text', 1, 0, ?, ?)",
+        [id, chatId, parent, role, '{"role":"$role"}', print],
+      );
+    }
+    check(await bob.messagesDao.serverHasLoop(chatId)).isTrue();
+    Iterable<String> saves() => owui.requests.where(
+      (it) => it.startsWith('POST') && it.endsWith('/chats/$chatId'),
+    );
+    final engine = runtime.container.read(syncEngineProvider.notifier);
+
+    await engine.saveNowForDatabase(ada, chatId);
+    check(saves()).isEmpty();
+    await engine.saveNowForDatabase(bob, chatId).catchError((Object _) {});
+    check(saves()).isNotEmpty();
+  });
+
   test('a temporary chat the server shortened by itself shows it, and tells the '
       'server with the next message', () async {
     final done = StreamController<void>.broadcast();

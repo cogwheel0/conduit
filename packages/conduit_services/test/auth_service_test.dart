@@ -20,6 +20,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         kSavedServersUnreadMessage,
         kTailscaleNoRouteMessage,
+        kTailscaleNotAllowedMessage,
         kTailscaleNotConnectedMessage,
         kTailscaleNotInBuildMessage;
 import 'package:conduit_protocol/conduit_protocol.dart' hide ReviewerMode;
@@ -464,6 +465,7 @@ void main() {
       {'routing': 'always', 'reason': 'notInBuild'},
     ),
     (kTailscaleNoRouteMessage, {'routing': 'always', 'reason': 'noRoute'}),
+    (kTailscaleNotAllowedMessage, {'reason': 'notAllowed'}),
     (kSavedServersUnreadMessage, {'reason': 'savedServersUnread'}),
   ]) {
     test('a sign-in refused with "$error" carries $args', () async {

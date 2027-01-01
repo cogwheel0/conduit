@@ -55,6 +55,7 @@
   "desktopNoteEnhancing": "Улучшение…",
   "desktopNoteGeneratingTitle": "Создание названия…",
   "desktopNoteLoadFailed": "Не удалось открыть заметку.",
+  "desktopNoteShownInCopy": "Показанный здесь текст находится в конфликтной копии. В самой заметке — другая версия.",
   "desktopNoteCopyKept": "Эта заметка была изменена в двух местах. Другая версия находится в конфликтной копии.",
   "desktopNoteOpenCopy": "Открыть копию",
   "desktopNoteUnsavedTitle": "Сохранить изменения в «{title}»?",

@@ -7,6 +7,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         kTailscaleNoRouteMessage,
+        kTailscaleNotAllowedMessage,
         kSavedServersUnreadMessage,
         kTailscaleNotConnectedMessage,
         kTailscaleNotInBuildMessage;
@@ -179,6 +180,8 @@ void main() {
         .equals(SignInFailure.tailscaleAlwaysNotInBuild);
     check(classifySignInFailure('Exception: $kTailscaleNoRouteMessage'))
         .equals(SignInFailure.tailscaleAlwaysNoRoute);
+    check(classifySignInFailure('Exception: $kTailscaleNotAllowedMessage'))
+        .equals(SignInFailure.tailscaleNotAllowed);
     check(classifySignInFailure('Exception: $kSavedServersUnreadMessage'))
         .equals(SignInFailure.savedServersUnread);
     // A tailnet address set to Automatic: a server out of reach, as before.
