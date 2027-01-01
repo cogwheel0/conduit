@@ -35,7 +35,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::FolderModelsLeftOut => "folder-models",
         ComposerEvent::KeptForAnswer { .. } => "kept-for-answer",
         ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
-        ComposerEvent::SkillsLeftOut { .. } => "skills-left-out",
+        ComposerEvent::SkillsLeftOut { .. } | ComposerEvent::SkillsBack => "skills-left-out",
         ComposerEvent::ModelNotSelected(_)
         | ComposerEvent::ModelsNotRead(..)
         | ComposerEvent::NoModelChosen(_)
@@ -165,7 +165,8 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         | ComposerEvent::ToolSignInBegun
         | ComposerEvent::ModelChosen
         | ComposerEvent::ApprovalModeChangeBegun
-        | ComposerEvent::ContextBack => return None,
+        | ComposerEvent::ContextBack
+        | ComposerEvent::SkillsBack => return None,
     })
 }
 

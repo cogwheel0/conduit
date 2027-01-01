@@ -419,3 +419,38 @@ fn a_skill_the_model_cannot_use_is_said(cx: &mut TestAppContext) {
     assert!(goes_to(false, cx).is_empty());
     assert_eq!(value(&view, cx), "");
 }
+
+/// A model named with `@` for one message counts, and not the chat's: one that can't use
+/// the skill is told of, and what was said goes with it.
+#[gpui_kit::test]
+fn a_skill_the_model_of_one_message_cannot_use_is_said(cx: &mut TestAppContext) {
+    let daemon = daemon_with(Ok(serde_json::json!({"items": []})));
+    let (view, cx, _) = typed("Go $", &daemon, cx);
+    cx.simulate_keystrokes("enter");
+    let store = view.read_with(cx, |c, _| c.composer.clone());
+    let said = Rc::new(RefCell::new(vec![]));
+    let told = said.clone();
+    let _watch = cx.update(|_, cx| {
+        cx.subscribe(&store, move |_, event, _| match event {
+            ComposerEvent::SkillsLeftOut { names } => told.borrow_mut().push(names.join(", ")),
+            ComposerEvent::SkillsBack => told.borrow_mut().push("back".into()),
+            _ => {}
+        })
+    });
+    daemon.on::<conduit_protocol::methods::ComposerOptions>(|p| {
+        Ok(serde_json::json!({"skills": p["modelId"] != "reef"}))
+    });
+    store.update(cx, |s, cx| s.refresh_options(cx));
+    cx.run_until_parked();
+    let goes_to = |id: Option<&str>, cx: &mut VisualTestContext| {
+        let model =
+            id.map(|id| serde_json::from_value(serde_json::json!({"id": id, "name": id})).unwrap());
+        store.update(cx, |s, cx| s.set_mention(model, cx));
+        cx.run_until_parked();
+        said.borrow_mut().split_off(0)
+    };
+    assert_eq!(goes_to(Some("reef"), cx), ["Tide Tables"]);
+    assert_eq!(goes_to(Some("heron"), cx), ["back"]);
+    assert_eq!(goes_to(Some("reef"), cx), ["Tide Tables"], "another time");
+    assert_eq!(goes_to(None, cx), ["back"]);
+}

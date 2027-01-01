@@ -941,6 +941,8 @@ struct MentionAnswer {
     context: ContextAnswer,
     /// Whose Auto-Send counts for it ([`ComposerStore::auto_send`]).
     account_auto_send: Option<bool>,
+    /// Whether it takes skills ([`ComposerStore::takes_skills`]).
+    skills: bool,
     /// Whether models chosen beside it may answer too.
     compared: bool,
 }
@@ -2640,10 +2642,12 @@ impl ComposerStore {
                                 limits: o.direct_limits,
                                 context,
                                 account_auto_send: o.account_auto_send,
+                                skills: o.skills,
                                 compared: o.compared_answer,
                             });
                             s.release_held(cx);
                             s.verdict_read(VERDICT_MENTION, placed, cx);
+                            cx.notify();
                         }
                         Err(e) => {
                             log::warn!("composer.options for the @ model: {e}");

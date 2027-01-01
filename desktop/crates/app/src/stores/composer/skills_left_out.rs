@@ -7,15 +7,19 @@ use super::*;
 
 impl ComposerStore {
     /// Whether a picked skill does something in the next message, by the core's word for
-    /// its model. None until that is there, and for an `@` model, which it isn't about.
+    /// the model it goes to ([`Self::next_model`]). None until that is there.
     pub fn takes_skills(&self) -> Option<bool> {
-        let asked = self.channel.is_none() && self.mention.is_none();
-        let options = self.answered_options().filter(|_| asked)?;
-        Some(options.skills)
+        if self.channel.is_some() {
+            return None;
+        }
+        if self.mention.is_some() {
+            return self.mention_answer().map(|m| m.skills);
+        }
+        self.answered_options().map(|o| o.skills)
     }
 
     /// Says which skills are in the box, its `mentions`, that the model can't use: once,
-    /// and anew for others. None are given while it can.
+    /// and anew for others. None are given while it can: what was said goes then.
     pub fn say_skills_left_out(
         &mut self,
         mentions: Vec<ComposerMentionDto>,
@@ -27,6 +31,8 @@ impl ComposerStore {
             cx.emit(ComposerEvent::SkillsLeftOut {
                 names: names.clone(),
             });
+        } else if names.is_empty() && !self.skills_said.is_empty() {
+            cx.emit(ComposerEvent::SkillsBack);
         }
         self.skills_said = names;
     }

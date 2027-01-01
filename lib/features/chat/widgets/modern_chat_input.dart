@@ -4,7 +4,7 @@ import 'package:conduit_core/features/chat/composer/sent_messages.dart'
 import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, ValueNotifier, kIsWeb, visibleForTesting;
+    show kIsWeb, listEquals, TargetPlatform, ValueNotifier, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -2131,11 +2131,19 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _skillsUntold = false;
     final names = skillsLeftOut(_controller.mentions, _model(ref.read));
     if (names.isEmpty) return;
+    final chatShown = whileChatShown(context);
     AdaptiveSnackBar.show(
       context,
       message: AppLocalizations.of(context)!
           .composerSkillsLeftOut(names.join(', ')),
-      whileMeant: whileChatShown(context),
+      // Its turn can come after the model was changed back, or a skill removed.
+      whileMeant: () =>
+          chatShown() &&
+          mounted &&
+          listEquals(
+            skillsLeftOut(_controller.mentions, _model(ref.read)),
+            names,
+          ),
     );
   }
 

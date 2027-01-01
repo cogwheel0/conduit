@@ -22,6 +22,7 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -138,6 +139,53 @@ void main() {
     await use(_direct());
     expect(_composerText(tester), '\$Code Review ');
     expect(said, findsOneWidget);
+  });
+
+  testWidgets('a skill left out is not said once its turn comes and the model '
+      'can use it again', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => PlatformUiCapabilities.debugPlatformOverride = null);
+    await _pumpComposer(
+      tester,
+      api: _SkillApi((_) async => _skills(_codeReview)),
+    );
+    await tester.enterText(find.byType(TextField), '\$code');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey('skill-suggestion-code-review')),
+    );
+    await tester.pump();
+    final context = tester.element(find.byType(ModernChatInput));
+    final said = find.text(
+      AppLocalizations.of(context)!.composerSkillsLeftOut('Code Review'),
+    );
+    Future<void> use(Model model) async {
+      ProviderScope.containerOf(context)
+          .read(selectedModelProvider.notifier)
+          .set(model);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    for (final back in [true, false]) {
+      AdaptiveSnackBar.show(
+        context,
+        message: 'Another notice',
+        whileMeant: () => true,
+      );
+      await tester.pump();
+      await use(_direct());
+      expect(said, findsNothing, reason: 'its turn is to come');
+      if (back) {
+        await use(const Model(id: 'server-model', name: 'Server Model'));
+      }
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Another notice'), findsNothing);
+      expect(said, back ? findsNothing : findsOneWidget);
+    }
+    await tester.pumpAndSettle(const Duration(seconds: 5));
   });
 
   testWidgets('a skill of the chat\'s terminal comes behind the server\'s, and '
