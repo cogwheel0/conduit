@@ -702,6 +702,9 @@ pub struct UiRequestsStore {
     pub hermes_failed: HashMap<String, Option<RpcError>>,
     /// The chat Quick Ask has: its questions are asked there.
     quick_chat: Option<String>,
+    /// What the chat of each waiting request was called when it was last listed: no
+    /// chats are while an account signs in.
+    chat_names: HashMap<String, String>,
 }
 
 impl EventEmitter<UiRequestsEvent> for UiRequestsStore {}
@@ -716,7 +719,16 @@ impl UiRequestsStore {
             error_for: None,
             hermes_failed: HashMap::new(),
             quick_chat: None,
+            chat_names: HashMap::new(),
         }
+    }
+
+    pub fn chat_name(&self, request_id: &str) -> Option<&str> {
+        self.chat_names.get(request_id).map(String::as_str)
+    }
+
+    pub fn keep_chat_name(&mut self, request_id: &str, name: String) {
+        self.chat_names.insert(request_id.to_string(), name);
     }
 
     pub fn set_quick_chat(&mut self, chat: Option<String>, cx: &mut Context<Self>) {
@@ -775,6 +787,7 @@ impl UiRequestsStore {
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.queue.clear();
         self.answering.clear();
+        self.chat_names.clear();
         cx.notify();
     }
 
@@ -815,6 +828,7 @@ impl UiRequestsStore {
     pub fn on_settled(&mut self, request_id: &str, cx: &mut Context<Self>) {
         self.answering.remove(request_id);
         self.hermes_failed.remove(request_id);
+        self.chat_names.remove(request_id);
         let before = self.queue.len();
         self.queue.retain(|r| r.request_id != request_id);
         if self.queue.len() != before {

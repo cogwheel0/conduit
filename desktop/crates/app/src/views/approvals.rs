@@ -64,6 +64,8 @@ pub struct ApprovalsView {
     stores: Stores,
     /// Quick Ask's, with its chat's questions; else the main window's.
     pub quick_ask: bool,
+    /// The setup window's: no window shows a chat while it is there.
+    pub without_chats: bool,
     /// The most height its card may take ([`ApprovalCard::room`]).
     pub room: Option<gpui_kit::Pixels>,
     /// The request the input below belongs to.
@@ -159,6 +161,7 @@ impl ApprovalsView {
         Self {
             stores,
             quick_ask: false,
+            without_chats: false,
             room: None,
             setup: None,
             for_request: None,
@@ -902,7 +905,7 @@ impl ApprovalsView {
     ) -> (ApprovalCard, Vec<ApprovalAction>) {
         let id = top.request_id.clone();
         let this = cx.entity().downgrade();
-        let answering = self.stores.ui_requests.read(cx).answering.contains(&id);
+        let answering = self.is_answering(&id, cx);
         let allow_cb = {
             let (this, id) = (this.clone(), id.clone());
             Rc::new(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -1630,6 +1633,7 @@ fn dock_motion(shown: motion::Appear, reduce: bool) -> Dock {
 
 impl Render for ApprovalsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.keep_names(cx);
         let top = self.top(cx);
         // A password or secret is kept in the field only while its card waits
         // for it: once sent (or the card has gone) the field is emptied.

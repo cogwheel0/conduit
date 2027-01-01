@@ -86,9 +86,18 @@ impl Record {
     }
 }
 
+struct Begun {
+    model: ModelSummary,
+    /// Something was in the box. Else only what is stored for it, not read yet, may be.
+    sure: bool,
+}
+
 #[derive(Default)]
 pub(super) struct KeptModels {
     records: HashMap<Place, Record>,
+    /// The model each box was begun under, which nobody chose
+    /// ([`ComposerStore::begun_under`]).
+    begun: HashMap<Place, Begun>,
     clock: u64,
 }
 
@@ -96,6 +105,7 @@ impl KeptModels {
     /// Another account.
     pub(super) fn forget(&mut self) {
         self.records.clear();
+        self.begun.clear();
     }
 
     fn change(&mut self, place: Place, words_for: WordsFor) -> &mut Record {
@@ -173,6 +183,7 @@ impl ComposerStore {
         let Some(place) = self.place() else {
             return;
         };
+        self.kept_models.begun.remove(&place);
         let record = self.kept_models.change(place, WordsFor::Nobody);
         if record.saved != Saved::Unread {
             // Its draft is stored as empty, and the daemon forgets the model with it.
@@ -183,6 +194,19 @@ impl ComposerStore {
     /// The chat shown is left with `text` in its box. A pick over an empty one ends
     /// with that: the next read says so, but for one that was never told.
     pub(super) fn untold_pick_ends(&mut self, text: &str) {
+        let items =
+            !self.attachments.is_empty() || !self.knowledge.is_empty() || !self.context.is_empty();
+        if text.trim().is_empty()
+            && !items
+            && let Some(place) = self.place()
+        {
+            // Not read, the words it was begun with may be stored in it.
+            let unread = self.draft_reading.is_some() || self.draft_unknown;
+            let begun = &mut self.kept_models.begun;
+            if !unread || begun.get(&place).is_some_and(|begun| !begun.sure) {
+                begun.remove(&place);
+            }
+        }
         if self.box_holds() || !text.trim().is_empty() {
             return;
         }
@@ -198,6 +222,7 @@ impl ComposerStore {
     pub(super) fn end_page(&mut self) {
         self.box_sent = None;
         self.kept_models.records.remove(&Place::Page);
+        self.kept_models.begun.remove(&Place::Page);
     }
 
     /// The draft `key` is in a temporary chat from now on: its model with it.
@@ -207,7 +232,15 @@ impl ComposerStore {
         let words_for = own.map(|record| record.words_for.clone());
         self.kept_models
             .change(Place::Page, words_for.unwrap_or_default());
-        self.kept_models.change(place, WordsFor::Nobody);
+        self.kept_models.change(place.clone(), WordsFor::Nobody);
+        self.begun_moves(place, Place::Page);
+    }
+
+    fn begun_moves(&mut self, from: Place, to: Place) {
+        let begun = &mut self.kept_models.begun;
+        if let Some(one) = begun.remove(&from) {
+            begun.insert(to, one);
+        }
     }
 
     /// The temporary chat shown is one no longer: it has the draft `key`, and the
@@ -218,6 +251,7 @@ impl ComposerStore {
             let record = (self.kept_models).change(Place::Draft(key.clone()), WordsFor::Model(own));
             record.saved = Saved::Due;
         }
+        self.begun_moves(Place::Page, Place::Draft(key.clone()));
     }
 
     // ── What the box holds ─────────────────────────────────────────────
@@ -237,7 +271,7 @@ impl ComposerStore {
     }
 
     /// The box holds `text`.
-    pub(super) fn box_says(&mut self, text: &str) {
+    pub(super) fn box_says(&mut self, text: &str, cx: &mut Context<Self>) {
         let words = !text.trim().is_empty();
         if words {
             self.box_fills();
@@ -245,6 +279,26 @@ impl ComposerStore {
         self.box_has_words = words;
         if words {
             self.box_sent = None;
+            if let Some(begun) = (self.place()).and_then(|p| self.kept_models.begun.get_mut(&p)) {
+                begun.sure = true;
+            }
+        }
+        self.box_emptied(cx);
+    }
+
+    /// Something left the box. With the last of it the model that it was begun under
+    /// gives way, and the one shown then is asked what it takes.
+    pub(super) fn box_emptied(&mut self, cx: &mut Context<Self>) {
+        if self.box_holds() {
+            return;
+        }
+        let place = self.place();
+        let Some(begun) = place.and_then(|place| self.kept_models.begun.get_mut(&place)) else {
+            return;
+        };
+        begun.sure = false;
+        if self.models_settled() {
+            self.ask_shown_models_options(cx);
         }
     }
 
@@ -280,6 +334,9 @@ impl ComposerStore {
     /// way, so it is for the one shown, also once the other is back. Not where its
     /// draft couldn't be read: what comes joins that.
     pub(super) fn box_fills(&mut self) {
+        if !self.box_holds() {
+            self.begin_under_shown(true);
+        }
         if !self.box_holds()
             && !self.draft_unknown
             && self.list_answered()
@@ -291,6 +348,41 @@ impl ComposerStore {
                 said: Said::Chosen,
             });
             self.choose_own(shown.map_or(WordsFor::Nobody, WordsFor::Model));
+        }
+    }
+
+    /// The model that the new chat shown was begun under, without one of its own, while
+    /// something is in its box: no default that comes later takes its place. The phones
+    /// have the same rule (the core's `newChatKeepsItsModel`), and it can't wait for the
+    /// daemon, which doesn't know of the words yet.
+    pub(super) fn begun_under(&self) -> Option<&ModelSummary> {
+        let begun = self.kept_models.begun.get(&self.place()?)?;
+        (self.box_holds() && self.own_model().is_none()).then_some(&begun.model)
+    }
+
+    /// What comes into the box is for the model shown. Where none is known yet, the
+    /// first that is shown over it ([`Self::begin_once_shown`]).
+    fn begin_under_shown(&mut self, sure: bool) {
+        let Some(place) = self.place() else {
+            return;
+        };
+        self.kept_models.begun.remove(&place);
+        if self.list_answered()
+            && !self.folder_model_out()
+            && self.model_from() == ModelFrom::Account
+            && let Some(model) = self.selected_model().cloned()
+        {
+            self.kept_models.begun.insert(place, Begun { model, sure });
+        }
+    }
+
+    pub(super) fn begin_once_shown(&mut self) {
+        // A pick that is still out can be refused, and it is for that one again.
+        if self.own_model().is_some() && self.selecting.is_some() {
+            return;
+        }
+        if self.box_holds() && self.begun_under().is_none() {
+            self.begin_under_shown(self.draft_reading.is_none() && !self.draft_unknown);
         }
     }
 
