@@ -5761,11 +5761,13 @@ impl SidebarView {
             .stores
             .chat_list
             .update(cx, |c, cx| c.generate_title(chat_id, cx));
+        let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = task.await;
             this.update(cx, |s, cx| {
                 let l = cx.l10n().clone();
                 match result {
+                    _ if s.stores.accounts.read(cx).is_another(&asked) => {}
                     Ok(t) if t.outcome == conduit_protocol::GenerateTitleOutcome::None => {
                         s.toast(NoticeLevel::Info, l.generate_title_none(), cx)
                     }
