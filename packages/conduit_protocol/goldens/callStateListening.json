@@ -12,6 +12,8 @@
   "canStopWork": false,
   "level": 0.5,
   "muted": false,
+  "holdToTalk": false,
+  "held": false,
   "canPause": true,
   "canResume": false,
   "startedAtMs": 1767225600000,

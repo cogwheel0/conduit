@@ -3098,6 +3098,7 @@
   },
   "terminalShells": "Shelly",
   "terminalShellsNote": "Shell běží na serveru, dokud ho neukončíte, i když je jeho stránka zavřená.",
+  "terminalShellsNoteDirect": "Uvedeny jsou jen shelly, které Conduit spustil na tomto zařízení.",
   "terminalShellsNone": "Pro tuto stránku neběží žádný shell.",
   "terminalShellsOtherChats": "V jiných chatech",
   "terminalShellAnotherChat": "Jiný chat",
@@ -4902,7 +4903,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "Složku se nepodařilo vytvořit.",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "Složku se nepodařilo přejmenovat.",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "Přejmenovat složku",
   "@workspaceKnowledgeRenameFolder": {
@@ -8236,6 +8241,7 @@
   "chatShareUnavailableHermes": "Chaty Hermes nemají odkazy ke sdílení.",
   "chatShareUnavailableReadOnly": "Tento chat patří někomu jinému, takže ho nemůžete sdílet.",
   "chatShareUnavailableUnsent": "Tento chat ještě není na vašem serveru. Sdílet ho půjde, až tam bude.",
+  "composerSkillsLeftOut": "Tento model nemůže používat dovednosti z Open WebUI, proto se odešlou jako obyčejný text: {names}",
   "chatContextNotTaken": "Tento model nemůže používat poznámky, znalosti ani webové stránky. Před odesláním je odeberte.",
   "visualizationFallbackTitle": "Vizualizace",
   "visualizationDrawingPreview": "Kreslení náhledu…",
