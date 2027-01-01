@@ -986,58 +986,64 @@ mod tests {
             assert!(!s.busy && s.chosen.is_empty(), "the adding was forgotten")
         });
     }
-    /// A removal refused once another search is shown: who doesn't match that isn't in
-    /// it, and who does is, though it was read without them.
     #[gpui_kit::test]
-    fn a_refused_removal_is_in_another_search_only_where_it_matches(
-        cx: &mut gpui_kit::TestAppContext,
-    ) {
-        for (query, found) in [("cy", "cy"), ("be", "ben")] {
-            let (daemon, stores, vcx) = bench(cx);
-            daemon.on::<methods::ChannelsMemberPage>(|asked| {
-                let query = asked["query"].as_str().unwrap_or_default().to_string();
-                let found = ["ada", "ben", "cy"]
-                    .into_iter()
-                    .filter(|id| id.contains(&query));
-                let members: Vec<_> = found.map(|id| serde_json::json!({"id": id})).collect();
-                Ok(serde_json::json!({
-                    "channelId": "c1", "canManage": true, "query": query,
-                    "total": members.len(), "members": members,
-                }))
-            });
-            daemon.on::<methods::ChannelsRemoveMember>(|_| {
-                Err(conduit_daemon::protocol::error("net.serverError", "x"))
-            });
-            let held = daemon.hold::<methods::ChannelsRemoveMember>();
-            vcx.update(|window, cx| {
-                cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
-                open(stores, "c1".into(), window, cx)
-            });
-            vcx.run_until_parked();
-            let sheet = vcx
-                .update(|_, cx| sheet::current::<MembersSheet>(cx))
-                .expect("the sheet opens");
-            vcx.update(|window, cx| {
-                sheet.update(cx, |s, cx| {
-                    let ben = s.page.as_ref().unwrap().members[1].clone();
-                    s.remove(ben, window, cx)
-                })
-            });
-            vcx.run_until_parked();
-            vcx.update(|window, cx| {
-                sheet.update(cx, |s, cx| {
-                    s.search.update(cx, |f, cx| f.set_value(query, window, cx));
-                    s.load(query.into(), false, cx)
-                })
-            });
-            vcx.run_until_parked();
-            held.release();
-            vcx.run_until_parked();
-            sheet.read_with(vcx, |s, _| {
-                let page = s.page.as_ref().unwrap();
-                let ids: Vec<_> = page.members.iter().map(|m| m.id.as_str()).collect();
-                assert_eq!((ids.join(" ").as_str(), page.total), (found, Some(1)));
-            });
-        }
+    fn a_refused_removal_is_not_in_a_search_that_does_not_match(cx: &mut gpui_kit::TestAppContext) {
+        refused_after_a_search("cy", "cy", cx);
+    }
+
+    /// Though it was read without them.
+    #[gpui_kit::test]
+    fn a_refused_removal_is_in_a_search_that_matches(cx: &mut gpui_kit::TestAppContext) {
+        refused_after_a_search("be", "ben", cx);
+    }
+
+    /// The removal of `ben` is refused once the search for `query` is shown, which then
+    /// has `found`.
+    fn refused_after_a_search(query: &'static str, found: &str, cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.on::<methods::ChannelsMemberPage>(|asked| {
+            let query = asked["query"].as_str().unwrap_or_default().to_string();
+            let found = ["ada", "ben", "cy"]
+                .into_iter()
+                .filter(|id| id.contains(&query));
+            let members: Vec<_> = found.map(|id| serde_json::json!({"id": id})).collect();
+            Ok(serde_json::json!({
+                "channelId": "c1", "canManage": true, "query": query,
+                "total": members.len(), "members": members,
+            }))
+        });
+        daemon.on::<methods::ChannelsRemoveMember>(|_| {
+            Err(conduit_daemon::protocol::error("net.serverError", "x"))
+        });
+        let held = daemon.hold::<methods::ChannelsRemoveMember>();
+        vcx.update(|window, cx| {
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+            open(stores, "c1".into(), window, cx)
+        });
+        vcx.run_until_parked();
+        let sheet = vcx
+            .update(|_, cx| sheet::current::<MembersSheet>(cx))
+            .expect("the sheet opens");
+        vcx.update(|window, cx| {
+            sheet.update(cx, |s, cx| {
+                let ben = s.page.as_ref().unwrap().members[1].clone();
+                s.remove(ben, window, cx)
+            })
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            sheet.update(cx, |s, cx| {
+                s.search.update(cx, |f, cx| f.set_value(query, window, cx));
+                s.load(query.into(), false, cx)
+            })
+        });
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        sheet.read_with(vcx, |s, _| {
+            let page = s.page.as_ref().unwrap();
+            let ids: Vec<_> = page.members.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!((ids.join(" ").as_str(), page.total), (found, Some(1)));
+        });
     }
 }
