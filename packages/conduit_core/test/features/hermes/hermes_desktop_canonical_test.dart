@@ -22,7 +22,9 @@ import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart' 
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_todo_providers.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show pushHermesSessionWatchProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
@@ -34,6 +36,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         durableSend,
         hermesStopsRefusedProvider,
         hermesTrustedMixedSessionProvider,
+        pendingHermesApprovalOf,
         stopGenerationSettledProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';

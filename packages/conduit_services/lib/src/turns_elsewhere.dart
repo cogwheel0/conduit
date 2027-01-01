@@ -166,7 +166,7 @@ extension _AnswersElsewhere on TurnsService {
     if (chatId == null ||
         answer == null ||
         !answer.isStreaming ||
-        !_events.watches(chatId) ||
+        !_tellsOf(session, chatId, answer.id) ||
         !_container.read(followedHermesAnswersProvider).containsKey(answer.id)) {
       return false;
     }
@@ -174,6 +174,14 @@ extension _AnswersElsewhere on TurnsService {
     _announce(chatId);
     return true;
   }
+
+  /// Whether answer [answerId], begun without a turn here, is told as one: where a
+  /// window shows [chatId]. One to a message queued here is told in any case, as what is
+  /// sent is: it can wait for an approval.
+  bool _tellsOf(_ChatSession session, String chatId, String answerId) =>
+      _events.watches(chatId) ||
+      !session.root &&
+          _container.read(followedHermesAnswersProvider)[answerId] == true;
 
   void _endedElsewhere(_ChatSession session, _Turn turn) {
     session.followsElsewhere = false;

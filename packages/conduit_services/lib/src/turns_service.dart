@@ -1395,13 +1395,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
       (id) => !messages.any((m) => m.id == id && m.isStreaming),
     );
     final chatId = session.chatId;
-    if (chatId == null || !_events.watches(chatId)) return null;
     final streaming = messages.lastWhereOrNull(
       (m) => m.role == 'assistant' && m.isStreaming,
     );
     // A LibreChat answer is known by the server's ids once it names them
     // ([_maybeStart]).
-    if (streaming == null || isUnconfirmedLibreChatMessage(streaming)) {
+    if (chatId == null ||
+        streaming == null ||
+        !_tellsOf(session, chatId, streaming.id) ||
+        isUnconfirmedLibreChatMessage(streaming)) {
       return null;
     }
     // A comparison's answers, its first column the turn, as a window's own
@@ -5864,8 +5866,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       subscription.close();
     }
     session.subscriptions.clear();
-    if (turn != null && !session.root) {
-      leaveFollowedHermesAnswer(_container, turn.messageId);
+    if (!session.root && !session.scope.isDisposed) {
+      // Also one that no window was told of.
+      for (final message in session.scope.messages) {
+        leaveFollowedHermesAnswer(_container, message.id);
+      }
     }
     // A temporary chat's transcript lived in the scope; keep it for the next
     // turn and for `chats.get`. The app keeps its own open chat's.
