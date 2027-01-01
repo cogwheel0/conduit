@@ -87,6 +87,21 @@ impl ChatsShown {
 pub struct HermesListState {
     /// Show Archived is ticked in the list's filter menu.
     pub show_archived: bool,
+    /// The projects closed in it, by [`project_key`].
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub closed_projects: BTreeSet<String>,
+}
+
+/// What a closed project is kept under: a project Hermes found by itself has
+/// its folder's path for an id, which the file shouldn't hold. `None` is No
+/// Project. FNV-1a, as the standard library's hashes may change.
+pub fn project_key(id: Option<&str>) -> String {
+    let hash = id.map(|id| {
+        id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    });
+    hash.map_or("none".into(), |h| format!("{h:016x}"))
 }
 
 /// The file: each account's sections, by scope; each Hermes connection's
@@ -278,6 +293,36 @@ impl SectionsStore {
         self.changed(cx);
     }
 
+    /// The projects closed in Hermes connection `connection`'s list, by
+    /// [`project_key`].
+    pub fn closed_projects(&self, connection: &str) -> Option<&BTreeSet<String>> {
+        self.file.hermes.get(connection).map(|h| &h.closed_projects)
+    }
+
+    /// Opens or closes project `id` (`None`: No Project) in `connection`'s list.
+    pub fn set_project_closed(
+        &mut self,
+        connection: &str,
+        id: Option<&str>,
+        closed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let key = project_key(id);
+        let held = self
+            .closed_projects(connection)
+            .is_some_and(|c| c.contains(&key));
+        if held == closed {
+            return;
+        }
+        let list = self.file.hermes.entry(connection.to_string()).or_default();
+        if closed {
+            list.closed_projects.insert(key);
+        } else {
+            list.closed_projects.remove(&key);
+        }
+        self.changed(cx);
+    }
+
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.revision += 1;
         cx.notify();
@@ -335,6 +380,33 @@ mod tests {
         assert!(!read("direct").collapsed.contains("notes"));
         assert_eq!(read("direct").chats_shown.as_deref(), Some("archived"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A closed project is the connection's, and the file holds no folder.
+    #[gpui_kit::test]
+    fn a_closed_project_is_kept_by_connection_without_its_folder(cx: &mut TestAppContext) {
+        let temp = crate::temp_dir_for_test();
+        let path = temp.path().join("sidebar-sections.json");
+        let folder = "/Users/sam/code/lighthouse";
+        let store = cx.new(|_| SectionsStore::load(Some(path.clone())));
+        store.update(cx, |s, cx| {
+            s.set_project_closed("shed", Some(folder), true, cx);
+            s.set_project_closed("shed", None, true, cx);
+            s.set_project_closed("shed", Some("p_tide"), true, cx);
+            s.set_project_closed("shed", Some("p_tide"), false, cx);
+            s.save_now();
+        });
+        assert!(
+            !std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("lighthouse")
+        );
+        let again = SectionsStore::load(Some(path));
+        assert_eq!(
+            again.closed_projects("shed"),
+            Some(&[project_key(Some(folder)), project_key(None)].into())
+        );
+        assert_eq!(again.closed_projects("lab"), None, "another connection's");
     }
 
     /// Before the sections know whose they are, nothing is remembered

@@ -45,6 +45,8 @@ pub enum KeyRow {
     Group(ListGroup),
     /// A heading of Hermes's list (Conversations, Archived, Bots, Rooms).
     HermesGroup(HermesGroup),
+    /// A project's heading in Hermes's list, by id (`None`: No Project).
+    HermesProject(Option<String>),
     /// A pinned model (Return starts a chat with it), by id.
     Model(String),
     /// An item of an area other than Chats.
@@ -82,6 +84,7 @@ impl KeyRow {
             SidebarItem::AreaHeader { area, .. } => Some(Self::Area(*area)),
             SidebarItem::GroupHeader { group, .. } => Some(Self::Group(*group)),
             SidebarItem::HermesGroup { group, .. } => Some(Self::HermesGroup(*group)),
+            SidebarItem::HermesProject(p) => Some(Self::HermesProject(p.id.clone())),
             SidebarItem::Model(model) => Some(Self::Model(model.id.clone())),
             SidebarItem::AreaRow(row) => Some(Self::Item(row.item.clone())),
             SidebarItem::ShowAll { area, .. } => Some(Self::ShowAll(*area)),
@@ -149,6 +152,7 @@ impl KeyRow {
             (Self::Area(a), SidebarItem::AreaHeader { area, .. }) => a == area,
             (Self::Group(g), SidebarItem::GroupHeader { group, .. }) => g == group,
             (Self::HermesGroup(g), SidebarItem::HermesGroup { group, .. }) => g == group,
+            (Self::HermesProject(id), SidebarItem::HermesProject(p)) => *id == p.id,
             (Self::Model(id), SidebarItem::Model(model)) => model.id == *id,
             (Self::Item(i), SidebarItem::AreaRow(row)) => *i == row.item,
             (Self::ShowAll(a), SidebarItem::ShowAll { area, .. }) => a == area,
@@ -224,6 +228,8 @@ pub enum ListMove {
     ToggleGroup(ListGroup),
     /// A heading of Hermes's list opens or closes, the cursor staying on it.
     ToggleHermesGroup(HermesGroup),
+    /// A project in Hermes's list opens or closes, the cursor staying on it.
+    ToggleHermesProject(Option<String>),
     /// One of the chats' own headings opens or closes.
     ToggleSection(Section),
     /// The cursor goes to a top row.
@@ -357,11 +363,14 @@ fn heads_a_section(item: &SidebarItem) -> bool {
 
 /// Whether `item` is a heading the keyboard stops on and opens or closes:
 /// a section's, or one of Hermes's list (Conversations, Archived, Bots,
-/// Rooms), or one of the chats' own (Pinned, a date, Archived). Hermes's
+/// Rooms, a project), or one of the chats' own (Pinned, a date, Archived). Hermes's
 /// Pinned and dates are not stops.
 fn is_heading(item: &SidebarItem) -> bool {
     heads_a_section(item)
-        || matches!(item, SidebarItem::HermesGroup { .. })
+        || matches!(
+            item,
+            SidebarItem::HermesGroup { .. } | SidebarItem::HermesProject(_)
+        )
         || matches!(item, SidebarItem::Header(s, _) if chats_section(s))
 }
 
@@ -371,6 +380,7 @@ fn toggle_of(item: &SidebarItem) -> Option<ListMove> {
         SidebarItem::AreaHeader { area, .. } => Some(ListMove::ToggleArea(*area)),
         SidebarItem::GroupHeader { group, .. } => Some(ListMove::ToggleGroup(*group)),
         SidebarItem::HermesGroup { group, .. } => Some(ListMove::ToggleHermesGroup(*group)),
+        SidebarItem::HermesProject(p) => Some(ListMove::ToggleHermesProject(p.id.clone())),
         SidebarItem::Header(s, _) if chats_section(s) => Some(ListMove::ToggleSection(*s)),
         _ => None,
     }
@@ -381,6 +391,7 @@ fn toggle_of(item: &SidebarItem) -> Option<ListMove> {
 fn heading_open(rows: &[SidebarItem], at: usize) -> bool {
     match &rows[at] {
         SidebarItem::Header(_, open) => *open == Some(true),
+        SidebarItem::HermesProject(p) => p.expanded,
         item => matches!(
             item,
             SidebarItem::AreaHeader { expanded: true, .. }
