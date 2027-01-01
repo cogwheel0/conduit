@@ -7,7 +7,6 @@
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::announce::Says as _;
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::{
     Button, IconButton, Segment, Segmented, Switch, badge, grouped_section,
@@ -24,7 +23,7 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, ElementId, Entity, EventEmitter, FontWeight, Role,
-    SharedString, Subscription, Task, WeakEntity, Window, div, px, relative,
+    ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, div, px, relative,
 };
 
 use super::editor::{self, EditorEvent, Frame, ItemEditor};
@@ -92,6 +91,9 @@ pub struct PromptEditor {
     command_typed: bool,
     /// The form was submitted once: its errors show.
     submitted: bool,
+    /// Counts the Saves refused for what is missing: each comes into view.
+    refusals: u64,
+    scroll: ScrollHandle,
     saving: bool,
     failure: Option<String>,
     listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
@@ -178,6 +180,8 @@ impl PromptEditor {
             initial: PromptForm::default(),
             command_typed: false,
             submitted: false,
+            refusals: 0,
+            scroll: ScrollHandle::new(),
             saving: false,
             failure: None,
             listed: Default::default(),
@@ -332,6 +336,7 @@ impl PromptEditor {
         }
         self.submitted = true;
         if !self.valid(cx) {
+            self.refusals += 1;
             cx.notify();
             return;
         }
@@ -872,6 +877,8 @@ impl ItemEditor for PromptEditor {
 
 impl Render for PromptEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
+        let attempt = self.refusals;
         let t = cx.conduit().clone();
         let l = cx.l10n().clone();
         let writable = self.writable() && self.access.manage;
@@ -893,20 +900,28 @@ impl Render for PromptEditor {
         body.push(
             forms::form_group(
                 vec![
-                    forms::field(
+                    forms::field_answered(
                         l.desktop_workspace_prompt_name(),
                         &self.name,
                         None,
-                        name_error.map(Into::into),
+                        forms::Answer {
+                            error: name_error.map(Into::into),
+                            attempt,
+                        },
+                        false,
                         window,
                         cx,
                     )
                     .into_any_element(),
-                    forms::field(
+                    forms::field_answered(
                         l.desktop_workspace_prompt_command(),
                         &self.command,
                         Some(l.desktop_workspace_prompt_command_hint().into()),
-                        command_error.map(Into::into),
+                        forms::Answer {
+                            error: command_error.map(Into::into),
+                            attempt,
+                        },
+                        false,
                         window,
                         cx,
                     )
@@ -984,14 +999,7 @@ impl Render for PromptEditor {
                         )
                         .child(content)
                         .when_some(content_error, |d, e| {
-                            d.child(
-                                div()
-                                    .id("prompt-content-error")
-                                    .role(Role::Alert)
-                                    .text_size(px(t.metrics.small))
-                                    .text_color(t.roles.danger)
-                                    .says(e),
-                            )
+                            d.child(forms::part_error("prompt-content-error", e, attempt, cx))
                         })
                         .when(!previewing, |d| {
                             d.child(
@@ -1103,7 +1111,7 @@ impl Render for PromptEditor {
                 unread: self.unread().cloned(),
                 listed: self.listed.clone(),
                 failure: self.failure.clone(),
-                scroll: None,
+                scroll: Some(self.scroll.clone()),
             },
             self.pane.clone(),
             body,

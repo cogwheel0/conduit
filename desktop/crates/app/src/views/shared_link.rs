@@ -291,7 +291,7 @@ fn ask_browser(url: String, title: String, message: String, l: &L10n, cx: &mut A
 /// Clone Chat on the shared chat `chat_id`: a copy in the account's own
 /// chats. `done` runs once the daemon has answered, with the copy to open:
 /// none after a failure (told in a toast), or once another account is in
-/// charge (the copy is the asking account's).
+/// charge, which is told nothing (the copy is the asking account's).
 pub fn clone(
     stores: &Stores,
     chat_id: &str,
@@ -312,7 +312,7 @@ pub fn clone(
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| match result {
-            Ok(_) if stores.accounts.read(cx).is_another(&asked) => done(None, cx),
+            _ if stores.accounts.read(cx).is_another(&asked) => done(None, cx),
             Ok(copy) => done(Some(copy.chat_id), cx),
             Err(e) => {
                 done(None, cx);

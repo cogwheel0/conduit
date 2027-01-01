@@ -71,6 +71,7 @@ void main() {
       await database.close();
     }
     PreferencesStore.debugReset();
+    SharedPreferences.setMockInitialValues({});
     await Hive.close();
     if (await tempDirectory.exists()) {
       await tempDirectory.delete(recursive: true);

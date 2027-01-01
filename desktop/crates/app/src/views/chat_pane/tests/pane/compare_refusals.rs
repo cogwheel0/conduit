@@ -343,6 +343,79 @@ fn a_branch_says_whether_the_server_was_reached(cx: &mut TestAppContext) {
     }
 }
 
+/// What was asked of a chat and is answered once another account is in charge is
+/// not told to that one. Without the change of account it is.
+#[gpui_kit::test]
+fn what_became_of_a_chat_is_told_to_its_own_account_alone(cx: &mut TestAppContext) {
+    fn no<T>() -> Result<T, conduit_daemon::RpcError> {
+        Err(refusal("net.serverError", &[]))
+    }
+    let compacted = || conduit_protocol::ChatCompacted {
+        compacted: true,
+        skipped: None,
+        chat: None,
+    };
+    let mut wrong = vec![];
+    for asked in ["clone", "branch", "compact", "compact, done"] {
+        for switched in [false, true] {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::ChatsGet>(|_| {
+                Ok(serde_json::json!({"chat": {
+                    "summary": {"id": "c1", "title": "Pond liner sizes", "updatedAtMs": 1},
+                    "abilities": {"compact": true}
+                }}))
+            });
+            stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+            vcx.run_until_parked();
+            let answer = match asked {
+                "clone" => {
+                    daemon.once::<methods::ChatsCloneShared>(no());
+                    let answer = daemon.hold::<methods::ChatsCloneShared>();
+                    pane.update(vcx, |p, cx| p.clone_shared(cx));
+                    answer
+                }
+                "branch" => {
+                    daemon.once::<methods::ChatsFork>(no());
+                    let answer = daemon.hold::<methods::ChatsFork>();
+                    pane.update(vcx, |p, cx| {
+                        let store = p.chat.as_ref().unwrap().store.clone();
+                        store.update(cx, |s, cx| s.fork("a1", cx)).detach();
+                    });
+                    answer
+                }
+                _ => {
+                    daemon.once::<methods::ChatsCompact>(if asked == "compact" {
+                        no()
+                    } else {
+                        Ok(compacted())
+                    });
+                    let answer = daemon.hold::<methods::ChatsCompact>();
+                    pane.update_in(vcx, |p, window, cx| p.compact_chat(window, cx));
+                    answer
+                }
+            };
+            vcx.run_until_parked();
+            let calls = daemon.calls::<methods::ChatsCloneShared>().len()
+                + daemon.calls::<methods::ChatsFork>().len()
+                + daemon.calls::<methods::ChatsCompact>().len();
+            assert_eq!(calls, 1, "{asked}: not asked");
+            if switched {
+                super::first_message::switch_account(&stores, vcx);
+                stores.navigation.update(vcx, |n, cx| n.reset(cx));
+                vcx.run_until_parked();
+            }
+            stores.toasts.update(vcx, |t, _| t.toasts.clear());
+            answer.release();
+            vcx.run_until_parked();
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+            if told != usize::from(!switched) {
+                wrong.push(format!("{asked}, switched {switched}: {told} told"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// The chat's model is gone: a send and a regenerate say so in the phone's
 /// words, and the draft stays.
 #[gpui_kit::test]

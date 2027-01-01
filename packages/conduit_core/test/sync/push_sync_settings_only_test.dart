@@ -1,5 +1,7 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/models/machine_id.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/clock.dart';
@@ -153,6 +155,45 @@ void main() {
     await pull.pullChat(_chatId);
     check(await here('a1')).isNull();
   });
+
+  // As `machine_id` from Open WebUI 0.13.5 on, and as `terminal_id` on 0.13.4.
+  for (final key in ['machine_id', 'terminal_id']) {
+    test('leaves the terminal that the server keeps with the chat as `$key`, '
+        'also one chosen elsewhere meanwhile', () async {
+      Map<String, dynamic> there() =>
+          server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
+      Future<Object?> noted() async =>
+          assembleConversation(
+            await chat(),
+            await db.messagesDao.getForChat(_chatId),
+          ).metadata[kChatMachineMetadataKey];
+
+      var at = 6500;
+      void choose(String? terminal) => server.seedChat(
+        id: _chatId,
+        blob: {...there(), key: terminal},
+        createdAt: 100,
+        updatedAt: at++,
+      );
+
+      check(await noted()).isNull();
+      choose(null);
+      await pull.pullChat(_chatId);
+      check(await noted()).equals('');
+      choose('quay');
+      await pull.pullChat(_chatId);
+      check(await noted()).equals('quay');
+
+      choose('box');
+      await rename();
+      check(there()[key]).equals('box');
+      await pull.pullChat(_chatId);
+      check(await noted()).equals('box');
+      await rename();
+      check(there()[key]).equals('box');
+      check(saves).every((save) => save.not((it) => it.containsKey(key)));
+    });
+  }
 
   test('leaves the branch another device chose', () async {
     elsewhere((history, _) => history['currentId'] = 'a1');

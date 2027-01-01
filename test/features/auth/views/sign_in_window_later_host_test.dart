@@ -506,6 +506,36 @@ void main() {
       });
     }
 
+    testWidgets('the Hermes window says so when its page leads where it '
+        'doesn\'t go, and starts over', (tester) async {
+      await tester.pumpWidget(
+        rig.app(const HermesDashboardAuthPage(config: HermesConfig(baseUrl: url))),
+      );
+      await wait(tester);
+      Future<NavigationActionPolicy?> goTo(String to) async =>
+          view(tester).shouldOverrideUrlLoading!(
+            show(tester, _Controller()),
+            NavigationAction(
+              request: URLRequest(url: WebUri(to)),
+              isForMainFrame: true,
+            ),
+          );
+      check(await goTo('https://idp.example.org/authorize'))
+          .equals(NavigationActionPolicy.ALLOW);
+      await wait(tester, 1);
+      expect(find.byType(InAppWebView), findsOneWidget);
+
+      check(await goTo('http://127.0.0.1:8191/authorize'))
+          .equals(NavigationActionPolicy.CANCEL);
+      await wait(tester, 1);
+      expect(find.byType(InAppWebView), findsNothing);
+      expect(find.text('Hermes sign-in could not be loaded.'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.refresh));
+      await wait(tester);
+      expect(find.byType(InAppWebView), findsOneWidget);
+    });
+
     testWidgets('the LibreChat window\'s cookie read neither closes the page '
         'nor clears the next one\'s cookies', (tester) async {
       final held = hold();

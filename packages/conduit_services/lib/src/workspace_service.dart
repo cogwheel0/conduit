@@ -762,7 +762,8 @@ final class WorkspaceService {
     ) => value.hasValue ? map(value.requireValue) : const [];
     // Each picker is optional: a section the user may not read leaves its
     // picker empty. One that could not be read fails them all: an empty picker
-    // would say that the server has none.
+    // would say that the server has none. So do the base models in any case:
+    // everybody may read theirs, and no model is made without one.
     Future<AsyncValue<T>> load<T>(ProviderBase<AsyncValue<T>> provider) {
       forgetFailure(_container, provider);
       return AsyncValue.guard(() => readFirstAnswer(_container, provider));
@@ -777,7 +778,7 @@ final class WorkspaceService {
     ).wait;
     for (final read in [base, knowledge, tools, skills, functions]) {
       if (read case AsyncError(:final error, :final stackTrace)
-          when !refusedByServer(error)) {
+          when identical(read, base) || !refusedByServer(error)) {
         Error.throwWithStackTrace(error, stackTrace);
       }
     }
