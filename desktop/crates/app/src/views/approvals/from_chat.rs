@@ -2,7 +2,6 @@
 //! name, which opens it. Without it, a command of one chat reads as another's.
 
 use super::*;
-use crate::stores::ui_requests::named_chat;
 
 impl ApprovalsView {
     /// The chat `top` came from, by its id and name, where that is to be said.

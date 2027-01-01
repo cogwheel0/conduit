@@ -455,25 +455,20 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
             ),
           ),
           const SizedBox(height: Spacing.sm),
-          Row(
+          ConduitButtonRow.equal(
             children: [
-              Expanded(
-                child: ConduitButton(
-                  text: l10n.back,
-                  isSecondary: true,
-                  onPressed: () => setState(() {
-                    _preview = null;
-                    _error = null;
-                  }),
-                ),
+              ConduitButton(
+                text: l10n.back,
+                isSecondary: true,
+                onPressed: () => setState(() {
+                  _preview = null;
+                  _error = null;
+                }),
               ),
-              const SizedBox(width: Spacing.sm),
-              Expanded(
-                child: ConduitButton(
-                  key: const Key('direct-mcp-content-insert'),
-                  text: l10n.directMcpContentInsert,
-                  onPressed: () => Navigator.of(context).pop(preview),
-                ),
+              ConduitButton(
+                key: const Key('direct-mcp-content-insert'),
+                text: l10n.directMcpContentInsert,
+                onPressed: () => Navigator.of(context).pop(preview),
               ),
             ],
           ),
@@ -608,28 +603,23 @@ class _DirectMcpPromptArgumentsFormState
               ),
             ),
           ),
-          Row(
+          ConduitButtonRow.equal(
             children: [
-              Expanded(
-                child: ConduitButton(
-                  text: l10n.cancel,
-                  isSecondary: true,
-                  onPressed: widget.onCancel,
-                ),
+              ConduitButton(
+                text: l10n.cancel,
+                isSecondary: true,
+                onPressed: widget.onCancel,
               ),
-              const SizedBox(width: Spacing.sm),
-              Expanded(
-                child: ConduitButton(
-                  text: l10n.continueAction,
-                  onPressed: () {
-                    if (!_formKey.currentState!.validate()) return;
-                    widget.onSubmit({
-                      for (final entry in _controllers.entries)
-                        if (entry.value.text.isNotEmpty)
-                          entry.key: entry.value.text,
-                    });
-                  },
-                ),
+              ConduitButton(
+                text: l10n.continueAction,
+                onPressed: () {
+                  if (!_formKey.currentState!.validate()) return;
+                  widget.onSubmit({
+                    for (final entry in _controllers.entries)
+                      if (entry.value.text.isNotEmpty)
+                        entry.key: entry.value.text,
+                  });
+                },
               ),
             ],
           ),

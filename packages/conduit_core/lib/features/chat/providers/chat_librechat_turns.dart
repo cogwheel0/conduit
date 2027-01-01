@@ -528,6 +528,7 @@ Future<void> _runLibreChatTurn(
   String? pendingTitle;
   String? latestTitle;
   // A followed generation is already the server's.
+  var taken = following;
   final admitted = Completer<void>();
   if (following) admitted.complete();
   void refuseAdmission(Object error, [StackTrace? stackTrace]) {
@@ -924,9 +925,11 @@ Future<void> _runLibreChatTurn(
     if (conversationId != null &&
         runRef.read(activeLibreChatAccountProvider)?.id == run.accountId) {
       unawaited(
-        _pullLibreChatConversation(
+        _keepLibreChatConversation(
           runRef.read(libreChatSyncEngineProvider),
           conversationId,
+          sleep,
+          taken: taken,
         ),
       );
     }
@@ -956,6 +959,7 @@ Future<void> _runLibreChatTurn(
         case LibreChatTurnStarted(:final generation):
           run.generationCreatedAt = generation.createdAt;
           bindConversation(generation.conversationId);
+          taken = true;
           if (!admitted.isCompleted) admitted.complete();
           if (run._stopRequested) unawaited(registry.stop(run));
         case LibreChatTurnCreated(:final userMessage):
@@ -1104,24 +1108,6 @@ Future<void> _listLibreChatChat(
   }
 }
 
-/// Fetches [conversationId] into the LibreChat database, after a turn ended.
-Future<bool> _pullLibreChatConversation(
-  LibreChatSyncEngine? engine,
-  String conversationId,
-) async {
-  try {
-    return await engine?.pullChat(conversationId) ?? false;
-  } catch (error, stackTrace) {
-    DebugLogger.error(
-      'pull-after-turn-failed',
-      scope: 'librechat/turn',
-      error: error,
-      stackTrace: stackTrace,
-    );
-    return false;
-  }
-}
-
 /// [messages] with the live LibreChat run of [conversation] put back: its
 /// user message, and its reply as the run last showed it.
 List<ChatMessage> _restoreLiveLibreChatRunState(
@@ -1225,7 +1211,9 @@ Future<(Map<String, dynamic>? status, bool readAgain)> _lookAtLibreChatReply(
       (tail.role == 'user' ||
           tail.metadata?[kLibreChatUnfinishedReplyKey] == true);
   if (!half || read[chatId] == tail.id) return (null, false);
-  if (await _pullLibreChatConversation(engine, chatId)) read[chatId] = tail.id;
+  if (await _pullLibreChatConversation(engine, chatId) == true) {
+    read[chatId] = tail.id;
+  }
   return (null, true);
 }
 

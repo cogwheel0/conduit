@@ -44,7 +44,7 @@ use crate::views::librechat_sign_in::{LibreChatSignInEvent, LibreChatSignInView}
 use crate::views::onboarding::{OnboardingView, Step};
 use crate::views::sign_in::SignInView;
 use crate::views::status::{reconnect_banner, status_screen};
-use crate::views::toasts::toast_overlay;
+use crate::views::toasts::toast_dock;
 
 /// The content column's width.
 pub const COLUMN: f32 = 460.;
@@ -206,11 +206,13 @@ impl SetupWindow {
                 if window.is_window_active() {
                     crate::sync_keyboard_access(cx);
                 }
+                crate::desktop::seen_changed(cx);
             }),
         ];
         let form = sign_in.downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             let _ = form.update(cx, |form, cx| form.window_closes(cx));
+            crate::desktop::seen_changed(cx);
             true
         });
         let focus = cx.focus_handle();
@@ -281,6 +283,12 @@ impl SetupWindow {
         if !self.fit.shown.get() {
             lay_out(window, cx);
         }
+    }
+
+    /// The chat whose question's card the window shows.
+    pub fn card_chat(&self, cx: &App) -> Option<String> {
+        let (_, blocked) = self.status(cx);
+        (!blocked).then(|| self.approvals.read(cx).card_chat(cx))?
     }
 
     /// The route, as the window shows it.
@@ -617,7 +625,9 @@ impl Render for SetupWindow {
                 .pb(px(12.))
                 .child(self.approvals.clone())
         });
-        let toasts = toast_overlay(&self.stores.toasts, window, cx);
+        // Between the two, in the layout: over no button of either.
+        let toasts =
+            toast_dock(&self.stores.toasts, 4., window, cx).map(|d| d.flex_none().px(px(20.)));
         // A click on no control focuses the window itself: named, so
         // VoiceOver says where focus went rather than the whole window.
         div()
@@ -645,8 +655,8 @@ impl Render for SetupWindow {
             .flex_col()
             .bg(grouped_tones(cx.conduit()).0)
             .child(div().flex_1().min_h_0().child(content))
-            .children(approvals)
             .children(toasts)
+            .children(approvals)
             .children(banner)
     }
 }
@@ -1155,5 +1165,84 @@ mod card_tests {
         assert!(vcx.debug_bounds("approval-card").is_some());
         assert!(vcx.debug_bounds("approval-chat").is_none());
         assert!(!said(vcx).contains("New Chat"));
+    }
+
+    /// The approval whose card stands under the sign-in form says nothing more in that
+    /// window; with the app behind another it alerts. Another chat's, behind that card,
+    /// has its notice, over neither the form nor the card.
+    #[gpui_kit::test]
+    fn a_notice_covers_nothing_and_repeats_no_card(cx: &mut TestAppContext) {
+        use crate::desktop::{Front, alerts};
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::NotificationsRoute>(|p| {
+            let surface = match (p["viewing"] == true, p["foreground"] == true) {
+                (true, _) => "suppressed",
+                (_, true) => "banner",
+                _ => "system",
+            };
+            Ok(json!({"surface": surface, "cue": false, "systemSound": false}))
+        });
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            crate::install_state_for_test(stores.clone(), cx);
+            stores
+        });
+        (stores.session).update(cx, |s, cx| s.preview_route(Some(Route::SignIn), cx));
+        (stores.connection).update(cx, |c, _| c.set_starting_for_test());
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| SetupWindow::new(s, window, cx));
+        vcx.simulate_resize(gpui_kit::size(px(640.), px(640.)));
+        let v = view.clone();
+        let active = |app_active: bool, vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| {
+                cx.set_global(Front {
+                    app_active,
+                    ..Front::default()
+                })
+            })
+        };
+        active(true, vcx);
+        vcx.update(|window, cx| {
+            let handle = window.window_handle();
+            cx.global_mut::<crate::AppState>().setup_window = Some((handle, v));
+            window.activate_window();
+        });
+        let ask = |id: &str, chat: &str, vcx: &mut VisualTestContext| {
+            let request = asks(id, chat);
+            let asked = request.clone();
+            (stores.ui_requests).update(vcx, |u, cx| u.on_request(asked, cx));
+            vcx.update(|_, cx| alerts::asked(&request, cx));
+            (vcx.executor()).advance_clock(crate::shell::notify::WAITING_GRACE);
+            settle(vcx);
+        };
+        let notices = |vcx: &mut VisualTestContext| -> Vec<String> {
+            let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+            toasts.into_iter().filter_map(|t| t.about).collect()
+        };
+        ask("r1", "local:hermes_s1", vcx);
+        assert_eq!(daemon.calls::<methods::NotificationsRoute>().len(), 1);
+        assert!(vcx.debug_bounds("approval-card").is_some());
+        assert_eq!(notices(vcx), Vec::<String>::new());
+
+        ask("r2", "local:hermes_s2", vcx);
+        assert_eq!(notices(vcx), ["waiting:local:hermes_s2"]);
+        let page = view.read_with(vcx, |v, _| v.scroll.bounds());
+        let notice = vcx.debug_bounds("toast").expect("the notice");
+        let card = vcx.debug_bounds("approval-card").expect("the card");
+        assert!(
+            page.bottom() <= notice.top() && notice.bottom() <= card.top(),
+            "{page:?} {notice:?} {card:?}"
+        );
+
+        active(false, vcx);
+        vcx.deactivate_window();
+        vcx.run_until_parked();
+        vcx.executor().advance_clock(alerts::LEAVING_SETTLES);
+        vcx.run_until_parked();
+        let calls = daemon.calls::<methods::NotificationsRoute>();
+        assert_eq!(calls.len(), 3);
+        assert!(calls[2]["viewing"] != true && calls[2]["foreground"] != true);
     }
 }

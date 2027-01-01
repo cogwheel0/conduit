@@ -290,7 +290,9 @@ void main() {
       // Its first read is out, and each later one waits for its own word.
       final first = Completer<void>();
       final second = Completer<void>();
-      owui.holdChatReads = first.future;
+      owui.chats
+        ..chatReadAsked = Completer<void>()
+        ..holdChatReads = first;
       final ends = askedElsewhere();
       ({bool answering, bool stop}) told() {
         final last = heard(ConduitEvents.queueChanged).last.payload;
@@ -304,6 +306,8 @@ void main() {
       expect(told(), (answering: true, stop: true));
       final asked = await clock.during(turns.queueRead(chatId));
       expect((asked.answering, asked.stop), (true, true));
+      // The windows are told before it is asked for: it is the one held here.
+      await clock.during(owui.chats.chatReadAsked.future);
       expect(heard(ConduitEvents.turnStarted), isEmpty);
 
       if (stopped) {
@@ -312,7 +316,7 @@ void main() {
         while (owui.chats.stopped.isEmpty) {
           await pumpEventQueue();
         }
-        owui.holdChatReads = null;
+        owui.chats.holdChatReads = null;
         first.complete();
         await clock.during(stop);
         expect(owui.chats.stopped, isNotEmpty);
@@ -323,7 +327,7 @@ void main() {
       }
 
       // The chat is here with the answer's first words; what follows it still reads.
-      owui.holdChatReads = second.future;
+      owui.chats.holdChatReads = second;
       first.complete();
       ChatDetail? chat;
       while (chat?.messages.last.id != answerId()) {
@@ -342,7 +346,7 @@ void main() {
       await started();
       // Its end is heard at once, and the chat is read late once more.
       final last = Completer<void>();
-      owui.holdChatReads = last.future;
+      owui.chats.holdChatReads = last;
       ends.complete();
       await pumpEventQueue();
       owui.chats
@@ -355,7 +359,7 @@ void main() {
         () => heard(ConduitEvents.chatsChanged).length > 1,
       );
       await clock.during(pumpEventQueue(times: 200));
-      owui.holdChatReads = null;
+      owui.chats.holdChatReads = null;
       last.complete();
       await clock.during(syncAtRest(runtime));
       expect(
@@ -412,7 +416,10 @@ void main() {
         ..holdChatReads = read;
       final ends = owui.chats.runElsewhere(chatId);
       owui.chats.chatActive(chatId, active: true, by: by);
+      // A sync can read the chat before the news is here: that is waited for.
+      await answering();
       await clock.during(owui.chats.chatReadAsked.future);
+      await pumpEventQueue();
       expect(
         heard(ConduitEvents.queueChanged).any((e) => e.payload['stop'] == true),
         by == 'user-ada',

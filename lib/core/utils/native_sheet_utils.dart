@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/release_notes/utils/release_point.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, Uint8List, defaultTargetPlatform, immutable;
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -146,10 +147,12 @@ NativeSheetDetailConfig buildNativeReleaseNotesDetail(
             kind: NativeSheetItemKind.readOnlyText,
             value: note.intro,
           ),
-          for (var index = 0; index < note.bullets.length; index++)
+          for (final (index, (:title, :body))
+              in note.bullets.map(splitReleasePoint).indexed)
             NativeSheetItemConfig(
               id: 'release-note:${note.version}:$index',
-              title: note.bullets[index],
+              title: title,
+              subtitle: body.isEmpty ? null : body,
               sfSymbol: _releaseNoteSymbol(note.iconNameForBullet(index)),
               iconAsset: note.iconNameForBullet(index) == 'hermes'
                   ? 'assets/icons/hermes_agent.png'

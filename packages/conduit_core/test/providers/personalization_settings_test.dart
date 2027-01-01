@@ -288,6 +288,33 @@ void main() {
       check(shown.pinnedModelIds).deepEquals(['model-house']);
     });
 
+    test('a pin the server has is there, though the device refuses its copy',
+        () async {
+      final server = FakeUserSettingsServer(<String, dynamic>{
+        'ui': <String, dynamic>{},
+      });
+      final api = ApiService(
+        serverConfig: _serverConfig,
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      )..dio.httpClientAdapter = server;
+      addTearDown(api.dispose);
+      final container = _container(
+        api: api,
+        appSettings: const AppSettings(),
+        activeServer: _serverConfig,
+        keepsPins: false,
+      );
+      addTearDown(container.dispose);
+      await container.read(personalizationSettingsProvider.future);
+      await container
+          .read(personalizationSettingsProvider.notifier)
+          .togglePinnedModel('oak');
+      check(container.read(effectivePinnedModelIdsProvider)).deepEquals(['oak']);
+      check(server.settings['ui'] as Map<String, dynamic>)
+          .deepEquals({'pinnedModels': ['oak']});
+    });
+
     test('a write whose read back fails keeps the defaults shown', () async {
       final server =
           FakeUserSettingsServer(<String, dynamic>{
@@ -606,11 +633,13 @@ ProviderContainer _container({
   required ApiService api,
   required AppSettings appSettings,
   required ServerConfig activeServer,
+  bool keepsPins = true,
 }) => ProviderContainer(
   overrides: _overrides(
     api: api,
     appSettings: appSettings,
     activeServer: activeServer,
+    keepsPins: keepsPins,
   ),
 );
 
@@ -618,22 +647,25 @@ List<Override> _overrides({
   required ApiService api,
   required AppSettings appSettings,
   required ServerConfig activeServer,
+  bool keepsPins = true,
 }) => [
   apiServiceProvider.overrideWithValue(api),
-  appSettingsProvider.overrideWith(() => _TestAppSettingsNotifier(appSettings)),
+  appSettingsProvider.overrideWith(() => _TestAppSettingsNotifier(appSettings, keepsPins)),
   activeServerProvider.overrideWith((ref) => activeServer),
 ];
 
 class _TestAppSettingsNotifier extends AppSettingsNotifier {
-  _TestAppSettingsNotifier(this._initial);
+  _TestAppSettingsNotifier(this._initial, [this._keepsPins = true]);
 
   final AppSettings _initial;
+  final bool _keepsPins;
 
   @override
   AppSettings build() => _initial;
 
   @override
   Future<void> setPinnedModels(List<String> modelIds) async {
+    if (!_keepsPins) throw StateError('full');
     state = state.copyWith(
       pinnedModels: SettingsService.sanitizePinnedModels(modelIds),
     );

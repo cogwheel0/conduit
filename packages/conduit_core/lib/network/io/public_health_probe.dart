@@ -27,6 +27,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:collection/collection.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/utils/steady_stopwatch.dart';
 import 'package:meta/meta.dart';
 
@@ -263,7 +264,7 @@ bool requestUsesServerConnectivityOrigin(Uri request, Uri? server) {
     return false;
   }
   return request.scheme.toLowerCase() == server.scheme.toLowerCase() &&
-      request.host.toLowerCase() == server.host.toLowerCase() &&
+      sameNetworkHost(request.host, server.host) &&
       request.port == server.port;
 }
 

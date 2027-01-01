@@ -78,7 +78,7 @@ class ShowPinnedNotifier extends Notifier<bool> {
   Future<void> set(bool value) async {
     state = value;
     try {
-      await PreferencesStore.put(PreferenceKeys.drawerShowPinned, value);
+      await PreferencesStore.putOrKeep(PreferenceKeys.drawerShowPinned, value);
     } catch (_) {
       if (ref.mounted) state = build();
       rethrow;
@@ -107,7 +107,7 @@ class ShowFoldersNotifier extends Notifier<bool> {
   Future<void> set(bool value) async {
     state = value;
     try {
-      await PreferencesStore.put(PreferenceKeys.drawerShowFolders, value);
+      await PreferencesStore.putOrKeep(PreferenceKeys.drawerShowFolders, value);
     } catch (_) {
       if (ref.mounted) state = build();
       rethrow;
@@ -136,7 +136,7 @@ class ShowRecentNotifier extends Notifier<bool> {
   Future<void> set(bool value) async {
     state = value;
     try {
-      await PreferencesStore.put(PreferenceKeys.drawerShowRecent, value);
+      await PreferencesStore.putOrKeep(PreferenceKeys.drawerShowRecent, value);
     } catch (_) {
       if (ref.mounted) state = build();
       rethrow;
@@ -187,7 +187,7 @@ class HermesShowBotsNotifier extends Notifier<bool> {
   Future<void> set(bool value) async {
     state = value;
     try {
-      await PreferencesStore.put(PreferenceKeys.hermesShowBots, value);
+      await PreferencesStore.putOrKeep(PreferenceKeys.hermesShowBots, value);
     } catch (_) {
       if (ref.mounted) state = build();
       rethrow;

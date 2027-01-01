@@ -7784,6 +7784,11 @@
     }
   },
   "hermesShowScheduledRunsAction": "Zobrazit",
+  "hermesGroupByProject": "Seskupit podle projektu",
+  "hermesGroupByProjectDescription": "Vaše chaty Hermes se zobrazují pod projektem, do kterého patří.",
+  "hermesGroupByProjectNeedsGateway": "Vyžaduje připojení Desktop Gateway.",
+  "hermesNoProject": "Bez projektu",
+  "hermesProjectsTooOld": "Aktualizujte Hermes, abyste mohli chaty seskupovat podle projektu.",
   "voiceCallLibreChatUnavailable": "Hlasové hovory nejsou v chatech LibreChat k dispozici.",
   "voiceCallModelRequired": "Před zahájením hlasového hovoru vyberte model.",
   "@voiceCallModelRequired": {"description": "Why a voice call can't start: no model is chosen."},

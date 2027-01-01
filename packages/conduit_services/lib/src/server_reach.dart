@@ -14,10 +14,7 @@ import 'package:conduit_core/providers/server_version_warning_controller.dart';
 import 'package:conduit_core/services/api_service.dart'
     show ApiService, HealthCheckResult;
 import 'package:conduit_core/services/connectivity_service.dart'
-    show
-        ConnectivityStatus,
-        connectivityServiceProvider,
-        connectivityStatusProvider;
+    show ServerStanding, connectivityServiceProvider, serverStandingProvider;
 import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
@@ -34,7 +31,7 @@ import 'tailscale_refusal_error.dart';
 /// answer: whatever the server answers it tells the core that it is back.
 final class ServerReach {
   ServerReach(this._container, this._changed) {
-    _online = _container.listen(connectivityStatusProvider, (_, _) {
+    _standing = _container.listen(serverStandingProvider, (_, _) {
       _looking = _found = null;
       _changed(_container.read(openWebUiRouteResolverProvider).serverId);
     });
@@ -42,14 +39,14 @@ final class ServerReach {
 
   final ProviderContainer _container;
   final void Function(String? serverId) _changed;
-  late final ProviderSubscription<ConnectivityStatus> _online;
+  late final ProviderSubscription<ServerStanding> _standing;
 
   /// The look behind an answer that is under way, and the last one that found
   /// something, since the server went.
   _LookBehind? _looking;
   _LookBehind? _found;
 
-  void dispose() => _online.close();
+  void dispose() => _standing.close();
 
   /// The state of the server [api] asks for [account], whose id is [activeId]:
   /// looked at, or at once what is known of one the core found out of reach.

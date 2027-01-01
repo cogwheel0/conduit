@@ -153,10 +153,20 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
     },
   );
 
-  /// Turns automatic updates on or off for every account.
+  int _asked = 0;
+
+  /// Turns automatic updates on or off for every account. Off counts at once, on
+  /// only once it is stored: nothing is updated on a yes that the device refused.
   Future<void> setAutomatic(bool value) async {
-    state = state.copyWith(automatic: value);
-    await _settings.setAutoUpdatePlugins(value);
+    final asked = ++_asked;
+    if (!value) state = state.copyWith(automatic: false);
+    try {
+      await _settings.setAutoUpdatePlugins(value);
+    } finally {
+      if (ref.mounted && asked == _asked) {
+        state = state.copyWith(automatic: _settings.autoUpdatePlugins);
+      }
+    }
   }
 
   /// Whether [scope] has an update that did not finish and was not tried in
