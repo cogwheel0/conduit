@@ -266,7 +266,7 @@ class OutboxStatus {
 /// op can never exist without its rows (REQ §7.2.1). Drift nesting makes the
 /// `transaction()`-wrapped claim/mark helpers safe to call standalone too.
 @DriftAccessor(tables: [OutboxOps])
-class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
+class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin, LastingWatches {
   OutboxDao(super.db);
 
   /// Bounds each claim query so a large offline outbox is scanned in chunks
@@ -754,7 +754,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// it follow it; with no such op, every live one is held up for good behind
   /// a parked op, which only a manual retry moves, or a newer update of a
   /// refused one's chat.
-  Stream<bool> watchWaitingToBeSent() {
+  Stream<bool> watchWaitingToBeSent() => lastingWatch(_watchWaitingToBeSent);
+
+  Stream<bool> _watchWaitingToBeSent() {
     return (select(outboxOps)
           ..where(
             (t) => t.status.isIn(const [

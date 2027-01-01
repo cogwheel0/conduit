@@ -18,7 +18,7 @@ use conduit_protocol::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, FontWeight, Role, SharedString, Subscription,
+    AnyElement, App, AsyncApp, Context, Entity, FontWeight, Role, SharedString, Subscription, Task,
     WeakEntity, Window, div, px, relative,
 };
 
@@ -46,6 +46,8 @@ pub struct EventSheet {
     pub detail: Option<CalendarEventDetail>,
     /// Reading the event failed.
     pub load_error: Option<RpcError>,
+    /// The newest read: one begun before it has nothing to say any more.
+    loading: Option<Task<()>>,
     /// The last change was refused: what to say.
     pub failure: Option<String>,
     /// The event and its answer are the opening account's: the sheet closes
@@ -61,39 +63,44 @@ impl EventSheet {
             key,
             detail: None,
             load_error: None,
+            loading: None,
             failure: None,
             _account: account,
         };
-        this.load(window, cx);
+        let _ = window;
+        this.load(cx);
         this
     }
 
-    fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load(&mut self, cx: &mut Context<Self>) {
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<methods::CalendarEvent>(&CalendarItemRef {
             key: self.key.clone(),
         });
-        let _ = window;
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |s, cx| {
-                match result {
-                    Ok(mut detail) => {
-                        let calendar = s.stores.calendar.read(cx);
-                        if let Some(answer) = calendar.answering(&s.key) {
-                            detail.item.answer = Some(answer.into());
+        self.loading = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    match result {
+                        Ok(mut detail) => {
+                            let calendar = s.stores.calendar.read(cx);
+                            if let Some(answer) = calendar.answering(&s.key) {
+                                detail.item.answer = Some(answer.into());
+                            }
+                            s.detail = Some(detail);
+                            s.load_error = None;
                         }
-                        s.detail = Some(detail);
+                        Err(e) => {
+                            log::warn!("calendar.event: {e}");
+                            // What showed before can be what was refused.
+                            s.detail = None;
+                            s.load_error = Some(e);
+                        }
                     }
-                    Err(e) => {
-                        log::warn!("calendar.event: {e}");
-                        s.load_error = Some(e);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+                    cx.notify();
+                });
+            }),
+        );
     }
 
     /// An answer is on its way, from this sheet or an earlier one of the event.

@@ -154,6 +154,27 @@ Future<void> _whileStored(
   }
 }
 
+/// Has the server take the order of chat [chatId] first, where it has questions
+/// in a loop still that were put back here: what it is asked next goes by its
+/// own copy. Asks for nothing in any other chat. Refused, or not taken within
+/// five seconds (no such limit with [untilOver]), the caller goes on all the
+/// same, and nothing waits for it.
+Future<void> sendQuestionsPutBack(
+  dynamic ref,
+  AppDatabase? db,
+  String chatId, {
+  bool untilOver = false,
+}) async {
+  try {
+    if (db == null || !await db.messagesDao.serverHasLoop(chatId)) return;
+    final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+    final saved = engine.saveNowForDatabase(db, chatId);
+    await (untilOver ? saved : saved.timeout(const Duration(seconds: 5)));
+  } on Object catch (error) {
+    DebugLogger.error('put-back-not-sent', scope: 'chat/sync', error: error);
+  }
+}
+
 /// How long [_requireServerHasChat] waits for a chat to be made.
 const Duration _chatCreationWait = Duration(seconds: 10);
 

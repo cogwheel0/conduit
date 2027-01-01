@@ -11,6 +11,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart' show noteLocksProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -185,6 +186,58 @@ void main() {
       api.dispose();
       await db.close();
     }
+  });
+
+  test('what the server says of a note is stored once a send of the note is '
+      'over', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final api = _HeldNote();
+    addTearDown(api.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        apiServiceProvider.overrideWithValue(api),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'ada',
+            username: 'ada',
+            email: 'ada@example.test',
+            role: 'user',
+          ),
+        ),
+        isOnlineProvider.overrideWithValue(true),
+        syncEngineProvider.overrideWith(_Engine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    await db
+        .into(db.notes)
+        .insert(
+          NotesCompanion.insert(
+            id: 'tides',
+            title: 'As it was',
+            createdAt: 1,
+            updatedAt: 1,
+            serverUpdatedAt: const Value(1),
+            rawExtra: const Value('{"user_id":"ada"}'),
+          ),
+        );
+    final opened = container.read(noteByIdProvider('tides').future);
+    await api.read.future;
+    final sent = Completer<void>();
+    final sending = container
+        .read(noteLocksProvider)
+        .runExclusive('tides', () => sent.future);
+    api.go.complete();
+    await pumpEventQueue();
+    check((await db.notesDao.getNote('tides'))!.title).equals('As it was');
+
+    sent.complete();
+    await sending;
+    check((await opened)?.title).equals('Tide times');
+    check((await db.notesDao.getNote('tides'))!.title).equals('Tide times');
   });
 
   test('a note made here is the stored one, and no server is asked for its '

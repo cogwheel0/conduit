@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,18 +57,23 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     with HoldsOpen {
   CalendarEventDetail _detail = CalendarEventDetail.skipped;
   CalendarEventModel? _fresh;
+
+  /// The event as the agenda has it: with a change that was refused since, as it
+  /// was before.
+  late CalendarEventModel _listed = widget.event;
   final _replies = CalendarReplies();
   bool _fetchingForEdit = false;
+  bool _changing = false;
   String? _error;
 
   CalendarAgenda get _notifier => ref.read(calendarAgendaProvider.notifier);
-  CalendarEventModel get _event => _fresh ?? widget.event;
+  CalendarEventModel get _event => _fresh ?? _listed;
 
   @override
   bool get holdsOpen => _state.busy;
 
   CalendarEventState get _state => CalendarEventState(
-    event: widget.event,
+    event: _listed,
     fresh: _fresh,
     detail: _detail,
     data: _notifier.agendaOf(widget.owner),
@@ -77,10 +84,28 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
   @override
   void initState() {
     super.initState();
+    _changing = _notifier.isChanging(widget.event.id);
     if (_state.shouldFetch) {
       _detail = CalendarEventDetail.loading;
       _loadDetail();
     }
+  }
+
+  /// Read while a change of it was on its way, the event is read again after: it
+  /// can have been refused.
+  void _followChange() {
+    final changing = _notifier.isChanging(widget.event.id);
+    if (_changing && !changing) {
+      final items = _notifier.agendaOf(widget.owner)?.items;
+      _listed =
+          items
+              ?.whereType<CalendarEventModel>()
+              .where((event) => event.key == widget.event.key)
+              .firstOrNull ??
+          _listed;
+      if (_state.shouldFetch) unawaited(_loadDetail());
+    }
+    _changing = changing;
   }
 
   /// Refreshes from the event's own record. A refusal keeps only what the agenda
@@ -100,12 +125,20 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     } on DioException catch (error) {
       if (!mounted) return;
       final status = error.response?.statusCode;
-      setState(() => _detail = CalendarEventDetail.failure(status));
+      // What was read before can be what was refused.
+      setState(() {
+        _fresh = null;
+        _detail = CalendarEventDetail.failure(status);
+      });
       if (_detail.refreshAgenda) _notifier.refresh(owner: widget.owner);
     } catch (_) {
       // The account changed or the calendar became unavailable: nothing here
       // may be shown as fresh, and the actions refuse on their own.
-      if (mounted) setState(() => _detail = CalendarEventDetail.failed);
+      if (!mounted) return;
+      setState(() {
+        _fresh = null;
+        _detail = CalendarEventDetail.failed;
+      });
     }
   }
 
@@ -213,6 +246,7 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     final theme = context.conduitTheme;
     final zone = ref.watch(calendarZoneProvider);
     final agenda = ref.watch(calendarAgendaProvider);
+    ref.listen(calendarAgendaProvider, (_, _) => _followChange());
     final state = _state;
     final calendar = state.calendar;
     final shown = state.shown;

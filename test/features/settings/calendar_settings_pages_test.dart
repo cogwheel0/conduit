@@ -626,9 +626,41 @@ void main() {
       await rig.change(delete.id, true);
       await rig.open(calendarMonthPageId);
 
-      final ids = rig.rows(calendarMonthPageId).map((row) => row.id);
-      expect(rig.titles(calendarMonthPageId), contains(_l10n.calendarStale));
-      expect(ids, contains(calendarRetryRowId));
+      final month = rig.page(calendarMonthPageId);
+      expect(month.notice?.title, _l10n.calendarStale);
+      expect(month.notice?.rowActions.single.id, calendarRetryRowId);
+    });
+
+    testWidgets("that the month may be out of date moves none of the day's "
+        'events as it comes and goes, and is read out', (tester) async {
+      final rig = await _open(tester);
+      await rig.open(calendarMonthPageId);
+      List<String> shown() {
+        final page = rig.page(calendarMonthPageId);
+        return [
+          for (final row in page.shownItems) row.id,
+          for (final section in page.shownSections) ...[
+            '-- ${section.title}',
+            for (final row in section.items) row.id,
+          ],
+        ];
+      }
+
+      final before = shown();
+      expect(before, contains(startsWith(calendarEventPagePrefix)));
+      expect(rig.page(calendarMonthPageId).announcement, isNull);
+
+      rig.wire.failAgenda = true;
+      await rig.change(calendarRetryRowId, true);
+      final stale = rig.page(calendarMonthPageId);
+      expect(stale.announcement, _l10n.calendarStale);
+      expect(stale.notice?.title, _l10n.calendarStale);
+      expect(shown(), before);
+
+      rig.wire.failAgenda = false;
+      await rig.change(stale.notice!.rowActions.single.id, true);
+      expect(rig.page(calendarMonthPageId).notice, isNull);
+      expect(shown(), before);
     });
 
     testWidgets('a delete that lands after Settings closed leaves the next '

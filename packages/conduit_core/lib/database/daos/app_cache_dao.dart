@@ -13,7 +13,7 @@ const String kChatConnectionKeyPrefix = 'chat.connection.v1:';
 /// caches: local user, avatar, backend config, tools, default model, models).
 @DriftAccessor(tables: [AppCache])
 class AppCacheDao extends DatabaseAccessor<AppDatabase>
-    with _$AppCacheDaoMixin {
+    with _$AppCacheDaoMixin, LastingWatches {
   AppCacheDao(super.db);
 
   Future<String?> getValue(String key) async {

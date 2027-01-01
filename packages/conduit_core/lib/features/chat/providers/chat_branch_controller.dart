@@ -170,7 +170,7 @@ ChatBranchService _chatBranchServiceFor(
       debugLabel: 'chat.branchGraph',
     ),
     rowsParseOffload: (response) => workerManager.schedule(
-      parseChatRowsWorker,
+      parsePulledChatWorker,
       response,
       debugLabel: 'chat.branchEnvelopeRows',
     ),
@@ -336,6 +336,8 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);
   }
   _requireBranchMutationContext(ref, token);
+  await sendQuestionsPutBack(ref, database, conversation.id);
+  _requireBranchMutationContext(ref, token);
 
   final answerers = await _answerersOf(ref, token);
   final outcome = await branches.forkAt(
@@ -423,6 +425,8 @@ Future<String> cloneChatOnServer(
   if (!await allowedNow(ref.read, openWebUiChatImportAllowedProvider)) {
     throw const ChatBranchException(ChatBranchFailure.forkForbidden);
   }
+  _requireBranchMutationContext(ref, token);
+  await sendQuestionsPutBack(ref, database, conversation.id);
   _requireBranchMutationContext(ref, token);
   try {
     await (ref.read(syncEngineProvider.notifier) as SyncEngine)

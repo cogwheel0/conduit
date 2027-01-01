@@ -17,11 +17,11 @@ import 'package:conduit_core/models/backend_config.dart'
 import 'package:conduit_core/models/chat_handoff.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/socket_health.dart';
-
-import '../network/conduit_user_agent.dart';
-
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import '../network/conduit_user_agent.dart';
+import 'connectivity_service.dart';
+import 'server_tls_http_client_factory.dart';
 import 'socket_tls_override.dart';
 
 part 'socket_service_forms.dart';
@@ -1665,7 +1665,7 @@ class SocketService {
     // Emit health update
     _emitHealthUpdate();
     _runPendingForcedConnectBestEffort(reason: 'disconnected');
-    if (reason == 'io server disconnect') _reconnectAfterServerClose();
+    _endedWith(reason);
   }
 
   /// Starts the heartbeat timer to keep the connection alive.

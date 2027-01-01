@@ -162,8 +162,11 @@ final class RiverpodTerminalControllerGateway
       _read(terminalConnectionStateProvider);
 
   @override
-  Future<void> selectServer(TerminalServerInfo server) =>
-      _read(terminalSelectionControllerProvider).select(server);
+  Future<void> selectServer(TerminalServerInfo server) async {
+    // Asked for while a page is being drawn, too, when no provider may change.
+    await null;
+    await _read(terminalSelectionControllerProvider).select(server);
+  }
 
   @override
   bool get currentPathChosen =>

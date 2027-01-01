@@ -310,6 +310,9 @@ class PushSync {
 
   // ---- updateChat (§3.iii + §7.2) ----
 
+  /// The `opSeq` of a save that no op asked for.
+  static const int notQueued = -1;
+
   /// Rebuild the message history and edited fields under the chat lock.
   /// The drainer passes the claimed op's edits. Another update may be
   /// waiting by the time this push acquires the lock.
@@ -521,7 +524,25 @@ class PushSync {
           chatId,
           but: {...leftOut, ...textless},
         );
-        final answer = await meanwhile.out(client.updateChat(chatId, blob));
+        final Map<String, dynamic>? answer;
+        try {
+          answer = await meanwhile.out(client.updateChat(chatId, blob));
+        } catch (_) {
+          // What nobody changed here is known by the copy it came from again:
+          // whether the save arrived, the next one sees by comparing. Without
+          // its text, which may have.
+          try {
+            final here = await meanwhile.unchanged();
+            await _db.messagesDao.noteServerCopy(chatId, {
+              for (final row in messages)
+                if (!row.dirty && here.ids.contains(row.id))
+                  row.id: ?row.serverPrint?.split('\n').first,
+            }, rowsKept: true);
+          } catch (_) {
+            // The store is closing: the save's own failure is the one to tell.
+          }
+          rethrow;
+        }
         saved |= answer != null;
         textUnread = answer == null ? const {} : textless;
         if (textUnread.isEmpty) return answer;

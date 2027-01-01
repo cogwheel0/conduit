@@ -436,13 +436,15 @@ List<Override> _onQuay(_SkillApi api) => [
   terminalSkillsSupportedProvider.overrideWithValue(true),
   terminalServiceProvider.overrideWithValue(TerminalService(api)),
   selectedTerminalIdProvider.overrideWithValue('quay'),
-  terminalSelectedServerProvider.overrideWith(
-    (ref) async => TerminalServerInfo(
-      kind: TerminalServerKind.system,
-      selectionId: 'quay',
-      baseUrl: Uri.parse('https://example.com/api/v1/terminals/quay'),
-      systemServerId: 'quay',
-    ),
+  terminalAvailableServersProvider.overrideWith(
+    (ref) async => [
+      TerminalServerInfo(
+        kind: TerminalServerKind.system,
+        selectionId: 'quay',
+        baseUrl: Uri.parse('https://example.com/api/v1/terminals/quay'),
+        systemServerId: 'quay',
+      ),
+    ],
   ),
 ];
 

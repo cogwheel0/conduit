@@ -61,11 +61,11 @@ final class _Chosen extends SelectedTerminalId {
   String? build() => id;
 }
 
-final _quay = TerminalServerInfo(
+TerminalServerInfo _terminal(String id) => TerminalServerInfo(
   kind: TerminalServerKind.system,
-  selectionId: 'quay',
-  baseUrl: Uri.parse('https://harbour.example/api/v1/terminals/quay'),
-  systemServerId: 'quay',
+  selectionId: id,
+  baseUrl: Uri.parse('https://harbour.example/api/v1/terminals/$id'),
+  systemServerId: id,
 );
 
 void main() {
@@ -115,9 +115,9 @@ void main() {
         terminalSkillsSupportedProvider.overrideWithValue(supported),
         terminalSessionScopeIdProvider.overrideWithValue('chat-1'),
         selectedTerminalIdProvider.overrideWith(() => _Chosen(terminal)),
-        terminalSelectedServerProvider.overrideWith((ref) async {
+        terminalAvailableServersProvider.overrideWith((ref) async {
           lookedForMachines = true;
-          return terminal == null ? null : _quay;
+          return [_terminal('quay'), _terminal('loom')];
         }),
       ],
     );
@@ -239,6 +239,22 @@ void main() {
       ['tide-tables|Tide Tables'],
     ]);
   });
+
+  for (final chosen in ['quay', null]) {
+    test('a coding agent\'s are those of its own machine, with $chosen chosen '
+        'for chats', () async {
+      final (found, container) = search('', terminal: chosen);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(const Model(id: 'agent:loom:claude-code:tide', name: 'Tide'));
+      web.server.complete(const {'items': <Object>[], 'total': 0});
+      web.terminal.complete(ofTerminal.take(1).toList());
+      check(await found.toList()).deepEquals([
+        ['terminal:deploy%20it|Deploy it'],
+      ]);
+      check(web.asked.last.uri.path).equals('/api/v1/terminals/loom/skills');
+    });
+  }
 
   test(
     'of a chosen terminal that is gone, another\'s are not listed',
