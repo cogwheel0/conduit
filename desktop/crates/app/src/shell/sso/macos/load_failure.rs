@@ -256,8 +256,6 @@ mod tests {
     #[test]
     fn a_page_that_the_rule_stops_is_told_of() {
         use crate::shell::sso::web_sign_in::{Nav, nav};
-        // SAFETY: plain objects that no other thread sees; no web view is made.
-        let mtm = unsafe { MainThreadMarker::new_unchecked() };
         const PROVIDER: &str = "http://127.0.0.1:8191/authorize";
         for (url, target, tells) in [
             (PROVIDER, Some(true), true),
@@ -271,43 +269,79 @@ mod tests {
             let stopped = Stopped::default();
             let asked = stopped.clone();
             let goes = nav(url, "http://127.0.0.1:50123", &["http://127.0.0.1:8190"]);
-            let rule = Box::new(move || goes == Nav::Allow || asked.at(url));
-            let before: Retained<AsksTheRule> = unsafe {
-                msg_send![
-                    super(AsksTheRule::alloc(mtm).set_ivars(Asks { rule })),
-                    init
-                ]
-            };
-            let told = Rc::new(Cell::new(0));
-            let count = told.clone();
-            let failures = Failures::new(
-                ProtocolObject::from_retained(before),
-                stopped,
-                move || count.set(count.get() + 1),
-                mtm,
-            );
-            let action: Retained<Action> =
-                unsafe { msg_send![super(Action::alloc().set_ivars(target)), init] };
-            let answer = Rc::new(Cell::new(None));
-            let heard = answer.clone();
-            let handler = block2::RcBlock::new(move |policy: WKNavigationActionPolicy| {
-                heard.set(Some(policy))
-            });
-            let _: () = unsafe {
-                msg_send![
-                    &*failures,
-                    webView: &*action,
-                    decidePolicyForNavigationAction: &*action,
-                    decisionHandler: &*handler
-                ]
-            };
-            assert_eq!(told.get(), usize::from(tells), "{url} {target:?}");
-            let want = match goes {
-                Nav::Allow => WKNavigationActionPolicy::Allow,
-                _ => WKNavigationActionPolicy::Cancel,
-            };
-            assert_eq!(answer.get(), Some(want), "{url} {target:?}");
+            let rule = move || goes == Nav::Allow || asked.at(url);
+            let heard = asks(rule, stopped, target);
+            assert_eq!(heard, (goes == Nav::Allow, tells), "{url} {target:?}");
         }
+    }
+
+    /// The same for the window of a Hermes dashboard, which has a rule of its own: out
+    /// to a provider at an https address once, and back.
+    #[test]
+    fn a_page_that_the_dashboards_rule_stops_is_told_of() {
+        use crate::shell::sso::macos::{dashboard_rule, tailscale_proxy::Commits};
+        const HOME: &str = "http://127.0.0.1:8642";
+        const PROVIDER: &str = "https://login.example/authorize";
+        const HERE: &str = "http://127.0.0.1:8191/authorize";
+        for (before, url, target, goes, tells) in [
+            (&[][..], HERE, true, false, true),
+            (&[], HERE, false, false, false),
+            (&[], "authenticator://approve", true, false, false),
+            (&[], PROVIDER, true, true, false),
+            (&[PROVIDER, HOME], PROVIDER, true, false, true),
+            (&[PROVIDER], HOME, true, true, false),
+        ] {
+            let seen = Commits::default();
+            let rule = dashboard_rule(format!("{HOME}/login"), HOME.into(), seen.clone());
+            for page in before {
+                assert!(rule(page.to_string()), "{page}");
+            }
+            let heard = asks(move || rule(url.into()), seen.1, Some(target));
+            assert_eq!(heard, (goes, tells), "{before:?} {url} {target}");
+        }
+    }
+
+    /// One navigation, as WebKit asks about it: whether `rule` let it go, and whether the
+    /// app was told.
+    fn asks(
+        rule: impl Fn() -> bool + 'static,
+        stopped: Stopped,
+        target: Option<bool>,
+    ) -> (bool, bool) {
+        // SAFETY: plain objects that no other thread sees; no web view is made.
+        let mtm = unsafe { MainThreadMarker::new_unchecked() };
+        let rule = Box::new(rule);
+        let before: Retained<AsksTheRule> = unsafe {
+            msg_send![
+                super(AsksTheRule::alloc(mtm).set_ivars(Asks { rule })),
+                init
+            ]
+        };
+        let told = Rc::new(Cell::new(0));
+        let count = told.clone();
+        let failures = Failures::new(
+            ProtocolObject::from_retained(before),
+            stopped,
+            move || count.set(count.get() + 1),
+            mtm,
+        );
+        let action: Retained<Action> =
+            unsafe { msg_send![super(Action::alloc().set_ivars(target)), init] };
+        let answer = Rc::new(Cell::new(None));
+        let heard = answer.clone();
+        let handler =
+            block2::RcBlock::new(move |policy: WKNavigationActionPolicy| heard.set(Some(policy)));
+        let _: () = unsafe {
+            msg_send![
+                &*failures,
+                webView: &*action,
+                decidePolicyForNavigationAction: &*action,
+                decisionHandler: &*handler
+            ]
+        };
+        assert!(told.get() < 2);
+        let goes = answer.get().expect("an answer") == WKNavigationActionPolicy::Allow;
+        (goes, told.get() == 1)
     }
 
     /// A page that can't be loaded is told of, one that gave way isn't, and the
