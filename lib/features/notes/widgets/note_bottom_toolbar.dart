@@ -34,6 +34,7 @@ class NoteBottomToolbar extends StatelessWidget {
     required this.canShare,
     required this.hasPages,
     required this.onStopDictation,
+    required this.onStopEnhancing,
     required this.onShare,
     required this.onPages,
     required this.onAction,
@@ -53,6 +54,7 @@ class NoteBottomToolbar extends StatelessWidget {
   final bool hasPages;
 
   final VoidCallback onStopDictation;
+  final VoidCallback onStopEnhancing;
   final VoidCallback onShare;
   final VoidCallback onPages;
   final ValueChanged<NoteToolbarAction> onAction;
@@ -65,29 +67,7 @@ class NoteBottomToolbar extends StatelessWidget {
     return AdaptiveBottomToolbar(
       tint: theme.textPrimary,
       items: [
-        if (!readOnly) ...[
-          _voiceItem(l10n, theme.error),
-          AdaptiveBottomToolbarMenu<NoteToolbarAction>(
-            id: 'enhance',
-            label: l10n.enhanceWithAI,
-            sfSymbol: 'sparkles',
-            enabled: !isEnhancing,
-            items: [
-              AdaptivePopupMenuItem<NoteToolbarAction>(
-                value: NoteToolbarAction.enhance,
-                label: l10n.enhanceNote,
-                icon: 'wand.and.stars',
-              ),
-              AdaptivePopupMenuItem<NoteToolbarAction>(
-                value: NoteToolbarAction.generateTitle,
-                label: l10n.generateTitle,
-                icon: 'textformat',
-                enabled: !isGeneratingTitle,
-              ),
-            ],
-            onSelected: onAction,
-          ),
-        ],
+        if (!readOnly) ...[_voiceItem(l10n, theme.error), _enhanceItem(l10n)],
         const AdaptiveBottomToolbarSpace.flexible(id: 'space'),
         if (canShare && !readOnly)
           AdaptiveBottomToolbarButton(
@@ -142,8 +122,40 @@ class NoteBottomToolbar extends StatelessWidget {
     );
   }
 
+  /// Enhance and Generate Title; a Stop button while the note is enhanced.
+  AdaptiveBottomToolbarItem _enhanceItem(AppLocalizations l10n) {
+    if (isEnhancing) {
+      return AdaptiveBottomToolbarButton(
+        id: 'enhance',
+        label: l10n.stopGenerating,
+        sfSymbol: 'stop.fill',
+        prominent: true,
+        onPressed: onStopEnhancing,
+      );
+    }
+    return AdaptiveBottomToolbarMenu<NoteToolbarAction>(
+      id: 'enhance',
+      label: l10n.enhanceWithAI,
+      sfSymbol: 'sparkles',
+      items: [
+        AdaptivePopupMenuItem<NoteToolbarAction>(
+          value: NoteToolbarAction.enhance,
+          label: l10n.enhanceNote,
+          icon: 'wand.and.stars',
+        ),
+        AdaptivePopupMenuItem<NoteToolbarAction>(
+          value: NoteToolbarAction.generateTitle,
+          label: l10n.generateTitle,
+          icon: 'textformat',
+          enabled: !isGeneratingTitle,
+        ),
+      ],
+      onSelected: onAction,
+    );
+  }
+
   /// Dictate: a menu of dictation and audio recording; a Stop button while
-  /// dictating; unavailable while a recording uploads.
+  /// dictating; unavailable while a recording uploads or the note is enhanced.
   AdaptiveBottomToolbarItem _voiceItem(AppLocalizations l10n, Color stopTint) {
     if (isUploadingAudio) {
       return AdaptiveBottomToolbarButton(
@@ -167,6 +179,7 @@ class NoteBottomToolbar extends StatelessWidget {
       id: 'voice',
       label: l10n.voiceOptions,
       sfSymbol: 'mic',
+      enabled: !isEnhancing,
       items: [
         AdaptivePopupMenuItem<NoteToolbarAction>(
           value: NoteToolbarAction.dictation,
