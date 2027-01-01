@@ -959,6 +959,21 @@ WHERE deleted = 0
     );
   }
 
+  /// The server's notes that [userId] may see here, and whether each is pinned.
+  Future<Map<String, bool>> heldPins(String userId) async => {
+    for (final row in await customSelect(
+      '''
+SELECT id, is_pinned FROM notes
+WHERE deleted = 0
+  AND id NOT LIKE 'local:%'
+  AND $_ownerPredicate
+''',
+      variables: _ownerVariables(userId),
+      readsFrom: {notes},
+    ).get())
+      row.read<String>('id'): row.read<bool>('is_pinned'),
+  };
+
   /// The server's list, read at [readAt], has note [id] pinned or not. Pinning moves
   /// no date, so nothing else tells of a pin set elsewhere. One pressed here and
   /// still to be sent stays, and so does one sent since the list was asked for.

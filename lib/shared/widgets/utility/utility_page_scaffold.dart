@@ -43,6 +43,7 @@ class UtilityPageScaffold extends StatefulWidget {
     this.trailing,
     this.notice,
     this.onNoticeTooTall,
+    this.noticeTakesPress = false,
     this.largeTitle = false,
     this.largeTitleHeader,
     this.systemListMargins = false,
@@ -98,6 +99,7 @@ class UtilityPageScaffold extends StatefulWidget {
     Widget? trailing,
     Widget? notice,
     VoidCallback? onNoticeTooTall,
+    bool noticeTakesPress = false,
     EdgeInsetsGeometry? contentPadding,
   }) => UtilityPageScaffold._(
     key: key,
@@ -109,6 +111,7 @@ class UtilityPageScaffold extends StatefulWidget {
     trailing: trailing,
     notice: notice,
     onNoticeTooTall: onNoticeTooTall,
+    noticeTakesPress: noticeTakesPress,
     contentPadding: contentPadding,
   );
 
@@ -133,6 +136,9 @@ class UtilityPageScaffold extends StatefulWidget {
   /// Called when [notice] takes more than half of the page: nothing there would
   /// scroll it, so it belongs in the content.
   final VoidCallback? onNoticeTooTall;
+
+  /// Whether [notice] is something to press, and takes the press itself.
+  final bool noticeTakesPress;
 
   /// On iOS, shows [title] as a large title at the top of the content, and
   /// in the bar, semibold, only once the large title has scrolled under it.
@@ -502,6 +508,7 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
                           Spacing.md + mediaQuery.viewPadding.bottom,
                         ),
                         child: IgnorePointer(
+                          ignoring: !widget.noticeTakesPress,
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
                               maxWidth: widget.maxWidth,

@@ -57,6 +57,7 @@ use crate::stores::composer::{
     is_hermes_agent_id,
 };
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::hermes_admin::follow::unless_left;
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
@@ -72,6 +73,7 @@ use crate::views::chat::rows::queued::refused_for_https;
 use crate::views::chat::rows::{RowHost, RowSink, whole_markdown, with_copied_words};
 use crate::views::chat::transcript::{Place, Transcript};
 use crate::views::main_window::SidebarReveal;
+use crate::views::talks_to::TalksTo;
 
 /// The open chat: its store and transcript.
 pub struct OpenChat {
@@ -132,6 +134,8 @@ pub struct ChatPane {
     side_tasks_scroll: gpui_kit::ScrollHandle,
     side_tasks_newest: std::cell::RefCell<Option<String>>,
     pub composer_store: Entity<ComposerStore>,
+    /// Whom its next message goes to, as [`Self::sync_offline`] had it.
+    sends_to: TalksTo,
     pub composer: Entity<ChatComposer>,
     pub chat: Option<OpenChat>,
     /// Whether [`Self::chat`] is on screen: one kept loaded behind another
@@ -711,6 +715,7 @@ impl ChatPane {
             // what the chat's settings offer.
             cx.observe(&stores.session, |this, _, cx| {
                 this.follow_temporary_rule(cx);
+                this.sync_sends_to(cx);
                 cx.notify();
             }),
             crate::views::status::on_coming_back(&stores, cx, Self::sync_offline),
@@ -721,6 +726,7 @@ impl ChatPane {
             cx.observe(&composer_store, |this, _, cx| {
                 this.follow_temporary_rule(cx);
                 this.sync_settings_offer(cx);
+                this.sync_sends_to(cx);
                 this.sync_call_offer(cx);
                 this.sync_dictation_offer(cx);
                 this.sync_first(cx);
@@ -794,6 +800,7 @@ impl ChatPane {
             side_tasks_scroll: gpui_kit::ScrollHandle::new(),
             side_tasks_newest: std::cell::RefCell::new(None),
             composer_store,
+            sends_to: TalksTo::Server,
             composer,
             chat: None,
             chat_on_screen: false,
@@ -2391,8 +2398,16 @@ impl ChatPane {
         }
     }
 
+    /// The model is another one, or its server's address is.
+    fn sync_sends_to(&mut self, cx: &mut Context<Self>) {
+        if TalksTo::of_chat(&self.stores, self.composer_store.read(cx), cx) != self.sends_to {
+            self.sync_offline(cx);
+        }
+    }
+
     fn sync_offline(&mut self, cx: &mut Context<Self>) {
-        let waits = crate::views::status::send_waits_for(&self.stores, cx);
+        self.sends_to = TalksTo::of_chat(&self.stores, self.composer_store.read(cx), cx);
+        let waits = crate::views::status::send_waits_for(&self.stores, self.sends_to, cx);
         let offline = waits.is_some();
         // The window's pill says the state once; Send, dimmed, says why in
         // its tooltip (no second word beside it).
@@ -2907,6 +2922,7 @@ impl ChatPane {
                 chat_id,
                 focus: (!focus.is_empty()).then_some(focus),
             });
+        let opened = self.stores.hermes_admin.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             if result.is_err() {
@@ -2933,7 +2949,11 @@ impl ChatPane {
                 } else {
                     NoticeLevel::Info
                 };
-                this.toast(level, lines.join(" "), cx);
+                let toasts = this.stores.toasts.clone();
+                let say = move |cx: &mut App| {
+                    toasts.update(cx, |t, cx| t.show(level, lines.join(" "), cx))
+                };
+                unless_left(&this.stores, &opened, say, cx);
             });
         })
         .detach();
@@ -6199,7 +6219,7 @@ pub fn failure_text(action: ChatAction, reason: Option<&str>, l10n: &crate::l10n
         (ChatAction::Send, Some("hermesTemporaryChat")) => l10n.hermes_temporary_chat_off(),
         (ChatAction::Send, Some("temporaryChatNotAllowed")) => l10n.temporary_chat_not_allowed(),
         (ChatAction::Rate, _) => l10n.desktop_rating_not_saved(),
-        (ChatAction::StopAnswer, _) => l10n.chat_stop_response_failed(),
+        (ChatAction::Stop | ChatAction::StopAnswer, _) => l10n.chat_stop_response_failed(),
         (ChatAction::Branch | ChatAction::Fork, Some("responseRunning" | "forkConflict")) => {
             l10n.chat_branch_wait_for_response()
         }

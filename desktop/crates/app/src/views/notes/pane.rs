@@ -105,6 +105,9 @@ const RUN_END_WAIT: Duration = Duration::from_secs(3);
 /// The text column's widest.
 const COLUMN: f32 = 720.;
 
+/// How much of its lower edge the status line takes, with its button.
+pub const FOOTER: f32 = 40.;
+
 /// The pane's commands from its toolbar menus (AI, More, Pages, Format).
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = conduit_notes, no_json)]
@@ -258,6 +261,8 @@ pub struct NotePane {
     retrying: bool,
     /// Recordings sent to conduitd (`notes.addRecording`) not answered yet.
     recordings_out: u32,
+    /// The recording whose refusal the microphone's notice tells of.
+    refusal_told: Option<std::path::PathBuf>,
     /// Recordings held until their own account is active.
     recordings_held: Vec<recordings::Recording>,
     /// The account a recording was stored for while another was active: the
@@ -434,6 +439,7 @@ impl NotePane {
             quit_waiters: vec![],
             retrying: false,
             recordings_out: 0,
+            refusal_told: None,
             recordings_held: vec![],
             recordings_unread: None,
             discarded: false,
@@ -592,6 +598,7 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: self.id.clone(),
             page_id: page,
+            account_id: self.opened_under.clone(),
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
@@ -719,6 +726,7 @@ impl NotePane {
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: self.id.clone(),
             page_id: Some(self.page_id.clone()),
+            account_id: self.opened_under.clone(),
         });
         let revision = self.editor.read(cx).revision();
         let asked = self.page_asked;
@@ -1377,7 +1385,10 @@ impl Render for NotePane {
                     .child(self.editor.clone())
                     .children(self.waiting_recordings(&t, cx))
                     .children(self.listed_files(&t, cx))
-                    .child(div().h(px(40.) + self.still.room.get()));
+                    // Both can lie over it at once, the window's banner above the note's.
+                    .child(div().debug_selector(|| "note-end".into()).h(px(40.)
+                        + self.still.room.get()
+                        + crate::views::status::EndRoom::of(cx)));
                 let scroll = self.editor.read(cx).scroll.clone();
                 let editor_focus = self.editor.read(cx).focus.clone();
                 let editor = self.editor.downgrade();

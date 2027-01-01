@@ -136,7 +136,9 @@ void Function() _beginListRead(
     for (final known in (_hermesLastConfirmed[service] ??= {}).values)
       known.readSince,
   ];
+  final listRead = archived ? null : beginHermesSessionsRead(service);
   return () {
+    listRead?.call();
     for (final readSince in before) {
       readSince.add(archived);
     }

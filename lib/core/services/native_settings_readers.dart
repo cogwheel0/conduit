@@ -39,8 +39,6 @@ import 'package:conduit_core/features/workspace/providers/workspace_capabilities
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 
-import '../../features/hermes/widgets/hermes_connection_switcher.dart'
-    show hermesConnectionPressedProvider;
 import '../../features/push/widgets/push_target_actions.dart'
     show pushTargetNeedsAttention;
 
@@ -52,6 +50,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
         directConnectionProfilesProvider;
 
 import '../utils/native_sheet_utils.dart';
+import 'native_profile_root.dart' show hermesShownInUseIdProvider;
 import 'native_sheet_bridge.dart';
 import '../../features/settings/pages/push_page_ids.dart'
     show buildPushTargetLoadingPage;
@@ -90,14 +89,6 @@ NativeProfileRootVisibility readNativeProfileRootVisibility(
   inDemo: read(reviewerModeProvider),
 );
 
-/// The Hermes connection to show as in use: the one picked last until the switch to
-/// it has ended; null while Hermes is off.
-String? _hermesMarkedId(NativeSheetProviderReader read) =>
-    read(hermesConnectionPressedProvider) ??
-    (read(hermesEnabledProvider)
-        ? read(hermesActiveConnectionIdProvider)
-        : null);
-
 /// Whom the account card atop the native Settings root is for, and what it
 /// says, read now. An Open WebUI account's card opens its profile, with
 /// Accounts in a row of its own, so it does not count the others.
@@ -112,7 +103,7 @@ String? _hermesMarkedId(NativeSheetProviderReader read) =>
     signedInEmail: account?.email,
     accounts: read(openWebUiAccountsProvider).value ?? const [],
     hermesConnections: read(hermesConnectionsProvider),
-    hermesInUseId: _hermesMarkedId(read),
+    hermesInUseId: read(hermesShownInUseIdProvider),
     countsOthers: account == null,
     libreChatPrimary:
         read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
@@ -208,7 +199,7 @@ NativeSheetDetailConfig readNativeAccountsDetail(
     libreChatInChargeSignedIn: libreChatSession is LibreChatSignedInState,
     accounts: read(openWebUiAccountsProvider).value,
     hermesConnections: read(hermesConnectionsProvider),
-    hermesInUseId: _hermesMarkedId(read),
+    hermesInUseId: read(hermesShownInUseIdProvider),
     directProfiles: read(directConnectionProfilesProvider).value,
     appleOnDevice: apple && read(appleOnDeviceEnabledProvider),
     applePcc: apple && read(applePccEnabledProvider),

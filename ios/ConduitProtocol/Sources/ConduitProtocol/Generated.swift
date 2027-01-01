@@ -18837,25 +18837,34 @@ public struct AttachmentAvailability: Codable, Equatable, Sendable {
 /// `context.search` and `files.list`.
 public struct ComposerSearch: Codable, Equatable, Sendable {
   public var query: String
+  /// For `skills.search`: asks for the skills on this chat's Open Terminal
+  /// alone, each marked [SkillSummary.onTerminal]. A search without it lists
+  /// the server's.
+  public var onTerminalOf: ComposerOptionsQuery?
 
   public init(
-    query: String = ""
+    query: String = "",
+    onTerminalOf: ComposerOptionsQuery? = nil
   ) {
     self.query = query
+    self.onTerminalOf = onTerminalOf
   }
 
   private enum CodingKeys: String, CodingKey {
     case query
+    case onTerminalOf
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.onTerminalOf = try container.decodeIfPresent(ComposerOptionsQuery.self, forKey: .onTerminalOf)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.query, forKey: .query)
+    try container.encodeIfPresent(self.onTerminalOf, forKey: .onTerminalOf)
   }
 }
 
@@ -18933,21 +18942,26 @@ public struct SkillSummary: Codable, Equatable, Sendable {
   public var id: String
   public var name: String
   public var description: String?
+  /// It is on the chat's Open Terminal, not on the server.
+  public var onTerminal: Bool
 
   public init(
     id: String,
     name: String,
-    description: String? = nil
+    description: String? = nil,
+    onTerminal: Bool = false
   ) {
     self.id = id
     self.name = name
     self.description = description
+    self.onTerminal = onTerminal
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case name
     case description
+    case onTerminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -18955,6 +18969,7 @@ public struct SkillSummary: Codable, Equatable, Sendable {
     self.id = try container.decode(String.self, forKey: .id)
     self.name = try container.decode(String.self, forKey: .name)
     self.description = try container.decodeIfPresent(String.self, forKey: .description)
+    self.onTerminal = try container.decodeIfPresent(Bool.self, forKey: .onTerminal) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -18962,6 +18977,7 @@ public struct SkillSummary: Codable, Equatable, Sendable {
     try container.encode(self.id, forKey: .id)
     try container.encode(self.name, forKey: .name)
     try container.encodeIfPresent(self.description, forKey: .description)
+    try container.encode(self.onTerminal, forKey: .onTerminal)
   }
 }
 
@@ -37305,35 +37321,41 @@ public struct NotePageDto: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `notes.get`: the note, and the page to read (by default the
-/// main page).
+/// Params for `notes.get` and `notes.discardDraft`: the note, and the page (by
+/// default the main page). [accountId]: as in [NoteRef].
 public struct NoteOpen: Codable, Equatable, Sendable {
   public var id: String
   public var pageId: String?
+  public var accountId: String?
 
   public init(
     id: String,
-    pageId: String? = nil
+    pageId: String? = nil,
+    accountId: String? = nil
   ) {
     self.id = id
     self.pageId = pageId
+    self.accountId = accountId
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case pageId
+    case accountId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
 
@@ -37477,25 +37499,30 @@ public struct NoteRecordings: Codable, Equatable, Sendable {
 /// Params for `notes.addRecording`: an audio file the window recorded, which
 /// the daemon moves into the account's storage before anything else, then
 /// uploads and attaches to page [pageId] (by default the main page).
+/// [accountId]: the one the recording was made under, as in [NoteRef].
 public struct NoteRecordingAdd: Codable, Equatable, Sendable {
   public var noteId: String
   public var path: String
   public var pageId: String?
+  public var accountId: String?
 
   public init(
     noteId: String,
     path: String,
-    pageId: String? = nil
+    pageId: String? = nil,
+    accountId: String? = nil
   ) {
     self.noteId = noteId
     self.path = path
     self.pageId = pageId
+    self.accountId = accountId
   }
 
   private enum CodingKeys: String, CodingKey {
     case noteId
     case path
     case pageId
+    case accountId
   }
 
   public init(from decoder: Decoder) throws {
@@ -37503,6 +37530,7 @@ public struct NoteRecordingAdd: Codable, Equatable, Sendable {
     self.noteId = try container.decode(String.self, forKey: .noteId)
     self.path = try container.decode(String.self, forKey: .path)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -37510,37 +37538,44 @@ public struct NoteRecordingAdd: Codable, Equatable, Sendable {
     try container.encode(self.noteId, forKey: .noteId)
     try container.encode(self.path, forKey: .path)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
 
-/// Params naming one of a note's waiting recordings.
+/// Params naming one of a note's waiting recordings. [accountId]: as in [NoteRef].
 public struct NoteRecordingRef: Codable, Equatable, Sendable {
   public var noteId: String
   public var id: String
+  public var accountId: String?
 
   public init(
     noteId: String,
-    id: String
+    id: String,
+    accountId: String? = nil
   ) {
     self.noteId = noteId
     self.id = id
+    self.accountId = accountId
   }
 
   private enum CodingKeys: String, CodingKey {
     case noteId
     case id
+    case accountId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.noteId = try container.decode(String.self, forKey: .noteId)
     self.id = try container.decode(String.self, forKey: .id)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.noteId, forKey: .noteId)
     try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
 
@@ -37590,26 +37625,30 @@ public struct NoteFile: Codable, Equatable, Sendable {
 
 /// Params for `notes.attach`: a file already uploaded through `/upload`,
 /// linked from page [pageId] (by default the main page) on a server with
-/// pages.
+/// pages. [accountId]: as in [NoteRef].
 public struct NoteAttach: Codable, Equatable, Sendable {
   public var noteId: String
   public var file: NoteFile
   public var pageId: String?
+  public var accountId: String?
 
   public init(
     noteId: String,
     file: NoteFile,
-    pageId: String? = nil
+    pageId: String? = nil,
+    accountId: String? = nil
   ) {
     self.noteId = noteId
     self.file = file
     self.pageId = pageId
+    self.accountId = accountId
   }
 
   private enum CodingKeys: String, CodingKey {
     case noteId
     case file
     case pageId
+    case accountId
   }
 
   public init(from decoder: Decoder) throws {
@@ -37617,6 +37656,7 @@ public struct NoteAttach: Codable, Equatable, Sendable {
     self.noteId = try container.decode(String.self, forKey: .noteId)
     self.file = try container.decode(NoteFile.self, forKey: .file)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -37624,30 +37664,36 @@ public struct NoteAttach: Codable, Equatable, Sendable {
     try container.encode(self.noteId, forKey: .noteId)
     try container.encode(self.file, forKey: .file)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
 
 /// Params for `notes.detach`: the file comes out of the file list and out
-/// of page [pageId]'s links (by default the main page's).
+/// of page [pageId]'s links (by default the main page's). [accountId]: as in
+/// [NoteRef].
 public struct NoteDetach: Codable, Equatable, Sendable {
   public var noteId: String
   public var fileId: String
   public var pageId: String?
+  public var accountId: String?
 
   public init(
     noteId: String,
     fileId: String,
-    pageId: String? = nil
+    pageId: String? = nil,
+    accountId: String? = nil
   ) {
     self.noteId = noteId
     self.fileId = fileId
     self.pageId = pageId
+    self.accountId = accountId
   }
 
   private enum CodingKeys: String, CodingKey {
     case noteId
     case fileId
     case pageId
+    case accountId
   }
 
   public init(from decoder: Decoder) throws {
@@ -37655,6 +37701,7 @@ public struct NoteDetach: Codable, Equatable, Sendable {
     self.noteId = try container.decode(String.self, forKey: .noteId)
     self.fileId = try container.decode(String.self, forKey: .fileId)
     self.pageId = try container.decodeIfPresent(String.self, forKey: .pageId)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -37662,6 +37709,7 @@ public struct NoteDetach: Codable, Equatable, Sendable {
     try container.encode(self.noteId, forKey: .noteId)
     try container.encode(self.fileId, forKey: .fileId)
     try container.encodeIfPresent(self.pageId, forKey: .pageId)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
 
@@ -37771,27 +37819,39 @@ public struct NoteSave: Codable, Equatable, Sendable {
 }
 
 /// Params naming one note.
+///
+/// [accountId]: the account the note was opened under (an account's id, as
+/// [AccountRef.accountId]). With another one active the request is refused with
+/// `auth.sessionExpired`, `reason: account`. Two accounts can have a note of the
+/// same id, shared between them: with none named, the note is taken for that of the
+/// account that opened it last.
 public struct NoteRef: Codable, Equatable, Sendable {
   public var id: String
+  public var accountId: String?
 
   public init(
-    id: String
+    id: String,
+    accountId: String? = nil
   ) {
     self.id = id
+    self.accountId = accountId
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
+    case accountId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decode(String.self, forKey: .id)
+    self.accountId = try container.decodeIfPresent(String.self, forKey: .accountId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.accountId, forKey: .accountId)
   }
 }
 
@@ -61955,7 +62015,7 @@ let wireEntries: [UInt64] = [
   0xa0ae96eac036, // dto ComposerMentionDto
   0x9ca38fe65eeb, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
-  0x2e0edad6f705, // dto ComposerSearch
+  0xdd7e81171b16, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
   0x826e51b18265, // dto ComputerHandleRef
   0x4c40743d4861, // dto ComputerOpen
@@ -62292,21 +62352,21 @@ let wireEntries: [UInt64] = [
   0x413360fa39d0, // dto MoveFolder
   0x216cb8e06f62, // dto NetworkReport
   0xab8b318be459, // dto NoteAi
-  0x6b55254dcaab, // dto NoteAttach
+  0xd72dfe7f4b3b, // dto NoteAttach
   0x20910b831a9e, // dto NoteBody
-  0x1ae7c0b62dd4, // dto NoteDetach
+  0x8b10e762ee6c, // dto NoteDetach
   0x9c6e3bc238e4, // dto NoteDetail
   0xf411f8b057d0, // dto NoteFile
   0x2da4772929c8, // dto NoteList
-  0xee8e2c20dc1e, // dto NoteOpen
+  0xa626f3d0f16a, // dto NoteOpen
   0x63507e5d4803, // dto NotePageDto
   0x8289b9fcb4a9, // dto NotePin
   0x3b4558ffda3a, // dto NoteQuery
-  0xd1571339a730, // dto NoteRecordingAdd
+  0x72651afea2da, // dto NoteRecordingAdd
   0xab5feb33137d, // dto NoteRecordingDto
-  0xedcd14d1a8c2, // dto NoteRecordingRef
+  0x09bc444b6b26, // dto NoteRecordingRef
   0x2f4b4a29dbae, // dto NoteRecordings
-  0xf1df1ce7f5b0, // dto NoteRef
+  0x498ebaa5e8bf, // dto NoteRef
   0xabbdfc42705b, // dto NoteResult
   0x09cd116383a7, // dto NoteSave
   0xd63b95e96949, // dto NoteSummary
@@ -62438,7 +62498,7 @@ let wireEntries: [UInt64] = [
   0x01687655ad35, // dto SignInHttpsRequest
   0xaf1a29b777fa, // dto SignOutAll
   0x2292161bdeae, // dto SkillList
-  0x51b3c5867d86, // dto SkillSummary
+  0xeceec1785798, // dto SkillSummary
   0x292b657a0d61, // dto SpeechCommand
   0x1b482879ca31, // dto SpeechPreview
   0xaeaef44f5af9, // dto SpeechProgress

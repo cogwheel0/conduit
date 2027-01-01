@@ -321,6 +321,10 @@ abstract interface class SyncApiClient {
   /// server has notes off, or the account may not have them).
   Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page});
 
+  /// GET `/api/v1/notes/pinned` — the ids of every note the account has pinned,
+  /// all in one answer.
+  Future<Set<String>> getPinnedNoteIds();
+
   /// GET `/api/v1/notes/{id}` — the FULL (untruncated) `NoteResponse` map;
   /// null on 404. 401/403 (not owner / no read) throws
   /// [SyncTerminalException], so callers do not collapse auth/permission
@@ -822,6 +826,15 @@ class ApiSyncApiClient
   Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page}) async {
     await _sendsPassed();
     return api.getNotes(page: page, authSnapshot: _session);
+  }
+
+  @override
+  Future<Set<String>> getPinnedNoteIds() async {
+    await _sendsPassed();
+    return {
+      for (final item in await api.getPinnedNoteListRaw(authSnapshot: _session))
+        if (item['id'] case final String id when id.isNotEmpty) id,
+    };
   }
 
   @override

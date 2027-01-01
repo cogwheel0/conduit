@@ -608,6 +608,7 @@ Future<bool> _stopAnswers(
     ].every((ok) => ok);
   }
 
+  Future<bool>? sessionTurnStopped;
   var stoppedClientOwnedRun = false;
   var stoppedOpenWebUiRun = false;
   var hadStreamingAssistant = false;
@@ -736,12 +737,13 @@ Future<bool> _stopAnswers(
                 persistTurn: false,
               );
         }
-      } else if (last.metadata?['transport'] == kHermesTransport) {
+      } else if (last.metadata?['transport'] == kHermesTransport ||
+          isRestoredHermesDesktopRunningMessage(last)) {
         stoppedClientOwnedRun = true;
         // The registry owns the service/origin that created this run.
         final Conversation? active = ref.read(activeConversationProvider);
         final registry = ref.read(hermesRunRegistryProvider);
-        final stop = active == null
+        Future<void>? stopRun() => active == null
             ? registry.cancelMessage(last.id)
             : registry.cancel(
                 hermesRunKeyForConversation(
@@ -750,9 +752,38 @@ Future<bool> _stopAnswers(
                   assistantMessageId: last.id,
                 ),
               );
+        // One that something else began is only followed here, by a run or by its
+        // session. It is over once Hermes says so, and goes on where that refuses.
+        final follows = ref
+            .read(followedHermesAnswersProvider)
+            .containsKey(last.id);
+        final stop = follows ? null : stopRun();
         ownRunStopped = stop?.then((_) => true);
         _observeDetachedCancellation(stop, scope: 'hermes/cancel');
-        if (stop == null) {
+        final session = stop == null
+            ? _stopHermesSessionTurn(ref, active, last)
+            : null;
+        if (session != null) {
+          sessionTurnStopped = session.then((stopped) {
+            if (stopped && ref.mounted) {
+              // Its run settles the answer itself, with the words it has.
+              if (stopRun() case final run?) {
+                _observeDetachedCancellation(run, scope: 'hermes/cancel');
+                return stopped;
+              }
+              ref
+                  .read(chatMessagesProvider.notifier)
+                  .finishStreamingMessage(
+                    last.id,
+                    ownerConversationId: chatMutationOwnerScopeForConversation(
+                      active!,
+                    ),
+                    requireConversationOwner: true,
+                  );
+            }
+            return stopped;
+          });
+        } else if (stop == null) {
           // A restored placeholder may outlive its registry generation (for
           // example after process death or a provenance/key migration). It
           // still belongs to the client transport, so settle only this exact
@@ -871,6 +902,7 @@ Future<bool> _stopAnswers(
   // completion task or requestCompletion outbox operation. Do not send a
   // broad server-side stop (or delete a queued completion) for an unrelated
   // OpenWebUI generation that happens to share the transcript.
+  if (sessionTurnStopped != null) return sessionTurnStopped;
   if (stoppedClientOwnedRun) {
     if (named == null || ownRunStopped == null) {
       ownRunStopped?.ignore();

@@ -2793,7 +2793,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'noteOpen': r'''
 {
   "id": "n2",
-  "pageId": "p2"
+  "pageId": "p2",
+  "accountId": "account-1"
 }''',
 
   'notePage': r'''
@@ -2834,18 +2835,21 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "noteId": "n2",
   "path": "/tmp/conduit/recording.wav",
-  "pageId": "p2"
+  "pageId": "p2",
+  "accountId": "account-1"
 }''',
 
   'noteRecordingRef': r'''
 {
   "noteId": "n2",
-  "id": "r1"
+  "id": "r1",
+  "accountId": "account-1"
 }''',
 
   'noteRef': r'''
 {
-  "id": "n1"
+  "id": "n1",
+  "accountId": "account-1"
 }''',
 
   'notePin': r'''
@@ -6836,7 +6840,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'noteDetach': r'''
 {
   "noteId": "n1",
-  "fileId": "f1"
+  "fileId": "f1",
+  "accountId": "account-1"
 }''',
 
   'noteAi': r'''
@@ -7153,7 +7158,11 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'composerSearch': r'''
 {
-  "query": "ril"
+  "query": "ril",
+  "onTerminalOf": {
+    "chatId": "chat-1",
+    "modelId": "tide"
+  }
 }''',
 
   'mentionTarget': r'''
@@ -7184,7 +7193,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "id": "skill-1",
   "name": "Plain English",
-  "description": "Short sentences"
+  "description": "Short sentences",
+  "onTerminal": false
 }''',
 
   'skillList': r'''
@@ -7192,7 +7202,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "items": [
     {
       "id": "skill-1",
-      "name": "Plain English"
+      "name": "Plain English",
+      "onTerminal": false
+    },
+    {
+      "id": "terminal:chart",
+      "name": "Chart",
+      "onTerminal": true
     }
   ]
 }''',

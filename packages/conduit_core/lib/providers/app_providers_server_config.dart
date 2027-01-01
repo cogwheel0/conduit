@@ -361,6 +361,19 @@ final chatMarkUnreadSupportedProvider = Provider<bool>((ref) {
   );
 });
 
+/// Whether the active Open WebUI server takes the skills of a chat's terminal,
+/// on the same fail-open terms as [chatMarkUnreadSupportedProvider].
+final terminalSkillsSupportedProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = settledServerAnswer(ref.watch(backendConfigProvider));
+  if (activeId == null || config == null) return true;
+  if (config.serverId != activeId) return true;
+  return ServerVersionCompat.isAtLeast(
+    config.version,
+    ServerVersionCompat.terminalSkillsVersion,
+  );
+});
+
 /// Whether the active Open WebUI server can continue a stored answer
 /// (Continue Response), on the same fail-open terms as
 /// [chatMarkUnreadSupportedProvider].

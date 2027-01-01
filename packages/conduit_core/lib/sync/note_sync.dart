@@ -77,6 +77,9 @@ class NotePullSync {
   /// The notes on the pages read so far.
   final Set<String> listedIds = {};
 
+  /// Whether those pages said which notes are pinned: Open WebUI does from 0.9 on.
+  bool _listsPins = false;
+
   /// Lock + one-transaction field-LWW merge of a full `NoteModel` map (D-11).
   /// On a merge that retained local-dirty content, enqueues a `noteUpdate`
   /// (mirrors the chat `mustPush` → updateChat enqueue). Public so the
@@ -266,6 +269,41 @@ class NotePullSync {
     return items;
   }
 
+  /// Takes over the pins of the notes that the pages read didn't get to. Pinning
+  /// moves no date, so such a note would never be listed for it.
+  Future<void> readPinsFurtherDown() async {
+    final readerId = _readerAccountId?.call();
+    if (!_listsPins || readerId == null || readerId.isEmpty) return;
+    final held = await _db.notesDao.heldPins(readerId)
+      ..removeWhere((id, _) => listedIds.contains(id));
+    if (held.isEmpty) return;
+    final readAt = _db.notesDao.beginServerRead();
+    final Set<String> pinned;
+    try {
+      pinned = await _client.getPinnedNoteIds();
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'pinned-list-failed',
+        scope: 'sync/notes',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return;
+    }
+    for (final MapEntry(key: id, value: wasPinned) in held.entries) {
+      final isPinned = pinned.contains(id);
+      if (isPinned == wasPinned) continue;
+      await _locks.runExclusive(id, () async {
+        if (_readerAccountId?.call() != readerId) return;
+        await _db.notesDao.storeListedPin(
+          id,
+          isPinned: isPinned,
+          readAt: readAt,
+        );
+      });
+    }
+  }
+
   /// The list is the server's answer to which notes this account may read, so
   /// a listed note already cached (before read evidence was recorded, say, and
   /// unchanged since) becomes visible to the account without a refetch. It
@@ -283,6 +321,7 @@ class NotePullSync {
         if (readerId == null || readerId.isEmpty) return;
         await _db.notesDao.storeNoteAccessProjection(id, readerId: readerId);
         if (item['is_pinned'] case final bool isPinned) {
+          _listsPins = true;
           await _db.notesDao.storeListedPin(
             id,
             isPinned: isPinned,

@@ -1293,7 +1293,7 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.skillsSearch,
-      (r) => _requireComposer().skills(r.query),
+      (r) => _requireComposer().skills(r.query, onTerminalOf: r.onTerminalOf),
     );
     _on(
       ConduitMethodSpecs.contextSearch,
@@ -2040,12 +2040,16 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.notesGet,
       (open) async => NoteResult(
-        note: await _requireNotes().get(open.id, pageId: open.pageId),
+        note: await _requireNotes().get(
+          open.id,
+          pageId: open.pageId,
+          from: open.accountId,
+        ),
       ),
     );
     _on(ConduitMethodSpecs.notesSave, (r) => _requireNotes().save(r));
     _on(ConduitMethodSpecs.notesDelete, (ref) async {
-      await _requireNotes().delete(ref.id);
+      await _requireNotes().delete(ref.id, from: ref.accountId);
       return const DeletedResult(deleted: true);
     });
     _on(
@@ -2055,6 +2059,7 @@ class RpcSession {
             note: await _requireNotes().discardDraft(
               open.id,
               pageId: open.pageId,
+              from: open.accountId,
             ),
           ),
     );
@@ -2067,7 +2072,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.notesDetach, (r) => _requireNotes().detach(r));
     _on(
       ConduitMethodSpecs.notesRecordings,
-      (ref) => _requireNotes().recordings(ref.id),
+      (ref) => _requireNotes().recordings(ref.id, from: ref.accountId),
     );
     _on(
       ConduitMethodSpecs.notesAddRecording,

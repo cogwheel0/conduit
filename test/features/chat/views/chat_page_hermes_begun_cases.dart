@@ -114,6 +114,108 @@ void _hermesBegins() {
       }
     });
   }
+
+  for (final (what, stops) in [
+    ('that refuses the Stop: it goes on, and the page says so', true),
+    ('that was away for some of its words: the stored answer is shown', false),
+  ]) {
+    testWidgets('another device\'s turn at a Hermes $what', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      ChatMessage last() => app.read(chatMessagesProvider).last;
+      final refused = find.text("Couldn't stop this response.");
+      try {
+        app
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                Conversation(
+                  id: 'local:hermes_tides',
+                  title: 'Tides',
+                  createdAt: DateTime.utc(2026),
+                  updatedAt: DateTime.utc(2026),
+                  messages: messages,
+                  metadata: const {'hermesSessionId': 'tides'},
+                ),
+              ),
+            );
+        await _settle(tester);
+        await gateway.service.readQueue('tides');
+        await _settle(tester);
+        gateway
+          ..info('theirs', 'queued', running: false)
+          ..event('message.start', const {})
+          ..info('theirs', 'started', running: true)
+          ..event('message.delta', const {'text': 'Bell 1 rings.'});
+        await _settle(tester);
+        check(last().isStreaming).isTrue();
+
+        if (stops) {
+          gateway.refuses = true;
+          app.read(stopGenerationProvider)();
+          await _settle(tester);
+          check(last().isStreaming).isTrue();
+          check(refused.evaluate()).length.equals(1);
+          gateway
+            ..refuses = false
+            ..event('message.delta', const {'text': ' Bell 2 rings.'});
+          await _settle(tester);
+          app.read(stopGenerationProvider)();
+          await _settle(tester);
+          check(last())
+            ..has((it) => it.isStreaming, 'is streaming').isFalse()
+            ..has((it) => it.content, 'words')
+                .equals('Bell 1 rings. Bell 2 rings.');
+          return;
+        }
+        gateway.running = true;
+        // The new socket, and what is read over it, come outside the test's clock.
+        Future<void> outside() async {
+          for (var i = 0; i < 5; i++) {
+            await tester.runAsync(pumpEventQueue);
+            await _settle(tester);
+          }
+        }
+
+        gateway.drop();
+        await outside();
+        const whole = 'Bell 1 rings. Bell 2 rings. Bell 3 rings.';
+        gateway
+          ..running = false
+          ..event('message.delta', const {'text': ' Bell 3 rings.'})
+          ..rows = [
+            {'id': 1, 'role': 'user', 'content': messages.first.content},
+            {'id': 2, 'role': 'assistant', 'content': messages.last.content},
+            {'id': 3, 'role': 'user', 'content': next},
+            {'id': 4, 'role': 'assistant', 'content': whole},
+          ]
+          ..event('message.complete', const {})
+          ..event('session.info', const {
+            'running': false,
+            'pending': <Object?>[],
+          });
+        await outside();
+        check(app.read(chatMessagesProvider)).length.equals(4);
+        check(last())
+          ..has((it) => it.isStreaming, 'is streaming').isFalse()
+          ..has((it) => it.content, 'words').equals(whole);
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
+  }
 }
 
 final _gatewayConfig = HermesConfig(
@@ -131,13 +233,21 @@ final class _GatewayConfig extends HermesConfigController {
 }
 
 /// A Desktop Gateway with a session authority and one session, `tides`.
-final class _Gateway implements WebSocketChannel, WebSocketSink {
+final class _Gateway implements WebSocketChannel {
   late final service = HermesDesktopApiService(
     config: _gatewayConfig,
-    dio: Dio()..httpClientAdapter = _GatewayStatus(),
+    dio: Dio()..httpClientAdapter = _GatewayStatus(() => rows),
     rpc: HermesDesktopRpcClient(channelFactory: (_, _, {httpClient}) => this),
   );
   final _frames = StreamController<dynamic>.broadcast();
+
+  /// What it stores, how it answers a Stop, and what it says of its session.
+  List<Map<String, Object?>>? rows;
+  var refuses = false;
+  var running = false;
+
+  /// Its socket goes; the next one is there at once.
+  void drop() => _frames.addError(StateError('gone'));
   var _seq = 0;
 
   /// The submission id of the message queued here.
@@ -155,7 +265,7 @@ final class _Gateway implements WebSocketChannel, WebSocketSink {
   }
 
   @override
-  WebSocketSink get sink => this;
+  late final WebSocketSink sink = _GatewaySink(_heard);
 
   void _send(
     String type,
@@ -193,8 +303,7 @@ final class _Gateway implements WebSocketChannel, WebSocketSink {
         ],
       });
 
-  @override
-  void add(dynamic data) {
+  void _heard(dynamic data) {
     final {'id': Object id, 'method': String method} =
         jsonDecode(data as String) as Map;
     final params = (jsonDecode(data) as Map)['params'] as Map? ?? const {};
@@ -205,7 +314,7 @@ final class _Gateway implements WebSocketChannel, WebSocketSink {
         'stored_session_id': 'tides',
         'messages': const <Object?>[],
         'message_count': 0,
-        'running': false,
+        'running': running,
         'authority_epoch': 1,
         'replay_epoch': 'epoch-1',
         'last_sequence': 0,
@@ -217,19 +326,27 @@ final class _Gateway implements WebSocketChannel, WebSocketSink {
         'info': {'desktop_protocol': kHermesCanonicalGatewayProtocol},
       },
       'prompt.submit' => {'admission_id': 'adm-1', 'status': 'queued'},
+      'prompt.receipt' => {'status': running ? 'started' : 'terminal'},
       _ => const <String, Object?>{},
     };
+    final isRefused = refuses && method == 'prompt.cancel';
     scheduleMicrotask(
       () => _frames.isClosed
           ? null
           : _frames.add(
-              jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': answer}),
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                if (isRefused)
+                  'error': {'code': 5000, 'message': 'busy'}
+                else
+                  'result': answer,
+              }),
             ),
     );
   }
 
-  @override
-  Future<void> close([int? code, String? reason]) async {
+  Future<void> close() async {
     if (_closed) return;
     _closed = true;
     service.close();
@@ -242,8 +359,28 @@ final class _Gateway implements WebSocketChannel, WebSocketSink {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
-/// Its `/api/status`, which asks for no sign-in.
+/// A socket's end, which the app also closes as one is lost.
+final class _GatewaySink implements WebSocketSink {
+  _GatewaySink(this._heard);
+
+  final void Function(dynamic data) _heard;
+
+  @override
+  void add(dynamic data) => _heard(data);
+
+  @override
+  Future<void> close([int? code, String? reason]) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// Its `/api/status`, which asks for no sign-in, and its [rows].
 final class _GatewayStatus implements HttpClientAdapter {
+  _GatewayStatus(this.rows);
+
+  final List<Map<String, Object?>>? Function() rows;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -251,12 +388,17 @@ final class _GatewayStatus implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final there = options.uri.path == '/api/status';
+    final stored = options.uri.path == '/api/sessions/tides/messages'
+        ? rows()
+        : null;
     return ResponseBody.fromString(
       jsonEncode({
         if (there) 'auth_required': false,
         if (there) 'gateway_running': true,
+        'messages': ?stored,
+        if (stored != null) 'pagination': {'order': 'latest'},
       }),
-      there ? 200 : 404,
+      there || stored != null ? 200 : 404,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },

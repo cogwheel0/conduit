@@ -579,8 +579,10 @@ impl RenderOnce for IconButton {
         };
         let tip = self.tooltip.clone().unwrap_or_else(|| self.label.clone());
         let disabled = self.disabled;
+        let id = self.id.clone();
         let el = div()
             .id(self.id)
+            .debug_selector(move || format!("{id}-button"))
             .role(Role::Button)
             .aria_label(self.label)
             .when_some(self.shortcut.clone(), |d, k| d.aria_keyshortcuts(k))

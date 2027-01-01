@@ -57,6 +57,65 @@ extension HermesUnheardEnds on HermesDesktopApiService {
   }
 }
 
+/// The events with which Hermes may have stored a step of a turn, or tells of the turn
+/// itself.
+const _kHermesStepEvents = {
+  'session.info',
+  'tool.start',
+  'tool.complete',
+};
+
+/// The turns of a gateway's sessions, whoever began them.
+extension HermesSessionsRunning on HermesDesktopApiService {
+  /// Whether an undo that nothing here saw is still to be read in session [storedId].
+  bool isTranscriptShortened(String storedId) =>
+      _shortenedTranscripts.contains(storedId);
+
+  /// What [read] gives of [storedId], and whether it has the mark of an undo from before
+  /// it ([takeShortenedTranscript]). Where it fails, the mark is the next one's, and so is
+  /// that of an undo that comes meanwhile.
+  Future<(T, bool)> readShortened<T>(
+    String storedId,
+    Future<T> Function() read,
+  ) async {
+    final shortened = takeShortenedTranscript(storedId);
+    try {
+      return (await read(), shortened);
+    } on Object {
+      if (shortened) _shortenedTranscripts.add(storedId);
+      rethrow;
+    }
+  }
+
+  /// Tells of a session, by its stored id, in which one begins or ends, and of one
+  /// that has something new to read. Not of what a read itself finds unchanged: who
+  /// reads at each news would read for ever.
+  Stream<String> get sessionNews => Stream.multi((news) {
+    // On another connection it may all be new.
+    final last = <String, (HermesDesktopTurnState, String?, int)>{};
+    final heard = [
+      _transcriptChanges.stream.listen(news.add),
+      _rpc.events
+          .where((event) => _kHermesStepEvents.contains(event.type))
+          .map((event) => _storedIdForRuntime(event.sessionId))
+          .listen((id) => id == null ? null : news.add(id)),
+      _sessionTurnStateChanges.stream
+          .map((id) => _storedIdForRuntime(id) ?? id)
+          .listen((id) {
+            final now = (
+              turnStateFor(id),
+              runningTurnFor(id)?.id,
+              _rpc.socketGeneration,
+            );
+            if (last[id] == now) return;
+            last[id] = now;
+            news.add(id);
+          }, onDone: news.close),
+    ];
+    news.onCancel = () => Future.wait([for (final it in heard) it.cancel()]);
+  });
+}
+
 /// What a socket missed.
 extension _HermesMissedEvents on HermesDesktopApiService {
   /// The process a gateway's event numbers belong to, from its

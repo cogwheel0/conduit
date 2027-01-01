@@ -175,8 +175,7 @@ class RecordingSyncApiClient with KeepsLeftOut implements SyncApiClient {
   @override
   Future<Map<String, dynamic>?> toggleArchive(String id) async => null;
   @override
-  Future<Map<String, dynamic>?> moveChatToFolder(String id, String? f) async =>
-      null;
+  Future<Map<String, dynamic>?> moveChatToFolder(_, _) async => null;
 
   // ---- unused pull / folder surface ----
   @override
@@ -189,6 +188,8 @@ class RecordingSyncApiClient with KeepsLeftOut implements SyncApiClient {
       throw UnimplementedError();
   @override
   Future<Set<String>> getPinnedChatIds() async => throw UnimplementedError();
+  @override
+  Future<Set<String>> getPinnedNoteIds() async => throw UnimplementedError();
   @override
   Future<int?> getArchivedChatCount() async => throw UnimplementedError();
   @override

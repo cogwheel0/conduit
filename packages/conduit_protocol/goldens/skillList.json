@@ -2,7 +2,13 @@
   "items": [
     {
       "id": "skill-1",
-      "name": "Plain English"
+      "name": "Plain English",
+      "onTerminal": false
+    },
+    {
+      "id": "terminal:chart",
+      "name": "Chart",
+      "onTerminal": true
     }
   ]
 }

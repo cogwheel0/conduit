@@ -16,6 +16,8 @@ pub(super) struct Still {
     /// The room at the text's end for the highest of those. It stays once that is gone,
     /// or a note at its end would move.
     pub(super) room: Rc<Cell<Pixels>>,
+    /// The height of the one that lies there now.
+    height: Rc<Cell<Pixels>>,
 }
 
 impl Still {
@@ -88,25 +90,15 @@ impl NotePane {
         t: &ConduitTheme,
         cx: &mut Context<Self>,
     ) -> Div {
+        let (room, was) = (self.still.room.clone(), self.still.height.clone());
+        let pane = cx.entity().downgrade();
         let banner = self.banner(t, true, cx).map(|banner| {
-            let room = self.still.room.clone();
-            let pane = cx.entity().downgrade();
             div()
                 .absolute()
                 .bottom_0()
                 .left_0()
                 .right_0()
                 .occlude()
-                .on_children_prepainted(move |bounds, window, _| {
-                    let height = bounds.first().map(|b| b.size.height).unwrap_or_default();
-                    if height > room.get() {
-                        room.set(height);
-                        let pane = pane.clone();
-                        window.on_next_frame(move |_, cx| {
-                            pane.update(cx, |_, cx| cx.notify()).ok();
-                        });
-                    }
-                })
                 .child(banner)
         });
         div()
@@ -115,8 +107,25 @@ impl NotePane {
             .min_h_0()
             .flex()
             .flex_col()
+            .on_children_prepainted(move |bounds, window, _| {
+                // The text, and the banner.
+                let height = bounds.get(1).map(|b| b.size.height).unwrap_or_default();
+                if was.replace(height) != height {
+                    room.set(room.get().max(height));
+                    let pane = pane.clone();
+                    window.on_next_frame(move |_, cx| {
+                        pane.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            })
             .child(text)
             .children(banner)
+    }
+
+    /// How far above the page's lower edge its own controls reach: the line with the word
+    /// count, and a banner on it.
+    pub fn free_end(&self) -> f32 {
+        super::FOOTER + f32::from(self.still.height.get())
     }
 
     /// The banner, where it has its place: [low], over the text, or above it.

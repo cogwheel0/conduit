@@ -329,6 +329,15 @@ final class HermesReach extends HermesRunEvent {
   final bool reached;
 }
 
+/// Words of the answer are [missed] from here on, said while Hermes was out of reach, or
+/// those last missed come now. While some are, only what Hermes stores is whole. Told at
+/// once: a Stop hears no more events.
+final class HermesWordsMissed extends HermesRunEvent {
+  const HermesWordsMissed({required this.missed});
+
+  final bool missed;
+}
+
 /// Text returned by a Desktop slash command that belongs back in the composer.
 final class HermesComposerPrefill extends HermesRunEvent {
   const HermesComposerPrefill(this.text);

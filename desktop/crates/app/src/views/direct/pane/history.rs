@@ -7,16 +7,16 @@ use conduit_protocol::DirectConnectionList;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context};
 
-use super::DirectPane;
+use super::{DirectPane, Writes};
 use crate::l10n::L10n;
 
 impl DirectPane {
     /// A list the daemon read out: where chats go, as it says, is what a
     /// refused history switch goes back to; a switch still out keeps
     /// showing its own setting until it is answered. One `asked` for before
-    /// the latest switch ([`Self::history_writes`]) says nothing of it.
-    pub(super) fn adopt_list(&mut self, mut list: DirectConnectionList, asked: u64) {
-        let older = asked != self.history_writes;
+    /// the latest switch ([`Writes`]) says nothing of it, nor of the connections'.
+    pub(super) fn adopt_list(&mut self, mut list: DirectConnectionList, asked: Writes) {
+        let older = asked.history != self.writes.history;
         if !older {
             self.history_confirmed = Some(list.local_history);
         }
@@ -24,6 +24,14 @@ impl DirectPane {
             && let Some(shown) = self.list.as_ref().map(|l| l.local_history)
         {
             list.local_history = shown;
+        }
+        let older = asked.enabled != self.writes.enabled;
+        for c in &mut list.connections {
+            let mut shown = self.list.iter().flat_map(|l| &l.connections);
+            c.enabled = match shown.find(|s| older && s.id == c.id) {
+                Some(shown) => shown.enabled,
+                None => self.enabled_pressed.shown(&c.id, c.enabled),
+            };
         }
         self.list = Some(list);
         self.list_failed = false;

@@ -22,7 +22,7 @@ use gpui_kit::{Action, App, AsyncApp, Window};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::hermes_admin::follow::tell;
+use crate::stores::hermes_admin::follow::{tell, unless_left};
 use crate::stores::navigation::{AreaItem, Selection};
 
 /// One command on a room.
@@ -124,10 +124,6 @@ pub fn bot_menu(name: &str, l: &L10n) -> NativeMenu {
     )
 }
 
-fn toast(stores: &Stores, level: NoticeLevel, text: String, cx: &mut App) {
-    stores.toasts.update(cx, |t, cx| t.show(level, text, cx));
-}
-
 /// What a failed room action says: Hermes's own reason when it gave one.
 pub fn failure_text(error: &RpcError, l: &L10n) -> String {
     match error.args.get("detail") {
@@ -160,6 +156,7 @@ pub fn open_bot(stores: &Stores, name: &str, cx: &mut App) {
         name: name.to_string(),
         connection: rooms.read(cx).connection(),
     });
+    let opened = stores.hermes_admin.read(cx).opened();
     let stores = stores.clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
@@ -184,10 +181,12 @@ pub fn open_bot(stores: &Stores, name: &str, cx: &mut App) {
                 Err(e) => {
                     log::warn!("hermes.bots.open: {e}");
                     if crate::stores::hermes_signed_out(&e) {
-                        return crate::views::hermes_sign_in::tell(&stores, cx);
+                        let of = stores.clone();
+                        let say = move |cx: &mut App| crate::views::hermes_sign_in::tell(&of, cx);
+                        return unless_left(&stores, &opened, say, cx);
                     }
                     let text = bot_open_failure_text(&e, cx.l10n());
-                    toast(&stores, NoticeLevel::Warning, text, cx);
+                    tell(&stores, &opened, NoticeLevel::Warning, text, cx);
                 }
             }
         });
@@ -288,6 +287,7 @@ pub fn confirm_disband_then(
     // moved on (another account, gateway or connection).
     let connection = stores.hermes_rooms.read(cx).connection();
     let bound = stores.hermes_rooms.read(cx).generation();
+    let opened = stores.hermes_admin.read(cx).opened();
     let ask = present_sheet(window, spec, cx);
     let stores = stores.clone();
     let room_id = room_id.to_string();
@@ -327,7 +327,7 @@ pub fn confirm_disband_then(
             Err(e) => {
                 log::warn!("hermes.rooms.disband: {e}");
                 let text = failure_text(&e, &cx.l10n().clone());
-                toast(&stores, NoticeLevel::Warning, text, cx);
+                tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
     })

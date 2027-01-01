@@ -232,6 +232,11 @@ class IsManualModelSelection extends _$IsManualModelSelection {
     return false;
   }
 
+  void _take(Model? model) {
+    _model = model;
+    if (model != null) notePickedOnHermes(ref.read, model);
+  }
+
   void set(bool value, {PickedFor pickedFor = PickedFor.words}) {
     final tells = state == value && _pickedFor != pickedFor;
     _pickedFor = pickedFor;

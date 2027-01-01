@@ -285,6 +285,36 @@ void main() {
     }
   });
 
+  // Heard: two bells, with others between them that were missed.
+  for (final (what, stored, whole) in [
+    ('not at all', <String>[], false),
+    ('to the hole', ['Bell 1 rings.'], false),
+    ('into the hole', ['Bell 1 rings. Bell 2 rings. Be'], false),
+    ('whole', ['Bell 1 rings. Bell 2 rings. Bell 3 rings.'], true),
+    ('whole, in steps', ['Bell 1 rings.', 'Bell 2 rings. Bell 3 rings.'], true),
+    ('whole, cut in a word', ['Bell 1 rings. Bell 20 rings. Bell 3 rings.'], true),
+  ]) {
+    test('an answer with a hole stays until what is stored reaches as far: '
+        'stored $what', () {
+      const heard = 'Bell 1 rings. Bell 3 rings.';
+      final kept = HermesKeptTurn(
+        answer: _message('assistant', heard),
+        finished: true,
+        holes: const [14],
+        question: asked,
+      );
+      final joined = joinHermesKeptTurns([
+        asked,
+        for (final (index, row) in stored.indexed)
+          _message('assistant', row, row: index + 2),
+      ], [kept]);
+      check(joined.found[kept]!.whole).equals(whole);
+      check([
+        for (final message in joined.messages.skip(1)) message.content,
+      ]).deepEquals(whole ? stored : [heard]);
+    });
+  }
+
   test('a place without the words of a finished answer is another turn', () {
     // Less than ours, but an answer to its end: another client's.
     for (final other in ['Closed since noon.', 'It is.']) {

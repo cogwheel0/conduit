@@ -56,14 +56,23 @@ class _QuietTextToSpeechService extends Fake implements TextToSpeechService {
 
 /// Hermes connections 'Harbour' and 'Orchard', the first in use.
 class _TwoConnections extends HermesConfigController {
+  var names = {'Harbour': 'Harbour', 'Orchard': 'Orchard'};
+
+  void turn({required bool on}) => state = state.copyWith(enabled: on);
+
+  void rename(String id, String name) {
+    names = {...names, id: name};
+    ref.read(hermesConnectionsRevisionProvider.notifier).bump();
+  }
+
   @override
   List<HermesConnectionProfile> get connections => [
-    for (final name in ['Harbour', 'Orchard'])
+    for (final MapEntry(key: id, value: name) in names.entries)
       HermesConnectionProfile(
-        id: name,
+        id: id,
         name: name,
         baseUrl: 'https://hermes.example.com',
-        documentTrustPrincipalId: name,
+        documentTrustPrincipalId: id,
       ),
   ];
 
@@ -295,8 +304,10 @@ void main() {
     ).equals(german.socketNotConnected);
   });
 
-  testWidgets('the open Settings root names the connection marked, and the one '
-      'in use again once its switch failed', (tester) async {
+  testWidgets('the open Settings root names the connection marked, the one in '
+      'use again once its switch failed, and none while Hermes is off', (
+    tester,
+  ) async {
     NativeSheetBridge.instance.debugIsIOSOverride = true;
     final cards = <String>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -337,6 +348,21 @@ void main() {
     pressed.over(press);
     await tester.pumpAndSettle();
     check(cards).deepEquals(['Orchard', 'Harbour']);
+
+    final hermes =
+        container.read(hermesConfigProvider.notifier) as _TwoConnections;
+    cards.clear();
+    hermes.turn(on: false);
+    await tester.pumpAndSettle();
+    final off = AppLocalizations.of(NavigationService.context!)!
+        .directConnectionsTitle;
+    check(cards).deepEquals([off]);
+    hermes.turn(on: true);
+    await tester.pumpAndSettle();
+    check(cards).deepEquals([off, 'Harbour']);
+    hermes.rename('Harbour', 'Quay');
+    await tester.pumpAndSettle();
+    check(cards).deepEquals([off, 'Harbour', 'Quay']);
   });
 
   testWidgets('the Voice provider page is patched alone, without the voices', (

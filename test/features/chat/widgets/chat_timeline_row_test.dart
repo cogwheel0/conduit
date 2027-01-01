@@ -44,6 +44,7 @@ Widget _chat(
   required (List<String>, Set<String>) Function(StateSetter setState) builder,
   required List<String> made,
   ChatScrollAnchor? initialAnchor,
+  String? Function()? pinned,
 }) => MaterialApp(
   home: Scaffold(
     body: StatefulBuilder(
@@ -60,9 +61,10 @@ Widget _chat(
           horizontalPadding: 16,
           cacheExtent: 600,
           physics: const AlwaysScrollableScrollPhysics(),
-          maintainVisibleAnchor: true,
+          pinnedUserMessageId: pinned?.call(),
+          maintainVisibleAnchor: pinned?.call() == null,
           followLatest: false,
-          pinAutomatic: false,
+          pinAutomatic: pinned?.call() != null,
           hideUntilSettled: false,
           onPointerDown: () {},
           onUserDragStart: () {},
@@ -270,19 +272,60 @@ void main() {
     ).isCloseTo(40 - 100, 1);
   });
 
+  for (final early in [false, true]) {
+    testWidgets('a question that comes with a line rests by it, pinned '
+        '${early ? 'before' : 'as'} it comes', (tester) async {
+      final controller = ChatTimelineViewportController();
+      var ids = [for (var i = 20; i < 50; i++) 'm-$i'];
+      String? pinned;
+      late StateSetter change;
+      await tester.pumpWidget(
+        _chat(
+          controller,
+          builder: (setState) {
+            change = setState;
+            return (ids, {'question'});
+          },
+          made: [],
+          pinned: () => pinned,
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (early) {
+        change(() => pinned = 'question');
+        await tester.pump();
+      }
+      change(() {
+        pinned = 'question';
+        ids = [...ids, 'question', 'answer'];
+      });
+      await tester.pumpAndSettle();
+      await controller.jumpMessageToTop('question');
+      await tester.pumpAndSettle();
+      check(
+        tester.getTopLeft(find.byKey(const ValueKey('lead-question'))).dy,
+      ).equals(40);
+    });
+  }
+
   testWidgets('a row not measured yet counts its line', (tester) async {
     for (final scale in [1.0, 2.0]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light(TweakcnThemes.t3Chat),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
-            child: child!,
+      await withClock(
+        Clock.fixed(DateTime(2026, 11, 20)),
+        () => tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Align(
+              child: TranscriptTimeLine(DateTime(2026, 11, 8, 14, 2)),
+            ),
           ),
-          home: Align(child: TranscriptTimeLine(DateTime(2026, 11, 8, 14, 2))),
         ),
       );
       double estimate({required bool hasTimeLine}) => estimateChatRowExtent(

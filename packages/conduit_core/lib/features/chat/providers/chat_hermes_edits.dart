@@ -52,6 +52,12 @@ final class HermesTurnRefused implements Exception {
   String toString() => 'The question was not sent. Try again.';
 }
 
+/// An edit that a Stop took back before Hermes could have it: there is nothing to
+/// tell, but its editor has the words again.
+final class HermesTurnStopped extends HermesTurnRefused {
+  const HermesTurnStopped();
+}
+
 /// How long Hermes may take to end an answer that an edit replaces.
 const Duration _kHermesEndsAnswerWithin = Duration(seconds: 10);
 
@@ -215,7 +221,7 @@ void keepHermesChatAsShown(dynamic ref) {
 /// new answer's place are shown at once, before Hermes is done with that one and
 /// asked where to cut. What was there is back where Hermes says no before its session
 /// is another one: once that was cut, or can have the prompt ([onTaken]), the edited
-/// question stays. A Stop until then ends the new answer.
+/// question stays. A Stop until then brings it back, too ([HermesTurnStopped]).
 Future<void> regenerateEditedHermesUserMessage(
   dynamic ref, {
   required String messageId,
@@ -438,8 +444,7 @@ void _settleOnceRead(
 
 /// Has [ask] ask question [index] of [before], the messages of [active], again. Its
 /// [answer] is on the page already, in place of [replaces]. Until Hermes can have the
-/// question, what goes wrong brings [before] back; and a Stop does, where it left
-/// [replaces] behind.
+/// question, what goes wrong brings [before] back, and a Stop does.
 Future<void> _askHermesAgain(
   dynamic ref,
   Conversation active, {
@@ -466,6 +471,7 @@ Future<void> _askHermesAgain(
   // Whether only the session's history can say that it has it.
   var isOpen = false;
   EditPlace? cut;
+  var isWanted = true;
   /// The answer, while its chat is open and nothing came after it.
   ChatMessage? shown() {
     final current = ref.read(activeConversationProvider) as Conversation?;
@@ -499,26 +505,35 @@ Future<void> _askHermesAgain(
     if (replaces == null) keepHermesChatAsShown(ref);
   }
 
+  // Hermes can take long to end an answer, or to tell its history. A Stop doesn't wait
+  // for that.
+  final stopped = Completer<void>();
+  final watch = _shownIn(ref).listen(chatMessagesProvider, (_, _) {
+    final left = shown();
+    if (goesOut || stopped.isCompleted || left == null) return;
+    if (!left.isStreaming && left.error == null) stopped.complete();
+  });
+
   try {
     if (ended != null) {
       Object? refusal;
       try {
-        await ended;
+        await Future.any([ended, stopped.future]);
         if (!identical(ref.read(hermesApiServiceProvider), service)) {
           refusal = const HermesTurnRefused();
         }
       } catch (error) {
         refusal = error;
       }
-      // Stopped, or another chat is open: nothing is left to refuse.
-      if (!waits()) return;
-      if (refusal != null) {
+      // Another chat is open: nothing is left to refuse.
+      if (shown() == null) return;
+      if (refusal != null && !stopped.isCompleted) {
         // Found by its question where it is saved again, or given up.
         kept?.goesOut(before[index].id, null);
         throw refusal;
       }
     }
-    await ask(
+    final asking = stopped.isCompleted ? null : ask(
       (
         answer: answer.id,
         since: answer.timestamp,
@@ -533,8 +548,15 @@ Future<void> _askHermesAgain(
           hasIt = !isOpen;
           if (hasIt) onTaken?.call();
         },
+        isWanted: () => isWanted,
       ),
     );
+    await Future.any([?asking, stopped.future]);
+    // What it still comes to is nobody's: it can be asked again by now.
+    if (stopped.isCompleted && !goesOut) {
+      isWanted = false;
+      asking?.ignore();
+    }
     final run = goesOut && !hasIt
         ? _hermesRunOf(ref, active, answer.id)
         : null;
@@ -576,12 +598,15 @@ Future<void> _askHermesAgain(
     if (hasIt) return;
     final left = shown();
     if (left?.error case final error?) throw HermesTurnRefused(error);
-    if (replaces == null || left == null || left.isStreaming) return;
+    if (left == null || left.isStreaming) return;
     // A model switch that was declined, or a command that Hermes answered here,
     // leaves its note.
     final registry = ref.read(hermesRunRegistryProvider) as HermesRunRegistry;
     if (!goesOut || run != null && registry.wasStopped(run.cancelToken)) {
       takeBack();
+      if (replaces != null) return;
+      if (!goesOut) kept?.goesOut(before[index].id, null);
+      throw const HermesTurnStopped();
     }
   } catch (_) {
     // Asking again is a branch operation, but the original branch must remain
@@ -589,6 +614,8 @@ Future<void> _askHermesAgain(
     if (!hasIt && (waits() || shown()?.error != null)) takeBack();
     if (!hasIt && replaces != null && isSwitched()) return;
     rethrow;
+  } finally {
+    watch.close();
   }
 }
 

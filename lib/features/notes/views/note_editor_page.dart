@@ -96,6 +96,8 @@ import '../widgets/note_editor_theme.dart';
 import '../widgets/note_file_attachment.dart';
 import '../widgets/note_floating_actions.dart';
 
+part 'note_editor_page_formatting.dart';
+
 /// Page for editing a note with OpenWebUI-style layout.
 class NoteEditorPage extends ConsumerStatefulWidget {
   final String noteId;
@@ -1679,6 +1681,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         backgroundColor: context.conduitTheme.surfaceBackground,
         extendBodyBehindAppBar: true,
         appBar: _buildAdaptiveNoteEditorAppBar(context),
+        // The formatting bar's colour goes up to the edge.
+        safeAreaLeft: false,
+        safeAreaRight: false,
         body: Stack(
           children: [
             Positioned(
@@ -1688,7 +1693,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
               bottom: _usesNativeToolbar && _editingContent
                   ? _bottomBarsHeight
                   : 0,
-              child: _buildMainContent(context),
+              child: _besideNotch(_buildMainContent(context)),
             ),
             Positioned(
               left: 0,
@@ -1707,9 +1712,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                     conduitAdaptiveToolbarHeightOf(context),
                 left: 0,
                 right: 0,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: Spacing.xs),
-                  child: Center(child: _buildFloatingMetadataBar(context)),
+                child: _besideNotch(
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Spacing.xs),
+                    child: Center(child: _buildFloatingMetadataBar(context)),
+                  ),
                 ),
               ),
             if (_usesNativeToolbar && !_isLoading && _note != null)
@@ -1720,22 +1727,24 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                 !_readOnly &&
                 !_contentFocusNode.hasFocus)
               _docked(
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    Spacing.md,
-                    0,
-                    Spacing.md,
-                    Spacing.md + MediaQuery.paddingOf(context).bottom,
-                  ),
-                  child: NoteFloatingActions(
-                    isRecording: _isRecording,
-                    isUploadingAudio: _attachments.isUploading,
-                    isEnhancing: _isEnhancing,
-                    onVoicePressed: _isRecording
-                        ? _toggleDictation
-                        : _showRecordingOptions,
-                    onEnhance: _enhanceContent,
-                    onGenerateTitle: _generateTitle,
+                _besideNotch(
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      Spacing.md,
+                      0,
+                      Spacing.md,
+                      Spacing.md + MediaQuery.paddingOf(context).bottom,
+                    ),
+                    child: NoteFloatingActions(
+                      isRecording: _isRecording,
+                      isUploadingAudio: _attachments.isUploading,
+                      isEnhancing: _isEnhancing,
+                      onVoicePressed: _isRecording
+                          ? _toggleDictation
+                          : _showRecordingOptions,
+                      onEnhance: _enhanceContent,
+                      onGenerateTitle: _generateTitle,
+                    ),
                   ),
                 ),
               ),
@@ -1757,6 +1766,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       ),
     );
   }
+
+  /// [content] clear of a side safe area.
+  Widget _besideNotch(Widget content) =>
+      SafeArea(top: false, bottom: false, child: content);
 
   /// [bars] at the foot of the page, measured.
   Widget _docked(Widget bars) => Positioned(
@@ -1839,43 +1852,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     }
   }
 
-  Widget _buildFormattingToolbar(BuildContext context) {
-    final theme = context.conduitTheme;
-    final controller = _contentController;
-    if (controller == null) return const SizedBox.shrink();
-    return Material(
-      color: theme.surfaceContainer,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: theme.cardBorder, width: BorderWidth.thin),
-            ),
-          ),
-          child: FleatherTheme(
-            data: _fleatherTheme ??= _buildFleatherTheme(context),
-            // Markdown is the canonical stored format, so hide every control
-            // whose result markdown can't represent — otherwise the user
-            // applies formatting that silently vanishes on save/reopen.
-            // Dropped: underline, text/background colour, alignment,
-            // indentation, and text direction. Kept: bold, italic,
-            // strikethrough, inline code, headings, lists (incl. checkboxes),
-            // code blocks, quotes, links, and horizontal rules.
-            child: FleatherToolbar.basic(
-              controller: controller,
-              hideUnderLineButton: true,
-              hideBackgroundColor: true,
-              hideForegroundColor: true,
-              hideAlignment: true,
-              hideIndentation: true,
-              hideDirection: true,
-            ),
-          ),
+  Widget _buildFormattingToolbar(BuildContext context) =>
+      switch (_contentController) {
+        final controller? => _FormattingToolbar(
+          controller: controller,
+          theme: _fleatherTheme ??= _buildFleatherTheme(context),
         ),
-      ),
-    );
-  }
+        null => const SizedBox.shrink(),
+      };
 
   AdaptiveAppBar _buildAdaptiveNoteEditorAppBar(BuildContext context) {
     final tintColor = context.conduitTheme.textPrimary;
@@ -2420,7 +2404,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     final notice = _noticeAt(context, low: true);
     if (notice == null) return null;
     return NoteLowNotice(
-      below: MediaQuery.paddingOf(context).top +
+      below:
+          MediaQuery.paddingOf(context).top +
           conduitAdaptiveToolbarHeightOf(context),
       above: _noticeInset(context),
       onHeight: (height) {

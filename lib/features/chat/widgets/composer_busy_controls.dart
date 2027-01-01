@@ -10,7 +10,7 @@ extension _ComposerBusyControls on _ModernChatInputState {
   /// the chat stays open behind the channel, and the words typed here are not
   /// for it, nor is its answer stopped from here.
   ComposerBusyFacts _busyFacts(ComposerAvailabilityRead read) =>
-      widget.onPostDraft == null
+      widget.isForChat
       ? read(composerBusyFactsProvider)
       : (
           answering: false,

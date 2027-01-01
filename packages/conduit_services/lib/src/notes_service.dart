@@ -78,23 +78,25 @@ final class NotesService {
   /// do not record.
   final NoteAudioUploadStore? _audioStore;
 
-  /// The notes handed to an editor, by id: what a deleted note's draft is
-  /// recovered over.
-  final Map<String, Note> _seen = <String, Note>{};
+  /// The notes handed to an editor, by id, and under which account: what a deleted
+  /// note's draft is recovered over.
+  final Map<(String, _Under), Note> _seen = <(String, _Under), Note>{};
 
-  /// The texts handed to an editor, the last of them, by note and page. A read
-  /// whose answer the editor doesn't show leaves the one it does show here.
-  final Map<(String, String), List<String>> _given =
-      <(String, String), List<String>>{};
+  /// The texts handed to an editor, the last of them, by note, page and account. A
+  /// read whose answer the editor doesn't show leaves the one it does show here.
+  final Map<(String, String, _Under), List<String>> _given =
+      <(String, String, _Under), List<String>>{};
   static const int _mostGiven = 8;
 
   /// The account (active server) each note in [_seen] was handed out
-  /// under, and for whom: a draft is recovered only under that account,
+  /// under last, and for whom: a draft is recovered only under that account,
   /// never into the notes of the next one, or of who has it next.
-  final Map<String, (String?, int)> _seenUnder = <String, (String?, int)>{};
+  final Map<String, _Under> _seenUnder = <String, _Under>{};
 
-  (String?, int) _under(String? account) =>
+  _Under _under(String? account) =>
       (account, _container.read(activeAccountHolderProvider.notifier).of(account));
+
+  _Under get _here => _under(currentPreferenceAccountId());
 
   /// Asks for the held notes ([_followHeldNotes]), until this ends.
   late final ProviderSubscription<AsyncValue<List<String>>> _held;
@@ -169,7 +171,11 @@ final class NotesService {
     return <String>{for (final row in rows) row.id};
   }
 
-  Future<NoteDetail?> get(String requested, {String? pageId}) async {
+  Future<NoteDetail?> get(
+    String requested, {
+    String? pageId,
+    String? from,
+  }) async {
     var id = requested;
     // This computer's copy first, when it knows something the server does
     // not yet: a deletion or an edit still waiting in the outbox. Online,
@@ -181,6 +187,7 @@ final class NotesService {
     // remembered as that account's.
     final account = AccountScope.capture(_container);
     final scope = account.preferenceAccount;
+    _requireExpected(from, requested);
     await _waitForStorage(account);
     final db = _container.read(appDatabaseProvider);
     final access = await _access();
@@ -300,15 +307,11 @@ final class NotesService {
     String? scope,
   }) {
     final under = _under(scope ?? currentPreferenceAccountId());
-    // Another account's note of the same id: its texts are none of this one's.
-    if (_seen.containsKey(note.id) && _seenUnder[note.id] != under) {
-      _given.removeWhere((key, _) => key.$1 == note.id);
-    }
-    _seen[note.id] = note;
+    _seen[(note.id, under)] = note;
     _seenUnder[note.id] = under;
     final page = _pageOf(note, pageId);
     final markdown = _pageMarkdown(note, page);
-    final given = _given.putIfAbsent((note.id, page), () => [])
+    final given = _given.putIfAbsent((note.id, page, under), () => [])
       ..remove(markdown)
       ..add(markdown);
     if (given.length > _mostGiven) given.removeAt(0);
@@ -379,7 +382,10 @@ final class NotesService {
   /// file in its main page's content, which is where such a server looks;
   /// an older one gets the file in the note's file list.
   Future<NoteDetail> attach(NoteAttach request) =>
-      _changeData(request.noteId, pageId: request.pageId, (data, pagesServer) {
+      _changeData(request.noteId, from: request.accountId, pageId: request.pageId, (
+        data,
+        pagesServer,
+      ) {
         final attachment = <String, dynamic>{
           'type': 'file',
           'file': '',
@@ -415,7 +421,10 @@ final class NotesService {
   /// Takes a file off a note, from its file list and from links to it in
   /// the main page. The file stays on the server.
   Future<NoteDetail> detach(NoteDetach request) =>
-      _changeData(request.noteId, pageId: request.pageId, (data, _) {
+      _changeData(request.noteId, from: request.accountId, pageId: request.pageId, (
+        data,
+        _,
+      ) {
         final page = notePageIdIn(data, request.pageId);
         final patch = noteDataWithoutFile(data, request.fileId, pageId: page);
         if (patch.isEmpty) return null;
@@ -437,8 +446,9 @@ final class NotesService {
     Map<String, dynamic>? Function(Map<String, dynamic> data, bool pagesServer)
     change, {
     String? pageId,
+    String? from,
   }) async {
-    _requireOpenedHere(noteId);
+    _requireMine(noteId, from);
     final account = AccountScope.capture(_container);
     await _waitForStorage(account);
     await readSettled(_container, notesListProvider.future);
@@ -523,13 +533,17 @@ final class NotesService {
   /// named, that its server doesn't take, and answers with the page as the server
   /// has it; null when it can't be read any more. They stay while the server
   /// can't be asked, and those on other pages do in any case.
-  Future<NoteDetail?> discardDraft(String requested, {String? pageId}) async {
+  Future<NoteDetail?> discardDraft(
+    String requested, {
+    String? pageId,
+    String? from,
+  }) async {
     final account = AccountScope.capture(_container);
     await _waitForStorage(account);
     final db = _container.read(appDatabaseProvider);
     final access = await _access();
     account.require('the draft of note $requested went');
-    _requireOpenedHere(requested);
+    _requireMine(requested, from);
     if (db == null ||
         !await discardUnsentNoteDraft(
           _container,
@@ -540,8 +554,10 @@ final class NotesService {
         )) {
       throw _notReached(requested);
     }
+    // Another account is in charge by now: its copy is no answer to this one.
+    if (!account.isCurrent) return null;
     try {
-      return await get(requested, pageId: pageId);
+      return await get(requested, pageId: pageId, from: from);
     } on Object {
       // The words are gone by now, whether or not the note can be read.
       return null;
@@ -570,7 +586,9 @@ final class NotesService {
       // Save as My Own Note, begun under another account than the one
       // active now: the draft is not made into this account's note.
       account.require('a new note was made');
-      if (request.draftOf case final from?) _requireOpenedHere(from);
+      if (request.draftOf case final from?) {
+        _requireMine(from, request.accountId);
+      }
     } else {
       // Begun under another account than the one active now (even when
       // that account has since read the same note): written by no path.
@@ -578,7 +596,7 @@ final class NotesService {
       // A note opened under another account is written by no path (a
       // rename, the core's updater, the text): its draft stays with the
       // editor, never in this account's notes.
-      _requireOpenedHere(id);
+      _requireMine(id, request.accountId);
     }
     final base = request.baseOps == null
         ? null
@@ -599,9 +617,9 @@ final class NotesService {
 
     if (id == null) {
       // A draft kept as a note of its own: the note it was written in.
+      final from = request.draftOf;
       final given =
-          _given[(request.draftOf, request.pageId ?? kNoteMainPageId)]
-              ?.reversed ??
+          _given[(from, request.pageId ?? kNoteMainPageId, _here)]?.reversed ??
           const <String>[];
       final text = kept(markdown ?? '', given);
       final shown = sourceAmong(given);
@@ -610,7 +628,6 @@ final class NotesService {
               .read(noteCreatorProvider.notifier)
               .createNote(title: title, markdownContent: text) ??
           (throw _saveFailed(creating: true));
-      final from = request.draftOf;
       final db = _container.read(appDatabaseProvider);
       final created = from == null || db == null
           ? await create()
@@ -656,7 +673,7 @@ final class NotesService {
     account.require('note $id was saved');
     final pageId = request.pageId ?? kNoteMainPageId;
     final given = [
-      for (final note in {id, resolved}) ...?_given[(note, pageId)]?.reversed,
+      for (final note in {id, resolved}) ...?_given[(note, pageId, _here)]?.reversed,
     ];
     if (existing == null) {
       // What the editor shows is in the copy that is left of it: that is
@@ -686,6 +703,7 @@ final class NotesService {
         title: title,
         markdown: kept(markdown, given),
         access: access,
+        from: request.accountId,
         previous: existing == null
             ? null
             : Note.fromJson(noteRowToServer(existing)),
@@ -698,7 +716,7 @@ final class NotesService {
       saved = await persistNoteUpdate(
         _container,
         noteId: id,
-        writeId: _seen[id]?.id,
+        writeId: _seen[(id, _here)]?.id,
         api: _container.read(apiServiceProvider),
         db: db,
         title: title,
@@ -755,6 +773,7 @@ final class NotesService {
       title: title,
       markdown: kept(markdown, given),
       access: access,
+      from: request.accountId,
     );
   }
 
@@ -774,14 +793,16 @@ final class NotesService {
     required String title,
     required String markdown,
     required _Access access,
+    required String? from,
     Note? previous,
   }) async {
     // Its row is missing because another account is active now (each has
     // its own database): the draft stays out of that account's notes.
-    _requireOpenedHere(id);
+    _requireMine(id, from);
     final db = _container.read(appDatabaseProvider)!;
     previous ??=
-        _seen[id] ?? Note(id: id, title: title, createdAt: 0, updatedAt: 0);
+        _seen[(id, _here)] ??
+        Note(id: id, title: title, createdAt: 0, updatedAt: 0);
     final recovered = await createNoteFromDeletedDraft(
       _container,
       db,
@@ -801,7 +822,7 @@ final class NotesService {
   void _moveRecordings(String id, Note to, {Note? previous}) {
     final recorder = _recorders.remove(id);
     if (recorder == null) return;
-    previous ??= recorder.note ?? _seen[id] ?? to;
+    previous ??= recorder.note ?? _seen[(id, _here)] ?? to;
     _recorders[to.id] = recorder;
     recorder.note = to;
     // Its news is the other note's from now on.
@@ -815,20 +836,32 @@ final class NotesService {
   /// daemon has not handed out -- it restarted under an open editor -- is
   /// taken as the active account's, as before.)
   void _requireOpenedHere(String id) {
-    if (!_seenUnder.containsKey(id)) return;
-    if (_seenUnder[id] == _under(currentPreferenceAccountId())) return;
-    throw RpcError(
-      code: ConduitErrorCodes.sessionExpired,
-      args: const <String, String>{'reason': 'account'},
-      debugMessage: 'note $id was opened under another account',
-    );
+    if (!_seenUnder.containsKey(id) || _seenUnder[id] == _here) return;
+    throw _openedElsewhere(id);
+  }
+
+  static RpcError _openedElsewhere(String id) => RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    args: const <String, String>{'reason': 'account'},
+    debugMessage: 'note $id was opened under another account',
+  );
+
+  /// [_requireOpenedHere] for a request that may say which account it is [from]. One
+  /// that does goes by that, whichever account has opened the same note since; but
+  /// not for somebody else who has signed in to it.
+  void _requireMine(String id, String? from) {
+    if (from == null) return _requireOpenedHere(id);
+    _requireExpected(from, id);
+    final here = _here;
+    final before = _seen.keys.any((it) => it.$1 == id && it.$2.$1 == from);
+    if (before && !_seen.containsKey((id, here))) throw _openedElsewhere(id);
   }
 
   /// The account a recording request for note [id] comes under, captured
-  /// before anything is awaited: refused at once when the note was handed
-  /// out under another one.
-  AccountScope _recordingAccount(String id) {
-    _requireOpenedHere(id);
+  /// before anything is awaited: refused at once when it is another one's
+  /// ([_requireMine]).
+  AccountScope _recordingAccount(String id, String? from) {
+    _requireMine(id, from);
     return AccountScope.capture(_container);
   }
 
@@ -836,12 +869,12 @@ final class NotesService {
   /// another account is active -- also for a note this daemon never handed
   /// out (it restarted under an open editor) -- or once the note was handed
   /// out under another account meanwhile.
-  void _requireRecordingStill(String id, AccountScope account) {
+  void _requireRecordingStill(String id, AccountScope account, String? from) {
     account.require('a request for note $id answered');
-    _requireOpenedHere(id);
+    _requireMine(id, from);
   }
 
-  /// Refuses a save the editor made for account [expected] while another
+  /// Refuses a request the editor made for account [expected] while another
   /// account is active (nothing is checked when the editor names none).
   void _requireExpected(String? expected, String? id) {
     if (expected == null || expected == currentPreferenceAccountId()) return;
@@ -871,8 +904,9 @@ final class NotesService {
     debugMessage: 'note $id has no page $pageId',
   );
 
-  Future<void> delete(String id) async {
+  Future<void> delete(String id, {String? from}) async {
     final account = AccountScope.capture(_container);
+    _requireExpected(from, id);
     await _waitForStorage(account);
     account.require('a note was deleted');
     final deleted = await _container
@@ -1000,14 +1034,14 @@ final class NotesService {
 
   /// [noteId]'s recordings not attached yet; uploads the waiting ones when
   /// the server can be reached.
-  Future<NoteRecordings> recordings(String noteId) async {
+  Future<NoteRecordings> recordings(String noteId, {String? from}) async {
     // A note opened under another account: its recordings are that
     // account's, listed to no other (checked again after each read).
-    final account = _recordingAccount(noteId);
+    final account = _recordingAccount(noteId, from);
     final recorder = await _recorderFor(noteId);
-    _requireRecordingStill(noteId, account);
+    _requireRecordingStill(noteId, account, from);
     await recorder.controller.loadPending(retryFailed: _firstListing(recorder));
-    _requireRecordingStill(noteId, account);
+    _requireRecordingStill(noteId, account, from);
     return _recordingsOf(noteId, recorder);
   }
 
@@ -1025,11 +1059,11 @@ final class NotesService {
   /// into the account's storage before anything else), then uploads and
   /// attaches it.
   Future<NoteRecordings> addRecording(NoteRecordingAdd request) async {
-    final account = _recordingAccount(request.noteId);
+    final account = _recordingAccount(request.noteId, request.accountId);
     final recorder = await _recorderFor(request.noteId);
     // Checked again after the reads: a switch meanwhile keeps the audio out
     // of the next account's storage.
-    _requireRecordingStill(request.noteId, account);
+    _requireRecordingStill(request.noteId, account, request.accountId);
     final file = File(request.path);
     if (!file.existsSync()) {
       throw RpcError(
@@ -1042,7 +1076,7 @@ final class NotesService {
       pageId: request.pageId,
     );
     if (!staged) {
-      _requireRecordingStill(request.noteId, account);
+      _requireRecordingStill(request.noteId, account, request.accountId);
       throw const RpcError(
         code: ConduitErrorCodes.serverError,
         debugMessage: 'the recording could not be kept',
@@ -1058,9 +1092,9 @@ final class NotesService {
   }
 
   Future<NoteRecordings> retryRecording(NoteRecordingRef request) async {
-    final account = _recordingAccount(request.noteId);
+    final account = _recordingAccount(request.noteId, request.accountId);
     final recorder = await _recorderFor(request.noteId);
-    _requireRecordingStill(request.noteId, account);
+    _requireRecordingStill(request.noteId, account, request.accountId);
     unawaited(
       recorder.controller.retry(ids: <String>[request.id], showFeedback: true),
     );
@@ -1068,11 +1102,11 @@ final class NotesService {
   }
 
   Future<NoteRecordings> removeRecording(NoteRecordingRef request) async {
-    final account = _recordingAccount(request.noteId);
+    final account = _recordingAccount(request.noteId, request.accountId);
     final recorder = await _recorderFor(request.noteId);
-    _requireRecordingStill(request.noteId, account);
+    _requireRecordingStill(request.noteId, account, request.accountId);
     await recorder.controller.removePending(request.id);
-    _requireRecordingStill(request.noteId, account);
+    _requireRecordingStill(request.noteId, account, request.accountId);
     return _recordingsOf(request.noteId, recorder);
   }
 
@@ -1081,13 +1115,14 @@ final class NotesService {
   /// it, as the phone plays a recording before it is uploaded).
   Future<({Uint8List bytes, String contentType})> waitingRecording(
     String noteId,
-    String id,
-  ) async {
+    String id, {
+    String? from,
+  }) async {
     // Played only under the account the note was opened under, and only
     // while it is still the one active (checked again after each wait).
-    final account = _recordingAccount(noteId);
+    final account = _recordingAccount(noteId, from);
     final recorder = await _recorderFor(noteId);
-    _requireRecordingStill(noteId, account);
+    _requireRecordingStill(noteId, account, from);
     final item = recorder.controller.pending
         .where((p) => p.id == id)
         .firstOrNull;
@@ -1099,7 +1134,7 @@ final class NotesService {
       );
     }
     final bytes = await file.readAsBytes();
-    _requireRecordingStill(noteId, account);
+    _requireRecordingStill(noteId, account, from);
     return (bytes: bytes, contentType: audioTypeOf(item!.fileName));
   }
 
@@ -1147,7 +1182,7 @@ final class NotesService {
       resolvedTitle: () => recorder.note?.title ?? '',
       onNoteUpdated: (note) {
         recorder.note = note;
-        _seen[note.id] = note;
+        _seen[(note.id, _here)] = note;
         _container.invalidate(noteByIdProvider(note.id));
         _changed(recorder.noteId);
       },
@@ -1173,7 +1208,7 @@ final class NotesService {
       final stored = await readLocalNote(db, id);
       if (stored != null) return stored;
     }
-    return _seen[noteId];
+    return _seen[(noteId, _here)];
   }
 
   static NoteRecordings _recordingsOf(String noteId, _NoteRecorder recorder) {
@@ -1374,6 +1409,9 @@ final class NotesService {
     return text.length <= 200 ? text : '${takeUtf16Prefix(text, 200)}…';
   }
 }
+
+/// An account, and who has it.
+typedef _Under = (String?, int);
 
 typedef _Access = ({String? accountId, bool sharing});
 
