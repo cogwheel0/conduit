@@ -18,8 +18,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
-import '../../../shared/utils/chat_copying.dart';
-import '../../../shared/utils/not_reached_message.dart';
+import '../../../shared/utils/chat_action_notices.dart';
+import '../../../shared/utils/server_said_text.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
 
 /// Whether the stored graph may hold other versions of [message], so that
@@ -59,9 +59,26 @@ String chatBranchFailureMessage(
     case ChatBranchFailure.forkUnsupported:
       return l10n.chatForkUnsupported;
     case ChatBranchFailure.forkFailed:
-      return failedOrNotReached(l10n, error, l10n.chatForkFailed);
+      return chatActionFailed(l10n, error, l10n.chatForkFailed);
   }
 }
+
+/// [chatBranchFailureMessage] for a copy of a whole shared chat, which is no branch.
+String sharedChatCopyFailureMessage(
+  AppLocalizations l10n,
+  ChatBranchException error,
+) => switch (error.reason) {
+  ChatBranchFailure.forkForbidden => l10n.chatDuplicateForbidden,
+  ChatBranchFailure.offline => l10n.unableToConnectServer,
+  ChatBranchFailure.forkFailed ||
+  ChatBranchFailure.forkUnsupported ||
+  ChatBranchFailure.unavailable => chatActionFailed(
+    l10n,
+    error,
+    l10n.hermesContinueInCopyFailed,
+  ),
+  _ => chatBranchFailureMessage(l10n, error),
+};
 
 /// The chat, account and credentials a branch action was opened for, and what
 /// is needed to report its outcome, captured in one synchronous step.
@@ -231,12 +248,14 @@ Future<void> _forkChat(
 ) async {
   final l10n = AppLocalizations.of(context)!;
   final report = Navigator.of(context, rootNavigator: true).context;
+  final startedFor = container.read(chatRefusalOwnerProvider);
+  // What became of it is for that account alone.
+  bool isTheirs() => container.read(chatRefusalOwnerProvider) == startedFor;
   if (isLibreChatConversation(conversation)) {
     // LibreChat branches the chat on its server and opens the copy, unless
     // the user has moved on (another chat, another account, or a chat still
     // opening) meanwhile: the copy is then only listed.
     final startedIn = conversationScopedId(conversation);
-    final startedFor = container.read(personInChargeProvider);
     final startedSelection = container
         .read(conversationSelectionProvider)
         .generation;
@@ -248,7 +267,7 @@ Future<void> _forkChat(
       );
       final active = container.read(activeConversationProvider);
       if (!chatCopyMayOpen(
-        sameAccount: container.read(personInChargeProvider) == startedFor,
+        sameAccount: isTheirs(),
         startedSelection: startedSelection,
         currentSelection: container
             .read(conversationSelectionProvider)
@@ -263,10 +282,10 @@ Future<void> _forkChat(
           .select(copy);
       if (selection.disposition == ConversationSelectionDisposition.failed) {
         copied();
-        if (!report.mounted) return;
+        if (!report.mounted || !isTheirs()) return;
         AdaptiveSnackBar.show(
           report,
-          message: l10n.libreChatCopyFailed,
+          message: l10n.hermesContinueInCopyFailed,
           type: AdaptiveSnackBarType.error,
         );
         return;
@@ -275,7 +294,7 @@ Future<void> _forkChat(
         return;
       }
       copied();
-      if (!report.mounted) return;
+      if (!report.mounted || !isTheirs()) return;
       AdaptiveSnackBar.show(
         report,
         message: l10n.chatBranchForkOpened,
@@ -284,10 +303,14 @@ Future<void> _forkChat(
       );
     } catch (error) {
       copied();
-      if (!report.mounted) return;
+      if (!report.mounted || !isTheirs()) return;
       AdaptiveSnackBar.show(
         report,
-        message: failedOrNotReached(l10n, error, l10n.libreChatCopyFailed),
+        message: chatActionFailed(
+          l10n,
+          error,
+          l10n.hermesContinueInCopyFailed,
+        ),
         type: AdaptiveSnackBarType.error,
       );
     }
@@ -302,7 +325,7 @@ Future<void> _forkChat(
       owner: owner,
     );
     copied();
-    if (!report.mounted) return;
+    if (!report.mounted || !isTheirs()) return;
     AdaptiveSnackBar.show(
       report,
       message: l10n.chatBranchForkOpened,
@@ -311,7 +334,7 @@ Future<void> _forkChat(
     );
   } on ChatBranchException catch (error) {
     copied();
-    if (!report.mounted) return;
+    if (!report.mounted || !isTheirs()) return;
     AdaptiveSnackBar.show(
       report,
       message: chatBranchFailureMessage(l10n, error),

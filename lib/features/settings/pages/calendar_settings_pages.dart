@@ -22,7 +22,8 @@ import '../../../shared/services/navigation_service.dart';
 import '../../calendar/calendar_text.dart';
 import '../../calendar/views/calendar_event_editor.dart'
     show showCalendarEventEditor, tellCalendarEventNotSaved;
-import '../../calendar/views/calendar_format.dart' show calendarErrorText;
+import '../../calendar/views/calendar_format.dart'
+    show calendarErrorText, calendarRefusedText;
 import '../../navigation/providers/conversation_selection_provider.dart';
 import '../../navigation/providers/sidebar_providers.dart';
 import '../../workspace/widgets/workspace_access_grants.dart';
@@ -39,6 +40,10 @@ final class _EventView {
   /// As the agenda has it: with a change that was refused since, as it was before.
   CalendarEventModel event;
   CalendarEventModel? fresh;
+
+  /// Counts the reads of it: an older one's answer that comes late says nothing any
+  /// more.
+  int reads = 0;
   CalendarEventDetail detail = CalendarEventDetail.skipped;
   final replies = CalendarReplies();
 
@@ -582,9 +587,12 @@ class CalendarSettingsPages extends SettingsPageModule {
     final over = view.changing && !changing;
     view.changing = changing;
     if (!over) return;
+    final owner = _owner;
     // What was read before can be what was refused.
     view
-      ..event = _listed(view.event.key) ?? view.event
+      ..event = owner == null
+          ? view.event
+          : _notifier.afterChange(view.event, owner: owner)
       ..fresh = null;
     final l10n = _l10n;
     if (l10n == null || !view.snapshot(_data).shouldFetch) return;
@@ -611,18 +619,19 @@ class CalendarSettingsPages extends SettingsPageModule {
   Future<void> _loadEvent(AppLocalizations l10n, _EventView view) async {
     final owner = _owner;
     if (owner == null) return;
+    final read = ++view.reads;
+    bool counts() =>
+        _current(owner) &&
+        identical(_events[view.event.key], view) &&
+        read == view.reads;
     try {
       final fetched = await _notifier.fetchEvent(view.event.id, owner: owner);
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
+      if (!counts()) return;
       view
         ..fresh = fetched
         ..detail = CalendarEventDetail.fresh;
     } on DioException catch (error) {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
+      if (!counts()) return;
       final status = error.response?.statusCode;
       // What was read before can be what was refused.
       view
@@ -630,9 +639,7 @@ class CalendarSettingsPages extends SettingsPageModule {
         ..detail = CalendarEventDetail.failure(status);
       if (view.detail.refreshAgenda) unawaited(_load(l10n));
     } catch (_) {
-      if (!_current(owner) || !identical(_events[view.event.key], view)) {
-        return;
-      }
+      if (!counts()) return;
       // The account changed or the calendar became unavailable: nothing
       // here may be shown as fresh, and the actions refuse on their own.
       view
@@ -656,14 +663,27 @@ class CalendarSettingsPages extends SettingsPageModule {
     view.error = null;
     // Noted as it is known, not once the page is drawn: a newer press takes it
     // away again.
+    final answered = _notifier.respond(state.shown, status, owner: owner);
+    final (calendar, answer) = (_notifier, _notifier.answersTo(state.shown.id));
     final reply = view.replies
-        .follow(_notifier.respond(state.shown, status, owner: owner))
-        .then((refused) {
+        .follow(answered)
+        .then((refused) async {
           if (refused == null) return;
-          view.error = calendarErrorText(
+          if (_current(owner) && identical(_events[view.event.key], view)) {
+            view.error = calendarErrorText(
+              l10n,
+              refused,
+              fallback: l10n.calendarRsvpFailed,
+            );
+            return;
+          }
+          await _sayRefused(
             l10n,
+            owner,
+            l10n.calendarRsvpRefused,
+            state.shown,
             refused,
-            fallback: l10n.calendarRsvpFailed,
+            isLatest: () => calendar.answersTo(state.shown.id) == answer,
           );
         });
     await _drawEvent(l10n, view);
@@ -678,29 +698,39 @@ class CalendarSettingsPages extends SettingsPageModule {
     if (owner == null || state.busy || !state.canEdit) return;
     // Gone from the month at once, and its page with it.
     final deleted = _notifier.deleteEvent(state.shown, owner: owner);
-    unawaited(_tellNotDeleted(l10n, owner, deleted));
+    unawaited(
+      deleted.then(
+        (_) {},
+        onError: (Object error) =>
+            _sayRefused(l10n, owner, l10n.deleteRefused, state.shown, error),
+      ),
+    );
     _events.remove(view.event.key);
     await _surface.closeDetail(calendarEventPageId(view.event.key));
   }
 
-  Future<void> _tellNotDeleted(
+  /// Says what was refused, with the name of [event], of which nothing is shown any
+  /// more: over Settings, or over the app once that closed. Another account signed
+  /// in since is told nothing, nor is what isn't the latest by then.
+  Future<void> _sayRefused(
     AppLocalizations l10n,
     CalendarOwner owner,
-    Future<void> deleted,
-  ) async {
-    try {
-      await deleted;
-    } catch (error) {
-      if (!_current(owner)) return;
-      await _surface.ask(
-        title: calendarErrorText(
-          l10n,
-          error,
-          fallback: l10n.calendarEventDeleteFailed,
-        ),
-        actions: [NativeSheetAlertAction('ok', l10n.ok)],
-      );
-    }
+    String Function(String name) sentence,
+    CalendarEventModel event,
+    Object error, {
+    bool Function()? isLatest,
+  }) async {
+    final calendar = _notifier;
+    bool isMeant() =>
+        calendar.isCurrentOwner(owner) && (isLatest?.call() ?? true);
+    if (!isMeant()) return;
+    await _surface.say(
+      l10n,
+      calendarRefusedText(l10n, sentence, event, error),
+      isError: true,
+      foreignWords: true,
+      whileMeant: isMeant,
+    );
   }
 
   // -- The event editor ----------------------------------------------------
@@ -978,7 +1008,6 @@ class CalendarSettingsPages extends SettingsPageModule {
       );
     } catch (error) {
       if (!_notifier.isCurrentOwner(owner)) return;
-      _putBack(l10n, draft.original!);
       if (_owner == null && !NativeSheetBridge.instance.settingsSheetOpen) {
         tellCalendarEventNotSaved(_ref.container, owner, draft, error);
         return;
@@ -1005,17 +1034,6 @@ class CalendarSettingsPages extends SettingsPageModule {
       );
       if (answer == 'edit') await _editAgain(l10n, owner, draft);
     }
-  }
-
-  /// A page of [stored] that was opened in the days its change would have moved it
-  /// to: those have it no more, and it is where it was.
-  void _putBack(AppLocalizations l10n, CalendarEventModel stored) {
-    final view = _events[stored.key];
-    if (view == null || stored.isRecurring || _listed(stored.key) != null) {
-      return;
-    }
-    view.event = stored;
-    unawaited(_drawEvent(l10n, view));
   }
 
   /// Opens the form of [draft]'s event as it was filled in: here while the

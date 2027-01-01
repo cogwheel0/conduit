@@ -51,6 +51,8 @@ import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show openWebUiDuplicateAccountReconcilerProvider;
 import 'package:conduit_core/providers/openwebui_route_resolver.dart'
     show openWebUiRouteResolverProvider;
+import 'package:conduit_core/providers/primary_account_switcher.dart'
+    show primaryBootRecoveryPendingProvider, primaryBootRecoveryProvider;
 import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/services/connectivity_service.dart'
@@ -208,7 +210,11 @@ final class CoreRuntime {
   Future<bool> needsOnboarding({
     Duration budget = const Duration(seconds: 2),
   }) async {
-    try {
+    Future<void> settle() async {
+      // Who is in charge can change in it.
+      if (container.read(primaryBootRecoveryPendingProvider)) {
+        await container.read(primaryBootRecoveryProvider.future);
+      }
       await Future.wait<Object?>(<Future<Object?>>[
         readSettled(container, activeServerProvider.future),
         readSettled(
@@ -216,7 +222,11 @@ final class CoreRuntime {
           effectiveDirectConnectionProfilesFutureProvider.future,
         ),
         container.read(hermesConfigProvider.notifier).waitForSecretsHydration(),
-      ]).timeout(budget);
+      ]);
+    }
+
+    try {
+      await settle().timeout(budget);
     } on Object catch (error) {
       // Decided on what has settled; anything still loading reads as "not
       // onboarding".

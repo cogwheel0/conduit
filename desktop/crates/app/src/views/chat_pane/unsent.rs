@@ -9,6 +9,7 @@ use gpui_kit::{App, AsyncApp, Context, WeakEntity, Window};
 
 use super::ChatPane;
 use crate::l10n::ActiveL10n as _;
+use crate::stores::areas::is_hermes_chat;
 use crate::stores::chat::TurnOptions;
 use crate::stores::composer::{Along, DraftKey, DraftWords, OneShot};
 use crate::stores::toasts::Retry;
@@ -36,6 +37,13 @@ pub(super) struct WentOut {
     home: Home,
     text: String,
     pub used: OneShot,
+}
+
+impl WentOut {
+    /// As they stood in the box.
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
 }
 
 enum Step {
@@ -180,6 +188,11 @@ impl ChatPane {
     /// with it.
     pub(super) fn tell_failure(&mut self, text: String, https: bool, cx: &mut Context<Self>) {
         if !self.stores.accounts.read(cx).changing() {
+            let of_hermes =
+                (self.chat.as_ref()).is_some_and(|c| is_hermes_chat(c.store.read(cx).chat_id()));
+            if of_hermes && self.stores.hermes_admin.read(cx).switching() {
+                return self.tell_once_switched(text, cx);
+            }
             return self.tell_refusal(text, https, cx);
         }
         let account = self.account.clone();
@@ -192,6 +205,24 @@ impl ChatPane {
             });
         })
         .detach();
+    }
+
+    /// Says `text` of the open Hermes chat once the switch on its way has ended, if the
+    /// chat is still open. It goes with its connection as a rule. One that stays can be
+    /// asked for more, and may have switched to its connection itself to do it.
+    fn tell_once_switched(&mut self, text: String, cx: &mut Context<Self>) {
+        let Some(asked) = self.chat.as_ref().map(|c| c.store.entity_id()) else {
+            return;
+        };
+        let pane = cx.entity().downgrade();
+        let say = move |cx: &mut App| {
+            let _ = pane.update(cx, |this, cx| {
+                if this.chat.as_ref().map(|c| c.store.entity_id()) == Some(asked) {
+                    this.toast(NoticeLevel::Warning, text, cx);
+                }
+            });
+        };
+        (self.stores.hermes_admin).update(cx, |a, _| a.once_switched(Box::new(say)));
     }
 
     /// Says why something was refused. With Use https where that was for the
@@ -303,7 +334,19 @@ impl ChatPane {
         }
     }
 
-    /// Their call failed: [`Self::goes_home`].
+    /// Their call failed with `e`: [`Self::goes_home`].
+    pub(super) fn refused_come_home(
+        &mut self,
+        mut words: WentOut,
+        e: &RpcError,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        words.used = words.used.refused_by(e);
+        self.come_home(words, window, cx)
+    }
+
+    /// Nothing came of their call: [`Self::goes_home`].
     pub(super) fn come_home(
         &mut self,
         words: WentOut,
@@ -328,6 +371,10 @@ impl ChatPane {
             chat_id: home.chat_id,
             folder_id: home.folder,
         };
+        if (self.composer_store.read(cx)).is_of_gone_hermes(Some(&chat), &used) {
+            self.leave_to_the_daemon(&used, cx);
+            return false;
+        }
         let Some(key) = self.composer_store.read(cx).home_of(&chat, &used.along) else {
             self.not_sent(vec![used], cx);
             return false;
@@ -361,8 +408,15 @@ impl ChatPane {
         true
     }
 
+    /// What `used` went with was cut as Hermes's connection changed. Its words are the
+    /// daemon's, and nothing is said of them under the next connection.
+    fn leave_to_the_daemon(&mut self, used: &OneShot, cx: &mut Context<Self>) {
+        self.composer.update(cx, |c, cx| c.message_kept(used, cx));
+        self.composer_store.update(cx, |c, cx| c.let_go(used, cx));
+    }
+
     /// `text` was refused with `e`: [`Self::goes_home`], with a file it was refused
-    /// for marked. True where that says why.
+    /// for marked. True where that says why, or nothing is to be said.
     pub(super) fn refused_goes_home(
         &mut self,
         home: Home,
@@ -372,7 +426,15 @@ impl ChatPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let mut used = used.unresolved(e);
+        let mut used = used.unresolved(e).refused_by(e);
+        let chat = DraftKey {
+            chat_id: home.chat_id.clone(),
+            folder_id: home.folder.clone(),
+        };
+        if (self.composer_store.read(cx)).is_of_gone_hermes(Some(&chat), &used) {
+            self.leave_to_the_daemon(&used, cx);
+            return true;
+        }
         let refused = used.refused_with(e);
         self.goes_home(home, text, used, window, cx);
         let Some(file) = refused else {

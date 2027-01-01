@@ -1207,3 +1207,34 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     );
   }
 }
+
+/// The open chat after Open WebUI said that one of its prompts was settled before.
+extension ChatSettledPrompts on ChatMessagesNotifier {
+  /// Reads the chat again; whether [pending] waits no more in it.
+  Future<bool> readAfterSettledPrompt(
+    OpenWebUiPendingToolPrompt pending,
+  ) async {
+    final chatId = _ref.read(activeConversationProvider)?.id;
+    if (chatId == null) return false;
+    final api = _ref.read(apiServiceProvider);
+    final session = _ref.read(openWebUiAuthSessionEpochProvider);
+    try {
+      final pulled = await _ref
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      if (pulled == null ||
+          _disposed ||
+          !identical(_ref.read(apiServiceProvider), api) ||
+          !identical(_ref.read(openWebUiAuthSessionEpochProvider), session) ||
+          _ref.read(activeConversationProvider)?.id != chatId) {
+        return false;
+      }
+      _adoptServerMessages(pulled.messages, source: 'settled prompt');
+    } catch (_) {
+      return false;
+    }
+    final row = _messages.where((m) => m.id == pending.messageId).toList();
+    return findPendingOpenWebUiToolPrompt(row)?.prompt.identity !=
+        pending.prompt.identity;
+  }
+}

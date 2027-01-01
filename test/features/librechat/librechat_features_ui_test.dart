@@ -300,7 +300,7 @@ void main() {
         ),
       );
       expect(
-        find.text(lookupAppLocalizations(const Locale('en')).libreChatCopyFailed),
+        find.text(lookupAppLocalizations(const Locale('en')).hermesContinueInCopyFailed),
         findsOneWidget,
       );
     });
@@ -308,7 +308,7 @@ void main() {
     testWidgets('another chat chosen meanwhile is no failure', (tester) async {
       await duplicate(tester, const ConversationSelectionResult.canceled());
       expect(
-        find.text(lookupAppLocalizations(const Locale('en')).libreChatCopyFailed),
+        find.text(lookupAppLocalizations(const Locale('en')).hermesContinueInCopyFailed),
         findsNothing,
       );
     });

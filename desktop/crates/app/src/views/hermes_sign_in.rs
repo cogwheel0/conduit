@@ -106,6 +106,7 @@ fn dashboard_ended(outcome: DashboardOutcome, cx: &App) -> Result<(), Refused> {
         DashboardOutcome::Cancelled => None,
         DashboardOutcome::TimedOut => Some(l.desktop_hermes_dashboard_timed_out()),
         DashboardOutcome::ServersUnread => Some(l.desktop_embed_servers_unread()),
+        DashboardOutcome::Blocked(host) => Some(l.desktop_sign_in_page_blocked(&host)),
         DashboardOutcome::Failed(e) => {
             log::info!("hermes dashboard: {e}");
             Some(l.desktop_hermes_dashboard_failed())

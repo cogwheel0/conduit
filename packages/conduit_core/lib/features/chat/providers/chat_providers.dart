@@ -26,6 +26,7 @@ import 'package:dio/dio.dart'
     show CancelToken, DioException, DioExceptionType, RequestOptions;
 import 'package:drift/drift.dart' show Value;
 import 'package:meta/meta.dart';
+import 'package:conduit_core/services/share_staging_cleanup.dart' show keepBytes;
 import 'package:conduit_core/models/shared_chat.dart';
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
     show
@@ -65,6 +66,7 @@ import 'package:conduit_core/auth/sign_in_failure.dart'
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/features/hermes/models/hermes_approval_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
@@ -302,7 +304,7 @@ import 'package:conduit_core/features/push/models/push_target.dart'
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart'
-    show HermesStartedTurn;
+    show HermesStartedTurn, HermesTurnRows;
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
@@ -324,6 +326,7 @@ import 'package:conduit_core/features/hermes/services/hermes_answer_segments.dar
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
+import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
@@ -360,6 +363,7 @@ import 'package:conduit_core/features/integrations/providers/personal_connection
     show personalConnectionsOfferedProvider, personalSelectionNoticeProvider;
 import 'package:conduit_core/features/tether/tether_offers.dart'
     show isTetherModel, tetherAnswerRecord;
+import 'package:conduit_core/features/chat/services/answer_arrival.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
@@ -409,7 +413,7 @@ import 'package:conduit_core/features/chat/composer/new_chat_model.dart'
     show DraftsModel, draftsModel, waitingModel, waitingModelProvider;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart'
-    show StoredComposerModel;
+    show StoredComposerFile, StoredComposerModel;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';

@@ -300,6 +300,24 @@ Future<String?> keepBytes(
   return path.basename(target.path);
 }
 
+final _onTheirWay = <String>{};
+
+/// Runs [store], which writes files with [keepBytes], telling each as it begins, and
+/// then stores what names them. No sweep takes one of them before that.
+Future<void> storeKeptFiles(
+  Future<void> Function(void Function(String kept) begins) store,
+) async {
+  final names = <String>{};
+  try {
+    await store((kept) {
+      names.add(kept);
+      _onTheirWay.add(kept);
+    });
+  } finally {
+    _onTheirWay.removeAll(names);
+  }
+}
+
 String _ownPathIn(Directory directory, String filePath) => path.join(
   directory.path,
   '${_uuid.v4()}-${_safeStagingFileName(path.basename(filePath))}',
@@ -363,6 +381,9 @@ Future<void> sweepStagedFiles({
   bool Function(String filePath)? inUse,
   DateTime? now,
 }) async {
+  bool needed(String filePath) =>
+      _onTheirWay.contains(path.basename(filePath)) ||
+      (inUse?.call(filePath) ?? false);
   final before = (now ?? DateTime.now()).subtract(_stagedFileAge);
   final temp = Directory.systemTemp.path;
   try {
@@ -387,15 +408,14 @@ Future<void> sweepStagedFiles({
                     (await entry.stat()).changed.isBefore(
                       folder == kept ? runBegan : before,
                     )) &&
-                !(inUse?.call(entry.path) ?? false))
+                !needed(entry.path))
               entry,
     ];
     if (old.isEmpty) return;
     final stored = await storedNames();
     for (final file in old) {
       // One can be wanted again since it was listed.
-      if (stored.contains(path.basename(file.path)) ||
-          (inUse?.call(file.path) ?? false)) {
+      if (stored.contains(path.basename(file.path)) || needed(file.path)) {
         continue;
       }
       await file.delete();

@@ -267,6 +267,7 @@ impl LibreChatSignInView {
     }
 
     fn probe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy {
             return;
         }
@@ -375,6 +376,7 @@ impl LibreChatSignInView {
     }
 
     fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         let Some(server) = self.server.clone() else {
             return;
         };
@@ -408,6 +410,7 @@ impl LibreChatSignInView {
     }
 
     fn verify(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         let Some(flow_id) = self.flow_id.clone() else {
             return;
         };
@@ -431,6 +434,7 @@ impl LibreChatSignInView {
 
     /// Single sign-on with `provider`, in a browser window.
     pub fn start_sso(&mut self, provider: String, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         let Some(server) = self.server.clone() else {
             return;
         };

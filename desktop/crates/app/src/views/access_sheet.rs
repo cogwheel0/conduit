@@ -215,6 +215,7 @@ impl AccessSheet {
     }
 
     fn try_again(&mut self, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         self.failure = None;
         self.load(cx);
         cx.notify();
@@ -328,6 +329,7 @@ impl AccessSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        crate::views::sheet::asked(cx);
         if !self.may_add()
             || !self.may_grant(&principal.r#type)
             || self
@@ -372,6 +374,7 @@ impl AccessSheet {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if !self.can_save() {
             return;
         }

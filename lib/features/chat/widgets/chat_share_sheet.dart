@@ -6,6 +6,8 @@ import 'package:conduit_core/features/sharing/models/resource_access.dart';
 import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show chatRefusalOwnerProvider;
 import 'package:conduit/features/workspace/widgets/resource_sharing_sheet.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
@@ -15,7 +17,7 @@ import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatShareSheetRow, chatShareSheetRows;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
-import 'package:conduit/shared/utils/not_reached_message.dart';
+import 'package:conduit/shared/utils/server_said_text.dart';
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -146,7 +148,7 @@ Future<void> showChatShareSheet({
 String _notShared(AppLocalizations l10n, Object error) =>
     error is chat.ChatShareForbiddenException
     ? l10n.libraryAccessAccountCantShare
-    : failedOrNotReached(l10n, error, l10n.chatShareFailed);
+    : chatActionFailed(l10n, error, l10n.chatShareFailed);
 
 /// Why a chat without a link offers nothing: the account may not make one, or
 /// its server could not say. Null while it is being asked.
@@ -179,6 +181,9 @@ Future<void> _showNativeChatShareSheet({
   // server first whether it has a link made elsewhere, so the sheet offers
   // to update or delete it, and whether this account may make one.
   final askedFor = container.read(activeLibreChatAccountProvider)?.id;
+  // Nobody else gets the link, or is told of it.
+  final openedFor = container.read(chatRefusalOwnerProvider);
+  bool isTheirs() => container.read(chatRefusalOwnerProvider) == openedFor;
   final chat.ChatShareLinkState state;
   try {
     state = await chat.lookUpChatShareLink(container, conversation);
@@ -191,11 +196,12 @@ Future<void> _showNativeChatShareSheet({
   // own server, which can hold a chat with the same id: no sheet.
   final libreChat = isLibreChatConversation(conversation);
   bool sameAccount() =>
-      !libreChat ||
-      !chat.libreChatActionAccountChanged(
-        openedFor: askedFor,
-        active: container.read(activeLibreChatAccountProvider)?.id,
-      );
+      isTheirs() &&
+      (!libreChat ||
+          !chat.libreChatActionAccountChanged(
+            openedFor: askedFor,
+            active: container.read(activeLibreChatAccountProvider)?.id,
+          ));
   if (!sameAccount()) return;
   if (state.unavailable != null) return;
   var linkShareId = state.shareId;
@@ -206,7 +212,7 @@ Future<void> _showNativeChatShareSheet({
   final canPublish = state.canPublish;
 
   void showMessage(String message, {required AdaptiveSnackBarType type}) {
-    if (!context.mounted) return;
+    if (!context.mounted || !isTheirs()) return;
     AdaptiveSnackBar.show(context, message: message, type: type);
   }
 
@@ -248,6 +254,7 @@ Future<void> _showNativeChatShareSheet({
   Future<void> copyLink({required bool announce, bool asIs = false}) async {
     try {
       final url = asIs ? linkAsIs() : await ensureShareUrl();
+      if (!isTheirs()) return;
       await Clipboard.setData(ClipboardData(text: url));
       ConduitHaptics.success();
       if (announce) {
@@ -261,6 +268,7 @@ Future<void> _showNativeChatShareSheet({
   Future<void> shareLink({bool asIs = false}) async {
     try {
       final url = asIs ? linkAsIs() : await ensureShareUrl();
+      if (!isTheirs()) return;
       await SharePlus.instance.share(
         ShareParams(text: url, sharePositionOrigin: shareOriginForContext()),
       );
@@ -277,11 +285,11 @@ Future<void> _showNativeChatShareSheet({
       hasExistingShare = false;
       linkShareId = '';
       unconfirmedShareId = null;
-      ConduitHaptics.success();
+      if (isTheirs()) ConduitHaptics.success();
       showMessage(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
     } catch (error) {
       showMessage(
-        failedOrNotReached(l10n, error, l10n.deleteSharedLinkFailed),
+        chatActionFailed(l10n, error, l10n.deleteSharedLinkFailed),
         type: AdaptiveSnackBarType.error,
       );
     }
@@ -356,7 +364,12 @@ Future<void> _showNativeChatShareSheet({
         break;
     }
 
-    if (!reopenAfterLink || !hasExistingShare || !context.mounted) break;
+    if (!reopenAfterLink ||
+        !hasExistingShare ||
+        !context.mounted ||
+        !sameAccount()) {
+      break;
+    }
   }
 }
 
@@ -469,6 +482,11 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
   /// Where to say how that ended once the sheet has gone.
   late final BuildContext _app;
 
+  /// Whom the sheet was opened for: nobody else gets its link, or is told of it.
+  late final Object _openedFor;
+
+  bool get _isTheirs => _container.read(chatRefusalOwnerProvider) == _openedFor;
+
   @override
   bool get holdsOpen => _changesLink;
 
@@ -478,6 +496,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
     _app = Navigator.of(context, rootNavigator: true).context;
     _conversationSelectionId = conversationScopedId(widget.conversation);
     _container = ProviderScope.containerOf(context, listen: false);
+    _openedFor = _container.read(chatRefusalOwnerProvider);
     _shareId = widget.conversation.shareId;
     // Captured as the share flow opens, before any request or confirmation.
     _audience = _openAudience(ref, widget.conversation);
@@ -567,6 +586,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
     setState(() => _isSharing = true);
     try {
       final url = asIs ? _linkAsIs() : await _ensureShareUrl();
+      if (!_isTheirs) return;
       await Clipboard.setData(ClipboardData(text: url));
       ConduitHaptics.success();
       _showSnack(l10n.sharedChatCopied, type: AdaptiveSnackBarType.success);
@@ -585,6 +605,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
     setState(() => _isSharing = true);
     try {
       final url = asIs ? _linkAsIs() : await _ensureShareUrl();
+      if (!_isTheirs) return;
       await widget.share(ShareParams(text: url));
     } catch (error) {
       _showSnack(_notShared(l10n, error), type: AdaptiveSnackBarType.error);
@@ -610,11 +631,11 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
       if (mounted) {
         setState(() => _shareId = null);
       }
-      ConduitHaptics.success();
+      if (_isTheirs) ConduitHaptics.success();
       _showSnack(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
     } catch (error) {
       _showSnack(
-        failedOrNotReached(l10n, error, l10n.deleteSharedLinkFailed),
+        chatActionFailed(l10n, error, l10n.deleteSharedLinkFailed),
         type: AdaptiveSnackBarType.error,
       );
     } finally {
@@ -629,7 +650,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet>
     AdaptiveSnackBarType type = AdaptiveSnackBarType.info,
   }) {
     final where = mounted ? context : _app;
-    if (!where.mounted) return;
+    if (!where.mounted || !_isTheirs) return;
     AdaptiveSnackBar.show(where, message: message, type: type);
   }
 

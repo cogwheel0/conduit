@@ -39,7 +39,7 @@ use wry::WebViewExtMacOS as _;
 
 use crate::chart_page_fixture::{always_seen, pause, serve, stay_awake, until};
 use crate::views::chat::inline_web::{self, InlineWebView, inline_web};
-use crate::views::chat::{held_page, preview, web_guard};
+use crate::views::chat::{preview, web_guard};
 use crate::views::side_pane::page_view;
 
 const WAYS: &str = include_str!("artifact_page_fixture/ways.js");
@@ -150,10 +150,13 @@ impl Page {
             let builder = wry::WebViewBuilder::new()
                 .with_incognito(true)
                 .with_initialization_script_for_main_only(page.frame_scripts.clone(), false);
-            let view = InlineWebView::new(builder, window)?;
-            let guard = web_guard::guard(view.webview(), on_message)?;
-            held_page::load_at(&view.webview().webview(), &page.html, Some(&page.base_url));
-            (view, guard)
+            let mut guard = None;
+            let ready = |view: &wry::WebView| {
+                guard = web_guard::guard(view, on_message);
+                guard.is_some()
+            };
+            let view = InlineWebView::at(&page.base_url, None, &page.html, builder, window, ready)?;
+            (view, guard?)
         };
         always_seen(&view);
         Some(Self {

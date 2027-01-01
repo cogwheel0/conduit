@@ -266,9 +266,15 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// was read after the server took it.
   final _answers = <String, _Answer>{};
 
+  final _answersTo = <String, int>{};
+
   /// The other changes shown at once, in the order asked for, each until an
   /// agenda that was read after the server took it.
   final _changes = <_Change>[];
+
+  /// By id, an event whose last change was refused, as it was before that. One of a
+  /// series has its times from the server alone.
+  final _beforeRefused = <String, CalendarEventModel>{};
 
   /// The last new default asked for: an account's are sent one at a time.
   ({CalendarOwner owner, Future<void> over})? _defaultAsked;
@@ -303,6 +309,7 @@ class CalendarAgenda extends _$CalendarAgenda {
     _filter = const <String>{};
     _answers.removeWhere((_, answer) => !_isCurrent(answer.owner));
     _changes.removeWhere((change) => !_isCurrent(change.owner));
+    _beforeRefused.clear();
     if (_defaultAsked case final last? when !_isCurrent(last.owner)) {
       _defaultAsked = null;
     }
@@ -395,6 +402,23 @@ class CalendarAgenda extends _$CalendarAgenda {
   /// shown as it will be, and is to be read again after.
   bool isChanging(String eventId) =>
       _changes.any((change) => change.eventId == eventId);
+
+  /// [event], an open page's, once its changes are over ([isChanging]): as the agenda
+  /// has it, or where that was read for other days since, as it was before the last
+  /// change, if that was refused.
+  CalendarEventModel afterChange(
+    CalendarEventModel event, {
+    required CalendarOwner owner,
+  }) {
+    final data = agendaOf(owner);
+    if (data == null) return event;
+    return data.items
+            .whereType<CalendarEventModel>()
+            .where((item) => item.key == event.key)
+            .firstOrNull ??
+        _beforeRefused[event.id] ??
+        event;
+  }
 
   /// The occurrence of event [eventId] that starts at [startAtNs] (the one a
   /// reminder was for), read for [owner] whatever range and calendars the
@@ -595,6 +619,13 @@ class CalendarAgenda extends _$CalendarAgenda {
       change
         ..refused = true
         ..over.complete();
+      if (change.before case final before?
+          when !change.series && _isCurrent(owner)) {
+        // What it was built on and was refused is none of the event either.
+        change._builtOn.any((earlier) => earlier.refused)
+            ? _beforeRefused.putIfAbsent(before.id, () => before)
+            : _beforeRefused[before.id] = before;
+      }
       if (_changes.remove(change)) _showChanges();
       // Told first: a page that reads meanwhile could be closed before.
       if (_buildDropped) unawaited(_reload(owner));
@@ -603,6 +634,7 @@ class CalendarAgenda extends _$CalendarAgenda {
     change
       ..taken = true
       ..over.complete();
+    if (_isCurrent(owner)) _beforeRefused.remove(change.before?.id);
     await _reload(owner);
     return answer;
   }
@@ -631,6 +663,7 @@ class CalendarAgenda extends _$CalendarAgenda {
     if (!calendarRsvpChoices.contains(status)) {
       return Future.error(ArgumentError.value(status, 'status'));
     }
+    _answersTo[event.id] = answersTo(event.id) + 1;
     // As a page reads it ([agendaOf]), also while the agenda is built anew.
     final access = agendaOf(owner)?.access;
     if (access == null || !event.isStored || !access.canRsvp(event)) {
@@ -643,6 +676,10 @@ class CalendarAgenda extends _$CalendarAgenda {
     _showChanges();
     return mine.result = _answer(event, mine, before)..ignore();
   }
+
+  /// How often event [eventId] was answered from here, whatever page it was. One that
+  /// was replaced ends as the newest does: what it is refused with is that one's to tell.
+  int answersTo(String eventId) => _answersTo[eventId] ?? 0;
 
   /// An answer that no agenda shows yet, or one to be refused.
   Future<CalendarRsvp> _answerUnseen(
@@ -1082,7 +1119,7 @@ class CalendarAgenda extends _$CalendarAgenda {
 /// A change shown from the press on.
 final class _Change {
   _Change(this.owner)
-    : eventId = null,
+    : before = null,
       series = false,
       _own = const CalendarEventUpdate({}),
       _builtOn = const [];
@@ -1092,7 +1129,7 @@ final class _Change {
     CalendarEventModel event,
     this._own, {
     required List<_Change> builtOn,
-  }) : eventId = event.id,
+  }) : before = event,
        series = event.isRecurring || builtOn.any((change) => change.series),
        _builtOn = builtOn;
 
@@ -1100,7 +1137,8 @@ final class _Change {
   late final CalendarAgendaData Function(CalendarAgendaData data) shown;
 
   /// The event it is of, where it is a change of one.
-  final String? eventId;
+  final CalendarEventModel? before;
+  String? get eventId => before?.id;
 
   /// Whether the server may still have that as a series, or is to make it one.
   final bool series;

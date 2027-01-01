@@ -18,15 +18,14 @@ import 'package:conduit_core/utils/read_settled.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../l10n/app_localizations_en.dart';
-import '../../../shared/utils/chat_copying.dart';
+import '../../../shared/utils/chat_action_notices.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 
-import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show isChatStreamingProvider;
+    show isChatStreamingProvider, openHermesChat;
 
 import '../../navigation/providers/chat_back_provider.dart';
 import '../../navigation/widgets/conversation_tile.dart';
@@ -768,10 +767,6 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
       read(hermesTranscriptPagingProvider.notifier).clear();
     }
     read(hermesActiveSessionProvider.notifier).set(session.id);
-    // Mark as a manual selection (same as startNewHermesChat) so the default-
-    // model restoration that fires on conversation-open can't race past this
-    // and overwrite the Hermes model with the user's OWUI default.
-    read(isManualModelSelectionProvider.notifier).set(true);
 
     final now = DateTime.now();
     // `local:` prefix keeps the OpenWebUI socket/Drift machinery out of this chat
@@ -795,10 +790,7 @@ Future<HermesSessionOpenOutcome> openHermesSessionReading(
     );
     read(chatBackOpensListProvider.notifier)
         .switchTo(conversation, chatOnScreen: chatPageOnScreen());
-    // Before the model: it would choose another new chat's box to leave.
-    read(draftBoxesProvider).opening(conversation);
-    read(selectedModelProvider.notifier).set(hermesModel);
-    read(activeConversationProvider.notifier).set(conversation);
+    openHermesChat(read, conversation, hermesModel);
 
     if (context.mounted) {
       NavigationService.router.go(Routes.chat);

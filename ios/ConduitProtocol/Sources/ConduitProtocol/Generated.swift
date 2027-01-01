@@ -8241,6 +8241,9 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
   /// with ": " and the error, for a window that doesn't draw the details.
   case hermesToolFailed
   case processing
+  /// The answer went without [MessageStatusDto.tool], which the user is not
+  /// signed in to. The description is the server's own line for it.
+  case toolLeftOut
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -8253,6 +8256,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case "hermesSavedMessage": self = .hermesSavedMessage
     case "hermesToolFailed": self = .hermesToolFailed
     case "processing": self = .processing
+    case "toolLeftOut": self = .toolLeftOut
     default: self = .unknown(rawValue)
     }
   }
@@ -8267,6 +8271,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case .hermesSavedMessage: return "hermesSavedMessage"
     case .hermesToolFailed: return "hermesToolFailed"
     case .processing: return "processing"
+    case .toolLeftOut: return "toolLeftOut"
     case .unknown(let raw): return raw
     }
   }
@@ -8285,10 +8290,11 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
 public struct MessageStatusDto: Codable, Equatable, Sendable {
   /// What the line reads, worded as Open WebUI's client words it.
   public var description: String
-  /// When [description] is core's own wording rather than Open WebUI's:
-  /// which, for the window to word in its own language.
+  /// When [description] is core's own wording rather than Open WebUI's, or
+  /// core has better words than the server's: which, for the window to word in
+  /// its own language.
   public var phrase: StatusPhrase?
-  /// The tool `hermesToolFailed` names.
+  /// The tool `hermesToolFailed` or `toolLeftOut` names.
   public var tool: String?
   /// How many sources `sourcesRetrieved` found.
   public var count: Int?
@@ -18198,9 +18204,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// it is sent with. False where chats have none: one kept on this device,
   /// a Hermes or a LibreChat one, and for a chat that is open already.
   public var chatInFolder: Bool
-  /// The machine the chat's folder holds every chat in it to (Open WebUI
-  /// 0.13.5), which its turns run on whatever the account selects: the
-  /// Terminal section offers no other. Null when the folder fixes none.
+  /// The machine the chat's turns run on whatever the account selects, so the
+  /// Terminal section offers no other: a coding agent's own, or the one that the
+  /// chat's folder holds every chat in it to (Open WebUI 0.13.5). Null where a
+  /// terminal can be chosen, as in a new chat in which an agent was only picked.
   public var folderTerminal: FolderTerminal?
 
   public init(
@@ -18518,38 +18525,46 @@ public struct ComparisonFeaturesDto: Codable, Equatable, Sendable {
   }
 }
 
-/// A folder's machine, which every chat in the folder runs on.
+/// The one machine a chat's turns run on: the one its folder fixes, or its coding
+/// agent's own.
 public struct FolderTerminal: Codable, Equatable, Sendable {
   /// The terminal (as `terminal.select` names it) the chat runs on; null
-  /// when the account cannot use the folder's machine, so its turns run on
-  /// none.
+  /// when the account cannot use the machine, so its turns run on none.
   public var id: String?
   /// The machine's name, else its id.
   public var name: String
+  /// It is the coding agent's own, whatever the folder fixes: say that the agent
+  /// runs there, and not that the folder allows no other.
+  public var ofAgent: Bool
 
   public init(
     id: String? = nil,
-    name: String
+    name: String,
+    ofAgent: Bool = false
   ) {
     self.id = id
     self.name = name
+    self.ofAgent = ofAgent
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case name
+    case ofAgent
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.id = try container.decodeIfPresent(String.self, forKey: .id)
     self.name = try container.decode(String.self, forKey: .name)
+    self.ofAgent = try container.decodeIfPresent(Bool.self, forKey: .ofAgent) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.id, forKey: .id)
     try container.encode(self.name, forKey: .name)
+    try container.encode(self.ofAgent, forKey: .ofAgent)
   }
 }
 
@@ -23167,6 +23182,41 @@ public struct FolderUpdate: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.systemPrompt, forKey: .systemPrompt)
     try container.encodeIfPresent(self.modelIds, forKey: .modelIds)
     try container.encodeIfPresent(self.knowledge, forKey: .knowledge)
+  }
+}
+
+/// Payload of `folders.changeRefused`: a change of a folder that the server
+/// refused after it was answered as saved. The folder is as the server has it
+/// again, and [change] is what was asked for, kept nowhere else: a window says
+/// so and offers it again.
+public struct FolderChangeRefused: Codable, Equatable, Sendable {
+  /// The folder's name.
+  public var name: String
+  public var change: FolderUpdate
+
+  public init(
+    name: String,
+    change: FolderUpdate
+  ) {
+    self.name = name
+    self.change = change
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name
+    case change
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.name = try container.decode(String.self, forKey: .name)
+    self.change = try container.decode(FolderUpdate.self, forKey: .change)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.change, forKey: .change)
   }
 }
 
@@ -30536,21 +30586,26 @@ public struct HermesSideTaskStart: Codable, Equatable, Sendable {
   /// `btw` or `background`.
   public var kind: String
   public var text: String
+  /// The command as it stood in the message box (`/bg Which tide?`).
+  public var typed: String?
 
   public init(
     chatId: String,
     kind: String,
-    text: String
+    text: String,
+    typed: String? = nil
   ) {
     self.chatId = chatId
     self.kind = kind
     self.text = text
+    self.typed = typed
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case kind
     case text
+    case typed
   }
 
   public init(from decoder: Decoder) throws {
@@ -30558,6 +30613,7 @@ public struct HermesSideTaskStart: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.kind = try container.decode(String.self, forKey: .kind)
     self.text = try container.decode(String.self, forKey: .text)
+    self.typed = try container.decodeIfPresent(String.self, forKey: .typed)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -30565,6 +30621,7 @@ public struct HermesSideTaskStart: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.typed, forKey: .typed)
   }
 }
 
@@ -31512,30 +31569,38 @@ public struct HermesCompact: Codable, Equatable, Sendable {
   public var chatId: String
   /// What the summary should keep in view.
   public var focus: String?
+  /// The command as it stood in the message box. Null for a compaction asked for
+  /// elsewhere, whose [focus] is none of the chat's draft.
+  public var typed: String?
 
   public init(
     chatId: String,
-    focus: String? = nil
+    focus: String? = nil,
+    typed: String? = nil
   ) {
     self.chatId = chatId
     self.focus = focus
+    self.typed = typed
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case focus
+    case typed
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.focus = try container.decodeIfPresent(String.self, forKey: .focus)
+    self.typed = try container.decodeIfPresent(String.self, forKey: .typed)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.focus, forKey: .focus)
+    try container.encodeIfPresent(self.typed, forKey: .typed)
   }
 }
 
@@ -36200,6 +36265,9 @@ public struct ModelList: Codable, Equatable, Sendable {
   /// the chat is on a saved Hermes connection that is not the one in use,
   /// whose agent has the same id. A message there asks whether to switch.
   public var selectedName: String?
+  /// The account's own models couldn't be read, and no other service offers
+  /// one: trying again may help, choosing can't.
+  public var accountUnread: Bool
   /// The picker's first list, as mobile's: the pinned models, or with
   /// none pinned the first few, the default and the selected one.
   public var featuredIds: [String]
@@ -36240,6 +36308,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     showImageGenerationModel: Bool = false,
     selectedId: String? = nil,
     selectedName: String? = nil,
+    accountUnread: Bool = false,
     featuredIds: [String] = [],
     moreSections: [ModelSection] = [],
     canPin: Bool = false,
@@ -36253,6 +36322,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.showImageGenerationModel = showImageGenerationModel
     self.selectedId = selectedId
     self.selectedName = selectedName
+    self.accountUnread = accountUnread
     self.featuredIds = featuredIds
     self.moreSections = moreSections
     self.canPin = canPin
@@ -36268,6 +36338,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     case showImageGenerationModel
     case selectedId
     case selectedName
+    case accountUnread
     case featuredIds
     case moreSections
     case canPin
@@ -36284,6 +36355,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     self.showImageGenerationModel = try container.decodeIfPresent(Bool.self, forKey: .showImageGenerationModel) ?? false
     self.selectedId = try container.decodeIfPresent(String.self, forKey: .selectedId)
     self.selectedName = try container.decodeIfPresent(String.self, forKey: .selectedName)
+    self.accountUnread = try container.decodeIfPresent(Bool.self, forKey: .accountUnread) ?? false
     self.featuredIds = try container.decodeIfPresent([String].self, forKey: .featuredIds) ?? []
     self.moreSections = try container.decodeIfPresent([ModelSection].self, forKey: .moreSections) ?? []
     self.canPin = try container.decodeIfPresent(Bool.self, forKey: .canPin) ?? false
@@ -36300,6 +36372,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     try container.encode(self.showImageGenerationModel, forKey: .showImageGenerationModel)
     try container.encodeIfPresent(self.selectedId, forKey: .selectedId)
     try container.encodeIfPresent(self.selectedName, forKey: .selectedName)
+    try container.encode(self.accountUnread, forKey: .accountUnread)
     try container.encode(self.featuredIds, forKey: .featuredIds)
     try container.encode(self.moreSections, forKey: .moreSections)
     try container.encode(self.canPin, forKey: .canPin)
@@ -36474,31 +36547,39 @@ public struct ModelSection: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
-/// answer waits for no list: `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
+/// message without a model. `models.changed` tells what the reading brought.
 public struct RefreshModels: Codable, Equatable, Sendable {
   /// The person asked for it (Sync Now): read now, not only once the list is
   /// a minute old, as for a picker that opens.
   public var asked: Bool
+  /// Answered once the lists are read and the default is worked out, or can't
+  /// be, five seconds later at most; otherwise at once.
+  public var wait: Bool
 
   public init(
-    asked: Bool = false
+    asked: Bool = false,
+    wait: Bool = false
   ) {
     self.asked = asked
+    self.wait = wait
   }
 
   private enum CodingKeys: String, CodingKey {
     case asked
+    case wait
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.asked = try container.decodeIfPresent(Bool.self, forKey: .asked) ?? false
+    self.wait = try container.decodeIfPresent(Bool.self, forKey: .wait) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.asked, forKey: .asked)
+    try container.encode(self.wait, forKey: .wait)
   }
 }
 
@@ -59200,6 +59281,8 @@ public enum EventNames {
   public static let chatsChanged = "chats.changed"
   /// The server refused a change of a chat. Payload [ChatChangeRefused].
   public static let chatsChangeRefused = "chats.changeRefused"
+  /// The server refused a change of a folder. Payload [FolderChangeRefused].
+  public static let foldersChangeRefused = "folders.changeRefused"
   /// The app's own interface opened another chat, or a new one ([OpenChat]);
   /// unscoped. Only a host inside the phone's app sends it. It ends the
   /// previous open chat's `turn.*` events from that host.
@@ -59380,6 +59463,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "turn.finished", payload: "TurnFinished", scoped: false),
   EventSpec(name: "chats.changed", payload: "ChatsChanged", scoped: false),
   EventSpec(name: "chats.changeRefused", payload: "ChatChangeRefused", scoped: false),
+  EventSpec(name: "folders.changeRefused", payload: "FolderChangeRefused", scoped: false),
   EventSpec(name: "chats.openChanged", payload: "OpenChat", scoped: false),
   EventSpec(name: "accounts.changed", payload: "AccountsChanged", scoped: false),
   EventSpec(name: "servers.changed", payload: "ServersChanged", scoped: false),
@@ -59463,6 +59547,10 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `chats.changeRefused`.
   case chatsChangeRefused(ChatChangeRefused)
+  /// The server refused a change of a folder. Payload [FolderChangeRefused].
+  ///
+  /// `folders.changeRefused`.
+  case foldersChangeRefused(FolderChangeRefused)
   /// The app's own interface opened another chat, or a new one ([OpenChat]);
   /// unscoped. Only a host inside the phone's app sends it. It ends the
   /// previous open chat's `turn.*` events from that host.
@@ -59748,6 +59836,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.turnFinished: return .turnFinished(try payload.decode(TurnFinished.self))
     case EventNames.chatsChanged: return .chatsChanged(try payload.decode(ChatsChanged.self))
     case EventNames.chatsChangeRefused: return .chatsChangeRefused(try payload.decode(ChatChangeRefused.self))
+    case EventNames.foldersChangeRefused: return .foldersChangeRefused(try payload.decode(FolderChangeRefused.self))
     case EventNames.chatsOpenChanged: return .chatsOpenChanged(try payload.decode(OpenChat.self))
     case EventNames.accountsChanged: return .accountsChanged(try payload.decode(AccountsChanged.self))
     case EventNames.serversChanged: return .serversChanged(try payload.decode(ServersChanged.self))
@@ -59814,6 +59903,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .turnFinished: return EventNames.turnFinished
     case .chatsChanged: return EventNames.chatsChanged
     case .chatsChangeRefused: return EventNames.chatsChangeRefused
+    case .foldersChangeRefused: return EventNames.foldersChangeRefused
     case .chatsOpenChanged: return EventNames.chatsOpenChanged
     case .accountsChanged: return EventNames.accountsChanged
     case .serversChanged: return EventNames.serversChanged
@@ -59890,6 +59980,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .turnFinished(let payload): return try JSONValue(encoding: payload)
     case .chatsChanged(let payload): return try JSONValue(encoding: payload)
     case .chatsChangeRefused(let payload): return try JSONValue(encoding: payload)
+    case .foldersChangeRefused(let payload): return try JSONValue(encoding: payload)
     case .chatsOpenChanged(let payload): return try JSONValue(encoding: payload)
     case .accountsChanged(let payload): return try JSONValue(encoding: payload)
     case .serversChanged(let payload): return try JSONValue(encoding: payload)
@@ -60272,6 +60363,7 @@ public enum Conformance {
     "FileLinkRef",
     "FileLinkTarget",
     "FolderAutomationDto",
+    "FolderChangeRefused",
     "FolderContents",
     "FolderCreated",
     "FolderDraftModel",
@@ -61177,6 +61269,7 @@ public enum Conformance {
     case "FileLinkRef": return try json.roundTrip(FileLinkRef.self)
     case "FileLinkTarget": return try json.roundTrip(FileLinkTarget.self)
     case "FolderAutomationDto": return try json.roundTrip(FolderAutomationDto.self)
+    case "FolderChangeRefused": return try json.roundTrip(FolderChangeRefused.self)
     case "FolderContents": return try json.roundTrip(FolderContents.self)
     case "FolderCreated": return try json.roundTrip(FolderCreated.self)
     case "FolderDraftModel": return try json.roundTrip(FolderDraftModel.self)
@@ -62095,6 +62188,7 @@ let wireEntries: [UInt64] = [
   0x736ecee38cb0, // dto FileLinkRef
   0x637e5c29f80c, // dto FileLinkTarget
   0x347a147c5b36, // dto FolderAutomationDto
+  0x3d6ec48380ff, // dto FolderChangeRefused
   0x4e5b21ccc10c, // dto FolderContents
   0xf8f1a2799393, // dto FolderCreated
   0x7236f9272cc0, // dto FolderDraftModel
@@ -62107,7 +62201,7 @@ let wireEntries: [UInt64] = [
   0x8cb1f28bb27b, // dto FolderSettings
   0x105354c0ec86, // dto FolderSummary
   0x8acf7a519949, // dto FolderTagCountDto
-  0x8df501de5742, // dto FolderTerminal
+  0xb469a183286f, // dto FolderTerminal
   0x66d8252ec0d6, // dto FolderUpdate
   0x465a7f0cbd88, // dto ForkChat
   0x97f67676516f, // dto GeneratedTitle
@@ -62139,7 +62233,7 @@ let wireEntries: [UInt64] = [
   0x5fbfd4741a38, // dto HermesCheckpointsQuery
   0xcf69904b7599, // dto HermesClarifyAnswer
   0xf1d9953860b8, // dto HermesCommandDto
-  0xd15b674368ec, // dto HermesCompact
+  0x2400ec379ec2, // dto HermesCompact
   0xa742ce0dd02b, // dto HermesCompactResultDto
   0x1f41ff58507c, // dto HermesCompleteRequest
   0x004dceb26e22, // dto HermesCompletionDto
@@ -62246,7 +62340,7 @@ let wireEntries: [UInt64] = [
   0x16df770505e8, // dto HermesSettingsEdit
   0x64354808cd8d, // dto HermesSideTaskDto
   0x4dcf2148e5a9, // dto HermesSideTaskRef
-  0xf24ac119be39, // dto HermesSideTaskStart
+  0x4aec7b0b86ef, // dto HermesSideTaskStart
   0xde9306a25447, // dto HermesSignInRequest
   0xbf3e730f95b5, // dto HermesSkillDto
   0xce2ed7597959, // dto HermesStatus
@@ -62353,7 +62447,7 @@ let wireEntries: [UInt64] = [
   0xaa6b02eb6b77, // dto ModelControlList
   0x83baa1ad5411, // dto ModelControlOptionDto
   0x112b733f99fb, // dto ModelControlsQuery
-  0xf57515986c85, // dto ModelList
+  0xc95bda277bc2, // dto ModelList
   0x8e46d4b33e78, // dto ModelListQuery
   0x375f552aa9db, // dto ModelOptionsDto
   0x069e880c2533, // dto ModelOptionsQuery
@@ -62441,7 +62535,7 @@ let wireEntries: [UInt64] = [
   0x77a0d4a9c73c, // dto RecordingStarted
   0x0440612bc335, // dto RecordingTarget
   0x576750058bb8, // dto RecordingTranscribe
-  0x15b55aa3d42c, // dto RefreshModels
+  0x430d73deee75, // dto RefreshModels
   0x090d4b83494e, // dto RegenerateTurn
   0xfdef94f13920, // dto ReleaseNoteBullet
   0x9dee014747c9, // dto ReleaseNoteDto
@@ -62801,7 +62895,7 @@ let wireEntries: [UInt64] = [
   0x5d0d2e31c709, // enum SpeechPlayerState
   0x16ac4a37b6d9, // enum SpeechReportKind
   0x6228b8f8629b, // enum SpeechStatus
-  0xc77ca7a6fdd3, // enum StatusPhrase
+  0x9d198fd196b5, // enum StatusPhrase
   0x1cf32c08e7af, // enum SubAgentOutcome
   0xf259e274e111, // enum TerminalFileOp
   0x5776ee96e3cc, // enum TerminalPortsOpen
@@ -62837,6 +62931,7 @@ let wireEntries: [UInt64] = [
   0xd926688f3e64, // event chats.changed
   0x7a0fadc64fd1, // event chats.openChanged
   0x6e1e7bdec5b0, // event composer.insertText
+  0x92455c32e48d, // event folders.changeRefused
   0x0dc0e4fc6fb5, // event handoff.requested
   0x261ab9281c62, // event handoff.settled
   0x59fa7804018a, // event hermes.changed
@@ -63487,6 +63582,7 @@ let wireEntries: [UInt64] = [
   0xa7e9e3ea013f, // name ConduitEvents.chatsChanged
   0x2bf3166d134c, // name ConduitEvents.chatsOpenChanged
   0x8e42de22ce81, // name ConduitEvents.composerInsertText
+  0xb6157350dc0e, // name ConduitEvents.foldersChangeRefused
   0x1513f62cb8f8, // name ConduitEvents.handoffRequested
   0x759b77dc0a38, // name ConduitEvents.handoffSettled
   0x3dc5f4a49ea8, // name ConduitEvents.hermesChanged

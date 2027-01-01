@@ -1087,12 +1087,15 @@ final class HermesAdminService {
   Future<HermesMcpServers> removeMcp(HermesMcpRef ref) =>
       _change(ref.connection, (scope) async {
         final name = ref.name;
-        await _gatewayService().removeMcpServer(name);
+        final reloaded = await _container
+            .read(hermesSwitchesProvider)
+            .removeMcpServer(_gatewayService(), name, shows: () {});
         _check(scope);
         _mcpTools.remove(name);
         // Every window reads the list again, so one read before the
         // change cannot leave it out.
         _announce();
+        if (!reloaded) throw _notReloaded;
         return _mcpAfter();
       });
 
@@ -1115,6 +1118,12 @@ final class HermesAdminService {
         );
       });
 
+  static const _notReloaded = RpcError(
+    code: ConduitErrorCodes.serverError,
+    args: <String, String>{'reason': 'mcpNotReloaded'},
+    debugMessage: 'the server was changed, and open chats not reloaded',
+  );
+
   Future<HermesMcpServers> setMcpEnabled(HermesMcpToggle toggle) =>
       _change(toggle.connection, (scope) async {
         final (last: _, :reloaded) = await _container
@@ -1128,13 +1137,7 @@ final class HermesAdminService {
         // Every window reads the list again, so one read before the
         // change cannot leave it out.
         _announce();
-        if (!reloaded) {
-          throw const RpcError(
-            code: ConduitErrorCodes.serverError,
-            args: <String, String>{'reason': 'mcpNotReloaded'},
-            debugMessage: 'the server was changed, and open chats not reloaded',
-          );
-        }
+        if (!reloaded) throw _notReloaded;
         return _mcpAfter();
       });
 

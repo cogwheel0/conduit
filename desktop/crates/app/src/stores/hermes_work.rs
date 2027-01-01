@@ -194,6 +194,7 @@ impl HermesWorkStore {
         &mut self,
         kind: &str,
         text: &str,
+        typed: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Task<Result<HermesSideTaskDto, RpcError>> {
         let call = self
@@ -202,6 +203,7 @@ impl HermesWorkStore {
                 chat_id: self.chat_id.clone(),
                 kind: kind.to_string(),
                 text: text.to_string(),
+                typed: typed.map(str::to_string),
             });
         let chat_id = self.chat_id.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -425,7 +427,9 @@ mod tests {
         });
         daemon.returns::<methods::HermesWorkDismiss>(OkResult { ok: true });
         let store = cx.new(|_| HermesWorkStore::new(daemon.rpc(), "local:hermes_a".into()));
-        let task = store.update(cx, |s, cx| s.ask("btw", "Which day had the museum?", cx));
+        let task = store.update(cx, |s, cx| {
+            s.ask("btw", "Which day had the museum?", None, cx)
+        });
         cx.run_until_parked();
         assert!(cx.foreground_executor().block_test(task).is_ok());
         store.read_with(cx, |s, _| {

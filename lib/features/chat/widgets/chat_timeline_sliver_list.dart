@@ -166,10 +166,23 @@ class _RenderChatTimelineSliverList extends RenderSliverList {
     final held = scrolled ? null : _childOf(heldRow());
     var growth = 0.0;
     var first = true;
+    double? begins;
     for (var row = firstChild; row != null; row = childAfter(row)) {
       final offset = childScrollOffset(row);
-      if (offset == null || !row.hasSize) break;
+      if (offset == null || !row.hasSize) {
+        // One that came in between: what is under it moves by all of it.
+        if (begins == null ||
+            held == null && begins > constraints.scrollOffset) {
+          break;
+        }
+        row.layout(rowConstraints, parentUsesSize: true);
+        (row.parentData! as SliverMultiBoxAdaptorParentData).layoutOffset =
+            begins;
+        growth += paintExtentOf(row);
+        continue;
+      }
       final extent = paintExtentOf(row);
+      begins = offset + extent;
       if (identical(row, held)) {
         if (offset < constraints.scrollOffset) {
           row.layout(rowConstraints, parentUsesSize: true);

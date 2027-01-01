@@ -251,6 +251,7 @@ impl AddMcpSheet {
     }
 
     fn send(&mut self, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if !self.can_add(cx) {
             return;
         }
@@ -757,6 +758,7 @@ impl CatalogSheet {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy || !self.can_add(cx) {
             return;
         }
@@ -791,12 +793,10 @@ impl CatalogSheet {
                 credentials,
                 connection: self.opened.connection.clone(),
             });
-        // Its answer is taken in the order it was asked.
         let ticket = self.stores.hermes_admin.update(cx, |a, _| a.ask_mcp());
         self.busy = true;
         self.error = None;
         cx.notify();
-        let _ = window;
         cx.spawn_in(window, async move |this: WeakEntity<Self>, cx| {
             let result = call.await;
             let _ = this.update_in(cx, |s, window, cx| {

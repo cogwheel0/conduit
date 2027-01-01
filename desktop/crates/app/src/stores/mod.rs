@@ -59,6 +59,7 @@ pub mod hermes_tasks;
 pub mod hermes_work;
 pub mod interface;
 pub mod layout;
+pub mod leaving;
 pub(crate) mod list_retry;
 pub mod location;
 pub mod media;
@@ -397,7 +398,10 @@ impl Stores {
         })
         .detach();
         // The models too, behind the lists shown (`models.changed`).
-        let read = rpc.call::<methods::ModelsRefresh>(&RefreshModels { asked: true });
+        let read = rpc.call::<methods::ModelsRefresh>(&RefreshModels {
+            asked: true,
+            wait: false,
+        });
         cx.background_spawn(read).detach();
         // Of what had failed, somebody waits for these reads.
         self.read_hermes_again(cx);

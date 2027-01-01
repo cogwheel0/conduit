@@ -61,7 +61,7 @@ final class _Certified extends OpenWebUiAccountStorageIsolation {
 
 final class _Engine extends SyncEngine {
   @override
-  Future<void> letGoneNotesGo() async {}
+  Future<void> letGoneNotesGo({String? found}) async {}
 
   @override
   Future<void> drainNow() async {}

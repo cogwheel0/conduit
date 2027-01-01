@@ -566,6 +566,7 @@ impl TaskEditor {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.saving {
             return;
         }
@@ -647,18 +648,20 @@ impl TaskEditor {
 
     fn issue_line(&self, issues: &[&str], l: &L10n, cx: &App) -> Option<AnyElement> {
         let found = issues.iter().find(|i| self.issue(i))?;
+        let text = SharedString::from(issue_text(found, l));
+        let place = sheet::answer_place("answer-place", text.clone(), self.refusals);
         Some(
             div()
                 .id(SharedString::from(format!("task-issue-{found}")))
+                .debug_selector(|| "task-issue".into())
+                .relative()
+                .child(place)
                 .role(Role::Alert)
                 .px(px(12.))
                 .text_size(px(cx.conduit().metrics.small))
                 .text_color(cx.conduit().roles.danger)
-                .says(SharedString::from(issue_text(found, l)))
-                .child(
-                    live_text("live", Some(issue_text(found, l).into()), Priority::High)
-                        .attempt(self.refusals),
-                )
+                .says(text.clone())
+                .child(live_text("live", Some(text), Priority::High).attempt(self.refusals))
                 .into_any_element(),
         )
     }
@@ -1519,6 +1522,8 @@ mod tests {
 
     use super::*;
     use crate::views::sheet::bench::bench;
+
+    mod refused;
 
     fn draw_sheet(vcx: &mut VisualTestContext) {
         vcx.update(|_, cx| {

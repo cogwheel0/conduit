@@ -984,8 +984,20 @@ Future<bool> readAccountModelsAnew(
     return readOpenWebUiModelsAnew(read, limit: limit);
   }
   if (limit <= Duration.zero) return false;
+  final ask = read(libreChatCatalogForSendProvider);
+  Future<void> again() async {
+    // One under way is from before this try: that it fails says nothing of the
+    // server now.
+    if (read(libreChatModelCatalogProvider).isLoading) {
+      try {
+        return await ask();
+      } catch (_) {}
+    }
+    await ask();
+  }
+
   try {
-    await read(libreChatCatalogForSendProvider)().timeout(limit);
+    await again().timeout(limit);
   } catch (_) {
     // Still unread, then.
   }

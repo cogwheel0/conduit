@@ -13,11 +13,13 @@ import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
     show ChatBranchException;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show chatRefusalOwnerProvider;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../navigation/providers/conversation_selection_provider.dart';
-import 'chat_branch_actions.dart' show chatBranchFailureMessage;
+import 'chat_branch_actions.dart' show sharedChatCopyFailureMessage;
 
 /// Who shared [chat], opened from its link, and that it takes no messages.
 String sharedLinkNoticeText(
@@ -55,6 +57,7 @@ class _CloneSharedChatButtonState extends ConsumerState<CloneSharedChatButton> {
     final l10n = AppLocalizations.of(context)!;
     final report = Navigator.of(context, rootNavigator: true).context;
     final session = container.read(openWebUiAuthSessionEpochProvider);
+    final startedFor = container.read(chatRefusalOwnerProvider);
     final selection = container.read(conversationSelectionProvider).generation;
     String? refusal;
     try {
@@ -91,13 +94,17 @@ class _CloneSharedChatButtonState extends ConsumerState<CloneSharedChatButton> {
         refusal = l10n.errorMessage;
       }
     } on ChatBranchException catch (error) {
-      refusal = chatBranchFailureMessage(l10n, error);
+      refusal = sharedChatCopyFailureMessage(l10n, error);
     } catch (_) {
       refusal = l10n.errorMessage;
     } finally {
       if (mounted) setState(() => _cloning = false);
     }
-    if (refusal == null || !report.mounted) return;
+    if (refusal == null ||
+        !report.mounted ||
+        container.read(chatRefusalOwnerProvider) != startedFor) {
+      return;
+    }
     AdaptiveSnackBar.show(
       report,
       message: refusal,

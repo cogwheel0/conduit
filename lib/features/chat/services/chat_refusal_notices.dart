@@ -12,11 +12,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/services/navigation_service.dart';
 
-/// Says what became of the chats whose change the server refused.
+/// Says what became of the chats and folders whose change the server refused.
 ///
 /// The first sync after an outage can bring many refusals: those that come
 /// close together are said as one, which names the chat when it is only one.
-/// Two chats of the same title count as one: the sentence is true of both. What
+/// Two chats of the same title count as one: the sentence is true of both. Folders
+/// are named while they are few, as what was written in them is kept nowhere. What
 /// nobody would see (the app is in the background, or has no screen yet) waits,
 /// and is dropped once its session has ended or another account is in charge
 /// ([chatRefusalOwnerProvider]).
@@ -32,10 +33,14 @@ class ChatRefusalNotices {
   static const _together = Duration(seconds: 2);
   static const _titleLength = 40;
 
+  /// How many folders one notice names.
+  static const _foldersNamed = 3;
+
   final UiRequestPort _requests;
   final Object Function() _owner;
   final BuildContext? Function() _screen;
   final List<(ChatRefusal, String, Object)> _waiting = [];
+  final List<(String, Object)> _folders = [];
   late final AppLifecycleListener _lifecycle = AppLifecycleListener(
     onResume: _say,
   );
@@ -44,6 +49,13 @@ class ChatRefusalNotices {
   void add(ChatRefusal refusal, String title) {
     _lifecycle;
     _waiting.add((refusal, title, _owner()));
+    _wait();
+  }
+
+  /// Folder [name] is as the server has it again.
+  void addFolder(String name) {
+    _lifecycle;
+    _folders.add((name, _owner()));
     _wait();
   }
 
@@ -58,7 +70,7 @@ class ChatRefusalNotices {
   }
 
   void _say() {
-    if (_waiting.isEmpty) return;
+    if (_waiting.isEmpty && _folders.isEmpty) return;
     final state = WidgetsBinding.instance.lifecycleState;
     if (state != null && state != AppLifecycleState.resumed) return;
     final context = _screen();
@@ -70,14 +82,30 @@ class ChatRefusalNotices {
       for (final (refusal, title, of) in _waiting)
         if (of == owner) (refusal, title),
     ];
+    final folders = {
+      for (final (name, of) in _folders)
+        if (of == owner) name,
+    };
     _waiting.clear();
-    if (said.isEmpty) return;
-    final refusals = {for (final (refusal, _) in said) refusal};
+    _folders.clear();
+    final sentences = [
+      if (folders.length > _foldersNamed)
+        l10n.folderChangesRefused
+      else
+        for (final name in folders) l10n.folderChangeRefused(_cut(name)),
+      if (said.isNotEmpty)
+        {for (final (_, title) in said) title}.length > 1
+            ? l10n.chatChangesRefused
+            : _sentence(
+                l10n,
+                _oneOf({for (final (refusal, _) in said) refusal}),
+                said.first.$2,
+              ),
+    ];
+    if (sentences.isEmpty) return;
     _requests.notify(
       UiNoticeLevel.warning,
-      {for (final (_, title) in said) title}.length > 1
-          ? l10n.chatChangesRefused
-          : _sentence(l10n, _oneOf(refusals), said.first.$2),
+      sentences.join('\n'),
       whileMeant: () => _owner() == owner,
     );
   }
@@ -90,16 +118,19 @@ class ChatRefusalNotices {
       ? ChatRefusal.changed
       : refusals.single;
 
+  static String _cut(String name) {
+    final characters = name.characters;
+    return characters.length <= _titleLength
+        ? name
+        : '${characters.take(_titleLength - 1).toString().trimRight()}…';
+  }
+
   static String _sentence(
     AppLocalizations l10n,
     ChatRefusal refusal,
     String title,
   ) {
-    final whole = chatTitleText(l10n, title).trim();
-    final characters = whole.characters;
-    final name = characters.length <= _titleLength
-        ? whole
-        : '${characters.take(_titleLength - 1).toString().trimRight()}…';
+    final name = _cut(chatTitleText(l10n, title).trim());
     return switch (refusal) {
       ChatRefusal.changed => l10n.chatChangeRefused(name),
       ChatRefusal.moved => l10n.chatMoveRefused(name),

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher, Offset, Rect;
 
 import 'package:conduit/features/settings/pages/workspace_editor_switch.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -29,7 +28,9 @@ import '../settings_controller.dart';
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'workspace_access_settings_pages.dart';
+import 'workspace_item_delete.dart';
 import 'workspace_page_ids.dart';
+import 'workspace_share_origin.dart';
 import 'workspace_settings_pages.dart'
     show workspaceExportControllerProvider, workspaceSectionCapabilities;
 
@@ -1383,23 +1384,22 @@ class WorkspaceToolSettingsPages extends SettingsPageModule {
   ) async {
     final summary = editor.summary;
     if (summary == null || editor.readOnly) return;
-    final ok = await _operate(l10n, editor, () => _notifier.delete(summary.id));
-    if (!ok) return;
+    if (editor.busy) return;
+    if (!_current(editor)) {
+      return _sessionEnded(l10n, editor, notSaved: true);
+    }
+    final session = editor.session!;
+    final deletion = _notifier.delete(summary.id);
     _editors.remove(editor.key);
     _access.forget(editor.key);
-    await _surface.closeDetail('$workspaceToolPagePrefix${editor.key}');
-  }
-
-  /// Where the share sheet opens from: the middle of the screen, as iPad
-  /// asks for an origin.
-  Rect? _shareOrigin() {
-    final view = PlatformDispatcher.instance.views.firstOrNull;
-    if (view == null) return null;
-    final size = view.physicalSize / view.devicePixelRatio;
-    return Rect.fromCenter(
-      center: size.center(Offset.zero),
-      width: 1,
-      height: 1,
+    await closeDeletedItem(
+      _surface,
+      l10n,
+      pageId: '$workspaceToolPagePrefix${editor.key}',
+      name: summary.name,
+      id: summary.id,
+      deletion: deletion,
+      stillIn: () => session.isCurrent(_ref),
     );
   }
 
@@ -1427,7 +1427,7 @@ class WorkspaceToolSettingsPages extends SettingsPageModule {
           .shareJson(
             filename: 'tool-${summary.id}',
             data: [data],
-            sharePositionOrigin: _shareOrigin(),
+            sharePositionOrigin: workspaceShareOrigin(),
           );
     } catch (error, stackTrace) {
       DebugLogger.error(

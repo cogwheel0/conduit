@@ -23,6 +23,7 @@ import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
+import 'package:conduit_core/features/hermes/models/hermes_approval_state.dart';
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
@@ -2111,6 +2112,8 @@ void _handleEvent(
             ]);
       updateMessage((m) {
         final meta = Map<String, dynamic>.from(m.metadata ?? const {});
+        final shown = meta[kHermesApprovalMeta];
+        if (hermesApprovalIsAnswered(shown, safeApprovalId, safeRunId)) return m;
         meta[kHermesApprovalMeta] = {
           'state': 'pending',
           'approvalId': safeApprovalId,
@@ -2144,7 +2147,7 @@ void _handleEvent(
         final settlesApproval =
             approval is Map &&
             approval['approvalId'] == promptId &&
-            const {null, 'pending', 'resolving'}.contains(approval['state']);
+            hermesApprovalIsOpen(approval['state']);
         final settlesDecision =
             decision is Map &&
             decision['requestId'] == promptId &&

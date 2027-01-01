@@ -402,6 +402,10 @@ mod tests {
                 SsoOutcome::NotLoaded,
                 l10n.desktop_sign_in_page_not_loaded(),
             ),
+            (
+                SsoOutcome::Blocked("login.example".into()),
+                l10n.desktop_sign_in_page_blocked("login.example"),
+            ),
         ] {
             view.update_in(vcx, |v, window, cx| {
                 v.follow(Task::ready(ended), window, cx)

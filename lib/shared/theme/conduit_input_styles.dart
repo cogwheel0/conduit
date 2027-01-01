@@ -69,6 +69,9 @@ class ConduitInputStyles {
     ),
     errorText: error,
     errorStyle: _errorStyle,
+    // Material cuts an error to one line unless told how many; no translation
+    // gets near this many, even at the largest text.
+    errorMaxLines: 20,
     contentPadding: EdgeInsets.symmetric(
       horizontal: Spacing.inputPadding,
       vertical: AppTypography.inputVerticalPadding,

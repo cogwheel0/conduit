@@ -388,7 +388,13 @@ Future<bool> resendEditedUserMessage(
 }) => onItsWay(ref, () async {
   if (_changesNothing(ref, messageId, newText)) return false;
   // If the app ends before the chat has it, its words are in the chat's draft.
-  final kept = keepEditedMessage(ref, newText.trim());
+  final kept = keepEditedMessage(
+    ref,
+    newText.trim(),
+    question: (ref.read(chatMessagesProvider) as List<ChatMessage>)
+        .where((message) => message.id == messageId)
+        .firstOrNull,
+  );
   // Its editor has the words again, unless that was closed with the chat.
   void notSent() => isStillCurrent?.call() ?? true
       ? kept?.refused()
@@ -836,6 +842,8 @@ Future<bool> _undoLastHermesTurn(
     for (final message in shown())
       if (!undone.contains(message.id)) message,
   ]);
+  // The words of an edit that is undone are let go with it.
+  (ref.read(sentMessagesProvider) as SentMessages).safe(messages[lastUser].id);
   (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
       .setMessages(kept);
   _shiftHermesPagingAfterUndo(ref, sessionId, transcript, row);
