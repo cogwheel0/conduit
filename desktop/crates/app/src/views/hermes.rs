@@ -371,6 +371,7 @@ impl HermesView {
             return;
         };
         let connection = Some(connection);
+        crate::views::sheet::asked(cx);
         let call = self
             .stores
             .connection

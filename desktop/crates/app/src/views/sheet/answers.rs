@@ -20,6 +20,8 @@ struct Come {
     place: Bounds<Pixels>,
     height: Pixels,
     still: u8,
+    /// A frame was drawn since.
+    seen: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -71,14 +73,26 @@ pub(crate) fn field_place(field: EntityId, says: bool) -> impl IntoElement {
     .size_full()
 }
 
+/// Of several that come in one frame, the first: what stood there already is below it.
 fn comes(place: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let me = window.window_handle().window_id();
+    let coming = cx.try_global::<Coming>().and_then(|coming| coming.0);
+    if coming.is_some_and(|come| come.window == me && !come.seen) {
+        return;
+    }
     cx.set_global(Coming(Some(Come {
-        window: window.window_handle().window_id(),
+        window: me,
         place,
         height: window.viewport_size().height,
         still: 0,
+        seen: false,
     })));
-    window.refresh();
+    refresh_after_paint(window);
+}
+
+/// Draws the window once more: while it paints, `Window::refresh` does nothing.
+pub(super) fn refresh_after_paint(window: &Window) {
+    window.on_next_frame(|window, _| window.refresh());
 }
 
 /// Brings an answer that has come to the form in `scroll` into view, as far as it fits,
@@ -98,6 +112,7 @@ pub(crate) fn show_answers(scroll: &ScrollHandle, window: &mut Window, cx: &mut 
     let height = window.viewport_size().height;
     let kept = come.height == height;
     (come.height, come.still) = (height, if kept { come.still + 1 } else { 0 });
+    come.seen = true;
     let waits = before >= 2 && come.still < STILL;
     cx.set_global(Coming(waits.then_some(come)));
     if waits {
@@ -119,9 +134,15 @@ pub(super) fn to_show(part: Bounds<Pixels>, scroll: &ScrollHandle) -> Pixels {
 }
 
 /// Laid over an answer in a form: tells [`show_answers`] of a new one. `attempt` is that
-/// of [`conduit_components::announce::LiveText::attempt`].
-pub(crate) fn answer_place(text: SharedString, attempt: u64) -> AnswerPlace {
+/// of [`conduit_components::announce::LiveText::attempt`], and `of` what tells it from
+/// others of one parent.
+pub(crate) fn answer_place(
+    of: impl Into<ElementId>,
+    text: SharedString,
+    attempt: u64,
+) -> AnswerPlace {
     AnswerPlace {
+        of: of.into(),
         now: (text, attempt),
     }
 }
@@ -130,6 +151,7 @@ pub(crate) fn answer_place(text: SharedString, attempt: u64) -> AnswerPlace {
 type Shown = ((SharedString, u64), u64);
 
 pub(crate) struct AnswerPlace {
+    of: ElementId,
     now: (SharedString, u64),
 }
 
@@ -146,7 +168,7 @@ impl Element for AnswerPlace {
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
-        Some("answer-place".into())
+        Some(self.of.clone())
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
@@ -219,18 +241,9 @@ mod tests {
     use crate::views::add_account::AddAccountSheet;
     use crate::views::direct::editor::DirectEditorSheet;
     use crate::views::direct::form::DirectNote;
-    use crate::views::sheet::{self, bench::bench};
+    use crate::views::sheet;
+    use crate::views::sheet::bench::{bench, drawn, frame, in_view, scrolled};
     use conduit_protocol::methods;
-
-    fn drawn(vcx: &mut VisualTestContext) {
-        for _ in 0..8 {
-            vcx.update(|window, cx| {
-                window.refresh();
-                window.draw(cx).clear(cx)
-            });
-            vcx.run_until_parked();
-        }
-    }
 
     /// The first field, which goes up as the form is scrolled.
     fn top(vcx: &mut VisualTestContext) -> Pixels {
@@ -274,15 +287,6 @@ mod tests {
         (daemon, sheet.expect("the editor"), vcx)
     }
 
-    /// Whether `what` lies above the buttons, whole.
-    fn in_view(what: &'static str, vcx: &mut VisualTestContext) -> bool {
-        let place = vcx
-            .debug_bounds(what)
-            .unwrap_or_else(|| panic!("no {what}"));
-        let end = vcx.debug_bounds("sheet-footer").expect("its buttons").top();
-        place.top() >= px(0.) && place.bottom() <= end
-    }
-
     /// The same words again are an answer to the next press: each is brought into view, also
     /// where it came before the form was drawn without the last one.
     #[gpui_kit::test]
@@ -306,8 +310,7 @@ mod tests {
                 });
                 drawn(vcx);
                 assert!(in_view(place, vcx), "{place}, press {press}");
-                vcx.update(|_, cx| sheet::scroll_to(0., cx));
-                drawn(vcx);
+                scrolled(0., vcx);
                 assert_eq!(top(vcx), opened, "{place}, press {press}: pulled back");
             }
         }
@@ -334,8 +337,7 @@ mod tests {
                 let key = gpui_kit::Focusable::focus_handle(f.api_key.read(cx), cx);
                 assert!(key.is_focused(window), "press {press}");
             });
-            vcx.update(|_, cx| sheet::scroll_to(0., cx));
-            drawn(vcx);
+            scrolled(0., vcx);
             assert_eq!(top(vcx), opened, "press {press}: pulled back");
         }
         assert!(daemon.calls::<methods::DirectTest>().is_empty());
@@ -366,8 +368,7 @@ mod tests {
                 "{place}: {answer:?}, {end:?}"
             );
             assert!(top(vcx) < opened, "the premise: it lay below");
-            vcx.update(|_, cx| sheet::scroll_to(0., cx));
-            drawn(vcx);
+            scrolled(0., vcx);
             assert_eq!(top(vcx), opened, "{place}: scrolled back to");
             form.update(vcx, |f, cx| {
                 (f.note, f.error) = (None, None);
@@ -375,6 +376,27 @@ mod tests {
             });
             drawn(vcx);
         }
+    }
+
+    /// A Save can fail while the line of the Test before it stands under the form.
+    #[gpui_kit::test]
+    fn a_new_error_counts_and_not_the_note_that_stood_there(cx: &mut TestAppContext) {
+        let (sheet, vcx) = editor(320., cx);
+        let form = sheet.read_with(vcx, |s, _| s.form.clone());
+        form.update(vcx, |f, cx| {
+            f.note = Some(DirectNote::Saved);
+            cx.notify();
+        });
+        drawn(vcx);
+        scrolled(0., vcx);
+        form.update(vcx, |f, cx| {
+            asked(cx);
+            f.error = Some("No such model".into());
+            cx.notify();
+        });
+        drawn(vcx);
+        assert!(in_view("direct-error", vcx));
+        assert!(!in_view("form-answer", vcx), "it went on to the old note");
     }
 
     #[gpui_kit::test]
@@ -405,7 +427,7 @@ mod tests {
             });
         // The window takes a moment to grow.
         for _ in 0..2 {
-            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(frame(vcx), "nothing would bring it into view");
         }
         assert_eq!(top(vcx), before, "up, to come down again");
         vcx.simulate_resize(size(px(600.), px(900.)));

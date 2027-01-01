@@ -439,6 +439,11 @@ fn field_with(
             state.entity_id(),
             error.is_some(),
         ))
+        // What a request found wrong with it, where nothing gives it the keyboard.
+        .children(error.filter(|_| attempt > 0).map(|error| {
+            let of = ("field-answer", state.entity_id());
+            crate::views::sheet::answer_place(of, error, attempt)
+        }))
 }
 
 /// A form-level error that stands there from the start: no answer to anything.
@@ -468,7 +473,7 @@ pub fn form_error_answered(
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
     let message = message.into();
-    let place = crate::views::sheet::answer_place(message.clone(), attempt);
+    let place = crate::views::sheet::answer_place("answer-place", message.clone(), attempt);
     error_line(id, message, attempt, cx).relative().child(place)
 }
 
@@ -527,7 +532,7 @@ pub fn form_note_answered(
     cx: &App,
 ) -> gpui_kit::Stateful<Div> {
     let message = message.into();
-    let place = crate::views::sheet::answer_place(message.clone(), attempt);
+    let place = crate::views::sheet::answer_place("answer-place", message.clone(), attempt);
     note(message, ok, attempt, cx)
         .debug_selector(|| "form-answer".into())
         .relative()

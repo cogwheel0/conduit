@@ -2,7 +2,7 @@
 
 use gpui_kit::{App, Bounds, Pixels, ScrollHandle, Window, point, px};
 
-use super::answers::{show_answers, to_show};
+use super::answers::{refresh_after_paint, show_answers, to_show};
 use super::current_window;
 
 /// The sheet window's keyed state that holds its body's scroll.
@@ -38,7 +38,7 @@ pub fn scroll_to(fraction: f32, cx: &mut App) {
 /// as it fits, and its top before its end. For the paint of what it holds.
 pub fn reveal(part: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     cx.set_global(ScrollRequest(Some(Scroll::Show(part))));
-    window.refresh();
+    refresh_after_paint(window);
 }
 
 /// The body's scroll, with what was asked for from outside a render done.
