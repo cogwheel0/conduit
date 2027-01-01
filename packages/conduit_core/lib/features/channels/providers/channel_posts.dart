@@ -101,12 +101,15 @@ class ChannelPosts {
   /// say: the message is then still the caller's, who sends it again under the
   /// same [tempId]. [onSend] is told the server's time of the newest message
   /// there is, and the post goes out once it is done. [sentAfter] is what it was
-  /// told in an earlier run: what became of that post isn't known here.
+  /// told in an earlier run: what became of that post isn't known here. Where the
+  /// message it answers [isGone], it is looked for as an answer and goes out as none:
+  /// the server refuses one to a message that is gone.
   Future<ChannelMessage> post(
     String channelId, {
     required String content,
     String? parentId,
     String? replyToId,
+    bool isGone = false,
     List<Map<String, dynamic>> files = const [],
     String? tempId,
     int? sentAfter,
@@ -125,7 +128,7 @@ class ChannelPosts {
     _running[post] = done.future;
     try {
       await before;
-      return await _post(post, files, sentAfter, onSend);
+      return await _post(post, files, sentAfter, onSend, isGone: isGone);
     } finally {
       if (identical(_running[post], done.future)) _running.remove(post);
       done.complete();
@@ -136,8 +139,9 @@ class ChannelPosts {
     _Post post,
     List<Map<String, dynamic>> files,
     int? sentAfter,
-    Future<void> Function(int after)? onSend,
-  ) async {
+    Future<void> Function(int after)? onSend, {
+    required bool isGone,
+  }) async {
     final earlier = _unsettled[post] ?? sentAfter;
     if (earlier != null) {
       final taken = await _find(post, earlier);
@@ -154,6 +158,17 @@ class ChannelPosts {
           ),
         );
     if (_found[post.tempId] case final there?) return _settled(post, there);
+    if (isGone) {
+      _unsettled.remove(post);
+      post = (
+        channelId: post.channelId,
+        parentId: post.parentId,
+        replyToId: null,
+        content: post.content,
+        fileIds: post.fileIds,
+        tempId: post.tempId,
+      );
+    }
     if (onSend != null) {
       await onSend(since);
       // An earlier post of it can have got there meanwhile.

@@ -32,10 +32,18 @@ final _lost = DioException(
   type: DioExceptionType.connectionError,
 );
 
+DioException _refused(int status) => DioException(
+  requestOptions: RequestOptions(),
+  type: DioExceptionType.badResponse,
+  response: Response(requestOptions: RequestOptions(), statusCode: status),
+);
+
 /// An Open WebUI with channels, for everybody who is signed in.
 final class _Server {
   final rows = <Map<String, dynamic>>[];
   var _at = 10;
+
+  bool has(String id) => rows.any((row) => row['id'] == id);
 
   Map<String, dynamic> store(
     String content, {
@@ -103,6 +111,9 @@ final class _Api implements ApiService {
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
   }) {
+    if (replyToId != null && !server.has(replyToId)) {
+      return Future.error(_refused(400));
+    }
     posts.add(content);
     _arrivals.add(content);
     final answer = answers;
@@ -133,6 +144,14 @@ final class _Api implements ApiService {
       .skip(skip)
       .take(limit)
       .toList();
+
+  @override
+  Future<Map<String, dynamic>?> getChannelMessage(
+    String channelId,
+    String messageId,
+  ) async => server.has(messageId)
+      ? server.rows.firstWhere((row) => row['id'] == messageId)
+      : throw _refused(404);
 
   @override
   Future<List<Map<String, dynamic>>> getChannelMessages(
@@ -484,6 +503,80 @@ void main() {
     check(after.replyToMessage?.userName).equals('bea');
     check(after.user).equals(before.user);
     check(after.createdAt).equals(before.createdAt);
+  });
+
+  for (final (what, arrived, isThere) in [
+    ('answers it still where that is there', false, true),
+    ('goes out as an ordinary one where that is gone', false, false),
+    ('is not posted again where it got there before that went', true, false),
+  ]) {
+    test('Retry of one that answers a message $what', () async {
+      var run = start()..api.answers = fails;
+      await run.open();
+      final hello = run.messages().last;
+      if (arrived) run.api.takesAndIsGone();
+      await run.send('Yes', replyTo: hello);
+      run.end();
+      // Further up than the page.
+      for (var i = 0; i < 70; i++) {
+        server.store('Chatter $i', by: 'bea');
+      }
+      if (!isThere) server.rows.removeWhere((row) => row['id'] == hello.id);
+
+      run = start()..api.answers = (take) async => take();
+      await run.open();
+      await run.sends.again(run.app.read(channelSendsProvider).single.id);
+      await run.sends.stored('c');
+      check(run.app.read(channelSendsProvider)).isEmpty();
+      check(run.api.posts).deepEquals([if (!arrived) 'Yes']);
+      final row = server.rows.singleWhere((row) => row['content'] == 'Yes');
+      check(row['reply_to_id']).equals(arrived || isThere ? hello.id : null);
+    });
+  }
+
+  test('one that went out as an ordinary one is still the one that answered', () async {
+    final run = start()..api.answers = fails;
+    await run.open();
+    final hello = run.messages().last;
+    await run.send('Yes', replyTo: hello);
+    server.rows.removeWhere((row) => row['id'] == hello.id);
+    final id = run.app.read(channelSendsProvider).single.id;
+    await check(run.sends.again(id)).throws<DioException>();
+    check(run.app.read(channelSendsProvider).single.message.replyToId).isNull();
+    // As a window knows it, and as it is now.
+    for (final replyToId in [hello.id, null]) {
+      check(run.sends.unsent('c', content: 'Yes', replyToId: replyToId))
+          .equals(id);
+    }
+    check(run.sends.unsent('c', content: 'Yes', replyToId: 'm99')).isNull();
+  });
+
+  test('one that went out as an ordinary one is found as that', () async {
+    var run = start()..api.answers = fails;
+    await run.open();
+    final hello = run.messages().last;
+    await run.send('Yes', replyTo: hello);
+    server.rows.removeWhere((row) => row['id'] == hello.id);
+    // It gets there, and the app ends before the answer.
+    run.api
+      ..posts.clear()
+      ..takesAndIsGone();
+    unawaited(
+      run.sends
+          .again(run.app.read(channelSendsProvider).single.id)
+          .then((_) {}, onError: (_) {}),
+    );
+    await run.api.arrival('Yes');
+    run.end();
+    for (var i = 0; i < 70; i++) {
+      server.store('Chatter $i', by: 'bea');
+    }
+
+    run = start()..api.answers = (take) async => take();
+    await run.open();
+    await run.sends.again(run.app.read(channelSendsProvider).single.id);
+    check(run.api.posts).isEmpty();
+    check(server.rows.where((row) => row['content'] == 'Yes')).length.equals(1);
   });
 
   test('one that is let go of stays gone', () async {
@@ -906,6 +999,37 @@ void main() {
       await run.open();
       check(run.shown().toSet()).deepEquals(shown.toSet());
       check(run.shown()).length.equals(shown.length);
+    });
+  }
+
+  for (final backwards in [false, true]) {
+    test('two that could not be deleted are back in their order, the '
+        '${backwards ? 'last' : 'first'} one let go of first', () async {
+      final slow = _Slow();
+      final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+      addTearDown(device.close);
+      final run = start(on: device)..api.answers = fails;
+      await run.open();
+      for (final words in ['One', 'Two', 'Three']) {
+        await run.send(words);
+      }
+      List<String> words() => [
+        for (final send in run.app.read(channelSendsProvider))
+          send.message.content,
+      ];
+      final ids = [
+        for (final send in run.app.read(channelSendsProvider).skip(1)) send.id,
+      ];
+      final held = slow.held = Completer();
+      slow.writes = false;
+      final drops = [
+        for (final id in backwards ? ids.reversed : ids) run.sends.drop(id),
+      ];
+      check(words()).deepEquals(['One']);
+      slow.held = null;
+      held.complete();
+      check(await Future.wait(drops)).deepEquals([false, false]);
+      check(words()).deepEquals(['One', 'Two', 'Three']);
     });
   }
 
