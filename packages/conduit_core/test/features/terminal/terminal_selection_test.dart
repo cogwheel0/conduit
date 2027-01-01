@@ -147,6 +147,32 @@ void main() {
     check(await picked()).equals('pier');
   });
 
+  test('a pick still waiting is not saved once the account changed, also where nobody '
+      'listens to the picks', () async {
+    final service = _Saves()
+      ..servers = [_box('pier', kind: TerminalServerKind.direct), _shed];
+    final container = ProviderContainer(
+      overrides: [
+        terminalServiceProvider.overrideWithValue(service),
+        apiServiceProvider.overrideWithValue(null),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+      ],
+    );
+    addTearDown(container.dispose);
+    final picks = container.read(terminalSelectionControllerProvider);
+    final first = picks.select(_shed);
+    picks.select(null).ignore();
+    await pumpEventQueue();
+    check(service.asked).length.equals(1);
+
+    resetOpenWebUiAccountState(container);
+    service.asked.single.complete();
+    await first;
+    await pumpEventQueue();
+    check(service.asked).length.equals(1);
+    check(container.read(selectedTerminalIdProvider)).isNull();
+  });
+
   group('a direct terminal the settings name, and picks in a row', () {
     final pier = _box('pier', kind: TerminalServerKind.direct, enabled: true);
     late _Saves service;

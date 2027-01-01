@@ -578,7 +578,8 @@ class TerminalPicks extends Notifier<bool> {
 
   @override
   bool build() {
-    _picks = _AccountPicks();
+    // At once as the account changes, not only as the picks are read again.
+    ref.onDispose(() => _picks = _AccountPicks());
     return false;
   }
 
