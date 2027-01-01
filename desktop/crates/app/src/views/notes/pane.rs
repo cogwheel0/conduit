@@ -1380,7 +1380,7 @@ impl Render for NotePane {
                             cx,
                         ),
                     )
-                    .child(self.footer(&t, cx))
+                    .child(self.footer(&t, window, cx))
                     .into_any_element()
             }
         };
