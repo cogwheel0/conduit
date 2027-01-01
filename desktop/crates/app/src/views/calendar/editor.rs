@@ -553,6 +553,7 @@ impl EventEditor {
     }
 
     fn send(&mut self, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         let (Some(editor), Some(fields)) = (self.editor.as_ref(), self.fields.clone()) else {
             return;
         };
@@ -1162,7 +1163,7 @@ impl Render for EventEditor {
                 .collect();
             let mut calendar_group = div().flex().flex_col().gap(px(6.));
             if calendars.is_empty() {
-                calendar_group = calendar_group.child(forms::form_error(
+                calendar_group = calendar_group.child(forms::form_error_standing(
                     "calendar-editor-no-calendar",
                     l.calendar_no_writable_calendar(),
                     cx,

@@ -1272,6 +1272,7 @@ impl AddressEditor {
 
     /// Save Address: check, then save, asking what the core asks.
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy {
             return;
         }
