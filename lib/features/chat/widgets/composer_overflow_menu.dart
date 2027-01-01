@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:conduit/features/terminal/widgets/terminal_pick.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
-import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
+import 'package:flutter/gestures.dart' show TapGestureRecognizer, kDoubleTapTimeout;
+import 'package:flutter/rendering.dart' show BoxHitTestEntry, BoxHitTestResult, RenderProxyBox;
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1058,8 +1058,9 @@ class _ComposerAttachmentKeyboardState
   }
 }
 
-/// Takes the touches on [child] itself while [active]. Unlike an
-/// [AbsorbPointer], it leaves a screen reader's actions alone.
+/// Takes the touches that begin on [child] while [active], and the whole tap of
+/// each, so nothing around it hears one either. Unlike an [AbsorbPointer], it
+/// leaves a screen reader's actions alone.
 class _TakesNoFinger extends SingleChildRenderObjectWidget {
   const _TakesNoFinger({required this.active, required super.child});
 
@@ -1078,10 +1079,26 @@ class _TakesNoFinger extends SingleChildRenderObjectWidget {
 
 class _RenderTakesNoFinger extends RenderProxyBox {
   bool active = false;
+  final _tap = TapGestureRecognizer()..onTap = () {};
 
   @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
-      active ? size.contains(position) : super.hitTest(result, position: position);
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!active) return super.hitTest(result, position: position);
+    if (!size.contains(position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (active && event is PointerDownEvent) _tap.addPointer(event);
+  }
+
+  @override
+  void dispose() {
+    _tap.dispose();
+    super.dispose();
+  }
 }
 
 /// One attach panel tile: a flat rounded key holding [icon], with [label]

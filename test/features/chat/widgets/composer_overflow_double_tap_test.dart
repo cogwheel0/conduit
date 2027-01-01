@@ -20,6 +20,7 @@ void main() {
       [DirectRemoteModel(id: kApplePccRemoteModelId)],
     ).single;
     final semantics = tester.ensureSemantics();
+    var pageTaps = 0;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -39,9 +40,14 @@ void main() {
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: ModernChatInput(onSendMessage: (_) {}),
+            // As the chat page, whose own tap puts the keyboard away.
+            body: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => pageTaps++,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: ModernChatInput(onSendMessage: (_) {}),
+              ),
             ),
           ),
         ),
@@ -56,18 +62,27 @@ void main() {
     final plus = tester.getCenter(find.byIcon(Icons.add));
     await tester.tapAt(plus);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.tapAt(plus);
     await tester.pump();
     expect(find.byType(ComposerAttachmentKeyboard), findsOneWidget);
     expect(on(), isEmpty);
+    expect(pageTaps, 0);
 
     final row = find.semantics.byLabel('Lantern 1');
     tester.semantics.tap(row);
     await tester.pump();
     expect(on(), ['tool-1']);
 
+    // One that begins just in time and is held for longer.
+    await tester.pump(const Duration(milliseconds: 50));
+    final held = await tester.startGesture(plus);
     await tester.pump(const Duration(milliseconds: 100));
+    await held.up();
+    await tester.pump();
+    expect(on(), ['tool-1']);
+    expect(pageTaps, 0);
+
     await tester.tapAt(plus);
     await tester.pump();
     expect(on(), ['tool-1', 'tool-2']);
