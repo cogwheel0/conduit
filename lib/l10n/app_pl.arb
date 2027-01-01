@@ -9281,6 +9281,10 @@
     }
   },
   "libreChatDuplicateChat": "Duplikuj czat",
+  "chatCopying": "Duplikowanie…",
+  "@chatCopying": {
+    "description": "Notice while the server makes a copy of a chat or a Hermes session: after Duplicate Chat, Branch in New Chat or Fork. It goes as the copy opens. Use the verb of libreChatDuplicateChat."
+  },
   "libreChatCopyFailed": "Nie udało się skopiować czatu. Sprawdź połączenie i spróbuj ponownie.",
   "libreChatMemoryKeyLabel": "Klucz",
   "libreChatMemoryKeyHint": "np. preferencje",

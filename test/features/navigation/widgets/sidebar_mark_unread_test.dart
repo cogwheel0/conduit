@@ -26,6 +26,7 @@ import 'sidebar_page_test_support.dart';
 final class _CloningApi extends SidebarTestSidebarApiService {
   final cloned = <String>[];
   Object? cloneFails;
+  Completer<void>? held;
 
   @override
   Future<Map<String, dynamic>> cloneChatRaw(
@@ -33,6 +34,7 @@ final class _CloningApi extends SidebarTestSidebarApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     cloned.add(id);
+    await held?.future;
     if (cloneFails case final error?) throw error;
     return <String, dynamic>{
       'id': 'copy-1',
@@ -205,7 +207,7 @@ void main() {
       chat('server', lastReadAt: readAt),
       ChatStorageKind.openWebUi,
     );
-    final api = _CloningApi();
+    final api = _CloningApi()..held = Completer<void>();
     final selection = _Selection();
 
     await tester.pumpWidget(
@@ -224,14 +226,21 @@ void main() {
     final sidebar = ProviderScope.containerOf(
       tester.element(find.byType(ConduitContextMenu).first),
     );
-    final duplicating = menuOf(tester, server).actions
-        .singleWhere(
-          (action) => action.label == AppLocalizationsEn().libreChatDuplicateChat,
-        )
-        .onSelected();
+    final l10n = AppLocalizationsEn();
+    final duplicate = menuOf(tester, server).actions.singleWhere(
+      (action) => action.label == l10n.libreChatDuplicateChat,
+    );
+    final duplicating = duplicate.onSelected();
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.chatCopying), findsOne);
+    await duplicate.onSelected();
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.chatCopying), findsOne);
+    api.held!.complete();
     await tester.pumpAndSettle();
     await duplicating;
 
+    expect(find.text(l10n.chatCopying), findsNothing);
     expect(api.cloned, ['server']);
     final opened = selection.opened.single;
     expect(opened.id, 'copy-1');
@@ -277,6 +286,7 @@ void main() {
       final duplicating = duplicate.onSelected();
       await tester.pumpAndSettle();
       expect(find.text(said), findsOne);
+      expect(find.text(l10n.chatCopying), findsNothing);
       await tester.tap(find.text(l10n.ok));
       await tester.pumpAndSettle();
       await duplicating;

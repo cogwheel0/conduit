@@ -17,6 +17,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../l10n/app_localizations_en.dart';
+import '../../../shared/utils/chat_copying.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
@@ -163,13 +164,19 @@ class HermesSessionTile extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     String owner,
-  ) {
-    return runHermesSessionAction(
+  ) async {
+    final copied = startChatCopy(context, session.id);
+    if (copied == null) return;
+    await runHermesSessionAction(
       context,
       AppLocalizations.of(context)!.hermesSessionForkFailed,
-      () {
-        requireHermesSessionOwner(ref, owner);
-        return ref.read(hermesSessionsProvider.notifier).fork(session.id);
+      () async {
+        try {
+          requireHermesSessionOwner(ref, owner);
+          await ref.read(hermesSessionsProvider.notifier).fork(session.id);
+        } finally {
+          copied();
+        }
       },
     );
   }

@@ -4957,6 +4957,7 @@
   "libreChatChangeServer": "Использовать другой сервер",
   "libreChatSessionEnded": "Ваш сеанс на {server} завершён. Войдите снова.",
   "libreChatDuplicateChat": "Дублировать чат",
+  "chatCopying": "Дублирование…",
   "libreChatCopyFailed": "Не удалось скопировать чат. Проверьте подключение и повторите попытку.",
   "libreChatMemoryKeyLabel": "Ключ",
   "libreChatMemoryKeyHint": "например, preferences",

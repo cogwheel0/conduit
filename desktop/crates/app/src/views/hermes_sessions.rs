@@ -330,6 +330,10 @@ pub fn rename(stores: &Stores, session: &HermesSessionRef, title: &str, cx: &mut
 /// Fork: a copy of the session joins the list (the phone's Fork opens
 /// nothing either).
 fn fork(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
+    if !(stores.toasts).update(cx, |t, cx| t.start_copy(&session.id, cx)) {
+        return;
+    }
+    let source = session.id.clone();
     let call = stores
         .connection
         .read(cx)
@@ -338,6 +342,7 @@ fn fork(stores: &Stores, session: &HermesSessionRef, cx: &mut App) {
     let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
+        (stores.toasts).update(cx, |t, cx| t.copied(&source, cx));
         cx.update(|cx| match result {
             Ok(_) => stores.areas.update(cx, |a, cx| {
                 a.refresh(crate::stores::navigation::Area::Hermes, cx)
@@ -469,6 +474,10 @@ pub fn continue_chat(
 /// Branch from Here on reply `message_id` of Hermes chat `chat_id`: the
 /// new session's chat opens.
 pub fn branch(stores: &Stores, chat_id: &str, message_id: &str, cx: &mut App) {
+    if !(stores.toasts).update(cx, |t, cx| t.start_copy(chat_id, cx)) {
+        return;
+    }
+    let source = chat_id.to_string();
     let call = stores
         .connection
         .read(cx)
@@ -480,6 +489,7 @@ pub fn branch(stores: &Stores, chat_id: &str, message_id: &str, cx: &mut App) {
     let (stores, opened) = asked(stores, cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
+        (stores.toasts).update(cx, |t, cx| t.copied(&source, cx));
         cx.update(|cx| match result {
             Ok(session) => open(&stores, &opened, &session, cx),
             Err(e) => {

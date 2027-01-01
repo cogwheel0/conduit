@@ -12,6 +12,7 @@
 //! takes charge ([`wire`]): it may name the last one's files or say its server's
 //! words, and its button would act for the next one.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -19,6 +20,7 @@ use conduit_components::announce::{Priority, announce};
 use conduit_protocol::NoticeLevel;
 use gpui_kit::{App, AsyncApp, Context, WeakEntity};
 
+use crate::l10n::ActiveL10n as _;
 use crate::shell::notify;
 use crate::stores::navigation::{AreaItem, OpenRequested, Selection};
 
@@ -86,6 +88,10 @@ pub fn priority(level: NoticeLevel) -> Priority {
     }
 }
 
+fn copy_of(id: &str) -> String {
+    format!("copy:{id}")
+}
+
 /// At most this many show; the oldest goes first, one that stays last.
 pub const MAX_TOASTS: usize = 3;
 
@@ -98,6 +104,8 @@ pub struct ToastStore {
     /// own time is up, long after it has faded out.
     pub pushed_out: Vec<u64>,
     outlasting: bool,
+    /// What the notices of [`Self::start`] are about, until [`Self::done`].
+    under_way: HashSet<String>,
 }
 
 /// Takes the last account's toasts away once another one is in charge, or none.
@@ -212,7 +220,38 @@ impl ToastStore {
     /// One that stays until it is dismissed is left to whoever shows it: it can
     /// be the next account's already, told before the window hears of the switch.
     pub(super) fn leave_account(&mut self, cx: &mut Context<Self>) {
+        for about in &self.under_way {
+            (self.toasts).retain(|t| t.about.as_ref() != Some(about));
+        }
         self.keep(|t| t.outlasts || t.stays, cx);
+        cx.notify();
+    }
+
+    /// Says `message` while `about` is under way, until [`Self::done`]. False, with
+    /// nothing said, where it is already: a second press does nothing.
+    pub fn start(&mut self, about: &str, message: String, cx: &mut Context<Self>) -> bool {
+        if !self.under_way.insert(about.to_string()) {
+            return false;
+        }
+        announce(message.clone(), priority(NoticeLevel::Info), cx);
+        let about = Some(about.to_string());
+        self.put(NoticeLevel::Info, message, None, about, true, cx);
+        true
+    }
+
+    pub fn done(&mut self, about: &str, cx: &mut Context<Self>) {
+        self.under_way.remove(about);
+        self.dismiss_about(about, cx);
+    }
+
+    /// [`Self::start`] for a copy of chat or session `id` that its server makes.
+    pub fn start_copy(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let text = cx.l10n().chat_copying();
+        self.start(&copy_of(id), text, cx)
+    }
+
+    pub fn copied(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.done(&copy_of(id), cx);
     }
 
     fn keep(&mut self, kept: impl Fn(&Toast) -> bool, cx: &mut Context<Self>) {
