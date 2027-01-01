@@ -1053,7 +1053,8 @@ final class ProtocolByteRoutes {
 
   /// `GET /recordings/{id}?chatId=&folderId=` -- a saved recording of a
   /// draft as 16 kHz mono WAV; `GET /recordings/{id}?noteId=` -- a note's
-  /// recording still waiting to upload, as recorded.
+  /// recording still waiting to upload, as recorded. `&accountId=`: the account the
+  /// note was opened under, as in `NoteRef`.
   Future<ByteResponse> _recording(ByteRequest request, String path) async {
     final services = _services();
     final recordings = services?.recordings;
@@ -1080,7 +1081,11 @@ final class ProtocolByteRoutes {
         );
       }
       try {
-        final audio = await notes.waitingRecording(noteId, id);
+        final audio = await notes.waitingRecording(
+          noteId,
+          id,
+          from: _nonEmpty(query['accountId']),
+        );
         return ByteResponse(
           200,
           body: audio.bytes,

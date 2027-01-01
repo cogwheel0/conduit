@@ -47,6 +47,15 @@ class _RenderRow extends RenderProxyBox {
   _RenderRow(this.id);
 
   Object id;
+
+  /// As last laid out: the list reads it while it lays out others.
+  double height = 0;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    height = size.height;
+  }
 }
 
 class _StillListPosition extends ScrollPositionWithSingleContext {
@@ -69,7 +78,8 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
 
   RenderSliverMultiBoxAdaptor? _found;
 
-  /// The rows read as the last layout settled, and how far each was from the list's end.
+  /// The rows read as the last layout settled, and how far the top of each was from the
+  /// list's end: one that grows pushes what is below it.
   List<(Object, double)> _read = const [];
 
   /// Where the page was then, and the top of what there was to read.
@@ -125,12 +135,12 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
   /// The offset at which what was read is where it was, moved as far as the page was, to
   /// [from]; or one to look for it at. Null where it can't be found.
   double? _stays(double from) {
-    final now = {for (final (id, offset) in _rows()) id: offset};
+    final now = {for (final (id, _, top) in _rows()) id: top};
     for (final (id, before) in _read) {
-      if (now[id] case final offset?) {
+      if (now[id] case final top?) {
         // Pulled past the top, it is left to that, too.
         final past = math.max(0, from - _top);
-        return (from + offset - before).clamp(
+        return (from + top - before).clamp(
           minScrollExtent,
           maxScrollExtent + past,
         );
@@ -157,13 +167,17 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
     final rows = _rows().toList();
     final first = rows.indexWhere((row) => row.$2 >= pixels);
     // The lowest that is whole, or the one that fills the page.
-    _read = rows.sublist(
-      first < 0 ? (rows.isEmpty ? 0 : rows.length - 1) : first,
-    );
+    _read = [
+      for (final (id, _, top) in rows.skip(
+        first < 0 ? math.max(0, rows.length - 1) : first,
+      ))
+        (id, top),
+    ];
   }
 
-  /// The rows laid out, the newest first, by how far each is from the list's end.
-  Iterable<(Object, double)> _rows() sync* {
+  /// The rows laid out, the newest first, by how far the foot and the top of each are
+  /// from the list's end.
+  Iterable<(Object, double, double)> _rows() sync* {
     final sliver = _sliver;
     if (sliver == null) return;
     for (
@@ -173,15 +187,17 @@ class _StillListPosition extends ScrollPositionWithSingleContext {
     ) {
       final offset = sliver.childScrollOffset(child);
       if (offset == null) continue;
-      if (_idOf(child) case final id?) yield (id, offset);
+      if (_rowOf(child) case final row?) {
+        yield (row.id, offset, offset + row.height);
+      }
     }
   }
 
-  static Object? _idOf(RenderObject? row) {
+  static _RenderRow? _rowOf(RenderObject? row) {
     while (row != null && row is! _RenderRow) {
       row = row is RenderObjectWithChildMixin ? row.child : null;
     }
-    return (row as _RenderRow?)?.id;
+    return row as _RenderRow?;
   }
 
   RenderSliverMultiBoxAdaptor? get _sliver {

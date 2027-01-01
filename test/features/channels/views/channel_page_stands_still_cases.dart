@@ -178,6 +178,95 @@ void _standsStill() {
     }
   }
 
+  for (final (what, lines, reacts) in [
+    ('gets a reaction', 2, true),
+    ('gets longer', 5, false),
+    ('gets shorter', 1, false),
+  ]) {
+    for (final (where, by) in [
+      ('is the lowest whole one', 0),
+      ('stands above that', 1),
+      ('stands below it', -1),
+    ]) {
+      testWidgets('a message that $what and $where leaves what is read', (
+        tester,
+      ) async {
+        await withClock(Clock.fixed(DateTime(2026, 11, 8, 18)), () async {
+          final (container, _, _) = await opened(tester, 500);
+          Map<int, Rect> rows() => {
+            for (var hour = 17; hour >= 0; hour--)
+              if (find.byKey(ValueKey('m-$hour')).evaluate().isNotEmpty)
+                hour: tester.getRect(find.byKey(ValueKey('m-$hour'))),
+          };
+          Future<void> changes(
+            int hour,
+            int lines, {
+            bool reacts = false,
+          }) async {
+            final at = DateTime(2026, 11, 8, hour);
+            container
+                .read(channelMessagesProvider('channel-1').notifier)
+                .updateMessage(
+                  ChannelMessage.fromJson({
+                    ...said(
+                      'm-$hour',
+                      List.filled(lines, 'Hour $hour').join('\n'),
+                      at,
+                    ),
+                    if (reacts)
+                      'reactions': [
+                        {
+                          'name': 'seedling',
+                          'user_ids': ['u9'],
+                          'count': 1,
+                        },
+                      ],
+                  }),
+                );
+            for (var frame = 0; frame < 4; frame++) {
+              await tester.pump(const Duration(milliseconds: 16));
+            }
+          }
+
+          // Below this lies the message box.
+          final list = find.descendant(
+            of: find.byType(TimelineDayHeaders),
+            matching: find.byType(ListView),
+          );
+          final padding = tester.widget<ListView>(list).padding! as EdgeInsets;
+          final line = tester.getRect(list).bottom - padding.bottom;
+          int lowestOf(Map<int, Rect> rows) =>
+              rows.entries.firstWhere((row) => row.value.bottom <= line).key;
+          final lowest = lowestOf(rows());
+          final changed = lowest - by;
+          await changes(changed, 2);
+          final before = rows();
+          check(lowestOf(before)).equals(lowest);
+          await changes(changed, lines, reacts: reacts);
+          final now = rows();
+          final grew = now[changed]!.height - before[changed]!.height;
+          check(grew.abs()).isGreaterThan(10);
+          final screen = tester.getRect(find.byType(ChannelPage));
+          for (final hour in before.keys.where(now.containsKey)) {
+            final (was, isNow) = (before[hour]!, now[hour]!);
+            if (!was.overlaps(screen)) continue;
+            // What stands above a message that grew above the lowest whole one
+            // goes up, what stands below one that did there goes down.
+            final moved = switch (hour - changed) {
+              < 0 when by > 0 => -grew,
+              > 0 when by <= 0 => grew,
+              _ => 0.0,
+            };
+            check(
+              because: 'm-$hour, of m-$changed, lowest m-$lowest',
+              by > 0 ? isNow.bottom - was.bottom : isNow.top - was.top,
+            ).isCloseTo(moved, 0.01);
+          }
+        });
+      });
+    }
+  }
+
   testWidgets('at the end the page goes along with a message that comes', (
     tester,
   ) async {

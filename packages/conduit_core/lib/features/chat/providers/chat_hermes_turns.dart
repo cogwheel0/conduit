@@ -2426,6 +2426,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
         _tellsHermes(ref, owner, assistantMessageId, told);
       },
       onTranscriptCut: () => onSessionTaken?.call(sure: false),
+      onWordsMissed: projection.wordsMissed,
       onPromptStored: (stored) {
         final rowId = stored.rowId;
         projection.turnStoredIn(stored.turnRowIds);

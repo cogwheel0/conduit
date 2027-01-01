@@ -771,22 +771,9 @@ class _SidebarPageState extends ConsumerState<SidebarPage>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // Beside the strip the rows keep out of it, as the list's
-                // header does.
-                Padding(
-                  padding: floatsActions
-                      ? EdgeInsets.only(
-                          left: sideInsets.left,
-                          right: sideInsets.right,
-                        )
-                      : EdgeInsets.zero,
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeLeft: floatsActions,
-                    removeRight: floatsActions,
-                    child: tabContent,
-                  ),
-                ),
+                // The rows of every tab keep clear of a side safe area, as
+                // the list's header does.
+                SafeArea(top: false, bottom: false, child: tabContent),
                 if (floatsActions && !isSearchExpanded)
                   PositionedDirectional(
                     start: sideInsets.left + Spacing.inputPadding,

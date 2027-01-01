@@ -1021,7 +1021,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
         turns[projection.keptTurn(
           at: at < 0 ? null : at,
-          takenOff: removedIds.contains(projection.message.id),
+          takenOff:
+              projection.holes.isEmpty &&
+              removedIds.contains(projection.message.id),
         )] = projection;
       }
       final joined = joinHermesKeptTurns(messages, [...turns.keys]);

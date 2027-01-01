@@ -76,6 +76,9 @@ final class HermesReachWait {
     tell?.call(reached);
   }
 
+  /// Hermes is heard: the next try is now.
+  void heard() => _endWait?.call();
+
   /// Hermes answered.
   void back() {
     close();

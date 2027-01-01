@@ -11,7 +11,8 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
     show openWebUiNotReached;
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -702,6 +703,42 @@ void main() {
       check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('a3');
       check(await db.outboxDao.pendingForChat('c1')).isEmpty();
     });
+
+    test(
+      'an owner change as the chat is read for stands writes nothing',
+      () async {
+        await db.close();
+        final reads = _ChatReads();
+        db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+        await seed(_branchedBlob());
+        reads.afterGraph = () => ownerCurrent = false;
+        var asked = false;
+
+        await expectLater(
+          service().selectBranch(
+            chatId: 'c1',
+            messageId: 'a1',
+            stands: ({
+              required chatId,
+              required current,
+              required messageIds,
+              required leafId,
+            }) => asked = true,
+          ),
+          throwsA(
+            isA<ChatBranchException>().having(
+              (e) => e.reason,
+              'reason',
+              ChatBranchFailure.ownerChanged,
+            ),
+          ),
+        );
+        check(ownerCurrent).isFalse();
+        check(asked).isFalse();
+        check((await db.chatsDao.getChat('c1'))!.currentMessageId).equals('a3');
+        check(await db.outboxDao.pendingForChat('c1')).isEmpty();
+      },
+    );
 
     test(
       'an account switch while a large graph parses writes nothing',
@@ -1432,5 +1469,29 @@ final class _WatchedLocks extends ChatLocks {
     _attempt = null;
     attempt?.complete(isIdle);
     return super.runExclusive(chatId, action);
+  }
+}
+
+/// Runs [afterGraph] once, as a chat's row has been read after its messages.
+final class _ChatReads extends QueryInterceptor {
+  void Function()? afterGraph;
+  var _graphRead = false;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    if (statement.contains('FROM "messages"')) {
+      _graphRead = afterGraph != null;
+    } else if (_graphRead && statement.contains('FROM "chats"')) {
+      final ran = afterGraph;
+      afterGraph = null;
+      _graphRead = false;
+      ran?.call();
+    }
+    return rows;
   }
 }

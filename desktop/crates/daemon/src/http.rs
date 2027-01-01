@@ -581,14 +581,22 @@ impl HttpClient {
     }
 
     /// `GET /recordings/{id}?noteId=`: one of a note's recordings still
-    /// waiting to upload, as recorded.
-    pub async fn note_recording(&self, note_id: &str, id: &str) -> Result<FileBytes, RpcError> {
-        let url = format!(
+    /// waiting to upload, as recorded. `account`: the one the note was opened under.
+    pub async fn note_recording(
+        &self,
+        note_id: &str,
+        id: &str,
+        account: Option<&str>,
+    ) -> Result<FileBytes, RpcError> {
+        let mut url = format!(
             "{}/recordings/{}?noteId={}",
             self.base,
             encode_component(id),
             encode_component(note_id)
         );
+        if let Some(account) = account {
+            url = format!("{url}&accountId={}", encode_component(account));
+        }
         self.get_bytes(url).await
     }
 

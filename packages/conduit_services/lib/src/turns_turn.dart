@@ -56,6 +56,9 @@ final class _Turn {
   /// [messageBlockInputsHash] of the answer as last seen.
   int? blockInputs;
 
+  /// The follow-up questions that came after the turn, as the windows were told.
+  List<String> lateFollowUps = const <String>[];
+
   /// The blocks need publishing though the text may not have changed.
   bool blocksDirty = false;
 

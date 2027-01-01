@@ -2217,6 +2217,7 @@ void main() {
           back?.messages.where((m) => m.role == 'user').map((m) => m.content),
           <String>['Say the word: gamma'],
         );
+        await chats.sent();
         final reread = await api.getChatRaw(accepted.chatId);
         expect(
           ((reread?['chat'] as Map?)?['history'] as Map?)?['currentId'],
