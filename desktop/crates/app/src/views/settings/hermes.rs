@@ -465,11 +465,7 @@ fn connection_row(
         .keyboard_shadow(cx)
         .tip(l.hermes_use_connection(), None)
         .on_click(move |_, _, cx| {
-            hermes_admin::activate(&stores, &id, cx);
-            let text = cx.l10n().desktop_hermes_using_connection(&name);
-            stores
-                .toasts
-                .update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+            hermes_admin::use_connection(&stores, &id, &name, cx);
         })
         .keyboard_list_item(Ring::Inset(6.), window, cx)
         .into_any_element()

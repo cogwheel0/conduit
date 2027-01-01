@@ -1928,7 +1928,7 @@ pub mod follow;
 mod picked;
 use follow::tell;
 pub use jobs::job_name;
-pub use picked::activate;
+pub use picked::{activate, use_connection};
 #[cfg(test)]
 mod notices_tests;
 #[cfg(test)]

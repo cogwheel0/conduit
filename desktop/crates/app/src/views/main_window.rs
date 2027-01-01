@@ -1122,12 +1122,10 @@ impl Render for MainWindow {
                         .as_ref()
                         .and_then(|l| l.connections.iter().find(|c| c.id == id))
                         .map(|c| c.name.clone());
-                    crate::stores::hermes_admin::activate(&this.stores, &id, cx);
-                    if let Some(name) = name {
-                        let text = cx.l10n().desktop_hermes_using_connection(&name);
-                        this.stores.toasts.update(cx, |t, cx| {
-                            t.show(conduit_protocol::NoticeLevel::Success, text, cx)
-                        });
+                    use crate::stores::hermes_admin;
+                    match name {
+                        Some(name) => hermes_admin::use_connection(&this.stores, &id, &name, cx),
+                        None => hermes_admin::activate(&this.stores, &id, cx),
                     }
                 }),
             )

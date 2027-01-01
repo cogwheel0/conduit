@@ -85,6 +85,17 @@ impl HermesAdminStore {
 /// A Hermes chat, room or bot of the connection left behind cannot stay
 /// open: a new chat takes its place.
 pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
+    switch_to(stores, id, None, cx);
+}
+
+/// [`activate`], for a press on the connection `name`: that it is in use is said once
+/// it is. The press is answered by the mark.
+pub fn use_connection(stores: &Stores, id: &str, name: &str, cx: &mut App) {
+    let done = cx.l10n().desktop_hermes_using_connection(name);
+    switch_to(stores, id, Some(done), cx);
+}
+
+fn switch_to(stores: &Stores, id: &str, done: Option<String>, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
     let call = rpc.call::<methods::HermesConnectionsActivate>(&HermesRef { id: id.to_string() });
     let failure = cx.l10n().hermes_switch_connection_failed();
@@ -119,8 +130,13 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
                     None => say(cx),
                 }
             }
-            if refused && newest {
-                (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, failure, cx));
+            // Another one picked since says what comes of it itself.
+            let (level, text) = match refused {
+                true => (NoticeLevel::Error, Some(failure)),
+                false => (NoticeLevel::Success, done),
+            };
+            if let Some(text) = text.filter(|_| newest) {
+                (stores.toasts).update(cx, |t, cx| t.show(level, text, cx));
             }
         });
     })
@@ -211,6 +227,53 @@ mod tests {
             a.adopt_connections(list("a"), cx);
         });
         assert_eq!(now(cx), is("a", "a"));
+    }
+
+    /// That a connection is in use is said once it is, of the one pressed last; of one
+    /// that failed only that.
+    #[gpui_kit::test]
+    fn the_connection_in_use_is_told_once_it_is(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let scratch = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), scratch.path(), cx)
+        });
+        (stores.hermes_admin).update(cx, |a, cx| a.adopt_connections(list("a"), cx));
+        daemon.on::<methods::HermesConnectionsActivate>(|p| match p["id"].as_str() {
+            Some("c") => Err(conduit_daemon::protocol::error("x", "no")),
+            id => Ok(serde_json::to_value(list(id.unwrap_or_default())).unwrap()),
+        });
+        let l10n = crate::l10n::L10n::new("en");
+        for (pressed, said) in [
+            (
+                vec![("b", "Greenhouse")],
+                l10n.desktop_hermes_using_connection("Greenhouse"),
+            ),
+            (
+                vec![("c", "Orchard")],
+                l10n.hermes_switch_connection_failed(),
+            ),
+            (
+                vec![("c", "Orchard"), ("a", "Potting shed")],
+                l10n.desktop_hermes_using_connection("Potting shed"),
+            ),
+        ] {
+            stores.toasts.update(cx, |t, _| t.toasts.clear());
+            let switches = daemon.hold::<methods::HermesConnectionsActivate>();
+            for (id, name) in pressed {
+                cx.update(|cx| use_connection(&stores, id, name, cx));
+            }
+            cx.run_until_parked();
+            let told = |cx: &mut TestAppContext| -> Vec<String> {
+                let toasts = stores.toasts.read_with(cx, |t, _| t.toasts.clone());
+                toasts.into_iter().map(|t| t.message).collect()
+            };
+            assert!(told(cx).is_empty(), "on its way");
+            switches.release();
+            cx.run_until_parked();
+            assert_eq!(told(cx), [said]);
+        }
     }
 
     /// A switch cuts the last connection's socket before it is through: what that
