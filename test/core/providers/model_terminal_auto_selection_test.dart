@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/machine_id.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -137,6 +140,159 @@ void main() {
       container.read(selectedModelProvider.notifier).set(_model('chat-model'));
       await _flushMicrotasks();
       expect(container.read(selectedTerminalIdProvider), 'build box');
+    });
+  });
+
+  group('a chat its server keeps a terminal with', () {
+    late Completer<List<TerminalServerInfo>> listed;
+    late int reads;
+    final account = NotifierProvider<_Account, int>(_Account.new);
+
+    ProviderContainer app() {
+      listed = Completer();
+      reads = 0;
+      final container = ProviderContainer(
+        overrides: [
+          foldersProvider.overrideWith(
+            () => _FixedFolders([
+              const Folder(
+                id: 'kiln',
+                name: 'Kiln jobs',
+                data: {'machine_id': 'buildbox'},
+              ),
+            ]),
+          ),
+          terminalAvailableServersProvider.overrideWith((ref) {
+            ref.watch(account);
+            reads++;
+            return listed.future;
+          }),
+          terminalServiceProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      // As the app keeps it.
+      container.listen(modelTerminalAutoSelectionProvider, (_, _) {});
+      container.listen(chatFolderMachineProvider, (_, _) {});
+      return container;
+    }
+
+    Future<void> open(
+      ProviderContainer container,
+      String id,
+      String? terminal, {
+      String? folder,
+      Model? model,
+    }) async {
+      container.read(chatPicksSessionProvider.notifier).newConversation();
+      final now = DateTime(2026, 12, 5);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: id,
+              title: id,
+              createdAt: now,
+              updatedAt: now,
+              folderId: folder,
+              metadata: {kChatMachineMetadataKey: ?terminal},
+            ),
+          );
+      if (model != null) {
+        container.read(selectedModelProvider.notifier).set(model);
+      }
+      await _flushMicrotasks();
+      await _flushMicrotasks();
+    }
+
+    String? selected(ProviderContainer container) =>
+        container.read(selectedTerminalIdProvider);
+
+    test('opens on it once the terminals are read, over the model\'s, and the '
+        'next chat is as it would be', () async {
+      final container = app();
+      final model = _model('code-model', terminalId: 'model-terminal');
+      await open(container, 'plain', null, model: model);
+      expect(reads, 0, reason: 'nothing to look for');
+      await open(container, 'tide', 'sparebox');
+      expect(selected(container), 'model-terminal', reason: 'not known yet');
+      listed.complete([_buildBox, _spareBox]);
+      await _flushMicrotasks();
+      await _flushMicrotasks();
+      expect(selected(container), 'sparebox');
+
+      // One picked there counts for as long as it is open.
+      container.read(selectedTerminalIdProvider.notifier).set('buildbox');
+      container.read(selectedModelProvider.notifier).set(_model('other'));
+      await _flushMicrotasks();
+      expect(selected(container), 'buildbox');
+
+      await open(container, 'plain', null, model: model);
+      expect(selected(container), 'model-terminal');
+      await open(container, 'tide', 'sparebox');
+      expect(selected(container), 'sparebox');
+    });
+
+    test('has none where the account cannot use it, or it is gone', () async {
+      final container = app();
+      listed.complete([_buildBox]);
+      await open(container, 'tide', 'sparebox');
+      expect(selected(container), isNull);
+
+      listed = Completer()..complete([_buildBox, _spareBox]);
+      container.invalidate(terminalAvailableServersProvider);
+      await _flushMicrotasks();
+      await _flushMicrotasks();
+      expect(selected(container), 'sparebox');
+
+      listed = Completer()..complete([_buildBox]);
+      container.invalidate(terminalAvailableServersProvider);
+      await _flushMicrotasks();
+      await _flushMicrotasks();
+      expect(selected(container), isNull);
+    });
+
+    test('keeps it while the terminals are read again, and when that fails',
+        () async {
+      final container = app();
+      listed.complete([_spareBox]);
+      await open(container, 'tide', 'sparebox');
+      listed = Completer();
+      container.invalidate(terminalAvailableServersProvider);
+      await _flushMicrotasks();
+      expect(selected(container), 'sparebox');
+      listed.completeError(StateError('away'));
+      await _flushMicrotasks();
+      await _flushMicrotasks();
+      expect(selected(container), 'sparebox');
+    });
+
+    test('is not looked for among the terminals of the account before',
+        () async {
+      final container = app();
+      listed.complete([_spareBox]);
+      await open(container, 'plain', null);
+      await container.read(terminalAvailableServersProvider.future);
+      listed = Completer();
+      container.read(account.notifier).change();
+      await open(container, 'tide', 'sparebox');
+      expect(selected(container), isNull);
+    });
+
+    test('runs on the folder\'s where that fixes one, and on its agent\'s',
+        () async {
+      final container = app();
+      listed.complete([_buildBox, _spareBox]);
+      await container.read(foldersProvider.future);
+      await open(container, 'tide', 'sparebox', folder: 'kiln');
+      expect(selected(container), 'buildbox');
+      await open(
+        container,
+        'ferry',
+        'sparebox',
+        model: _model('agent:buildbox:codex:gpt-5.1'),
+      );
+      expect(selected(container), 'buildbox');
     });
   });
 
@@ -287,6 +443,13 @@ final _spareBox = TerminalServerInfo(
   baseUrl: _base,
   name: 'Spare box',
 );
+
+class _Account extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void change() => state++;
+}
 
 class _FixedFolders extends Folders {
   _FixedFolders(this._folders);

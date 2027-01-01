@@ -1,7 +1,7 @@
-import 'dart:convert';
-
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/models/machine_id.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/clock.dart';
@@ -163,7 +163,10 @@ void main() {
       Map<String, dynamic> there() =>
           server.getChatById(_chatId)!['chat'] as Map<String, dynamic>;
       Future<Object?> noted() async =>
-          (jsonDecode((await chat()).rawExtra) as Map)[key];
+          assembleConversation(
+            await chat(),
+            await db.messagesDao.getForChat(_chatId),
+          ).metadata[kChatMachineMetadataKey];
 
       var at = 6500;
       void choose(String terminal) => server.seedChat(

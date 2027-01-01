@@ -12,6 +12,8 @@ import 'package:conduit_core/network/no_redirect_web_socket.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesOnlyModeProvider;
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/machine_id.dart'
+    show kChatMachineMetadataKey;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -479,6 +481,23 @@ final chatMachineProvider = Provider<ChatMachine?>(
     servers: ref.watch(terminalAvailableServersProvider).asData?.value,
   ),
 );
+
+/// The terminal that its server keeps with the open chat ([kChatMachineMetadataKey]),
+/// as the person chose it there on the web page. Null where it keeps none, and where
+/// the account can't use that one, or nobody knows yet whether it can.
+final chatOwnTerminalProvider = Provider<TerminalServerInfo?>((ref) {
+  final id = ref.watch(
+    activeConversationProvider.select(
+      (chat) => chat?.metadata[kChatMachineMetadataKey],
+    ),
+  );
+  // No list is read for a chat without one.
+  if (id is! String) return null;
+  final servers = ref.watch(terminalAvailableServersProvider);
+  // Another account's or chat's stays while its own is read.
+  if (servers.isReloading) return null;
+  return servers.value?.where((server) => server.isNamed(id)).firstOrNull;
+});
 
 /// The machine the open chat's folder, or the folder a new chat is started
 /// in, sets for it. The server's folder list carries no folder settings, so
