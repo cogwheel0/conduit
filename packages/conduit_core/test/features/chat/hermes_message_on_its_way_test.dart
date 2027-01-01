@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
     show answerGoesAgain;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/composer/left_in_box.dart';
 import 'package:conduit_core/features/chat/composer/stored_composer_item.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
@@ -624,13 +625,15 @@ void main() {
         await hermes.asked.future;
         check(await named()).length.equals(1);
         check(files()).deepEquals(await named());
+        final kept = app
+            .read(sentMessagesProvider)
+            .of(app.read(chatMessagesProvider).first.id)!;
         hermes.answer.complete();
         await editing;
         await from.store!.flush();
         check(await named()).isEmpty();
-        while (files().isNotEmpty) {
-          await pumpEventQueue();
-        }
+        await kept.safe();
+        check(files()).isEmpty();
       });
 
       test('nor is it lost when its chat cannot be read yet', () async {

@@ -299,7 +299,7 @@ final class SentMessage {
     final earlier = _messages.of(messageId);
     if (!identical(earlier, this)) earlier?.safe().ignore();
     _edits = messageId;
-    _acceptedIn = null;
+    _acceptedIn.clear();
     told = Future.wait([_tell((words) => words.at(place)), _items]);
   }
 
@@ -359,25 +359,27 @@ final class SentMessage {
   }
 
   /// It is stored in its chat, its server has it, or its words are in a message
-  /// box.
+  /// box. Done once nothing of it is kept any more.
   Future<void> safe() {
-    if (!_end(safe: true)) return Future<void>.value();
-    return _drop();
+    if (!_end(safe: true)) return _dropped;
+    return _dropped = _drop();
   }
+
+  Future<void> _dropped = Future<void>.value();
 
   /// Its server has it, by [run]. An edit in Hermes is kept until its [answered] all
   /// the same: a turn that fails there can end without the question in its history.
   void accepted(Object run) {
-    _acceptedIn = run;
+    _acceptedIn.add(run);
     isEdit ? isOpen = true : safe().ignore();
   }
 
-  Object? _acceptedIn;
+  final _acceptedIn = <Object>{};
 
   /// The [run] ended without an error. Its server answered it, if it was [accepted] in
   /// that one: one that is sent again can be stopped before.
   void answered(Object run) {
-    if (identical(_acceptedIn, run)) safe().ignore();
+    if (_acceptedIn.contains(run)) safe().ignore();
   }
 
   /// It was refused, and who sent it has its words, also where it is [notSent].
@@ -413,6 +415,12 @@ final class SentMessage {
   /// Nobody has it, and it is seen nowhere: its words are in the draft when that
   /// is read next.
   void notSent() {
+    // Its server has an edit whose session nobody learned of: no history can say so
+    // later.
+    if (_acceptedIn.isNotEmpty && _rows.every((row) => row.words.edit == null)) {
+      safe().ignore();
+      return;
+    }
     if (!_end() || _inQueue) return;
     _letBack();
   }
@@ -427,6 +435,7 @@ final class SentMessage {
   /// Its server's own history shows that it never got it: its words are in the draft
   /// at once, as any that were not sent.
   Future<void> neverTaken() async {
+    _acceptedIn.clear();
     await _write((words) => words.at(null));
     notSent();
     if (!_messages._closing) await _readAgain?.call();

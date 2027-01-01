@@ -179,6 +179,9 @@ class _ApiServer extends HermesApiService {
     return stored[id] ?? const [];
   }
 
+  /// When set, the next response begins once it completes.
+  Completer<void>? holdResponse;
+
   /// When set, a session is read once it completes.
   Completer<void>? holdRead;
 
@@ -194,6 +197,14 @@ class _ApiServer extends HermesApiService {
     CancelToken? cancelToken,
   }) async {
     if (refuses) _refuse();
+    if (holdResponse case final held?) {
+      holdResponse = null;
+      await held.future;
+      return HermesResponseStream(
+        sessionId: 'made-late',
+        events: const Stream.empty(),
+      );
+    }
     turn = StreamController<HermesRunEvent>();
     return HermesResponseStream(
       sessionId: 'made-${++_sessions}',
@@ -382,7 +393,7 @@ class _Chat {
       hermesApiServiceProvider.overrideWith((ref) => ref.watch(connection)),
       if (api != null)
         hermesCapabilitiesProvider.overrideWith(
-          (_) async => const HermesCapabilities(),
+          (_) async => const HermesCapabilities(inputImages: true),
         ),
       modelsProvider.overrideWith(_Models.new),
       selectedModelProvider.overrideWith(
@@ -464,6 +475,22 @@ class _Chat {
     chat.taken = 0;
     return chat;
   }
+
+  /// "Drinks?" had a picture, which goes to the API server by its Responses alone.
+  void asksWithPicture() => app
+      .read(chatMessagesProvider.notifier)
+      .updateMessageById(
+        'u2',
+        (it) => it.copyWith(
+          files: const [
+            {
+              'type': 'image',
+              'name': 'tide.png',
+              'url': 'data:image/png;base64,AQID',
+            },
+          ],
+        ),
+      );
 
   String get session =>
       app.read(activeConversationProvider)!.metadata['hermesSessionId']! as String;

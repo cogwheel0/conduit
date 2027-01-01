@@ -2283,6 +2283,10 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           baselineServerMessageIds = null;
         }
         final responseCreatedSession = responseStartsNewChain;
+        // Known only now: from here on that session says whether it has the edit.
+        if (responseCreatedSession) {
+          await _editGoesInto(ref, kept, establishedSessionId, null);
+        }
         if (responseCreatedSession && documentTrustConnectionIdentity != null) {
           try {
             await HermesLocalDocumentTrustStore.prepareNewSession(

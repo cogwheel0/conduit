@@ -317,6 +317,9 @@ void main() {
 
       chat.app.read(activeConversationProvider.notifier).set(null);
       await pumpEventQueue();
+      // Before Hermes is asked, nobody knows.
+      check(await store.read(scope, id)).isNull();
+      check(await store.hasUnsettledEdits(scope, id)).isTrue();
       await store.settleEdits(
         scope,
         id,
@@ -330,6 +333,94 @@ void main() {
       stores
           ? check(draft).isNull()
           : check(draft).isNotNull().contains('Ice?');
+    });
+  }
+
+  for (final responses in [false, true]) {
+    for (final stores in [true, false]) {
+      test('an edit that is stopped after the API server took it'
+          '${responses ? ' by its Responses' : ''} is '
+          '${stores ? 'nowhere else' : 'in the message box where that did not '
+                'store it'}, also where the message box is read before its chat',
+          () async {
+        final api = _ApiServer();
+        final chat = await _Chat.opened(api: api);
+        if (responses) chat.asksWithPicture();
+        final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+        final sent = chat.edit('Ice?');
+        await pumpEventQueue();
+        final kept = chat.app.read(sentMessagesProvider).of('u2');
+        check(kept).isNotNull().has((it) => it.isOpen, 'taken').isTrue();
+        check(api.log.isEmpty).equals(responses);
+        api.stored['made-1'] = [
+          if (stores) {'id': 11, 'role': 'user', 'content': 'Ice?'},
+        ];
+        await chat.app.read(stopGenerationSettledProvider)();
+        await sent;
+        await pumpEventQueue();
+
+        check(chat.session).equals('made-1');
+        // It was written in the chat it was edited in.
+        const id = 'local:hermes_stored-1';
+        chat.app.read(activeConversationProvider.notifier).set(null);
+        await pumpEventQueue();
+        check(await store.read(scope, id)).isNull();
+        check(await store.hasUnsettledEdits(scope, id)).isTrue();
+        await store.settleEdits(
+          scope,
+          id,
+          questionsAt: (edit) async => [
+            for (final row in api.stored[edit.session]!)
+              (row: row['id']! as int, text: row['content']! as String),
+          ],
+        );
+        final draft = await store.read(scope, id);
+        stores
+            ? check(draft).isNull()
+            : check(draft).isNotNull().contains('Ice?');
+      });
+    }
+  }
+
+  for (final retries in [false, true]) {
+    test('an edit that the API server took only after it was stopped is '
+        '${retries ? 'over once its retry is answered' : 'not in the message box'}',
+        () async {
+      final api = _ApiServer();
+      final chat = await _Chat.opened(api: api);
+      chat.asksWithPicture();
+      final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+      final late = api.holdResponse = Completer<void>();
+      final sent = chat.edit('Ice?');
+      await pumpEventQueue();
+      check(api.holdResponse).isNull();
+      final kept = chat.app.read(sentMessagesProvider).of('u2')!;
+      check(kept.isOpen).isFalse();
+      await chat.app.read(stopGenerationSettledProvider)();
+      Future<void>? again;
+      if (retries) {
+        again = regenerateHistoricalMessageById(
+          chat.app,
+          chat.messages.last.id,
+        );
+        await pumpEventQueue();
+        check(kept.isOpen).isTrue();
+      }
+      late.complete();
+      await sent.then<void>((_) {}, onError: (_) {});
+      await pumpEventQueue();
+      if (retries) {
+        check(chat.app.read(sentMessagesProvider).of('u2')).identicalTo(kept);
+        await api.answers('Ice?', 'Cubes.');
+        await again;
+        check(chat.app.read(sentMessagesProvider).of('u2')).isNull();
+      }
+
+      const id = 'local:hermes_stored-1';
+      chat.app.read(activeConversationProvider.notifier).set(null);
+      await pumpEventQueue();
+      check(await store.read(scope, id)).isNull();
+      check(await store.hasUnsettledEdits(scope, id)).isFalse();
     });
   }
 
