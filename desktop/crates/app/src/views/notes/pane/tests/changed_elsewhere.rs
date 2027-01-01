@@ -232,6 +232,10 @@ fn a_copy_that_comes_while_the_note_is_open_is_told(cx: &mut TestAppContext) {
     stored.changed(text_ops(WEB), &pane, vcx);
     assert!(says_shown_in_copy(&pane, vcx), "asked once more");
     assert_eq!(shown(&pane, vcx), before);
+    stored.has_copy(None, 6);
+    stored.changed(text_ops(WEB), &pane, vcx);
+    assert!(!says_shown_in_copy(&pane, vcx), "the copy was deleted");
+    stored.has_copy(Some(("c5", 6)), 6);
     wait(vcx, NOTE_REST);
     assert_eq!(bench::text(&pane, vcx), WEB);
     assert!(says_copy(&pane, vcx));
@@ -429,6 +433,51 @@ fn a_note_that_may_not_be_read_any_more_closes(cx: &mut TestAppContext) {
         vcx.run_until_parked();
         let closed = pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)));
         assert_eq!(closed, closes, "{code}");
+    }
+}
+
+/// So it does where something was typed and taken back meanwhile. Words that are saved
+/// nowhere stay, with what can be done with them.
+#[gpui_kit::test]
+fn words_typed_before_a_note_may_not_be_read_stay(cx: &mut TestAppContext) {
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let refused = || {
+        Err(conduit_daemon::protocol::error(
+            "rpc.unauthorized",
+            "refused",
+        ))
+    };
+    for taken_back in [false, true] {
+        pane.update(vcx, |p, cx| {
+            p.refused = None;
+            p.editor.update(cx, |e, cx| e.set_read_only(false, cx));
+        });
+        daemon.once::<methods::NotesGet>(refused());
+        let held = daemon.hold::<methods::NotesGet>();
+        pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+        write(&pane, "Cairn ", vcx);
+        if taken_back {
+            pane.update(vcx, |p, cx| p.editor.update(cx, |e, cx| e.undo(cx)));
+        }
+        assert_eq!(pane.read_with(vcx, |p, cx| p.dirty(cx)), !taken_back);
+        drop(held);
+        vcx.run_until_parked();
+        let closed = pane.read_with(vcx, |p, _| matches!(p.load, Load::Failed(_)));
+        assert_eq!(closed, taken_back);
+        if !taken_back {
+            assert!(pane.read_with(vcx, |p, _| p.refused == Some(Refusal::ReadOnly)));
+            assert!(bench::text(&pane, vcx).contains("Cairn "));
+            wait(vcx, SAVE_DELAY);
+            assert_eq!(daemon.calls::<methods::NotesSave>().len(), 0);
+            pane.update(vcx, |p, cx| {
+                p.editor.update(cx, |e, cx| {
+                    e.set_read_only(false, cx);
+                    e.undo(cx)
+                })
+            });
+            vcx.run_until_parked();
+        }
     }
 }
 
