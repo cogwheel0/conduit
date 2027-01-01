@@ -613,14 +613,15 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
       if (_ownerIsCurrent &&
           state.phase == ChannelMembersPhase.ready &&
           state.query != query) {
-        unawaited(_readAgain());
+        unawaited(_readAgain(lacksOne: true));
       }
     }
     return result;
   }
 
-  /// Reads the pages shown once more, which stay until the answer is there.
-  Future<void> _readAgain() async {
+  /// Reads the pages shown once more, which stay until the answer is there. Where they
+  /// may lack somebody ([lacksOne]) and it doesn't come, that is a list to try again.
+  Future<void> _readAgain({bool lacksOne = false}) async {
     final generation = ++_generation;
     final pages = state.nextPage - 1;
     if (state.phase != ChannelMembersPhase.ready) {
@@ -650,6 +651,7 @@ class ChannelMembersController extends Notifier<ChannelMembersState> {
     } catch (error, stackTrace) {
       if (!_mayApply(generation)) return;
       _logFailure('reload', error, stackTrace);
+      if (lacksOne) state = state.copyWith(phase: ChannelMembersPhase.failed);
     }
   }
 

@@ -148,6 +148,47 @@ void main() {
     }
   });
 
+  testWidgets('one that is deleted while it is still being added, or renamed, leaves '
+      'nothing typed either', (tester) async {
+    for (final (page, key) in [(libreChatMemoryNewPageId, 'tone'), (_work, 'job')]) {
+      final rig = await _open(tester, {'work': 'Engineer'});
+      rig.memories.showsAtOnce = true;
+      await rig.openPage(page);
+      await rig.change(libreChatMemoryRowId('key', page), key);
+      await rig.change(libreChatMemoryRowId('value', page), 'Older');
+      final saving = rig.memories.saveGate = Completer<void>();
+      await rig.change(libreChatMemoryRowId('save', page), true);
+      await rig.openPage(libreChatMemoriesPageId);
+      final shown = '$libreChatMemoryPagePrefix$key';
+      await rig.openPage(shown);
+      await rig.change(libreChatMemoryRowId('delete', shown), true);
+      expect(rig.memories.deleted, [key]);
+      saving.completeError(
+        const LibreChatApiException(message: 'No.', said: true),
+      );
+      await tester.pump();
+
+      await rig.openPage(libreChatMemoriesPageId);
+      await rig.openPage(page);
+      final rows = rig.rows(page).map((row) => '${row.title} ${row.value}');
+      expect(rows.join(), isNot(contains('Older')));
+    }
+  });
+
+  testWidgets('a refusal is not told once another account came while the list was '
+      'drawn', (tester) async {
+    final rig = await _open(tester, {'work': 'Engineer'}, refusal: 'No.');
+    await rig.openPage(_work);
+    await rig.change(libreChatMemoryRowId('value', _work), 'Sailor');
+    final answer = rig.memories.saveGate = Completer<void>();
+    await rig.change(libreChatMemoryRowId('save', _work), true);
+    (rig.container.read(settingsSurfaceProvider) as _Surface).drawing =
+        rig.switchAccount;
+    answer.complete();
+    await tester.pump();
+    expect(rig.said, isEmpty);
+  });
+
   testWidgets('two memories added one after the other, and both refused, are each '
       'there to add again', (tester) async {
     final rig = await _open(tester, {}, refusal: 'Too many memories.');
@@ -459,16 +500,35 @@ final class _FakeMemories extends LibreChatMemoriesController {
     required String value,
   }) async {
     saves.add((originalKey: originalKey, key: key, value: value));
-    await saveGate?.future;
+    final before = {...saved};
+    if (showsAtOnce) _put(originalKey, key, value);
+    try {
+      await saveGate?.future;
+    } catch (_) {
+      if (showsAtOnce) {
+        saved
+          ..clear()
+          ..addAll(before);
+      }
+      rethrow;
+    }
     if (failure case final failure?) throw failure;
     final refusal = this.refusal;
     if (refusal != null) {
       throw LibreChatApiException(message: refusal, said: true);
     }
+    _put(originalKey, key, value);
+    ref.invalidateSelf();
+  }
+
+  /// Whether a save shows before it is answered.
+  var showsAtOnce = false;
+
+  void _put(String? originalKey, String key, String value) {
     saved
       ..remove(originalKey)
       ..[key] = value;
-    ref.invalidateSelf();
+    state = AsyncData(_read());
   }
 
   /// What the switch is told, when set; it shows at once either way.
@@ -515,7 +575,22 @@ final class _Surface extends SettingsSurface {
     bool isError = false,
     bool foreignWords = false,
     bool Function()? whileMeant,
-  }) async => said.add(message);
+  }) async {
+    if (whileMeant?.call() ?? true) said.add(message);
+  }
+
+  /// Runs while a page is being drawn.
+  void Function()? drawing;
+
+  @override
+  Future<bool> applyDetail(
+    NativeSheetDetailConfig detail, {
+    List<NativeSheetDetailConfig> detailSheets = const [],
+  }) async {
+    final drawn = await super.applyDetail(detail, detailSheets: detailSheets);
+    drawing?.call();
+    return drawn;
+  }
 }
 
 /// Which kind of account is primary, swapped by a test.

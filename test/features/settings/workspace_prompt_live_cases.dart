@@ -8,8 +8,8 @@ Future<void> _refusedLive(
   String history,
   String version,
 ) async {
-  bool live() => rig
-      .row(history, version)!
+  bool live([String? page]) => rig
+      .row(history, page ?? version)!
       .subtitle!
       .startsWith(_l10n.workspacePromptHistoryLive);
   final answer = prompts.versionGate = Completer<void>();
@@ -21,11 +21,12 @@ Future<void> _refusedLive(
         _l10n,
       );
   await tester.pump(const Duration(milliseconds: 20));
-  check(live()).isTrue();
+  final before = workspacePromptVersionPageId(_prompt1Key, 'v2');
+  check((live(), live(before))).equals((true, false));
   answer.complete();
   await rig.settle(pressed);
 
-  check(live()).isFalse();
+  check((live(), live(before))).equals((false, true));
   check(rig.page(version).announcement)
       .equals(_l10n.workspacePromptSaveFailed);
   check(rig.titles(version)).contains(_l10n.workspacePromptSaveFailed);

@@ -233,8 +233,13 @@ NativeSheetDetailConfig buildLibreChatMemoryPage(
   );
 }
 
-/// What a change is of: the memory there is, by its key, or one that is added.
-typedef _MemoryAsked = ({String? original, String? added});
+/// What was typed for the memory [original], or for one that is added, and why it was
+/// refused.
+typedef _Unsaved = ({
+  String? original,
+  ({String key, String value}) draft,
+  String reason,
+});
 
 /// The LibreChat account's memories: the page listing them, each memory's
 /// page, and the page adding one. Every change goes to the account the list
@@ -258,11 +263,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
   var _unsaved = _nothingUnsaved();
   String? _unsavedOf;
 
-  static RefusedDrafts<
-    _MemoryAsked,
-    ({({String key, String value}) draft, String reason})
-  >
-  _nothingUnsaved() => RefusedDrafts();
+  static RefusedDrafts<String, _Unsaved> _nothingUnsaved() => RefusedDrafts();
   String? _listNotice;
 
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
@@ -316,10 +317,9 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     }
     final memory = _memory(detailId);
     if (_sameAccount && !_drafts.containsKey(detailId)) {
-      bool isThisPages(_MemoryAsked asked) {
-        final page = asked.original == null
-            ? null
-            : _memoryPageId(asked.original!);
+      bool isThisPages(_Unsaved unsaved) {
+        final original = unsaved.original;
+        final page = original == null ? null : _memoryPageId(original);
         return page == detailId ||
             detailId == libreChatMemoryNewPageId &&
                 (page == null || _memory(page) == null);
@@ -549,9 +549,9 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
           key: edit.key,
           value: edit.value,
         ),
-        (original: edit.originalKey, added: memory == null ? edit.key : null),
+        _unsaved.ask(edit.originalKey ?? edit.key, becomes: edit.key),
         otherwise: l10n.artifactSaveFailed,
-        typed: draft,
+        typed: (original: edit.originalKey, draft: draft),
       ),
     );
   }
@@ -562,7 +562,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
         l10n,
         pageId,
         _memories.delete(key),
-        (original: key, added: null),
+        _unsaved.ask(key),
         otherwise: l10n.deleteRefused(key),
       );
 
@@ -572,12 +572,13 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     AppLocalizations l10n,
     String pageId,
     Future<void> sent,
-    _MemoryAsked asked, {
+    bool Function(_Unsaved unsaved) keep, {
     required String otherwise,
-    ({String key, String value})? typed,
+    ({String? original, ({String key, String value}) draft})? typed,
   }) async {
     final account = _accountId;
-    final keep = _unsaved.ask(asked);
+    // The list may have been opened for another account since.
+    bool stillIn() => _sameAccount && _accountId == account;
     sent.ignore();
     _drafts.remove(pageId);
     _notices.remove(pageId);
@@ -585,17 +586,18 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     try {
       await sent;
     } catch (error) {
-      // The list may have been opened for another account since.
-      if (!_sameAccount || _accountId != account) return;
+      if (!stillIn()) return;
       final reason = libreChatRefusalSentence(
         l10n,
         otherwise,
         error,
         aMessage: false,
       );
-      if (typed != null) keep((draft: typed, reason: reason));
+      if (typed case (:final original, :final draft)) {
+        keep((original: original, draft: draft, reason: reason));
+      }
       await _applyList(l10n);
-      await _surface.say(l10n, reason, isError: true);
+      await _surface.say(l10n, reason, isError: true, whileMeant: stillIn);
     }
   }
 

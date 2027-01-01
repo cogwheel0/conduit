@@ -554,10 +554,12 @@ void main() {
 
     test('a member whose removal fails once another search is shown is in that '
         'only where it finds them', () async {
-      for (final (query, found) in [
-        ('003', ['user-3']),
-        ('002', ['user-2']),
+      for (final (query, found, reads) in [
+        ('003', ['user-3'], true),
+        ('002', ['user-2'], true),
+        ('002', <String>[], false),
       ]) {
+        var refused = false;
         final removal = Completer<ResponseBody>();
         late final _Harness harness;
         harness = await _Harness.open(
@@ -565,12 +567,15 @@ void main() {
           channel: _groupChannel(),
           handler: (request) => request.method == 'POST'
               ? removal.future
+              : refused && !reads
+              ? _json({'detail': 'away'}, statusCode: 500)
               : harness.serve(request),
         );
         final controller = harness.controller();
         await harness.settled();
         final pending = controller.removeMember('user-2');
         await controller.setQuery(query);
+        refused = true;
         removal.complete(_json({'detail': 'no'}, statusCode: 403));
         check(await pending).equals(ChannelMemberMutationResult.denied);
         if (query == '003') check(harness.state().members).length.equals(1);
@@ -580,7 +585,11 @@ void main() {
           because: query,
           [for (final member in state.members) member.id],
         ).deepEquals(found);
-        check(state.total).equals(1);
+        // A list that may lack them is one to try again.
+        check(state.phase).equals(
+          reads ? ChannelMembersPhase.ready : ChannelMembersPhase.failed,
+        );
+        if (reads) check(state.total).equals(1);
       }
     });
   });
@@ -746,11 +755,20 @@ class _Harness {
   ChannelMembersState state() =>
       container.read(channelMembersControllerProvider(owner));
 
+  /// The first page has come, or its read failed.
   Future<void> settled() async {
-    for (var i = 0; i < 50; i++) {
-      await pumpEventQueue();
-      if (state().phase != ChannelMembersPhase.loading) return;
-    }
+    final done = Completer<void>();
+    final watch = container.listen(channelMembersControllerProvider(owner), (
+      _,
+      now,
+    ) {
+      if (now.phase != ChannelMembersPhase.loading && !done.isCompleted) {
+        done.complete();
+      }
+    }, fireImmediately: true);
+    await done.future;
+    watch.close();
+    await pumpEventQueue();
   }
 }
 

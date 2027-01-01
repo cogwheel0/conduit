@@ -396,7 +396,7 @@ void main() {
       expect(session.said, isEmpty);
 
       answer.complete();
-      await session.until(() => session.said.isNotEmpty);
+      await session._settle(session.surface.spoke.future);
       expect(listed(), isTrue);
       expect(session.said.single, contains(_l10n.deleteRefused('ops')));
       expect(session.said.single, contains('Still in use.'));
@@ -449,6 +449,7 @@ final class _Surface extends SettingsSurface {
   _Surface(super.ref);
 
   final said = <String>[];
+  final spoke = Completer<void>();
 
   @override
   Future<void> say(
@@ -457,7 +458,10 @@ final class _Surface extends SettingsSurface {
     bool isError = false,
     bool foreignWords = false,
     bool Function()? whileMeant,
-  }) async => said.add(message);
+  }) async {
+    said.add(message);
+    if (!spoke.isCompleted) spoke.complete();
+  }
 }
 
 /// The webhook pages of a signed-in account whose server speaks through
@@ -476,8 +480,9 @@ final class _Session {
       .whereType<WebhookSettingsPages>()
       .single;
 
-  List<String> get said =>
-      (container.read(settingsSurfaceProvider) as _Surface).said;
+  _Surface get surface => container.read(settingsSurfaceProvider) as _Surface;
+
+  List<String> get said => surface.said;
 
   /// Pages asked to close, in order.
   List<String> get closed => [

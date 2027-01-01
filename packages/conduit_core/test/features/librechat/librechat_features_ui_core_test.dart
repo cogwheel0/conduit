@@ -969,6 +969,7 @@ void main() {
     var enabled = true;
     Completer<void>? held;
     var refuses = false;
+    var refusesSaves = false;
     final asked = <bool>[];
     fake
       ..on(
@@ -986,6 +987,9 @@ void main() {
       ..on('POST', '/api/memories', (request, match) async {
         final body = request.data as Map;
         await held?.future;
+        if (refusesSaves) {
+          return FakeLibreChatResponse.json({'error': 'no'}, statusCode: 403);
+        }
         if (memories.containsKey(body['key'])) {
           return FakeLibreChatResponse.json({
             'error': 'Memory with this key already exists.',
@@ -996,7 +1000,8 @@ void main() {
       })
       ..on('PATCH', '/api/memories/([^/]+)', (request, match) async {
         final body = request.data as Map;
-        if (refuses) {
+        await held?.future;
+        if (refuses || refusesSaves) {
           return FakeLibreChatResponse.json({'error': 'no'}, statusCode: 403);
         }
         final key = Uri.decodeComponent(match.group(1)!);
@@ -1115,6 +1120,29 @@ void main() {
     await Future.wait([adding, leaving]);
     await container.read(libreChatMemoriesProvider.future);
     check(rows()).equals(was);
+
+    // One that is deleted while its new name, or itself, is still to be taken goes
+    // whatever becomes of that.
+    for (final (original, no) in [('reef', true), ('reef', false), (null, true)]) {
+      if (original != null) memories[original] = 'Coral';
+      container.invalidate(libreChatMemoriesProvider);
+      await container.read(libreChatMemoriesProvider.future);
+      held = Completer<void>();
+      refusesSaves = no;
+      final saving = notifier.save(
+        originalKey: original,
+        key: 'kelp',
+        value: 'Coral',
+      )..ignore();
+      final leaving = notifier.delete('kelp');
+      check(rows()).equals(was);
+      held.complete();
+      await leaving;
+      await saving.then((_) {}, onError: (Object _) {});
+      await container.read(libreChatMemoriesProvider.future);
+      check(rows(), because: '$original, $no').equals(was);
+      refusesSaves = false;
+    }
 
     // The switch shows at once, over a list read before the answer, too.
     bool? shown() => container.read(libreChatMemoriesProvider).value?.enabled;

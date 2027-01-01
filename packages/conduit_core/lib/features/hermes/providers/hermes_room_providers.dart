@@ -201,6 +201,16 @@ class HermesRoomView {
 
 const Object _keep = Object();
 
+typedef _RefusedContexts =
+    RefusedDrafts<String, ({HermesRoomContext context, Object error})>;
+
+/// By room, for as long as the connection is in use: the room may have been left
+/// before its save is answered.
+final _refusedContextsProvider = Provider<_RefusedContexts>((ref) {
+  ref.watch(hermesApiServiceProvider);
+  return RefusedDrafts();
+});
+
 /// Reads one room and acts in it. The room's page polls [refresh] while it
 /// is on screen.
 class HermesRoomController extends Notifier<HermesRoomView> {
@@ -217,8 +227,7 @@ class HermesRoomController extends Notifier<HermesRoomView> {
   var _contexts = UnansweredChanges<HermesRoomContext>();
 
   /// What was typed of that and refused ([HermesRoomView.unsaved]).
-  var _refused =
-      RefusedDrafts<String, ({HermesRoomContext context, Object error})>();
+  late _RefusedContexts _refused;
   Future<void>? _refreshing;
   int? _epoch;
   int _seq = 0;
@@ -232,7 +241,7 @@ class HermesRoomController extends Notifier<HermesRoomView> {
     _service = service is HermesDesktopApiService ? service : null;
     _said = null;
     _contexts = UnansweredChanges();
-    _refused = RefusedDrafts();
+    _refused = ref.watch(_refusedContextsProvider);
     _refreshing = null;
     _epoch = null;
     _seq = 0;
@@ -252,7 +261,10 @@ class HermesRoomController extends Notifier<HermesRoomView> {
       }
     });
     unawaited(_sends.open(place));
-    return HermesRoomView(unsent: _sends.of(place));
+    return HermesRoomView(
+      unsent: _sends.of(place),
+      unsaved: _refused[roomId],
+    );
   }
 
   HermesRoomState _named(HermesRoomState said) => HermesRoomState(
