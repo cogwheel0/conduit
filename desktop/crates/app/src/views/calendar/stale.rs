@@ -1,38 +1,32 @@
-//! The agenda's first row while it may be out of date.
+//! What says that the agenda may be out of date: a banner over the page's lower edge, as the
+//! window's others are. Among the days it would move them as it comes and goes, and the
+//! calendar's bar has no room for it.
 
-use super::*;
+use std::rc::Rc;
 
-impl CalendarPane {
-    pub(super) fn stale_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.conduit().clone();
-        let l = cx.l10n().clone();
-        let entity = cx.entity().downgrade();
-        div()
-            .id("calendar-stale")
-            .role(Role::Status)
-            .aria_label(SharedString::from(l.calendar_stale()))
-            .h(px(NOTICE_HEIGHT))
-            .px(px(18.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(icon(IconName::TriangleAlert, 14., t.roles.text_subtle))
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(t.metrics.control))
-                    .text_color(t.roles.text_subtle)
-                    .child(SharedString::from(l.calendar_stale())),
-            )
-            .child(
-                Button::new("calendar-stale-retry", l.desktop_try_again()).on_click(Rc::new(
-                    move |_, _, cx| {
-                        let _ = entity.update(cx, |p, cx| {
-                            p.stores.calendar.update(cx, |c, cx| c.refresh(cx))
-                        });
-                    },
-                )),
-            )
-            .into_any_element()
+use conduit_components::ActiveConduitTheme as _;
+use conduit_components::assets::{IconName, icon};
+use conduit_components::views::kit::Button;
+use gpui_kit::{App, Div, Entity, IntoElement as _};
+
+use crate::l10n::ActiveL10n as _;
+use crate::stores::calendar::CalendarStore;
+use crate::views::status::notice_banner;
+
+pub fn banner(calendar: &Entity<CalendarStore>, cx: &App) -> Option<Div> {
+    if !calendar.read(cx).agenda.as_ref().is_some_and(|a| a.stale) {
+        return None;
     }
+    let l = cx.l10n();
+    let store = calendar.clone();
+    let retry = Button::new("calendar-stale-retry", l.desktop_try_again()).on_click(Rc::new(
+        move |_, _, cx| store.update(cx, |c, cx| c.refresh(cx)),
+    ));
+    Some(notice_banner(
+        "calendar-stale",
+        icon(IconName::TriangleAlert, 14., cx.conduit().roles.warning),
+        l.calendar_stale().into(),
+        Some(retry.into_any_element()),
+        cx,
+    ))
 }

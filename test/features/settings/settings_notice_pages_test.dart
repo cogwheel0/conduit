@@ -2,6 +2,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/native_memory_sheets.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
+import 'package:conduit/features/settings/pages/calendar_settings_page_builders.dart';
 import 'package:conduit/features/settings/pages/direct_connection_settings_page_builders.dart';
 import 'package:conduit/features/settings/pages/hermes_job_settings_pages.dart';
 import 'package:conduit/features/settings/pages/hermes_mcp_settings_pages.dart';
@@ -12,10 +13,14 @@ import 'package:conduit/features/settings/pages/webhook_settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart'
     show ServerAddressDraft;
+import 'package:conduit_core/features/calendar/calendar_time.dart';
+import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/notifications/models/webhook_draft.dart';
 import 'package:conduit_core/models/server_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../calendar/views/calendar_harness.dart' show FixedCalendarZone;
 
 const _why = "The change wasn't taken.";
 final _l10n = AppLocalizationsEn();
@@ -27,6 +32,23 @@ const _memory = ServerMemory(
   updatedAtEpoch: 0,
   createdAtEpoch: 0,
 );
+
+NativeSheetDetailConfig _month({CalendarAgendaData? data, String? failure}) {
+  const day = CalendarWallTime(2026, 10, 6);
+  return buildCalendarMonthPage(
+    _l10n,
+    (locale: 'en_US', use24Hour: false),
+    const FixedCalendarZone(),
+    CalendarMonthState(
+      available: true,
+      month: const CalendarWallTime(2026, 10, 1),
+      selectedDay: day,
+      today: day,
+      data: data,
+      failure: failure,
+    ),
+  ).page;
+}
 
 void main() {
   // A page that says why a change was refused says it over its rows and reads
@@ -170,11 +192,42 @@ void main() {
       'the webhooks, not read',
       buildWebhookListPage(_l10n, data: null, loading: false),
     ),
+    ('a month of the calendar, not read', _month(failure: _why)),
+    (
+      'a month that may be out of date',
+      _month(
+        data: CalendarAgendaData(
+          range: CalendarRange.days(
+            const CalendarWallTime(2026, 10, 1),
+            31,
+            zone: const FixedCalendarZone(),
+          ),
+          items: const [],
+          stale: true,
+        ),
+      ),
+    ),
+    (
+      'the calendars, not read',
+      buildCalendarCalendarsPage(
+        _l10n,
+        const CalendarCalendarsState(failure: _why),
+      ).page,
+    ),
+    (
+      'an event to edit, not read',
+      buildCalendarEditorPage(
+        _l10n,
+        const CalendarEditorState(key: 'kite', loadFailure: _why),
+      ).page,
+    ),
   ]) {
     test('$name says it aloud, and beside Retry', () {
-      final why = name == 'the webhooks, not read'
-          ? _l10n.notificationTargetsLoadFailed
-          : _why;
+      final why = switch (name) {
+        'the webhooks, not read' => _l10n.notificationTargetsLoadFailed,
+        'a month that may be out of date' => _l10n.calendarStale,
+        _ => _why,
+      };
       check(page.announcement).equals(why);
       check(page.notice).isNull();
       final rows = [

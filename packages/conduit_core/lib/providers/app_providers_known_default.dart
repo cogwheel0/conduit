@@ -139,10 +139,18 @@ bool newChatKeepsItsModel(ChatModelRead read) {
 
 /// [model] is the default now: for the new chats to come, and for the one on
 /// show unless that [newChatKeepsItsModel].
+///
+/// Words written under it would keep it from the model of the folder that the new
+/// chat goes in: until that has said whether it has one, nothing is shown.
 void _offerDefault(Ref ref, Model model) {
   final read = ref.container.read;
   _noteDefault(read, model);
-  if (!newChatKeepsItsModel(read)) _give(read, model);
+  if (folderBeforeDefault(read) case final folder?) {
+    final answers = read(_defaultAnswersProvider);
+    unawaited(folder().then((_) => answers.applyKnown(model)));
+  } else if (!newChatKeepsItsModel(read)) {
+    _give(read, model);
+  }
 }
 
 /// What was asked of the server's default, and what of that was answered. An
@@ -186,9 +194,33 @@ final class _DefaultAnswers {
       !_ref.read(reviewerModeProvider) &&
       _defaultIsFrom(_ref.container.read) == isFrom;
 
-  /// [model] was heard once nobody waited for it any more: a new chat that
-  /// nothing was done in takes it.
-  void apply(Model model) {
+  /// [model] answered [question] once nobody waited for it any more: a new chat
+  /// that nothing was done in takes it. One whose folder is still asked for its own
+  /// model takes it after that, while the answer [counts] and is the last one.
+  void apply(int question, Model model, bool Function() counts) {
+    if (!counts() || question != _answered) return;
+    final read = _ref.container.read;
+    if (folderBeforeDefault(read) case final folder?) {
+      unawaited(folder().then((_) => apply(question, model, counts)));
+      return;
+    }
+    _apply(model);
+  }
+
+  /// The same for one that waited for the folder, while it is the default still.
+  void applyKnown(Model model) {
+    if (!_ref.mounted) return;
+    final read = _ref.container.read;
+    final last = read(_lastDefaultsProvider)[read(activePersonProvider)];
+    if (last != (_defaultIsFrom(read), model.id)) return;
+    if (folderBeforeDefault(read) case final folder?) {
+      unawaited(folder().then((_) => applyKnown(model)));
+      return;
+    }
+    _apply(model);
+  }
+
+  void _apply(Model model) {
     final read = _ref.container.read;
     if (read(activeConversationProvider) == null &&
         !read(isManualModelSelectionProvider) &&
