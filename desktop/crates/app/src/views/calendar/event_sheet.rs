@@ -18,7 +18,7 @@ use conduit_protocol::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncApp, Context, Entity, FontWeight, Role, SharedString, Subscription,
+    AnyElement, App, AsyncApp, Context, Entity, FontWeight, Role, SharedString, Subscription, Task,
     WeakEntity, Window, div, px, relative,
 };
 
