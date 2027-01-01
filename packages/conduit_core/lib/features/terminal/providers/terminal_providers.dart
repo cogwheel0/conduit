@@ -13,6 +13,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesOnlyModeProvider;
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -305,9 +306,10 @@ final terminalSelectedServerProvider = FutureProvider<TerminalServerInfo?>(
 Future<TerminalServerInfo?> _terminalSelectedServer(Ref ref) async {
   final servers = await ref.watch(terminalAvailableServersProvider.future);
   final selectedTerminalId = ref.watch(selectedTerminalIdProvider);
-  final server = resolveSelectedTerminalServerForTest(
+  final server = pickedTerminalServer(
     servers,
     selectedTerminalId,
+    letGo: ref.watch(terminalLetGoProvider),
   );
   if (server == null || !server.requiresModelContext) return server;
   // The chat's model's own machine: only this terminal follows a change of
@@ -554,6 +556,29 @@ final terminalPicksProvider = Provider<TerminalPicks>(
   (ref) => TerminalPicks(ref, ref.watch(terminalServiceProvider)),
 );
 
+/// Whether "none" was picked while the account's settings still name a direct
+/// terminal: until they were read again after the save, that one is not picked.
+final terminalLetGoProvider = NotifierProvider<TerminalLetGo, bool>(
+  TerminalLetGo.new,
+);
+
+class TerminalLetGo extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool letGo) => state = letGo;
+}
+
+/// The terminal picked of [servers]: [selectedId]'s, else the one the account's
+/// settings name, unless that was [letGo] of.
+TerminalServerInfo? pickedTerminalServer(
+  List<TerminalServerInfo> servers,
+  String? selectedId, {
+  required bool letGo,
+}) => selectedId == null && letGo
+    ? null
+    : resolveSelectedTerminalServerForTest(servers, selectedId);
+
 /// Picks a terminal: shown at once, then marked in the account's settings, where the
 /// web page reads the choice of a direct one.
 final class TerminalPicks {
@@ -564,38 +589,69 @@ final class TerminalPicks {
 
   int _presses = 0;
 
-  /// Presses the server has not answered yet, and what was picked as it last
-  /// answered.
+  /// Presses the server has not answered yet, and what was picked in
+  /// [_conversation] as it last answered.
   int _unanswered = 0;
   String? _saved;
+  Object? _conversation;
 
-  /// Has [show] show [server], or none. Refused, it shows what the server took last,
-  /// unless something else was picked since, and this throws.
+  /// The press before this one, until it was answered: they are saved in order.
+  Future<void> _before = Future.value();
+
+  /// Has [show] show [picked], or none, then saves what [find] has for it. Refused,
+  /// or not found, it shows what the server took last, and this throws: unless
+  /// something else was picked since, or another chat was opened, which has a
+  /// terminal of its own.
   Future<void> pick(
-    TerminalServerInfo? server, {
+    String? picked, {
     required void Function(String? selectionId) show,
+    required FutureOr<TerminalServerInfo?> Function() find,
   }) async {
     final service = _service;
-    final picked = server?.selectionId;
-    if (_unanswered == 0) _saved = _ref.read(selectedTerminalIdProvider);
+    final conversation = _ref.read(chatPicksSessionProvider.notifier).conversation;
+    if (_unanswered == 0 || !identical(conversation, _conversation)) {
+      _conversation = conversation;
+      _saved = _ref.read(selectedTerminalIdProvider);
+    }
     final press = ++_presses;
+    final before = _before;
+    final answered = Completer<void>();
+    _before = answered.future;
+    _ref.read(terminalLetGoProvider.notifier).set(picked == null);
     show(picked);
-    if (service == null) return;
     _unanswered++;
+    bool here() => identical(conversation, _conversation);
     try {
-      await service.updateDirectTerminalSelection(
+      await before;
+      final server = await find();
+      await service?.updateDirectTerminalSelection(
         server != null && server.isDirect ? server.selectionId : null,
       );
-      _saved = picked;
+      if (here()) _saved = picked;
+      if (_ref.mounted && press == _presses) {
+        _ref
+          ..invalidate(terminalAvailableServersProvider)
+          ..invalidate(terminalSelectedServerProvider)
+          ..read(terminalLetGoProvider.notifier).set(false);
+      }
     } catch (_) {
       if (_ref.mounted &&
           press == _presses &&
+          here() &&
+          identical(
+            _ref.read(chatPicksSessionProvider.notifier).conversation,
+            conversation,
+          ) &&
           _ref.read(selectedTerminalIdProvider) == picked) {
         show(_saved);
+      }
+      if (_ref.mounted && press == _presses) {
+        _ref.read(terminalLetGoProvider.notifier).set(false);
       }
       rethrow;
     } finally {
       _unanswered--;
+      answered.complete();
     }
   }
 }
@@ -616,7 +672,9 @@ class TerminalSelectionController {
     }
 
     if (refused()) return;
-    await ref.read(terminalPicksProvider).pick(server, show: _show);
+    await ref
+        .read(terminalPicksProvider)
+        .pick(server?.selectionId, show: _show, find: () => server);
   }
 
   void _show(String? selectionId) {
@@ -663,7 +721,6 @@ class TerminalSelectionController {
     ref
         .read(terminalConnectionStateProvider.notifier)
         .set(const TerminalConnectionState.disconnected());
-    refreshAvailableServers();
     requestTerminalRefresh();
   }
 }

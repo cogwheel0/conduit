@@ -1267,12 +1267,16 @@ void main() {
         },
       ),
     );
+    addTearDown(() => refusal.isCompleted ? null : refusal.complete());
     final picks = <Future<void>>[];
     for (final id in [null, 'box']) {
-      picks.add(check(terminals.select(id)).throws<Object>());
-      while (picked() != id) {
-        await pumpEventQueue();
-      }
+      picks.add(
+        // What is picked as it was refused, for the window to go back to.
+        check(terminals.select(id)).throws<RpcError>(
+          (error) => error.has((e) => e.args['selectedId'], 'picked').equals('box'),
+        ),
+      );
+      check(picked()).equals(id);
     }
     refusal.complete();
     await Future.wait(picks);

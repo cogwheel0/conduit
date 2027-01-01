@@ -41,6 +41,7 @@ mod hermes_connection;
 mod offered;
 mod terminal_pick;
 pub use offered::{go_order, visible_areas, workspace_sections};
+pub use terminal_pick::Refused;
 
 /// Whether `chat_id` is a Hermes session's chat (the daemon's
 /// `local:hermes_<session>`).

@@ -213,9 +213,10 @@ final class TerminalsService {
     final servers = scopeId.trim().isEmpty
         ? await _windowServers()
         : await _available(scopeId);
-    final selected = resolveSelectedTerminalServerForTest(
+    final selected = pickedTerminalServer(
       servers,
       _container.read(selectedTerminalIdProvider),
+      letGo: _container.read(terminalLetGoProvider),
     );
     return TerminalServers(
       servers: <TerminalServerDto>[
@@ -242,31 +243,44 @@ final class TerminalsService {
     String scopeId = '',
   }) async {
     final session = _session();
-    final servers = await _available(scopeId);
-    // The list, and the pick from it, are the account's the request began
-    // under; another one's selection is never written with them.
-    _requireSession(session);
-    final server = serverId == null
-        ? null
-        : servers.where((s) => s.selectionId == serverId).firstOrNull ??
-              (throw RpcError(
-                code: ConduitErrorCodes.notFound,
-                debugMessage: 'no terminal server $serverId',
-              ));
     _service();
     final selection = _container.read(selectedTerminalIdProvider.notifier);
+    // Before anything is read: a message sent right after goes with it.
     try {
       await _guard(
         () => _container
             .read(terminalPicksProvider)
-            .pick(server, show: selection.set),
+            .pick(
+              serverId,
+              show: selection.set,
+              find: () async {
+                if (serverId == null) return null;
+                final servers = await _available(scopeId);
+                // The list, and the pick from it, are the account's the request
+                // began under; another one's selection is never written with them.
+                _requireSession(session);
+                return servers
+                        .where((s) => s.selectionId == serverId)
+                        .firstOrNull ??
+                    (throw RpcError(
+                      code: ConduitErrorCodes.notFound,
+                      debugMessage: 'no terminal server $serverId',
+                    ));
+              },
+            ),
       );
-    } catch (_) {
+    } on RpcError catch (error) {
       _requireSession(session);
-      rethrow;
+      // What is picked now, as the window can have shown more than was taken.
+      throw error.copyWith(
+        args: {
+          ...error.args,
+          'selectedId': _container.read(selectedTerminalIdProvider) ?? '',
+        },
+      );
     }
     _requireSession(session);
-    return this.servers('');
+    return servers('');
   }
 
   // ---------------------------------------------------------------------------
