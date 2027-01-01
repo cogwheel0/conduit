@@ -1,0 +1,125 @@
+//! What had the keyboard goes away with it.
+
+use conduit_protocol::methods;
+use gpui_kit::base::Root;
+use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext, px};
+
+use super::MainWindow;
+use super::chat_menu_tests::{bench_on_a_chat, redraw};
+use crate::stores::rpc::fake::FakeDaemon;
+use crate::views::chat::transcript::Transcript;
+use crate::views::chat_pane::ChatPane;
+
+/// A chat of two turns, the first answer `long` paragraphs, its last question open for
+/// editing.
+fn editing<'a>(
+    daemon: &FakeDaemon,
+    long: usize,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<MainWindow>,
+    Entity<ChatPane>,
+    Entity<Transcript>,
+    &'a mut VisualTestContext,
+) {
+    let told = vec!["The water turns at noon."; long].join("\n\n");
+    daemon.on::<methods::ChatsGet>(move |params| {
+        Ok(serde_json::json!({"chat": {
+            "summary": {"id": params["id"], "title": "Tide tables", "updatedAtMs": 1},
+            "abilities": {"branch": true},
+            "messages": [
+                {"id": "u1", "role": "user", "content": "Tell of the tides.", "timestampMs": 1},
+                {"id": "a1", "role": "assistant", "content": told, "timestampMs": 2,
+                 "blocks": [{"kind": "text", "markdown": told}]},
+                {"id": "u2", "role": "user", "content": "When is low tide?", "timestampMs": 3},
+                {"id": "a2", "role": "assistant", "content": "At noon.", "timestampMs": 4},
+            ],
+        }}))
+    });
+    daemon.returns::<methods::ModelsList>(Default::default());
+    daemon.returns::<methods::ComposerOptions>(Default::default());
+    daemon.returns::<methods::TurnsEdit>(conduit_protocol::SendTurnAccepted {
+        chat_id: "chat-a".into(),
+        user_message_id: "u3".into(),
+        assistant_message_id: "a3".into(),
+    });
+    let (_stores, view, vcx) = bench_on_a_chat(daemon, cx);
+    // As the app's window has it: it keeps what was typed in last.
+    let content = view.clone();
+    vcx.update(|window, cx| window.replace_root(cx, |window, cx| Root::new(content, window, cx)));
+    redraw(vcx);
+    let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
+    let transcript = pane
+        .read_with(vcx, |p, _| p.chat.as_ref().map(|c| c.transcript.clone()))
+        .unwrap();
+    assert!(transcript.update_in(vcx, |t, window, cx| t.edit_last_message(window, cx)));
+    redraw(vcx);
+    assert!(the_menus_reach_the_window(vcx));
+    (view, pane, transcript, vcx)
+}
+
+fn the_menus_reach_the_window(vcx: &mut VisualTestContext) -> bool {
+    let switch = crate::actions::HermesSwitchConnection {
+        connection_id: "b".into(),
+    };
+    crate::menus::appkit_enables(vcx, &switch)
+}
+
+/// The field of an edited question closes as it is sent or given up. The keyboard goes to
+/// the message box, and the menus' commands, which start where it is, still reach the window.
+#[gpui_kit::test]
+fn a_closed_edit_leaves_the_keyboard_to_the_message_box(cx: &mut TestAppContext) {
+    for (closed_by, sends) in [
+        ("enter", true),
+        ("edit-send-u2-button", true),
+        ("edit-cancel-u2-button", false),
+    ] {
+        let daemon: FakeDaemon = super::chat_menu_tests::chats();
+        let (_view, pane, _, vcx) = editing(&daemon, 1, cx);
+        vcx.simulate_input(" And high tide?");
+        redraw(vcx);
+        if closed_by == "enter" {
+            vcx.simulate_keystrokes(closed_by);
+        } else {
+            let button = vcx.debug_bounds(closed_by).expect(closed_by);
+            vcx.simulate_click(button.center(), Modifiers::none());
+        }
+        redraw(vcx);
+        let sent = daemon.calls::<methods::TurnsEdit>().len();
+        assert_eq!(sent, usize::from(sends), "{closed_by}");
+
+        assert!(
+            the_menus_reach_the_window(vcx),
+            "{closed_by}: the menus are greyed"
+        );
+        vcx.simulate_input("Thanks");
+        let words = pane.read_with(vcx, |p, cx| p.composer.read(cx).input.read(cx).value());
+        assert_eq!(
+            words.to_string(),
+            "Thanks",
+            "{closed_by}: what is typed goes nowhere"
+        );
+    }
+}
+
+/// A field that is only scrolled off the page is still there to type on in.
+#[gpui_kit::test]
+fn a_field_scrolled_off_the_page_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let daemon: FakeDaemon = super::chat_menu_tests::chats();
+    let (_view, pane, transcript, vcx) = editing(&daemon, 200, cx);
+    let scroll = |by: f32, vcx: &mut VisualTestContext| {
+        transcript.update(vcx, |t, cx| t.scroll_by(px(by), cx));
+        redraw(vcx);
+    };
+    scroll(-3000., vcx);
+    assert!(!the_menus_reach_the_window(vcx), "it is still on the page");
+    scroll(3000., vcx);
+    vcx.simulate_input(" And high tide?");
+    let held = pane.read_with(vcx, |p, cx| {
+        let chat = p.chat.as_ref().unwrap().store.read(cx);
+        chat.question_edit().map(|(_, words)| words.to_string())
+    });
+    assert!(held.unwrap().contains("And high tide?"), "typed elsewhere");
+    let box_has = pane.read_with(vcx, |p, cx| p.composer.read(cx).input.read(cx).value());
+    assert_eq!(box_has.to_string(), "");
+}
