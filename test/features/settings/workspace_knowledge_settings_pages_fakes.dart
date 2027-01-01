@@ -243,6 +243,7 @@ final class _Files extends WorkspaceKnowledgeFiles {
 final class _FilesServer implements HttpClientAdapter {
   String name = 'route.txt';
   Completer<void>? list;
+  bool away = false;
   Completer<void>? rename;
 
   @override
@@ -256,6 +257,7 @@ final class _FilesServer implements HttpClientAdapter {
       body = const <Object>[];
     } else if (options.path.endsWith('/files')) {
       await list?.future;
+      if (away) throw const SocketException('offline');
       body = {
         'total': 1,
         'items': [

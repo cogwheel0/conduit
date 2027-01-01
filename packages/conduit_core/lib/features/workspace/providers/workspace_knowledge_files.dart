@@ -199,6 +199,10 @@ class WorkspaceKnowledgeFiles extends _$WorkspaceKnowledgeFiles {
     return settled == null ? _current : _current._listing(settled);
   }
 
+  /// Whether what is listed is of folder [directoryId]. Where that couldn't be read,
+  /// it can be of the one before.
+  bool knows(String directoryId) => _changes.last(directoryId) != null;
+
   /// Navigate into a child directory.
   Future<void> openDirectory(String directoryId) =>
       _fetch(directoryId: directoryId, append: false);

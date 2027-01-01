@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -947,6 +948,40 @@ void main() {
       await rig.settle(Future.wait([saved, back]));
       check(rig.titles(_root)).contains('trail.txt');
       check(rig.row(_root, '$_root-notice')).isNull();
+    });
+
+    testWidgets('files that cannot be read again stay, with Retry below', (
+      tester,
+    ) async {
+      final server = _FilesServer();
+      api.dio
+        ..interceptors.clear()
+        ..httpClientAdapter = server;
+      final rig = await pump(tester, ownFiles: true);
+      await rig.open(_base1);
+      await rig.open(_root);
+      final retry = _row('files-retry', _key, '');
+      check(rig.row(_root, retry)).isNull();
+
+      server.away = true;
+      await rig.open(_root);
+      check(rig.titles(_root).take(2))
+          .deepEquals(['route.txt', _l10n.workspaceKnowledgeFilesLoadFailed]);
+      check(rig.row(_root, retry)).isNotNull();
+
+      // Nothing is known of another folder.
+      final maps = workspaceKnowledgeFolderPageId(_key, 'dir-1');
+      await rig.open(maps);
+      check(rig.titles(maps))
+          .deepEquals([_l10n.workspaceKnowledgeFilesLoadFailed]);
+
+      await rig.open(_root);
+      server
+        ..away = false
+        ..name = 'trail.txt';
+      await rig.change(retry);
+      check(rig.titles(_root)).contains('trail.txt');
+      check(rig.row(_root, retry)).isNull();
     });
 
     testWidgets("adds a text file, and attaches one of the account's", (
