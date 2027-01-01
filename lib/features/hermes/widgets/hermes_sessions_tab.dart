@@ -35,6 +35,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_read_state.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_seen.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show hermesSignedOut;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
@@ -234,10 +236,12 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           child: HermesListLoadError(
             key: const ValueKey<String>('hermes-bots-error'),
             error: botsAsync.error,
-            reading: botsAsync.isLoading,
+            reading: _showsReading(hermesBotsProvider, botsAsync),
             message: AppLocalizations.of(context)!.hermesBotsLoadError,
-            onRetry: () =>
-                readFailedHermesRosterAgain(ProviderScope.containerOf(context)),
+            onRetry: () => askForFailedHermesLists(
+              ProviderScope.containerOf(context),
+              [hermesBotsProvider],
+            ),
           ),
         ),
       if (expanded)
@@ -250,6 +254,13 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         ),
     ];
   }
+
+  /// Whether [list], which could not be read, says that it is being read again in the
+  /// place of why ([hermesListsAskedProvider]).
+  bool _showsReading(HermesListProvider list, AsyncValue<Object?> read) =>
+      read.isLoading &&
+      (!hermesSignedOut(read.error) ||
+          ref.watch(hermesListsAskedProvider).contains(list));
 
   /// Mark All as Read, where [chats] or the rooms have read state.
   Widget? _menuOver(List<HermesSessionSummary> chats) {
@@ -414,9 +425,12 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             child: HermesListLoadError(
               key: const ValueKey<String>('hermes-archived-sessions-error'),
               error: archivedAsync.error,
-              reading: archivedAsync.isLoading,
+              reading: _showsReading(
+                hermesArchivedSessionsProvider,
+                archivedAsync,
+              ),
               message: l10n.hermesArchivedLoadError,
-              onRetry: () => readFailedHermesListsAgain(
+              onRetry: () => askForFailedHermesLists(
                 ProviderScope.containerOf(context),
                 [hermesArchivedSessionsProvider],
               ),
@@ -428,7 +442,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
 
     // The chats' message speaks for the bots and rooms too.
     void readAgain() =>
-        readFailedHermesListsAgain(ProviderScope.containerOf(context));
+        askForFailedHermesLists(ProviderScope.containerOf(context));
 
     // A list that fails to reload keeps the chats of the connection in use,
     // and the archived ones, which are read on their own.
@@ -441,7 +455,7 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
             child: HermesListLoadError(
               key: const ValueKey<String>('hermes-sessions-error'),
               error: sessionsAsync.error,
-              reading: sessionsAsync.isLoading,
+              reading: _showsReading(hermesSessionsProvider, sessionsAsync),
               message: l10n.hermesConversationsLoadError,
               onRetry: readAgain,
             ),
@@ -449,10 +463,13 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
         ...rows(kept),
       ];
     }
-    if (sessionsAsync.hasError && sessionsAsync.isLoading) {
+    if (sessionsAsync.hasError &&
+        _showsReading(hermesSessionsProvider, sessionsAsync)) {
       return _loadingSlivers;
     }
     return sessionsAsync.when(
+      // Only to go on with why it could not be read.
+      skipLoadingOnReload: sessionsAsync.hasError,
       data: (_) => rows(kept),
       loading: () => _loadingSlivers,
       error: (error, _) => [

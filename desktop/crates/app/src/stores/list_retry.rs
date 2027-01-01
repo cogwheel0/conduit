@@ -283,6 +283,7 @@ mod tests {
         use conduit_protocol::{HermesBots, HermesRooms, HermesSessions};
 
         use crate::stores::event_tests::unreachable;
+        use crate::views::sidebar_model::AreaHint;
 
         let daemon = FakeDaemon::new();
         let temp = crate::temp_dir_for_test();
@@ -358,7 +359,10 @@ mod tests {
             .once::<methods::HermesSessions>(archived(true))
             .once::<methods::HermesSessions>(archived(true))
             .once::<methods::HermesSessions>(archived(false))
-            .once::<methods::HermesSessions>(Err(unreachable()));
+            .once::<methods::HermesSessions>(Err(unreachable()))
+            .once::<methods::HermesSessions>(Err(signed_out()))
+            .once::<methods::HermesSessions>(Err(signed_out()))
+            .once::<methods::HermesSessions>(Err(signed_out()));
         daemon
             .once::<methods::HermesBotsList>(Err(unreachable()))
             .once::<methods::HermesBotsList>(Ok(HermesBots::default()))
@@ -439,5 +443,20 @@ mod tests {
         assert_eq!(reads().0, 11);
         chats(cx);
         assert_eq!(told(cx), ["chats", "rooms"]);
+
+        // The sign-in has ended, as a look at them tells. Read again as the rooms come
+        // back, or by another look, they go on saying so; pressed, they don't.
+        cx.update(|cx| stores.look_at_hermes(cx));
+        assert_eq!(told(cx), [""; 0]);
+        chats(cx);
+        room(cx);
+        assert_eq!(reads().0, 13);
+        assert_eq!(told(cx), ["chats"]);
+        chats(cx);
+        cx.update(|cx| stores.look_at_hermes(cx));
+        assert_eq!(reads().0, 14);
+        assert_eq!(told(cx), ["chats"]);
+        cx.update(|cx| stores.try_area_again(Area::Hermes, AreaHint::SignedOut, cx));
+        assert_eq!(told(cx), [""; 0]);
     }
 }
