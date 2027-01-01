@@ -32,6 +32,7 @@
   "ownEffortControl": false,
   "chatInFolder": false,
   "folderTerminal": {
-    "name": "Kiln box"
+    "name": "Kiln box",
+    "ofAgent": false
   }
 }

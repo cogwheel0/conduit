@@ -8039,9 +8039,10 @@ pub struct ComposerOptions {
     /// a Hermes or a LibreChat one, and for a chat that is open already.
     #[serde(default)]
     pub chat_in_folder: bool,
-    /// The machine the chat's folder holds every chat in it to (Open WebUI
-    /// 0.13.5), which its turns run on whatever the account selects: the
-    /// Terminal section offers no other. Null when the folder fixes none.
+    /// The machine the chat's turns run on whatever the account selects, so the
+    /// Terminal section offers no other: a coding agent's own, or the one that the
+    /// chat's folder holds every chat in it to (Open WebUI 0.13.5). Null where a
+    /// terminal can be chosen, as in a new chat in which an agent was only picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_terminal: Option<FolderTerminal>,
 }
@@ -8153,17 +8154,21 @@ pub struct ComparisonFeaturesDto {
     pub images: Vec<String>,
 }
 
-/// A folder's machine, which every chat in the folder runs on.
+/// The one machine a chat's turns run on: the one its folder fixes, or its coding
+/// agent's own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderTerminal {
     /// The terminal (as `terminal.select` names it) the chat runs on; null
-    /// when the account cannot use the folder's machine, so its turns run on
-    /// none.
+    /// when the account cannot use the machine, so its turns run on none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// The machine's name, else its id.
     pub name: String,
+    /// It is the coding agent's own, whatever the folder fixes: say that the agent
+    /// runs there, and not that the folder allows no other.
+    #[serde(default)]
+    pub of_agent: bool,
 }
 
 /// A knowledge base, as the `#` menu lists it.
@@ -35598,7 +35603,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8cb1f28bb27b, // dto FolderSettings
     0x105354c0ec86, // dto FolderSummary
     0x8acf7a519949, // dto FolderTagCountDto
-    0x8df501de5742, // dto FolderTerminal
+    0xb469a183286f, // dto FolderTerminal
     0x66d8252ec0d6, // dto FolderUpdate
     0x465a7f0cbd88, // dto ForkChat
     0x97f67676516f, // dto GeneratedTitle

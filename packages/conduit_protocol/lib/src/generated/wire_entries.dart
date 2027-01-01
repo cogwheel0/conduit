@@ -348,7 +348,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto FolderSettings': 0x8cb1f28bb27b,
   'dto FolderSummary': 0x105354c0ec86,
   'dto FolderTagCountDto': 0x8acf7a519949,
-  'dto FolderTerminal': 0x8df501de5742,
+  'dto FolderTerminal': 0xb469a183286f,
   'dto FolderUpdate': 0x66d8252ec0d6,
   'dto ForkChat': 0x465a7f0cbd88,
   'dto GeneratedTitle': 0x97f67676516f,

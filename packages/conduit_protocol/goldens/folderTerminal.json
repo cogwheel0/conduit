@@ -1,4 +1,5 @@
 {
   "id": "buildbox",
-  "name": "Build box"
+  "name": "Build box",
+  "ofAgent": false
 }

@@ -15059,7 +15059,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatInFolder": false,
   "folderTerminal": {
     "id": "buildbox",
-    "name": "Build box"
+    "name": "Build box",
+    "ofAgent": false
   }
 }''',
 
@@ -15098,14 +15099,16 @@ const Map<String, String> protocolGoldens = <String, String>{
   "ownEffortControl": false,
   "chatInFolder": false,
   "folderTerminal": {
-    "name": "Kiln box"
+    "name": "Kiln box",
+    "ofAgent": false
   }
 }''',
 
   'folderTerminal': r'''
 {
   "id": "buildbox",
-  "name": "Build box"
+  "name": "Build box",
+  "ofAgent": false
 }''',
 
   'automationSummaryAgent': r'''
