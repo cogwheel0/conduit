@@ -69,10 +69,7 @@ final _chosenServiceProvider = Provider<_SetDefault?>((ref) {
   if (read?.models.any((model) => model.id == id) ?? false) {
     return (backend: PreferredBackend.direct, unread: false);
   }
-  final profiles = ref.watch(effectiveDirectConnectionProfilesProvider);
-  final isOn =
-      profiles.isLoading ||
-      (profiles.value?.any((p) => p.id == profileId && p.isUsable) ?? false);
+  final isOn = _isOnDirect(ref, profileId!);
   // What is known while others are still asked can lack the whole connection: the
   // list kept on the device, or the one from before it was turned on.
   final asking = discovery.isLoading || (read?.isRefreshing ?? false);
@@ -87,6 +84,13 @@ final _chosenServiceProvider = Provider<_SetDefault?>((ref) {
       ? (backend: PreferredBackend.direct, unread: true)
       : null;
 });
+
+/// Whether the Direct connection [profileId] is on, or that is still read.
+bool _isOnDirect(Ref ref, String profileId) {
+  final profiles = ref.watch(effectiveDirectConnectionProfilesProvider);
+  return profiles.isLoading ||
+      (profiles.value?.any((p) => p.id == profileId && p.isUsable) ?? false);
+}
 
 /// Whether new chats go by Open WebUI's default. While the sign-in is still read,
 /// that is so where setup chose no other service.
@@ -165,9 +169,21 @@ bool defaultModelUnread(ChatModelRead read) =>
     read(_setDefaultProvider)?.unread ?? false;
 
 /// Whether the Direct or Hermes connection of the Default Model in Settings is on
-/// and hasn't said yet what it offers, with an account as without one.
+/// and hasn't said yet what it offers, with an account as without one. What it
+/// offered in the run before says nothing of that.
 bool chosenServiceUnread(ChatModelRead read) =>
-    read(_chosenServiceProvider)?.unread ?? false;
+    read(_chosenServiceProvider)?.unread ?? read(_onlyLastRunKnownProvider);
+
+final _onlyLastRunKnownProvider = Provider<bool>((ref) {
+  final profileId = DirectModelId.decode(
+    ref.watch(
+      appSettingsProvider.select((settings) => settings.defaultModel ?? ''),
+    ),
+  )?.profileId;
+  return profileId != null &&
+      (ref.watch(directModelDiscoveryProvider).value?.isFromLastRun ?? false) &&
+      _isOnDirect(ref, profileId);
+});
 
 /// The Hermes model that new chats start on: the Default Model in Settings while
 /// the gateway offers it, else [current], else the connection's agent. Null while
