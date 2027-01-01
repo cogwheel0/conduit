@@ -450,6 +450,9 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
   void commitPendingText() => _commitPendingText();
 
   final Map<String, String> _committedText = {};
+
+  /// The number of the change each of [_committedText] was sent as.
+  final Map<String, int> _sentAs = {};
   final Map<String, Object?> _chosen = {};
   final Map<String, List<String>> _order = {};
 
@@ -499,7 +502,10 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     if (!identical(oldWidget.detail, widget.detail)) {
       // Text typed and not yet done stays in a field the update leaves as
       // it was (another row filled in meanwhile, say), or as it was handed
-      // over (typed on after Done). Every other field starts from the page.
+      // over (typed on after Done), or whose change still waits its turn: the
+      // page says nothing of it then. Every other field starts from the page.
+      final controller = ref.read(settingsControllerProvider);
+      _sentAs.removeWhere((_, number) => !controller.controlWaits(number));
       String textOf(NativeSheetItemConfig item) =>
           item.value is String ? item.value as String : '';
       final before = {
@@ -514,18 +520,19 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
         if (was == null) continue;
         final value = textOf(item);
         final given = _committedText[item.id];
+        final waits = _sentAs.containsKey(item.id);
         if (_pendingText[item.id] case final text?
-            when value == was || value == given) {
+            when waits || value == was || value == given) {
           kept[item.id] = text;
           same.add(item.id);
-        } else if (value == (given ?? was)) {
+        } else if (waits || value == (given ?? was)) {
           same.add(item.id);
         }
       }
       _pendingText
         ..clear()
         ..addAll(kept);
-      _committedText.clear();
+      _committedText.removeWhere((id, _) => !_sentAs.containsKey(id));
       _chosen.clear();
       _order.clear();
       _generation++;
@@ -657,6 +664,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     });
     for (final MapEntry(:key, :value) in changes.entries) {
       _send(key, value);
+      _sentAs[key] = ref.read(settingsControllerProvider).controlsQueued;
     }
     return true;
   }
