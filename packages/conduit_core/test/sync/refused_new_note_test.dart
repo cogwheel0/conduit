@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -49,12 +50,48 @@ class _Refuses extends FakeSyncApiClient {
   }
 }
 
+/// The database of the account in charge.
+final _inUse = NotifierProvider<_InUse, AppDatabase>(_InUse.new);
+
+class _InUse extends Notifier<AppDatabase> {
+  _InUse();
+
+  @override
+  AppDatabase build() => throw UnimplementedError();
+
+  void switchTo(AppDatabase db) => state = db;
+}
+
+class _Starts extends _InUse {
+  _Starts(this._db);
+
+  final AppDatabase _db;
+
+  @override
+  AppDatabase build() => _db;
+}
+
 /// A note written offline that the server refuses as it is sent.
 void main() {
   late AppDatabase db;
   late FakeOpenWebUiServer server;
   late _Refuses client;
   late Future<void> Function() sync;
+  late void Function(AppDatabase db) switchTo;
+
+  Future<void> write(AppDatabase db) => db.notesDao.insertLocalNoteWithCreateOp(
+    note: NotesCompanion.insert(
+      id: 'local:buoys',
+      title: 'Buoy list',
+      data: Value(
+        jsonEncode({
+          'content': {'md': 'Three buoys'},
+        }),
+      ),
+      createdAt: _written,
+      updatedAt: _written,
+    ),
+  );
 
   Future<void> start() async {
     db = AppDatabase(NativeDatabase.memory());
@@ -62,7 +99,9 @@ void main() {
     client = _Refuses(server);
     final container = ProviderContainer(
       overrides: [
-        ...openWebUiStorageOpenOverrides(database: db),
+        openWebUiStorageOpenOverrides().first,
+        _inUse.overrideWith(() => _Starts(db)),
+        appDatabaseProvider.overrideWith((ref) => ref.watch(_inUse)),
         isAuthenticatedProvider2.overrideWithValue(true),
         reviewerModeProvider.overrideWithValue(false),
         currentUserProvider2.overrideWithValue(
@@ -90,19 +129,8 @@ void main() {
           .read(syncEngineProvider.notifier)
           .requestPull(reason: 'test');
     };
-    await db.notesDao.insertLocalNoteWithCreateOp(
-      note: NotesCompanion.insert(
-        id: 'local:buoys',
-        title: 'Buoy list',
-        data: Value(
-          jsonEncode({
-            'content': {'md': 'Three buoys'},
-          }),
-        ),
-        createdAt: _written,
-        updatedAt: _written,
-      ),
-    );
+    switchTo = container.read(_inUse.notifier).switchTo;
+    await write(db);
   }
 
   Future<List<String>> waiting() async => [
@@ -123,6 +151,26 @@ void main() {
       check(await waiting()).isEmpty();
       check(server.getNotes()).single['title'].equals('Buoy list');
       check(await db.notesDao.getNote('local:buoys')).isNull();
+    });
+  });
+
+  test('of another account goes, too, though its place in the queue is that of '
+      'one asked for before', () {
+    onFakeTime(() async {
+      await start();
+      client.refuses = true;
+      await sync();
+      await sync();
+      check(client.createNoteCalls).equals(2);
+
+      db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await write(db);
+      switchTo(db);
+      await sync();
+      client.refuses = false;
+      await sync();
+      check(await waiting()).isEmpty();
     });
   });
 

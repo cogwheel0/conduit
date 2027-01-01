@@ -82,10 +82,14 @@ class NoteAdapter
   /// Has each new note that the server refused sent again with the next drain, now that
   /// it gives the notes: it refuses all of them (403) while they are switched off for
   /// everyone. Once only, by [asked], as it can have refused the note itself.
-  Future<void> sendRefusedAgain(Set<int> asked, SyncClock clock) async {
-    if (_pull.notesAreOff) return asked.clear();
-    await _push.requeueRefusedCreates(asked, clock.nowEpochSeconds());
-  }
+  Future<void> sendRefusedAgain(
+    Expando<Set<int>> asked,
+    SyncClock clock,
+  ) => _push.requeueRefusedCreates(
+    asked,
+    clock.nowEpochSeconds(),
+    notesAreOff: _pull.notesAreOff,
+  );
 
   /// [NotePullSync.readPinsFurtherDown].
   Future<void> readPinsFurtherDown() => _pull.readPinsFurtherDown();

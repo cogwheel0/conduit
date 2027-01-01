@@ -587,8 +587,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   Future<void> askForHeldNotes() => _askForHeldNotes(ref);
   final _heldNotesAsked = <String?, Future<void>>{};
 
-  /// The refused new notes sent once more since the notes were last switched off.
-  final _refusedNotesAsked = <int>{};
+  /// By database, the refused new notes sent once more since the notes were last off.
+  final _refusedNotesAsked = Expando<Set<int>>();
 
   Future<void> _drainOutbox({
     bool retries = true,

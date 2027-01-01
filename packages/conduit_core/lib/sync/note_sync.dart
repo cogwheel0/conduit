@@ -865,8 +865,14 @@ class NotePushSync {
     return (may: detail['write_access'] == true, read: true, there: detail);
   }
 
-  /// [NoteAdapter.sendRefusedAgain].
-  Future<void> requeueRefusedCreates(Set<int> asked, int nowEpochSeconds) async {
+  /// [NoteAdapter.sendRefusedAgain]. Each account's database counts its ops from 1.
+  Future<void> requeueRefusedCreates(
+    Expando<Set<int>> askedIn,
+    int nowEpochSeconds, {
+    required bool notesAreOff,
+  }) async {
+    final asked = askedIn[_db] ??= {};
+    if (notesAreOff) return asked.clear();
     for (final op in await _db.outboxDao.parkedOfKind(OutboxKind.noteCreate)) {
       if (!asked.add(op.seq)) continue;
       await _db.outboxDao.requeueParked(
