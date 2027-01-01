@@ -3,7 +3,7 @@
 use gpui_kit::App;
 
 use crate::stores::Stores;
-use crate::stores::composer::ComposerStore;
+use crate::stores::composer::{ComposerStore, is_hermes_agent_id};
 use crate::stores::navigation::{AreaItem, Selection};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,14 +34,16 @@ impl TalksTo {
         }
     }
 
-    /// Where the next message of `composer` goes. The account's server while that isn't
-    /// known yet: the model named is the last chat's until then.
+    /// Where the next message of `composer` goes, an `@` model's first. The account's server
+    /// while that isn't known yet: the chosen model named is the last chat's until then.
     pub fn of_chat(stores: &Stores, composer: &ComposerStore, cx: &App) -> Self {
-        if composer.is_hermes_for_certain() {
+        let session = (composer.chat_id()).is_some_and(|id| id.starts_with("local:hermes_"));
+        let known = composer.mention.is_some() || composer.list_answered();
+        let model = composer.next_model().filter(|_| known);
+        if session || model.is_some_and(|m| is_hermes_agent_id(&m.id)) {
             return Self::hermes(stores, cx);
         }
-        let model = composer.next_model().filter(|m| m.from_device);
-        let Some(model) = model.filter(|_| composer.list_answered()) else {
+        let Some(model) = model.filter(|m| m.from_device) else {
             return Self::Server;
         };
         // `direct:<connection>:<model>`

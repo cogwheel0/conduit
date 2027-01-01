@@ -53,7 +53,7 @@ fn a_server_that_is_away_is_news_only_where_it_is_needed(cx: &mut TestAppContext
 
     let chat = |id: &str| Selection::Chat(id.into());
     let room = || Selection::Area(AreaItem::HermesRoom("r1".into()));
-    // (page, its model, Hermes's address, said online, said without a network)
+    // (page, its model and an `@` one, Hermes's address, said online, said without a network)
     for (n, (page, model, hermes, online, no_network)) in [
         (chat("c0"), "kestrel", AFAR, true, true),
         (chat("c1"), "direct:p9:reed", AFAR, true, true),
@@ -67,6 +67,9 @@ fn a_server_that_is_away_is_news_only_where_it_is_needed(cx: &mut TestAppContext
             false,
             false,
         ),
+        (chat("c6"), "kestrel @hermes:agent:fern", AFAR, false, true),
+        (chat("c7"), "kestrel @hermes:agent:fern", HERE, false, false),
+        (chat("c8"), "direct:here:tern @kestrel", HERE, true, true),
         (chat("local:hermes_s1"), "kestrel", AFAR, false, true),
         (chat("local:hermes_s2"), "kestrel", HERE, false, false),
         (room(), "kestrel", AFAR, false, true),
@@ -83,6 +86,9 @@ fn a_server_that_is_away_is_news_only_where_it_is_needed(cx: &mut TestAppContext
     .enumerate()
     {
         let case = format!("{n}: {page:?}, {model}, {hermes}");
+        let (model, mentioned) = model
+            .split_once(" @")
+            .map_or((model, None), |(m, at)| (m, Some(at)));
         *picked.lock().unwrap() = model.into();
         stores.session.update(vcx, |s, cx| {
             s.direct = Some(direct.clone());
@@ -99,6 +105,14 @@ fn a_server_that_is_away_is_news_only_where_it_is_needed(cx: &mut TestAppContext
             Selection::New { .. } => unreachable!(),
         });
         drawn(&view, vcx);
+        if let Some(id) = mentioned {
+            let store = view.read_with(vcx, |w, cx| w.chat_pane.read(cx).composer_store.clone());
+            let model = json!({"id": id, "name": "Fern", "fromDevice": id != "kestrel"});
+            store.update(vcx, |c, cx| {
+                c.set_mention(serde_json::from_value(model).ok(), cx)
+            });
+            assert!(store.read_with(vcx, |c, _| c.mention.is_some()));
+        }
         for (network, said) in [(true, online), (false, no_network)] {
             stores
                 .connection

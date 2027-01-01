@@ -2905,7 +2905,7 @@ impl ComposerStore {
 
     /// [`Self::is_hermes`], going by the model only once the open chat's own
     /// list has answered: until then the model named is the last chat's.
-    pub fn is_hermes_for_certain(&self) -> bool {
+    fn is_hermes_for_certain(&self) -> bool {
         self.chat_id()
             .is_some_and(|id| id.starts_with("local:hermes_"))
             || (self.list_answered() && self.selected_model().is_some_and(is_hermes_agent))
