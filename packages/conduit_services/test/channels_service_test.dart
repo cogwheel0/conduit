@@ -761,6 +761,61 @@ void main() {
       await answer;
     });
 
+    test('what was not sent comes with the newest page, goes out again as the same '
+        'one, and stays away once it is let go of', () async {
+      const asked = ChannelMessagesQuery(channelId: 'c1');
+      Future<List<ChannelUnsentDto>> unsent({bool older = false}) async =>
+          (await channels.messages(asked.copyWith(older: older))).unsent;
+      expect(await unsent(), isEmpty);
+      for (final words in ['Rain on <@U:u2|Juniper>', 'Sun']) {
+        final failed = expectLater(
+          channels.post(ChannelPost(channelId: 'c1', content: words)),
+          throwsA(anything),
+        );
+        await pumpEventQueue();
+        // Not while it is on its way.
+        expect((await unsent()).where((it) => it.message.content == words), isEmpty);
+        server.posts.values.last.complete(null);
+        await failed;
+      }
+      final [rain, sun] = await unsent();
+      expect(rain.message.content, 'Rain on <@U:u2|Juniper>');
+      expect(rain.message.mine, isTrue);
+      expect(rain.afterMs, isNotNull);
+      expect(await unsent(older: true), isEmpty);
+      expect(
+        (await channels.messages(
+          const ChannelMessagesQuery(channelId: 'c1', parentId: 'm1'),
+        )).unsent,
+        isEmpty,
+      );
+
+      heard.clear();
+      await channels.dropUnsent(
+        ChannelMessageRef(channelId: 'c1', messageId: sun.message.id),
+      );
+      await pumpEventQueue();
+      expect(inChannel().expand((c) => c.removed), [sun.message.id]);
+      expect((await unsent()).single, rain);
+
+      // As a window sends it that has it from here.
+      final posted = server.posts.length;
+      final again = channels.post(
+        ChannelPost(channelId: 'c1', content: rain.message.content),
+      );
+      await pumpEventQueue();
+      expect(await unsent(), isEmpty);
+      // Under its own id, so it is the same message.
+      expect(server.posts, hasLength(posted));
+      heard.clear();
+      server.posts[rain.message.id]!.complete(stored('m9'));
+      await again;
+      expect(await unsent(), isEmpty);
+      await pumpEventQueue();
+      // Every window that had it from here lets go of it.
+      expect(inChannel().expand((c) => c.removed), [rain.message.id]);
+    });
+
     test('a failed post sent again is the same one, which the server is asked '
         'for first', () async {
       await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
