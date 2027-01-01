@@ -101,6 +101,10 @@ final class _HermesQueueListings extends MapView<String, _HermesQueueListing> {
   /// gateway lists each as queued for the moment before it runs it.
   final Set<String> own = {};
 
+  /// What waited, by stored session id, as the socket went that listed it. It waits at
+  /// the gateway still, for all that is known, until that says otherwise.
+  final Map<String, List<HermesQueuedTurn>> lastKnown = {};
+
   /// The messages on their way, by stored session id, until the gateway tells
   /// of them.
   final Map<String, List<_HermesSentTurn>> sent = {};
@@ -177,7 +181,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     required Future<String?> Function(bool Function() goesOut) submit,
   }) async {
     final queue = _queueOf(sessionId);
-    if (queuedTurnsFor(queue) == null) {
+    if (!queueIsListed(queue)) {
       await ready();
       await submit(() => true);
       return true;
@@ -479,6 +483,7 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     );
     // Told of here, whatever became of them, or taken before this list was made.
     final queue = storedId ?? _storedIdForRuntime(runtime) ?? runtime;
+    _queues.lastKnown.remove(queue);
     _queues.queuedHere.removeWhere(
       (id, session) =>
           session == queue && !rows.any((row) => row['input_id'] == id),
@@ -584,10 +589,16 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
     }
   }
 
-  /// The socket went: what it listed may have changed unseen, so every
-  /// queue is read again before it is shown. Every chat this client attached hears it, a read still out on that
-  /// socket included.
+  /// The socket went: what it listed may have changed unseen, so every queue is read
+  /// again, and shown as it was until then. Every chat this client attached hears it, a
+  /// read still out on that socket included.
   void _forgetQueuesOnDisconnect() {
+    for (final MapEntry(key: runtime, value: listing) in _queues.entries) {
+      _queues.lastKnown[_storedIdForRuntime(runtime) ?? runtime] = listing.turns;
+    }
+    while (_queues.lastKnown.length > _kMaxHermesQueueListings) {
+      _queues.lastKnown.remove(_queues.lastKnown.keys.first);
+    }
     _queues
       ..clear()
       ..places.clear();
@@ -668,18 +679,19 @@ extension _HermesDesktopQueueEvents on HermesDesktopApiService {
 /// on an older gateway [queuedTurnsFor] stays null and [readQueue] answers
 /// null, and nothing is kept in its place.
 extension HermesDesktopQueue on HermesDesktopApiService {
-  /// [storedId]'s queued turns as the gateway last listed them on this
-  /// socket, and those on their way there; null when not read on it yet (read
-  /// it with [readQueue]).
+  /// [storedId]'s queued turns as the gateway last listed them, also while it is out of
+  /// reach, and those on their way there; null when it never did. Read it with
+  /// [readQueue] unless [queueIsListed].
   List<HermesQueuedTurn>? queuedTurnsFor(String storedId) {
-    final listing = _listingFor(storedId);
-    final sent = _queues.sent[_queueOf(storedId)];
-    if (listing == null || sent == null) return listing?.turns;
-    return List.unmodifiable([
-      ...listing.turns,
-      for (final sent in sent) sent.turn,
-    ]);
+    final queue = _queueOf(storedId);
+    final turns = _listingFor(storedId)?.turns ?? _queues.lastKnown[queue];
+    final sent = _queues.sent[queue];
+    if (turns == null || sent == null) return turns;
+    return List.unmodifiable([...turns, for (final sent in sent) sent.turn]);
   }
+
+  /// Whether the socket in use told [storedId]'s queue, and tells its changes.
+  bool queueIsListed(String storedId) => _listingFor(storedId) != null;
 
   /// The turn that session [storedId] runs, as its gateway last listed it: its id, and
   /// the words of its question where that is one that is shown.
@@ -742,8 +754,19 @@ extension HermesDesktopQueue on HermesDesktopApiService {
       _queueReads.remove(_queueReads.first);
     }
     _queueReads.add(storedId);
-    await _resumeSnapshot(storedId, refresh: true);
-    if (!_canonical) return null;
+    try {
+      await _resumeSnapshot(storedId, refresh: true);
+    } catch (error) {
+      // Any other error says nothing of what waits there.
+      if (isHermesDesktopSessionNotFound(error)) {
+        _queues.lastKnown.remove(_queueOf(storedId));
+      }
+      rethrow;
+    }
+    if (!_canonical) {
+      _queues.lastKnown.remove(_queueOf(storedId));
+      return null;
+    }
     return queuedTurnsFor(storedId) ?? const <HermesQueuedTurn>[];
   }
 

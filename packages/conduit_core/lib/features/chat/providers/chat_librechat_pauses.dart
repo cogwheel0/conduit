@@ -19,6 +19,9 @@ LibreChatPendingAction? libreChatPendingActionFor(
 /// [messageId] paused on, with [decisions] for tool calls or [answers] for
 /// questions: only for pause [actionId], the one the user saw.
 ///
+/// Throws [PromptAlreadySettled] where LibreChat says that the pause was over
+/// before; its card goes all the same.
+///
 /// LibreChat resumes only with the settings the turn paused with, so the
 /// body repeats the turn's own request; a turn followed after reopening its
 /// chat never sent one here, and repeats the selected model's instead.
@@ -62,16 +65,41 @@ Future<void> resolveLibreChatPendingAction(
           turn: turn,
           generationCreatedAt: run.generationCreatedAt,
         );
-  final request = streams.resumeAfterAction(body);
+  // Who answers it meanwhile hears the same.
+  late final Future<void> request;
+  request = _resumeLibreChatPause(registry, run, raw, () {
+    return streams.resumeAfterAction(body);
+  }).whenComplete(() {
+    if (identical(run._answering?.request, request)) run._answering = null;
+  });
   run._answering = (action: raw, request: request);
+  return request;
+}
+
+/// [send]s the answer to pause [raw] of [run], whose card goes once it is taken or was
+/// too late ([PromptAlreadySettled]).
+Future<void> _resumeLibreChatPause(
+  LibreChatRunRegistry registry,
+  LibreChatRun run,
+  Map<String, dynamic> raw,
+  Future<void> Function() send,
+) async {
+  var settled = false;
   try {
-    await request;
-  } finally {
-    if (identical(run._answering?.action, raw)) run._answering = null;
+    await send();
+  } on LibreChatApiException catch (error) {
+    // Refused without a code, it says that this pause waits no more: answered,
+    // expired, or another by now. The others name what is in the way.
+    if (error.statusCode != 409 || error.code != null) rethrow;
+    settled = true;
   }
   // The reply goes on now, not when the runner tries the stream again.
   run._endWait?.call();
-  if (!_sameLibreChatPause(run.pendingAction, raw)) return;
+  void over() {
+    if (settled) throw const PromptAlreadySettled();
+  }
+
+  if (!_sameLibreChatPause(run.pendingAction, raw)) return over();
   run.pendingAction = null;
   registry._publishAwaiting();
   final assistant = run.assistant;
@@ -81,6 +109,7 @@ Future<void> resolveLibreChatPendingAction(
   registry._ref
       .read(chatMessagesProvider.notifier)
       .updateMessageById(run.assistantMessageId, _withoutPendingAction);
+  over();
 }
 
 /// Whether [a] and [b] are the same pause: one map, or one `actionId` -- a

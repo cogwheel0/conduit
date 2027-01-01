@@ -10,7 +10,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Bounds, Entity, Task, WindowBounds, px, size};
 use gpui_webview::WebView;
 
-use super::{SsoWindow, close, tailscale_proxy};
+use super::sso_window::SsoWindow;
+use super::{close, tailscale_proxy};
 use crate::shell::sso::NoPage;
 use crate::shell::sso::attempt::Attempt;
 use crate::shell::sso::tool_sign_in;
@@ -163,11 +164,13 @@ fn open_page(
         let commits = tailscale_proxy::Commits::default();
         let seen = commits.clone();
         let stopped = commits.1.clone();
+        let new_windows = stopped.new_windows.clone();
         let mut builder = wry::WebViewBuilder::new()
             // A fresh, non-persistent store: the sign-in is the user's own,
             // now, and the server's browser session for it goes with the
             // window.
             .with_incognito(true)
+            .with_new_window_req_handler(new_windows.handler())
             .with_navigation_handler(move |url: String| match rule(&url) {
                 Nav::Allow => true,
                 Nav::Callback => {
@@ -205,11 +208,7 @@ fn open_page(
             );
             webview
         });
-        cx.new(|_| SsoWindow {
-            title: title.clone().into(),
-            webview,
-            _closed: closed_tx,
-        })
+        cx.new(|cx| SsoWindow::new(&title, webview, &new_windows, closed_tx, cx))
     });
     let (handle, _): (AnyWindowHandle, Entity<SsoWindow>) = opened.map_err(|e| e.to_string())?;
     Ok(Page {

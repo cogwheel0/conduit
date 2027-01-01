@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
+import 'package:conduit_core/features/chat/services/answer_arrival.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 const _pick = OpenWebUiPromptQuestion(
@@ -186,6 +188,42 @@ void main() {
       await answers.run(() {});
       check(answers.busy).isTrue();
       check(answers.failed).isFalse();
+    });
+
+    test('an answer that may have arrived is only sent again as it is',
+        () async {
+      final answers = OpenWebUiPromptAnswers(_ask);
+      final sent = <String>[];
+      Object failure = DioException(
+        requestOptions: RequestOptions(path: '/resolve'),
+        type: DioExceptionType.receiveTimeout,
+      );
+      await answers.run(() {
+        sent.add('yes');
+        throw failure;
+      });
+      check(answers.unsure).isTrue();
+      check(answers.failed).isFalse();
+      await answers.run(() => sent.add('no'));
+      check(sent).deepEquals(['yes']);
+
+      // Sent again, it never went out: nothing more is known of the first.
+      failure = DioException(
+        requestOptions: RequestOptions(path: '/resolve'),
+        type: DioExceptionType.connectionTimeout,
+      );
+      await answers.sendAgain();
+      check(answers.unsure).isTrue();
+      check(answers.failed).isTrue();
+      await answers.run(() => sent.add('no'));
+      check(sent).deepEquals(['yes', 'yes']);
+
+      // It had: the prompt is about to go.
+      failure = const PromptAlreadySettled();
+      await answers.sendAgain();
+      check(sent).deepEquals(['yes', 'yes', 'yes']);
+      check(answers.busy).isTrue();
+      check(answers.unsure).isFalse();
     });
   });
 

@@ -611,6 +611,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'syncState': SyncState.fromJson,
       'chatsChanged': ChatsChanged.fromJson,
       'chatChangeRefused': ChatChangeRefused.fromJson,
+      'folderChangeRefused': FolderChangeRefused.fromJson,
       'openChat': OpenChat.fromJson,
       'openChatNew': OpenChat.fromJson,
       'routeRemap': RouteRemap.fromJson,

@@ -10,6 +10,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
+import 'package:conduit_core/features/hermes/models/hermes_approval_state.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -529,10 +530,7 @@ bool _hermesAwaitsUser(ChatMessage message) {
   final metadata = message.metadata;
   if (metadata?['transport'] != kHermesTransport) return false;
   final approval = metadata?[kHermesApprovalMeta];
-  if (approval is Map &&
-      (approval['state'] == null ||
-          approval['state'] == 'pending' ||
-          approval['state'] == 'resolving')) {
+  if (approval is Map && hermesApprovalIsOpen(approval['state'])) {
     return true;
   }
   final decision = metadata?[kHermesDecisionMeta];

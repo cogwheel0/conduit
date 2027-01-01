@@ -7,6 +7,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,6 +57,7 @@ Future<List<_Resolved>> _pump(
   WidgetTester tester,
   LibreChatPendingAction action, {
   Object? failWith,
+  Object? thenFailWith,
 }) async {
   final resolved = <_Resolved>[];
   await tester.pumpWidget(
@@ -67,7 +70,10 @@ Future<List<_Resolved>> _pump(
             action: action,
             onResolve: ({decisions, answers}) async {
               resolved.add((decisions: decisions, answers: answers));
-              if (failWith != null) throw failWith;
+              final failure = resolved.length > 1
+                  ? thenFailWith ?? failWith
+                  : failWith;
+              if (failure != null) throw failure;
             },
           ),
         ),
@@ -295,6 +301,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(resolved, hasLength(2));
     expect(resolved.last.answers, {'call-q': 'yes'});
+  });
+
+  testWidgets('a decision of which nothing is known stays folded, and only '
+      'the same goes out again', (tester) async {
+    final resolved = await _pump(
+      tester,
+      _approval,
+      failWith: const LibreChatApiException(
+        message: 'No answer.',
+        unanswered: UnansweredRequest.mayHaveArrived,
+      ),
+      thenFailWith: StateError('offline'),
+    );
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deny'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Deny'), findsOneWidget);
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
+    await tester.tap(find.text('Send Again'));
+    await tester.pumpAndSettle();
+    expect(resolved, hasLength(2));
+    expect(
+      resolved.map((it) => it.decisions!['call-b']!.decision),
+      everyElement(LibreChatToolDecision.reject),
+    );
+    // That it can't go out again says nothing of the first.
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(find.text("Couldn't send your answer. Try again."), findsOneWidget);
+    expect(find.text('Approve'), findsNothing);
   });
 
   testWidgets('an answer held back by Tailscale says why, not only that it '

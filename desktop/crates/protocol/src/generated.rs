@@ -10080,6 +10080,18 @@ pub struct FolderUpdate {
     pub knowledge: Option<Vec<FolderKnowledgeItem>>,
 }
 
+/// Payload of `folders.changeRefused`: a change of a folder that the server
+/// refused after it was answered as saved. The folder is as the server has it
+/// again, and `change` is what was asked for, kept nowhere else: a window says
+/// so and offers it again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderChangeRefused {
+    /// The folder's name.
+    pub name: String,
+    pub change: FolderUpdate,
+}
+
 /// Reply to `folders.draftModel`: what a new chat in the folder starts on.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15292,6 +15304,10 @@ pub struct ModelList {
     /// whose agent has the same id. A message there asks whether to switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_name: Option<String>,
+    /// The account's own models couldn't be read, and no other service offers
+    /// one: trying again may help, choosing can't.
+    #[serde(default)]
+    pub account_unread: bool,
     /// The picker's first list, as mobile's: the pinned models, or with
     /// none pinned the first few, the default and the selected one.
     #[serde(default)]
@@ -15395,8 +15411,8 @@ pub struct ModelSection {
     pub ids: Vec<String>,
 }
 
-/// Params for `models.refresh`, for a picker that opens and for Sync Now. Its
-/// answer waits for no list: `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
+/// message without a model. `models.changed` tells what the reading brought.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshModels {
@@ -15404,6 +15420,10 @@ pub struct RefreshModels {
     /// a minute old, as for a picker that opens.
     #[serde(default)]
     pub asked: bool,
+    /// Answered once the lists are read and the default is worked out, or can't
+    /// be, five seconds later at most; otherwise at once.
+    #[serde(default)]
+    pub wait: bool,
 }
 
 /// Params for `models.setPinned`.
@@ -32420,6 +32440,8 @@ pub mod events {
     pub const CHATS_CHANGED: &str = "chats.changed";
     /// The server refused a change of a chat. Payload `ChatChangeRefused`.
     pub const CHATS_CHANGE_REFUSED: &str = "chats.changeRefused";
+    /// The server refused a change of a folder. Payload `FolderChangeRefused`.
+    pub const FOLDERS_CHANGE_REFUSED: &str = "folders.changeRefused";
     /// The app's own interface opened another chat, or a new one (`OpenChat`);
     /// unscoped. Only a host inside the phone's app sends it. It ends the
     /// previous open chat's `turn.*` events from that host.
@@ -32630,6 +32652,11 @@ pub const EVENTS: &[EventSpec] = &[
     EventSpec {
         name: "chats.changeRefused",
         payload: Some("ChatChangeRefused"),
+        scoped: false,
+    },
+    EventSpec {
+        name: "folders.changeRefused",
+        payload: Some("FolderChangeRefused"),
         scoped: false,
     },
     EventSpec {
@@ -32920,6 +32947,10 @@ pub enum Event {
     ///
     /// `chats.changeRefused`.
     ChatsChangeRefused(ChatChangeRefused),
+    /// The server refused a change of a folder. Payload `FolderChangeRefused`.
+    ///
+    /// `folders.changeRefused`.
+    FoldersChangeRefused(FolderChangeRefused),
     /// The app's own interface opened another chat, or a new one (`OpenChat`);
     /// unscoped. Only a host inside the phone's app sends it. It ends the
     /// previous open chat's `turn.*` events from that host.
@@ -33212,6 +33243,9 @@ impl Event {
             events::CHATS_CHANGE_REFUSED => {
                 Self::ChatsChangeRefused(serde_json::from_value(payload)?)
             }
+            events::FOLDERS_CHANGE_REFUSED => {
+                Self::FoldersChangeRefused(serde_json::from_value(payload)?)
+            }
             events::CHATS_OPEN_CHANGED => Self::ChatsOpenChanged(serde_json::from_value(payload)?),
             events::ACCOUNTS_CHANGED => Self::AccountsChanged(serde_json::from_value(payload)?),
             events::SERVERS_CHANGED => Self::ServersChanged(serde_json::from_value(payload)?),
@@ -33301,6 +33335,7 @@ impl Event {
             Self::TurnFinished(_) => events::TURN_FINISHED,
             Self::ChatsChanged(_) => events::CHATS_CHANGED,
             Self::ChatsChangeRefused(_) => events::CHATS_CHANGE_REFUSED,
+            Self::FoldersChangeRefused(_) => events::FOLDERS_CHANGE_REFUSED,
             Self::ChatsOpenChanged(_) => events::CHATS_OPEN_CHANGED,
             Self::AccountsChanged(_) => events::ACCOUNTS_CHANGED,
             Self::ServersChanged(_) => events::SERVERS_CHANGED,
@@ -33367,6 +33402,7 @@ impl Event {
             Self::TurnFinished(payload) => serde_json::to_value(payload),
             Self::ChatsChanged(payload) => serde_json::to_value(payload),
             Self::ChatsChangeRefused(payload) => serde_json::to_value(payload),
+            Self::FoldersChangeRefused(payload) => serde_json::to_value(payload),
             Self::ChatsOpenChanged(payload) => serde_json::to_value(payload),
             Self::AccountsChanged(payload) => serde_json::to_value(payload),
             Self::ServersChanged(payload) => serde_json::to_value(payload),
@@ -33756,6 +33792,7 @@ pub mod conformance {
         "FileLinkRef",
         "FileLinkTarget",
         "FolderAutomationDto",
+        "FolderChangeRefused",
         "FolderContents",
         "FolderCreated",
         "FolderDraftModel",
@@ -34675,6 +34712,7 @@ pub mod conformance {
             "FileLinkRef" => roundtrip::<super::FileLinkRef>(json),
             "FileLinkTarget" => roundtrip::<super::FileLinkTarget>(json),
             "FolderAutomationDto" => roundtrip::<super::FolderAutomationDto>(json),
+            "FolderChangeRefused" => roundtrip::<super::FolderChangeRefused>(json),
             "FolderContents" => roundtrip::<super::FolderContents>(json),
             "FolderCreated" => roundtrip::<super::FolderCreated>(json),
             "FolderDraftModel" => roundtrip::<super::FolderDraftModel>(json),
@@ -35603,6 +35641,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x736ecee38cb0, // dto FileLinkRef
     0x637e5c29f80c, // dto FileLinkTarget
     0x347a147c5b36, // dto FolderAutomationDto
+    0x3d6ec48380ff, // dto FolderChangeRefused
     0x4e5b21ccc10c, // dto FolderContents
     0xf8f1a2799393, // dto FolderCreated
     0x7236f9272cc0, // dto FolderDraftModel
@@ -35861,7 +35900,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaa6b02eb6b77, // dto ModelControlList
     0x83baa1ad5411, // dto ModelControlOptionDto
     0x112b733f99fb, // dto ModelControlsQuery
-    0xf57515986c85, // dto ModelList
+    0xc95bda277bc2, // dto ModelList
     0x8e46d4b33e78, // dto ModelListQuery
     0x375f552aa9db, // dto ModelOptionsDto
     0x069e880c2533, // dto ModelOptionsQuery
@@ -35949,7 +35988,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x77a0d4a9c73c, // dto RecordingStarted
     0x0440612bc335, // dto RecordingTarget
     0x576750058bb8, // dto RecordingTranscribe
-    0x15b55aa3d42c, // dto RefreshModels
+    0x430d73deee75, // dto RefreshModels
     0x090d4b83494e, // dto RegenerateTurn
     0xfdef94f13920, // dto ReleaseNoteBullet
     0x9dee014747c9, // dto ReleaseNoteDto
@@ -36345,6 +36384,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd926688f3e64, // event chats.changed
     0x7a0fadc64fd1, // event chats.openChanged
     0x6e1e7bdec5b0, // event composer.insertText
+    0x92455c32e48d, // event folders.changeRefused
     0x0dc0e4fc6fb5, // event handoff.requested
     0x261ab9281c62, // event handoff.settled
     0x59fa7804018a, // event hermes.changed
@@ -36995,6 +37035,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xa7e9e3ea013f, // name ConduitEvents.chatsChanged
     0x2bf3166d134c, // name ConduitEvents.chatsOpenChanged
     0x8e42de22ce81, // name ConduitEvents.composerInsertText
+    0xb6157350dc0e, // name ConduitEvents.foldersChangeRefused
     0x1513f62cb8f8, // name ConduitEvents.handoffRequested
     0x759b77dc0a38, // name ConduitEvents.handoffSettled
     0x3dc5f4a49ea8, // name ConduitEvents.hermesChanged
