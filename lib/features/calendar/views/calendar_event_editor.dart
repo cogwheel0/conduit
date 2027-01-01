@@ -71,40 +71,46 @@ Future<void> _saveBehind(
       owner: owner,
     );
   } catch (error) {
-    final context = NavigationService.context;
-    if (context == null ||
-        !context.mounted ||
-        !calendar.isCurrentOwner(owner)) {
-      return;
-    }
-    final l10n = AppLocalizations.of(context)!;
-    AdaptiveSnackBar.show(
-      context,
-      message: calendarErrorText(
-        l10n,
-        error,
-        fallback: l10n.calendarSaveFailed,
-      ),
-      type: AdaptiveSnackBarType.error,
-      duration: const Duration(seconds: 8),
-      action: draft.original!.isRecurring
-          ? l10n.calendarEditSeriesTitle
-          : l10n.calendarEditEventTitle,
-      onActionPressed: () {
-        final context = NavigationService.context;
-        if (context == null || !calendar.isCurrentOwner(owner)) return;
-        unawaited(
-          showCalendarEventEditor(
-            context,
-            owner: owner,
-            event: draft.original,
-            draft: draft,
-          ),
-        );
-      },
-      whileMeant: () => calendar.isCurrentOwner(owner),
-    );
+    tellCalendarEventNotSaved(container, owner, draft, error);
   }
+}
+
+/// Says over the app that the change [draft] is of its event was refused with
+/// [error], with the way back to the form as it was filled in.
+void tellCalendarEventNotSaved(
+  ProviderContainer container,
+  CalendarOwner owner,
+  CalendarEventDraft draft,
+  Object error,
+) {
+  final calendar = container.read(calendarAgendaProvider.notifier);
+  final context = NavigationService.context;
+  if (context == null || !context.mounted || !calendar.isCurrentOwner(owner)) {
+    return;
+  }
+  final l10n = AppLocalizations.of(context)!;
+  AdaptiveSnackBar.show(
+    context,
+    message: calendarErrorText(l10n, error, fallback: l10n.calendarSaveFailed),
+    type: AdaptiveSnackBarType.error,
+    duration: const Duration(seconds: 8),
+    action: draft.original!.isRecurring
+        ? l10n.calendarEditSeriesTitle
+        : l10n.calendarEditEventTitle,
+    onActionPressed: () {
+      final context = NavigationService.context;
+      if (context == null || !calendar.isCurrentOwner(owner)) return;
+      unawaited(
+        showCalendarEventEditor(
+          context,
+          owner: owner,
+          event: draft.original,
+          draft: draft,
+        ),
+      );
+    },
+    whileMeant: () => calendar.isCurrentOwner(owner),
+  );
 }
 
 class CalendarEventEditor extends ConsumerStatefulWidget {

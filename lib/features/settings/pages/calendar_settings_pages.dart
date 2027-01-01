@@ -20,6 +20,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../calendar/calendar_text.dart';
+import '../../calendar/views/calendar_event_editor.dart'
+    show showCalendarEventEditor, tellCalendarEventNotSaved;
 import '../../calendar/views/calendar_format.dart' show calendarErrorText;
 import '../../navigation/providers/conversation_selection_provider.dart';
 import '../../navigation/providers/sidebar_providers.dart';
@@ -34,10 +36,14 @@ import 'calendar_settings_page_builders.dart';
 final class _EventView {
   _EventView(this.event);
 
-  final CalendarEventModel event;
+  /// As the agenda has it: with a change that was refused since, as it was before.
+  CalendarEventModel event;
   CalendarEventModel? fresh;
   CalendarEventDetail detail = CalendarEventDetail.skipped;
   final replies = CalendarReplies();
+
+  /// A change of the event is on its way.
+  bool changing = false;
 
   CalendarEventState snapshot(CalendarAgendaData? data) => CalendarEventState(
     event: event,
@@ -281,6 +287,7 @@ class CalendarSettingsPages extends SettingsPageModule {
       calendarAgendaProvider,
       (_, next) {
         _rereadIfOtherMonth(next);
+        _events.values.toList().forEach(_followChange);
         _queueRedraw();
       },
     );
@@ -524,24 +531,22 @@ class CalendarSettingsPages extends SettingsPageModule {
         break;
       case ConversationSelectionDisposition.failed:
         unawaited(
-          _surface.say(
-            l10n,
-            l10n.scheduledTaskOpenResultFailed,
-            isError: true,
-          ),
+          _surface.say(l10n, l10n.scheduledTaskOpenResultFailed, isError: true),
         );
     }
   }
 
   // -- An event's page -----------------------------------------------------
 
+  CalendarEventModel? _listed(String key) => _data?.items
+      .whereType<CalendarEventModel>()
+      .where((item) => item.key == key)
+      .firstOrNull;
+
   Future<void> _openEvent(AppLocalizations l10n, String key) async {
     var view = _events[key];
     if (view == null) {
-      final event = _data?.items
-          .whereType<CalendarEventModel>()
-          .where((item) => item.key == key)
-          .firstOrNull;
+      final event = _listed(key);
       if (event == null || !event.isStored) {
         // Gone from the agenda since its row was drawn.
         await _surface.applyDetail(
@@ -560,13 +565,27 @@ class CalendarSettingsPages extends SettingsPageModule {
         );
         return;
       }
-      view = _events[key] = _EventView(event);
+      view = _events[key] = _EventView(event)
+        ..changing = _notifier.isChanging(event.id);
       if (view.snapshot(_data).shouldFetch) {
         view.detail = CalendarEventDetail.loading;
         unawaited(_loadEvent(l10n, view));
       }
     }
     await _drawEvent(l10n, view);
+  }
+
+  /// Read while a change of it was on its way, the event is read again after: it
+  /// can have been refused.
+  void _followChange(_EventView view) {
+    final changing = _notifier.isChanging(view.event.id);
+    final over = view.changing && !changing;
+    view.changing = changing;
+    if (!over) return;
+    view.event = _listed(view.event.key) ?? view.event;
+    final l10n = _l10n;
+    if (l10n == null || !view.snapshot(_data).shouldFetch) return;
+    unawaited(_loadEvent(l10n, view));
   }
 
   Future<void> _drawEvent(AppLocalizations l10n, _EventView view) async {
@@ -602,7 +621,10 @@ class CalendarSettingsPages extends SettingsPageModule {
         return;
       }
       final status = error.response?.statusCode;
-      view.detail = CalendarEventDetail.failure(status);
+      // What was read before can be what was refused.
+      view
+        ..fresh = null
+        ..detail = CalendarEventDetail.failure(status);
       if (view.detail.refreshAgenda) unawaited(_load(l10n));
     } catch (_) {
       if (!_current(owner) || !identical(_events[view.event.key], view)) {
@@ -610,7 +632,9 @@ class CalendarSettingsPages extends SettingsPageModule {
       }
       // The account changed or the calendar became unavailable: nothing
       // here may be shown as fresh, and the actions refuse on their own.
-      view.detail = CalendarEventDetail.failed;
+      view
+        ..fresh = null
+        ..detail = CalendarEventDetail.failed;
     }
     await _drawEvent(l10n, view);
   }
@@ -883,43 +907,38 @@ class CalendarSettingsPages extends SettingsPageModule {
       await _drawEditor(l10n, editor);
       return;
     }
+    if (draft.original case final stored?) {
+      // Shown in the month at once; the server is asked behind it.
+      unawaited(_saveBehind(l10n, owner, draft));
+      _editors.remove(editor.key);
+      _people.remove(editor.key);
+      // The event's page goes too: what it showed is the old event.
+      final view = _events.values
+          .where((v) => v.event.id == stored.id)
+          .firstOrNull;
+      if (view != null) _events.remove(view.event.key);
+      await _surface.closeDetail(
+        view == null
+            ? calendarEditorPageId(editor.key)
+            : calendarEventPageId(view.event.key),
+      );
+      return;
+    }
     editor
       ..saving = true
       ..error = null;
     await _drawEditor(l10n, editor);
     try {
-      final stored = draft.original;
-      if (stored == null) {
-        await _notifier.createEvent(
-          draft.toCreateForm(zone: _zone),
-          owner: owner,
-        );
-      } else {
-        await _notifier.updateEvent(
-          stored,
-          draft.toUpdate(zone: _zone),
-          owner: owner,
-        );
-      }
+      await _notifier.createEvent(
+        draft.toCreateForm(zone: _zone),
+        owner: owner,
+      );
       // A save accepted for an earlier visit or account stays accepted, but
       // it must not close what is open now.
       if (!_current(owner) || !identical(_editors[editor.key], editor)) return;
       _editors.remove(editor.key);
       _people.remove(editor.key);
-      if (stored == null) {
-        await _surface.closeDetail(calendarEditorPageId(editor.key));
-      } else {
-        // The event's page goes too: what it showed is the old event.
-        final view = _events.values
-            .where((v) => v.event.id == stored.id)
-            .firstOrNull;
-        if (view != null) {
-          _events.remove(view.event.key);
-          await _surface.closeDetail(calendarEventPageId(view.event.key));
-        } else {
-          await _surface.closeDetail(calendarEditorPageId(editor.key));
-        }
-      }
+      await _surface.closeDetail(calendarEditorPageId(editor.key));
       return;
     } catch (error) {
       if (!_current(owner) || !identical(_editors[editor.key], editor)) return;
@@ -933,6 +952,90 @@ class CalendarSettingsPages extends SettingsPageModule {
       editor.saving = false;
     }
     await _drawEditor(l10n, editor);
+  }
+
+  /// Sends the change [draft] is of its event, once its form has closed. A refusal
+  /// is told over whatever is shown then, with the way back to the form as it was
+  /// filled in.
+  Future<void> _saveBehind(
+    AppLocalizations l10n,
+    CalendarOwner owner,
+    CalendarEventDraft draft,
+  ) async {
+    try {
+      await _notifier.updateEvent(
+        draft.original!,
+        draft.toUpdate(zone: _zone),
+        owner: owner,
+      );
+    } catch (error) {
+      if (!_notifier.isCurrentOwner(owner)) return;
+      if (_owner == null && !NativeSheetBridge.instance.settingsSheetOpen) {
+        tellCalendarEventNotSaved(_ref.container, owner, draft, error);
+        return;
+      }
+      final answer = await _surface.ask(
+        title: calendarErrorText(
+          l10n,
+          error,
+          fallback: l10n.calendarSaveFailed,
+        ),
+        actions: [
+          NativeSheetAlertAction(
+            'ok',
+            l10n.ok,
+            style: NativeSheetAlertStyle.cancel,
+          ),
+          NativeSheetAlertAction(
+            'edit',
+            draft.original!.isRecurring
+                ? l10n.calendarEditSeriesTitle
+                : l10n.calendarEditEventTitle,
+          ),
+        ],
+      );
+      if (answer == 'edit') await _editAgain(l10n, owner, draft);
+    }
+  }
+
+  /// Opens the form of [draft]'s event as it was filled in: here while the
+  /// calendar is open, else the app's own, once Settings has made way.
+  Future<void> _editAgain(
+    AppLocalizations l10n,
+    CalendarOwner owner,
+    CalendarEventDraft draft,
+  ) async {
+    if (!_notifier.isCurrentOwner(owner)) return;
+    final stored = draft.original!;
+    if (_current(_owner)) {
+      final key = calendarEditorKey(stored.id);
+      // Opened again meanwhile, that form takes what was typed in this one.
+      final open = _editors[key];
+      final editor =
+          open ??
+          _Editor(key, _ref.read(settingsControllerProvider).controlsQueued);
+      _editors[key] = editor
+        ..draft = draft
+        ..opened = CalendarEventDraft.edit(stored, zone: _zone)
+        ..error = null;
+      await _drawEditor(l10n, editor);
+      if (open != null) return;
+      if (await _surface.openDetail(calendarEditorPageId(key))) return;
+      _editors.remove(key);
+    }
+    if (!await NativeSheetBridge.instance.dismissSettings()) return;
+    final context = NavigationService.context;
+    if (context == null ||
+        !context.mounted ||
+        !_notifier.isCurrentOwner(owner)) {
+      return;
+    }
+    await showCalendarEventEditor(
+      context,
+      owner: owner,
+      event: stored,
+      draft: draft,
+    );
   }
 
   // -- Adding people -------------------------------------------------------
