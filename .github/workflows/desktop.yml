@@ -510,11 +510,11 @@ jobs:
         run: >-
           cargo clippy -p conduit-desktop -p conduit-gallery
           --test a11y --test chat_a11y --test shell_a11y --test web_media --test chart_page
-          --test artifact_page
+          --test artifact_page --test plain_http
           --features conduit-desktop/harness --locked -- -D warnings
       # Run every test suite that actually executes under CONDUIT_SKIP_UI_TESTS=1
       # in one workspace invocation so Cargo unifies features once (avoiding
-      # recompiling GPUI per crate), while skipping the 6 UI-skipped integration
+      # recompiling GPUI per crate), while skipping the 7 UI-skipped integration
       # tests (Clippy above already type-checks and lints them).
       - name: Run workspace unit and integration tests
         shell: bash

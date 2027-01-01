@@ -348,6 +348,7 @@ mod mac {
     use wry::WebViewExtMacOS as _;
 
     use super::{PAGE, PAGE_URL, SCHEME};
+    use crate::views::chat::held_page::{self, HeldPage};
 
     /// NSActivityUserInitiated | NSActivityLatencyCritical: the call's
     /// messages pass through this process, which must not nap.
@@ -369,6 +370,7 @@ mod mac {
     pub struct Host {
         window: Retained<NSWindow>,
         pub webview: wry::WebView,
+        _page: HeldPage<held_page::Web>,
         /// The microphone, for this page alone (`shell::web_media`).
         _call_page: crate::shell::web_media::CallPage,
         activity: Option<Retained<AnyObject>>,
@@ -457,13 +459,12 @@ mod mac {
                 .with_initialization_script(script)
                 .with_navigation_handler(|url: String| url.starts_with(PAGE_URL))
                 .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
-                .with_ipc_handler(move |request| on_message(request.into_body()))
-                .with_url(PAGE_URL);
+                .with_ipc_handler(move |request| on_message(request.into_body()));
             let parent = Parent(NonNull::new(raw).ok_or("no content view")?);
             let webview = builder.build_as_child(&parent).map_err(|e| e.to_string())?;
-            // The app's media policy, under which this page alone may use
-            // the microphone (its main frame, at its own origin).
-            crate::shell::web_media::guard(&webview);
+            // The app's media policy is on it, under which this page alone may
+            // use the microphone (its main frame, at its own origin).
+            let page = crate::shell::web_gate::shut(&webview);
             let call_page = crate::shell::web_media::CallPage::register(&webview);
             let wk = webview.webview();
             let mut switches = vec![];
@@ -498,6 +499,7 @@ mod mac {
                 // No mDNS name is ever registered for a candidate.
                 set(&preferences, c"_setICECandidateFilteringEnabled:", false);
             }
+            page.go(PAGE_URL);
             log::info!("call peer: WebKit switches {switches:?}");
             if relayed {
                 log::info!("call peer: a stand-in call, on the loopback relay only");
@@ -512,6 +514,7 @@ mod mac {
             };
             Ok(Self {
                 window,
+                _page: page,
                 webview,
                 _call_page: call_page,
                 activity,

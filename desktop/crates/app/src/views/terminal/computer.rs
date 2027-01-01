@@ -148,6 +148,8 @@ pub struct ComputerWindow {
     can_forward: bool,
     tabs: Vec<ComputerTab>,
     webview: Entity<WebView>,
+    #[cfg(target_os = "macos")]
+    _page: crate::views::chat::held_page::HeldPage<crate::views::chat::held_page::Web>,
     /// The page has loaded: the viewer can start.
     loaded: bool,
     address: Entity<InputState>,
@@ -1132,11 +1134,11 @@ fn open_target(
                 }
             });
         let webview = cx.new(|cx| {
-            let webview =
-                WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
-            crate::shell::web_media::guard(webview.raw());
-            webview
+            WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS")
         });
+        #[cfg(target_os = "macos")]
+        let page = load_viewer(&webview, cx);
+        #[cfg(not(target_os = "macos"))]
         load_viewer(&webview, cx);
         let address = cx.new(|cx| InputState::new(window, cx));
         let shortcut = cx.new(|cx| InputState::new(window, cx));
@@ -1235,6 +1237,8 @@ fn open_target(
                 can_forward: false,
                 tabs: vec![],
                 webview,
+                #[cfg(target_os = "macos")]
+                _page: page,
                 loaded: false,
                 address,
                 shortcut,
@@ -1283,24 +1287,21 @@ fn chat_streaming(chat_id: &str, cx: &App) -> bool {
         .is_some_and(|s| s.chat_id() == chat_id && s.is_streaming())
 }
 
-/// Loads the viewer page with mobile's origin (`loadHTMLString:baseURL:`).
+/// Loads the viewer page with mobile's origin, through what this returns.
+#[cfg(target_os = "macos")]
+fn load_viewer(
+    webview: &Entity<WebView>,
+    cx: &App,
+) -> crate::views::chat::held_page::HeldPage<crate::views::chat::held_page::Web> {
+    let address = format!("{ORIGIN}/index.html");
+    let page = crate::shell::web_gate::shut_to(webview.read(cx).raw(), Some(&address), None);
+    page.load(&document());
+    page
+}
+
+#[cfg(not(target_os = "macos"))]
 fn load_viewer(webview: &Entity<WebView>, cx: &App) {
-    #[cfg(target_os = "macos")]
-    {
-        use objc2_foundation::{NSString, NSURL};
-        use wry::WebViewExtMacOS as _;
-        let view = webview.read(cx).raw().webview();
-        let html = NSString::from_str(&document());
-        let base = NSURL::URLWithString(&NSString::from_str(&format!("{ORIGIN}/index.html")));
-        // SAFETY: a plain WKWebView load on the main thread.
-        unsafe {
-            let _ = view.loadHTMLString_baseURL(&html, base.as_deref());
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = webview.read(cx).raw().load_html(&document());
-    }
+    crate::shell::web_gate::load(webview.read(cx).raw(), &document());
 }
 
 #[cfg(test)]
