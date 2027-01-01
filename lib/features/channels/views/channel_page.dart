@@ -3,7 +3,6 @@ import 'dart:developer' as developer;
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
-import 'package:conduit/shared/utils/locale_display_formatters.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -60,6 +59,7 @@ import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
 import '../widgets/channel_app_content.dart';
 import '../widgets/channel_composer.dart';
+import '../widgets/channel_sender_line.dart';
 import '../widgets/channel_form_dialog.dart';
 import '../widgets/channel_members_sheet.dart';
 import '../widgets/channel_message_content.dart';
