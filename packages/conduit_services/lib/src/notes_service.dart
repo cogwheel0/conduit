@@ -320,6 +320,9 @@ final class NotesService {
   final Map<(String?, String), Future<void>> _behind =
       <(String?, String), Future<void>>{};
 
+  /// What the windows show meanwhile of each of those ([_said]).
+  final _shownBehind = <(String?, String), String>{};
+
   /// Not on this device, and its server can't be asked: not a missing note.
   static RpcError _notReached(String id) => RpcError(
     code: ConduitErrorCodes.offline,
@@ -807,6 +810,7 @@ final class NotesService {
       throw _pageMissing(id, pageId);
     }
     if (saved != null) {
+      _savedMeanwhile(account, saved);
       _container.invalidate(noteByIdProvider(id));
       account.require('note $id was saved');
       final detail = _detail(saved, access, pageId: pageId, scope: scope);

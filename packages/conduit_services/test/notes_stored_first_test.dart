@@ -9,6 +9,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
+import 'package:conduit_core/features/notes/utils/note_quill_delta.dart';
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/models/note.dart';
@@ -247,6 +248,25 @@ void main() {
       expect(told, ['tides'], reason: 'told of what it shows');
     });
   }
+
+  test('a save made while the server is asked is no change of the '
+      'server\'s', () async {
+    final shown = (await notes.get('tides'))!;
+    await notes.save(
+      NoteSave(
+        id: 'tides',
+        title: 'Tides',
+        ops: quillOpsFromMarkdown('High at six sharp.'),
+        baseOps: shown.ops,
+        baseTitle: 'Tides',
+      ),
+    );
+    told.clear();
+    api.answer(note('High at six.'));
+    await pumpEventQueue();
+    expect(told, isEmpty);
+    expect((await notes.get('tides'))!.markdown, 'High at six sharp.');
+  });
 
   test('a stored note is shown to the account that the request names, and to '
       'no other', () async {
