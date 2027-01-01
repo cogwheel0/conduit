@@ -68,10 +68,7 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
 ) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final l10n = AppLocalizations.of(context)!;
-  final folderMachine = container.read(chatFolderMachineProvider);
-  final fixed = folderMachine != null && folderMachine.fixed
-      ? folderMachine
-      : null;
+  final fixed = container.read(chatMachineProvider);
 
   final (:servers, :list) = terminalChoices(
     container.read(terminalAvailableServersProvider),
@@ -142,7 +139,7 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
               id: '$_nativeServerActionPrefix${s.actionToken}',
               title: sanitizeUtf16(s.displayName),
               subtitle: fixed != null && fixed.explainsLockOn(s)
-                  ? l10n.folderMachineOnly(fixed.name)
+                  ? chatMachineNote(l10n, fixed)
                   : null,
               sfSymbol: s.isSystem
                   ? 'server.rack'
@@ -202,8 +199,7 @@ void _applyNativeTerminalControlsResult(
         .read(terminalAvailableServersProvider)
         .asData
         ?.value;
-    if (servers == null ||
-        container.read(chatFolderMachineProvider)?.fixed == true) {
+    if (servers == null || container.read(chatMachineProvider) != null) {
       return;
     }
     final server = terminalForAction(
@@ -249,10 +245,7 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
     );
     final selectedServer = selectedAsync.asData?.value;
     final controller = ref.read(terminalSelectionControllerProvider);
-    final folderMachine = ref.watch(chatFolderMachineProvider);
-    final fixed = folderMachine != null && folderMachine.fixed
-        ? folderMachine
-        : null;
+    final fixed = ref.watch(chatMachineProvider);
 
     final showServerPicker =
         list != TerminalListState.read || servers.length != 1;
@@ -287,7 +280,7 @@ class TerminalSidebarControlsSheet extends ConsumerWidget {
                   selectedServer: selectedServer,
                   fixedNote: fixed == null
                       ? null
-                      : l10n.folderMachineOnly(fixed.name),
+                      : chatMachineNote(l10n, fixed),
                   onChanged: (id) {
                     final server = servers.firstWhere(
                       (s) => s.selectionId == id,

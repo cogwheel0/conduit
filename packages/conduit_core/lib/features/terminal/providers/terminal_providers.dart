@@ -363,10 +363,6 @@ final class FolderMachine {
   /// per chat or per model (a template's `scope`) is only suggested.
   final bool fixed;
 
-  /// If a required machine is missing, explain the restriction on every row.
-  bool explainsLockOn(TerminalServerInfo server) =>
-      fixed && (selectionId == null || selectionId == server.selectionId);
-
   @override
   bool operator ==(Object other) =>
       other is FolderMachine &&
@@ -753,12 +749,10 @@ class TerminalSelectionController {
 
   /// Picks [server], or none, as [TerminalPicks.pick] does.
   Future<void> select(TerminalServerInfo? server) async {
-    // The server refuses any other machine for a chat in this folder.
+    // The chat's turns run on no other.
     bool refused() {
-      final folder = ref.read(chatFolderMachineProvider);
-      return folder != null &&
-          folder.fixed &&
-          server?.selectionId != folder.selectionId;
+      final held = ref.read(chatMachineProvider);
+      return held != null && server?.selectionId != held.selectionId;
     }
 
     if (refused()) return;

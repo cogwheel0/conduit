@@ -6,8 +6,11 @@ import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_port_preview.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 typedef _Row = Map<String, dynamic>;
@@ -109,6 +112,56 @@ void main() {
       ).equals(expected);
     });
   }
+
+  test("in a coding agent's chat no terminal but the agent's own can be chosen, "
+      'in a new one any can', () async {
+    TerminalServerInfo machine(String id) => TerminalServerInfo(
+      kind: TerminalServerKind.system,
+      selectionId: id,
+      baseUrl: Uri.parse('https://harbour.example/$id'),
+      systemServerId: id,
+    );
+    final desk = machine('desk');
+    final lab = machine('lab');
+    for (final (chat, choice, expected) in [
+      ('chat-tide', lab, 'desk'),
+      ('chat-tide', null, 'desk'),
+      (terminalPageScopeId, lab, 'lab'),
+      (terminalPageScopeId, null, null),
+    ]) {
+      final container = ProviderContainer(
+        overrides: [
+          selectedModelProvider.overrideWithValue(
+            const Model(id: 'agent:desk:claude-code:tide', name: 'Tide'),
+          ),
+          terminalSessionScopeIdProvider.overrideWithValue(chat),
+          chatFolderMachineProvider.overrideWithBuild((_, _) => null),
+          terminalAvailableServersProvider.overrideWith(
+            (_) async => [desk, lab],
+          ),
+          terminalServiceProvider.overrideWithValue(null),
+        ],
+      );
+      addTearDown(container.dispose);
+      final selected = container.read(selectedTerminalIdProvider.notifier);
+      final controller = container.read(terminalSelectionControllerProvider);
+
+      selected.set('desk');
+      await controller.select(choice);
+      check(
+        because: '${choice?.selectionId} in $chat',
+        container.read(selectedTerminalIdProvider),
+      ).equals(expected);
+
+      // Where it isn't the one chosen for chats, its own can be.
+      selected.set('lab');
+      await controller.select(desk);
+      check(
+        because: 'its own in $chat',
+        container.read(selectedTerminalIdProvider),
+      ).equals('desk');
+    }
+  });
 
   test("a folder's machine is taken as usable while nobody knows whether the "
       'server offers it', () {
