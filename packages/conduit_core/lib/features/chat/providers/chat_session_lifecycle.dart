@@ -154,6 +154,17 @@ Future<void> startNewHermesChat(dynamic ref) async {
       .set(hermesSyntheticModel(name: ref.read(hermesConfigProvider).name));
 }
 
+/// Opens [chat], a Hermes session's, on [model], which counts as picked by hand in
+/// it: no default restored meanwhile takes its place. Only once it is open, as a
+/// pick is the open chat's: the one that is left keeps its own.
+void openHermesChat(ChatModelRead read, Conversation chat, Model model) {
+  // Before the model: it would choose another new chat's box to leave.
+  read(draftBoxesProvider).opening(chat);
+  read(selectedModelProvider.notifier).show(model);
+  read(activeConversationProvider.notifier).set(chat);
+  read(isManualModelSelectionProvider.notifier).set(true);
+}
+
 /// Selects the model a new chat starts on: the saved default of the folder it
 /// goes in ([restoreFolderDraftModel]), else the user's own.
 Future<void> restoreNewChatModel(

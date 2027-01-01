@@ -1344,7 +1344,7 @@
   },
   "agentMachineOnly": "Этот агент работает на {machine}",
   "@agentMachineOnly": {
-    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
     "placeholders": {
       "machine": {
         "type": "String",
@@ -1486,6 +1486,7 @@
   "channelLeave": "Покинуть канал",
   "channelDelete": "Удалить канал",
   "channelLeaveRefused": "Conduit не удалось покинуть «{channel}». Попробуйте ещё раз.",
+  "deleteRefused": "Conduit не удалось удалить «{name}». Попробуйте ещё раз.",
   "channelDeleteRefused": "Conduit не удалось удалить «{channel}». Попробуйте ещё раз.",
   "channelEdit": "Редактировать канал",
   "channelDeleteConfirm": "Удалить этот канал? Это действие нельзя отменить.",
@@ -2604,10 +2605,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Модель удалена.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Новая база знаний",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2631,10 +2628,6 @@
   "workspaceKnowledgeSaveFailed": "Не удалось сохранить базу знаний.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "База знаний удалена.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Удалить базу знаний",
   "@workspaceKnowledgeDelete": {
@@ -2970,10 +2963,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Промпт удалён",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Промпт сохранён",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3163,10 +3152,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Навык удалён",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Импортировать навыки",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3207,7 +3192,6 @@
   "workspaceToolContentRequired": "Перед сохранением добавьте исходный код на Python.",
   "workspaceToolWarning": "Инструменты выполняют на сервере произвольный код на Python. Добавляйте код только из надёжных источников.",
   "workspaceToolSaved": "Инструмент сохранён",
-  "workspaceToolDeleted": "Инструмент удалён",
   "workspaceToolSaveFailed": "Не удалось сохранить инструмент.",
   "workspaceToolManageAccess": "Управление доступом",
   "workspaceToolClone": "Дублировать",
@@ -3806,8 +3790,6 @@
   "hermesJobUpdated": "Запланированное задание обновлено.",
   "hermesJobDeleteTitle": "Удалить задание",
   "hermesJobDeleteMessage": "Удалить это запланированное задание? Это действие нельзя отменить.",
-  "hermesJobDeleteFailed": "Не удалось удалить запланированное задание.",
-  "hermesJobDeleted": "Запланированное задание удалено.",
   "hermesJobEditorEditTitle": "Изменить задание",
   "hermesJobNameHint": "Ежедневная сводка",
   "hermesJobPromptLabel": "Запрос",
@@ -4063,10 +4045,12 @@
   "personalToolSettingsOwnerChanged": "Учётная запись изменилась, поэтому ничего не сохранено. Откройте настройки снова, чтобы продолжить.",
   "personalToolSettingsInvalid": "Сервер не принял эти значения.",
   "noteReadOnlyNotice": "Эта заметка доступна только для чтения. Вы можете читать её, но не изменять.",
+  "folderChangeRefused": "Сервер не принял изменение папки «{folder}», поэтому там оно не сохранено.",
   "chatChangeRefused": "Сервер не принял изменение чата «{title}», поэтому там оно не сохранено.",
   "chatMoveRefused": "Сервер не переместил чат «{title}». Чат снова там, где был.",
   "chatDeleteRefused": "Сервер не удалил чат «{title}». Чат снова в списке ваших чатов.",
   "chatGoneFromServer": "Чата «{title}» больше нет на сервере, поэтому изменение там не сохранено.",
+  "folderChangesRefused": "Сервер не принял изменения в нескольких папках.",
   "chatChangesRefused": "Сервер не принял изменения в нескольких чатах.",
   "noteDeleteRefused": "Conduit не удалось удалить «{title}». Удалить заметку могут только те, кто может её редактировать.",
   "notePages": "Страницы",
@@ -4304,6 +4288,7 @@
   "calendarRsvpDeclined": "Не пойду",
   "calendarRsvpPending": "Ответа пока нет",
   "calendarRsvpFailed": "Не удалось отправить ответ.",
+  "calendarRsvpRefused": "Conduit не удалось отправить ваш ответ на «{name}». Попробуйте ещё раз.",
   "calendarEventEdit": "Изменить",
   "calendarEventEditSeries": "Изменить серию",
   "calendarEventDelete": "Удалить",
@@ -4956,6 +4941,10 @@
   "libreChatMcpConnect": "Подключить в LibreChat",
   "libreChatApprovalRun": "Разрешить запуск {tool}?",
   "libreChatQuestionProgress": "Вопрос {current} из {total}",
+  "promptAnswerSending": "Отправка ответа…",
+  "promptAnswerUnsure": "Подтверждение не пришло. Неизвестно, дошёл ли ваш ответ.",
+  "promptAnswerCountsOnce": "Вы можете отправить тот же ответ ещё раз. Он учитывается только один раз.",
+  "promptAnswerSendAgain": "Отправить ещё раз",
   "libreChatAnswerFailed": "Не удалось отправить ответ. Попробуйте ещё раз.",
   "libreChatApprovalRespond": "Ответить",
   "libreChatApprovalArguments": "Аргументы (JSON)",
@@ -4997,6 +4986,7 @@
   "hermesBranchFromHere": "Ответвить отсюда",
   "hermesBranchFailed": "Не удалось создать ответвление этого чата. Повторите попытку.",
   "hermesUndoLastTurn": "Отменить последний обмен",
+  "hermesUndoingLastTurn": "Отмена…",
   "hermesUndoLastTurnDone": "Последний обмен отменён.",
   "hermesUndoLastTurnFailed": "Не удалось отменить последний обмен. Повторите попытку.",
   "hermesArchivedLoadError": "Не удалось загрузить архивные чаты.",

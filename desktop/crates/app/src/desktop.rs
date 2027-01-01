@@ -1574,7 +1574,7 @@ pub fn routed_notifications(cx: &App) -> Vec<Routed> {
 /// A Hermes session's chat (`local:hermes_<id>`) as the sidebar names it:
 /// a Bot Chat by its bot, as its header does, else the session's row
 /// title. None for any other chat, and while neither list knows it.
-fn hermes_chat_title(
+pub(crate) fn hermes_chat_title(
     chat_id: &str,
     areas: &crate::stores::areas::AreasStore,
     rooms: &crate::stores::hermes_rooms::HermesRoomsStore,

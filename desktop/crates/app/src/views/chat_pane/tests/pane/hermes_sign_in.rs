@@ -1,6 +1,10 @@
 //! Signing in at Hermes again from the chat.
 
+use gpui_kit::{Context, Window};
+
 use super::*;
+use crate::stores::chat::BusyMode;
+use crate::stores::rpc::fake::Hold;
 use crate::views::hermes_sign_in;
 
 const CHAT: &str = "local:hermes_s1";
@@ -285,22 +289,149 @@ fn a_bot_and_a_room_offer_the_sign_in(cx: &mut TestAppContext) {
     assert_eq!(failed(vcx), None);
 }
 
-/// `/compress` that came to nothing is told under the chat's own connection.
+/// What an open Hermes chat asked its gateway: pressed, with its answer held.
+type Press = fn(&FakeDaemon, &Entity<ChatPane>, &mut VisualTestContext) -> Hold;
+
+/// `press` on the pane, its `M` held. No answer was given: refused.
+fn held<M: conduit_protocol::RpcMethod>(
+    daemon: &FakeDaemon,
+    pane: &Entity<ChatPane>,
+    vcx: &mut VisualTestContext,
+    press: impl FnOnce(&mut ChatPane, &mut Window, &mut Context<ChatPane>),
+) -> Hold {
+    let answer = daemon.hold::<M>();
+    pane.update_in(vcx, press);
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<M>().len(), 1, "asked");
+    answer
+}
+
+const WORK: [(&str, Press); 10] = [
+    ("/compress", |d, pane, vcx| {
+        held::<methods::HermesContextCompact>(d, pane, vcx, |p, window, cx| {
+            p.compress(CHAT.into(), String::new(), None, window, cx)
+        })
+    }),
+    ("/btw", |d, pane, vcx| {
+        held::<methods::HermesWorkAsk>(d, pane, vcx, |p, window, cx| {
+            assert!(p.run_hermes_command("/btw Which quay?", window, cx))
+        })
+    }),
+    ("steer", |d, pane, vcx| {
+        held::<methods::TurnsSteer>(d, pane, vcx, |p, window, cx| {
+            p.steer_text_as_typed("And the quay?".into(), vec![], BusyMode::Steer, window, cx)
+        })
+    }),
+    ("a side task put away", |d, pane, vcx| {
+        held::<methods::HermesWorkDismiss>(d, pane, vcx, |p, _, cx| {
+            let hermes = p.hermes_shown(cx).unwrap().1;
+            p.dismiss_side_task(&hermes, "b1", cx)
+        })
+    }),
+    ("a waiting message taken out", |d, pane, vcx| {
+        held::<methods::HermesWorkRemoveQueued>(d, pane, vcx, |p, _, cx| {
+            p.remove_hermes_queued("adm-2", cx)
+        })
+    }),
+    ("a waiting message not changed", |d, pane, vcx| {
+        held::<methods::HermesWorkEditQueued>(d, pane, vcx, edits)
+    }),
+    ("one changed, or not", |d, pane, vcx| {
+        d.returns::<methods::HermesWorkEditQueued>(
+            serde_json::from_value(serde_json::json!({"outcome": "unknown", "editId": "e1"}))
+                .unwrap(),
+        );
+        held::<methods::HermesWorkEditQueued>(d, pane, vcx, edits)
+    }),
+    ("one changed too late", |d, pane, vcx| {
+        d.returns::<methods::HermesWorkEditQueued>(
+            serde_json::from_value(serde_json::json!({"outcome": "gone"})).unwrap(),
+        );
+        held::<methods::HermesWorkEditQueued>(d, pane, vcx, edits)
+    }),
+    ("the chat exported", |d, pane, vcx| {
+        held::<methods::ChatsExport>(d, pane, vcx, |p, window, cx| {
+            crate::install_state_for_test(p.stores.clone(), cx);
+            use crate::views::chat::export::{ExportKind, export};
+            export(CHAT.into(), ExportKind::Transcript, window, cx)
+        })
+    }),
+    ("an answer asked for again", |d, pane, vcx| {
+        held::<methods::TurnsRegenerate>(d, pane, vcx, |p, _, cx| {
+            let store = p.chat.as_ref().unwrap().store.clone();
+            store.update(cx, |s, cx| s.regenerate_whole("a1", None, cx))
+        })
+    }),
+];
+
+fn edits(p: &mut ChatPane, window: &mut Window, cx: &mut Context<ChatPane>) {
+    p.edit_hermes_queued("adm-2", "Ferry times", window, cx);
+    p.hermes_queue_edits[CHAT]
+        .input
+        .clone()
+        .update(cx, |i, cx| i.set_value("Evening ferry times", window, cx));
+    p.save_hermes_queue_edit(window, cx);
+}
+
+/// What a Hermes chat asked of its gateway is told under that one's connection alone.
 #[gpui_kit::test]
-fn a_failed_compress_is_told_under_its_own_connection(cx: &mut TestAppContext) {
-    use crate::views::sheet::bench::{LEAVING, wrongly_told};
+fn a_chats_own_work_is_told_under_its_own_connection(cx: &mut TestAppContext) {
+    use crate::views::sheet::bench::{LEAVING, hermes, wrongly_told};
     let mut wrong = vec![];
-    for leaving in LEAVING {
-        let (daemon, stores, pane, vcx) = bench(cx);
-        wrong.extend(wrongly_told(&daemon, &stores, leaving, vcx, |vcx| {
-            let answer = daemon.hold::<methods::HermesContextCompact>();
-            pane.update_in(vcx, |p, window, cx| {
-                p.compress(CHAT.into(), String::new(), None, window, cx)
+    for (what, press) in WORK {
+        for leaving in LEAVING {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            daemon.on::<methods::HermesCatalog>(|_| {
+                Ok(serde_json::json!({"commands": [{"name": "btw", "action": "btw"}]}))
             });
+            // As in the app: a switch closes the chats of the connection left.
+            vcx.update(|_, cx| crate::stores::hermes_admin::follow_pages(&stores, cx));
+            open_chat(&daemon, &stores, vcx);
+            // Opened again, under the one it is asked of.
+            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
             vcx.run_until_parked();
-            assert_eq!(daemon.calls::<methods::HermesContextCompact>().len(), 1);
-            answer
-        }));
+            daemon.returns::<methods::HermesConnectionsList>(hermes("a"));
+            (stores.hermes_admin).update(vcx, |a, cx| a.adopt_connections(hermes("a"), cx));
+            stores.navigation.update(vcx, |n, cx| n.open(CHAT, cx));
+            vcx.run_until_parked();
+            let found = wrongly_told(&daemon, &stores, leaving, vcx, |vcx| {
+                press(&daemon, &pane, vcx)
+            });
+            wrong.extend(found.map(|found| format!("{what}, {found}")));
+        }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A chat of another connection that a window still shows can be asked for more: what
+/// fails there is told, whichever connection is in use, and once a switch has ended.
+#[gpui_kit::test]
+fn a_press_in_another_connections_chat_is_told(cx: &mut TestAppContext) {
+    use crate::views::sheet::bench::hermes;
+    use methods::HermesConnectionsActivate;
+    for switches in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        open_chat(&daemon, &stores, vcx);
+        (stores.hermes_admin).update(vcx, |a, cx| a.adopt_connections(hermes("b"), cx));
+        vcx.run_until_parked();
+        assert!(pane.read_with(vcx, |p, _| p.chat.is_some()), "still shown");
+        let refusal = held::<methods::TurnsRegenerate>(&daemon, &pane, vcx, |p, _, cx| {
+            let store = p.chat.as_ref().unwrap().store.clone();
+            store.update(cx, |s, cx| s.regenerate_whole("a1", None, cx))
+        });
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        let told = |vcx: &mut VisualTestContext| {
+            vcx.run_until_parked();
+            stores.toasts.read_with(vcx, |t, _| t.toasts.len())
+        };
+        daemon.once::<HermesConnectionsActivate>(Ok(hermes("a")));
+        let switch = daemon.hold::<HermesConnectionsActivate>();
+        if switches {
+            vcx.update(|_, cx| crate::stores::hermes_admin::activate(&stores, "a", cx));
+        }
+        drop(refusal);
+        assert_eq!(told(vcx), usize::from(!switches), "switches {switches}");
+        drop(switch);
+        assert_eq!(told(vcx), 1, "switches {switches}");
+    }
 }

@@ -15,7 +15,9 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
-import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart' show restoreHermesDesktopRunningMessage;
+import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
+    show hermesMessagesToChatMessages, restoreHermesDesktopRunningMessage;
+import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart' show kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -47,6 +49,7 @@ import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 part 'hermes_desktop_authority.dart';
+part 'hermes_next_turn_cases.dart';
 part 'hermes_own_turn_cases.dart';
 part 'hermes_sent_turn_cases.dart';
 part 'hermes_started_turn_cases.dart';
@@ -269,6 +272,8 @@ void main() {
       check(creates.last['request_id']).equals(creates.first['request_id']);
     },
   );
+
+  group('the next turn:', _nextTurnCases);
 
   group('a turn', () {
     late _Authority gateway;
@@ -1738,7 +1743,7 @@ void main() {
           answers: {'q0': answer},
         );
 
-        await check(give('none')).throws<HermesDesktopRpcException>();
+        await check(give('none')).throws<HermesDecisionAnswerUncertain>();
         await _settle();
         await check(give('none')).throws<HermesDecisionAlreadySettled>();
         check(asked).equals(wire == 'unlisted' ? 1 : 2);
@@ -2967,8 +2972,9 @@ void main() {
       gateway.incoming.addError(StateError('dropped'));
 
       check(await changed).equals('local-1');
-      check(service.queuedTurnsFor('local-1')).isNull();
+      check(service.queueIsListed('local-1')).isFalse();
       check(await service.readQueue('local-1')).isNotNull().length.equals(1);
+      check(service.queueIsListed('local-1')).isTrue();
     });
 
     test('an edit replaces the turn under its own submission id', () async {

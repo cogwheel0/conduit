@@ -39,7 +39,8 @@ extension _TurnSteer on TurnsService {
                 ? HermesBusyTurnAction.steer
                 : HermesBusyTurnAction.sendNext,
             text: text,
-            localStreaming: session.scope.isStreaming,
+            // A question can be on its way with no answer's place yet.
+            localStreaming: session.scope.isStreaming || session.claims > 0,
             onTaken: () => taken = true,
           );
       return SteerResult(accepted: taken);

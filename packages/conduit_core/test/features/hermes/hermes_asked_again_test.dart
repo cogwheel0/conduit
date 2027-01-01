@@ -11,6 +11,7 @@ import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
     show regenerateHistoricalMessageById;
+import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -50,8 +51,11 @@ import 'package:test/test.dart';
 import 'support/edit_gateway.dart';
 
 part 'hermes_asked_again_chat.dart';
+part 'hermes_message_behind_cut_cases.dart';
 
 void main() {
+  _messagesBehindACut();
+
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 

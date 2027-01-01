@@ -77,6 +77,13 @@ final class FakeHermesServer {
   /// Run (once) when `/v1/capabilities` is asked, before it is answered.
   Future<void> Function()? onCapabilities;
 
+  /// The status an answer to an approval is met with, as by a proxy that gave up
+  /// on Hermes: nothing says whether it arrived.
+  int? approvalLost;
+
+  /// What an approval names itself by, as Hermes does from v0.22.1 on.
+  int? approvalGeneration;
+
   /// Run (once) when the sessions are listed, before they are.
   void Function()? onSessionList;
 
@@ -428,6 +435,7 @@ final class FakeHermesServer {
       if (segments.length == 4 && segments[3] == 'approval') {
         final answer = await body();
         approvals.add(answer);
+        if (approvalLost case final status?) return json(null, status);
         _waiting.remove(runId)?.complete(answer['choice'] != 'deny');
         return json(<String, dynamic>{'ok': true});
       }
@@ -614,6 +622,11 @@ final class FakeHermesServer {
         'event': 'approval.request',
         'command': 'rm -rf build',
         'description': description,
+        if (approvalGeneration case final generation?) ...{
+          'prompt_id': 'approval-$generation',
+          'execution_generation': generation,
+          'choices': const ['once', 'session', 'always', 'deny'],
+        },
       });
       _asks[runId] = (description) {
         send(const <String, dynamic>{'event': 'approval.responded'});

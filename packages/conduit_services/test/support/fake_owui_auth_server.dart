@@ -8,6 +8,7 @@ import 'package:conduit_core/testing/fake_open_webui_server.dart';
 import 'fake_owui_envelope_routes.dart';
 import 'fake_owui_note_routes.dart';
 
+part 'fake_owui_answers.dart';
 part 'fake_owui_chats.dart';
 part 'fake_owui_held_answers.dart';
 part 'fake_owui_sessions.dart';

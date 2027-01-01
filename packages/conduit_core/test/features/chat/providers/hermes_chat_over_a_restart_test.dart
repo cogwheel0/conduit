@@ -7,7 +7,9 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/sync_meta_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
@@ -96,6 +98,7 @@ final class _Api extends HermesApiService {
   final List<Object> later;
   final events = StreamController<HermesRunEvent>();
   final stopped = <String>[];
+  final sent = <String>[];
   var looks = 0;
 
   @override
@@ -112,7 +115,10 @@ final class _Api extends HermesApiService {
     String? previousResponseId,
     List<Map<String, dynamic>>? conversationHistory,
     CancelToken? cancelToken,
-  }) async => creates;
+  }) async {
+    sent.add(input);
+    return creates;
+  }
 
   /// The run that a message sent now becomes.
   String creates = 'run-1';
@@ -324,6 +330,37 @@ void main() {
     check(shown(app))
         .deepEquals([question, ('assistant', _whole, false, false)]);
     check(await kept()).isEmpty();
+  });
+
+  fakeTimeTest('a message queued behind it goes out as it ends, and is answered '
+      'below it', () async {
+    await endsMidAnswer();
+    final hermes = _Api([_running]);
+    final app = start(hermes);
+    opens(app);
+    app.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+    app.listen(chatDraftQueueProvider, (_, _) {});
+    await Future<void>.delayed(const Duration(minutes: 1));
+    check(
+      app.read(chatDraftQueueProvider.notifier).enqueue('And high tide?'),
+    ).isNotNull();
+    await Future<void>.delayed(const Duration(minutes: 1));
+    check(hermes.sent).isEmpty();
+
+    hermes.later
+      ..clear()
+      ..add(_done);
+    await Future<void>.delayed(const Duration(minutes: 1));
+    check(hermes.sent).deepEquals(['And high tide?']);
+    hermes.events.add(const HermesTokenDelta('At six'));
+    await Future<void>.delayed(const Duration(seconds: 1));
+    app.read(chatMessagesProvider.notifier).syncStreamingBuffer();
+    check(shown(app)).deepEquals([
+      question,
+      ('assistant', _whole, false, false),
+      ('user', 'And high tide?', false, false),
+      ('assistant', 'At six', true, false),
+    ]);
   });
 
   fakeTimeTest('one that ended while the chat was read is there, too', () async {

@@ -23,6 +23,7 @@ use conduit_protocol::{
 use gpui_kit::{AsyncApp, Context, EventEmitter, WeakEntity};
 use serde_json::Value;
 
+use super::hermes_admin::Opened;
 use super::rpc::Rpc;
 
 /// What a request's card shows. Server and agent text arrives as prose in
@@ -291,7 +292,7 @@ pub fn shown_with(request: &UiRequest, chat: Option<&str>) -> bool {
 }
 
 /// The chat `request` names, whether or not it shows with that one only.
-fn named_chat(request: &UiRequest) -> Option<&str> {
+pub fn named_chat(request: &UiRequest) -> Option<&str> {
     (request.detail.get("chatId").and_then(Value::as_str))
         .or_else(|| request.message_args.get("chatId").map(String::as_str))
         .filter(|id| !id.is_empty())
@@ -659,8 +660,9 @@ pub enum UiRequestsEvent {
     /// A request arrived (the window raises itself and announces it).
     Arrived(String),
     /// A Hermes question was answered elsewhere or expired before this
-    /// window's answer arrived: it was not sent.
-    HermesSettledElsewhere,
+    /// window's answer arrived: it was not sent. With the connection in use as it was
+    /// answered here.
+    HermesSettledElsewhere(Opened),
 }
 
 pub struct UiRequestsStore {
@@ -847,12 +849,13 @@ impl UiRequestsStore {
     /// `value` of a password, secret, reply or set-up card. The card stays
     /// (answering) until `ui.settled`; an answer that did not arrive leaves
     /// it to be given again, saying so. A password or secret is passed on
-    /// and not kept.
+    /// and not kept. `opened` is the connection in use.
     pub fn answer_hermes(
         &mut self,
         request_id: &str,
         answers: Vec<HermesClarifyAnswer>,
         value: Option<String>,
+        opened: Opened,
         cx: &mut Context<Self>,
     ) {
         // Settled (or never here): there is nothing to answer.
@@ -881,7 +884,7 @@ impl UiRequestsStore {
                     // `ui.settled` takes the card away.
                     Ok(r) if r.status == HermesDecisionStatus::Answered => {}
                     Ok(r) if r.status == HermesDecisionStatus::Settled => {
-                        cx.emit(UiRequestsEvent::HermesSettledElsewhere);
+                        cx.emit(UiRequestsEvent::HermesSettledElsewhere(opened));
                         s.on_settled(&id, cx);
                     }
                     Ok(_) => {
@@ -1303,7 +1306,13 @@ mod tests {
         let store = cx.new(|_| UiRequestsStore::new(daemon.rpc()));
         store.update(cx, |s, cx| {
             s.on_request(request("s", UiRequestKind::HermesSecret, &[]), cx);
-            s.answer_hermes("s", vec![], Some("synthetic-value".into()), cx);
+            s.answer_hermes(
+                "s",
+                vec![],
+                Some("synthetic-value".into()),
+                Opened::default(),
+                cx,
+            );
         });
         cx.run_until_parked();
         // Not taken: the card stays, saying so, to be answered again.
@@ -1313,7 +1322,7 @@ mod tests {
             assert_eq!(s.queue.len(), 1);
         });
         store.update(cx, |s, cx| {
-            s.answer_hermes("s", vec![], Some("again".into()), cx)
+            s.answer_hermes("s", vec![], Some("again".into()), Opened::default(), cx)
         });
         cx.run_until_parked();
         store.read_with(cx, |s, _| {

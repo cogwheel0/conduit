@@ -538,11 +538,8 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
 
   String get _address => widget.address ?? webEmbedBaseUrl(widget.source);
 
-  /// Whether WebKit's content rules keep an offline page from the network.
-  /// `blockNetworkLoads` is Android's, and the page's policy does not stop
-  /// WebKit from connecting to a host for `<link rel="preconnect">`.
-  bool get _rulesHoldTheNetwork =>
-      widget.offline && !widget.anySite && webViewTakesHostRules;
+  /// The page, where the web view is given it.
+  String? _given;
 
   /// Whether the page is the app's answer to its own address
   /// ([heldPageAnswer]), rather than text given to the web view.
@@ -751,8 +748,17 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       });
     }
 
+    final String? given;
+    try {
+      given = webViewTakesHostRules ? _document() : null;
+    } on StateError {
+      _loadScheduled = false;
+      return _surfaceLoadError(requestId, const _EmbedLoadFailure());
+    }
+
     try {
       setState(() {
+        _given = given;
         _controller = null;
         _debugHasSeededController = false;
         _shouldRenderWebView = true;
@@ -781,7 +787,8 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       _controller = controller;
     }
     widget.channel?.listen(controller, Uri.parse(_address).origin);
-    if (_rulesHoldTheNetwork) return;
+    // Given with the web view: it waits for the rules.
+    if (webViewTakesHostRules) return;
 
     try {
       if (_isAnswered) {
@@ -790,34 +797,38 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
         );
         return;
       }
-      final remoteUri = _resolvedRemoteUri;
-      if (_isRemoteUrl && remoteUri == null) {
-        throw StateError('Invalid embed URL');
-      }
-      final document = widget.offline
-          ? widget.source
-          : remoteUri != null
-          ? _wrapRemoteDocument(
-              remoteUri,
-              fillAvailableHeight: widget.fillAvailableHeight,
-            )
-          : _wrapHtmlDocument(
-              widget.source,
-              argsText: widget.argsText,
-              fillAvailableHeight: widget.fillAvailableHeight,
-              dark: _dark,
-              serverRule: widget.serverRule ?? '',
-              asksToSend: widget.asks ? PageMessageAsker.script : null,
-            );
       final baseUrl = WebUri(_address);
       await controller.loadData(
-        data: document,
+        data: _document(),
         baseUrl: baseUrl,
         historyUrl: baseUrl,
       );
     } catch (_) {
       _surfaceLoadError(requestId, const _EmbedLoadFailure());
     }
+  }
+
+  /// The page as text. Throws for an address that is none.
+  String _document() {
+    final remoteUri = _resolvedRemoteUri;
+    if (_isRemoteUrl && remoteUri == null) {
+      throw StateError('Invalid embed URL');
+    }
+    return widget.offline
+        ? widget.source
+        : remoteUri != null
+        ? _wrapRemoteDocument(
+            remoteUri,
+            fillAvailableHeight: widget.fillAvailableHeight,
+          )
+        : _wrapHtmlDocument(
+            widget.source,
+            argsText: widget.argsText,
+            fillAvailableHeight: widget.fillAvailableHeight,
+            dark: _dark,
+            serverRule: widget.serverRule ?? '',
+            asksToSend: widget.asks ? PageMessageAsker.script : null,
+          );
   }
 
   Future<NavigationActionPolicy> _handleNavigationAction(
@@ -1185,7 +1196,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
         blockNetworkLoads: widget.offline && !_hasHosts,
         contentBlockers: widget.offline && !widget.anySite
             ? heldContentBlockers(hosts: widget.hosts)
-            : const [],
+            : shutContentBlockers(),
         // Android would clear the whole app's store for a private one.
         incognito:
             _hasHosts && defaultTargetPlatform != TargetPlatform.android,
@@ -1202,13 +1213,14 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
       // Not loaded from here as below: WebKit reads the rules first, and
       // a page given with the web view waits for them, or is not loaded
       // where they can't be set.
-      initialData: _rulesHoldTheNetwork
-          ? InAppWebViewInitialData(
-              data: widget.source,
-              baseUrl: WebUri(_address),
-              historyUrl: WebUri(_address),
-            )
-          : null,
+      initialData: switch (_given) {
+        final given? => InAppWebViewInitialData(
+          data: given,
+          baseUrl: WebUri(_address),
+          historyUrl: WebUri(_address),
+        ),
+        null => null,
+      },
       onWebViewCreated: (controller) {
         if (!widget.fillAvailableHeight) {
           _touches.listen(controller);
@@ -1294,7 +1306,7 @@ class _WebContentFrameState extends State<WebContentFrame> with OpensLater {
             onPointerUp: _taps.up,
             child: HorizontalGestureExclusion(
               excludePrioritizedGestures: true,
-              child: widget.offline
+              child: widget.offline || webViewTakesHostRules
                   ? HeldWebViewTurn(
                       key: ValueKey<int>(requestId),
                       onTurn: () => _failUnlessLoading(requestId),

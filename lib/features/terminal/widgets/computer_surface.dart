@@ -12,6 +12,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../../../shared/widgets/held_web_view.dart';
+
 /// Starts the viewer page with its configuration once the bundled viewer
 /// is ready, with the page's latest visibility rather than the one the start
 /// was sent with: a hide that came before the viewer was ready must keep it
@@ -208,135 +210,139 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
         future: _document,
         builder: (context, snapshot) {
           if (!snapshot.hasData) return const SizedBox.expand();
-          return InAppWebView(
-            // Remote drags must not reach the chat's sidebar swipe recognizer.
-            gestureRecognizers: {
-              Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
-            },
-            initialData: InAppWebViewInitialData(
-              data: snapshot.requireData,
-              baseUrl: WebUri('$_origin/index.html'),
-            ),
-            initialSettings: InAppWebViewSettings(
-              javaScriptEnabled: true,
-              // Android incognito clears the process-wide cookie store. The relay
-              // keeps authentication outside WebView cookies on every platform.
-              incognito: defaultTargetPlatform != TargetPlatform.android,
-              cacheEnabled: false,
-              domStorageEnabled: false,
-              databaseEnabled: false,
-              sharedCookiesEnabled: false,
-              thirdPartyCookiesEnabled: false,
-              allowContentAccess: false,
-              allowFileAccess: false,
-              allowFileAccessFromFileURLs: false,
-              allowUniversalAccessFromFileURLs: false,
-              useShouldOverrideUrlLoading: true,
-              supportMultipleWindows: false,
-              javaScriptCanOpenWindowsAutomatically: false,
-              disableContextMenu: true,
-              allowsLinkPreview: false,
-              isInspectable: false,
-              transparentBackground: true,
-              allowsInlineMediaPlayback: true,
-              mediaPlaybackRequiresUserGesture: false,
-              javaScriptHandlersForMainFrameOnly: true,
-              javaScriptHandlersOriginAllowList: {_origin},
-            ),
-            onWebViewCreated: (web) {
-              _web = web;
-              widget.controller._web = web;
-              web.addJavaScriptHandler(
-                handlerName: 'computer',
-                callback: (JavaScriptHandlerFunctionData data) {
-                  if (!mounted ||
-                      !identical(web, widget.controller._web) ||
-                      !data.isMainFrame ||
-                      data.origin.toString() != _origin ||
-                      data.args.length != 1 ||
-                      data.args.first is! Map) {
+          return HeldWebViewTurn(
+            builder: (_, loading) => InAppWebView(
+              onLoadStart: (_, _) => loading(),
+              // Remote drags must not reach the chat's sidebar swipe recognizer.
+              gestureRecognizers: {
+                Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
+              },
+              initialData: InAppWebViewInitialData(
+                data: snapshot.requireData,
+                baseUrl: WebUri('$_origin/index.html'),
+              ),
+              initialSettings: InAppWebViewSettings(
+                javaScriptEnabled: true,
+                // Android incognito clears the process-wide cookie store. The relay
+                // keeps authentication outside WebView cookies on every platform.
+                incognito: defaultTargetPlatform != TargetPlatform.android,
+                cacheEnabled: false,
+                domStorageEnabled: false,
+                databaseEnabled: false,
+                sharedCookiesEnabled: false,
+                thirdPartyCookiesEnabled: false,
+                allowContentAccess: false,
+                allowFileAccess: false,
+                allowFileAccessFromFileURLs: false,
+                allowUniversalAccessFromFileURLs: false,
+                useShouldOverrideUrlLoading: true,
+                supportMultipleWindows: false,
+                javaScriptCanOpenWindowsAutomatically: false,
+                disableContextMenu: true,
+                allowsLinkPreview: false,
+                isInspectable: false,
+                transparentBackground: true,
+                contentBlockers: shutContentBlockers(),
+                allowsInlineMediaPlayback: true,
+                mediaPlaybackRequiresUserGesture: false,
+                javaScriptHandlersForMainFrameOnly: true,
+                javaScriptHandlersOriginAllowList: {_origin},
+              ),
+              onWebViewCreated: (web) {
+                _web = web;
+                widget.controller._web = web;
+                web.addJavaScriptHandler(
+                  handlerName: 'computer',
+                  callback: (JavaScriptHandlerFunctionData data) {
+                    if (!mounted ||
+                        !identical(web, widget.controller._web) ||
+                        !data.isMainFrame ||
+                        data.origin.toString() != _origin ||
+                        data.args.length != 1 ||
+                        data.args.first is! Map) {
+                      return null;
+                    }
+                    final message = Map<String, dynamic>.from(
+                      data.args.first as Map,
+                    );
+                    _logStatus(message);
+                    if (message['status'] == 'lost') {
+                      final code = message['code'];
+                      final attempt = message['attempt'];
+                      if (code is! int || attempt is! int) return null;
+                      return {
+                        'delayMs': computerRetryDelay(
+                          code,
+                          attempt,
+                        )?.inMilliseconds,
+                      };
+                    }
+                    widget.onState(message);
                     return null;
-                  }
-                  final message = Map<String, dynamic>.from(
-                    data.args.first as Map,
+                  },
+                );
+              },
+              // The view is the one [onWebViewCreated] gave: on iOS each
+              // callback is handed its own wrapper of it, so the one given
+              // here never matches the controller's by identity.
+              onLoadStop: (_, _) async {
+                _log('viewer-loaded', {'started': _started, 'mounted': mounted});
+                final web = _web;
+                if (_started || !mounted || web == null) return;
+                _started = true;
+                try {
+                  final relay = await ComputerSocketRelay.start(
+                    widget.connection,
                   );
-                  _logStatus(message);
-                  if (message['status'] == 'lost') {
-                    final code = message['code'];
-                    final attempt = message['attempt'];
-                    if (code is! int || attempt is! int) return null;
-                    return {
-                      'delayMs': computerRetryDelay(
-                        code,
-                        attempt,
-                      )?.inMilliseconds,
-                    };
+                  if (!mounted ||
+                      !context.mounted ||
+                      !identical(web, widget.controller._web)) {
+                    _log('relay-unused', {
+                      'mounted': mounted,
+                      'current': identical(web, widget.controller._web),
+                    });
+                    await relay.close();
+                    return;
                   }
-                  widget.onState(message);
-                  return null;
-                },
-              );
-            },
-            // The view is the one [onWebViewCreated] gave: on iOS each
-            // callback is handed its own wrapper of it, so the one given
-            // here never matches the controller's by identity.
-            onLoadStop: (_, _) async {
-              _log('viewer-loaded', {'started': _started, 'mounted': mounted});
-              final web = _web;
-              if (_started || !mounted || web == null) return;
-              _started = true;
-              try {
-                final relay = await ComputerSocketRelay.start(
-                  widget.connection,
-                );
-                if (!mounted ||
-                    !context.mounted ||
-                    !identical(web, widget.controller._web)) {
-                  _log('relay-unused', {
-                    'mounted': mounted,
-                    'current': identical(web, widget.controller._web),
+                  _log('relay-started');
+                  _relay = relay;
+                  final size = context.size;
+                  final config = widget.connection.toViewerConfig()
+                    ..['url'] = relay.streamUri.toString()
+                    ..['visible'] = widget.controller._visible
+                    ..['connectTimeoutMs'] =
+                        ComputerViewer.connectTimeout.inMilliseconds;
+                  if (size != null) {
+                    widget.controller._viewport =
+                        nextComputerViewport(
+                          sent: widget.controller._viewport,
+                          held: widget.holdViewport,
+                          width: size.width,
+                          height: size.height,
+                        ) ??
+                        widget.controller._viewport;
+                  }
+                  config['viewport'] = widget.controller._resolvedViewport();
+                  await web.evaluateJavascript(
+                    source: '($computerViewerStartScript)(${jsonEncode(config)})',
+                  );
+                  _log('viewer-start-sent', {'visible': config['visible']});
+                } catch (error) {
+                  _log('viewer-start-failed', {
+                    'errorType': error.runtimeType.toString(),
                   });
-                  await relay.close();
-                  return;
+                  if (mounted) widget.onState({'status': 'unavailable'});
                 }
-                _log('relay-started');
-                _relay = relay;
-                final size = context.size;
-                final config = widget.connection.toViewerConfig()
-                  ..['url'] = relay.streamUri.toString()
-                  ..['visible'] = widget.controller._visible
-                  ..['connectTimeoutMs'] =
-                      ComputerViewer.connectTimeout.inMilliseconds;
-                if (size != null) {
-                  widget.controller._viewport =
-                      nextComputerViewport(
-                        sent: widget.controller._viewport,
-                        held: widget.holdViewport,
-                        width: size.width,
-                        height: size.height,
-                      ) ??
-                      widget.controller._viewport;
-                }
-                config['viewport'] = widget.controller._resolvedViewport();
-                await web.evaluateJavascript(
-                  source: '($computerViewerStartScript)(${jsonEncode(config)})',
-                );
-                _log('viewer-start-sent', {'visible': config['visible']});
-              } catch (error) {
-                _log('viewer-start-failed', {
-                  'errorType': error.runtimeType.toString(),
-                });
-                if (mounted) widget.onState({'status': 'unavailable'});
-              }
-            },
-            shouldOverrideUrlLoading: (_, action) async =>
-                !_started &&
-                    action.request.url?.toString() == '$_origin/index.html'
-                ? NavigationActionPolicy.ALLOW
-                : NavigationActionPolicy.CANCEL,
-            onCreateWindow: (_, _) async => false,
-            onPermissionRequest: (_, _) async =>
-                PermissionResponse(action: PermissionResponseAction.DENY),
+              },
+              shouldOverrideUrlLoading: (_, action) async =>
+                  !_started &&
+                      action.request.url?.toString() == '$_origin/index.html'
+                  ? NavigationActionPolicy.ALLOW
+                  : NavigationActionPolicy.CANCEL,
+              onCreateWindow: (_, _) async => false,
+              onPermissionRequest: (_, _) async =>
+                  PermissionResponse(action: PermissionResponseAction.DENY),
+            ),
           );
         },
       );

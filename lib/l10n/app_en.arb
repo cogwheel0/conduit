@@ -3816,7 +3816,7 @@
   },
   "agentMachineOnly": "This agent runs on {machine}",
   "@agentMachineOnly": {
-    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
     "placeholders": {
       "machine": {
         "type": "String",
@@ -4116,6 +4116,15 @@
     "description": "Notice when the server did not leave a channel that was already taken off the list; the channel is in the list again.",
     "placeholders": {
       "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteRefused": "Conduit couldn't delete “{name}”. Try again.",
+  "@deleteRefused": {
+    "description": "Notice when the server did not delete something that was already taken off its list, such as a scheduled task or a prompt; it is in the list again.",
+    "placeholders": {
+      "name": {
         "type": "String"
       }
     }
@@ -6037,8 +6046,6 @@
   "@workspaceModelSaved": {"description":"Confirmation that the model was saved."},
   "workspaceModelSaveFailed": "The model could not be saved.",
   "@workspaceModelSaveFailed": {"description":"Error when saving the model fails."},
-  "workspaceModelDeleted": "Model deleted.",
-  "@workspaceModelDeleted": {"description":"Confirmation that the model was deleted."},
   "workspaceKnowledgeCreateTitle": "New Knowledge Base",
   "@workspaceKnowledgeCreateTitle": {"description":"Title of the create form for a new knowledge base."},
   "workspaceKnowledgeName": "Name",
@@ -6051,8 +6058,6 @@
   "@workspaceKnowledgeSaved": {"description":"Confirmation that the knowledge base was saved."},
   "workspaceKnowledgeSaveFailed": "The knowledge base could not be saved.",
   "@workspaceKnowledgeSaveFailed": {"description":"Error when saving a knowledge base fails."},
-  "workspaceKnowledgeDeleted": "Knowledge base deleted.",
-  "@workspaceKnowledgeDeleted": {"description":"Confirmation that the knowledge base was deleted."},
   "workspaceKnowledgeDelete": "Delete Knowledge Base",
   "@workspaceKnowledgeDelete": {"description":"Overflow action that deletes the knowledge base."},
   "workspaceKnowledgeDeleteConfirmMessage": "This permanently removes {name} and detaches its files.",
@@ -6205,8 +6210,6 @@
   "@workspacePromptDelete": {"description":"Overflow action that deletes a prompt."},
   "workspacePromptDeleteConfirmMessage": "\"{name}\" will be permanently deleted.",
   "@workspacePromptDeleteConfirmMessage": {"description":"Confirmation dialog body for deleting a prompt.","placeholders":{"name":{"type":"String"}}},
-  "workspacePromptDeleted": "Prompt deleted",
-  "@workspacePromptDeleted": {"description":"Confirmation that a prompt was deleted."},
   "workspacePromptSaved": "Prompt saved",
   "@workspacePromptSaved": {"description":"Confirmation that a prompt was saved."},
   "workspacePromptSaveFailed": "Couldn't save the prompt. Please try again.",
@@ -6299,8 +6302,6 @@
   "@workspaceSkillDelete": {"description":"Overflow action that deletes a skill."},
   "workspaceSkillDeleteConfirmMessage": "\"{name}\" will be permanently deleted.",
   "@workspaceSkillDeleteConfirmMessage": {"description":"Confirmation dialog body for deleting a skill.","placeholders":{"name":{"type":"String"}}},
-  "workspaceSkillDeleted": "Skill deleted",
-  "@workspaceSkillDeleted": {"description":"Confirmation that a skill was deleted."},
   "workspaceSkillImport": "Import Skills",
   "@workspaceSkillImport": {"description":"Title of the JSON skill import sheet."},
   "workspaceSkillImportMarkdown": "Import Markdown",
@@ -6345,8 +6346,6 @@
   "@workspaceToolWarning": {"description":"Security warning shown beneath the tool source editor."},
   "workspaceToolSaved": "Tool saved",
   "@workspaceToolSaved": {"description":"Confirmation that a tool was saved."},
-  "workspaceToolDeleted": "Tool deleted",
-  "@workspaceToolDeleted": {"description":"Confirmation that a tool was deleted."},
   "workspaceToolSaveFailed": "Couldn't save the tool.",
   "@workspaceToolSaveFailed": {"description":"Error shown when saving a tool fails."},
   "workspaceToolManageAccess": "Manage Access",
@@ -7291,14 +7290,6 @@
   "hermesJobDeleteMessage": "Delete this scheduled job? This cannot be undone.",
   "@hermesJobDeleteMessage": {
     "description": "Confirmation body for deleting a Hermes scheduled job."
-  },
-  "hermesJobDeleteFailed": "Could not delete scheduled job.",
-  "@hermesJobDeleteFailed": {
-    "description": "Error shown when deleting a Hermes scheduled job fails."
-  },
-  "hermesJobDeleted": "Scheduled job deleted.",
-  "@hermesJobDeleted": {
-    "description": "Success message after deleting a Hermes scheduled job."
   },
   "hermesJobEditorEditTitle": "Edit Job",
   "@hermesJobEditorEditTitle": {
@@ -8640,6 +8631,13 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
+  "folderChangeRefused": "Your server didn't accept the change to the folder “{folder}”, so it isn't saved there.",
+  "@folderChangeRefused": {
+    "description": "Notice when the server refused a change of a folder: its system prompt, its models or its knowledge. The folder is as the server has it again. On the Mac its button opens Folder Settings with what was written, where the sentence stands too.",
+    "placeholders": {
+      "folder": {"type": "String"}
+    }
+  },
   "chatChangeRefused": "Your server didn't accept the change to “{title}”, so it isn't saved there.",
   "@chatChangeRefused": {
     "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
@@ -8667,6 +8665,10 @@
     "placeholders": {
       "title": {"type": "String"}
     }
+  },
+  "folderChangesRefused": "Your server didn't accept changes to several folders.",
+  "@folderChangesRefused": {
+    "description": "One notice in place of many, when the server refused changes to more than three folders at once."
   },
   "chatChangesRefused": "Your server didn't accept changes to several chats.",
   "@chatChangesRefused": {
@@ -9227,6 +9229,13 @@
   "@calendarRsvpPending": {"description": "Shown when an invited person has not answered yet."},
   "calendarRsvpFailed": "Could not send your response.",
   "@calendarRsvpFailed": {"description": "Shown when answering an invitation fails."},
+  "calendarRsvpRefused": "Conduit couldn't send your answer to “{name}”. Try again.",
+  "@calendarRsvpRefused": {
+    "description": "Notice when the server did not take the answer to an invitation, once the event is no longer shown.",
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "calendarEventEdit": "Edit",
   "@calendarEventEdit": {"description": "Button that edits an event."},
   "calendarEventEditSeries": "Edit Series",
@@ -11257,6 +11266,22 @@
       }
     }
   },
+  "promptAnswerSending": "Sending your answer…",
+  "@promptAnswerSending": {
+    "description": "On the card of a question or an approval, below the answer just given, until the server has taken it."
+  },
+  "promptAnswerUnsure": "No confirmation came back. Your answer may or may not have arrived.",
+  "@promptAnswerUnsure": {
+    "description": "On the card of a question or an approval, below the answer given: the connection ended before the server said that it has it."
+  },
+  "promptAnswerCountsOnce": "You can send the same answer again. It counts only once.",
+  "@promptAnswerCountsOnce": {
+    "description": "After promptAnswerUnsure, above the button promptAnswerSendAgain."
+  },
+  "promptAnswerSendAgain": "Send Again",
+  "@promptAnswerSendAgain": {
+    "description": "Button under promptAnswerCountsOnce: sends the very same answer once more."
+  },
   "libreChatAnswerFailed": "Couldn't send your answer. Try again.",
   "@libreChatAnswerFailed": {
     "description": "Shown when answering a LibreChat approval or question didn't reach the server."
@@ -11435,6 +11460,10 @@
   "hermesUndoLastTurn": "Undo Last Turn",
   "@hermesUndoLastTurn": {
     "description": "Hermes reply menu action that removes the last message and its reply from the chat and from the Hermes server."
+  },
+  "hermesUndoingLastTurn": "Undoing…",
+  "@hermesUndoingLastTurn": {
+    "description": "Notice while Hermes undoes the chat's last turn, after Undo Last Turn. hermesUndoLastTurnDone follows it. Use the verb of hermesUndoLastTurn."
   },
   "hermesUndoLastTurnDone": "Last turn undone.",
   "@hermesUndoLastTurnDone": {

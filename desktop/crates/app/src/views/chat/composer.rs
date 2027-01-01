@@ -2855,9 +2855,9 @@ impl ChatComposer {
             .unwrap_or_default()
             .into_iter()
             .partition(|t| t.3);
-        // A chat whose folder fixes its machine (Open WebUI 0.13.5) runs
-        // there whatever the account selects: none can be chosen, and the
-        // folder's own shows as the chat's.
+        // A chat with a coding agent, or whose folder fixes its machine (Open
+        // WebUI 0.13.5), runs there whatever the account selects: none can be
+        // chosen, and that one shows as the chat's.
         let fixed = options.folder_terminal.clone();
         let lock = |list: Vec<(String, String, bool, bool)>| -> Vec<_> {
             list.into_iter()
@@ -2875,7 +2875,10 @@ impl ChatComposer {
             if let Some(f) = &fixed {
                 item(
                     rows,
-                    l10n.folder_machine_only(&f.name),
+                    match f.of_agent {
+                        true => l10n.agent_machine_only(&f.name),
+                        false => l10n.folder_machine_only(&f.name),
+                    },
                     true,
                     None,
                     ComposerMenu::Heading,

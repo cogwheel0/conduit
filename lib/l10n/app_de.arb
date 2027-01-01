@@ -1336,7 +1336,7 @@
   },
   "agentMachineOnly": "Dieser Agent läuft auf {machine}",
   "@agentMachineOnly": {
-    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
     "placeholders": {
       "machine": {
         "type": "String",
@@ -1478,6 +1478,7 @@
   "channelLeave": "Kanal verlassen",
   "channelDelete": "Kanal löschen",
   "channelLeaveRefused": "Conduit konnte „{channel}“ nicht verlassen. Versuche es noch einmal.",
+  "deleteRefused": "Conduit konnte „{name}“ nicht löschen. Versuche es noch einmal.",
   "channelDeleteRefused": "Conduit konnte „{channel}“ nicht löschen. Versuche es noch einmal.",
   "channelEdit": "Kanal bearbeiten",
   "channelDeleteConfirm": "Diesen Kanal löschen? Dies kann nicht rückgängig gemacht werden.",
@@ -2596,10 +2597,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Modell gelöscht.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Neue Wissensdatenbank",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2623,10 +2620,6 @@
   "workspaceKnowledgeSaveFailed": "Die Wissensdatenbank konnte nicht gespeichert werden.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Wissensdatenbank gelöscht.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Wissensdatenbank löschen",
   "@workspaceKnowledgeDelete": {
@@ -2962,10 +2955,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt gelöscht",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt gespeichert",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3155,10 +3144,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Skill gelöscht",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Skills importieren",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3199,7 +3184,6 @@
   "workspaceToolContentRequired": "Füge vor dem Speichern Python-Quellcode hinzu.",
   "workspaceToolWarning": "Werkzeuge führen beliebigen Python-Code auf dem Server aus. Füge nur Code aus vertrauenswürdigen Quellen hinzu.",
   "workspaceToolSaved": "Werkzeug gespeichert",
-  "workspaceToolDeleted": "Werkzeug gelöscht",
   "workspaceToolSaveFailed": "Das Werkzeug konnte nicht gespeichert werden.",
   "workspaceToolManageAccess": "Zugriff verwalten",
   "workspaceToolClone": "Duplizieren",
@@ -3746,10 +3730,8 @@
   "hermesJobCreateFailed": "Der geplante Job konnte nicht erstellt werden.",
   "hermesJobCreated": "Geplanter Job erstellt.",
   "hermesJobDelete": "Geplanten Job löschen",
-  "hermesJobDeleteFailed": "Der geplante Job konnte nicht gelöscht werden.",
   "hermesJobDeleteMessage": "Diesen geplanten Job löschen? Dies kann nicht rückgängig gemacht werden.",
   "hermesJobDeleteTitle": "Job löschen",
-  "hermesJobDeleted": "Geplanter Job gelöscht.",
   "hermesJobEdit": "Geplanten Job bearbeiten",
   "hermesJobEditorEditTitle": "Job bearbeiten",
   "hermesJobEmptyMessage": "Erstelle einen geplanten Job, um einen Prompt automatisch auszuführen.",
@@ -4026,10 +4008,12 @@
   "personalToolSettingsOwnerChanged": "Das angemeldete Konto hat sich geändert, daher wurde nichts gespeichert. Öffne die Einstellungen erneut, um fortzufahren.",
   "personalToolSettingsInvalid": "Der Server hat diese Werte nicht akzeptiert.",
   "noteReadOnlyNotice": "Diese Notiz ist schreibgeschützt. Du kannst sie lesen, aber nicht ändern.",
+  "folderChangeRefused": "Dein Server hat die Änderung am Ordner „{folder}“ nicht angenommen, daher ist sie dort nicht gespeichert.",
   "chatChangeRefused": "Dein Server hat die Änderung an „{title}“ nicht angenommen, daher ist sie dort nicht gespeichert.",
   "chatMoveRefused": "Dein Server hat „{title}“ nicht verschoben. Der Chat ist wieder dort, wo er war.",
   "chatDeleteRefused": "Dein Server hat „{title}“ nicht gelöscht. Der Chat ist wieder in deinen Chats.",
   "chatGoneFromServer": "„{title}“ ist nicht mehr auf deinem Server, deshalb wurde die Änderung dort nicht gespeichert.",
+  "folderChangesRefused": "Dein Server hat Änderungen an mehreren Ordnern nicht angenommen.",
   "chatChangesRefused": "Dein Server hat Änderungen an mehreren Chats nicht angenommen.",
   "noteDeleteRefused": "Conduit konnte „{title}“ nicht löschen. Löschen kann die Notiz nur, wer sie bearbeiten darf.",
   "notePages": "Seiten",
@@ -4267,6 +4251,7 @@
   "calendarRsvpDeclined": "Ich komme nicht",
   "calendarRsvpPending": "Noch keine Antwort",
   "calendarRsvpFailed": "Deine Antwort konnte nicht gesendet werden.",
+  "calendarRsvpRefused": "Conduit konnte deine Antwort auf „{name}“ nicht senden. Versuche es noch einmal.",
   "calendarEventEdit": "Bearbeiten",
   "calendarEventEditSeries": "Serie bearbeiten",
   "calendarEventDelete": "Löschen",
@@ -4919,6 +4904,10 @@
   "libreChatMcpConnect": "In LibreChat verbinden",
   "libreChatApprovalRun": "{tool} ausführen lassen?",
   "libreChatQuestionProgress": "Frage {current} von {total}",
+  "promptAnswerSending": "Deine Antwort wird gesendet…",
+  "promptAnswerUnsure": "Es kam keine Bestätigung zurück. Vielleicht ist deine Antwort angekommen, vielleicht nicht.",
+  "promptAnswerCountsOnce": "Du kannst dieselbe Antwort noch einmal senden. Sie zählt nur einmal.",
+  "promptAnswerSendAgain": "Erneut senden",
   "libreChatAnswerFailed": "Deine Antwort konnte nicht gesendet werden. Versuche es erneut.",
   "libreChatApprovalRespond": "Antworten",
   "libreChatApprovalArguments": "Argumente (JSON)",
@@ -4960,6 +4949,7 @@
   "hermesBranchFromHere": "Ab hier abzweigen",
   "hermesBranchFailed": "Von diesem Chat konnte nicht abgezweigt werden. Versuche es erneut.",
   "hermesUndoLastTurn": "Letzten Nachrichtenaustausch rückgängig machen",
+  "hermesUndoingLastTurn": "Wird rückgängig gemacht…",
   "hermesUndoLastTurnDone": "Letzter Nachrichtenaustausch rückgängig gemacht.",
   "hermesUndoLastTurnFailed": "Der letzte Nachrichtenaustausch konnte nicht rückgängig gemacht werden. Versuche es erneut.",
   "hermesArchivedLoadError": "Archivierte Chats konnten nicht geladen werden.",

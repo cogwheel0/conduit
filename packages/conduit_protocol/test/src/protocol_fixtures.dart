@@ -2905,6 +2905,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     refusal: ChatRefusalKind.moved,
     title: 'Tide tables',
   ),
+  'folderChangeRefused': const FolderChangeRefused(
+    name: 'Work',
+    change: FolderUpdate(id: 'folder-1', systemPrompt: 'Keep answers short.'),
+  ),
   'openChat': const OpenChat(chatId: 'chat-7c1f0b2a'),
   'openChatNew': const OpenChat(),
   'routeRemap': const RouteRemap(

@@ -3058,7 +3058,7 @@
   },
   "agentMachineOnly": "Tento agent běží na {machine}",
   "@agentMachineOnly": {
-    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
     "placeholders": {
       "machine": {
         "type": "String",
@@ -3225,6 +3225,7 @@
     "description": "Button label to delete a channel"
   },
   "channelLeaveRefused": "Conduit nemohl opustit „{channel}“. Zkuste to znovu.",
+  "deleteRefused": "Conduit nemohl smazat „{name}“. Zkuste to znovu.",
   "channelDeleteRefused": "Conduit nemohl smazat „{channel}“. Zkuste to znovu.",
   "channelEdit": "Upravit kanál",
   "@channelEdit": {
@@ -4740,10 +4741,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model byl smazán.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nová znalostní báze",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4767,10 +4764,6 @@
   "workspaceKnowledgeSaveFailed": "Znalostní bázi se nepodařilo uložit.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Znalostní báze byla smazána.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Smazat znalostní bázi",
   "@workspaceKnowledgeDelete": {
@@ -5106,10 +5099,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt byl smazán",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt byl uložen",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -5299,10 +5288,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Dovednost byla smazána",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importovat dovednosti",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -5343,7 +5328,6 @@
   "workspaceToolContentRequired": "Před uložením přidejte zdrojový kód Python.",
   "workspaceToolWarning": "Nástroje na serveru spouštějí libovolný kód Python. Přidávejte jen kód z důvěryhodných zdrojů.",
   "workspaceToolSaved": "Nástroj byl uložen",
-  "workspaceToolDeleted": "Nástroj byl smazán",
   "workspaceToolSaveFailed": "Nástroj se nepodařilo uložit.",
   "workspaceToolManageAccess": "Spravovat přístup",
   "workspaceToolClone": "Duplikovat",
@@ -5915,8 +5899,6 @@
   "hermesJobUpdated": "Naplánovaná úloha byla aktualizována.",
   "hermesJobDeleteTitle": "Smazat úlohu",
   "hermesJobDeleteMessage": "Smazat tuto naplánovanou úlohu? Tuto akci nelze vrátit zpět.",
-  "hermesJobDeleteFailed": "Naplánovanou úlohu se nepodařilo smazat.",
-  "hermesJobDeleted": "Naplánovaná úloha byla smazána.",
   "hermesJobEditorEditTitle": "Upravit úlohu",
   "hermesJobNameHint": "Denní souhrn",
   "hermesJobPromptLabel": "Pokyn",
@@ -6175,10 +6157,12 @@
   "personalToolSettingsOwnerChanged": "Přihlášený účet se změnil, proto se nic neuložilo. Znovu otevřete nastavení a pokračujte.",
   "personalToolSettingsInvalid": "Server tyto hodnoty nepřijal.",
   "noteReadOnlyNotice": "Tato poznámka je jen pro čtení. Můžete si ji přečíst, ale ne změnit.",
+  "folderChangeRefused": "Server nepřijal změnu složky „{folder}“, proto tam není uložena.",
   "chatChangeRefused": "Server nepřijal změnu chatu „{title}“, proto tam není uložena.",
   "chatMoveRefused": "Server nepřesunul chat „{title}“. Je zase tam, kde byl.",
   "chatDeleteRefused": "Server nesmazal chat „{title}“. Je zase mezi vašimi chaty.",
   "chatGoneFromServer": "Chat „{title}“ už na serveru není, proto se tam změna neuložila.",
+  "folderChangesRefused": "Server nepřijal změny několika složek.",
   "chatChangesRefused": "Server nepřijal změny několika chatů.",
   "noteDeleteRefused": "Conduit nemohl smazat „{title}“. Poznámku mohou smazat jen lidé, kteří ji mohou upravovat.",
   "notePages": "Stránky",
@@ -6416,6 +6400,7 @@
   "calendarRsvpDeclined": "Nezúčastním se",
   "calendarRsvpPending": "Zatím bez odpovědi",
   "calendarRsvpFailed": "Vaši odpověď se nepodařilo odeslat.",
+  "calendarRsvpRefused": "Conduit nemohl odeslat vaši odpověď na „{name}“. Zkuste to znovu.",
   "calendarEventEdit": "Upravit",
   "calendarEventEditSeries": "Upravit sérii",
   "calendarEventDelete": "Smazat",
@@ -7068,6 +7053,10 @@
   "libreChatMcpConnect": "Připojit v LibreChatu",
   "libreChatApprovalRun": "Povolit spuštění {tool}?",
   "libreChatQuestionProgress": "Otázka {current} z {total}",
+  "promptAnswerSending": "Odesílání odpovědi…",
+  "promptAnswerUnsure": "Nepřišlo žádné potvrzení. Vaše odpověď mohla, ale nemusela dorazit.",
+  "promptAnswerCountsOnce": "Stejnou odpověď můžete odeslat znovu. Počítá se jen jednou.",
+  "promptAnswerSendAgain": "Odeslat znovu",
   "libreChatAnswerFailed": "Odpověď se nepodařilo odeslat. Zkuste to znovu.",
   "libreChatApprovalRespond": "Odpovědět",
   "libreChatApprovalArguments": "Argumenty (JSON)",
@@ -7109,6 +7098,7 @@
   "hermesBranchFromHere": "Větvit odsud",
   "hermesBranchFailed": "Z tohoto chatu se nepodařilo vytvořit větev. Zkuste to znovu.",
   "hermesUndoLastTurn": "Vrátit poslední výměnu zpráv",
+  "hermesUndoingLastTurn": "Vracím…",
   "hermesUndoLastTurnDone": "Poslední výměna zpráv byla vrácena.",
   "hermesUndoLastTurnFailed": "Poslední výměnu zpráv se nepodařilo vrátit. Zkuste to znovu.",
   "hermesArchivedLoadError": "Archivované chaty se nepodařilo načíst.",

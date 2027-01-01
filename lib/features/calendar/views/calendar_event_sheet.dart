@@ -9,11 +9,11 @@ import 'package:conduit_core/features/calendar/calendar_draft.dart';
 import 'package:conduit_core/features/calendar/calendar_event_actions.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
-import 'package:conduit_core/ports/ui_request_port.dart';
-import 'package:conduit_core/providers/host_ports.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
@@ -147,10 +147,28 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     if (!state.canReply) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _error = null);
-    final refused = await _replies.follow(
-      _notifier.respond(state.shown, status, owner: widget.owner),
-    );
-    if (!mounted) return;
+    final (calendar, owner) = (_notifier, widget.owner);
+    final reply = calendar.respond(state.shown, status, owner: owner);
+    final answer = calendar.answersTo(state.shown.id);
+    bool isMeant() =>
+        calendar.isCurrentOwner(owner) &&
+        calendar.answersTo(state.shown.id) == answer;
+    // A sheet that closes is still there, and no longer read.
+    final route = ModalRoute.of(context);
+    final refused = await _replies.follow(reply);
+    if (!mounted || route?.isActive == false) {
+      if (refused == null || !isMeant()) return;
+      _tellOverTheApp(
+        calendarRefusedText(
+          l10n,
+          l10n.calendarRsvpRefused,
+          state.shown,
+          refused,
+        ),
+        isMeant,
+      );
+      return;
+    }
     setState(() {
       if (refused != null) {
         _error = calendarErrorText(
@@ -220,7 +238,6 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
     );
     if (!confirmed || !mounted || _state.busy || !_state.canEdit) return;
     final (calendar, owner) = (_notifier, widget.owner);
-    final notices = ref.read(uiRequestPortProvider);
     // Gone from the agenda at once, and this sheet with it.
     final deleted = calendar.deleteEvent(_event, owner: owner);
     Navigator.of(context).pop();
@@ -228,16 +245,29 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
       await deleted;
     } catch (error) {
       if (!calendar.isCurrentOwner(owner)) return;
-      notices.notify(
-        UiNoticeLevel.error,
+      _tellOverTheApp(
         calendarErrorText(
           l10n,
           error,
           fallback: l10n.calendarEventDeleteFailed,
         ),
-        whileMeant: () => calendar.isCurrentOwner(owner),
+        () => calendar.isCurrentOwner(owner),
       );
     }
+  }
+
+  /// Says why something was refused once this sheet has gone.
+  static void _tellOverTheApp(String message, bool Function() whileMeant) {
+    final context = NavigationService.context;
+    if (context == null || !context.mounted) return;
+    UiUtils.showMessage(
+      context,
+      message,
+      isError: true,
+      duration: const Duration(seconds: 4),
+      foreignWords: true,
+      whileMeant: whileMeant,
+    );
   }
 
   @override
