@@ -1479,7 +1479,7 @@ mod on_their_way;
 mod scroll;
 
 pub(crate) use answers::{answer_place, asked, field_place, field_refused, show_answers};
-pub use on_their_way::{hold_quit, quit_waits};
+pub use on_their_way::{hold_quit, holds_quit, make_way, quit_waits};
 pub use scroll::{reveal, scroll_to};
 
 /// A main window with stores for sheet tests, an account signed in.
