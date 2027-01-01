@@ -222,7 +222,10 @@ fn what_the_page_asked_for_ends_with_its_session(cx: &mut gpui_kit::TestAppConte
             files.update(vcx, |f, cx| f.open("0.h1".into(), "/srv".into(), cx));
             vcx.run_until_parked();
             if !shown {
-                files.update(vcx, |f, _| f.entries.clear());
+                files.update(vcx, |f, _| {
+                    f.entries.clear();
+                    f.listed.clear()
+                });
             }
             let began = vcx.update(|_, cx| InSession::now(&stores.accounts, cx));
             let error = conduit_daemon::protocol::error(code, "away");
@@ -255,7 +258,8 @@ fn what_the_page_asked_for_ends_with_its_session(cx: &mut gpui_kit::TestAppConte
                 Some(slow) => slow.release(),
                 None => files.update(vcx, |f, cx| {
                     let failed = !over(&began, &refused, cx);
-                    f.changed(&began, failed.then(|| "refused".into()), cx)
+                    f.busy = false;
+                    f.read_after(&began, failed.then(|| "refused".into()), cx)
                 }),
             }
             vcx.run_until_parked();
@@ -462,4 +466,80 @@ fn escape_leaves_a_name_as_it_was(cx: &mut gpui_kit::TestAppContext) {
         assert!(!stopped.get(), "new folder: {new_folder}");
     }
     assert!(daemon.calls::<methods::TerminalFileAction>().is_empty());
+}
+
+/// Ordering: a file is renamed, deleted or a folder made; the terminal answers late.
+/// The folder shows it at once, over a list read meanwhile; refused, it is as it was.
+/// What is made of a name on its way waits, and is not asked where that stayed.
+#[gpui_kit::test]
+fn a_change_shows_at_once_and_goes_back_where_it_is_refused(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::rpc::fake::FakeDaemon;
+    use TerminalFileOp::{Delete, Mkdir, Move};
+    let daemon = FakeDaemon::new();
+    let entry = |name: &str, directory: bool| TerminalEntry {
+        name: name.into(),
+        path: format!("/srv/{name}{}", if directory { "/" } else { "" }),
+        directory,
+        size: None,
+        modified_at_ms: None,
+    };
+    daemon.returns::<methods::TerminalList>(conduit_protocol::TerminalListing {
+        path: "/srv/".into(),
+        entries: vec![entry("docs", true), entry("a", false), entry("m", false)],
+    });
+    let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+    let files = vcx.update(|window, cx| cx.new(|cx| FilesView::new(stores, window, cx)));
+    files.update(vcx, |f, cx| f.open("0.h1".into(), "/srv".into(), cx));
+    vcx.run_until_parked();
+    let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+        files.read_with(vcx, |f, _| {
+            let names = f.entries.iter().map(|e| e.name.as_str());
+            names.collect::<Vec<_>>().join(" ")
+        })
+    };
+    let ask = |op, path: &str, to: Option<&str>, vcx: &mut gpui_kit::VisualTestContext| {
+        let (path, to) = (format!("/srv/{path}"), to.map(|to| format!("/srv/{to}")));
+        files.update(vcx, |f, cx| {
+            f.file_action(op, path, to, "refused".into(), cx)
+        });
+        vcx.run_until_parked();
+    };
+    let calls = || daemon.calls::<methods::TerminalFileAction>().len();
+    let refused = || Err(conduit_daemon::protocol::error("server.error", "no"));
+    for (op, path, to, after) in [
+        (Move, "a", Some("z"), "docs m z"),
+        (Delete, "a", None, "docs m"),
+        (Mkdir, "logs", None, "docs logs a m"),
+    ] {
+        daemon.once::<methods::TerminalFileAction>(refused());
+        let held = daemon.hold_one::<methods::TerminalFileAction>(0);
+        ask(op, path, to, vcx);
+        assert_eq!(shown(vcx), after, "{op:?}");
+        files.update(vcx, |f, cx| f.refresh(cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), after, "{op:?}, over a list read meanwhile");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "docs a m", "{op:?}, refused");
+    }
+
+    // The name "a" is free only once the rename is made.
+    let before = calls();
+    daemon.once::<methods::TerminalFileAction>(refused());
+    let held = daemon.hold_one::<methods::TerminalFileAction>(0);
+    ask(Move, "a", Some("z"), vcx);
+    ask(Move, "m", Some("a"), vcx);
+    assert_eq!((shown(vcx).as_str(), calls() - before), ("docs a z", 1));
+    let on_its_way = files.read_with(vcx, |f, _| f.entry("/srv/z").is_none());
+    assert!(on_its_way, "a file still being renamed can be changed");
+    held.release();
+    vcx.run_until_parked();
+    assert_eq!((shown(vcx).as_str(), calls() - before), ("docs a m", 1));
+
+    // Made, it stays so where the folder can't be read after it.
+    daemon.returns::<methods::TerminalFileAction>(conduit_protocol::OkResult { ok: true });
+    daemon
+        .once::<methods::TerminalList>(Err(conduit_daemon::protocol::error("server.error", "no")));
+    ask(Delete, "a", None, vcx);
+    assert_eq!(shown(vcx), "docs m");
 }
