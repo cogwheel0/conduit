@@ -56,6 +56,47 @@ void main() {
       expect(_container(tester).read(composerTextInsertionProvider), isNull);
     });
 
+    for (final (atOnce, outcome) in [
+      (true, HermesQueueOutcome.done),
+      (true, HermesQueueOutcome.unknown),
+      (true, HermesQueueOutcome.started),
+      (false, HermesQueueOutcome.done),
+    ]) {
+      testWidgets('Save ${atOnce ? 'closes the editor at once' : 'waits for '
+          'Hermes while that is out of reach'}, and ${outcome.name} '
+          '${outcome == HermesQueueOutcome.done ? 'leaves it closed' : 'brings '
+              'it back with the words'}', (tester) async {
+        final queue = await _pumpHermesQueue(tester);
+        queue.showsEditsAtOnce = atOnce;
+        _showComposer(tester, holdsText: true);
+        await _openHermesSheet(tester);
+        final edit = find.byKey(const Key('hermes-queued-edit-adm-2'));
+        final editor = find.byKey(const Key('hermes-queued-editor-adm-2'));
+        await tester.tap(edit);
+        await tester.pumpAndSettle();
+        await tester.enterText(editor, 'Evening ferry times');
+        final held = queue.editHeld = Completer();
+        await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
+        await tester.pump();
+        expect(editor, atOnce ? findsNothing : findsOneWidget);
+        if (atOnce) {
+          // One at a time: what this one comes to needs the editor.
+          await tester.tap(edit);
+          await tester.pump();
+          expect(editor, findsNothing);
+        }
+
+        held.complete((outcome: outcome, submissionId: 'edit-1'));
+        await tester.pumpAndSettle();
+        final back = outcome != HermesQueueOutcome.done;
+        expect(editor, back ? findsOneWidget : findsNothing);
+        expect(
+          find.text('Evening ferry times'),
+          back ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
     // The same words saved again are the same edit, under its id; other
     // words are a new edit, or Hermes would answer for the first.
     for (final (words, id) in [
@@ -237,22 +278,30 @@ void main() {
       expect(given.single.onlyIntoEmpty, isFalse);
     });
 
-    for (final (why, away) in [
-      (
-        'a full message box',
-        (WidgetTester tester) {
-          _showComposer(tester, holdsText: true);
-        },
-      ),
+    for (final (why, outcome, notice, away) in [
+      for (final (outcome, notice) in [
+        (HermesQueueOutcome.gone, en.hermesQueueEditGoneCopy),
+        (HermesQueueOutcome.unknown, en.hermesQueueEditUnknown),
+      ])
+        (
+          'a full message box',
+          outcome,
+          notice,
+          (WidgetTester tester) {
+            _showComposer(tester, holdsText: true);
+          },
+        ),
       (
         'another chat',
+        HermesQueueOutcome.gone,
+        en.hermesQueueEditGoneCopy,
         (WidgetTester tester) {
           _container(tester).read(_openHermesChat.notifier).open('stored-2');
         },
       ),
     ]) {
-      testWidgets('an edit Hermes did not use, answered after the sheet was '
-          'dismissed, over $why, offers the words to copy', (tester) async {
+      testWidgets('an edit Hermes did not use (${outcome.name}), answered after '
+          'the sheet was dismissed, over $why, offers the words to copy', (tester) async {
         final queue = await _pumpHermesQueue(tester);
         final copied = _copies(tester);
         await _openHermesSheet(tester);
@@ -268,14 +317,14 @@ void main() {
         await tester.tapAt(const Offset(20, 20));
         await tester.pumpAndSettle();
         away(tester);
-        held.complete((outcome: HermesQueueOutcome.gone, submissionId: 'e-1'));
+        held.complete((outcome: outcome, submissionId: 'e-1'));
         await tester.pumpAndSettle();
 
         expect(_container(tester).read(composerTextInsertionProvider), isNull);
         // Nothing else holds the words: they stay until closed, not for
         // a notice's few seconds.
         await tester.pump(const Duration(minutes: 1));
-        expect(find.text(en.hermesQueueEditGoneCopy), findsOneWidget);
+        expect(find.text(notice), findsOneWidget);
         expect(find.text('Evening ferry times'), findsOneWidget);
         await tester.tap(find.text(en.copy));
         await tester.pump();
@@ -294,7 +343,7 @@ void main() {
             en.hermesQueueEditUnsupported,
             false,
           ),
-          (HermesQueueOutcome.unknown, null, true),
+          (HermesQueueOutcome.unknown, en.hermesQueueEditUnknown, false),
           // Another Hermes connection answered nothing.
           (null, null, true),
           // Saved: nothing comes back.
@@ -412,6 +461,10 @@ final class _FakeHermesQueue extends HermesChatQueueController {
   /// When set, an edit answers only once the test completes it.
   Completer<HermesQueueEditResult?>? editHeld;
   HermesQueueOutcome removeAnswer = HermesQueueOutcome.done;
+
+  /// Where false, Hermes is out of reach.
+  @override
+  bool showsEditsAtOnce = true;
   final edits = <(String, String, String?)>[];
   final removals = <String>[];
 
