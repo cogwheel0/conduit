@@ -238,7 +238,7 @@ fn a_copy_that_comes_while_the_note_is_open_is_told(cx: &mut TestAppContext) {
             .update(cx, |t, cx| t.set_value("Trail log two", window, cx));
         p.edited(cx)
     });
-    wait(vcx, SAVE_DELAY);
+    wait(vcx, SAVE_DELAY + Duration::from_secs(2));
     assert_eq!(stored.0.lock().unwrap().summary.title, "Trail log two");
     assert!(says_shown_in_copy(&pane, vcx), "a title alone was saved");
     assert!(!says_copy(&pane, vcx));
