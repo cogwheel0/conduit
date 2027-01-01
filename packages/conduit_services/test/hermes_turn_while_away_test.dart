@@ -136,6 +136,7 @@ void main() {
         addTearDown(() async {
           cards.dispose();
           await turns.dispose();
+          chats.dispose();
         });
         final agent = Completer<String>();
         runtime.container.listen<AsyncValue<List<Model>>>(modelsProvider, (
@@ -163,8 +164,11 @@ void main() {
           if (!arrivals.isClosed) arrivals.add(null);
         });
         Future<void> until(FutureOr<bool> Function() ok) async {
-          while (!await ok()) {
-            await arrivals.stream.first;
+          while (true) {
+            // Before the look: what comes during it is looked at again.
+            final next = arrivals.stream.first..ignore();
+            if (await ok()) return;
+            await next;
           }
         }
 
