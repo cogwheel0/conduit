@@ -278,6 +278,9 @@ pub struct NotePane {
     /// Told when the dictation run ends (its last words are in): a page
     /// change waits for them.
     run_waiters: Vec<futures::channel::oneshot::Sender<()>>,
+    /// The note may not be read any more (why, and the page asked for then), once the
+    /// dictation has ended: its last words can still come.
+    refused_in_run: Option<(String, u64)>,
     last_own_save: Option<Instant>,
     /// When somebody last wrote in the text or the title shown.
     written_at: Option<Instant>,
@@ -446,6 +449,7 @@ impl NotePane {
             saves_landed: 0,
             refresh_asked: 0,
             run_waiters: vec![],
+            refused_in_run: None,
             last_own_save: None,
             written_at: None,
             awaiting_rest: false,

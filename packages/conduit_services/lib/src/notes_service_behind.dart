@@ -15,7 +15,7 @@ extension _ReadBehind on NotesService {
   void _readBehind(AccountScope account, AppDatabase db, NoteRow shown) {
     final id = shown.id;
     if (id.startsWith('local:')) return;
-    final key = (account.preferenceAccount, id);
+    final key = (account.stay, id);
     if (_behind.containsKey(key)) return;
     _shownBehind[key] = _saidRow(shown);
     _behind[key] =
@@ -39,7 +39,7 @@ extension _ReadBehind on NotesService {
               if (!account.isCurrent) return;
               final now = await db.notesDao.getNote(id);
               if (!account.isCurrent) return;
-              if (!there) _askFirst.add(key);
+              if (!there) _askFirst.add((account.preferenceAccount, id));
               if (!there ||
                   now == null ||
                   now.deleted ||
@@ -63,7 +63,7 @@ extension _ReadBehind on NotesService {
   /// Note [id] was saved here as [saved]: while its server is still asked, that is
   /// no change of the server's.
   void _savedMeanwhile(AccountScope account, Note saved) {
-    final key = (account.preferenceAccount, saved.id);
+    final key = (account.stay, saved.id);
     if (_behind.containsKey(key)) _shownBehind[key] = _said(saved);
   }
 

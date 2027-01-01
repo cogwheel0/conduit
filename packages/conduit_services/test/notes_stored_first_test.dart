@@ -268,6 +268,37 @@ void main() {
     expect((await notes.get('tides'))!.markdown, 'High at six sharp.');
   });
 
+  test('a note opened again after the account was away is asked for anew', () async {
+    await notes.get('tides');
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    await notes.get('tides');
+    await pumpEventQueue();
+    api.answer(note('High at nine.', at: 2));
+    await pumpEventQueue();
+    expect(told, ['tides']);
+  });
+
+  test('Share is not offered by what the last account was let do', () async {
+    await db.notesDao.mergeServerNote(
+      serverRaw: {...note('High at six.', at: 2), 'user_id': 'ada'},
+      readerId: 'ada',
+    );
+    Future<bool> shares() async => (await notes.get('tides'))!.summary.canShare;
+    Future<void> ask(Future<WorkspaceCapabilities> Function() next) async {
+      rights = next;
+      container.invalidate(workspaceCapabilitiesProvider);
+      await pumpEventQueue();
+    }
+
+    await ask(() async => WorkspaceCapabilities.all);
+    expect(await shares(), isTrue);
+    await ask(() => Completer<WorkspaceCapabilities>().future);
+    expect(await shares(), isFalse);
+    await ask(() async => WorkspaceCapabilities.all);
+    await ask(() async => throw StateError('offline'));
+    expect(await shares(), isFalse);
+  });
+
   test('a stored note is shown to the account that the request names, and to '
       'no other', () async {
     await expectLater(
