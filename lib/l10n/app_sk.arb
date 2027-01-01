@@ -5183,10 +5183,6 @@
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
   },
-  "workspacePromptHistoryDeleted": "Verzia bola odstránená",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
-  },
   "workspacePromptHistoryDeleteProduction": "Aktívnu produkčnú verziu nie je možné odstrániť.",
   "@workspacePromptHistoryDeleteProduction": {
     "description": "Error shown when trying to delete the active production version."
