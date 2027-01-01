@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/utils/http_endpoint.dart';
 
 /// What a form does to the credential the server already stores.
@@ -103,7 +104,7 @@ bool personalConnectionKeyMoves(String stored, String url) {
     return true;
   }
   return from.scheme.toLowerCase() != to.scheme.toLowerCase() ||
-      from.host.toLowerCase() != to.host.toLowerCase() ||
+      !sameNetworkHost(from.host, to.host) ||
       from.port != to.port;
 }
 

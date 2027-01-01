@@ -10,6 +10,7 @@ import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:conduit_core/auth/webview_origin.dart';
 import 'package:conduit_core/models/openwebui_registry.dart'
     show isCapturedSessionHeader;
 import 'package:conduit_core/models/server_config.dart';
@@ -666,7 +667,7 @@ final class AuthService {
         debugMessage: 'the proxy sign-in was opened for another account',
       );
     }
-    if (!_sameOrigin(active.url, params.origin)) {
+    if (!webViewUrlHasExactServerOrigin(active.url, params.origin)) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{'origin': params.origin},
@@ -765,7 +766,7 @@ final class AuthService {
     }
     // Cookies are only meaningful to the origin that set them; attaching a
     // capture from one server to another would leak a session sideways.
-    if (!_sameOrigin(active.url, params.origin)) {
+    if (!webViewUrlHasExactServerOrigin(active.url, params.origin)) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{'origin': params.origin},
@@ -902,7 +903,7 @@ final class AuthService {
     if (refusal == null) {
       throw _webSignInError(OpenWebUiWebSignInFailure.expired);
     }
-    if (!_sameOrigin(refusal.server!.url, origin)) {
+    if (!webViewUrlHasExactServerOrigin(refusal.server!.url, origin)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: "the window's cookies are not of the refusal's address",
@@ -1025,16 +1026,6 @@ final class AuthService {
       );
       throw _signInAgain();
     }
-  }
-
-  /// Scheme, host and port, ignoring path and trailing slash.
-  static bool _sameOrigin(String a, String b) {
-    final left = Uri.tryParse(a);
-    final right = Uri.tryParse(b);
-    if (left == null || right == null) return false;
-    return left.scheme == right.scheme &&
-        left.host == right.host &&
-        left.port == right.port;
   }
 
   Future<AuthSnapshot> setReviewerMode({required bool enabled}) async {

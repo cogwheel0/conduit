@@ -20,6 +20,7 @@ import 'dart:io';
 import 'package:conduit_core/auth/webview_cookie_identity.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
+import 'package:conduit_core/network/network_address.dart';
 
 /// The most bytes a dashboard answer may have, as the page's fetch script
 /// allows ([kHermesDashboardFetchScript]).
@@ -129,7 +130,7 @@ final class HermesDashboardCookie {
 }
 
 String _bareHost(String host) {
-  final lower = host.toLowerCase();
+  final lower = networkHost(host).toLowerCase();
   return lower.startsWith('[') && lower.endsWith(']')
       ? lower.substring(1, lower.length - 1)
       : lower;

@@ -247,6 +247,17 @@ void main() {
         previewLocation('https://id.example.test/sign-in', upstream, boxPrefix),
         'https://id.example.test/sign-in',
       );
+      // Saved as typed, the server writes its name as lookups know it.
+      final typed = Uri.parse('https://b\u00fccher.example$boxPrefix/');
+      for (final (host, to) in [
+        ('xn--bcher-kva.example', '/a'),
+        ('bcher.example', 'https://bcher.example$boxPrefix/a'),
+      ]) {
+        expect(
+          previewLocation('https://$host$boxPrefix/a', typed, boxPrefix),
+          to,
+        );
+      }
     });
   });
 

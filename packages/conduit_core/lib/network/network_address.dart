@@ -33,6 +33,23 @@ String networkHost(String host) {
 bool sameNetworkHost(String a, String b) =>
     networkHost(a).toLowerCase() == networkHost(b).toLowerCase();
 
+/// [uri] with its host in that form, as a browser and the server itself write
+/// it: for what one of them is told, or finds by it.
+Uri networkUri(Uri uri) {
+  final host = networkHost(uri.host);
+  return host == uri.host ? uri : uri.replace(host: host);
+}
+
+/// Whether [a] and [b] are web addresses of one server: the same scheme, host
+/// and port, the host in either of its two spellings ([sameNetworkHost]). What
+/// goes by this may carry a credential, so no name that only looks alike counts.
+bool sameServerOrigin(Uri a, Uri b) =>
+    (a.isScheme('http') || a.isScheme('https')) &&
+    a.isScheme(b.scheme) &&
+    a.host.isNotEmpty &&
+    sameNetworkHost(a.host, b.host) &&
+    a.port == b.port;
+
 /// Whether the origins [a] and [b] (`scheme://host:port`) are one server's.
 /// An international name counts the same as typed and in the form lookups
 /// need. To compare only: a stored origin, or what is found by one, keeps the

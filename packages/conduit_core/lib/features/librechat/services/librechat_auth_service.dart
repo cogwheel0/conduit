@@ -1,3 +1,4 @@
+import 'package:conduit_core/network/network_address.dart';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 
@@ -409,7 +410,7 @@ final class LibreChatAuthService {
       if (location == null || location.toString().isEmpty) return false;
       final request = response.requestOptions.uri;
       final target = request.resolveUri(location);
-      return target.host == request.host &&
+      return sameNetworkHost(target.host, request.host) &&
           (target.path == '/login' || target.path == '$basePath/login');
     }
     return false;

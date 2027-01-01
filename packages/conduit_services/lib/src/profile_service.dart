@@ -8,6 +8,7 @@ import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/openwebui_user_variables.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/account_metadata.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -200,11 +201,7 @@ final class ProfileService {
         : ref;
     if (relative == null) return null;
     final resolved = root.resolveUri(relative);
-    final same =
-        resolved.scheme == base.scheme &&
-        resolved.host.toLowerCase() == base.host.toLowerCase() &&
-        resolved.port == base.port &&
-        resolved.userInfo.isEmpty;
+    final same = sameServerOrigin(resolved, base) && resolved.userInfo.isEmpty;
     return same ? resolved.removeFragment() : null;
   }
 

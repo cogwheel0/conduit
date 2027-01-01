@@ -1,5 +1,6 @@
 import '../models/openwebui_registry.dart';
 import '../models/server_config.dart';
+import '../network/network_address.dart';
 import 'token_validator.dart';
 
 /// What checking a new address for a saved Open WebUI server found.
@@ -186,10 +187,5 @@ OpenWebUiAddressCheckResult _found(
 /// to one already goes to the other.
 bool _sameOrigin(String url, Uri other) {
   final parsed = Uri.tryParse(url);
-  if (parsed == null || parsed.host.isEmpty || other.host.isEmpty) {
-    return false;
-  }
-  return parsed.scheme.toLowerCase() == other.scheme.toLowerCase() &&
-      parsed.host.toLowerCase() == other.host.toLowerCase() &&
-      parsed.port == other.port;
+  return parsed != null && sameServerOrigin(parsed, other);
 }

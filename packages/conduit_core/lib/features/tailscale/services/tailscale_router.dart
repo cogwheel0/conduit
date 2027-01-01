@@ -380,7 +380,7 @@ final class TailscaleRouter {
     if (!uri.isScheme('http') && !uri.isScheme('https')) return null;
     bool isOwn(Uri direct) =>
         direct.isScheme(uri.scheme) &&
-        direct.host == uri.host &&
+        sameNetworkHost(direct.host, uri.host) &&
         direct.port == uri.port;
     if (leavesOutDirect && heldBackDirectHosts.map(Uri.parse).any(isOwn)) {
       return null;

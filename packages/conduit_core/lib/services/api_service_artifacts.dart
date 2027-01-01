@@ -53,7 +53,7 @@ mixin _ArtifactsApi on _ApiServiceBase {
     final response = await _dio.post(
       '${_artifactAddress(id)}/view',
       // The page's own address, which the server cannot tell behind a proxy.
-      data: {'origin': Uri.parse(serverConfig.url).origin},
+      data: {'origin': networkUri(Uri.parse(serverConfig.url)).origin},
     );
     final data = response.data;
     final path = data is Map ? data['path'] : null;

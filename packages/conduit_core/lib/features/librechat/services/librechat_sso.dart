@@ -1,5 +1,6 @@
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/network/network_address.dart';
 
 // Single sign-on to a LibreChat server: the rules a sign-in browser (the
 // phone's web view, the desktop's window) follows, so both decide alike.
@@ -37,7 +38,7 @@ LibreChatSsoNavigation libreChatSsoNavigation(
   required Iterable<Uri> serverOrigins,
 }) {
   final server = serverOrigins
-      .where((origin) => _sameOrigin(origin, target))
+      .where((origin) => sameServerOrigin(origin, target))
       .firstOrNull;
   if (server == null) return LibreChatSsoNavigation.allow;
   // A server under a sub-path such as `/oauth/librechat` must not have its
@@ -75,13 +76,13 @@ LibreChatSsoNavigation libreChatSsoNavigation(
 /// proxy: the session that server's sign-in leaves would be sent to the
 /// configured one. (Its own web app cannot sign in that way either.)
 Uri libreChatSsoBase(String baseUrl, String? serverDomain) {
-  final configured = Uri.parse(baseUrl);
+  final configured = networkUri(Uri.parse(baseUrl));
   final own = serverDomain == null
       ? null
       : LibreChatServer.normalizeBaseUrl(serverDomain);
   if (own != null) {
     final domain = Uri.parse(own);
-    if (_sameOrigin(domain, configured) &&
+    if (sameServerOrigin(domain, configured) &&
         _basePath(domain) == _basePath(configured)) {
       return domain;
     }
@@ -99,17 +100,9 @@ Uri libreChatSsoCookieUrl(Uri base) => Uri(
   path: base.path.endsWith('/') ? base.path : '${base.path}/',
 );
 
-bool _sameOrigin(Uri a, Uri b) =>
-    a.scheme == b.scheme &&
-    a.host.toLowerCase() == b.host.toLowerCase() &&
-    _port(a) == _port(b);
-
 String _basePath(Uri uri) => uri.path.endsWith('/')
     ? uri.path.substring(0, uri.path.length - 1)
     : uri.path;
-
-int _port(Uri uri) =>
-    uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
 
 /// The session cookies a finished single sign-on left in the web view, read
 /// natively (they are httpOnly), as LibreChat cookies.

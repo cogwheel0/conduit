@@ -1,3 +1,5 @@
+import 'package:conduit_core/network/network_address.dart';
+
 /// Whether [imageUrl] is on the server at [serverBaseUrl]: a path on it
 /// (`/static/x.png`), or an http(s) address with the server's scheme, host
 /// and port. Requests to it may carry the account's credential; a picture
@@ -12,15 +14,10 @@ bool imageUrlIsServerOrigin(String? serverBaseUrl, String imageUrl) {
   if (imageUri == null) return false;
   if (!imageUri.hasScheme && imageUri.host.isEmpty) return true;
 
-  final imageScheme = imageUri.scheme.isEmpty
-      ? serverUri.scheme.toLowerCase()
-      : imageUri.scheme.toLowerCase();
-  if (!_isHttpScheme(imageScheme)) return false;
-
-  return imageScheme == serverUri.scheme.toLowerCase() &&
-      imageUri.host.toLowerCase() == serverUri.host.toLowerCase() &&
-      _effectivePort(imageUri, imageScheme) ==
-          _effectivePort(serverUri, serverUri.scheme.toLowerCase());
+  return sameServerOrigin(
+    imageUri.hasScheme ? imageUri : imageUri.replace(scheme: serverUri.scheme),
+    serverUri,
+  );
 }
 
 /// The path the server at [server] is served under (`/webui`), or nothing.
@@ -84,13 +81,4 @@ String? joinServerAddress(String? serverUrl, String path) {
 bool _isHttpScheme(String scheme) {
   final lower = scheme.toLowerCase();
   return lower == 'http' || lower == 'https';
-}
-
-int? _effectivePort(Uri uri, String scheme) {
-  if (uri.hasPort) return uri.port;
-  return switch (scheme) {
-    'http' => 80,
-    'https' => 443,
-    _ => null,
-  };
 }

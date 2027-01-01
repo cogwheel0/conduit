@@ -29,11 +29,8 @@ NormalizedWebOrigin? normalizeWebViewOrigin(Uri uri) {
 /// Whether [candidate] has the same scheme, host, and effective port as
 /// [trustedServer]. Paths are intentionally ignored because Open WebUI can
 /// return from OAuth through several routes on its configured origin.
-bool hasExactWebViewOrigin(Uri candidate, Uri trustedServer) {
-  final candidateOrigin = normalizeWebViewOrigin(candidate);
-  final trustedOrigin = normalizeWebViewOrigin(trustedServer);
-  return candidateOrigin != null && candidateOrigin == trustedOrigin;
-}
+bool hasExactWebViewOrigin(Uri candidate, Uri trustedServer) =>
+    candidate.port > 0 && sameServerOrigin(candidate, trustedServer);
 
 /// String-safe form of [hasExactWebViewOrigin] for WebView callbacks.
 bool webViewUrlHasExactServerOrigin(String pageUrl, String serverUrl) {

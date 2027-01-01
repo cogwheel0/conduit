@@ -1,3 +1,4 @@
+import 'package:conduit_core/network/network_address.dart';
 import 'package:meta/meta.dart';
 
 import 'dart:async';

@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 
 import 'package:conduit_core/auth/webview_cookie_identity.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -355,7 +356,7 @@ class WebViewCookieHelper {
     final origin = WebUri(
       Uri(
         scheme: uri.scheme,
-        host: uri.host,
+        host: networkHost(uri.host),
         port: uri.hasPort ? uri.port : null,
         path: '/',
       ).toString(),
@@ -421,7 +422,8 @@ class WebViewCookieHelper {
     Set<String> identities,
   ) async {
     if (!isWebViewSupported) return true;
-    final uri = Uri.tryParse(origin);
+    final given = Uri.tryParse(origin);
+    final uri = given == null ? null : networkUri(given);
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
         uri.host.isEmpty) {
@@ -502,7 +504,8 @@ class WebViewCookieHelper {
 
   static Future<Set<String>> cookieIdentitiesForOrigin(String origin) async {
     if (!isWebViewSupported) return const {};
-    final uri = Uri.tryParse(origin);
+    final given = Uri.tryParse(origin);
+    final uri = given == null ? null : networkUri(given);
     if (uri == null || uri.host.isEmpty) return const {};
     final cookies = await CookieManager.instance().getCookies(
       url: WebUri(
