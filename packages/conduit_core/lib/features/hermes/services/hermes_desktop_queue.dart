@@ -757,8 +757,10 @@ extension HermesDesktopQueue on HermesDesktopApiService {
     try {
       await _resumeSnapshot(storedId, refresh: true);
     } catch (error) {
-      // Hermes answered, and not with a queue: the chat is gone, say.
-      if (!hermesOutOfReach(error)) _queues.lastKnown.remove(_queueOf(storedId));
+      // Any other error says nothing of what waits there.
+      if (isHermesDesktopSessionNotFound(error)) {
+        _queues.lastKnown.remove(_queueOf(storedId));
+      }
       rethrow;
     }
     if (!_canonical) {

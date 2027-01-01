@@ -5,8 +5,12 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
+    show HermesGatewaySignInRequired;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart'
+    show hermesOutOfReach;
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:riverpod/riverpod.dart';
@@ -31,6 +35,8 @@ final class _Chat {
         ? null
         : isGone
         ? throw const GatewayRefusal(4007, 'session not found', {'reason': 'not_found'})
+        : fails
+        ? throw const GatewayRefusal(5000, 'internal error')
         : {
             'session_id': 'rt-1',
             'stored_session_id': 'stored-1',
@@ -61,6 +67,7 @@ final class _Chat {
   int sequence = 1;
   bool running = true;
   bool isGone = false;
+  bool fails = false;
   final shown = <String>[];
   String? _last;
 
@@ -166,16 +173,38 @@ void main() {
     check(chat.shown).deepEquals(['Thanks', '']);
   });
 
-  test('the row goes where Hermes is back without the chat', () async {
-    final chat = _Chat()..pending = [_waiting('adm-2', _tides)];
-    await pumpEventQueue();
-    chat.shown.clear();
-    chat
-      ..isGone = true
-      ..gateway.incoming.addError(StateError('dropped'));
-    await pumpEventQueue(times: 200);
-    check(chat.shown).deepEquals(['']);
-  });
+  for (final (what, refuses, stays) in <(String, void Function(_Chat), bool)>[
+    ('goes where Hermes is back without the chat', (it) => it.isGone = true, false),
+    (
+      'stays where the sign-in has ended',
+      (it) => it.gateway.refusesToConnect = HermesGatewaySignInRequired(),
+      true,
+    ),
+    (
+      'stays where Hermes answers with a failure of its own',
+      (it) => it.gateway.refusesToConnect = const HermesDesktopHttpException(500),
+      true,
+    ),
+    ('stays where it fails to take the chat up', (it) => it.fails = true, true),
+  ]) {
+    test('the row $what', () async {
+      final chat = _Chat()..pending = [_waiting('adm-2', _tides)];
+      await pumpEventQueue();
+      chat.shown.clear();
+      refuses(chat);
+      chat.gateway.incoming.addError(StateError('dropped'));
+      await pumpEventQueue(times: 200);
+      Object? said;
+      try {
+        await chat.service.readQueue('stored-1');
+      } catch (error) {
+        said = error;
+      }
+      check(said).isNotNull().not((it) => it.has(hermesOutOfReach, 'away').isTrue());
+      await pumpEventQueue();
+      check(chat.shown).deepEquals([if (!stays) '']);
+    });
+  }
 
   test('an edit and a removal while Hermes is out of reach say that it '
       "didn't answer, and change nothing", () async {
