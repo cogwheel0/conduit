@@ -5826,15 +5826,15 @@ impl SidebarView {
         });
         let navigation = self.stores.navigation.clone();
         let list = self.stores.chat_list.clone();
-        // The copy is the account's the command was given under: once
-        // another one is in charge, it is not opened in its window.
+        // The copy is the account's the command was given under: once another one
+        // is in charge, it is not opened in its window, nor a failure told there.
         let accounts = self.stores.accounts.clone();
         let scope = accounts.read(cx).scope_key();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = call.await;
             toasts.update(cx, |t, cx| t.done(copying, cx));
             let _ = this.update(cx, |s, cx| match result {
-                Ok(_) if accounts.read(cx).is_another(&scope) => {}
+                _ if accounts.read(cx).is_another(&scope) => {}
                 Ok(copy) => {
                     list.update(cx, |l, cx| l.refresh(cx));
                     navigation.update(cx, |n, cx| n.open(copy.chat_id, cx));
