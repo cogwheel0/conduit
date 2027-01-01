@@ -314,8 +314,8 @@ fn the_line_is_about_fills_not_yet_told(cx: &mut TestAppContext) {
     }
 }
 
-/// While the page rests, a line that shows goes with its copy, or to the newest
-/// one. One that doesn't show waits for the text.
+/// While the page rests, a line that shows goes with its copy. A copy filled then has
+/// the very text shown, and is told of once the other one shows.
 #[gpui_kit::test]
 fn a_line_that_shows_follows_its_copy_during_the_rest(cx: &mut TestAppContext) {
     let (daemon, _stores, area, vcx) = bench::open(cx);
@@ -325,18 +325,16 @@ fn a_line_that_shows_follows_its_copy_during_the_rest(cx: &mut TestAppContext) {
     write(&pane, "Cairn ", vcx);
     wait(vcx, SAVE_DELAY + Duration::from_secs(2));
     assert!(says_copy(&pane, vcx));
-    for (copy, newest, told) in [
-        (Some(("c6", 7)), 7, true),
-        (None, 7, false),
-        (Some(("c7", 8)), 8, false),
+    for (copy, newest, told, holds) in [
+        (Some(("c5", 6)), 6, true, false),
+        (Some(("c6", 7)), 7, false, true),
+        (None, 7, false, false),
+        (Some(("c7", 8)), 8, false, true),
     ] {
         stored.has_copy(copy, newest);
         stored.changed(text_ops(WEB), &pane, vcx);
         assert_eq!(says_copy(&pane, vcx), told, "{copy:?}");
-        if told {
-            let id = pane.read_with(vcx, |p, _| p.copy.id.clone());
-            assert_eq!(id.as_deref(), copy.map(|c| c.0));
-        }
+        assert_eq!(says_shown_in_copy(&pane, vcx), holds, "{copy:?}");
         assert_eq!(bench::text(&pane, vcx), "Cairn Ridge at dawn");
     }
     wait(vcx, NOTE_REST);

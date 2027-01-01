@@ -45,9 +45,12 @@ extension _Reconcile on SyncEngine {
   /// drain of a cycle is over by then.
   Future<ReconcileResult?> _reconcileNotes(
     Ref ref,
-    ReconcileReason reason,
-  ) async {
-    final result = await _buildNoteReconcile(ref)?.run(reason);
+    ReconcileReason reason, {
+    String? foundGone,
+  }) async {
+    final result = await _buildNoteReconcile(
+      ref,
+    )?.run(reason, foundGone: foundGone);
     if (result != null && result.purged > 0) _drainOutbox().ignore();
     return result;
   }
@@ -89,10 +92,14 @@ extension _Reconcile on SyncEngine {
         );
   }
 
-  Future<void> _letGoneNotesGo(Ref ref) async {
+  Future<void> _letGoneNotesGo(Ref ref, String? found) async {
     if (!_refreshBoundDependencies() || _inert) return;
     try {
-      await _reconcileNotes(ref, ReconcileReason.manualRefresh);
+      await _reconcileNotes(
+        ref,
+        ReconcileReason.manualRefresh,
+        foundGone: found,
+      );
     } catch (error, stackTrace) {
       DebugLogger.error(
         'gone-notes-failed',

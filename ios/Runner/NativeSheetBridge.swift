@@ -1555,6 +1555,12 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
             binaryMessenger: messenger
         )
         channel.setMethodCallHandler { [weak self] call, result in
+            if call.method == "openDetail", let id = call.arguments as? String {
+                DispatchQueue.main.async {
+                    result(self?.openDetail(id) ?? false)
+                }
+                return
+            }
             guard call.method == "updateProfile" else {
                 result(FlutterMethodNotImplemented)
                 return
@@ -1568,6 +1574,17 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
             }
         }
         profileChannel = channel
+    }
+
+    /// Opens page `id` of the open Settings sheet over the one it shows, as the
+    /// row that leads there would.
+    private func openDetail(_ id: String) -> Bool {
+        guard activeSheetMode == .profileMenu,
+              activeNavigationController != nil,
+              detailPayloads[id] != nil
+        else { return false }
+        presentDetail(id: id)
+        return true
     }
 
     /// Hands the open Settings sheet the account profile Flutter just read,

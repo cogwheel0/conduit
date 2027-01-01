@@ -26,11 +26,16 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesCapabilitiesProvider,
         hermesConfigProvider,
         hermesSecretsLoadingProvider;
+import 'package:conduit_core/features/terminal/models/terminal_models.dart'
+    show TerminalServerInfo, TerminalServerKind;
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
+    show terminalAvailableServersProvider;
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
-    show ToolsList, toolsListProvider;
+    show ToolsList, selectedTerminalIdProvider, toolsListProvider;
 import 'package:conduit_core/features/tools/tool_sign_in.dart'
     show ToolSignInException, ToolSignInFailure;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -251,6 +256,14 @@ void main() {
       name: 'Pebble',
       capabilities: {'code_interpreter': false},
     );
+    const agent = core.Model(id: 'agent:loom:codex:gpt', name: 'Codex');
+    final loom = TerminalServerInfo(
+      kind: TerminalServerKind.system,
+      selectionId: 'loom',
+      systemServerId: 'loom',
+      baseUrl: Uri.parse('https://tide.invalid/loom'),
+    );
+    var engine = 'pyodide';
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
@@ -260,17 +273,24 @@ void main() {
         authTokenProvider3.overrideWithValue('token'),
         currentUserProvider2.overrideWithValue(null),
         optimizedStorageServiceProvider.overrideWithValue(_KeptTools()),
-        modelsProvider.overrideWithBuild((_, _) => const [able, plain]),
+        modelsProvider.overrideWithBuild((_, _) => const [able, plain, agent]),
+        foldersProvider.overrideWithBuild(
+          (_, _) => const [
+            Folder(id: 'loft', name: 'Loft', data: {'machine_id': 'loom'}),
+            Folder(id: 'attic', name: 'Attic', data: {'machine_id': 'gone'}),
+          ],
+        ),
+        terminalAvailableServersProvider.overrideWith((ref) async => [loom]),
         userPermissionsProvider.overrideWith(
           (ref) async => const {
             'features': {'code_interpreter': true},
           },
         ),
         backendConfigProvider.overrideWithBuild(
-          (_, _) => const BackendConfig(
+          (_, _) => BackendConfig(
             serverId: 'tide',
             enableCodeInterpreter: true,
-            codeInterpreterEngine: 'pyodide',
+            codeInterpreterEngine: engine,
           ),
         ),
       ],
@@ -289,6 +309,30 @@ void main() {
           (options.codeInterpreter, options.codeInterpreterBlock),
           (offered, why),
           reason: '${shown.id} shown, ${selected?.id} selected',
+        );
+      }
+    }
+
+    // While a terminal is on, where that can be turned off. What the folder or
+    // the agent runs on counts, whatever terminal the account has picked.
+    engine = 'jupyter';
+    container.invalidate(backendConfigProvider);
+    await container.read(backendConfigProvider.future);
+    for (final picked in [null, 'loom']) {
+      container.read(selectedTerminalIdProvider.notifier).set(picked);
+      for (final (shown, folder, offered, why) in [
+        (able, null, true, picked == null ? null : 'terminalActive'),
+        (able, 'loft', false, 'terminalFixed'),
+        // The account can't use the folder's: its chats run on none.
+        (able, 'attic', true, null),
+        (agent, null, false, 'terminalFixed'),
+      ]) {
+        final options = await ComposerService(container)
+            .options(ComposerOptionsQuery(modelId: shown.id, folderId: folder));
+        expect(
+          (options.codeInterpreter, options.codeInterpreterBlock),
+          (offered, why),
+          reason: '${shown.id} in $folder, $picked picked',
         );
       }
     }

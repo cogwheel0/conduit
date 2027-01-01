@@ -1329,6 +1329,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "Questo agente gira su {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "In questa cartella si può usare solo {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -1463,6 +1473,7 @@
   "channelLeave": "Abbandona canale",
   "channelDelete": "Elimina canale",
   "channelLeaveRefused": "Conduit non è riuscito ad abbandonare “{channel}”. Riprova.",
+  "deleteRefused": "Conduit non è riuscito a eliminare “{name}”. Riprova.",
   "channelDeleteRefused": "Conduit non è riuscito a eliminare “{channel}”. Riprova.",
   "channelEdit": "Modifica canale",
   "channelDeleteConfirm": "Eliminare questo canale? Questa azione non può essere annullata.",
@@ -2581,10 +2592,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Modello eliminato.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nuova base di conoscenza",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2608,10 +2615,6 @@
   "workspaceKnowledgeSaveFailed": "Impossibile salvare la base di conoscenza.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Base di conoscenza eliminata.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Elimina base di conoscenza",
   "@workspaceKnowledgeDelete": {
@@ -2947,10 +2950,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt eliminato",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt salvato",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3140,10 +3139,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Skill eliminata",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importa skill",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3184,7 +3179,6 @@
   "workspaceToolContentRequired": "Aggiungi il codice sorgente Python prima di salvare.",
   "workspaceToolWarning": "Gli strumenti eseguono codice Python arbitrario sul server. Aggiungi solo codice da fonti attendibili.",
   "workspaceToolSaved": "Strumento salvato",
-  "workspaceToolDeleted": "Strumento eliminato",
   "workspaceToolSaveFailed": "Impossibile salvare lo strumento.",
   "workspaceToolManageAccess": "Gestisci l'accesso",
   "workspaceToolClone": "Duplica",
@@ -3225,6 +3219,9 @@
   "workspaceValveEnabled": "Attivato",
   "workspaceValveDisabled": "Disattivato",
   "noteConflictCopyBadge": "Copia in conflitto",
+  "noteShownInCopy": "Il testo mostrato qui è in una copia in conflitto. La nota contiene l’altra versione.",
+  "noteCopyKept": "Questa nota è stata modificata in due posti. L’altra versione è in una copia in conflitto.",
+  "noteOpenCopy": "Apri copia",
   "noteConflictCopySuffix": " (copia in conflitto)",
   "notificationChannelDescription": "Avvisa quando qualcuno invia un messaggio in un canale o in un MD.",
   "notificationChannelMessagesDescription": "Risposte, messaggi dei canali e risposte completate",
@@ -3753,8 +3750,6 @@
   "hermesJobUpdated": "Attività pianificata aggiornata.",
   "hermesJobDeleteTitle": "Elimina attività",
   "hermesJobDeleteMessage": "Eliminare questa attività pianificata? Questa azione non può essere annullata.",
-  "hermesJobDeleteFailed": "Impossibile eliminare l'attività pianificata.",
-  "hermesJobDeleted": "Attività pianificata eliminata.",
   "hermesJobEditorEditTitle": "Modifica attività",
   "hermesJobNameHint": "Riepilogo giornaliero",
   "hermesJobPromptLabel": "Prompt",
@@ -4013,10 +4008,12 @@
   "personalToolSettingsOwnerChanged": "L'account connesso è cambiato, quindi non è stato salvato nulla. Riapri le impostazioni per continuare.",
   "personalToolSettingsInvalid": "Il server non ha accettato questi valori.",
   "noteReadOnlyNotice": "Questa nota è di sola lettura. Puoi leggerla, ma non modificarla.",
+  "folderChangeRefused": "Il tuo server non ha accettato la modifica alla cartella “{folder}”, quindi non è salvata lì.",
   "chatChangeRefused": "Il tuo server non ha accettato la modifica a “{title}”, quindi non è salvata lì.",
   "chatMoveRefused": "Il tuo server non ha spostato “{title}”. La chat è di nuovo dov'era.",
   "chatDeleteRefused": "Il tuo server non ha eliminato “{title}”. La chat è di nuovo tra le tue chat.",
   "chatGoneFromServer": "“{title}” non è più sul tuo server, quindi la modifica non è stata salvata lì.",
+  "folderChangesRefused": "Il tuo server non ha accettato le modifiche a diverse cartelle.",
   "chatChangesRefused": "Il tuo server non ha accettato le modifiche a diverse chat.",
   "noteDeleteRefused": "Conduit non è riuscito a eliminare “{title}”. Solo chi può modificare la nota può eliminarla.",
   "notePages": "Pagine",
@@ -4099,12 +4096,14 @@
   "chatBranchMessageMissing": "Quella versione non è più disponibile.",
   "chatForkOffline": "Connettiti a internet per creare un ramo di questa chat.",
   "chatForkForbidden": "Il tuo account non può creare rami delle chat.",
+  "chatDuplicateForbidden": "Il tuo account non può duplicare le chat.",
   "chatForkSourceMissing": "Il server non ha più questa chat.",
   "chatForkUnsupported": "Questo server non può creare rami delle chat.",
   "chatForkFailed": "Impossibile creare un ramo di questa chat. Riprova.",
   "codeInterpreter": "Interprete di codice",
   "codeInterpreterDescription": "Esegui codice sul server per analizzare dati e creare file.",
   "codeInterpreterBrowserEngine": "Questo server esegue il codice nel browser web, cosa che Conduit non può ancora fare.",
+  "codeInterpreterTerminalOn": "Disattiva prima il terminale",
   "codeInterpreterUnavailable": "Non disponibile per questo server, account o modello.",
   "folderProjectSettings": "Impostazioni cartella",
   "folderProjectSettingsDescription": "Valori predefiniti per le nuove chat in questa cartella. Il server applica conoscenza e prompt di sistema a ogni chat al suo interno.",
@@ -4252,6 +4251,7 @@
   "calendarRsvpDeclined": "Non partecipo",
   "calendarRsvpPending": "Nessuna risposta",
   "calendarRsvpFailed": "Impossibile inviare la tua risposta.",
+  "calendarRsvpRefused": "Conduit non è riuscito a inviare la tua risposta a “{name}”. Riprova.",
   "calendarEventEdit": "Modifica",
   "calendarEventEditSeries": "Modifica serie",
   "calendarEventDelete": "Elimina",
@@ -4904,6 +4904,10 @@
   "libreChatMcpConnect": "Connetti in LibreChat",
   "libreChatApprovalRun": "Consentire l’esecuzione di {tool}?",
   "libreChatQuestionProgress": "Domanda {current} di {total}",
+  "promptAnswerSending": "Invio della risposta…",
+  "promptAnswerUnsure": "Non è arrivata nessuna conferma. La tua risposta potrebbe essere arrivata oppure no.",
+  "promptAnswerCountsOnce": "Puoi inviare di nuovo la stessa risposta. Conta una sola volta.",
+  "promptAnswerSendAgain": "Invia di nuovo",
   "libreChatAnswerFailed": "Impossibile inviare la risposta. Riprova.",
   "libreChatApprovalRespond": "Rispondi",
   "libreChatApprovalArguments": "Argomenti (JSON)",
@@ -4920,6 +4924,7 @@
   "libreChatChangeServer": "Usa un altro server",
   "libreChatSessionEnded": "La tua sessione su {server} è scaduta. Accedi di nuovo.",
   "libreChatDuplicateChat": "Duplica chat",
+  "chatCopying": "Duplicazione…",
   "libreChatCopyFailed": "Impossibile copiare la chat. Controlla la connessione e riprova.",
   "libreChatMemoryKeyLabel": "Chiave",
   "libreChatMemoryKeyHint": "es. preferenze",
@@ -4944,6 +4949,7 @@
   "hermesBranchFromHere": "Dirama da qui",
   "hermesBranchFailed": "Impossibile diramare questa chat. Riprova.",
   "hermesUndoLastTurn": "Annulla l’ultimo scambio",
+  "hermesUndoingLastTurn": "Annullamento…",
   "hermesUndoLastTurnDone": "Ultimo scambio annullato.",
   "hermesUndoLastTurnFailed": "Impossibile annullare l’ultimo scambio. Riprova.",
   "hermesArchivedLoadError": "Impossibile caricare le chat archiviate.",

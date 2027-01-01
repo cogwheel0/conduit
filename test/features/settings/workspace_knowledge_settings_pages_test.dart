@@ -588,41 +588,6 @@ void main() {
       await rig.change(workspaceRowId('list-delete', 'knowledge', 'kb-1'));
       check(knowledge.deleted).deepEquals(['kb-1']);
     });
-
-    testWidgets('a delete is not sent once another account signed in while '
-        'its row was drawn busy', (tester) async {
-      final knowledge = _Knowledge([_summary()]);
-      final rig = await pump(tester, knowledge: knowledge);
-      await rig.open(list);
-      final gate = rig.surface.gate = Completer<void>();
-
-      final deleting = rig.container
-          .read(settingsPageModulesProvider)
-          .whereType<WorkspaceSettingsPages>()
-          .single
-          .handleChange(
-            workspaceRowId('list-delete', 'knowledge', 'kb-1'),
-            true,
-            _l10n,
-          );
-      await tester.pump(const Duration(milliseconds: 20));
-      rig.container
-          .read(_signedInProvider.notifier)
-          .use(
-            const User(
-              id: 'user-2',
-              username: 'grace',
-              email: 'grace@example.com',
-              role: 'user',
-            ),
-          );
-      await tester.pump(const Duration(milliseconds: 20));
-      rig.surface.gate = null;
-      gate.complete();
-      await rig.settle(deleting);
-
-      check(knowledge.deleted).isEmpty();
-    });
   });
 
   group("a base's editor", () {

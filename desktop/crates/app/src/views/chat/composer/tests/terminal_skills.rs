@@ -348,17 +348,23 @@ fn another_model_while_the_menu_is_open_takes_its_own_machine(cx: &mut TestAppCo
 
     // Picked for the chat, not for one message.
     at_model(None, &view, cx);
-    daemon.returns::<conduit_protocol::methods::ModelsList>(conduit_protocol::ModelList {
+    let list = |selected: &str, revision| conduit_protocol::ModelList {
         models: ["k", "egret"]
             .map(|id| {
                 serde_json::from_value(serde_json::json!({"id": id, "name": id})).expect("a model")
             })
             .to_vec(),
-        selected_id: Some("egret".into()),
+        selected_id: Some(selected.into()),
+        revision,
         ..Default::default()
-    });
+    };
+    daemon.returns::<conduit_protocol::methods::ModelsList>(list("k", 1));
     let store = view.read_with(cx, |c, _| c.composer.clone());
     store.update(cx, |s, cx| s.refresh_models(cx));
+    cx.run_until_parked();
+    daemon.returns::<conduit_protocol::methods::ModelsList>(list("egret", 2));
+    daemon.returns::<conduit_protocol::methods::ModelsSelect>(list("egret", 2));
+    store.update(cx, |s, cx| s.select_model("egret", cx));
     wait(cx);
     assert_eq!(names(&view, cx), ["Of egret"]);
 }

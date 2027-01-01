@@ -15,7 +15,7 @@ files:
   desktop/crates/app/src/menus.rs: 1660
   desktop/crates/app/src/stores/chat.rs: 9344
   desktop/crates/app/src/stores/chat_list.rs: 3434
-  desktop/crates/app/src/stores/composer.rs: 11159
+  desktop/crates/app/src/stores/composer.rs: 11050
   desktop/crates/app/src/stores/connection.rs: 1902
   desktop/crates/app/src/stores/hermes_admin.rs: 2927
   desktop/crates/app/src/stores/session.rs: 1745
@@ -93,7 +93,7 @@ files:
   lib/shared/widgets/markdown/markdown_config.dart: 3522
   lib/shared/widgets/markdown/renderer/block_renderer.dart: 1815
   packages/conduit_core/lib/auth/auth_state_manager.dart: 5853
-  packages/conduit_core/lib/database/daos/chats_dao.dart: 4147
+  packages/conduit_core/lib/database/daos/chats_dao.dart: 4112
   packages/conduit_core/lib/features/chat/providers/chat_comparison_controller.dart: 1926
   packages/conduit_core/lib/features/chat/providers/chat_direct_turns.dart: 2021
   packages/conduit_core/lib/features/chat/providers/chat_hermes_turns.dart: 3172

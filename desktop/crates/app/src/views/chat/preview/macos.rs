@@ -336,13 +336,14 @@ pub fn open(
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
         let builder = crate::views::chat::dropped_files::keep_from_page(builder);
         let webview = cx.new(|cx| {
-            let webview =
-                WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS");
-            crate::shell::web_media::guard(webview.raw());
-            webview
+            WebView::build(builder, window, cx).expect("a WKWebView always builds on macOS")
         });
+        let page = crate::shell::web_gate::shut_to(
+            webview.read(cx).raw(),
+            None,
+            Some(&held_page::host_rules(&[], &[])),
+        );
         let guard = web_guard::guard(webview.read(cx).raw(), |_| {});
-        let page = held_page::hold(webview.read(cx).raw(), &held_page::host_rules(&[], &[]));
         page.load(&html);
         let refused = page.refused();
         let session = cx

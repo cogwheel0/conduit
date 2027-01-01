@@ -1329,6 +1329,16 @@
   "@terminalNoServersConfigured": {
     "description": "Empty state shown when there are no terminal servers configured."
   },
+  "agentMachineOnly": "Este agente se ejecuta en {machine}",
+  "@agentMachineOnly": {
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
+    "placeholders": {
+      "machine": {
+        "type": "String",
+        "example": "Build box"
+      }
+    }
+  },
   "folderMachineOnly": "En esta carpeta solo se puede usar {machine}",
   "@folderMachineOnly": {
     "description": "Shown in the terminal lists for a chat in an Open WebUI folder that fixes the machine its chats run on: no other terminal can be chosen there, and when the account cannot use that machine, the chat runs on none.",
@@ -1463,6 +1473,7 @@
   "channelLeave": "Abandonar canal",
   "channelDelete": "Eliminar canal",
   "channelLeaveRefused": "Conduit no pudo abandonar «{channel}». Inténtalo de nuevo.",
+  "deleteRefused": "Conduit no pudo eliminar «{name}». Inténtalo de nuevo.",
   "channelDeleteRefused": "Conduit no pudo eliminar «{channel}». Inténtalo de nuevo.",
   "channelEdit": "Editar canal",
   "channelDeleteConfirm": "¿Eliminar este canal? Esta acción no se puede deshacer.",
@@ -2581,10 +2592,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Modelo eliminado.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nueva base de conocimientos",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -2608,10 +2615,6 @@
   "workspaceKnowledgeSaveFailed": "No se pudo guardar la base de conocimientos.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Base de conocimientos eliminada.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Eliminar base de conocimientos",
   "@workspaceKnowledgeDelete": {
@@ -2947,10 +2950,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt eliminado",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt guardado",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -3140,10 +3139,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Habilidad eliminada",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importar habilidades",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -3184,7 +3179,6 @@
   "workspaceToolContentRequired": "Añade el código fuente Python antes de guardar.",
   "workspaceToolWarning": "Las herramientas ejecutan código Python arbitrario en el servidor. Añade solo código de fuentes de confianza.",
   "workspaceToolSaved": "Herramienta guardada",
-  "workspaceToolDeleted": "Herramienta eliminada",
   "workspaceToolSaveFailed": "No se pudo guardar la herramienta.",
   "workspaceToolManageAccess": "Gestionar acceso",
   "workspaceToolClone": "Duplicar",
@@ -3225,6 +3219,9 @@
   "workspaceValveEnabled": "Activado",
   "workspaceValveDisabled": "Desactivado",
   "noteConflictCopyBadge": "Copia en conflicto",
+  "noteShownInCopy": "El texto que se muestra aquí está en una copia en conflicto. La nota tiene la otra versión.",
+  "noteCopyKept": "Esta nota se modificó en dos sitios. La otra versión está en una copia en conflicto.",
+  "noteOpenCopy": "Abrir copia",
   "noteConflictCopySuffix": " (copia en conflicto)",
   "notificationChannelDescription": "Notificar cuando alguien envía un mensaje en un canal o MD.",
   "notificationChannelMessagesDescription": "Respuestas, mensajes de canal y respuestas finalizadas",
@@ -3733,10 +3730,8 @@
   "hermesJobCreateFailed": "No se pudo crear la tarea programada.",
   "hermesJobCreated": "Tarea programada creada.",
   "hermesJobDelete": "Eliminar tarea programada",
-  "hermesJobDeleteFailed": "No se pudo eliminar la tarea programada.",
   "hermesJobDeleteMessage": "¿Eliminar esta tarea programada? Esta acción no se puede deshacer.",
   "hermesJobDeleteTitle": "Eliminar tarea",
-  "hermesJobDeleted": "Tarea programada eliminada.",
   "hermesJobEdit": "Editar tarea programada",
   "hermesJobEditorEditTitle": "Editar tarea",
   "hermesJobEmptyMessage": "Crea una tarea programada para ejecutar una instrucción automáticamente.",
@@ -4013,10 +4008,12 @@
   "personalToolSettingsOwnerChanged": "La cuenta con la sesión iniciada cambió, así que no se guardó nada. Vuelve a abrir los ajustes para continuar.",
   "personalToolSettingsInvalid": "El servidor no aceptó estos valores.",
   "noteReadOnlyNotice": "Esta nota es de solo lectura. Puedes leerla, pero no modificarla.",
+  "folderChangeRefused": "Tu servidor no aceptó el cambio en la carpeta «{folder}», así que no está guardado allí.",
   "chatChangeRefused": "Tu servidor no aceptó el cambio en «{title}», así que no está guardado allí.",
   "chatMoveRefused": "Tu servidor no movió «{title}». La conversación vuelve a estar donde estaba.",
   "chatDeleteRefused": "Tu servidor no eliminó «{title}». La conversación vuelve a estar en tus conversaciones.",
   "chatGoneFromServer": "«{title}» ya no está en tu servidor, así que el cambio no se guardó allí.",
+  "folderChangesRefused": "Tu servidor no aceptó cambios en varias carpetas.",
   "chatChangesRefused": "Tu servidor no aceptó cambios en varias conversaciones.",
   "noteDeleteRefused": "Conduit no pudo eliminar «{title}». Solo pueden eliminar la nota quienes pueden editarla.",
   "notePages": "Páginas",
@@ -4099,12 +4096,14 @@
   "chatBranchMessageMissing": "Esa versión ya no está disponible.",
   "chatForkOffline": "Conéctate a internet para bifurcar este chat.",
   "chatForkForbidden": "Tu cuenta no puede bifurcar chats.",
+  "chatDuplicateForbidden": "Tu cuenta no puede duplicar chats.",
   "chatForkSourceMissing": "El servidor ya no tiene este chat.",
   "chatForkUnsupported": "Este servidor no puede bifurcar chats.",
   "chatForkFailed": "No se pudo bifurcar este chat. Inténtalo de nuevo.",
   "codeInterpreter": "Intérprete de código",
   "codeInterpreterDescription": "Ejecuta código en el servidor para analizar datos y crear archivos.",
   "codeInterpreterBrowserEngine": "Este servidor ejecuta el código en el navegador web, algo que Conduit todavía no puede hacer.",
+  "codeInterpreterTerminalOn": "Desactiva primero el terminal",
   "codeInterpreterUnavailable": "No disponible para este servidor, cuenta o modelo.",
   "folderProjectSettings": "Ajustes de la carpeta",
   "folderProjectSettingsDescription": "Valores predeterminados para los chats nuevos de esta carpeta. El servidor aplica sus conocimientos y el prompt del sistema a cada chat de la carpeta.",
@@ -4252,6 +4251,7 @@
   "calendarRsvpDeclined": "No asistiré",
   "calendarRsvpPending": "Sin respuesta todavía",
   "calendarRsvpFailed": "No se pudo enviar tu respuesta.",
+  "calendarRsvpRefused": "Conduit no pudo enviar tu respuesta a «{name}». Inténtalo de nuevo.",
   "calendarEventEdit": "Editar",
   "calendarEventEditSeries": "Editar serie",
   "calendarEventDelete": "Eliminar",
@@ -4904,6 +4904,10 @@
   "libreChatMcpConnect": "Conectar en LibreChat",
   "libreChatApprovalRun": "¿Permitir que se ejecute {tool}?",
   "libreChatQuestionProgress": "Pregunta {current} de {total}",
+  "promptAnswerSending": "Enviando tu respuesta…",
+  "promptAnswerUnsure": "No llegó ninguna confirmación. Puede que tu respuesta haya llegado o no.",
+  "promptAnswerCountsOnce": "Puedes enviar la misma respuesta otra vez. Solo cuenta una vez.",
+  "promptAnswerSendAgain": "Enviar de nuevo",
   "libreChatAnswerFailed": "No se pudo enviar tu respuesta. Inténtalo de nuevo.",
   "libreChatApprovalRespond": "Responder",
   "libreChatApprovalArguments": "Argumentos (JSON)",
@@ -4920,6 +4924,7 @@
   "libreChatChangeServer": "Usar otro servidor",
   "libreChatSessionEnded": "Tu sesión en {server} ha terminado. Vuelve a iniciar sesión.",
   "libreChatDuplicateChat": "Duplicar chat",
+  "chatCopying": "Duplicando…",
   "libreChatCopyFailed": "No se pudo copiar el chat. Comprueba tu conexión e inténtalo de nuevo.",
   "libreChatMemoryKeyLabel": "Clave",
   "libreChatMemoryKeyHint": "p. ej. preferencias",
@@ -4944,6 +4949,7 @@
   "hermesBranchFromHere": "Ramificar desde aquí",
   "hermesBranchFailed": "No se pudo ramificar este chat. Inténtalo de nuevo.",
   "hermesUndoLastTurn": "Deshacer el último turno",
+  "hermesUndoingLastTurn": "Deshaciendo…",
   "hermesUndoLastTurnDone": "Se deshizo el último turno.",
   "hermesUndoLastTurnFailed": "No se pudo deshacer el último turno. Inténtalo de nuevo.",
   "hermesArchivedLoadError": "No se pudieron cargar los chats archivados.",

@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
@@ -224,6 +225,31 @@ void main() {
   ).chat;
 
   // The answer the process before it left half written is one like any other here.
+  test('ended as another account was being added, it starts with the one that is '
+      'signed in', () async {
+    final (_, services, _, end) = await starts();
+    Future<void> add(String url) => services.accounts.add(
+      AddAccount(server: ServerDraft(name: 'Quay', url: url), force: true),
+    );
+    await add(owui.url);
+    await services.auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final ada = (await services.accounts.list()).activeAccountId;
+    final other = await FakeOwuiAuthServer.start(users: const {});
+    addTearDown(other.close);
+    await add(other.url);
+    check((await services.accounts.list()).activeAccountId)
+        .not((it) => it.equals(ada));
+    await end();
+
+    final (runtime, again, _, _) = await starts();
+    check(await runtime.needsOnboarding()).isFalse();
+    final list = await again.accounts.list();
+    check(list.activeAccountId).equals(ada);
+    check(list.accounts.single.hasSession).isTrue();
+  });
+
   for (final (name, answer, done) in [
     ('a finished chat', 'High at six.', true),
     ('a chat still being answered', 'High at', false),

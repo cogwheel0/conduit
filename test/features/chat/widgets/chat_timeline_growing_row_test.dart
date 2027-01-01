@@ -1087,4 +1087,88 @@ void main() {
     check(position.isScrollingNotifier.value).isTrue();
     await tester.pumpAndSettle();
   });
+
+  // An answer that is read late is put between what is above the screen and the
+  // question after it, whole and several screens high.
+  for (final (what, pinned, follows, up) in [
+    ('a question at the top', true, false, 0.0),
+    ('a question on its way to the top', true, false, 0.0),
+    ('a page that goes along with an answer', false, true, 0.0),
+    ('a page at rest at its end', false, false, 0.0),
+    ('a reader further up', false, false, 500.0),
+  ]) {
+    testWidgets('$what stays in every frame as a long answer comes in above', (
+      tester,
+    ) async {
+      final ids = [
+        for (var i = 0; i < 8; i++) 'message-$i',
+        'question',
+        'answer',
+      ];
+      Future<List<double?>> tops({required bool comes}) async {
+        final list = ChatTimelineViewportController();
+        Future<void> show(
+          List<String> ids, {
+          required bool settles,
+          bool asked = true,
+        }) =>
+            _openRows(
+              tester,
+              ids.length,
+              (index) => switch (ids[index]) {
+                'question' => const SizedBox(
+                  height: 60,
+                  child: Text('question'),
+                ),
+                // Short, the question has a way to go.
+                'answer' => _shortLines(what.contains('way') ? 4 : 24),
+                'late' => _below(),
+                _ => const SizedBox(height: 200),
+              },
+              controller: list,
+              messageIds: ids,
+              pinned: pinned && asked ? 'question' : null,
+              followLatest: follows || !asked,
+              restsAtEnd: !pinned && !follows && up == 0,
+              settles: settles,
+            );
+        await tester.pumpWidget(const SizedBox());
+        await show(ids, settles: true, asked: !what.contains('way'));
+        if (pinned) {
+          await show(ids, settles: false);
+          list.animateMessageToTop(
+            'question',
+            duration: const Duration(milliseconds: 400),
+          );
+          if (!what.contains('way')) await tester.pumpAndSettle();
+        } else if (up > 0) {
+          await tester.timedDrag(
+            find.byType(ChatTimelineViewport),
+            Offset(0, up),
+            const Duration(seconds: 1),
+          );
+          await tester.pumpAndSettle();
+        }
+        final tops = <double?>[];
+        for (var frame = 0; frame < 60; frame++) {
+          if (frame == 6 && comes) {
+            await show([...ids.take(8), 'late', ...ids.skip(8)], settles: false);
+          }
+          await tester.pump(const Duration(milliseconds: 16));
+          final shown = _onScreen(tester);
+          tops.add(shown[pinned ? 'question' : 'line 15']);
+        }
+        return tops;
+      }
+
+      final before = await tops(comes: false);
+      check(before.last).isNotNull();
+      if (what.contains('way')) check(before.first).not((it) => it.equals(before.last));
+      final now = await tops(comes: true);
+      for (final (frame, top) in now.indexed) {
+        check(because: 'frame $frame', top).isNotNull()
+            .isCloseTo(before[frame]!, .5);
+      }
+    });
+  }
 }

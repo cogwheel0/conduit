@@ -8,16 +8,37 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 /// making a fresh 4.0.1 install look like an update.
 const releaseNotesLegacyBaselineVersion = '3.4.3';
 
+/// The last public version that recorded no release-note version for an install
+/// with LibreChat or an Apple model alone.
+const releaseNotesUnrecordedBaselineVersion = '4.4.0';
+
 /// Captures install provenance before onboarding can create the same markers.
 ///
 /// This must run once, after legacy preferences have migrated and before
 /// [runApp]. An install with no existing configuration is considered fresh;
 /// installs with an Open WebUI server or an accountless backend are upgrades.
 Future<void> captureReleaseNotesInstallProvenance() async {
+  if (PreferencesStore.containsKey(PreferenceKeys.lastSeenReleaseVersion)) {
+    return;
+  }
+  if (!PreferencesStore.containsKey(
+    PreferenceKeys.releaseNotesUnrecordedUseChecked,
+  )) {
+    if (_usedWithoutRecord()) {
+      await PreferencesStore.put(
+        PreferenceKeys.lastSeenReleaseVersion,
+        releaseNotesUnrecordedBaselineVersion,
+      );
+      return;
+    }
+    await PreferencesStore.put(
+      PreferenceKeys.releaseNotesUnrecordedUseChecked,
+      true,
+    );
+  }
   if (PreferencesStore.containsKey(
-        PreferenceKeys.releaseNotesExistingInstallAtBootstrap,
-      ) ||
-      PreferencesStore.containsKey(PreferenceKeys.lastSeenReleaseVersion)) {
+    PreferenceKeys.releaseNotesExistingInstallAtBootstrap,
+  )) {
     return;
   }
 
@@ -39,6 +60,18 @@ String? releaseNotesPreviousVersionForEvaluation(String? lastSeenVersion) {
       ? releaseNotesLegacyBaselineVersion
       : null;
 }
+
+/// Whether LibreChat or an Apple model is in charge. At the first start that
+/// looks, only an older version can have put it there. An Apple model is Direct
+/// without a saved connection.
+bool _usedWithoutRecord() =>
+    switch (PreferencesStore.getString(PreferenceKeys.preferredBackend)) {
+      'libreChat' => true,
+      'direct' =>
+        PreferencesStore.getBool(PreferenceKeys.directConnectionsConfigured) !=
+            true,
+      _ => false,
+    };
 
 bool _hasExistingConfiguration() {
   final activeServerId = PreferencesStore.getString(

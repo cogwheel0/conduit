@@ -1,7 +1,10 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/features/chat/services/tailscale_held_answer.dart';
+import 'package:conduit/shared/utils/not_reached_message.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show answerErrorSentence;
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/services/server_said.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
@@ -40,6 +43,20 @@ String libreChatRefusalSentence(
       },
   serverSaid(error),
 );
+
+/// What a chat's action that failed with [error] is told by: that the server was
+/// not reached, or [sentence] with what the server said as it refused it.
+String chatActionFailed(
+  AppLocalizations l10n,
+  Object? error,
+  String sentence,
+) {
+  final told = failedOrNotReached(l10n, error, sentence);
+  if (error == null || told != sentence) return told;
+  return error is LibreChatApiException
+      ? libreChatRefusalSentence(l10n, sentence, error, aMessage: false)
+      : withServerSaid(l10n, sentence, serverSaid(error));
+}
 
 String _capitalized(String line) {
   final first = line.characters.firstOrNull ?? '';

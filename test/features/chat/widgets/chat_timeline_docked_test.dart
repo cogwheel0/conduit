@@ -97,8 +97,8 @@ void main() {
         for (final card in [_card, 0.0, 120.0, _card, 40.0, 0.0]) {
           await show(tester, follows: follows, card: card);
           check(because: '$card', top(tester)).equals(before);
+          check(because: '$card', list.liveDistanceFromLatest).equals(0);
         }
-        check(list.liveDistanceFromLatest).equals(0);
       });
 
       testWidgets('stays as a card goes that was there from the start, and the '
@@ -118,6 +118,30 @@ void main() {
 
       // A page that goes along stops doing so with a drag: the chat page does it.
       if (!follows) {
+        for (final up in [30.0, 400.0]) {
+          testWidgets('is $up points from its end with a card and without', (
+            tester,
+          ) async {
+            await open(tester);
+            await tester.timedDrag(
+              find.byType(ChatTimelineViewport),
+              Offset(0, up),
+              const Duration(seconds: 1),
+            );
+            await tester.pumpAndSettle();
+            final before = tester.getTopLeft(find.text('message 9')).dy;
+            final away = list.liveDistanceFromLatest!;
+            check(away).isGreaterThan(5);
+            for (final card in [_card, 120.0, 0.0]) {
+              await show(tester, follows: follows, card: card);
+              check(because: '$card', list.liveDistanceFromLatest!)
+                  .isCloseTo(away, .5);
+              check(because: '$card', tester.getTopLeft(find.text('message 9')).dy)
+                  .equals(before);
+            }
+          });
+        }
+
         testWidgets('closes the room with the next scroll', (tester) async {
         final before = await open(tester, card: _card);
         await show(tester, follows: follows);

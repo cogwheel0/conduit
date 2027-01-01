@@ -51,5 +51,6 @@ pub mod system_look;
 pub mod tray;
 #[cfg(target_os = "macos")]
 pub mod updater;
+pub mod web_gate;
 pub mod web_media;
 pub mod widget;

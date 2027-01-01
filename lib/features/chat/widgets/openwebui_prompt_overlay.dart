@@ -9,6 +9,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import 'openwebui_elicitation_card.dart';
@@ -79,12 +80,52 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
   bool get _failed => _answers.failed;
   int get _questionIndex => _answers.questionIndex;
 
-  Future<void> _run(FutureOr<void> Function() action) => _answers.run(
-    action,
-    onChanged: () {
-      if (mounted) setState(() {});
-    },
-  );
+  /// The decision last pressed; null for answers.
+  bool? _decided;
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _run(
+    FutureOr<void> Function() action, {
+    bool? decided,
+  }) async {
+    _decided = decided;
+    if (await _answers.run(action, onChanged: _changed) && mounted) {
+      UiUtils.showMessage(
+        context,
+        AppLocalizations.of(context)!.hermesClarifyAlreadySettled,
+        isError: true,
+      );
+    }
+  }
+
+  Widget _buildAnswered(AppLocalizations l10n) {
+    final prompt = widget.prompt;
+    final approval = prompt.kind == OpenWebUiComposerPromptKind.toolApproval;
+    final title = prompt.questions.isNotEmpty
+        ? prompt.questions.first.header
+        : prompt.title.isNotEmpty
+        ? prompt.title
+        : approval
+        ? l10n.hermesApprovalRequired
+        : l10n.confirm;
+    return ComposerPromptAnswered(
+      title: title,
+      answer: switch (_decided) {
+        true => approval ? l10n.hermesApprovalApproveAction : l10n.confirm,
+        false => approval ? l10n.hermesApprovalDenyAction : l10n.cancel,
+        null => [
+          for (final answer in _answers.submission().values)
+            if (answer is Map) '${answer['label'] ?? answer['text']}',
+        ].join('\n'),
+      },
+      unsure: _answers.unsure,
+      failed: _failed ? l10n.libreChatAnswerFailed : null,
+      onSendAgain: () => _answers.sendAgain(onChanged: _changed),
+    );
+  }
 
   void _selectOption(
     OpenWebUiPromptQuestion question,
@@ -116,6 +157,9 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
         reconnecting: widget.reconnecting,
         onRespond: (response) => widget.onElicit?.call(response),
       );
+    }
+    if (_busy || _answers.unsure) {
+      return _buildAnswered(AppLocalizations.of(context)!);
     }
     return ComposerPromptSurface(
       surfaceKey: const ValueKey('openwebui-prompt-overlay'),
@@ -230,7 +274,7 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
               isSecondary: true,
               onPressed: _busy || widget.onDecision == null
                   ? null
-                  : () => _run(() => widget.onDecision!(false)),
+                  : () => _run(() => widget.onDecision!(false), decided: false),
             ),
             if (_answers.canGoPrevious)
               ConduitButton(
@@ -381,7 +425,7 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
               isSecondary: true,
               onPressed: _busy || widget.onDecision == null
                   ? null
-                  : () => _run(() => widget.onDecision!(false)),
+                  : () => _run(() => widget.onDecision!(false), decided: false),
             ),
             ConduitButton(
               text: approval ? l10n.hermesApprovalApproveAction : l10n.confirm,
@@ -389,7 +433,7 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
               isLoading: _busy,
               onPressed: _busy || widget.onDecision == null
                   ? null
-                  : () => _run(() => widget.onDecision!(true)),
+                  : () => _run(() => widget.onDecision!(true), decided: true),
             ),
           ],
         ),

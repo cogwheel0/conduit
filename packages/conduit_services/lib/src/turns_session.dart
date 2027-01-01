@@ -177,17 +177,26 @@ final class _ChatSession {
 /// A window's request that [TurnsService._requireIdle] let through: it has
 /// [session] until [end], which its `finally` calls once.
 final class _Claim {
-  _Claim(this.session) {
+  _Claim(this.session, HermesBackendService? hermes)
+    : _over = switch ((hermes, hermesSessionOf(session.chatId ?? ''))) {
+        (final HermesDesktopApiService gateway, final String id) =>
+          gateway.questionAhead(id),
+        _ => null,
+      } {
     session.claims++;
   }
 
   final _ChatSession session;
+
+  /// Lets what is sent to the queue of a Hermes chat go on.
+  final void Function()? _over;
   bool _ended = false;
 
   void end() {
     if (_ended) return;
     _ended = true;
     session.claims--;
+    _over?.call();
   }
 }
 

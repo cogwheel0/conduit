@@ -1,3 +1,4 @@
+import 'package:conduit/features/terminal/widgets/terminal_pick.dart';
 import 'package:conduit_core/features/chat/composer/sent_messages.dart'
     show PressedMessage;
 import 'package:conduit/features/chat/providers/message_box_providers.dart';
@@ -480,7 +481,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   // the panel's account is still the signed-in one.
   ComposerConnectionsOwner? _nativeConnectionsOwner;
   ComposerConnectionsOwner? _builtNativeConnectionsOwner;
-  bool _nativeConnectionToggleBusy = false;
   bool _isFallbackAttachmentPanelVisible = false;
   bool _fallbackPanelReplacedKeyboard = false;
   double _fallbackAttachmentPanelHeight = 300;
@@ -1194,27 +1194,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
   }
 
-  Future<void> _toggleNativeConnection(String id) async {
-    // A second tap while a terminal change is still being saved would read the
-    // old selection and repeat the same change, so it is ignored.
-    if (_nativeConnectionToggleBusy) return;
-    _nativeConnectionToggleBusy = true;
-    try {
-      await toggleComposerConnectionSelection(
-        ref,
-        id,
-        opened: _nativeConnectionsOwner,
-      );
-    } catch (error) {
-      DebugLogger.error(
-        'native-connection-toggle-failed',
-        scope: 'chat/composer',
-        error: error,
-      );
-    } finally {
-      _nativeConnectionToggleBusy = false;
-    }
-  }
+  Future<void> _toggleNativeConnection(String id) => sayTerminalPickRefused(
+    context,
+    toggleComposerConnectionSelection(ref, id, opened: _nativeConnectionsOwner),
+  );
 
   /// Handles content insertion from keyboard/clipboard (images, files).
   ///

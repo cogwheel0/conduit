@@ -245,9 +245,10 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// a Hermes or a LibreChat one, and for a chat that is open already.
     @Default(false) bool chatInFolder,
 
-    /// The machine the chat's folder holds every chat in it to (Open WebUI
-    /// 0.13.5), which its turns run on whatever the account selects: the
-    /// Terminal section offers no other. Null when the folder fixes none.
+    /// The machine the chat's turns run on whatever the account selects, so the
+    /// Terminal section offers no other: a coding agent's own, or the one that the
+    /// chat's folder holds every chat in it to (Open WebUI 0.13.5). Null where a
+    /// terminal can be chosen, as in a new chat in which an agent was only picked.
     FolderTerminal? folderTerminal,
   }) = _ComposerOptions;
 
@@ -323,17 +324,21 @@ abstract class ComparisonFeaturesDto with _$ComparisonFeaturesDto {
       _$ComparisonFeaturesDtoFromJson(json);
 }
 
-/// A folder's machine, which every chat in the folder runs on.
+/// The one machine a chat's turns run on: the one its folder fixes, or its coding
+/// agent's own.
 @freezed
 abstract class FolderTerminal with _$FolderTerminal {
   const factory FolderTerminal({
     /// The terminal (as `terminal.select` names it) the chat runs on; null
-    /// when the account cannot use the folder's machine, so its turns run on
-    /// none.
+    /// when the account cannot use the machine, so its turns run on none.
     String? id,
 
     /// The machine's name, else its id.
     required String name,
+
+    /// It is the coding agent's own, whatever the folder fixes: say that the agent
+    /// runs there, and not that the folder allows no other.
+    @Default(false) bool ofAgent,
   }) = _FolderTerminal;
 
   factory FolderTerminal.fromJson(Map<String, dynamic> json) =>

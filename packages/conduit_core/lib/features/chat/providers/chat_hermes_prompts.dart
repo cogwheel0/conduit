@@ -33,7 +33,7 @@ Set<String> _hermesOpenPromptIds(Map<String, dynamic>? metadata) {
   final decision = metadata?[kHermesDecisionMeta];
   return {
     if (approval is Map &&
-        const {null, 'pending', 'resolving'}.contains(approval['state']) &&
+        hermesApprovalIsOpen(approval['state']) &&
         approval['approvalId'] is String)
       approval['approvalId'] as String,
     if (decision is Map &&

@@ -162,5 +162,9 @@ required-features = ["harness"]
 name = "artifact_page"
 required-features = ["harness"]
 
+[[test]]
+name = "plain_http"
+required-features = ["harness"]
+
 [lints]
 workspace = true

@@ -2905,6 +2905,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     refusal: ChatRefusalKind.moved,
     title: 'Tide tables',
   ),
+  'folderChangeRefused': const FolderChangeRefused(
+    name: 'Work',
+    change: FolderUpdate(id: 'folder-1', systemPrompt: 'Keep answers short.'),
+  ),
   'openChat': const OpenChat(chatId: 'chat-7c1f0b2a'),
   'openChatNew': const OpenChat(),
   'routeRemap': const RouteRemap(
@@ -3024,6 +3028,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         details: <ChatSourceDto>[
           ChatSourceDto(label: 'Tide basics', snippet: 'Twice a day.'),
         ],
+      ),
+      MessageStatusDto(
+        description: "Failed to connect to MCP server 'ferry'",
+        action: 'tool_connection',
+        phrase: StatusPhrase.toolLeftOut,
+        tool: 'Ferry desk',
+        done: true,
       ),
     ],
   ),
@@ -4394,7 +4405,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     defaultId: 'fake-model',
   ),
   'modelSection': const ModelSection(label: 'Agents', ids: <String>['agent-1']),
-  'refreshModels': const RefreshModels(asked: true),
+  'refreshModels': const RefreshModels(asked: true, wait: true),
   'setModelPinned': const SetModelPinned(
     id: 'fake-model',
     pinned: true,
@@ -5115,6 +5126,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'local:hermes_s-4f2a',
     kind: 'btw',
     text: 'Which day had the museum?',
+    typed: '/btw Which day had the museum?',
   ),
   'hermesSideTaskRef': const HermesSideTaskRef(
     chatId: 'local:hermes_s-4f2a',
@@ -5245,6 +5257,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'hermesCompact': const HermesCompact(
     chatId: 'local:hermes_s-4f2a',
     focus: 'the pier schedule',
+    typed: '/compress the pier schedule',
   ),
   'hermesCompactResult': const HermesCompactResultDto(
     outcome: HermesCompactOutcome.compacted,

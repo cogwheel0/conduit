@@ -177,6 +177,7 @@ use crate::stores::hermes_admin::follow::tell;
 use crate::stores::hermes_rooms::HermesRoomsStore;
 use crate::stores::navigation::{Area, AreaItem, NavigationEvent, Selection, WorkspaceSection};
 use crate::stores::session;
+use crate::stores::toasts::Whose;
 use crate::views::accounts::account_row;
 use crate::views::forms::host_of;
 use crate::views::privacy;
@@ -192,6 +193,7 @@ mod folder_empty;
 mod folder_menu;
 mod hermes_commands;
 mod hermes_footer;
+mod name_refused;
 mod schedules;
 use area_hint::{area_hint_button, area_hint_text};
 pub use hermes_footer::hermes_caption;
@@ -1168,6 +1170,12 @@ impl SidebarView {
                 error,
                 ..
             } => words::failed_or_not_reached(error, l.desktop_share_failed(), &l),
+            // The field that is back says it (`name_refused`).
+            ChatListEvent::Failed {
+                action: ChatAction::NewFolder | ChatAction::RenameFolder,
+                error,
+                ..
+            } if name_refused::taken(error) => return,
             // A fixed sentence; the reason goes to the log.
             ChatListEvent::Failed { action, error, .. } => {
                 log::warn!("chat change {action:?} failed: {error}");
@@ -5533,8 +5541,9 @@ impl SidebarView {
                     self.name_taken(NameTarget::Folder(id), name, window, cx);
                     return;
                 }
-                list.update(cx, |c, cx| c.rename_folder(&id, &name, cx))
-                    .detach();
+                let task = list.update(cx, |c, cx| c.rename_folder(&id, &name, cx));
+                let field = (NameTarget::Folder(id), name);
+                self.field_again_if_taken(task, field, |_, _, _| {}, window, cx);
             }
             NameTarget::NewFolder { parent } => {
                 if list
@@ -5545,27 +5554,21 @@ impl SidebarView {
                     return;
                 }
                 let task = list.update(cx, |c, cx| c.create_folder(&name, parent.as_deref(), cx));
-                cx.spawn(async move |this: WeakEntity<Self>, cx| {
-                    let Ok(folder) = task.await else {
-                        return;
-                    };
-                    // The new folder is selected, as Finder selects it.
-                    this.update(cx, |s, cx| {
-                        s.cursor = Some(KeyRow::Folder(folder.id.clone()));
-                        // Scrolled to now if the rows already hold it, else
-                        // once they do.
-                        let id = folder.id;
-                        match s.rows.iter().position(
-                            |r| matches!(r, SidebarItem::Folder { folder, .. } if folder.id == id),
-                        ) {
-                            Some(ix) => s.scroll.scroll_to_item(ix, ScrollStrategy::Nearest),
-                            None => s.pending_reveal_folder = Some(id),
-                        }
-                        cx.notify();
-                    })
-                    .ok();
-                })
-                .detach();
+                // The new folder is selected, as Finder selects it.
+                let select = |s: &mut Self, folder: FolderSummary, _: &mut Context<Self>| {
+                    s.cursor = Some(KeyRow::Folder(folder.id.clone()));
+                    // Scrolled to now if the rows already hold it, else
+                    // once they do.
+                    let id = folder.id;
+                    match s.rows.iter().position(
+                        |r| matches!(r, SidebarItem::Folder { folder, .. } if folder.id == id),
+                    ) {
+                        Some(ix) => s.scroll.scroll_to_item(ix, ScrollStrategy::Nearest),
+                        None => s.pending_reveal_folder = Some(id),
+                    }
+                };
+                let field = (NameTarget::NewFolder { parent }, name);
+                self.field_again_if_taken(task, field, select, window, cx);
             }
         }
     }
@@ -5585,14 +5588,17 @@ impl SidebarView {
             l.desktop_folder_name_taken_message(),
             l.ok(),
         );
+        let began = crate::stores::accounts::InSession::now(&self.stores.accounts, cx);
         let ask = present_sheet(window, spec, cx);
         let window_handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             ask.await;
             window_handle
                 .update(cx, |_, window, cx| {
-                    this.update(cx, |s, cx| s.edit_name(target, name, window, cx))
-                        .ok();
+                    if began.lasts(cx) {
+                        this.update(cx, |s, cx| s.edit_name(target, name, window, cx))
+                            .ok();
+                    }
                 })
                 .ok();
         })
@@ -5757,15 +5763,28 @@ impl SidebarView {
     /// Generate Title: the server's model titles the chat; says so when it
     /// wrote none, or could not.
     fn generate_title(&mut self, chat_id: &str, cx: &mut Context<Self>) {
+        let toasts = self.stores.toasts.clone();
+        let (about, text) = (
+            format!("title:{chat_id}"),
+            cx.l10n().desktop_note_generating_title(),
+        );
+        let writing = toasts.update(cx, |t, cx| t.start(&about, Whose::Account, text, cx));
+        let Some(writing) = writing else {
+            return;
+        };
+        let accounts = self.stores.accounts.clone();
+        let scope = accounts.read(cx).scope_key();
         let task = self
             .stores
             .chat_list
             .update(cx, |c, cx| c.generate_title(chat_id, cx));
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = task.await;
+            toasts.update(cx, |t, cx| t.done(writing, cx));
             this.update(cx, |s, cx| {
                 let l = cx.l10n().clone();
                 match result {
+                    _ if accounts.read(cx).is_another(&scope) => {}
                     Ok(t) if t.outcome == conduit_protocol::GenerateTitleOutcome::None => {
                         s.toast(NoticeLevel::Info, l.generate_title_none(), cx)
                     }
@@ -5782,6 +5801,10 @@ impl SidebarView {
     /// Open WebUI's Clone, LibreChat's duplicate); the copy opens, as on the
     /// phone.
     fn duplicate(&mut self, chat_id: &str, cx: &mut Context<Self>) {
+        let toasts = self.stores.toasts.clone();
+        let Some(copying) = toasts.update(cx, |t, cx| t.start_copy(chat_id, cx)) else {
+            return;
+        };
         let rpc = self.stores.connection.read(cx).rpc();
         let call = rpc.call::<conduit_protocol::methods::ChatsClone>(&conduit_protocol::ChatRef {
             id: chat_id.to_string(),
@@ -5794,6 +5817,7 @@ impl SidebarView {
         let scope = accounts.read(cx).scope_key();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = call.await;
+            toasts.update(cx, |t, cx| t.done(copying, cx));
             let _ = this.update(cx, |s, cx| match result {
                 Ok(_) if accounts.read(cx).is_another(&scope) => {}
                 Ok(copy) => {
@@ -5806,8 +5830,10 @@ impl SidebarView {
                     let text = match e.args.get("reason").map(String::as_str) {
                         Some("responseRunning") => l.chat_branch_wait_for_response(),
                         Some("responseWaiting") => l.chat_branch_wait_for_send(),
-                        Some("forkForbidden") => l.chat_fork_forbidden(),
-                        _ => words::failed_or_not_reached(&e, l.libre_chat_copy_failed(), &l),
+                        Some("forkForbidden") => l.chat_duplicate_forbidden(),
+                        _ => {
+                            words::failed_or_not_reached(&e, l.hermes_continue_in_copy_failed(), &l)
+                        }
                     };
                     s.toast(NoticeLevel::Error, text, cx);
                 }
@@ -6775,6 +6801,7 @@ mod selection_tests {
     mod chat_marks;
     mod delete_kept;
     mod footer_ring;
+    mod generate_title;
     mod hermes_footer;
     mod more_menu_cases;
     mod name_field;
@@ -9863,9 +9890,29 @@ mod selection_tests {
             chat_id: "copy-1".into(),
         });
         let held = daemon.hold::<methods::ChatsClone>();
+        let watched = daemon.clone();
         let (stores, view, vcx) = bench_on(daemon, cx);
-        view.update(vcx, |s, cx| s.duplicate("chat-a", cx));
+        // Said while the server copies, and pressed twice it is asked once.
+        view.update(vcx, |s, cx| {
+            s.duplicate("chat-a", cx);
+            s.duplicate("chat-a", cx);
+        });
         vcx.run_until_parked();
+        let said = |vcx: &mut VisualTestContext| {
+            let copying = crate::l10n::L10n::new("en").chat_copying();
+            let toasts = stores.toasts.read_with(vcx, |t, _| t.toasts.clone());
+            toasts.iter().filter(|t| t.message == copying).count()
+        };
+        let wait = |ms: u64, vcx: &mut VisualTestContext| {
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(ms));
+            vcx.run_until_parked();
+        };
+        wait(200, vcx);
+        assert_eq!(said(vcx), 0, "it can be there any moment");
+        wait(1800, vcx);
+        assert_eq!(said(vcx), 1);
+        assert_eq!(watched.calls::<methods::ChatsClone>().len(), 1);
         stores.accounts.update(vcx, |a, cx| {
             a.adopt(
                 list(vec![
@@ -9876,6 +9923,7 @@ mod selection_tests {
             )
         });
         vcx.run_until_parked();
+        assert_eq!(said(vcx), 0, "said to the next account");
         held.release();
         vcx.run_until_parked();
         stores.navigation.read_with(vcx, |n, _| {
@@ -9885,6 +9933,19 @@ mod selection_tests {
                 "the last account's copy opened in the new account"
             );
         });
+        // Answered, it can be copied again: after 200 ms with nothing said, after 450
+        // ms with the sign for as long as it takes to come and go.
+        for (calls, taken, shows) in [(2, 200, 0), (3, 450, 1)] {
+            let held = watched.hold::<methods::ChatsClone>();
+            view.update(vcx, |s, cx| s.duplicate("chat-a", cx));
+            wait(taken, vcx);
+            held.release();
+            wait(200, vcx);
+            assert_eq!(watched.calls::<methods::ChatsClone>().len(), calls);
+            assert_eq!(said(vcx), shows, "{taken} ms");
+            wait(150, vcx);
+            assert_eq!(said(vcx), 0, "{taken} ms");
+        }
     }
 
     #[gpui_kit::test]

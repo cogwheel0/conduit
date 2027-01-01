@@ -60,6 +60,20 @@ class _Messages extends ChatMessagesNotifier {
   void setMessages(List<ChatMessage> messages) => state = messages;
 }
 
+final class _Connection extends HermesConfigController {
+  @override
+  HermesConfig build() => _of('harbour');
+
+  static HermesConfig _of(String name) => HermesConfig(
+    enabled: true,
+    connectionId: name,
+    baseUrl: 'https://$name.example',
+    apiKey: 'synthetic-key',
+  );
+
+  set now(String name) => state = _of(name);
+}
+
 /// Branches only once [gate] opens.
 class _HeldBranch extends HermesSessionsController {
   final gate = Completer<void>();
@@ -252,7 +266,8 @@ final class _Hermes implements HttpClientAdapter {
               'stored_session_id': 'stored-1',
               'running': false,
             },
-            'session.undo' => _undoLastTurn(),
+            'session.undo' =>
+              undoes ? _undoLastTurn() : const {'removed': 0},
             _ => const <String, Object?>{},
           },
         }),
@@ -271,6 +286,7 @@ final class _Hermes implements HttpClientAdapter {
   final methods = <String>[];
   final holdRead = Completer<void>();
   final holdUndo = Completer<void>();
+  bool undoes = true;
 
   /// How many of [_chat]'s rows the session stores.
   int stored = _chat.length;
@@ -517,12 +533,14 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Consumer(
-            builder: (buildContext, ref, _) {
-              context = buildContext;
-              widgetRef = ref;
-              return const SizedBox.shrink();
-            },
+          home: Scaffold(
+            body: Consumer(
+              builder: (buildContext, ref, _) {
+                context = buildContext;
+                widgetRef = ref;
+                return const SizedBox.shrink();
+              },
+            ),
           ),
         ),
       ),
@@ -540,6 +558,88 @@ void main() {
 
     expect(container.read(hermesSessionNavigationEpochProvider), chosen);
   });
+
+  testWidgets('an undo that takes its time is said, and is one', (
+    tester,
+  ) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final hermes = _Hermes();
+    final container = ProviderContainer(
+      overrides: _replyOverrides(hermes.service()),
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _replyApp(_chat[3]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(AssistantMessageWidget));
+    final undoing = find.text(_l10n.hermesUndoingLastTurn);
+
+    final undo = undoLastHermesTurnInChat(context);
+    hermes.holdRead.complete();
+    await _pumpUntil(tester, () => hermes.undoing);
+    await undoLastHermesTurnInChat(context);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(undoing, findsOneWidget);
+
+    hermes.holdUndo.complete();
+    await _pumpUntil(
+      tester,
+      () => find.text(_l10n.hermesUndoLastTurnDone).evaluate().isNotEmpty,
+    );
+    await undo;
+    await tester.pump(const Duration(seconds: 1));
+    expect(undoing, findsNothing);
+    expect(find.text(_l10n.hermesUndoLastTurnDone), findsOneWidget);
+    expect(
+      hermes.methods.where((method) => method == 'session.undo'),
+      hasLength(1),
+    );
+    await _end(tester, container);
+  });
+
+  for (final works in [true, false]) {
+    testWidgets('how an undo ended, ${works ? 'done' : 'failed'}, is not told '
+        'once another connection is in use', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final hermes = _Hermes()..undoes = works;
+      final container = ProviderContainer(
+        overrides: [
+          ..._replyOverrides(hermes.service()),
+          hermesConfigProvider.overrideWith(_Connection.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _replyApp(_chat[3]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      var over = false;
+      final undo = undoLastHermesTurnInChat(
+        tester.element(find.byType(AssistantMessageWidget)),
+      ).whenComplete(() => over = true);
+      hermes.holdRead.complete();
+      await _pumpUntil(tester, () => hermes.undoing);
+      (container.read(hermesConfigProvider.notifier) as _Connection).now =
+          'orchard';
+      hermes.holdUndo.complete();
+      await _pumpUntil(tester, () => over);
+      await undo;
+      await tester.pump(const Duration(seconds: 1));
+      expect(hermes.undoing, isTrue);
+      expect(find.byType(SnackBar), findsNothing);
+      await _end(tester, container);
+    });
+  }
 
   group('an undo whose reply row leaves while Hermes', () {
     testWidgets('undoes it drops the turn from the chat still open', (
