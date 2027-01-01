@@ -41,6 +41,10 @@ typedef _Post = ({
   String? tempId,
 });
 
+/// A post that answered a message which is gone by now, and the server's time of the
+/// newest message there was as it went out: null where it never did.
+typedef FormerAnswer = ({String replyToId, int? after});
+
 /// The ids of [message]'s files, to tell whether two are the same.
 String channelFileIds(ChannelMessage message) =>
     ChannelPosts._idsOf(message.data?['files']);
@@ -101,15 +105,20 @@ class ChannelPosts {
   /// say: the message is then still the caller's, who sends it again under the
   /// same [tempId]. [onSend] is told the server's time of the newest message
   /// there is, and the post goes out once it is done. [sentAfter] is what it was
-  /// told in an earlier run: what became of that post isn't known here.
+  /// told in an earlier run: what became of that post isn't known here. Where the
+  /// message it answers [isGone], it is looked for as an answer and goes out as none:
+  /// the server refuses one to a message that is gone. [former] is what it was before
+  /// such a change: it can have got there as that.
   Future<ChannelMessage> post(
     String channelId, {
     required String content,
     String? parentId,
     String? replyToId,
+    bool isGone = false,
     List<Map<String, dynamic>> files = const [],
     String? tempId,
     int? sentAfter,
+    FormerAnswer? former,
     Future<void> Function(int after)? onSend,
   }) async {
     final post = (
@@ -125,7 +134,14 @@ class ChannelPosts {
     _running[post] = done.future;
     try {
       await before;
-      return await _post(post, files, sentAfter, onSend);
+      return await _post(
+        post,
+        files,
+        sentAfter,
+        onSend,
+        isGone: isGone,
+        former: former,
+      );
     } finally {
       if (identical(_running[post], done.future)) _running.remove(post);
       done.complete();
@@ -136,24 +152,34 @@ class ChannelPosts {
     _Post post,
     List<Map<String, dynamic>> files,
     int? sentAfter,
-    Future<void> Function(int after)? onSend,
-  ) async {
+    Future<void> Function(int after)? onSend, {
+    required bool isGone,
+    required FormerAnswer? former,
+  }) async {
     final earlier = _unsettled[post] ?? sentAfter;
-    if (earlier != null) {
-      final taken = await _find(post, earlier);
-      if (taken != null) return _settled(post, taken);
-    }
-    final since =
-        earlier ??
-        max(
-          _answered,
-          _newest(
-            loaded(post.channelId, post.parentId) ??
-                (await _rows(post).timeout(_lookLimit))
-                    .map(ChannelMessage.fromJson),
-          ),
-        );
+    final was = [
+      if (earlier != null) (post: post, since: earlier),
+      if (former case (:final replyToId, after: final after?))
+        (post: _answering(post, replyToId), since: after),
+    ];
+    if (await _findAny(was) case final taken?) return _settled(post, taken);
+    // As another message than it was, none that is there by now is it: also one that
+    // those loaded lack.
+    final since = isGone || earlier == null
+        ? max(
+            _answered,
+            _newest(
+              (isGone ? null : loaded(post.channelId, post.parentId)) ??
+                  (await _rows(post).timeout(_lookLimit))
+                      .map(ChannelMessage.fromJson),
+            ),
+          )
+        : earlier;
     if (_found[post.tempId] case final there?) return _settled(post, there);
+    if (isGone) {
+      _unsettled.remove(post);
+      post = _answering(post, null);
+    }
     if (onSend != null) {
       await onSend(since);
       // An earlier post of it can have got there meanwhile.
@@ -177,7 +203,10 @@ class ChannelPosts {
       _unsettled[post] = since;
       final ChannelMessage? taken;
       try {
-        taken = await _find(post, since);
+        taken = await _findAny([
+          (post: post, since: since),
+          ...was.where((it) => it.post != post),
+        ]);
       } catch (_) {
         // Not known: the next send of this message looks first.
         Error.throwWithStackTrace(error, stackTrace);
@@ -195,6 +224,15 @@ class ChannelPosts {
     _answered = max(_answered, message.createdAt ?? 0);
     return message;
   }
+
+  static _Post _answering(_Post post, String? replyToId) => (
+    channelId: post.channelId,
+    parentId: post.parentId,
+    replyToId: replyToId,
+    content: post.content,
+    fileIds: post.fileIds,
+    tempId: post.tempId,
+  );
 
   static bool _refused(Object error) {
     final status = error is DioException ? error.response?.statusCode : null;
@@ -226,6 +264,16 @@ class ChannelPosts {
     (newest, message) =>
         (message.createdAt ?? 0) > newest ? message.createdAt! : newest,
   );
+
+  /// The first of [posts] that is there, each as [_find] says.
+  Future<ChannelMessage?> _findAny(
+    Iterable<({_Post post, int since})> posts,
+  ) async {
+    for (final (:post, :since) in posts) {
+      if (await _find(post, since) case final found?) return found;
+    }
+    return null;
+  }
 
   /// [post] among the messages stored after [since], or null when it is not
   /// there. Throws when they could not all be read, one after the other, or
