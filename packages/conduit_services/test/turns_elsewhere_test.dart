@@ -428,6 +428,34 @@ void main() {
     });
   }
 
+  test('a message queued while a stored chat is read is once in its queue for '
+      'who asks for that', () async {
+    owui.chats.seed(chatId, userId: 'user-ada');
+    await clock.during(
+      runtime.container.read(syncEngineProvider.notifier).pullChatNow(chatId),
+    );
+    show();
+    final read = Completer<void>();
+    owui.chats
+      ..chatReadAsked = Completer<void>()
+      ..holdChatReads = read;
+    final ends = askedElsewhere();
+    await clock.during(owui.chats.chatReadAsked.future);
+    owui.chats.holdChatReads = null;
+    final queued = turns.queueAddStored(
+      const QueueAdd(chatId: chatId, text: 'And the cellar?'),
+    );
+    expect(turns.hasScope(chatId), isFalse);
+    final asked = await clock.during(turns.queueRead(chatId));
+    expect([for (final draft in asked.drafts) draft.text], ['And the cellar?']);
+    expect((asked.answering, asked.stop, asked.offer), (true, true, true));
+    read.complete();
+    await clock.during(queued);
+    await end(ends);
+    await until(() => owui.chats.completions.isNotEmpty);
+    await clock.during(syncAtRest(runtime));
+  });
+
   for (final runs in [true, false]) {
     test('a message written while the chat is read waits for that, and then '
         '${runs ? 'for the answer' : 'for nothing, as only a title is made'}', () async {

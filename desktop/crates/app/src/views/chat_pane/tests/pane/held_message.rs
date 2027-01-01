@@ -414,6 +414,65 @@ fn a_folder_without_a_model_waits_for_the_list(cx: &mut TestAppContext) {
     assert_eq!(sent[0]["text"], "Any herons?");
 }
 
+/// Out of an open chat the list of the new one is asked for just after its folder's model:
+/// whichever comes first, the message goes once both are there, once.
+#[gpui_kit::test]
+fn a_folders_message_waits_for_the_first_list_too(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = without_a_model(cx);
+    daemon.returns::<methods::ModelsList>(listed(Some("k")));
+    for (at, (found, folder_first)) in [
+        (None, true),
+        (None, false),
+        (Some("k"), true),
+        (Some("k"), false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let case = format!("{found:?}, folder first: {folder_first}");
+        daemon.returns::<methods::FoldersDraftModel>(
+            serde_json::from_value(
+                serde_json::json!({"folderId": "f1", "modelIds": Vec::from_iter(found)}),
+            )
+            .unwrap(),
+        );
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        let folder = daemon.hold::<methods::FoldersDraftModel>();
+        let list = daemon.hold::<methods::ModelsList>();
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+        vcx.run_until_parked();
+        write(&pane, "Any herons?", vcx);
+        press_send(&pane, vcx);
+        match folder_first {
+            true => folder.release(),
+            false => list.release(),
+        }
+        vcx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::TurnsSend>().len(),
+            at,
+            "{case}, too soon"
+        );
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            vcx.debug_bounds("composer-sending").is_some(),
+            "{case}, given up"
+        );
+        match folder_first {
+            true => list.release(),
+            false => folder.release(),
+        }
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::TurnsSend>();
+        assert_eq!(sent.len(), at + 1, "{case}");
+        assert_eq!(sent[at]["text"], "Any herons?");
+        assert_eq!(sent[at]["model"], "k");
+    }
+}
+
 /// Another area opened while the message waits is leaving the chat, also where somebody
 /// is back before the model comes: the words stay, and nothing is said of them.
 #[gpui_kit::test]

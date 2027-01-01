@@ -37,8 +37,7 @@ extension TurnsQueue on TurnsService {
     final account = AccountScope.capture(_container);
     final stored = await readStoredConversation(_container, chatId);
     account.require('reading the queue');
-    final state = queueGet(chatId);
-    if (stored == null || hasScope(chatId)) return state;
+    if (stored == null || hasScope(chatId)) return queueGet(chatId);
     final facts = storedReplyFacts(
       withAnswerServerWrites(
         _container,
@@ -51,7 +50,11 @@ extension TurnsQueue on TurnsService {
       states: _queuedCompletions?.answersOf(chatId) ?? const {},
     );
     return _asTold(
-      state.copyWith(answering: facts.answering, stop: facts.stop),
+      QueueState(
+        chatId: chatId,
+        answering: facts.answering,
+        stop: facts.stop,
+      ),
     );
   }
 

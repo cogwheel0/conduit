@@ -93,7 +93,9 @@ impl ChatComposer {
         // Its model is there, and its files are on their way, or Send can't be pressed
         // for a moment.
         let soon = store.next_model().is_some() && (store.uploading() || self.is_covered(cx));
-        if same && (store.waits_for_folder() || store.asks_for_model() || soon) {
+        // The folder can answer before the list it is looked up in.
+        let out = store.waits_for_folder() || held.for_folder && store.waits_for_list();
+        if same && (out || store.asks_for_model() || soon) {
             return;
         }
         let goes = same && self.can_send(cx);

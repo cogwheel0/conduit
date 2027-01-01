@@ -249,6 +249,15 @@ impl ComposerStore {
             && self.folder_model_out()
     }
 
+    /// The new chat's own list is on its way: not failed, which [`Self::needs_a_model`]
+    /// tells.
+    pub fn waits_for_list(&self) -> bool {
+        self.channel.is_none()
+            && self.chat_id().is_none()
+            && !self.list_answered()
+            && self.list_failed.as_ref() != Some(&self.list_query())
+    }
+
     /// The folder the new chat is made in; none in an open chat.
     pub(super) fn new_chats_folder(&self) -> Option<String> {
         self.filed_in.clone().filter(|_| self.chat_id().is_none())
