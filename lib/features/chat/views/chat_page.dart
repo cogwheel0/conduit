@@ -803,7 +803,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _bottomAnchorController.detachByUser();
     }
     final below = metrics.distanceFromLatest;
-    final atEnd = below <= _wayToEnd;
+    final atEnd = !metrics.hasRealContentOverflow || below <= _wayToEnd;
     if (_timelineScrollMode == ChatTimelineScrollMode.freeScrolling &&
         _keptPlace.shows(_timelineViewportController, atEnd: atEnd) &&
         below <= _scrollButtonHideThreshold) {

@@ -263,6 +263,7 @@ impl SignInView {
     }
 
     pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy {
             return;
         }
@@ -400,6 +401,7 @@ impl SignInView {
     /// through the server's own page first ([`sso_path`]); a server without
     /// one gets the window that reads its session.
     pub fn start_sso(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::views::sheet::asked(cx);
         if self.busy {
             return;
         }

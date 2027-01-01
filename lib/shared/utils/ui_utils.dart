@@ -126,14 +126,19 @@ class UiUtils {
     bool isError = false,
     VoidCallback? onRetry,
     Duration? duration,
+    bool foreignWords = false,
+    bool Function()? whileMeant,
   }) {
     AdaptiveSnackBar.show(
       context,
       message: message,
+      maxLines: foreignWords ? AdaptiveSnackBar.foreignWordLines : null,
+      ownFirst: foreignWords,
       type: isError ? AdaptiveSnackBarType.error : AdaptiveSnackBarType.info,
       duration: duration ?? const Duration(seconds: 3),
       action: onRetry != null ? AppLocalizations.of(context)!.retry : null,
       onActionPressed: onRetry,
+      whileMeant: whileMeant,
     );
   }
 

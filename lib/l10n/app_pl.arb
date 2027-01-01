@@ -3424,7 +3424,7 @@
   },
   "agentMachineOnly": "Ten agent działa na {machine}",
   "@agentMachineOnly": {
-    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
     "placeholders": {
       "machine": {
         "type": "String",
@@ -3651,6 +3651,15 @@
     "description": "Notice when the server did not leave a channel that was already taken off the list; the channel is in the list again.",
     "placeholders": {
       "channel": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteRefused": "Conduit nie mógł usunąć „{name}”. Spróbuj ponownie.",
+  "@deleteRefused": {
+    "description": "Notice when the server did not delete something that was already taken off its list, such as a scheduled task or a prompt; it is in the list again.",
+    "placeholders": {
+      "name": {
         "type": "String"
       }
     }
@@ -5613,10 +5622,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model usunięty.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nowa baza wiedzy",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -5640,10 +5645,6 @@
   "workspaceKnowledgeSaveFailed": "Nie można zapisać bazy wiedzy.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Baza wiedzy usunięta.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Usuń bazę wiedzy",
   "@workspaceKnowledgeDelete": {
@@ -5979,10 +5980,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt usunięty",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt zapisany",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -6172,10 +6169,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Umiejętność usunięta",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importuj umiejętności",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -6263,10 +6256,6 @@
   "workspaceToolSaved": "Narzędzie zapisane",
   "@workspaceToolSaved": {
     "description": "Confirmation that a tool was saved."
-  },
-  "workspaceToolDeleted": "Narzędzie usunięte",
-  "@workspaceToolDeleted": {
-    "description": "Confirmation that a tool was deleted."
   },
   "workspaceToolSaveFailed": "Nie można zapisać narzędzia.",
   "@workspaceToolSaveFailed": {
@@ -7248,8 +7237,6 @@
   "hermesJobUpdated": "Zaktualizowano zaplanowane zadanie.",
   "hermesJobDeleteTitle": "Usuń zadanie",
   "hermesJobDeleteMessage": "Usunąć to zaplanowane zadanie? Tej operacji nie można cofnąć.",
-  "hermesJobDeleteFailed": "Nie można usunąć zaplanowanego zadania.",
-  "hermesJobDeleted": "Usunięto zaplanowane zadanie.",
   "hermesJobEditorEditTitle": "Edytuj zadanie",
   "hermesJobNameHint": "Codzienne podsumowanie",
   "hermesJobPromptLabel": "Prompt",
@@ -8137,6 +8124,13 @@
   "calendarRsvpDeclined": "Nie biorę udziału",
   "calendarRsvpPending": "Brak odpowiedzi",
   "calendarRsvpFailed": "Nie udało się wysłać odpowiedzi.",
+  "calendarRsvpRefused": "Conduit nie mógł wysłać odpowiedzi na „{name}”. Spróbuj ponownie.",
+  "@calendarRsvpRefused": {
+    "description": "Notice when the server did not take the answer to an invitation, once the event is no longer shown.",
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "calendarEventEdit": "Edytuj",
   "calendarEventEditSeries": "Edytuj serię",
   "calendarEventDelete": "Usuń",

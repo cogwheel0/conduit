@@ -681,3 +681,8 @@ Future<CalendarSession> pumpCalendar(
   await tester.pumpAndSettle();
   return session;
 }
+
+Future<void> openCalendars(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('calendar-manage-calendars')));
+  await tester.pumpAndSettle();
+}

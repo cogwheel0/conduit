@@ -417,7 +417,12 @@ enum EmbedAddress {
         web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       ])
       webView = web
-      web.loadHTMLString(document.html, baseURL: base)
+      Task { [weak self] in
+        let shut = await PlainHttp.shut(configuration.userContentController)
+        guard let self, self.webView === web else { return }
+        guard shut else { return self.failed(.cannotShow) }
+        web.loadHTMLString(document.html, baseURL: base)
+      }
     }
 
     private func dropWebView() {

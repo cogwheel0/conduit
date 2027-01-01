@@ -59,6 +59,7 @@ pub mod hermes_tasks;
 pub mod hermes_work;
 pub mod interface;
 pub mod layout;
+pub mod leaving;
 pub(crate) mod list_retry;
 pub mod location;
 pub mod media;

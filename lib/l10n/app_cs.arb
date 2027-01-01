@@ -3058,7 +3058,7 @@
   },
   "agentMachineOnly": "Tento agent běží na {machine}",
   "@agentMachineOnly": {
-    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there. Same words as scheduledTaskTerminalRequired.",
+    "description": "Shown in the terminal lists of a chat with a coding agent (such as Codex or Claude Code), which runs on a terminal of its own: no other can be chosen there.",
     "placeholders": {
       "machine": {
         "type": "String",
@@ -3225,6 +3225,7 @@
     "description": "Button label to delete a channel"
   },
   "channelLeaveRefused": "Conduit nemohl opustit „{channel}“. Zkuste to znovu.",
+  "deleteRefused": "Conduit nemohl smazat „{name}“. Zkuste to znovu.",
   "channelDeleteRefused": "Conduit nemohl smazat „{channel}“. Zkuste to znovu.",
   "channelEdit": "Upravit kanál",
   "@channelEdit": {
@@ -4740,10 +4741,6 @@
   "@workspaceModelSaveFailed": {
     "description": "Error when saving the model fails."
   },
-  "workspaceModelDeleted": "Model byl smazán.",
-  "@workspaceModelDeleted": {
-    "description": "Confirmation that the model was deleted."
-  },
   "workspaceKnowledgeCreateTitle": "Nová znalostní báze",
   "@workspaceKnowledgeCreateTitle": {
     "description": "Title of the create form for a new knowledge base."
@@ -4767,10 +4764,6 @@
   "workspaceKnowledgeSaveFailed": "Znalostní bázi se nepodařilo uložit.",
   "@workspaceKnowledgeSaveFailed": {
     "description": "Error when saving a knowledge base fails."
-  },
-  "workspaceKnowledgeDeleted": "Znalostní báze byla smazána.",
-  "@workspaceKnowledgeDeleted": {
-    "description": "Confirmation that the knowledge base was deleted."
   },
   "workspaceKnowledgeDelete": "Smazat znalostní bázi",
   "@workspaceKnowledgeDelete": {
@@ -5106,10 +5099,6 @@
       }
     }
   },
-  "workspacePromptDeleted": "Prompt byl smazán",
-  "@workspacePromptDeleted": {
-    "description": "Confirmation that a prompt was deleted."
-  },
   "workspacePromptSaved": "Prompt byl uložen",
   "@workspacePromptSaved": {
     "description": "Confirmation that a prompt was saved."
@@ -5299,10 +5288,6 @@
       }
     }
   },
-  "workspaceSkillDeleted": "Dovednost byla smazána",
-  "@workspaceSkillDeleted": {
-    "description": "Confirmation that a skill was deleted."
-  },
   "workspaceSkillImport": "Importovat dovednosti",
   "@workspaceSkillImport": {
     "description": "Title of the JSON skill import sheet."
@@ -5343,7 +5328,6 @@
   "workspaceToolContentRequired": "Před uložením přidejte zdrojový kód Python.",
   "workspaceToolWarning": "Nástroje na serveru spouštějí libovolný kód Python. Přidávejte jen kód z důvěryhodných zdrojů.",
   "workspaceToolSaved": "Nástroj byl uložen",
-  "workspaceToolDeleted": "Nástroj byl smazán",
   "workspaceToolSaveFailed": "Nástroj se nepodařilo uložit.",
   "workspaceToolManageAccess": "Spravovat přístup",
   "workspaceToolClone": "Duplikovat",
@@ -5915,8 +5899,6 @@
   "hermesJobUpdated": "Naplánovaná úloha byla aktualizována.",
   "hermesJobDeleteTitle": "Smazat úlohu",
   "hermesJobDeleteMessage": "Smazat tuto naplánovanou úlohu? Tuto akci nelze vrátit zpět.",
-  "hermesJobDeleteFailed": "Naplánovanou úlohu se nepodařilo smazat.",
-  "hermesJobDeleted": "Naplánovaná úloha byla smazána.",
   "hermesJobEditorEditTitle": "Upravit úlohu",
   "hermesJobNameHint": "Denní souhrn",
   "hermesJobPromptLabel": "Pokyn",
@@ -6416,6 +6398,7 @@
   "calendarRsvpDeclined": "Nezúčastním se",
   "calendarRsvpPending": "Zatím bez odpovědi",
   "calendarRsvpFailed": "Vaši odpověď se nepodařilo odeslat.",
+  "calendarRsvpRefused": "Conduit nemohl odeslat vaši odpověď na „{name}“. Zkuste to znovu.",
   "calendarEventEdit": "Upravit",
   "calendarEventEditSeries": "Upravit sérii",
   "calendarEventDelete": "Smazat",

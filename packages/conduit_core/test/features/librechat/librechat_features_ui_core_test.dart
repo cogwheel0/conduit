@@ -1000,7 +1000,11 @@ void main() {
         memories[(body['key'] ?? key) as String] = body['value'] as String;
         return FakeLibreChatResponse.json({'updated': true});
       })
-      ..on('DELETE', '/api/memories/([^/]+)', (request, match) {
+      ..on('DELETE', '/api/memories/([^/]+)', (request, match) async {
+        await held?.future;
+        if (refuses) {
+          return FakeLibreChatResponse.json({'error': 'no'}, statusCode: 403);
+        }
         memories.remove(Uri.decodeComponent(match.group(1)!));
         return FakeLibreChatResponse.json({'deleted': true});
       })
@@ -1052,7 +1056,28 @@ void main() {
       'message',
     ).equals('Memory with this key already exists.');
 
-    await notifier.delete('tone');
+    // A delete shows at once, over a list read before the answer, too, and what is
+    // refused is back in its place.
+    (String, int) left() {
+      final now = container.read(libreChatMemoriesProvider).value!.memories;
+      return (now.memories.map((it) => it.key).join(' '), now.totalTokens);
+    }
+
+    refuses = true;
+    final kept = check(notifier.delete('tone')).throws<LibreChatApiException>();
+    check(left()).equals(('job', 4));
+    await kept;
+    check(left()).equals(('tone job', 8));
+    refuses = false;
+    held = Completer<void>();
+    final gone = notifier.delete('tone');
+    container.invalidate(libreChatMemoriesProvider);
+    await container.read(libreChatMemoriesProvider.future);
+    check(left()).equals(('job', 4));
+    held.complete();
+    await gone;
+    await container.read(libreChatMemoriesProvider.future);
+    check(left()).equals(('job', 4));
 
     // The switch shows at once, over a list read before the answer, too.
     bool? shown() => container.read(libreChatMemoriesProvider).value?.enabled;

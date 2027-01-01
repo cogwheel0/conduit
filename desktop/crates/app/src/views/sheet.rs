@@ -928,7 +928,8 @@ impl<V: SheetBody> Render for SheetHost<V> {
                 let total = height + footer_for_fit.get();
                 let now = total > f32::from(window.viewport_size().height) + 0.5;
                 if overflowing.replace(now) != now {
-                    window.refresh();
+                    // While the window paints, `refresh` does nothing.
+                    window.on_next_frame(|window, _| window.refresh());
                 }
                 let before = requested.get();
                 if needs_fit(before, total) {
@@ -1024,6 +1025,7 @@ impl<V: SheetBody> Render for SheetHost<V> {
             .when_some(footer, |d, footer| {
                 d.child(
                     div()
+                        .debug_selector(|| "sheet-footer".into())
                         .relative()
                         .flex_none()
                         .w_full()
@@ -1473,10 +1475,12 @@ mod tests {
     }
 }
 
+mod answers;
 mod on_their_way;
-pub use on_their_way::{hold_quit, quit_waits};
 mod scroll;
 
+pub(crate) use answers::{answer_place, asked, field_place, field_refused, show_answers};
+pub use on_their_way::{hold_quit, holds_quit, make_way, quit_waits};
 pub use scroll::{reveal, scroll_to};
 
 /// A main window with stores for sheet tests, an account signed in.

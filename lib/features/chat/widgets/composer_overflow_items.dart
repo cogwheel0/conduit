@@ -471,8 +471,8 @@ class ComposerPersonalConnections {
   final List<TerminalServerInfo> terminals;
   final String? selectedTerminalId;
 
-  /// The machine the chat's folder sets for it; one it fixes is the only
-  /// terminal the chat can use.
+  /// The machine the chat's folder sets for it, or its coding agent's own; one
+  /// that is fixed is the only terminal the chat can use.
   final ChatMachine? machine;
 }
 

@@ -162,31 +162,24 @@ fn open_page(
     let opened = open_window_clear_root(options, cx, |window, cx| {
         let commits = tailscale_proxy::Commits::default();
         let seen = commits.clone();
+        let stopped = commits.1.clone();
         let mut builder = wry::WebViewBuilder::new()
             // A fresh, non-persistent store: the sign-in is the user's own,
             // now, and the server's browser session for it goes with the
             // window.
             .with_incognito(true)
-            .with_navigation_handler(move |url: String| {
-                match rule(&url) {
-                    Nav::Allow => true,
-                    Nav::Callback => {
-                        if let Ok(mut caught) = caught.lock()
-                            && !*caught
-                        {
-                            *caught = true;
-                            let _ = callbacks_tx.unbounded_send(url);
-                        }
-                        false
+            .with_navigation_handler(move |url: String| match rule(&url) {
+                Nav::Allow => true,
+                Nav::Callback => {
+                    if let Ok(mut caught) = caught.lock()
+                        && !*caught
+                    {
+                        *caught = true;
+                        let _ = callbacks_tx.unbounded_send(url);
                     }
-                    // WebKit does not say here whether the page or a frame
-                    // in it asked: the page stays where it is, and the
-                    // window can be closed.
-                    Nav::Block => {
-                        log::info!("web sign-in: a navigation was blocked");
-                        false
-                    }
+                    false
                 }
+                Nav::Block => stopped.at(&url),
             })
             .with_on_page_load_handler(move |event, _| seen.saw(&event));
         if tailscale_proxy_cfg.is_none() {

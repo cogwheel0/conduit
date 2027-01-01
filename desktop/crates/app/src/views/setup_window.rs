@@ -512,6 +512,7 @@ impl Render for SetupWindow {
                     | Status::KeychainPrompt { .. }
                     | Status::VersionMismatch { .. }
             );
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
         if !chooser && !starting && reveal(&self.fit, window, cx) {
             self.refit(window, cx);
         }

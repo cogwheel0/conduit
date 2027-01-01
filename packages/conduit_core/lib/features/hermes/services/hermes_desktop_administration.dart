@@ -263,7 +263,7 @@ final class _HermesDesktopAdministration {
 
   Future<void> removeMcpServer(String name) async {
     await mcpRequest('mcp.servers.remove', params: {'name': name});
-    await reloadMcp();
+    await _reloadChanged();
   }
 
   Future<bool> authenticateMcpServer(String name) async {
@@ -402,6 +402,11 @@ final class _HermesDesktopAdministration {
       '/api/mcp/servers/${Uri.encodeComponent(name)}/enabled',
       body: {'enabled': enabled},
     );
+    await _reloadChanged();
+  }
+
+  /// After a change that is made, whatever becomes of this.
+  Future<void> _reloadChanged() async {
     try {
       await reloadMcp();
     } on Object {
