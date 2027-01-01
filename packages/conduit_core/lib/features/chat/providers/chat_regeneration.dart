@@ -1003,9 +1003,6 @@ Future<void> regenerateMessage(
   HermesShownAnswer? hermesShown,
   void Function()? onHermesTaken,
 
-  /// The old answer is back in a Hermes chat, after this had ended without it.
-  void Function()? onHermesBackLate,
-
   /// What was asked about its Hermes chat before; null when nothing was.
   HermesHistoryQuestion? hermesQuestion,
   void Function()? requireWanted,
@@ -1047,7 +1044,6 @@ Future<void> regenerateMessage(
       conversationAtRegenerationStart!,
       model: turnModelNow(ref, agreed, turn),
       onTaken: onHermesTaken,
-      onBackLate: onHermesBackLate,
       ask: (shown) => regenerateMessage(
         ref,
         userMessageContent,

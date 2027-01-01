@@ -975,63 +975,154 @@ void main() {
         }));
       }
 
-      for (final at in ['as the socket is cut', 'as the history is read', 'later']) {
-        test('comes back without a word where another connection is chosen $at',
-            () async {
+      // Nobody can say then whether Hermes has the question.
+      for (final at in ['as the history is read', 'later']) {
+        test('an edited question keeps its words where another connection is chosen '
+            '$at', () => StillTime().run(() async {
           final chat = await _Chat.opened(authority: authority);
-          await chat.asks('Plates?', receipt: true);
-          final before = chat.messages;
+          final listeners = chat.front.listeners;
           void switches() =>
               chat.app.read(chat.connection.notifier).use(_ApiServer());
           chat.hermes
             ..leavesAt = authority ? 'rewind' : 'prompt.submit'
             ..historyStays = false
             ..asItLeaves = () {
-              if (at == 'as the socket is cut') switches();
-              if (at != 'as the history is read') return;
+              if (at == 'later') return;
               chat.hermes.stored.onRequest = (_) {
                 chat.hermes.stored.onRequest = null;
                 switches();
               };
             };
-          await regenerateHistoricalMessageById(chat.app, 'a2');
+          check(await chat.edit('Ice?')).isTrue();
+          final kept = chat.app.read(sentMessagesProvider).of('u2')!;
           if (at == 'later') {
-            check(chat.messages.last.error).isNotNull();
+            final service =
+                chat.app.read(hermesApiServiceProvider)!
+                    as HermesDesktopApiService;
+            chat.hermes
+              ..leavesAt = null
+              ..stored.fails = true
+              ..gateway.comeBack();
+            await service.hearEndsAgain();
+            await pumpEventQueue();
+            check(chat.front.listeners).isGreaterThan(listeners);
+            final page = chat.messages;
             switches();
             await pumpEventQueue();
+            check(chat.messages).deepEquals(page);
           }
-          check(chat.messages).deepEquals(before);
+          check(chat.front.listeners).isLessOrEqual(listeners);
+          check(chat.app.read(sentMessagesProvider).of('u2')).identicalTo(kept);
+
+          // The chat is read again without the question.
+          final open = chat.app.read(activeConversationProvider)!;
+          chat.app
+              .read(activeConversationProvider.notifier)
+              .set(
+                markNativeHermesConversation(
+                  open.copyWith(
+                    messages: hermesMessagesToChatMessages([
+                      ...chat.hermes.stored.transcript.take(2),
+                    ]),
+                  ),
+                ),
+              );
+          await pumpEventQueue();
+          check(chat.page()).not((it) => it.contains('Ice?'));
+          final (:scope, :store) = hermesChatDrafts(chat.app.read, 'pier');
+          // Its own connection says later what it has.
+          await store.settleEdits(
+            scope,
+            'local:hermes_stored-1',
+            questionsAt: (_) async => const [(row: 11, text: 'Snacks?'), (row: 13, text: 'Drinks?')],
+          );
           check(
-            chat.app.read(activeConversationProvider)!.messages,
-          ).deepEquals(before);
+            await store.read(scope, 'local:hermes_stored-1'),
+          ).isNotNull().contains('Ice?');
+        }));
+      }
+
+      for (final (what, status, tries) in [
+        ('as long as it is out of reach', 502, 8),
+        ('once where the session is gone', 404, 1),
+      ]) {
+        test('Hermes is asked for its history $what', () async {
+          final time = StillTime();
+          await time.run(() async {
+            final chat = await _Chat.opened(authority: authority);
+            chat.hermes
+              ..leavesAt = authority ? 'rewind' : 'prompt.submit'
+              ..historyStays = false;
+            check(await chat.edit('Ice?')).isTrue();
+            final kept = chat.app.read(sentMessagesProvider).of('u2');
+            chat.hermes
+              ..leavesAt = null
+              ..stored.fails = true
+              ..stored.failsWith = status
+              ..gateway.comeBack();
+            final service =
+                chat.app.read(hermesApiServiceProvider)!
+                    as HermesDesktopApiService;
+            await service.hearEndsAgain();
+            final reads = chat.hermes.stored.requests;
+            int asked() => reads.where((it) => it.endsWith('/messages')).length;
+            await pumpEventQueue();
+            final first = asked();
+            for (var i = 0; i < 12; i++) {
+              time.tick();
+              await pumpEventQueue();
+            }
+            check(asked() - first + 1).equals(tries);
+            // The next word of the chat is another chance, where there is one.
+            service.refreshTranscript('stored-1');
+            await pumpEventQueue();
+            check(asked() - first + 1).equals(tries == 1 ? 1 : tries + 1);
+            check(chat.app.read(sentMessagesProvider).of('u2'))
+                .identicalTo(kept);
+          });
         });
       }
 
-      test('an edited question waits for its history no longer than its '
-          'connection is there, and keeps its words', () async {
+      // Over the legacy wire its history is read before, too.
+      if (authority) test('the next question asked there is not touched by what its history says '
+          'of the one before', () async {
         final chat = await _Chat.opened(authority: authority);
+        final stored = chat.hermes.stored;
+        final before = Completer<void>();
+        final next = Completer<void>();
         chat.hermes
           ..leavesAt = authority ? 'rewind' : 'prompt.submit'
-          ..historyStays = false;
-        check(await chat.edit('Ice?')).isTrue();
-        final page = chat.messages;
-        final kept = chat.app.read(sentMessagesProvider).of('u2')!;
-        final listeners = chat.front.listeners;
+          ..asItLeaves = () => stored.hold = before;
+        final edited = chat.edit('Ice?');
+        edited.ignore();
+        await pumpEventQueue();
+        check(chat.messages.last.error).isNotNull();
+        final kept = chat.app.read(sentMessagesProvider).of('u2');
+
         chat.hermes
           ..leavesAt = null
-          ..stored.fails = true
           ..gateway.comeBack();
-        final service =
-            chat.app.read(hermesApiServiceProvider)! as HermesDesktopApiService;
-        await service.hearEndsAgain();
+        stored.hold = next;
+        final asked = regenerateHistoricalMessageById(
+          chat.app,
+          chat.messages.last.id,
+        );
         await pumpEventQueue();
-        check(chat.front.listeners).isGreaterThan(listeners);
-        service.close();
+        check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Ice?', '…']);
+        before.complete();
+        await edited;
         await pumpEventQueue();
-        check(chat.front.listeners).isLessOrEqual(listeners);
-        check(chat.messages).deepEquals(page);
-        check(kept.isOpen).isTrue();
+        check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Ice?', '…']);
         check(chat.app.read(sentMessagesProvider).of('u2')).identicalTo(kept);
+
+        next.complete();
+        await pumpEventQueue();
+        chat.hermes
+          ..says('Cold.')
+          ..ends();
+        await asked;
+        check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Ice?', 'Cold.']);
+        check(chat.hermes.rows).deepEquals(chat.page());
       });
 
       test('another answer that is not finished is asked after, though this app '

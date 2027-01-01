@@ -86,10 +86,6 @@ final class _ChatSession {
   /// them ([TurnsService._untilQuiet]).
   int claims = 0;
 
-  /// When Stop was last pressed ([TurnsService._presses]): a question asked again
-  /// before that, which has not begun yet, does not.
-  int stoppedAt = 0;
-
   /// The last turn's post-turn sync, while it runs.
   Future<void>? settling;
 
@@ -159,6 +155,14 @@ final class _ChatSession {
   /// The last send asked for, until its turn has started (or it failed): a
   /// send that comes meanwhile waits for it ([TurnsService._run]).
   Future<void>? admitting;
+
+  /// Whether what goes on here was asked again after a Stop pressed at [stop]
+  /// ([TurnsService._presses]), which waited for the chat meanwhile.
+  bool askedSince(int stop) {
+    final turn = this.turn;
+    final now = turn == null || turn.finished ? pending : turn.pending;
+    return (now?.askedAt ?? 0) > stop;
+  }
 
   String? get chatId {
     if (root) return requestedChatId ?? turn?.chatId;
@@ -267,23 +271,6 @@ final class _SessionHolds implements ChatTurnHostHolds {
         session.deleting ||
         session.saving ||
         (!ownPending && session.claims > 0);
-  }
-}
-
-/// A chat's scope that is being opened, for [account].
-final class _Opening {
-  _Opening(this.account);
-
-  final AccountScope account;
-  late final Future<_ChatSession> open;
-
-  /// Its [_ChatSession.stoppedAt], until there is one.
-  int stoppedAt = 0;
-
-  /// [session] is open, before anybody who waits for it goes on.
-  _ChatSession opened(_ChatSession session) {
-    if (session.stoppedAt < stoppedAt) session.stoppedAt = stoppedAt;
-    return session;
   }
 }
 

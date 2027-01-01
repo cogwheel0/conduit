@@ -330,6 +330,30 @@ void main() {
     });
   }
 
+  testWidgets('a place held and let go of again leaves the room that another has', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(411, 914)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    answer.value = 500;
+    await show(tester, follows: false, atEnd: false);
+    final before = top(tester);
+    final held = list.holdPlaceAbove('message-11');
+    answer.value = 200;
+    await tester.pumpAndSettle();
+    check(top(tester)).equals(before);
+    list.holdPlaceAbove('message-11')();
+    await tester.pumpAndSettle();
+    answer.value = 210;
+    await tester.pumpAndSettle();
+    check(top(tester)).equals(before);
+    held();
+    await tester.pumpAndSettle();
+    check(top(tester)).equals(before);
+  });
+
   testWidgets('the room under a chat gets no larger by pulling at it', (
     tester,
   ) async {

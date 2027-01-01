@@ -3033,18 +3033,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
   ) async {
     // A continuation still on its way to its turn: it sends nothing.
     _continueAsks[chatId]?.stopped = true;
+    final pressed = _stops[chatId] = ++_presses;
     if (_moved(chatId) case final moved?) {
       try {
         chatId = await moved;
+        if (pressed > (_stops[chatId] ?? 0)) _stops[chatId] = pressed;
         _continueAsks[chatId]?.stopped = true;
       } on RpcError {
         // Another account in charge: nothing of the asker's to stop.
         return (null, null);
       }
     }
-    final session = _sessionOf(chatId)?..stoppedAt = ++_presses;
-    if (session == null) _opening[chatId]?.stoppedAt = ++_presses;
+    final session = _sessionOf(chatId);
     final turn = session?.turn;
+    if (session?.askedSince(pressed) ?? false) return (session, null);
     if (session == null || turn == null || turn.finished) {
       // A send not yet started: dropped now, not once the server answers
       // (with no socket, only when the whole reply is written). An edit
@@ -3060,7 +3062,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         return (session, pending.assistantMessageId);
       }
       final waiting = session?.cameToWait;
-      await _stopStranded(chatId, session, account);
+      await _stopStranded(chatId, session, account, pressed);
       return (session, waiting);
     }
     await _stopTurn(session, turn);
@@ -3187,6 +3189,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     String chatId,
     _ChatSession? open,
     AccountScope account,
+    int pressed,
   ) async {
     if (_disposed || open?.pending != null) return;
     final _ChatSession session;
@@ -3203,7 +3206,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return;
     }
     try {
-      if (session.scope.isDisposed) return;
+      if (session.scope.isDisposed || session.askedSince(pressed)) return;
       if (!session.scope.isStreaming) {
         // A Hermes Desktop turn the gateway runs with no stream here (the
         // chat reopened, or the turn came from elsewhere): the app's Stop
@@ -3752,7 +3755,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // known by its id from the start.
     pending.assistantMessageId = assistantMessageId;
     pending.continues = continues;
-    if (startsOnceTaken != null) pending.askedAgain(startsOnceTaken, session);
+    if (startsOnceTaken != null) {
+      pending.askedAgain(startsOnceTaken, stopped: _stops[session.chatId]);
+    }
     pending.queues =
         _container.read(primaryAccountProvider).kind ==
         PrimaryAccountKind.openWebUi;
@@ -5493,20 +5498,27 @@ final class TurnsService implements ChatTurns, AddressReplies {
       session.holds++;
       return session;
     }
-    final opening = _opening[chatId] = _Opening(account);
-    opening.open = _openSession(chatId, account).then(opening.opened);
+    final open = _openSession(chatId, account);
+    final opening = (open: open, account: account);
+    _opening[chatId] = opening;
     try {
-      return await opening.open;
+      return await open;
     } finally {
       if (identical(_opening[chatId], opening)) _opening.remove(chatId);
     }
   }
 
-  /// Chats a scope is being opened for now, by the id they were asked by.
-  final Map<String, _Opening> _opening = <String, _Opening>{};
+  /// Chats a scope is being opened for now, by the id they were asked by,
+  /// with the account each is opened for.
+  final Map<String, ({Future<_ChatSession> open, AccountScope account})>
+  _opening = <String, ({Future<_ChatSession> open, AccountScope account})>{};
 
   /// Counts each Stop and each question asked again, in the order they come.
   int _presses = 0;
+
+  /// The last Stop of each chat, by its id: a question asked again before that, which has
+  /// not begun yet, does not.
+  final Map<String?, int> _stops = {};
 
   /// Opens [chatId]'s scope ([_sessionFor]), held once by the caller.
   Future<_ChatSession> _openSession(

@@ -833,12 +833,16 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     return math.max(end, stands + (_lastUsableBottom ?? bottom) - bottom);
   }
 
+  /// Whether the page stands further down than its rows end.
+  bool _isInRoom(ScrollPosition position) =>
+      position.pixels > _end + _geometryEpsilon;
+
   void _layoutSettled(ScrollPosition position) {
     _lastUsableBottom = _movingBottom(position.viewportDimension);
     _rowsEnd = _rowsEndIn(position.viewportDimension);
     _docked = widget.dockedHeight;
     _endBefore = _end;
-    if (position.pixels > _end + _geometryEpsilon) {
+    if (_isInRoom(position)) {
       _awaited.clear();
     } else if (_awaited.isEmpty) {
       _holdsRoom = false;
@@ -861,7 +865,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
         if (!mounted || !_awaited.remove(awaited)) return;
-        if (_awaited.isEmpty) _holdsRoom = false;
+        // The room that an earlier one took is there until it is filled.
+        if (_awaited.isEmpty && !_isInRoom(_scrollController.position)) {
+          _holdsRoom = false;
+        }
       })
       ..scheduleFrame();
   }
