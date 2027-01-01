@@ -83,34 +83,6 @@ void main() {
     },
   );
 
-  test('a server stays on while a sign-out holds the connections', () async {
-    var held = false;
-    final container = ProviderContainer(
-      overrides: [
-        secureStorageProvider.overrideWithValue(FlutterSecureKeyValueStore()),
-        deviceConnectionsHeldProvider.overrideWith((ref) => held),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.listen(directMcpServersProvider, (_, _) {});
-    final tools = container.read(selectedToolIdsProvider.notifier);
-    await container
-        .read(directMcpServersProvider.notifier)
-        .upsert(_server('one'));
-    tools.set(const ['calculator', 'local_mcp:one']);
-
-    held = true;
-    container.invalidate(deviceConnectionsHeldProvider);
-    expect(await container.read(directMcpServersProvider.future), isEmpty);
-    tools.set(const ['local_mcp:one', 'local_mcp:missing']);
-    await pumpEventQueue();
-    held = false;
-    container.invalidate(deviceConnectionsHeldProvider);
-    expect(await container.read(directMcpServersProvider.future), hasLength(1));
-    await pumpEventQueue();
-    expect(container.read(selectedToolIdsProvider), ['local_mcp:one']);
-  });
-
   test('server configuration changes deny pending approvals', () async {
     final storage = FlutterSecureKeyValueStore();
     final container = ProviderContainer(

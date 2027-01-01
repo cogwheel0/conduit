@@ -49,17 +49,23 @@ void main() {
   }
 
   test('an account change drops what names the account and keeps an open '
-      'on-device chat', () {
+      "on-device chat and the device's own MCP servers", () {
     final c = container();
     final onDevice = _chat('direct-local:sample', ChatStorageKind.directLocal);
     c.read(activeConversationProvider.notifier).set(onDevice);
     c.read(pendingFolderIdProvider.notifier).set('folder-1');
     c.read(isLoadingConversationProvider.notifier).set(true);
     c.read(selectedModelProvider.notifier).set(const Model(id: 'm', name: 'M'));
+    c.read(selectedToolIdsProvider.notifier).set([
+      'calculator',
+      'direct_server:0',
+      'local_mcp:lantern',
+    ]);
 
     resetOpenWebUiAccountState(c);
 
     check(c.read(activeConversationProvider)).equals(onDevice);
+    check(c.read(selectedToolIdsProvider)).deepEquals(['local_mcp:lantern']);
     check(c.read(pendingFolderIdProvider)).isNull();
     check(c.read(isLoadingConversationProvider)).isFalse();
     check(c.read(selectedModelProvider)).isNull();
@@ -83,19 +89,6 @@ void main() {
     chats.clear();
     check(c.read(contextAttachmentsProvider)).isEmpty();
     check(c.read(contextAttachmentsProvider.notifier).everywhere).isEmpty();
-  });
-
-  test("an account change leaves this device's own MCP servers on", () {
-    final c = container();
-    c.read(selectedToolIdsProvider.notifier).set([
-      'calculator',
-      'direct_server:0',
-      'local_mcp:lantern',
-    ]);
-
-    resetOpenWebUiAccountState(c);
-
-    check(c.read(selectedToolIdsProvider)).deepEquals(['local_mcp:lantern']);
   });
 
   test('an account change closes an open Open WebUI chat', () {
