@@ -30519,21 +30519,26 @@ public struct HermesSideTaskStart: Codable, Equatable, Sendable {
   /// `btw` or `background`.
   public var kind: String
   public var text: String
+  /// The command as it stood in the message box (`/bg Which tide?`).
+  public var typed: String?
 
   public init(
     chatId: String,
     kind: String,
-    text: String
+    text: String,
+    typed: String? = nil
   ) {
     self.chatId = chatId
     self.kind = kind
     self.text = text
+    self.typed = typed
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case kind
     case text
+    case typed
   }
 
   public init(from decoder: Decoder) throws {
@@ -30541,6 +30546,7 @@ public struct HermesSideTaskStart: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.kind = try container.decode(String.self, forKey: .kind)
     self.text = try container.decode(String.self, forKey: .text)
+    self.typed = try container.decodeIfPresent(String.self, forKey: .typed)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -30548,6 +30554,7 @@ public struct HermesSideTaskStart: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.kind, forKey: .kind)
     try container.encode(self.text, forKey: .text)
+    try container.encodeIfPresent(self.typed, forKey: .typed)
   }
 }
 
@@ -31495,30 +31502,38 @@ public struct HermesCompact: Codable, Equatable, Sendable {
   public var chatId: String
   /// What the summary should keep in view.
   public var focus: String?
+  /// The command as it stood in the message box. Null for a compaction asked for
+  /// elsewhere, whose [focus] is none of the chat's draft.
+  public var typed: String?
 
   public init(
     chatId: String,
-    focus: String? = nil
+    focus: String? = nil,
+    typed: String? = nil
   ) {
     self.chatId = chatId
     self.focus = focus
+    self.typed = typed
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case focus
+    case typed
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.focus = try container.decodeIfPresent(String.self, forKey: .focus)
+    self.typed = try container.decodeIfPresent(String.self, forKey: .typed)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.focus, forKey: .focus)
+    try container.encodeIfPresent(self.typed, forKey: .typed)
   }
 }
 
@@ -62065,7 +62080,7 @@ let wireEntries: [UInt64] = [
   0x5fbfd4741a38, // dto HermesCheckpointsQuery
   0xcf69904b7599, // dto HermesClarifyAnswer
   0xf1d9953860b8, // dto HermesCommandDto
-  0xd15b674368ec, // dto HermesCompact
+  0x2400ec379ec2, // dto HermesCompact
   0xa742ce0dd02b, // dto HermesCompactResultDto
   0x1f41ff58507c, // dto HermesCompleteRequest
   0x004dceb26e22, // dto HermesCompletionDto
@@ -62172,7 +62187,7 @@ let wireEntries: [UInt64] = [
   0x16df770505e8, // dto HermesSettingsEdit
   0x64354808cd8d, // dto HermesSideTaskDto
   0x4dcf2148e5a9, // dto HermesSideTaskRef
-  0xf24ac119be39, // dto HermesSideTaskStart
+  0x4aec7b0b86ef, // dto HermesSideTaskStart
   0xde9306a25447, // dto HermesSignInRequest
   0xbf3e730f95b5, // dto HermesSkillDto
   0xce2ed7597959, // dto HermesStatus

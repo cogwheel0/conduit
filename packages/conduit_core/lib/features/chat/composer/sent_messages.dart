@@ -43,7 +43,8 @@ final class SentMessages {
   /// Without [withItems] the message takes nothing that is attached there.
   /// [boxTakesBack] says that the message box shows it again where it fails and
   /// can't be sent again from its chat; with
-  /// [takes] the stored draft is emptied, in the same write. [model] is the one it
+  /// [takes] the stored draft is emptied, in the same write, also where that says
+  /// [typedFrom], which became [text] in the box. [model] is the one it
   /// goes to, whatever the draft is for; undecided where that isn't known.
   /// [picked] is what was picked in a plain [text] ([StoredPicks]).
   SentMessage? keep(
@@ -54,6 +55,7 @@ final class SentMessages {
     bool withItems = true,
     bool boxTakesBack = false,
     bool takes = false,
+    String? typedFrom,
     String? picked,
   }) {
     final store = from.store;
@@ -68,6 +70,7 @@ final class SentMessages {
       withItems: withItems,
       boxTakesBack: boxTakesBack,
       takes: takes,
+      typedFrom: typedFrom,
       picked: picked,
     );
     _kept.add(message);
@@ -184,6 +187,7 @@ final class SentMessage {
     required bool withItems,
     required this.boxTakesBack,
     required bool takes,
+    required String? typedFrom,
     required String? picked,
   }) : _rows = [_Row(store, words)],
        waited = false {
@@ -196,6 +200,7 @@ final class SentMessage {
         words,
         withItems: withItems,
         takes: takes,
+        typedFrom: typedFrom,
         picked: picked,
         model: model,
       ),

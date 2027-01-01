@@ -12824,7 +12824,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "chatId": "local:hermes_s-4f2a",
   "kind": "btw",
-  "text": "Which day had the museum?"
+  "text": "Which day had the museum?",
+  "typed": "/btw Which day had the museum?"
 }''',
 
   'hermesSideTaskRef': r'''
@@ -13058,7 +13059,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'hermesCompact': r'''
 {
   "chatId": "local:hermes_s-4f2a",
-  "focus": "the pier schedule"
+  "focus": "the pier schedule",
+  "typed": "/compress the pier schedule"
 }''',
 
   'hermesCompactResult': r'''

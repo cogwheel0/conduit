@@ -409,6 +409,12 @@ fn words_cut_by_the_change_are_left_to_the_daemon_in_silence(cx: &mut TestAppCon
                 + daemon.calls::<methods::HermesContextCompact>().len()
                 + daemon.calls::<methods::TurnsSteer>().len();
             assert_eq!(asked, 1, "{case}");
+            let typed = [
+                daemon.calls::<methods::HermesWorkAsk>(),
+                daemon.calls::<methods::HermesContextCompact>(),
+            ]
+            .concat();
+            assert!(typed.iter().all(|p| p["typed"] == *words), "{case}");
 
             if heard_first {
                 connected_as("run:2", &stores, vcx);
@@ -433,5 +439,46 @@ fn words_cut_by_the_change_are_left_to_the_daemon_in_silence(cx: &mut TestAppCon
             assert_eq!(shown(&pane, vcx).0, words, "{case}");
             assert_eq!(kept.lock().unwrap()[OPEN]["text"], *words, "{case}");
         }
+    }
+}
+
+/// The chat is opened again, and its draft asked for, before the message is refused:
+/// what the daemon puts back then is asked for once that read is through.
+#[gpui_kit::test]
+fn a_message_that_comes_back_as_its_draft_is_read_is_not_missed(cx: &mut TestAppContext) {
+    for read_fails in [false, true] {
+        let (daemon, stores, pane, vcx) = bench(cx);
+        let kept = keep_drafts(&daemon);
+        connected(&stores, vcx);
+        open(OPEN, &stores, vcx);
+        type_in("Half a thought", &pane, vcx);
+        wait_past_saves(vcx);
+        let sent = refuse_what_is_sent(&daemon, &pane, vcx);
+        kept.lock().unwrap().remove(OPEN);
+        connected_as("run:2", &stores, vcx);
+        // What the draft says as it is asked for.
+        daemon.once::<methods::DraftsGet>(match read_fails {
+            true => Err(conduit_daemon::protocol::error("rpc.timeout", "slow")),
+            false => {
+                Ok(serde_json::from_value(serde_json::json!({"text": "", "items": []})).unwrap())
+            }
+        });
+        let read = daemon.hold_one::<methods::DraftsGet>(0);
+        open(OPEN, &stores, vcx);
+        assert!(pane.read_with(vcx, |p, cx| p.composer_store.read(cx).draft_reading()));
+        let back = serde_json::json!({"text": "Half a thought", "items": []});
+        kept.lock().unwrap().insert(OPEN.into(), back);
+        drop(sent);
+        vcx.run_until_parked();
+        read.release();
+        wait_past_saves(vcx);
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+        assert_eq!(shown(&pane, vcx).0, "Half a thought", "{read_fails}");
+        type_in(", and more", &pane, vcx);
+        wait_past_saves(vcx);
+        let all = kept.lock().unwrap()[OPEN]["text"].to_string();
+        assert!(all.contains("Half a thought"), "{read_fails}: {all}");
     }
 }

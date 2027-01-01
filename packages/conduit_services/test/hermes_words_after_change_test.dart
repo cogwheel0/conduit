@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/ports/ports.dart'
+    show InMemorySecureKeyValueStore;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
@@ -15,9 +17,25 @@ import 'support/fake_hermes_gateway.dart';
 
 const _chat = 'local:hermes_stored-1';
 
+/// Writes nothing until [held] is over.
+final class _Secrets extends InMemorySecureKeyValueStore {
+  Future<void>? held;
+  final writes = Completer<void>();
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    if (held case final held?) {
+      if (!writes.isCompleted) writes.complete();
+      await held;
+    }
+    return super.write(key: key, value: value);
+  }
+}
+
 /// What is asked in a Hermes chat goes out over the gateway's socket, which a change of
 /// the connection closes.
 void main() {
+  late _Secrets secrets;
   late ProviderContainer container;
   late FakeHermesGateway gateway;
   late HermesService hermes;
@@ -36,7 +54,8 @@ void main() {
   setUp(() async {
     final folder = Directory.systemTemp.createTempSync('hermes-words');
     addTearDown(() => folder.deleteSync(recursive: true));
-    final runtime = await startTestCore(folder);
+    secrets = _Secrets();
+    final runtime = await startTestCore(folder, secureStore: secrets);
     addTearDown(runtime.dispose);
     container = runtime.container;
     gateway = await FakeHermesGateway.start();
@@ -61,11 +80,13 @@ void main() {
       connection: hermes.connection,
     );
     addTearDown(cards.dispose);
+    final items = DraftItemsService(runtime.container);
+    addTearDown(items.dispose);
     drafts = DraftsService(
       runtime.container,
       temporary: turns.temporary,
       windowsPickModels: true,
-      items: DraftItemsService(runtime.container),
+      items: items,
     );
     turns
       ..keepsSent = drafts.keepSent
@@ -96,7 +117,12 @@ void main() {
         '/$kind Which tide?',
         ['prompt.$kind'],
         () => cards.ask(
-          HermesSideTaskStart(chatId: _chat, kind: kind, text: 'Which tide?'),
+          HermesSideTaskStart(
+            chatId: _chat,
+            kind: kind,
+            text: 'Which tide?',
+            typed: '/$kind Which tide?',
+          ),
         ),
       ),
     (
@@ -104,7 +130,11 @@ void main() {
       '/compress the tides',
       ['session.compress'],
       () => cards.compact(
-        const HermesCompact(chatId: _chat, focus: 'the tides'),
+        const HermesCompact(
+          chatId: _chat,
+          focus: 'the tides',
+          typed: '/compress the tides',
+        ),
       ),
     ),
     (
@@ -192,33 +222,86 @@ void main() {
     });
   }
 
-  for (final (typed, send) in <(String, Future<Object?> Function())>[
-    (
-      '/bg Which tide?',
-      () => cards.ask(
-        const HermesSideTaskStart(
-          chatId: _chat,
-          kind: 'background',
-          text: 'Which tide?',
-        ),
-      ),
-    ),
-    (
-      '/steer The low one',
-      () => turns.steer(const SteerTurn(chatId: _chat, text: 'The low one')),
-    ),
+  // The box went out whole: what is stored of it is as it was up to a moment before.
+  for (final (stored, typed) in [
+    ('/bg Which tide?', '/bg Which tide?'),
+    ('Which tide?', '/btw Which tide?'),
+    ('/bg Which tide?', '/btw Which tide?'),
+    ('/btw', '/btw Which tide?'),
+    ('/b', '/btw Which tide?'),
   ]) {
-    test('$typed comes back as it was typed', () async {
-      if (typed.startsWith('/steer')) await begins();
-      final asked = heldOnce(['prompt.background', 'session.steer']);
-      await drafts.save(DraftSave(chatId: _chat, text: typed));
-      final sent = check(send()).throws<RpcError>();
+    test('"$typed" comes back as it was sent, where "$stored" was stored', () async {
+      final asked = heldOnce(['prompt.btw', 'prompt.background']);
+      await drafts.save(DraftSave(chatId: _chat, text: stored));
+      final sent = check(
+        cards.ask(
+          HermesSideTaskStart(
+            chatId: _chat,
+            kind: typed.startsWith('/bg') ? 'background' : 'btw',
+            text: 'Which tide?',
+            typed: typed,
+          ),
+        ),
+      ).throws<RpcError>();
       await asked;
       await signsIn('token-2');
       await sent;
       check(await draft()).equals(typed);
     });
   }
+
+  for (final stored in ['/steer The low one', '/steer', 'The low']) {
+    test('a steer comes back alone, where "$stored" was stored', () async {
+      await begins();
+      final asked = heldOnce(['session.steer']);
+      await drafts.save(DraftSave(chatId: _chat, text: stored));
+      final sent = check(
+        turns.steer(const SteerTurn(chatId: _chat, text: 'The low one')),
+      ).throws<RpcError>();
+      await asked;
+      await signsIn('token-2');
+      await sent;
+      check(await draft()).equals('The low one');
+    });
+  }
+
+  test('a steer that Hermes took as the connection changes is taken', () async {
+    await begins();
+    final asked = Completer<void>();
+    final answer = Completer<Object?>();
+    gateway.answers['session.steer'] = (_) {
+      asked.complete();
+      return answer.future;
+    };
+    await drafts.save(const DraftSave(chatId: _chat, text: 'The low one'));
+    final sent = turns.steer(const SteerTurn(chatId: _chat, text: 'The low one'));
+    await asked.future;
+    // The change has begun, and the gateway is there until the new key is stored.
+    final stored = Completer<void>();
+    secrets.held = stored.future;
+    final changing = signsIn('token-2');
+    await secrets.writes.future;
+    answer.complete({'status': 'queued'});
+    check((await sent).accepted).isTrue();
+    stored.complete();
+    await changing;
+    check(await draft()).isEmpty();
+  });
+
+  test('a compaction asked for outside the message box leaves the draft alone', () async {
+    final asked = heldOnce(['session.compress']);
+    await drafts.save(
+      const DraftSave(chatId: _chat, text: '/compress the tides'),
+    );
+    final sent = check(
+      cards.compact(const HermesCompact(chatId: _chat, focus: 'the tides')),
+    ).throws<RpcError>();
+    await asked;
+    check(await draft()).equals('/compress the tides');
+    await signsIn('token-2');
+    await sent;
+    check(await draft()).equals('/compress the tides');
+  });
 
   test('/btw cut by a switch to another connection is in the draft of its chat there',
       () async {
@@ -241,6 +324,7 @@ void main() {
           chatId: _chat,
           kind: 'btw',
           text: 'Which tide?',
+          typed: '/btw Which tide?',
         ),
       ),
     ).throws<RpcError>((e) => e.has((e) => e.args['connection'], 'connection').isNotNull());
@@ -255,7 +339,12 @@ void main() {
       () async {
     gateway.answers['prompt.btw'] = (_) => {'task_id': 't1'};
     Future<Object?> ask() => cards.ask(
-      const HermesSideTaskStart(chatId: _chat, kind: 'btw', text: 'Which tide?'),
+      const HermesSideTaskStart(
+        chatId: _chat,
+        kind: 'btw',
+        text: 'Which tide?',
+        typed: '/btw Which tide?',
+      ),
     );
     await drafts.save(const DraftSave(chatId: _chat, text: '/btw Which tide?'));
     await ask();

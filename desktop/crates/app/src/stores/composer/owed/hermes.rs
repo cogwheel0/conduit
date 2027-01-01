@@ -14,6 +14,8 @@ pub(super) struct HermesDrafts {
     changes: u64,
     /// Those with a message on its way then: the daemon puts one back that is refused.
     sending: HashSet<DraftKey>,
+    /// Its message can have come back since its draft was asked for.
+    once_more: Option<DraftKey>,
 }
 
 /// The connection in use as something was taken out of a message box, by the changes
@@ -84,7 +86,20 @@ impl ComposerStore {
     /// The daemon puts a message of an earlier connection back: a box that shows a Hermes
     /// chat by now has read its draft before that.
     pub(super) fn can_be_back_from_hermes(&mut self, cx: &mut Context<Self>) {
-        if self.draft.as_ref().is_some_and(of_hermes) {
+        let Some(key) = self.draft.clone().filter(of_hermes) else {
+            return;
+        };
+        if self.draft_reading.is_some() || self.draft_unknown {
+            self.owed.hermes.once_more = Some(key);
+        } else {
+            self.read_what_waited(cx);
+        }
+    }
+
+    /// The draft shown was read.
+    pub(super) fn read_once_more(&mut self, cx: &mut Context<Self>) {
+        let shown = self.draft.as_ref();
+        if (self.owed.hermes.once_more.take_if(|key| shown == Some(key))).is_some() {
             self.read_what_waited(cx);
         }
     }

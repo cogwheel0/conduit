@@ -477,9 +477,10 @@ final class DraftsService {
   }
 
   /// [keepSent] for [words] of the Hermes chat [chatId] that go out by another call than
-  /// a send: a command as it is sent, or what a steer says. They stand in the chat's draft
-  /// as they were typed, and are taken out of that alone: what is attached there stays.
-  /// The app's own composer keeps its words itself.
+  /// a send: a command as it was typed, or what a steer says. They are kept as they are.
+  /// The chat's draft can still say what they were typed from a moment before, and that
+  /// is taken out of it; what is attached there stays. The app's own composer keeps its
+  /// words itself.
   Future<KeptWords?> keepWords(
     String chatId,
     String words, [
@@ -491,27 +492,23 @@ final class DraftsService {
       final store = draft.store;
       if (store == null) return null;
       final stored = await store.readAll(draft.scope, draft.chatId);
-      final typed = _command.firstMatch(stored.text.trimLeft());
-      final said = words.replaceFirst(_command, '');
-      // It can be behind the box by what was typed last. A command has other names.
-      final fromDraft =
-          stored.text.trim().isNotEmpty &&
-          said.startsWith(stored.text.trim().replaceFirst(_command, ''));
-      final text = fromDraft ? '${typed?[0] ?? ''}$said' : words;
+      final typedFrom = stored.text.trim();
+      final fromDraft = typedFrom.isNotEmpty && _isTypedFrom(words, typedFrom);
       final sent = _container
           .read(sentMessagesProvider)
           .keep(
             draft,
-            text,
+            words,
             model: StoredComposerModel.undecided,
             plain: true,
             withItems: false,
             takes: fromDraft,
+            typedFrom: typedFrom,
             picked: DraftMentions.encode(
-              text,
-              text == words
-                  ? mentions
-                  : DraftMentions.of(stored.items, stored.text),
+              words,
+              words == stored.text
+                  ? DraftMentions.of(stored.items, stored.text)
+                  : mentions,
             ),
           );
       await sent?.stored;
@@ -526,7 +523,12 @@ final class DraftsService {
     }
   }
 
-  static final _command = RegExp(r'^/\S+\s+');
+  /// Whether a box that said [draft] can say [words] a moment later: more was typed, or a
+  /// command put before it, or another one.
+  static bool _isTypedFrom(String words, String draft) =>
+      words.replaceFirst(_command, '').startsWith(draft.replaceFirst(_command, ''));
+
+  static final _command = RegExp(r'^/\S*(\s+|$)');
 
   /// Keeps the message that [request] sends until it is safe, and has it out of
   /// the windows' draft it was written in ([SendTurn.fromDraft]) in the same

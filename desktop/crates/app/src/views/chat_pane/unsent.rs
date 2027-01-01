@@ -38,6 +38,13 @@ pub(super) struct WentOut {
     pub used: OneShot,
 }
 
+impl WentOut {
+    /// As they stood in the box.
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 enum Step {
     ToGo(Box<TurnOptions>),
     /// Its `queue.add` is out.

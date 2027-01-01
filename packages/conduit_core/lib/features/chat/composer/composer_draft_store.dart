@@ -336,6 +336,7 @@ class ComposerDraftStore {
     SentWords words, {
     bool withItems = true,
     bool takes = false,
+    String? typedFrom,
     String? picked,
     StoredComposerModel? model,
   }) {
@@ -348,6 +349,7 @@ class ComposerDraftStore {
         words,
         withItems: withItems,
         takes: takes,
+        typedFrom: typedFrom,
         picked: picked,
         // A stored chat has a model of its own.
         model: chatId.isEmpty ? model?.encode() : null,

@@ -2815,7 +2815,7 @@ impl ChatPane {
                     return false;
                 };
                 let hermes = chat.store.read(cx).hermes.clone();
-                let task = hermes.update(cx, |h, cx| h.ask(&action, &arg, cx));
+                let task = hermes.update(cx, |h, cx| h.ask(&action, &arg, Some(text), cx));
                 let words = self.went_out(text.to_string(), used, cx);
                 cx.spawn_in(window, async move |this, cx| {
                     let result = task.await;
@@ -2907,6 +2907,7 @@ impl ChatPane {
             .call::<methods::HermesContextCompact>(&conduit_protocol::HermesCompact {
                 chat_id,
                 focus: (!focus.is_empty()).then_some(focus),
+                typed: words.as_ref().map(|words| words.text().to_string()),
             });
         let opened = self.stores.hermes_admin.read(cx).opened();
         cx.spawn_in(window, async move |this, cx| {
@@ -9289,7 +9290,9 @@ mod tests {
             });
             for n in 0..12 {
                 hermes
-                    .update(vcx, |h, cx| h.ask("btw", &format!("Question {n}"), cx))
+                    .update(vcx, |h, cx| {
+                        h.ask("btw", &format!("Question {n}"), None, cx)
+                    })
                     .detach();
             }
             vcx.run_until_parked();

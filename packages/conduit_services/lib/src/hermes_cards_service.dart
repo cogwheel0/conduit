@@ -579,7 +579,7 @@ final class HermesCardsService {
     return _sideTask(
       await _sendWords(
         request.chatId,
-        '/${kind.name} $text',
+        request.typed ?? '/${kind.name} $text',
         () => service.askAside(sessionId, kind, text),
       ),
     );
@@ -776,12 +776,17 @@ final class HermesCardsService {
       );
     }
     final focus = request.focus?.trim();
-    final result = focus == null || focus.isEmpty
-        ? await _guard(() => service.compactSession(sessionId))
+    Future<core.HermesCompactResult> compacts() => service.compactSession(
+      sessionId,
+      focus: focus == null || focus.isEmpty ? null : focus,
+    );
+    final typed = request.typed;
+    final result = typed == null
+        ? await _guard(compacts)
         : await _sendWords(
             request.chatId,
-            '/compress $focus',
-            () => service.compactSession(sessionId, focus: focus),
+            typed,
+            compacts,
             took: (result) => switch (result.outcome) {
               core.HermesCompactOutcome.aborted ||
               core.HermesCompactOutcome.busy => false,

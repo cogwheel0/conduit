@@ -830,6 +830,7 @@ impl ComposerStore {
         if !home.outside && (self.draft_reading.is_some() || self.draft_unknown) {
             return;
         }
+        self.read_once_more(cx);
         if let Some(held) = self.owed.unsent.remove(&home) {
             self.put_draft(held, cx);
         }

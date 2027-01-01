@@ -28,7 +28,9 @@ extension _TurnSteer on TurnsService {
     final session = await _sessionFor(request.chatId, account: account);
     try {
       account.require('the words were handed to the running answer');
-      final accepted = await _actOn(session)
+      // Taken is what Hermes took, also where the connection is left by its answer.
+      var taken = false;
+      await _actOn(session)
           .read(hermesBusyTurnControllerProvider)
           .submit(
             action: request.redirect
@@ -38,8 +40,9 @@ extension _TurnSteer on TurnsService {
                 : HermesBusyTurnAction.sendNext,
             text: text,
             localStreaming: session.scope.isStreaming,
+            onTaken: () => taken = true,
           );
-      return SteerResult(accepted: accepted);
+      return SteerResult(accepted: taken);
     } on HermesSteerUncertain {
       return const SteerResult(accepted: false, uncertain: true);
     } finally {
