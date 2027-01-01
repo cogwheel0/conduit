@@ -803,9 +803,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _bottomAnchorController.detachByUser();
     }
     final below = metrics.distanceFromLatest;
-    final atEnd = below <= _scrollButtonShowThreshold;
-    final found = _keptPlace.shows(_timelineViewportController, atEnd: atEnd);
-    if (found && below <= _scrollButtonHideThreshold) _resumeLatestPresentation();
+    final atEnd = below <= _wayToEnd;
+    if (_timelineScrollMode == ChatTimelineScrollMode.freeScrolling &&
+        _keptPlace.shows(_timelineViewportController, atEnd: atEnd) &&
+        below <= _scrollButtonHideThreshold) {
+      _resumeLatestPresentation();
+    }
     final visibleMessageIds = metrics.visibleMessageIds.toSet();
     final shouldPrewarm =
         visibleMessageIds.isNotEmpty &&
@@ -2892,12 +2895,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       hasScrollableContent: anchorState.hasScrollableContent,
       distanceFromLatest: anchorState.distanceFromBottom,
     );
-
-    if (showButton != _showScrollToBottom) {
-      setState(() {
-        _showScrollToBottom = showButton;
-      });
-    }
+    if (showButton == _showScrollToBottom) return;
+    setState(() => _showScrollToBottom = showButton);
   }
 
   bool _shouldExposeScrollToBottomButton({
@@ -2934,12 +2933,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// until the decision actually flips.
   void _handleLatestDistanceChanged(double distance) {
     if (!mounted || _isDeactivated || !_pinnedTurnPlaced) return;
-    final threshold = _showScrollToBottom
-        ? _scrollButtonHideThreshold
-        : _scrollButtonShowThreshold;
-    if ((distance > threshold) == _showScrollToBottom) return;
+    if ((distance > _wayToEnd) == _showScrollToBottom) return;
     _scheduleScrollToBottomVisibilitySync();
   }
+
+  double get _wayToEnd => _showScrollToBottom
+      ? _scrollButtonHideThreshold
+      : _scrollButtonShowThreshold;
 
   bool _hasScrollableTranscriptContent() {
     return _timelineViewportController.hasRealContentOverflow;
@@ -3421,13 +3421,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _scheduleScrollToBottomVisibilitySync();
   }
 
-  /// A page opened in an answer grows downwards from where it is. Following the
-  /// chat's end would take its top out of view at once.
   void _leavesEnd() {
     _keptPlace.touched();
     _bottomAnchorController.detachByUser();
   }
 
+  /// A page opened in an answer grows downwards from where it is. Following the
+  /// chat's end would take its top out of view at once.
   void _stayWherePageOpened() {
     _cancelPinnedTurnAutomaticFollow();
     _leavesEnd();

@@ -257,6 +257,116 @@ void _hermesBegins() {
     });
   }
 
+  // Where the chat was opened again, more stood below than there is a moment later.
+  testWidgets('a chat left at its end is there again once what stood below is gone, and '
+      'a waiting message goes to the top', (tester) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final gateway = _Gateway();
+    final (:app, :close) = await _open(
+      tester,
+      realCore: true,
+      model: hermesSyntheticModel(),
+      more: [
+        hermesApiServiceProvider.overrideWithValue(gateway.service),
+        hermesConfigProvider.overrideWith(_GatewayConfig.new),
+      ],
+    );
+    final active = app.read(activeConversationProvider.notifier);
+    Conversation tides(List<ChatMessage> messages) =>
+        markNativeHermesConversation(
+          Conversation(
+            id: 'local:hermes_tides',
+            title: 'Tides',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            messages: messages,
+            metadata: const {'hermesSessionId': 'tides'},
+          ),
+        );
+    final left = [
+      messages.first,
+      said(
+        'a',
+        'assistant',
+        [for (var i = 0; i < 40; i++) 'mark${i}x line.'].join('\n\n'),
+      ),
+    ];
+    try {
+      active.set(tides(left));
+      await _settle(tester);
+      active.set(
+        _chat('other').copyWith(
+          messages: [said('o', 'assistant', 'Elsewhere.')],
+        ),
+      );
+      await _settle(tester);
+      active.set(
+        tides([...left, said('n', 'assistant', _answer(3))]),
+      );
+      await _settle(tester);
+      check(toLatest().evaluate()).isNotEmpty();
+      active.set(tides(left));
+      await _settle(tester);
+      check(_lines(tester)).containsKey('mark39x');
+      check(toLatest().evaluate()).isEmpty();
+
+      await gateway.service.readQueue('tides');
+      unawaited(gateway.service.queue('tides', next));
+      await _settle(tester);
+      gateway
+        ..info(gateway.queued!, 'queued', running: false)
+        ..event('message.start', const {})
+        ..info(gateway.queued!, 'started', running: true)
+        ..event('message.delta', {'text': _answer(9)});
+      await _settle(tester);
+      check(_lines(tester)['markLaterx']).isNotNull().isLessThan(200);
+    } finally {
+      await close();
+      gateway.close();
+      await tester.pump(const Duration(minutes: 1));
+    }
+  });
+
+  testWidgets('a question sent from further up in a chat that was left there stays at the '
+      'top', (tester) async {
+    final (:app, :close) = await _open(tester, realCore: true);
+    final active = app.read(activeConversationProvider.notifier);
+    final chat = app.read(chatMessagesProvider.notifier);
+    final tides = _chat('stored').copyWith(
+      messages: [said('q', 'user', 'And?'), said('a', 'assistant', _answer(20))],
+    );
+    try {
+      active.set(tides);
+      await _settle(tester);
+      await tester.drag(find.byType(ChatTimelineViewport), const Offset(0, 500));
+      await _settle(tester);
+      active.set(
+        _chat('other').copyWith(
+          messages: [said('o', 'assistant', 'Elsewhere.')],
+        ),
+      );
+      await _settle(tester);
+      active.set(tides);
+      await _settle(tester);
+      check(toLatest().evaluate()).isNotEmpty();
+      await tester.enterText(find.byType(TextField), 'markAskedx tides?');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+      await _settle(tester);
+      final top = _lines(tester)['markAskedx'];
+      check(top).isNotNull().isLessThan(200);
+      for (var i = 0; i < 4; i++) {
+        chat.appendToLastMessage('${_answer(5)}\n\n');
+        await _settle(tester);
+        check(because: 'piece $i', _lines(tester)['markAskedx']).equals(top);
+      }
+      check(toLatest().evaluate()).isNotEmpty();
+    } finally {
+      await close();
+    }
+  });
+
   // Back in a chat at its end: each way that leads away from there is a reader's.
   for (final way in ['the status bar', 'a part of an answer', 'a page in an answer']) {
     testWidgets('a waiting message leaves a reader that $way took from the end', (tester) async {

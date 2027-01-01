@@ -38,15 +38,15 @@ class KeptPlace {
   /// The page shows its end, or not ([atEnd]), and [chat] found the place, or misses it:
   /// then it opened at its end. That is for good where its messages have other ids with
   /// each read, as Hermes's do. An older copy has the place only later, and counts for
-  /// nothing then. Returns whether the place was found now.
+  /// nothing then. Returns whether the chat is at its end now, with the place found.
   bool shows(ChatTimelineViewportController chat, {required bool atEnd}) {
     final isFound = chat.hasOpened;
-    final isMissing = chat.missesPlace;
-    if (!_untouched || _isFound || !isFound && !isMissing) return false;
+    if (!_untouched || !isFound && !chat.missesPlace) return false;
+    // What comes below later takes nobody from the end, and what goes can show it.
+    final wasEnd = _isEnd && _isFound == isFound;
     _isFound = isFound;
-    // What comes below later takes nobody from the end.
-    _isEnd = atEnd || isMissing && _isEnd;
-    return isFound;
+    _isEnd = wasEnd || atEnd;
+    return isFound && atEnd && !wasEnd;
   }
 }
 
