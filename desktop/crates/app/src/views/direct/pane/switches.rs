@@ -8,15 +8,19 @@ use super::{DirectPane, Writes};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::accounts::InSession;
 use crate::views::direct::form::save_error;
-use crate::views::words;
 
-/// Why a switch went back. Nobody typed an address here to check.
+/// Why a switch went back. Nobody typed an address here to check, and a server that
+/// answered with an error was reached.
 fn switch_error(e: &RpcError, l10n: &L10n) -> String {
     match e.code {
-        ErrorCode::Unsupported | ErrorCode::Conflict | ErrorCode::TailscaleNotConnected => {
-            save_error(e, l10n)
-        }
-        _ => words::failed_or_not_reached(e, l10n.direct_connection_save_failed(), l10n),
+        ErrorCode::Unsupported
+        | ErrorCode::Conflict
+        | ErrorCode::ConnectionFailed
+        | ErrorCode::Offline
+        | ErrorCode::Timeout
+        | ErrorCode::TlsUntrusted
+        | ErrorCode::TailscaleNotConnected => save_error(e, l10n),
+        _ => l10n.direct_connection_save_failed(),
     }
 }
 
@@ -129,20 +133,33 @@ mod tests {
         }
     }
 
-    /// A connection the account keeps is switched on its server, which can be set to
-    /// Always use Tailscale: said as such. Any other refusal is of the save.
+    /// What kept the switch from its server is said, such as Tailscale where that is to
+    /// be used always. Any other refusal is of the save.
     #[test]
     fn a_refused_switch_says_why() {
         let l10n = L10n::new("en");
-        let mut held_back = conduit_daemon::protocol::error("net.tailscaleNotConnected", "");
         let not_reached = l10n.desktop_couldnt_reach_server();
-        assert_eq!(switch_error(&held_back, &l10n), not_reached);
+        let not_saved = l10n.direct_connection_save_failed();
+        for (code, said) in [
+            (ErrorCode::ConnectionFailed, &not_reached),
+            (ErrorCode::Offline, &not_reached),
+            (ErrorCode::Timeout, &l10n.connection_timed_out()),
+            (
+                ErrorCode::TlsUntrusted,
+                &l10n.desktop_certificate_untrusted(),
+            ),
+            (ErrorCode::TailscaleNotConnected, &not_reached),
+            (ErrorCode::ServerError, &not_saved),
+            (ErrorCode::InvalidParams, &not_saved),
+            (ErrorCode::Internal, &not_saved),
+        ] {
+            let refused = conduit_daemon::protocol::error(code.as_str(), "");
+            assert_eq!(&switch_error(&refused, &l10n), said, "{code:?}");
+        }
+        let mut held_back = conduit_daemon::protocol::error("net.tailscaleNotConnected", "");
         held_back.args.insert("routing".into(), "always".into());
         let always = l10n.tailscale_always_not_connected();
         assert_eq!(switch_error(&held_back, &l10n), always);
-        let refused = conduit_daemon::protocol::error("server.error", "");
-        let not_saved = l10n.direct_connection_save_failed();
-        assert_eq!(switch_error(&refused, &l10n), not_saved);
     }
 
     /// It goes over with the press, over a list from before that, too. Refused, it is
