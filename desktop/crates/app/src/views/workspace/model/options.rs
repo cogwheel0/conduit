@@ -43,21 +43,36 @@ impl ModelEditor {
         );
     }
 
+    /// `says`, with Try Again, where what there is to choose from couldn't be
+    /// read.
+    fn options_unread_row(
+        &self,
+        id: &'static str,
+        says: String,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let unread = self.options_unread?;
+        let view = cx.entity().downgrade();
+        let retry = Rc::new(move |_: &_, _: &mut _, cx: &mut _| {
+            let _ = view.update(cx, |v, cx| {
+                v.load_options(cx);
+                cx.notify();
+            });
+        });
+        Some(unread_row(id, says, unread, retry, cx))
+    }
+
+    /// The row under Base Model where the models couldn't be read.
+    pub(super) fn base_unread_row(&self, l: &L10n, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.options_unread_row("model-base-retry", l.unable_to_load_models(), cx)
+    }
+
     /// The rows of the Relationships section, after one that says so where
     /// what they choose from couldn't be read.
     pub(super) fn relation_rows(&self, l: &L10n, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let says = l.desktop_workspace_model_options_unread();
         let mut rows = vec![];
-        if let Some(unread) = self.options_unread {
-            let view = cx.entity().downgrade();
-            let retry = Rc::new(move |_: &_, _: &mut _, cx: &mut _| {
-                let _ = view.update(cx, |v, cx| {
-                    v.load_options(cx);
-                    cx.notify();
-                });
-            });
-            let failed = l.desktop_action_failed();
-            rows.push(unread_row("model-options-retry", failed, unread, retry, cx));
-        }
+        rows.extend(self.options_unread_row("model-options-retry", says, cx));
         rows.extend(Relation::ALL.map(|relation| self.relation_row(relation, l, cx)));
         rows
     }

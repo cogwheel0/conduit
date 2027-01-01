@@ -313,12 +313,17 @@ NativeSheetDetailConfig buildWorkspaceModelPage(
                       ? null
                       : option.subtitle,
                 ),
+              // Chosen, but not one this account may use.
+              if (draft.baseModelId?.trim() case final chosen?
+                  when chosen.isNotEmpty &&
+                      !(baseModels?.any((base) => base.id == chosen) ?? true))
+                NativeSheetOptionConfig(id: chosen, label: chosen),
             ],
           ),
           if (!readOnly && baseModels == null && baseModelsFailed)
             NativeSheetItemConfig(
               id: workspaceRowId('model-base-retry', key),
-              title: l10n.workspaceLoadFailed,
+              title: l10n.unableToLoadModels,
               subtitle: l10n.workspaceRetry,
               sfSymbol: 'exclamationmark.triangle',
               showsDisclosure: false,
@@ -641,7 +646,7 @@ NativeSheetDetailConfig buildWorkspaceModelRelationshipPage(
       else if (options == null && editor.optionsFailed.contains(kind))
         NativeSheetItemConfig(
           id: workspaceRowId('model-relationship-retry', key, kind.name),
-          title: l10n.workspaceLoadFailed,
+          title: workspaceRelationshipUnread(l10n, kind),
           subtitle: l10n.workspaceRetry,
           sfSymbol: 'exclamationmark.triangle',
           showsDisclosure: false,
