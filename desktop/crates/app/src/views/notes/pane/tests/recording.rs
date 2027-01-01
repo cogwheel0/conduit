@@ -1070,6 +1070,59 @@ fn a_note_asks_under_its_own_account(cx: &mut gpui_kit::TestAppContext) {
     }
 }
 
+/// A recording that could not be discarded, or tried again, says so: refused, or in the
+/// list still that the daemon answers with.
+#[gpui_kit::test]
+fn a_recording_that_stays_says_so(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    in_charge(&stores, "a", vcx);
+    vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+    let pane = bench::pane(&area, vcx);
+    let left = |ids: &[&str]| conduit_protocol::NoteRecordings {
+        note_id: "n1".into(),
+        recordings: (ids.iter())
+            .map(|id| NoteRecordingDto {
+                id: id.to_string(),
+                name: "take.wav".into(),
+                state: NoteRecordingState::Failed,
+                size: 1,
+                created_at_ms: 1,
+                page_id: None,
+                needs_https: false,
+            })
+            .collect(),
+    };
+    let refused = || {
+        Err(conduit_daemon::protocol::error(
+            "rpc.serverError",
+            "refused",
+        ))
+    };
+    let words = |vcx: &mut gpui_kit::VisualTestContext| {
+        let told = said(&stores, vcx).into_iter().map(|(words, _)| words);
+        told.collect::<Vec<_>>()
+    };
+    let stays = "Could not discard this recording. Try again.";
+    for (answer, told) in [
+        (Ok(left(&["r2"])), vec![]),
+        (Ok(left(&["r1", "r2"])), vec![stays]),
+        (refused(), vec![stays]),
+    ] {
+        stores.toasts.update(vcx, |t, _| t.toasts.clear());
+        daemon.once::<methods::NotesRemoveRecording>(answer);
+        pane.update_in(vcx, |p, window, cx| {
+            p.remove_recording("r1".into(), window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(words(vcx), told);
+    }
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    daemon.once::<methods::NotesRetryRecording>(refused());
+    pane.update(vcx, |p, cx| p.retry_recording("r1".into(), cx));
+    vcx.run_until_parked();
+    assert_eq!(words(vcx), ["That didn't work. Try again."]);
+}
+
 /// Quit waits for the accounts where a recording waits for them, and no longer: the
 /// recording is handed over, or is another account's now.
 #[gpui_kit::test]
