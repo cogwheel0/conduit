@@ -89,6 +89,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
+import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart'
+    show HermesPendingDesktopDecision;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show
         HermesDesktopApiService,
@@ -103,7 +105,7 @@ import 'package:conduit_core/features/hermes/services/hermes_local_document_trus
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show isRestoredHermesDesktopRunningMessage, mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show kHermesTransport;
+    show kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_running_answer.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'

@@ -319,6 +319,7 @@ class _OpenWebUiChatSettingsSheetState
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
                 onTap: () => Navigator.of(context).maybePop(),
                 child: const SizedBox.shrink(),
               ),
@@ -339,7 +340,11 @@ class _OpenWebUiChatSettingsSheetState
                 child: DraggableScrollableSheet(
                   controller: _sheetController,
                   expand: false,
-                  initialChildSize: _initialSheetSize,
+                  initialChildSize: sheetOpenSize(
+                    context,
+                    _initialSheetSize,
+                    full: 0.95,
+                  ),
                   minChildSize: 0.4,
                   maxChildSize: 0.95,
                   shouldCloseOnMinExtent: !holding,
@@ -822,13 +827,15 @@ class OpenWebUiChatSettingsAppliedSheet extends ConsumerWidget {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            // The route's own scrim says what closes the sheet.
+            excludeFromSemantics: true,
             onTap: () => Navigator.of(context).maybePop(),
             child: const SizedBox.shrink(),
           ),
         ),
         DraggableScrollableSheet(
           expand: false,
-          initialChildSize: 0.5,
+          initialChildSize: sheetOpenSize(context, 0.5, full: 0.8),
           minChildSize: 0.3,
           maxChildSize: 0.8,
           builder: (context, scrollController) => Container(

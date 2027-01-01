@@ -3,5 +3,6 @@
   "kind": "listen",
   "listen": 2,
   "continuous": true,
+  "throughPauses": false,
   "modelId": "fake-model"
 }
