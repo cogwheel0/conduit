@@ -4,6 +4,7 @@ import 'package:conduit_core/features/chat/composer/draft_boxes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
@@ -82,6 +83,19 @@ void main() {
     chats.clear();
     check(c.read(contextAttachmentsProvider)).isEmpty();
     check(c.read(contextAttachmentsProvider.notifier).everywhere).isEmpty();
+  });
+
+  test("an account change leaves this device's own MCP servers on", () {
+    final c = container();
+    c.read(selectedToolIdsProvider.notifier).set([
+      'calculator',
+      'direct_server:0',
+      'local_mcp:lantern',
+    ]);
+
+    resetOpenWebUiAccountState(c);
+
+    check(c.read(selectedToolIdsProvider)).deepEquals(['local_mcp:lantern']);
   });
 
   test('an account change closes an open Open WebUI chat', () {
