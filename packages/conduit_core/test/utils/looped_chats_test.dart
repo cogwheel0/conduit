@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/chat_title_generation.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/utils/looped_chats.dart';
+import 'package:conduit_core/utils/message_tree_utils.dart';
 import 'package:test/test.dart';
 
 /// A history of messages `id<parent@time`, the last one shown unless [shown].
@@ -49,10 +50,21 @@ void main() {
         final response = {'id': 'chat', 'title': 'T', 'chat': chat};
         final messages = (chat['history'] as Map)['messages'] as Map;
         final before = jsonEncode(response);
-        check([
-          for (final message in parseFullConversationModel(response).messages)
-            message.id,
-        ]).deepEquals(shows);
+        final read = parseFullConversationModel(response).messages;
+        check([for (final message in read) message.id]).deepEquals(shows);
+        // Each names the one before it, and is named by it.
+        for (final (index, message) in read.indexed) {
+          final before = index == 0 ? null : read[index - 1];
+          check(chatMessageParentId(message)).equals(before?.id);
+          if (before != null) {
+            check(chatMessageChildrenIds(before)).contains(message.id);
+          }
+          if (looped) {
+            final own = read.take(index).map((message) => message.id).toSet();
+            check(chatMessageChildrenIds(message).where(own.contains))
+                .isEmpty();
+          }
+        }
         check([
           for (final message in chatTitleRequest(response)!.messages)
             message['content'],
@@ -118,8 +130,50 @@ void main() {
     });
   });
 
+  // As the apps before stored an answer asked for again, with an edited question
+  // in the chat.
+  group('beside an edited question', () {
+    test('a question follows what it followed before the other was asked', () {
+      final parents = _parents(
+        historyPutBack(
+          _history([
+            'q1<@1', 'a1<q1@2', 'q2<a3@3', 'a2<q2@4', 'q3<a2@5', 'a3<q3@6', //
+            'qE<a1@7', 'aE<qE@8', 'b2<q2@9',
+          ]),
+        ),
+      );
+      check(parents['q2']).equals('a1');
+      check(parents['qE']).equals('a1');
+    });
+
+    // Saved so, it is no other than a question asked after the last answer.
+    test('the edited one itself follows the last answer before it', () {
+      final parents = _parents(
+        historyPutBack(
+          _history([
+            'q1<@1', 'a1<q1@2', 'q2<a1@3', 'a2<q2@4', //
+            'qE<aE@5', 'aE<qE@6', 'bE<qE@7',
+          ]),
+        ),
+      );
+      check(parents['qE']).equals('a2');
+    });
+  });
+
   group('stays as it is:', () {
     final chats = {
+      // Asked after a2 or after aE: both are saved like this.
+      'a loop that could be in either of two branches': _history([
+        'q1<@1', 'a1<q1@2', 'q2<a1@3', 'a2<q2@4', 'qE<a1@5', 'aE<qE@6', //
+        'q3<a3@7', 'a3<q3@8', 'b3<q3@9',
+      ]),
+      'a loop that could follow either first question': _history([
+        'q1<@1', 'a1<q1@2', 'qE<@3', 'aE<qE@4', //
+        'q2<a2@5', 'a2<q2@6',
+      ]),
+      'a loop after a question without an answer': _history([
+        'q1<@1', 'a1<q1@2', 'q2<a1@3', 'q3<a3@4', 'a3<q3@5', //
+      ]),
       'a chat with versions of an answer': _history([
         'q1<@1', 'a1<q1@2', 'b1<q1@9', 'q2<a1@3', 'a2<q2@4', //
       ]),
@@ -134,6 +188,9 @@ void main() {
       ]),
       'a loop with no such question': _history([
         'q1<a1@5', 'a1<q1@5', //
+      ]),
+      'questions that follow each other': _history([
+        'q1<q2@1', 'q2<q1@2', //
       ]),
       'a question under itself': _history(['q1<q1@1', 'a1<q1@2']),
     };

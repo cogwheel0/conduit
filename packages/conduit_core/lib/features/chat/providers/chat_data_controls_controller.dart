@@ -212,7 +212,7 @@ ChatDataControlsService _chatDataControlsServiceFor(
       debugLabel: 'chat.backupDecode',
     ),
     rowsParseOffload: (response) => workerManager.schedule(
-      parseChatRowsWorker,
+      parsePulledChatWorker,
       response,
       debugLabel: 'chat.dataControlsRows',
     ),

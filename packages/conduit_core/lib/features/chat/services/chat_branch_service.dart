@@ -4,12 +4,14 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart' show AnswerTextSave;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
+import 'package:conduit_core/database/daos/server_prints.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/utils/shown_question_text.dart';
 import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_merger.dart' show MergeOutcome;
 import 'package:conduit_core/sync/pull_sync.dart'
-    show ChatRowsParseOffload, parseChatRowsWorker;
+    show PulledChatParseOffload, parsePulledChatWorker;
 import 'package:conduit_core/utils/message_tree_utils.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:meta/meta.dart';
@@ -354,7 +356,7 @@ final class ChatBranchService {
   final ChatBranchGraphOffload? graphOffload;
 
   /// Decomposes a large server envelope off the UI isolate. Null parses inline.
-  final ChatRowsParseOffload? rowsParseOffload;
+  final PulledChatParseOffload? rowsParseOffload;
 
   /// Loads a chat whose body is not stored yet. Without one, such a chat has no
   /// graph to branch.
@@ -760,10 +762,10 @@ final class ChatBranchService {
       _ => 0,
     };
     final offload = rowsParseOffload;
-    final rows =
+    final (:rows, :prints) =
         offload != null && messageCount > kLocalConversationWorkerThreshold
         ? await offload(envelope)
-        : parseChatRowsWorker(envelope);
+        : parsePulledChatWorker(envelope);
     _requireOwner();
 
     final rawMeta = envelope['meta'];
@@ -780,13 +782,23 @@ final class ChatBranchService {
       if (read.generation != locks.generation) {
         throw ChatBranchException(staleFailure);
       }
-      final write = await database.chatsDao.mergeServerChat(
-        server: rows,
-        readAt: read.readAt,
-        shareId: shareId is String ? shareId : null,
-        userId: envelope['user_id']?.toString(),
-        meta: meta,
-      );
+      final write = await database.transaction(() async {
+        final write = await database.chatsDao.mergeServerChat(
+          server: rows,
+          readAt: read.readAt,
+          shareId: shareId is String ? shareId : null,
+          userId: envelope['user_id']?.toString(),
+          meta: meta,
+        );
+        if (write.stored) {
+          await database.messagesDao.notePulledCopy(
+            chatId,
+            prints,
+            rowsKept: write.outcome == MergeOutcome.noRemoteChange,
+          );
+        }
+        return write;
+      });
       if (write.deletedHere) throw ChatBranchException(staleFailure);
     });
   }

@@ -150,48 +150,63 @@ void main() {
     });
   }
 
-  test('a chat stored in a loop is put back once, and sent with the next '
-      'question', () async {
-    final directory = Directory.systemTemp.createTempSync('conduit_looped');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    final file = File(p.join(directory.path, 'chats.sqlite'));
-    final {'shows': List<dynamic> shows, 'chat': Map<String, dynamic> chat} =
-        saved.firstWhere((it) => it['name'].startsWith('again-q3, next'));
-    final messages =
-        ((chat['history'] as Map)['messages'] as Map<String, dynamic>);
+  for (final version in [18, 15]) {
+    test(
+      'a chat stored in a loop by version $version is put back once, and sent '
+      'with the next question',
+      () async {
+        final directory = Directory.systemTemp.createTempSync('conduit_looped');
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final file = File(p.join(directory.path, 'chats.sqlite'));
+        final {
+          'shows': List<dynamic> shows,
+          'chat': Map<String, dynamic> chat,
+        } = saved.firstWhere(
+          (it) => it['name'].startsWith('again-q3, next'),
+        );
+        final messages =
+            ((chat['history'] as Map)['messages'] as Map<String, dynamic>);
 
-    final old = _Rig(
-      keepsLeftOut: true,
-      database: AppDatabase(NativeDatabase(file)),
-    )..seed(chat);
-    await old.pull.pullChat(_chat);
-    // As the version before stored it.
-    for (final MapEntry(key: id, value: message) in messages.entries) {
-      await old.db.customStatement(
-        'UPDATE messages SET parent_id = ?, payload = ? WHERE id = ?',
-        [(message as Map)['parentId'], jsonEncode(message), id],
-      );
-    }
-    check((await old.shown()).contains('q1')).isFalse();
-    await old.db.customStatement('PRAGMA user_version = 18');
-    await old.db.close();
+        final old = _Rig(
+          keepsLeftOut: true,
+          database: AppDatabase(NativeDatabase(file)),
+        )..seed(chat);
+        await old.pull.pullChat(_chat);
+        // As the version before stored it.
+        for (final MapEntry(key: id, value: message) in messages.entries) {
+          await old.db.customStatement(
+            'UPDATE messages SET parent_id = ?, payload = ? WHERE id = ?',
+            [(message as Map)['parentId'], jsonEncode(message), id],
+          );
+        }
+        check((await old.shown()).contains('q1')).isFalse();
+        if (version < 16) {
+          await old.db.customStatement(
+            'ALTER TABLE messages DROP COLUMN server_print',
+          );
+        }
+        await old.db.customStatement('PRAGMA user_version = $version');
+        await old.db.close();
 
-    final rig = _Rig(
-      keepsLeftOut: true,
-      database: AppDatabase(NativeDatabase(file)),
-    )..seed(chat);
-    addTearDown(rig.db.close);
-    check(await rig.shown()).deepEquals(shows.cast<String>());
-    check(await rig._ops()).isEmpty();
-    final rows = await rig.db.messagesDao.getForChat(_chat);
-    check(rows.where((row) => row.dirty)).isEmpty();
-    // Under the answer before it, and no longer under its own.
-    for (final row in rows) {
-      if (const {'q3', 'a2', 'a3'}.contains(row.id)) continue;
-      check(row.payload).equals(jsonEncode(messages[row.id]));
-    }
+        final rig = _Rig(
+          keepsLeftOut: true,
+          database: AppDatabase(NativeDatabase(file)),
+        )..seed(chat);
+        addTearDown(rig.db.close);
+        check(await rig.shown()).deepEquals(shows.cast<String>());
+        check(await rig._ops()).isEmpty();
+        final rows = await rig.db.messagesDao.getForChat(_chat);
+        check(rows.where((row) => row.dirty)).isEmpty();
+        // Under the answer before it, and no longer under its own.
+        for (final row in rows) {
+          if (const {'q3', 'a2', 'a3'}.contains(row.id)) continue;
+          check(row.payload).equals(jsonEncode(messages[row.id]));
+        }
 
-    await rig.ask(shows.last as String);
-    check(rig.serversWay).deepEquals([...shows.cast<String>(), 'q10', 'a10']);
-  });
+        await rig.ask(shows.last as String);
+        check(rig.serversWay)
+            .deepEquals([...shows.cast<String>(), 'q10', 'a10']);
+      },
+    );
+  }
 }

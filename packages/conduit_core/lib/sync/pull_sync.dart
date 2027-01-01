@@ -59,14 +59,7 @@ const int kPullFetchConcurrency = kAdapterPullFetchConcurrency;
 /// `get_archived_session_user_chat_list`, `limit = 60` — NOT 50).
 const int kOpenWebUiChatListPageSize = 60;
 
-/// Worker-isolate seam for decomposing a full Open WebUI chat blob into
-/// normalized rows before the database transaction begins.
-typedef ChatRowsParseOffload = Future<ChatRows> Function(
-  Map<String, dynamic> response,
-);
-
-/// Top-level callback used by [WorkerManager] through the injected
-/// [ChatRowsParseOffload]. Keeping this pure also makes it directly testable.
+/// The rows of [response], a chat as the server returns it. For a worker.
 ChatRows parseChatRowsWorker(Map<String, dynamic> response) =>
     _chatRowsFromResponse(chatResponsePutBack(response));
 

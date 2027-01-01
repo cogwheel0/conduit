@@ -6,7 +6,8 @@ import 'message_tree_utils.dart' show coerceMessageIdList, deepestLastChildId;
 /// once (`AppDatabase.migration`).
 ///
 /// Changes nothing but a question in a loop, and there only where it is the one
-/// question with a parent newer than itself. Null where there is none.
+/// question that follows an answer newer than itself, and where it can be told
+/// which branch it was asked in. Null where there is none.
 ///
 /// [messages] are a history's, by id. Gives those to change as they are to be:
 /// each such question, and the messages it is listed under; and the message the
@@ -39,26 +40,40 @@ questionsPutBack(Map<String, dynamic> messages, String? currentId) {
     if (!loops || loop.where((other) => _isMisplaced(byId, other)).length > 1) {
       continue;
     }
-    final followed = {for (final key in byId.keys) _parentOf(now(key))};
-    endsInLoop |= loop.contains(currentId);
     final asked = _timeOf(byId[id]!)!;
+    // What was there as the question was asked.
+    bool older(String other) => (_timeOf(byId[other]!) ?? asked) < asked;
+    final answers = [
+      for (final other in byId.keys)
+        if (byId[other]!['role'] == 'assistant' &&
+            older(other) &&
+            !from(other).way.contains(id))
+          other,
+    ];
+    final followed = {
+      for (final other in byId.keys)
+        if (!loop.contains(other) && older(other)) _parentOf(now(other)),
+    };
+    final ends = [
+      for (final other in answers)
+        if (!followed.contains(other)) other,
+    ];
     String? before;
-    final others = <String>[];
-    for (final MapEntry(key: other, value: message) in byId.entries) {
-      final at = _timeOf(message);
-      if (message['role'] != 'assistant' ||
-          at == null ||
-          at >= asked ||
-          followed.contains(other) ||
-          from(other).way.contains(id)) {
-        continue;
+    for (final end in ends) {
+      if (before == null || _timeOf(byId[end]!)! >= _timeOf(byId[before]!)!) {
+        before = end;
       }
-      others.add(other);
-      if (before == null || at >= _timeOf(byId[before]!)!) before = other;
     }
+    // Under none of them, or under one of two branches that nothing tells
+    // apart: better left than put into the wrong one.
+    if (before == null && answers.isNotEmpty ||
+        ends.any((end) => _branches(byId, from(before!).way, from(end).way))) {
+      continue;
+    }
+    endsInLoop |= loop.contains(currentId);
     // Of several answers to one question, the one the chat shows.
     if (before != null &&
-        others.contains(currentId) &&
+        ends.contains(currentId) &&
         _parentOf(now(currentId!)) == _parentOf(now(before))) {
       before = currentId;
     }
@@ -130,10 +145,24 @@ Map<String, dynamic> chatResponsePutBack(Map<String, dynamic> response) {
   };
 }
 
+/// Whether the ways up from two messages part at a question: an edited one has
+/// its own branch beside it.
+bool _branches(
+  Map<String, Map<String, dynamic>> byId,
+  Set<String> way,
+  Set<String> other,
+) {
+  bool isQuestion(Set<String> own, Set<String> others) =>
+      byId[own.where((id) => !others.contains(id)).lastOrNull]?['role'] ==
+      'user';
+  return isQuestion(way, other) || isQuestion(other, way);
+}
+
 bool _isMisplaced(Map<String, Map<String, dynamic>> byId, String id) {
   final message = byId[id]!;
   if (message['role'] != 'user') return false;
   final parent = byId[_parentOf(message)];
+  if (parent?['role'] != 'assistant') return false;
   final at = _timeOf(message);
   final parentAt = parent == null ? null : _timeOf(parent);
   return at != null && parentAt != null && parentAt > at;

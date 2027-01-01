@@ -172,6 +172,39 @@ void main() {
         .isFalse();
   });
 
+  test('a chat put back here is compacted in the right order', () async {
+    Map<String, dynamic> message(String id, String? parent, int at) => {
+      'id': id,
+      'parentId': parent,
+      'childrenIds': <String>[],
+      'role': id.startsWith('q') ? 'user' : 'assistant',
+      'content': 'Text of $id',
+      'timestamp': 1764000000 + at,
+      if (!id.startsWith('q')) ...{'model': 'kiln-model', 'done': true},
+    };
+    await signIn();
+    owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
+    (owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>)['history'] = {
+      'currentId': 'b2',
+      'messages': <String, dynamic>{
+        'q1': message('q1', null, 0),
+        'a1': message('a1', 'q1', 1),
+        'q2': message('q2', 'a2', 2),
+        'a2': message('a2', 'q2', 3),
+        'b2': message('b2', 'q2', 4),
+      },
+    };
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
+    check((serverMessages()['q2'] as Map)['parentId']).equals('a2');
+
+    check((await chats.compact(compact)).compacted).isTrue();
+
+    check((serverMessages()['q2'] as Map)['parentId']).equals('a1');
+  });
+
   test('a temporary chat the server shortened by itself shows it, and tells the '
       'server with the next message', () async {
     final done = StreamController<void>.broadcast();

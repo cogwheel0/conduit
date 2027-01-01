@@ -1221,7 +1221,7 @@ Future<void> regenerateMessage(
   if (!ownsCurrentPreparationState()) return;
   activeConversation = ref.read(activeConversationProvider);
   final database = regenerationMutationOwner.openWebUiDatabase;
-  await _sendQuestionsPutBack(ref, database, activeConversation.id);
+  await sendQuestionsPutBack(ref, database, activeConversation.id);
   if (!ownsCurrentPreparationState()) return;
   final noteAnswerer = answererToNote(
     ref,

@@ -17,6 +17,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
@@ -81,12 +82,31 @@ class _SavingEngine extends SyncEngine {
   }
 }
 
+/// Connected: an answer goes on only with live updates.
+class _Socket extends SocketService {
+  _Socket(ServerConfig server) : super(serverConfig: server);
+
+  @override
+  bool get isConnected => true;
+
+  @override
+  String get sessionId => 'session';
+
+  @override
+  Future<bool> ensureConnected({
+    Duration timeout = const Duration(seconds: 2),
+  }) async => true;
+}
+
 /// Notes what follows what on the server as each of the three is asked for.
 class _Wire implements HttpClientAdapter {
   _Wire(this.server);
 
   final FakeOpenWebUiServer server;
   final asked = <String, List<String>>{};
+
+  /// What asks for a completion.
+  var completion = 'Regenerate';
 
   @override
   void close({bool force = false}) {}
@@ -97,15 +117,17 @@ class _Wire implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    final action = const {
-      '/api/chat/completions': 'Regenerate',
+    final action = {
+      '/api/chat/completions': completion,
       '/api/v1/chats/$_chat/fork': 'Branch',
+      '/api/v1/chats/$_chat/clone': 'Duplicate',
       '/api/v1/chats/$_chat/share': 'Share',
     }[options.path];
     if (action != null) asked[action] = _wayOnServer(server);
     final body = switch (action) {
       'Share' => {'id': _chat, 'share_id': 'link'},
-      'Branch' => {...server.getChatById(_chat)!, 'id': 'branch'},
+      'Branch' ||
+      'Duplicate' => {...server.getChatById(_chat)!, 'id': 'branch'},
       _ when options.path.endsWith('/user/settings') => {
         'ui': <String, Object>{},
       },
@@ -149,6 +171,12 @@ void main() {
       conversation: c.read(activeConversationProvider)!,
       messageId: 'a9',
     ),
+    'Duplicate': (c) => cloneChatOnServer(
+      c,
+      conversation: c.read(activeConversationProvider)!,
+      answering: () => false,
+    ),
+    'Continue': (c) => continueOpenWebUiAnswer(c, 'a9'),
     'Share': (c) => shareConversation(c, _chat),
   };
 
@@ -164,7 +192,10 @@ void main() {
   /// Opens [chat] and runs [action] as the first thing in it. Gives what
   /// followed what on the server as it was asked, and how often a save was
   /// asked for and made before it.
-  Future<({List<String>? way, int saves, int drains})> first(
+  Future<
+    ({List<String>? way, int saves, int drains, bool waits, bool copyOwed})
+  >
+  first(
     String action,
     Map<String, dynamic> chat, {
     bool refused = false,
@@ -182,6 +213,7 @@ void main() {
     addTearDown(db.close);
     addTearDown(direct.close);
     final wire = _Wire(server);
+    if (action == 'Continue') wire.completion = action;
     final api = ApiService(
       serverConfig: const ServerConfig(
         id: 'server',
@@ -200,7 +232,9 @@ void main() {
         activeConversationProvider.overrideWith(_Active.new),
         isAuthenticatedProvider2.overrideWithValue(true),
         reviewerModeProvider.overrideWithValue(false),
-        socketServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(
+          action == 'Continue' ? _Socket(api.serverConfig) : null,
+        ),
         syncEngineProvider.overrideWith(() => _SavingEngine(client)),
         legacyConversationCachePurgerProvider.overrideWith(
           (ref) => () async {},
@@ -253,8 +287,18 @@ void main() {
       way: wire.asked[action],
       saves: client.updateChatCalls,
       drains: engine.drains,
+      waits: await db.outboxDao.hasUnconfirmedUpdate(_chat),
+      copyOwed: await db.messagesDao.serverHasLoop('branch'),
     );
   }
+
+  test('Share has the last answer where the chat ends in the loop', () async {
+    final chat = named('late-echo-q3, answer-edited, changes saved');
+    final done = await first('Share', chat);
+    check(done.way).isNotNull().deepEquals([
+      'q1', 'a1', 'q2', 'a2', 'q3', 'a3', 'q4', 'a4', //
+    ]);
+  });
 
   for (final action in actions.keys) {
     group('$action as the first thing', () {
@@ -270,12 +314,18 @@ void main() {
         final done = await first(action, looped, refused: true);
         check(done.way).isNotNull().not((way) => way.contains('q1'));
         check(done.saves).equals(1);
+        check(done.waits).isFalse();
+        // The copy made then is put back here, and owed to the server.
+        check(done.copyOwed)
+            .equals(const {'Branch', 'Duplicate'}.contains(action));
       });
 
       test('in any other chat asks for nothing before', () async {
         final done = await first(action, healthy);
         check(done.way).isNotNull().contains('q1');
-        check((done.saves, done.drains)).equals((0, 0));
+        check(done.saves).equals(0);
+        // Duplicate sends what waits in any chat.
+        check(done.drains).equals(action == 'Duplicate' ? 1 : 0);
       });
     });
   }

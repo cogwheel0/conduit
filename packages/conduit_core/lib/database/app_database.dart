@@ -15,6 +15,7 @@ import 'daos/notes_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'daos/search_dao.dart';
 import 'daos/sync_meta_dao.dart';
+import '../sync/server_print.dart' show messagePrint;
 import '../utils/looped_chats.dart';
 import 'fts/fts_ddl.dart';
 import 'tables/app_cache.dart';
@@ -304,10 +305,21 @@ class AppDatabase extends _$AppDatabase {
       );
       for (final MapEntry(key: id, value: message)
           in putBack.messages.entries) {
+        // A message with nothing to save is as the server gave it, also where
+        // that was not noted yet.
+        final from = stored[id] as Map<String, dynamic>;
+        final print = messagePrint(from, from['parentId'] as String?);
         await customStatement(
-          'UPDATE messages SET parent_id = ?, payload = ? '
-          'WHERE chat_id = ? AND id = ?',
-          [message['parentId'], jsonEncode(message), chatId, id],
+          'UPDATE messages SET parent_id = ?, payload = ?, server_print = '
+          'CASE WHEN dirty = 0 THEN coalesce(server_print, ?) '
+          'ELSE server_print END WHERE chat_id = ? AND id = ?',
+          [
+            message['parentId'],
+            jsonEncode(message),
+            print.split('\n').first,
+            chatId,
+            id,
+          ],
         );
       }
     }

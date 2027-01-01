@@ -134,12 +134,13 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
   // it.
   var hasHistory = false;
   if (chatObject is Map<String, dynamic>) {
-    final history = chatObject['history'];
+    var history = chatObject['history'];
     hasHistory = history != null;
     if (history is Map<String, dynamic>) {
+      history = historyPutBack(history);
       if (history['messages'] is Map<String, dynamic>) {
         historyMessagesMap = history['messages'] as Map<String, dynamic>;
-        messagesList = _buildMessagesListFromHistory(historyPutBack(history));
+        messagesList = _buildMessagesListFromHistory(history);
       }
     }
 

@@ -52,6 +52,12 @@ extension ChatsServiceCompact on ChatsService {
           debugMessage: 'that chat cannot be compacted',
         );
       }
+      // The server compacts its own copy.
+      await sendQuestionsPutBack(
+        _container,
+        _container.read(appDatabaseProvider),
+        await _current(chatId),
+      );
       await _drain();
       account.require('compacting the chat');
       _refuseWhileAnswering(chatId);

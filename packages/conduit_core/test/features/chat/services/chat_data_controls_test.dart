@@ -528,6 +528,44 @@ void main() {
     });
   });
 
+  test('an imported chat put back here is known to differ from the server', () async {
+    Map<String, dynamic> message(String id, String? parent, int at) => {
+      'id': id,
+      'parentId': parent,
+      'childrenIds': <String>[],
+      'role': id.startsWith('q') ? 'user' : 'assistant',
+      'content': 'Text of $id',
+      'timestamp': at,
+    };
+    final blob = {
+      'title': 'Kept',
+      'history': {
+        'messages': {
+          'q1': message('q1', null, 1),
+          'a1': message('a1', 'q1', 2),
+          'q2': message('q2', 'b2', 3),
+          'b2': message('b2', 'q2', 4),
+        },
+        'currentId': 'b2',
+      },
+    };
+    api.onImport = (_) async => [_serverEnvelope('new-1', blob)];
+    await service().importChats(
+      prepareChatImport(
+        Uint8List.fromList(
+          utf8.encode(
+            jsonEncode([
+              {'chat': blob},
+            ]),
+          ),
+        ),
+      ),
+    );
+    check((await db.messagesDao.getMessage('new-1', 'q2'))!.parentId)
+        .equals('a1');
+    check(await db.messagesDao.serverHasLoop('new-1')).isTrue();
+  });
+
   group('importChats', () {
     ChatImportPreview preview() => prepareChatImport(
       Uint8List.fromList(

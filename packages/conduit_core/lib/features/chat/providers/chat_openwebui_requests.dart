@@ -156,9 +156,9 @@ Future<void> _whileStored(
 
 /// Has the server take the order of chat [chatId] first, where it has questions
 /// in a loop still that were put back here: what it is asked next goes by its
-/// own copy. Asks for nothing in any other chat. Without the save in time, the
-/// caller goes on all the same.
-Future<void> _sendQuestionsPutBack(
+/// own copy. Asks for nothing in any other chat. Without the save in time, it is
+/// taken back, and the caller goes on all the same.
+Future<void> sendQuestionsPutBack(
   dynamic ref,
   AppDatabase? db,
   String chatId,
@@ -176,7 +176,8 @@ Future<void> _sendQuestionsPutBack(
     // With a drain already running, this one returns at once.
     await outbox
         .untilTried(save, orUntil: Completer<void>().future)
-        .timeout(const Duration(seconds: 5));
+        .timeout(const Duration(seconds: 5), onTimeout: () {});
+    await outbox.takeBackBareUpdate(seq);
   } on Object catch (error) {
     DebugLogger.error('put-back-not-sent', scope: 'chat/sync', error: error);
   }
