@@ -499,6 +499,10 @@
           "icon": "hermes"
         },
         {
+          "text": "Diverso da prima: la scheda Note si chiama Libreria se il tuo account può usare gli artefatti, e le tue note sono ancora lì. Con Open WebUI 0.13.4 o successivo, una chat si apre con il terminale che aveva nel browser. Le nuove chat iniziano con il Modello predefinito delle Impostazioni, qualunque cosa tu abbia scelto configurando Conduit. Se le notifiche sono attive nel tuo account, Conduit può chiedere una volta se questo dispositivo può mostrarle.",
+          "icon": "polish"
+        },
+        {
           "text": "Risposte: le parole arrivano in modo regolare invece che a scatti, con ogni server e modello. Dopo l'ultima parola non si muove più nulla, e i messaggi precedenti non spariscono più per un momento quando chiedi di nuovo o modifichi una domanda. Una risposta avviata su un altro dispositivo continua nella chat aperta. Le formule vengono disegnate anche nel ragionamento di un modello, e Copia con il ragionamento è nel menu Altro di una risposta.",
           "icon": "polish"
         },
@@ -519,7 +523,7 @@
           "icon": "direct"
         },
         {
-          "text": "Hermes: una risposta continua quando chiudi l'app ed è lì quando torni, con il pulsante per fermarla e con quello che Hermes ti chiede. Quello che dice prima di usare uno strumento resta nella risposta, e così il suo ragionamento, se il tuo Hermes lo mostra. Le Stanze con qualcosa di nuovo hanno un punto. Quando il tuo accesso a un Hermes con pagina di accesso è terminato, l'app propone Accedi di nuovo.",
+          "text": "Hermes: una risposta continua quando chiudi l'app ed è lì quando torni, con il pulsante per fermarla e con quello che Hermes ti chiede. Quello che dice prima di usare uno strumento resta nella risposta, e così il suo ragionamento, se il tuo Hermes lo mostra. Le Stanze con qualcosa di nuovo hanno un punto. Quando il tuo accesso a un Hermes con pagina di accesso è terminato, l'app propone Accedi di nuovo. Se scegli un'altra connessione Hermes, la risposta continua su quella che lasci e può consumare token lì.",
           "icon": "hermes"
         }
       ]
