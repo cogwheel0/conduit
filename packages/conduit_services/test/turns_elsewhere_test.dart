@@ -412,7 +412,10 @@ void main() {
         ..holdChatReads = read;
       final ends = owui.chats.runElsewhere(chatId);
       owui.chats.chatActive(chatId, active: true, by: by);
+      // A sync can read the chat before the news is here: that is waited for.
+      await answering();
       await clock.during(owui.chats.chatReadAsked.future);
+      await pumpEventQueue();
       expect(
         heard(ConduitEvents.queueChanged).any((e) => e.payload['stop'] == true),
         by == 'user-ada',
