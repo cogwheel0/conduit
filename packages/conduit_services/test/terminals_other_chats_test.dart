@@ -2,6 +2,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -9,6 +11,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -140,5 +144,87 @@ void main() {
       TerminalShellRef(handle: box.handle, shellId: 'of-chat'),
     );
     check(server.ended).length.equals(2);
+  });
+
+  test('of a direct terminal, whose key several people may use, a page has '
+      'the shells begun here, and no others', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final asked = <String>[];
+    final runs = {"somebody's": '2026-12-25T09:00:00.000001Z'};
+    final machine = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => machine.close(force: true));
+    machine.listen((request) async {
+      final path = request.uri.pathSegments;
+      if (WebSocketTransformer.isUpgradeRequest(request)) {
+        asked.add('join ${path.last}');
+        final ws = await WebSocketTransformer.upgrade(request);
+        ws.listen((_) {});
+        ws
+          ..add('{"type":"output","start":0,"end":3}')
+          ..add(utf8.encode('now'));
+        return;
+      }
+      final shells = [
+        for (final MapEntry(key: id, value: at) in runs.entries)
+          {'id': id, 'created_at': at, 'kind': 'shell', 'command': 'top'},
+      ];
+      Object? answer;
+      switch ((request.method, path.first, path.last)) {
+        case ('GET', _, 'config'):
+          answer = {
+            'features': {'terminal': true, 'events': true},
+          };
+        case ('GET', _, 'cwd'):
+          answer = {'cwd': '/home/bench'};
+        case ('GET', _, 'terminals' || 'sessions'):
+          answer = shells;
+        case ('POST', 'api', 'terminals'):
+          asked.add('new');
+          runs['mine'] = '2026-12-25T09:00:00.000002Z';
+          answer = {'id': 'mine', 'created_at': runs['mine']};
+        case ('DELETE', _, final id):
+          asked.add('end $id');
+          runs.remove(id);
+      }
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode(answer ?? <String, Object>{}));
+      await request.response.close();
+    });
+    final url = 'http://127.0.0.1:${machine.port}';
+    server.settings = {
+      'ui': {
+        'terminalServers': [
+          {'url': url, 'key': 'shared', 'name': 'Bench', 'enabled': true},
+        ],
+      },
+    };
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final attached = await terminals.attach(TerminalAttach(serverId: url));
+    check(attached.listsShells).isTrue();
+    Future<List<String>> listed() async => [
+      for (final shell in (await terminals.shells(attached.handle)).shells)
+        '${shell.id} ${shell.program}',
+    ];
+    check(await listed()).isEmpty();
+    for (var visit = 1; visit <= 2; visit++) {
+      final window = StreamChannelController<dynamic>();
+      final told = window.local.stream.firstWhere((m) => m is List<int>);
+      unawaited(terminals.tunnel(attached.handle, window.foreign));
+      await told;
+      await window.local.sink.close();
+    }
+    check(asked).deepEquals(['new', 'join mine', 'join mine']);
+    check(await listed()).deepEquals(['mine top']);
+
+    asked.clear();
+    for (final id in ["somebody's", 'mine']) {
+      await terminals.endShell(
+        TerminalShellRef(handle: attached.handle, shellId: id),
+      );
+    }
+    check(asked).deepEquals(['end mine']);
+    check(await listed()).isEmpty();
   });
 }

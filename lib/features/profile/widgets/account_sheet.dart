@@ -165,6 +165,7 @@ class _AccountSheetState extends State<AccountSheet> {
         Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
             onTap: _close,
             child: const SizedBox.shrink(),
           ),
@@ -180,7 +181,11 @@ class _AccountSheetState extends State<AccountSheet> {
           child: DraggableScrollableSheet(
             controller: _extent,
             expand: false,
-            initialChildSize: _openSize,
+            initialChildSize: sheetOpenSize(
+              context,
+              _openSize,
+              full: _fullSize,
+            ),
             minChildSize: 0.4,
             maxChildSize: _fullSize,
             snap: true,

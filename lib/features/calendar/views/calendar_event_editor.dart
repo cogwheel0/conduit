@@ -75,7 +75,7 @@ Future<void> _makeBehind(
     // With what was changed in it since; deleted since, nobody misses it.
     final unmade = calendar.unmade(event.id);
     if (unmade == null) return;
-    _tellNotSaved(
+    tellCalendarEventNotSaved(
       container,
       owner,
       CalendarEventDraft.again(
@@ -110,17 +110,10 @@ Future<void> _saveBehind(
   }
 }
 
-/// Says over the app that the change [draft] is of its event was refused with
-/// [error], with the way back to the form as it was filled in.
+/// Says over the app that the event [draft] is of, or its change of one, was refused
+/// with [error], with the way back to the form as it was filled in, while it is
+/// [stillMeant].
 void tellCalendarEventNotSaved(
-  ProviderContainer container,
-  CalendarOwner owner,
-  CalendarEventDraft draft,
-  Object error,
-) => _tellNotSaved(container, owner, draft, error);
-
-/// [tellCalendarEventNotSaved], also of a new event, while it is [stillMeant].
-void _tellNotSaved(
   ProviderContainer container,
   CalendarOwner owner,
   CalendarEventDraft draft,

@@ -22,6 +22,8 @@ Map<String, Object?> _kept(ChannelSend send) {
     'files': ?message.data?['files'],
     'there': ?send.there,
     if (send.wentOut) 'sentAfter': send.after,
+    if (send.former case (:final replyToId, :final after))
+      'answered': {'id': replyToId, 'sentAfter': ?after},
   };
 }
 
@@ -48,6 +50,14 @@ ChannelSend? _left(Object? json, String channelId, User me) {
       there: there is int ? there : null,
       failed: true,
       wentOut: sentAfter is int,
+      former: switch (json['answered']) {
+        {'id': final String id, 'sentAfter': final int after} => (
+          replyToId: id,
+          after: after,
+        ),
+        {'id': final String id} => (replyToId: id, after: null),
+        _ => null,
+      },
       isLeft: true,
       message: ChannelMessage(
         id: id,

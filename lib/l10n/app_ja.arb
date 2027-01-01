@@ -3099,6 +3099,7 @@
   },
   "terminalShells": "シェル",
   "terminalShellsNote": "シェルは、ページを閉じていても、終了するまでサーバーで動き続けます。",
+  "terminalShellsNoteDirect": "この端末で Conduit が開始したシェルだけが表示されます。",
   "terminalShellsNone": "このページで実行中のシェルはありません。",
   "terminalShellsOtherChats": "ほかのチャット",
   "terminalShellAnotherChat": "別のチャット",
@@ -4596,7 +4597,11 @@
   },
   "workspaceKnowledgeFolderCreateFailed": "フォルダーを作成できませんでした。",
   "@workspaceKnowledgeFolderCreateFailed": {
-    "description": "Error when creating or renaming a knowledge base folder fails."
+    "description": "Error when creating a knowledge base folder fails."
+  },
+  "workspaceKnowledgeFolderRenameFailed": "フォルダー名を変更できませんでした。",
+  "@workspaceKnowledgeFolderRenameFailed": {
+    "description": "Error when renaming a knowledge base folder fails."
   },
   "workspaceKnowledgeRenameFolder": "フォルダー名を変更",
   "@workspaceKnowledgeRenameFolder": {
@@ -7930,6 +7935,7 @@
   "chatShareUnavailableHermes": "Hermes のチャットには共有するリンクがありません。",
   "chatShareUnavailableReadOnly": "このチャットは他のユーザーのものなので、共有できません。",
   "chatShareUnavailableUnsent": "このチャットはまだサーバーにありません。サーバーに保存されると共有できます。",
+  "composerSkillsLeftOut": "このモデルはOpen WebUIのスキルを使えないため、次のスキルは通常のテキストとして送信されます：{names}",
   "chatContextNotTaken": "このモデルはメモ、ナレッジ、Webページを使えません。送信するには削除してください。",
   "visualizationFallbackTitle": "ビジュアライゼーション",
   "visualizationDrawingPreview": "プレビューを描画中…",

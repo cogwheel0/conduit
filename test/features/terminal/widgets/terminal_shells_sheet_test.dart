@@ -314,25 +314,35 @@ void main() {
     expect(joined, ['of-temporary']);
   });
 
-  testWidgets('a direct terminal, whose key several people may use, offers no '
-      'shells and says nothing of one', (tester) async {
-    final (service, l10n, joined, _) = await open(
-      tester,
-      TerminalServerInfo(
-        kind: TerminalServerKind.direct,
-        selectionId: 'https://terminal.example',
-        baseUrl: Uri.parse('https://terminal.example'),
-        apiKey: 'shared',
-      ),
-    );
-    expect(find.bySemanticsLabel(l10n.terminalShells), findsNothing);
-    await tester.tap(find.bySemanticsLabel(l10n.terminalConnectAction));
-    await tester.pumpAndSettle();
-    expect(joined, ['new']);
-    await tester.tap(find.bySemanticsLabel(l10n.terminalDisconnectAction));
-    await tester.pumpAndSettle();
-    expect(service.listed, 0);
-    expect(service.ended, isEmpty);
+  testWidgets('a direct terminal\'s list says that it isn\'t everybody\'s', (
+    tester,
+  ) async {
+    for (final direct in [true, false]) {
+      final (_, l10n, _, _) = await open(
+        tester,
+        direct
+            ? TerminalServerInfo(
+                kind: TerminalServerKind.direct,
+                selectionId: 'https://terminal.example',
+                baseUrl: Uri.parse('https://terminal.example'),
+                apiKey: 'shared',
+              )
+            : TerminalServerInfo(
+                kind: TerminalServerKind.system,
+                selectionId: 'box',
+                systemServerId: 'box',
+                baseUrl: Uri.parse('https://owui.example/api/v1/terminals/box'),
+              ),
+      );
+      await tester.tap(find.bySemanticsLabel(l10n.terminalShells).first);
+      await tester.pumpAndSettle();
+      expect(find.text('vim'), findsOneWidget);
+      expect(
+        find.textContaining(l10n.terminalShellsNoteDirect),
+        direct ? findsOneWidget : findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 }
 

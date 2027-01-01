@@ -207,13 +207,13 @@ impl DataControlsPane {
             .chat_list
             .update(cx, |c, cx| c.unshare(&id, true, cx));
         cx.notify();
-        let toasts = self.stores.toasts.clone();
+        let asked = self.stores.accounts.read(cx).scope_key();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = task.await;
             let _ = this.update(cx, |s, cx| {
                 s.unsharing.remove(&id);
                 // A failure is the list store's to say.
-                if result.is_ok() {
+                if result.is_ok() && !s.stores.accounts.read(cx).is_another(&asked) {
                     if let Some((_, chats)) = &mut s.shared {
                         chats.retain(|c| c.chat_id != id);
                     }
@@ -222,7 +222,7 @@ impl DataControlsPane {
                     // (a link made elsewhere meanwhile too).
                     s.load_shared(cx);
                     let text = cx.l10n().shared_link_deleted();
-                    toasts.update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
+                    (s.stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Success, text, cx));
                 }
                 cx.notify();
             });
