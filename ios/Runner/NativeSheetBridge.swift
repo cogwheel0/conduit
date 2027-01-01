@@ -6664,6 +6664,8 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     private let onReorder: (String, [String]) -> Void
     private let onConfirmAction: (String) -> Void
     private let onClose: () -> Void
+    /// While the page takes in what Dart sent and draws it.
+    private var redrawing = false
     private var pendingTextValues: [String: String] = [:]
     private var committedTextValues: [String: String] = [:]
     /// Choices made in tiles and menu rows, and on a result sheet in a list of
@@ -6801,7 +6803,60 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         tableView.tableFooterView = noticeRoom
     }
 
+    /// The groups without the refusal of a text that was changed since.
     private var tableSections: [NativeSheetSection] {
+        let stale = Set(detail.allItems.filter { holdsNewText($0) }.map { Self.refusalId($0.id) })
+        guard !stale.isEmpty else { return describedSections }
+        return describedSections.map { section in
+            guard section.items.contains(where: { stale.contains($0.id) }) else { return section }
+            var shown = section
+            shown.items.removeAll { stale.contains($0.id) }
+            return shown
+        }
+    }
+
+    /// The row that says why a field's text is refused (`nativeSheetRefusalId`).
+    private static func refusalId(_ fieldId: String) -> String { "\(fieldId)-error" }
+
+    /// Whether a field holds a text the page has not judged yet. Blank, it is
+    /// what a required one was refused for.
+    private func holdsNewText(_ item: NativeSheetItem) -> Bool {
+        guard Self.textKinds.contains(item.kind),
+              let text = pendingTextValues[item.id] ?? committedTextValues[item.id]
+        else { return false }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func refusalPath(of item: NativeSheetItem) -> IndexPath? {
+        let id = Self.refusalId(item.id)
+        for (section, group) in tableSections.enumerated() {
+            if let row = group.items.firstIndex(where: { $0.id == id }) {
+                return IndexPath(row: row, section: section)
+            }
+        }
+        return nil
+    }
+
+    /// Takes a refusal's row away, or puts it back. The row alone: a page drawn
+    /// anew would take the keyboard from the field typed in.
+    private func moveRefusal(from before: IndexPath?, to now: IndexPath?, rowsBefore: [Int]) {
+        guard (before == nil) != (now == nil), let path = before ?? now else { return }
+        // A field whose editing ends as the page is drawn anew tells its text too.
+        guard !redrawing,
+              tableView.numberOfSections == rowsBefore.count,
+              tableView.numberOfRows(inSection: path.section) == rowsBefore[path.section]
+        else {
+            DispatchQueue.main.async { [weak self] in self?.tableView.reloadData() }
+            return
+        }
+        if before != nil {
+            tableView.deleteRows(at: [path], with: .fade)
+        } else {
+            tableView.insertRows(at: [path], with: .fade)
+        }
+    }
+
+    private var describedSections: [NativeSheetSection] {
         if !detail.sections.isEmpty {
             return detail.sections
         }
@@ -7297,6 +7352,8 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
 
     func applyUpdatedDetail(_ newDetail: NativeSheetDetail) {
         let previousSectionCount = tableSections.count
+        redrawing = true
+        defer { redrawing = false }
         let previousCalendar = detail.calendar
         // Its owner had it edited and says it no longer is: what was
         // changed on it has been saved.
@@ -8042,11 +8099,13 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
             return
         }
 
+        let (refusalBefore, rowsBefore) = (refusalPath(of: item), tableSections.map(\.items.count))
         if value == baselineTextValue(for: item) {
             pendingTextValues.removeValue(forKey: item.id)
         } else {
             pendingTextValues[item.id] = value
         }
+        moveRefusal(from: refusalBefore, to: refusalPath(of: item), rowsBefore: rowsBefore)
         refreshNavigationAction()
     }
 
