@@ -549,10 +549,18 @@ final terminalAutoConnectProvider = Provider<bool>((ref) => true);
 final terminalSelectionControllerProvider =
     Provider<TerminalSelectionController>(TerminalSelectionController.new);
 
-class TerminalSelectionController {
-  TerminalSelectionController(this.ref);
+/// The terminal picks of the account in use.
+final terminalPicksProvider = Provider<TerminalPicks>(
+  (ref) => TerminalPicks(ref, ref.watch(terminalServiceProvider)),
+);
 
-  final Ref ref;
+/// Picks a terminal: shown at once, then marked in the account's settings, where the
+/// web page reads the choice of a direct one.
+final class TerminalPicks {
+  TerminalPicks(this._ref, this._service);
+
+  final Ref _ref;
+  final TerminalService? _service;
 
   int _presses = 0;
 
@@ -561,9 +569,43 @@ class TerminalSelectionController {
   int _unanswered = 0;
   String? _saved;
 
-  /// Picks [server], or none: shown at once, then marked in the account's
-  /// settings, where the web page reads the choice of a direct one. Refused, it
-  /// is as it was again, unless something else was picked since, and this throws.
+  /// Has [show] show [server], or none. Refused, it shows what the server took last,
+  /// unless something else was picked since, and this throws.
+  Future<void> pick(
+    TerminalServerInfo? server, {
+    required void Function(String? selectionId) show,
+  }) async {
+    final service = _service;
+    final picked = server?.selectionId;
+    if (_unanswered == 0) _saved = _ref.read(selectedTerminalIdProvider);
+    final press = ++_presses;
+    show(picked);
+    if (service == null) return;
+    _unanswered++;
+    try {
+      await service.updateDirectTerminalSelection(
+        server != null && server.isDirect ? server.selectionId : null,
+      );
+      _saved = picked;
+    } catch (_) {
+      if (_ref.mounted &&
+          press == _presses &&
+          _ref.read(selectedTerminalIdProvider) == picked) {
+        show(_saved);
+      }
+      rethrow;
+    } finally {
+      _unanswered--;
+    }
+  }
+}
+
+class TerminalSelectionController {
+  TerminalSelectionController(this.ref);
+
+  final Ref ref;
+
+  /// Picks [server], or none, as [TerminalPicks.pick] does.
   Future<void> select(TerminalServerInfo? server) async {
     // The server refuses any other machine for a chat in this folder.
     bool refused() {
@@ -574,29 +616,7 @@ class TerminalSelectionController {
     }
 
     if (refused()) return;
-    final service = ref.read(terminalServiceProvider);
-    final picked = server?.selectionId;
-    if (_unanswered == 0) _saved = ref.read(selectedTerminalIdProvider);
-    final press = ++_presses;
-    _show(picked);
-    if (service == null) return;
-    _unanswered++;
-    try {
-      await service.updateDirectTerminalSelection(
-        server != null && server.isDirect ? server.selectionId : null,
-      );
-      _saved = picked;
-    } catch (_) {
-      if (ref.mounted &&
-          press == _presses &&
-          identical(ref.read(terminalServiceProvider), service) &&
-          ref.read(selectedTerminalIdProvider) == picked) {
-        _show(_saved);
-      }
-      rethrow;
-    } finally {
-      _unanswered--;
-    }
+    await ref.read(terminalPicksProvider).pick(server, show: _show);
   }
 
   void _show(String? selectionId) {

@@ -22,7 +22,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:dio/dio.dart' show InterceptorsWrapper;
+import 'package:dio/dio.dart' show DioException, InterceptorsWrapper;
 import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart' hide addTearDown, test;
@@ -1249,6 +1249,34 @@ void main() {
       );
       check(server.modelIds).deepEquals(['nova-chat', 'nova-chat']);
     });
+  });
+
+  test('of two picks the server refuses, what it last took is left', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    String? picked() => container.read(selectedTerminalIdProvider);
+    final refusal = Completer<void>();
+    api.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) async {
+          if (!options.path.endsWith('/settings/update')) {
+            return handler.next(options);
+          }
+          await refusal.future;
+          handler.reject(DioException(requestOptions: options));
+        },
+      ),
+    );
+    final picks = <Future<void>>[];
+    for (final id in [null, 'box']) {
+      picks.add(check(terminals.select(id)).throws<Object>());
+      while (picked() != id) {
+        await pumpEventQueue();
+      }
+    }
+    refusal.complete();
+    await Future.wait(picks);
+    check(picked()).equals('box');
   });
 
   group('Computer views belong to the account they opened under', () {
