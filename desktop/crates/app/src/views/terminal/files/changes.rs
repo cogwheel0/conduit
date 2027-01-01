@@ -133,7 +133,9 @@ impl FilesView {
             this.update(cx, |f, cx| {
                 f.change_ended(id, result.is_ok());
                 let failed = result.err().and_then(|e| {
-                    log::warn!("terminal.fileAction: {e:?}");
+                    if let Some(e) = &e {
+                        log::warn!("terminal.fileAction: {}", e.code);
+                    }
                     let over = e.is_some_and(|e| over(&began, &e, cx));
                     (!over && began.lasts(cx)).then_some(failed)
                 });
