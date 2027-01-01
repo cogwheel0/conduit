@@ -295,4 +295,55 @@ mod tests {
         };
         assert_eq!(bytes_of(&broken), None);
     }
+
+    /// An export that failed, or a model that stayed as it was in the selector, is the
+    /// asking account's: the next one's workspace says nothing of it.
+    #[gpui_kit::test]
+    fn a_failure_is_told_to_its_own_account_alone(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::sheet::bench::{bench, switch_account};
+        use crate::views::workspace::{editor, model};
+        use conduit_protocol::WorkspaceKind;
+        use gpui_kit::AppContext as _;
+        let mut wrong = vec![];
+        for asked in ["export", "hide"] {
+            for switched in [false, true] {
+                let (daemon, stores, vcx) = bench(cx);
+                let refused = || conduit_daemon::protocol::error("net.serverError", "no");
+                daemon.on::<methods::WorkspaceExport>(move |_| Err(refused()));
+                daemon.on::<methods::WorkspaceSave>(move |_| Err(refused()));
+                let item = serde_json::json!({"id": "trail", "name": "Trail"});
+                daemon.returns::<methods::WorkspaceGet>(editor::bench::detail(
+                    WorkspaceKind::Models,
+                    item,
+                ));
+                let pane = vcx.update(|window, cx| {
+                    let stores = stores.clone();
+                    cx.new(|cx| WorkspacePane::new(stores, WorkspaceSection::Models, window, cx))
+                });
+                vcx.run_until_parked();
+                let export = daemon.hold::<methods::WorkspaceExport>();
+                let save = daemon.hold::<methods::WorkspaceSave>();
+                vcx.update(|window, cx| {
+                    pane.update(cx, |p, cx| match asked {
+                        "export" => export_all(p, WorkspaceSection::Models, window, cx),
+                        _ => model::toggle_hidden(p, "trail".into(), cx),
+                    })
+                });
+                vcx.run_until_parked();
+                let calls = daemon.calls::<methods::WorkspaceExport>().len()
+                    + daemon.calls::<methods::WorkspaceSave>().len();
+                assert_eq!(calls, 1, "{asked}: not asked");
+                if switched {
+                    switch_account(&stores, vcx);
+                }
+                drop((export, save));
+                vcx.run_until_parked();
+                let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
+                if told != usize::from(!switched) {
+                    wrong.push(format!("{asked}, switched {switched}: {told} told"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
 }

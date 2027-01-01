@@ -1112,6 +1112,8 @@ mod tests {
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    mod next_account;
+
     #[gpui_kit::test]
     fn a_name_typed_while_a_save_is_out_is_kept(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
