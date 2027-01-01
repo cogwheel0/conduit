@@ -340,6 +340,9 @@ void main() {
         (current as HermesDesktopApiService).readQueue('stored-2'),
         throwsA(anything),
       );
+      final away = await cards.watch('w1', const HermesWorkWatch(chatId: _chat));
+      expect(away.queueListed, isTrue);
+      expect(away.queue.map((turn) => turn.id), ['adm-2', 'adm-3']);
 
       // Back up: another chat's read opens a socket, and this chat is read.
       pending.removeWhere((row) => row['admission_id'] == 'adm-3');
