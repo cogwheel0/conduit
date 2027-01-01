@@ -1547,16 +1547,11 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     return position == null ? null : _contentLatestOffset(position);
   }
 
-  /// How far [position] is from the chat's end: nowhere, for a page that goes along
-  /// with it under what is docked.
+  /// How far [position] is from the chat's end. What is docked lies over the page and
+  /// changes nothing of that, neither as it comes nor as it goes.
   double _distanceFromLatest(ScrollMetrics position) {
-    final distance = _contentLatestOffset(position) - position.pixels;
-    final over = widget.followLatest && widget.pinnedUserMessageId == null
-        ? widget.dockedHeight
-        : 0;
-    return distance <= over + _geometryEpsilon && over > 0
-        ? 0
-        : math.max(0, distance);
+    final over = widget.pinnedUserMessageId == null ? widget.dockedHeight : 0;
+    return math.max(0, _contentLatestOffset(position) - position.pixels - over);
   }
 
   double _contentLatestOffset(ScrollMetrics position) {

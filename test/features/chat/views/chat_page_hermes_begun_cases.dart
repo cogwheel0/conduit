@@ -16,10 +16,12 @@ void _hermesBegins() {
   const next = 'markLaterx and tomorrow?';
   Finder toLatest() => find.bySemanticsLabel(_toLatest).hitTestable();
 
-  for (final (what, here, scrolled) in [
-    ('queued on this device goes to the top', true, false),
-    ('of another device leaves the page where it is', false, false),
-    ('queued here leaves a reader further up where they are', true, true),
+  for (final (what, here, scrolled, touched) in [
+    ('queued on this device goes to the top', true, false, false),
+    ('goes to the top also once the page was moved and put back under its row',
+        true, false, true),
+    ('of another device leaves the page where it is', false, false, false),
+    ('queued here leaves a reader further up where they are', true, true, false),
   ]) {
     testWidgets('a waiting Hermes message $what', (tester) async {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
@@ -72,6 +74,30 @@ void _hermesBegins() {
         }
         gateway.info(input, 'queued', running: false);
         await _settle(tester);
+        // The row of what waits lies over the page: that is as far up as before.
+        check(find.byType(ChatDraftQueueRow).evaluate()).isNotEmpty();
+        check(tester.getSize(find.byType(ChatDraftQueueRow)).height)
+            .isGreaterThan(40);
+        check({for (final line in before.keys) line: _lines(tester)[line]})
+            .deepEquals(before);
+        check(toLatest().evaluate().length).equals(scrolled ? 1 : 0);
+        if (touched) {
+          final finger = await tester.startGesture(
+            tester.getCenter(find.byType(ChatTimelineViewport)),
+          );
+          for (final by in [60.0, -60.0]) {
+            for (var i = 0; i < 6; i++) {
+              await finger.moveBy(Offset(0, by / 6));
+              await tester.pump(const Duration(milliseconds: 16));
+            }
+          }
+          await tester.pump(const Duration(milliseconds: 400));
+          await finger.up();
+          await _settle(tester);
+          check(_lines(tester)['markEndx']).isNotNull()
+              .isCloseTo(before['markEndx']!, 20);
+          check(toLatest().evaluate()).isEmpty();
+        }
         gateway
           ..event('message.start', const {})
           ..info(input, 'started', running: true)
