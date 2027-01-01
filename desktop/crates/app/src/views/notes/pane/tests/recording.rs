@@ -1021,6 +1021,40 @@ fn a_kept_pane_takes_no_other_accounts_copy(cx: &mut gpui_kit::TestAppContext) {
     }
 }
 
+/// A note opened while the accounts are read again, as after conduitd started anew, is the
+/// one's that was in charge: it names it from its first read on, and is shown to no other.
+#[gpui_kit::test]
+fn a_note_opened_before_the_accounts_are_read_has_its_account(cx: &mut gpui_kit::TestAppContext) {
+    use crate::stores::navigation::AreaItem;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    in_charge(&stores, "a", vcx);
+    let open = |item: AreaItem, vcx: &mut gpui_kit::VisualTestContext| {
+        stores.navigation.update(vcx, |n, cx| n.open_item(item, cx));
+        vcx.run_until_parked();
+    };
+    open(AreaItem::AllNotes, vcx);
+    stores.accounts.update(vcx, |a, cx| a.reset(cx));
+    open(AreaItem::Note("n1".into()), vcx);
+    let pane = bench::pane(&area, vcx);
+    let read = daemon.calls::<methods::NotesGet>();
+    assert_eq!(read.last().unwrap()["accountId"], "a");
+
+    // Kept for its recording, as another account takes charge.
+    let _storing = daemon.hold::<methods::NotesAddRecording>();
+    in_charge(&stores, "a", vcx);
+    pane.update(vcx, |p, cx| {
+        p.keep_recording(bench::take(p, "main", cx), cx)
+    });
+    open(AreaItem::AllNotes, vcx);
+    in_charge(&stores, "b", vcx);
+    open(AreaItem::Note("n1".into()), vcx);
+    assert_ne!(bench::pane(&area, vcx), pane, "shown to another account");
+    open(AreaItem::AllNotes, vcx);
+    in_charge(&stores, "a", vcx);
+    open(AreaItem::Note("n1".into()), vcx);
+    assert_eq!(bench::pane(&area, vcx), pane, "its own account's again");
+}
+
 /// What a pane asks about its note names the note's account, which another may have in
 /// charge by the time it is asked, or have opened the same note under.
 #[gpui_kit::test]
