@@ -149,6 +149,85 @@ void _shownAtOnce() {
       await later;
     });
 
+    for (final taken in [false, true]) {
+      test('an event opened in the days a change moved it to is where it was once '
+          'that is refused, ${taken ? 'with' : 'without'} the change before it, which '
+          'was ${taken ? 'taken' : 'refused'}', () async {
+        Future<Object?> change(
+          CalendarEventModel event,
+          Map<String, dynamic> fields,
+        ) => calendar
+            .updateEvent(event, CalendarEventUpdate(fields), owner: owner)
+            .then<Object?>((_) => null, onError: (Object error) => error);
+        final there = shown().range.shifted(
+          shown().range.dayCount,
+          zone: session.container.read(calendarZoneProvider),
+        );
+        final before = _own();
+
+        final first = change(before, {'title': 'Renamed'});
+        final read = await calendar.fetchEvent('ev-mine', owner: owner);
+        final second = change(read, {
+          'start_at': there.startNs,
+          'end_at': there.startNs + 1000,
+        });
+        await pumpEventQueue();
+        words[0].complete(taken ? 200 : 500);
+        check(await first == null).equals(taken);
+        session.server.events = [];
+        await calendar.refresh(owner: owner, range: there);
+        final opened = shown().items.whereType<CalendarEventModel>().single;
+        check((opened.title, opened.startAtNs))
+            .equals(('Renamed', there.startNs));
+        words[1].complete(500);
+        check(await second).isNotNull();
+
+        check(shown().items).isEmpty();
+        final now = calendar.afterChange(opened, owner: owner);
+        check((now.title, now.startAtNs)).equals((
+          taken ? 'Renamed' : before.title,
+          before.startAtNs,
+        ));
+      });
+    }
+
+    test('an open event is as it was before its last change, whatever was refused '
+        'before that', () async {
+      Future<Object?> change(
+        CalendarEventModel event,
+        Map<String, dynamic> fields,
+        int status,
+      ) async {
+        final saved = calendar
+            .updateEvent(event, CalendarEventUpdate(fields), owner: owner)
+            .then<Object?>((_) => null, onError: (Object error) => error);
+        await pumpEventQueue();
+        words.last.complete(status);
+        return saved;
+      }
+
+      check(await change(_own(), {'title': 'Refused'}, 500)).isNotNull();
+      // Renamed elsewhere since.
+      session.server.events = [
+        {..._event('ev-mine', 'cal-mine'), 'title': 'Elsewhere'},
+      ];
+      final read = await calendar.fetchEvent('ev-mine', owner: owner);
+      final there = shown().range.endNs;
+      final moves = {'start_at': there, 'end_at': there + 1000};
+      check(await change(read, moves, 500)).isNotNull();
+      final opened = read.changedBy(CalendarEventUpdate(moves), series: false);
+      session.server.events = [];
+      await calendar.refresh(owner: owner);
+      check(calendar.afterChange(opened, owner: owner).title)
+          .equals('Elsewhere');
+
+      session.server.events = [_event('ev-mine', 'cal-mine')];
+      check(await change(read, moves, 200)).isNull();
+      session.server.events = [];
+      await calendar.refresh(owner: owner);
+      check(calendar.afterChange(opened, owner: owner).startAtNs).equals(there);
+    });
+
     test('an event read by itself has the change on its way, and not one that '
         'was refused', () async {
       final saved = calendar.updateEvent(

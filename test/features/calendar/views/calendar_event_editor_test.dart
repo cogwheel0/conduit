@@ -9,6 +9,7 @@ import 'package:conduit/shared/widgets/own_first_text.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -971,6 +972,128 @@ void main() {
         },
       );
     }
+
+    testWidgets('an event opened while its change is on its way is as it was at '
+        'once when that is refused, before it is read again', (tester) async {
+      final session = await pumpCalendar(tester);
+      await openEdit(tester);
+      await typeInto(tester, 'calendar-editor-title', 'Renamed');
+      final gate = session.wire.holdWrites = Completer<void>();
+      session.wire.rejectWrites = (status: 500, detail: 'No');
+      await tapSave(tester);
+      await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
+      await tester.pumpAndSettle();
+      Finder said(String title) => find.descendant(
+        of: find.byType(CalendarEventSheet),
+        matching: find.text(title),
+      );
+      expect(said('Renamed'), findsOneWidget);
+
+      final read = session.wire.holdEventReads = Completer<void>();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(said('Renamed'), findsNothing);
+      expect(said('Planning'), findsOneWidget);
+      read.complete();
+      await tester.pumpAndSettle();
+      expect(said('Planning'), findsOneWidget);
+    });
+
+    // Opened while a change is on its way, it is read then and once that is over.
+    for (final olderIsLast in [true, false]) {
+      for (final mayEdit in [true, false]) {
+        testWidgets(
+          'of two reads of an open event the later one counts, answered '
+          '${olderIsLast ? 'first' : 'last'} and '
+          '${mayEdit ? 'not refused' : 'refused'}',
+          (tester) async {
+            // It never settles while a read is out.
+            Future<void> frames() async {
+              for (var frame = 0; frame < 30; frame++) {
+                await tester.pump(const Duration(milliseconds: 50));
+              }
+            }
+
+            final session = await pumpCalendar(tester);
+            await openEdit(tester);
+            await typeInto(tester, 'calendar-editor-title', 'Renamed');
+            final gate = session.wire.holdWrites = Completer<void>();
+            await tapSave(tester);
+            final reads = session.wire.eventReads('ev-mine').length;
+            final older = session.wire.holdEventReads = Completer<void>();
+            await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
+            await frames();
+            expect(session.wire.eventReads('ev-mine'), hasLength(reads + 1));
+            final later = session.wire.holdEventReads = Completer<void>();
+            gate.complete();
+            await frames();
+            expect(session.wire.eventReads('ev-mine'), hasLength(reads + 2));
+
+            Future<void> answer(Completer<void> read, {required bool ok}) async {
+              session.wire.denyDetail = !ok;
+              read.complete();
+              await frames();
+            }
+
+            if (!olderIsLast) await answer(older, ok: !mayEdit);
+            await answer(later, ok: mayEdit);
+            if (olderIsLast) await answer(older, ok: !mayEdit);
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const Key('calendar-event-edit')),
+              mayEdit ? findsOneWidget : findsNothing,
+            );
+          },
+        );
+      }
+    }
+
+    testWidgets('an event opened in the days it was moved to is where it was once '
+        'that is refused, also where it cannot be read again', (tester) async {
+      final session = await pumpCalendar(tester);
+      final agenda = session.container.read(calendarAgendaProvider.notifier);
+      final owner = agenda.captureOwner()!;
+      final data = session.container.read(calendarAgendaProvider).value!;
+      final there = data.range.shifted(
+        data.range.dayCount,
+        zone: session.container.read(calendarZoneProvider),
+      );
+      final event = data.items.whereType<CalendarEventModel>().single;
+      final gate = session.wire.holdWrites = Completer<void>();
+      session.wire
+        ..rejectWrites = (status: 500, detail: 'No')
+        // As stored, it is not there.
+        ..agendaOverride = [];
+      unawaited(
+        agenda
+            .updateEvent(
+              event,
+              CalendarEventUpdate({
+                'title': 'Renamed',
+                'start_at': there.startNs,
+                'end_at': there.startNs + 3600000000000,
+              }),
+              owner: owner,
+            )
+            .then((_) {}, onError: (_) {}),
+      );
+      unawaited(agenda.refresh(owner: owner, range: there));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('calendar-item-ev-mine|')));
+      await tester.pumpAndSettle();
+      Finder said(String words) => find.descendant(
+        of: find.byType(CalendarEventSheet),
+        matching: find.textContaining(words),
+      );
+      expect(said('Oct 20'), findsOneWidget);
+
+      session.wire.denyDetail = true;
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(said('Planning'), findsOneWidget);
+      expect(said('Oct 20'), findsNothing);
+      expect(said('Oct 6'), findsOneWidget);
+    });
 
     testWidgets('an untouched editor still swipes away', (tester) async {
       await pumpCalendar(tester);
