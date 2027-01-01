@@ -57,6 +57,13 @@ extension _NoteSync on SyncEngine {
     await _drainOutbox();
   });
 
+  /// Those of the [listed] notes that are not held here.
+  Future<Set<String>> _notesLacking(AppDatabase db, Set<String> listed) async {
+    if (listed.isEmpty) return const {};
+    final held = await db.notesDao.heldNoteDates();
+    return listed.difference(held.keys.toSet());
+  }
+
   /// Engine-internal: a [NoteAdapter] for the generic note PULL driver
   /// (`runPullFor`). A fresh instance per cycle is fine — the adapter is
   /// stateless over its injected pull/push/locks; the locks + remapper that
