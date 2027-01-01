@@ -400,33 +400,67 @@ final directMcpContentInventoryProvider = FutureProvider.autoDispose
       return ref.watch(directMcpContentInventoryLoaderProvider)(matches.single);
     });
 
-/// Volatile server bundles for the Direct composer; never persisted to Drift.
+/// What one enabled server offers, as it says itself. Each is asked on its own, so
+/// none waits for another, or goes with it.
+final _directMcpServerSpecsProvider =
+    FutureProvider.family<List<Map<String, dynamic>>, String>((ref, id) async {
+      final servers = await ref.watch(directMcpServersProvider.future);
+      final server = servers
+          .where((server) => server.id == id && server.enabled)
+          .firstOrNull;
+      if (server == null) return const [];
+      final session = await ref.watch(directMcpSessionBuilderProvider)([server]);
+      try {
+        return [
+          for (final definition in session.definitions)
+            Map<String, dynamic>.from(
+              definition.toFunctionJson()['function']! as Map,
+            ),
+        ];
+      } finally {
+        await session.close();
+      }
+    });
+
+const _unreachable = 'unreachable';
+
+/// Whether [tool] is a server of this device that could not be reached when it was
+/// last asked ([directMcpToolsProvider]).
+bool directMcpToolIsAway(Tool tool) =>
+    tool.id.startsWith(kDirectMcpToolIdPrefix) &&
+    tool.meta?[_unreachable] == true;
+
+/// The servers switched on in Settings, for the Direct composer: each from the
+/// start, whether it has answered or not. Never persisted to Drift.
 final directMcpToolsProvider = FutureProvider<List<Tool>>((ref) async {
   final servers = await ref.watch(directMcpServersProvider.future);
-  final enabled = servers.where((server) => server.enabled).toList();
-  if (enabled.isEmpty) return const [];
-
-  final session = await ref.watch(directMcpSessionBuilderProvider)(enabled);
-  try {
-    return List.unmodifiable([
-      for (final server in enabled)
-        if (session.definitions.any((tool) => tool.serverId == server.id))
+  return List.unmodifiable([
+    for (final server in servers)
+      if (server.enabled)
+        if (ref.watch(_directMcpServerSpecsProvider(server.id)) case final asked)
           Tool(
             id: '$kDirectMcpToolIdPrefix${server.id}',
             name: server.name,
             description: 'MCP tools available from this server.',
-            specs: [
-              for (final definition in session.definitions.where(
-                (tool) => tool.serverId == server.id,
-              ))
-                Map<String, dynamic>.from(
-                  definition.toFunctionJson()['function']! as Map,
-                ),
-            ],
-            meta: const {'source': 'local_mcp'},
+            specs: asked.value ?? const [],
+            meta: {
+              'source': 'local_mcp',
+              if (asked.hasError) _unreachable: true,
+            },
           ),
-    ]);
-  } finally {
-    await session.close();
-  }
+  ]);
 });
+
+/// Asks the servers that could not be reached again: they can be back by now.
+void askDirectMcpServersAgain(ProviderContainer container) {
+  // Reading the list is what asks them first, which only a Direct chat does.
+  if (!container.read(directMcpToolsProvider.exists)) return;
+  for (final tool in container.read(directMcpToolsProvider).value ?? const <Tool>[]) {
+    if (!directMcpToolIsAway(tool)) continue;
+    container.invalidate(
+      _directMcpServerSpecsProvider(
+        tool.id.substring(kDirectMcpToolIdPrefix.length),
+      ),
+    );
+  }
+}
