@@ -282,6 +282,12 @@ void main() {
       check(tester.getRect(send).top).isLessThan(before.top);
       await wait(1000);
       check(tester.getRect(send)).equals(before);
+
+      // The page goes while it keeps that room: nothing is left running.
+      start();
+      await wait(1300);
+      check(tester.getRect(send).top).isLessThan(before.top);
+      await tester.pumpWidget(const SizedBox());
     });
   }
 

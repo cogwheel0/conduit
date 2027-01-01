@@ -494,29 +494,66 @@ final class _RoomTaken extends ValueNotifier<double> {
   _RoomTaken() : super(0);
 
   Object? _by;
+  Timer? _kept;
+
+  /// Whether a page is there to keep it: [RoomForNotice] says so.
+  bool isFor = false;
 
   void take(Object by, double height) {
+    _kept?.cancel();
     _by = by;
     value = height;
   }
 
-  /// The next notice can be there before the last one is gone.
-  void leave(Object by) {
-    if (identical(_by, by)) value = 0;
+  /// The room [by] took goes, [after] a while. The next notice can be there before the
+  /// last one is gone.
+  void leave(Object by, {Duration after = Duration.zero}) {
+    if (!isFor || !identical(_by, by)) return;
+    if (after <= Duration.zero) {
+      value = 0;
+    } else {
+      _kept = Timer(after, () => value = 0);
+    }
+  }
+
+  void pageLeft() {
+    isFor = false;
+    _kept?.cancel();
+    _by = null;
+    value = 0;
   }
 }
 
 /// The body of a scaffold, ending above a notice that stays until it is closed, or
 /// until something is done: it would keep the page's lowest controls, a chat's
 /// message box say, from somebody who can't see why they don't answer.
-class RoomForNotice extends StatelessWidget {
+class RoomForNotice extends StatefulWidget {
   const RoomForNotice({super.key, required this.child});
 
   final Widget child;
 
   @override
+  State<RoomForNotice> createState() => _RoomForNoticeState();
+}
+
+class _RoomForNoticeState extends State<RoomForNotice> {
+  late final _RoomTaken _room = _roomTakenIn(Scaffold.of(context));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _room.isFor = true;
+  }
+
+  @override
+  void dispose() {
+    _room.pageLeft();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: _roomTakenIn(Scaffold.of(context)),
+    valueListenable: _room,
     builder: (_, room, child) => AnimatedPadding(
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
@@ -525,7 +562,7 @@ class RoomForNotice extends StatelessWidget {
       padding: EdgeInsets.only(bottom: room),
       child: child,
     ),
-    child: child,
+    child: widget.child,
   );
 }
 
@@ -627,7 +664,7 @@ class _TakesRoomState extends State<_TakesRoom> {
           ? Duration.zero
           : _aMoment - clock.now().difference(since);
       left > Duration.zero
-          ? Timer(left, () => room.leave(this))
+          ? room.leave(this, after: left)
           : WidgetsBinding.instance.addPostFrameCallback(
               (_) => room.leave(this),
             );
