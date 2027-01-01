@@ -1069,6 +1069,25 @@ mod macos {
         )
     }
 
+    /// The dashboard window's answer to each navigation: [`DashboardNav`]'s, from its
+    /// first page `start` on. `seen` hears of an address it stops.
+    fn dashboard_rule(
+        start: String,
+        origin: String,
+        seen: tailscale_proxy::Commits,
+    ) -> impl Fn(String) -> bool {
+        let nav = std::cell::Cell::new(DashboardNav::default());
+        move |url| {
+            if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                return false;
+            }
+            let asked = nav.get().asking(&url, &start, seen.any());
+            let (allowed, next) = asked.step(&url, &origin);
+            nav.set(next);
+            allowed || seen.1.at(&url)
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn run_hermes_dashboard_with_proxy(
         plan: conduit_protocol::HermesDashboardPlan,
@@ -1080,8 +1099,6 @@ mod macos {
         tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
         cx: &mut App,
     ) -> Task<DashboardOutcome> {
-        use std::sync::{Arc, Mutex};
-
         use conduit_protocol::{
             HermesCookieDto, HermesDashboardCancel, HermesDashboardCookies, methods,
         };
@@ -1099,7 +1116,6 @@ mod macos {
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
         options.window_min_size = Some(size(px(420.), px(480.)));
         let origin = plan.origin.clone();
-        let nav = Arc::new(Mutex::new(DashboardNav::default()));
         let opened = open_window_clear_root(options, cx, |window, cx| {
             let nav_origin = origin.clone();
             let commits = tailscale_proxy::Commits::default();
@@ -1111,20 +1127,7 @@ mod macos {
                 // cookies can sign this one in, and none outlive the window
                 // (the daemon keeps the session it is handed).
                 .with_incognito(true)
-                .with_navigation_handler(move |url: String| {
-                    if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
-                    {
-                        return false;
-                    }
-                    let Ok(mut state) = nav.lock() else {
-                        return false;
-                    };
-                    let (allowed, next) = state
-                        .asking(&url, &start, committed.any())
-                        .step(&url, &nav_origin);
-                    *state = next;
-                    allowed
-                })
+                .with_navigation_handler(dashboard_rule(start, nav_origin, committed))
                 .with_on_page_load_handler(move |event, url: String| {
                     seen.saw(&event);
                     if matches!(event, wry::PageLoadEvent::Finished) {

@@ -118,6 +118,7 @@ fn run_with_rule(
     let opened = open_window_clear_root(options, cx, |window, cx| {
         let commits = tailscale_proxy::Commits::default();
         let seen = commits.clone();
+        let stopped = commits.1.clone();
         let server = server_url.clone();
         let origin = origin_of(&server_url);
         // Caught once: a second callback (a page sending it twice) is no
@@ -130,7 +131,7 @@ fn run_with_rule(
             .with_navigation_handler(move |url: String| {
                 let prefix = nav_prefix.lock().ok().and_then(|p| p.clone());
                 let Some(prefix) = prefix else {
-                    return proxy_nav(&url, &server);
+                    return proxy_nav(&url, &server) || stopped.at(&url);
                 };
                 match nav(&url, &prefix, &[server.as_str()]) {
                     Nav::Allow => true,
@@ -140,10 +141,7 @@ fn run_with_rule(
                         }
                         false
                     }
-                    Nav::Block => {
-                        log::info!("web sign-in: a navigation was blocked");
-                        false
-                    }
+                    Nav::Block => stopped.at(&url),
                 }
             })
             .with_on_page_load_handler(move |event, url: String| {
