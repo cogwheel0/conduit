@@ -349,6 +349,8 @@ class SettingsService {
       _highContrastKey: settings.highContrast,
       _darkModeKey: settings.darkMode,
       _voiceHoldToTalkKey: settings.voiceHoldToTalk,
+      PreferenceKeys.assistantCallEndsAfterAnswer:
+          settings.assistantCallEndsAfterAnswer,
       _voiceAutoSendKey: settings.voiceAutoSendFinal,
       PreferenceKeys.voiceBargeInEnabled: settings.voiceBargeInEnabled,
       PreferenceKeys.voiceCallMode: settings.voiceCallMode.name,
@@ -640,6 +642,9 @@ class SettingsService {
     return _putPreference(_voiceHoldToTalkKey, value);
   }
 
+  static Future<void> setAssistantCallEndsAfterAnswer(bool value) =>
+      _putPreference(PreferenceKeys.assistantCallEndsAfterAnswer, value);
+
   static Future<bool> getVoiceAutoSendFinal() {
     final value = _getPreference<bool>(_voiceAutoSendKey);
     return Future.value(value ?? false);
@@ -823,6 +828,8 @@ class SettingsService {
         get<String>(_voiceLocaleKey),
       ),
       voiceHoldToTalk: get<bool>(_voiceHoldToTalkKey) ?? false,
+      assistantCallEndsAfterAnswer:
+          get<bool>(PreferenceKeys.assistantCallEndsAfterAnswer) ?? false,
       voiceAutoSendFinal:
           get<bool>(_voiceAutoSendKey) ?? false,
       voiceBargeInEnabled:
@@ -987,6 +994,10 @@ class AppSettings {
   final String? openRouterImageGenerationModel;
   final String? voiceLocaleId;
   final bool voiceHoldToTalk;
+
+  /// A call the Android assistant, Siri or a Shortcut begins ends by itself
+  /// once it has answered.
+  final bool assistantCallEndsAfterAnswer;
   final bool voiceAutoSendFinal;
   final bool voiceBargeInEnabled;
   final VoiceCallMode voiceCallMode;
@@ -1061,6 +1072,7 @@ class AppSettings {
     this.openRouterImageGenerationModel,
     this.voiceLocaleId,
     this.voiceHoldToTalk = false,
+    this.assistantCallEndsAfterAnswer = false,
     this.voiceAutoSendFinal = false,
     this.voiceBargeInEnabled = false,
     this.voiceCallMode = VoiceCallMode.auto,
@@ -1120,6 +1132,7 @@ class AppSettings {
     Object? openRouterImageGenerationModel = const _DefaultValue(),
     Object? voiceLocaleId = const _DefaultValue(),
     bool? voiceHoldToTalk,
+    bool? assistantCallEndsAfterAnswer,
     bool? voiceAutoSendFinal,
     bool? voiceBargeInEnabled,
     VoiceCallMode? voiceCallMode,
@@ -1190,6 +1203,8 @@ class AppSettings {
           ? this.voiceLocaleId
           : voiceLocaleId as String?,
       voiceHoldToTalk: voiceHoldToTalk ?? this.voiceHoldToTalk,
+      assistantCallEndsAfterAnswer:
+          assistantCallEndsAfterAnswer ?? this.assistantCallEndsAfterAnswer,
       voiceAutoSendFinal: voiceAutoSendFinal ?? this.voiceAutoSendFinal,
       voiceBargeInEnabled: voiceBargeInEnabled ?? this.voiceBargeInEnabled,
       voiceCallMode: voiceCallMode ?? this.voiceCallMode,
@@ -1283,6 +1298,7 @@ class AppSettings {
             openRouterImageGenerationModel &&
         other.voiceLocaleId == voiceLocaleId &&
         other.voiceHoldToTalk == voiceHoldToTalk &&
+        other.assistantCallEndsAfterAnswer == assistantCallEndsAfterAnswer &&
         other.voiceAutoSendFinal == voiceAutoSendFinal &&
         other.voiceBargeInEnabled == voiceBargeInEnabled &&
         other.voiceCallMode == voiceCallMode &&
@@ -1346,6 +1362,7 @@ class AppSettings {
       openRouterImageGenerationModel,
       voiceLocaleId,
       voiceHoldToTalk,
+      assistantCallEndsAfterAnswer,
       voiceAutoSendFinal,
       voiceBargeInEnabled,
       voiceCallMode,
@@ -1618,6 +1635,11 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
   Future<void> setVoiceHoldToTalk(bool value) async {
     state = state.copyWith(voiceHoldToTalk: value);
     await SettingsService.setVoiceHoldToTalk(value);
+  }
+
+  Future<void> setAssistantCallEndsAfterAnswer(bool value) async {
+    state = state.copyWith(assistantCallEndsAfterAnswer: value);
+    await SettingsService.setAssistantCallEndsAfterAnswer(value);
   }
 
   Future<void> setVoiceAutoSendFinal(bool value) async {

@@ -22,6 +22,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 import 'package:conduit_core/features/navigation/providers/front_requests.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -125,6 +127,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     check(find.text(_line).evaluate()).isEmpty();
     await Future.wait(waits);
+  });
+
+  testWidgets('only an assistant\'s call ends after one answer, and only where '
+      'that is on', (tester) async {
+    final app = await _pumpApp(tester);
+    for (final (on, byAssistant) in [
+      (false, true),
+      (true, true),
+      (true, false),
+    ]) {
+      await app.container
+          .read(appSettingsProvider.notifier)
+          .setAssistantCallEndsAfterAnswer(on);
+      unawaited(
+        app.container
+            .read(voiceCallLauncherProvider)
+            .launch(startNewConversation: true, byAssistant: byAssistant),
+      );
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      check(app.calls.oneAnswer).equals(on && byAssistant);
+      app.calls.ends();
+    }
+    check(app.calls.started).equals(3);
   });
 
   testWidgets('a call does not start under a dialog with typed words, which '
@@ -421,6 +446,9 @@ final class _Chats extends ConversationSelection {
 
 final class _Calls extends ChatVoiceModeController {
   int started = 0;
+  bool? oneAnswer;
+
+  void ends() => state = const ChatVoiceModeSnapshot();
 
   /// What happens on screen while a call starts.
   void Function()? onStart;
@@ -438,6 +466,7 @@ final class _Calls extends ChatVoiceModeController {
     bool? temporary,
     Object? agreed,
     bool holdToTalk = false,
+    bool oneAnswer = false,
   }) async {
     if (state.isActive) return ChatVoiceModeStartResult.alreadyActive;
     onAdmitted?.call();
@@ -446,6 +475,7 @@ final class _Calls extends ChatVoiceModeController {
       return ChatVoiceModeStartResult.cancelled;
     }
     started++;
+    this.oneAnswer = oneAnswer;
     state = const ChatVoiceModeSnapshot(phase: ChatVoiceModePhase.listening);
     return ChatVoiceModeStartResult.started;
   }

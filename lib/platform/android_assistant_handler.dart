@@ -150,7 +150,10 @@ class AndroidAssistantHandler {
       final String screenshotPath = call.arguments as String;
       await _processScreenshot(screenshotPath);
     } else if (call.method == 'startVoiceCall') {
-      await _startVoiceCall();
+      final arguments = call.arguments;
+      await _startVoiceCall(
+        byAssistant: arguments is Map && arguments['byAssistant'] == true,
+      );
     } else if (call.method == 'startNewChat') {
       final arguments = call.arguments;
       await _startNewChat(
@@ -268,7 +271,8 @@ class AndroidAssistantHandler {
     }
   }
 
-  Future<void> _startVoiceCall() async {
+  /// [byAssistant] is false for the Quick Settings tile, which asks the same way.
+  Future<void> _startVoiceCall({required bool byAssistant}) async {
     final request = askForFront(_ref.read);
     try {
       DebugLogger.log('Starting voice call from assistant', scope: 'assistant');
@@ -278,7 +282,11 @@ class AndroidAssistantHandler {
       if (gaveWay(_ref.read, request)) return;
       await _ref
           .read(voiceCallLauncherProvider)
-          .launch(startNewConversation: true, asked: request);
+          .launch(
+            startNewConversation: true,
+            asked: request,
+            byAssistant: byAssistant,
+          );
 
       DebugLogger.log('Voice call page launched', scope: 'assistant');
     } catch (error, stackTrace) {

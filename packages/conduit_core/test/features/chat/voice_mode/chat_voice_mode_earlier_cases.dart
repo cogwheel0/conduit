@@ -150,6 +150,7 @@ final class _AgreedCall {
   Future<ChatVoiceModeStartResult> start({
     Model? admitted,
     bool holdToTalk = false,
+    bool oneAnswer = false,
   }) => controller.start(
     startNewConversation: false,
     holdToTalk: holdToTalk,
