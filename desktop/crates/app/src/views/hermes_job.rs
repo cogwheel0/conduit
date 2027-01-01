@@ -79,11 +79,11 @@ pub struct HermesJobSheet {
     pub options: Option<HermesDeliveryOptions>,
     initial: (String, String, String, usize, Vec<String>),
     pub show_errors: bool,
-    /// Counts the Saves refused, here or by the daemon: the one attempt
-    /// every live region of the sheet takes, so each refusal is heard, even
+    /// Counts the Saves of the whole job that were refused or failed: each is heard, even
     /// in the words of the one before.
     refusals: u64,
-    /// Those for a field: what the daemon says of the whole job is no news of one.
+    /// Counts those refused for a field, here or by the daemon. Neither is news of what the
+    /// other says.
     field_refusals: u64,
     /// The daemon refused a field: which, and why.
     pub refused: Option<(String, FieldError)>,
@@ -425,7 +425,6 @@ impl HermesJobSheet {
             return false;
         };
         self.show_errors = true;
-        self.refusals += 1;
         self.field_refusals += 1;
         match first {
             0 => self.name.update(cx, |i, cx| i.focus(window, cx)),
@@ -1083,20 +1082,33 @@ mod tests {
         assert!(in_view("hermes-job-error", vcx));
     }
 
-    /// A Save without a prompt, in a window too low for the sheet, on every press.
+    /// A Save without a prompt, in a window too low for the sheet, on every press. Why an
+    /// earlier one failed, which still stands there, isn't said again.
     #[gpui_kit::test]
     fn a_missing_prompt_comes_into_view(cx: &mut gpui_kit::TestAppContext) {
         use crate::views::sheet::bench::{drawn, in_view, scrolled};
-        let (_daemon, stores, vcx) = bench(cx);
+        use conduit_components::announce::AnnouncementLog;
+        let (daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| AnnouncementLog::install(cx));
+        daemon.on::<methods::HermesSaveJob>(|_| Err(conduit_daemon::RpcError::internal("no")));
         use_connection(&stores, vcx, "a");
         let sheet = open_job(&stores, vcx);
         let window = vcx.update(|_, cx| sheet::current_window(cx)).unwrap();
         let vcx = VisualTestContext::from_window(window, vcx).into_mut();
         vcx.simulate_resize(gpui_kit::size(px(600.), px(200.)));
+        sheet.update_in(vcx, |s, w, cx| s.save(w, cx));
+        drawn(vcx);
+        let failed = L10n::new("en").hermes_job_update_failed();
+        let heard = |vcx: &mut VisualTestContext| {
+            let said = vcx.update(|_, cx| AnnouncementLog::texts(cx));
+            said.iter().filter(|t| t.as_ref() == failed).count()
+        };
+        assert_eq!(heard(vcx), 1, "the premise");
         sheet.update_in(vcx, |s, w, cx| {
             s.prompt.update(cx, |i, cx| i.set_value("", w, cx))
         });
         drawn(vcx);
+        assert!(vcx.debug_bounds("hermes-job-error").is_some());
         for press in 1..=2 {
             scrolled(0., vcx);
             if press == 2 {
@@ -1105,6 +1117,7 @@ mod tests {
             sheet.update_in(vcx, |s, w, cx| s.save(w, cx));
             drawn(vcx);
             assert!(in_view("hermes-job-prompt-error", vcx), "press {press}");
+            assert_eq!(heard(vcx), 1, "press {press}");
         }
     }
 
