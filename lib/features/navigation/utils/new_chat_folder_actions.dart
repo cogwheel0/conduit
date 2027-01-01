@@ -8,6 +8,7 @@ import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import '../../../shared/utils/setting_saved.dart';
 
 /// Use for New Chats in the menu of [folder]'s page, ticked for the folder new
 /// chats go to. Null for one that takes none.
@@ -49,6 +50,9 @@ ConduitContextMenuAction newChatFolderContextAction(
 }
 
 /// Has new chats go to [folderId], or to none when they do already.
-Future<void> switchNewChatFolder(WidgetRef ref, String folderId) => ref
-    .read(newChatFolderChoiceProvider.notifier)
-    .choose(ref.read(newChatFolderProvider) == folderId ? null : folderId);
+Future<void> switchNewChatFolder(WidgetRef ref, String folderId) => settingSaved(
+  ref.context,
+  ref
+      .read(newChatFolderChoiceProvider.notifier)
+      .choose(ref.read(newChatFolderProvider) == folderId ? null : folderId),
+);

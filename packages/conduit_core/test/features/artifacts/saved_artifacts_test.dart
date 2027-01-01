@@ -195,6 +195,57 @@ void main() {
         .deepEquals(ids([129, for (var n = 2; n < 121; n++) n]));
   });
 
+  test('the next page asked for while the list is read waits for that read, '
+      'and is read once', () async {
+    server.artifacts.addAll([
+      for (var n = 0; n < 130; n++) ArtifactsServer.artifact(n),
+    ]);
+    await signIn();
+    final opening = first();
+    await Future.wait([list().loadMore(), list().loadMore()]);
+    await opening;
+    await list().settled();
+    check([for (final item in data().items) item.id])
+        .deepEquals(ids(Iterable.generate(120)));
+    check(server.asked).length.equals(2);
+
+    await list().show(query: 'table');
+    server.artifacts.first['title'] = 'Tide table, new';
+    server.asked.clear();
+    final gate = server.gate = Completer<void>();
+    final arrived = server.nextSearch();
+    final reading = list().refresh();
+    final more = [list().loadMore(), list().loadMore()];
+    await arrived;
+    await pumpEventQueue();
+    check(server.asked).length.equals(1);
+    server.gate = null;
+    gate.complete();
+    await reading;
+    await Future.wait(more);
+    check(titles().first).equals('Tide table, new');
+    check([for (final item in data().items) item.id])
+        .deepEquals(ids(Iterable.generate(120)));
+    check(server.asked).length.equals(2);
+  });
+
+  test('the next page waiting for a read ends quietly with the list', () async {
+    server.artifacts.addAll([
+      for (var n = 0; n < 70; n++) ArtifactsServer.artifact(n),
+    ]);
+    await signIn();
+    await first();
+    final gate = server.gate = Completer<void>();
+    final arrived = server.nextSearch();
+    unawaited(list().refresh());
+    final more = list().loadMore();
+    await arrived;
+    container.dispose();
+    gate.complete();
+    await more;
+    check(server.asked).length.equals(2);
+  });
+
   test('a search and whose they are go to the server, and only the answer '
       'to the last counts, the very first read\'s too', () async {
     server.artifacts.addAll([
@@ -250,6 +301,34 @@ void main() {
     server.artifacts.removeAt(0);
     await list().delete(ArtifactsServer.idOf(0));
     check(data().total).equals(68);
+  });
+
+  test('one deleted between two pages of a refresh leaves none out, and is '
+      'counted once', () async {
+    server.artifacts.addAll([
+      for (var n = 0; n < 121; n++) ArtifactsServer.artifact(n),
+    ]);
+    await signIn();
+    await first();
+    await list().loadMore();
+    final gate = server.gate = Completer<void>();
+    final arrived = server.nextSearch();
+    final reading = list().refresh();
+    await arrived;
+    // The first page is on its way with it; the second is read without.
+    await list().delete(ArtifactsServer.idOf(5));
+    server.gate = null;
+    gate.complete();
+    await reading;
+    check(data())
+      ..has((it) => it.total, 'total').equals(120)
+      ..has((it) => it.hasMore, 'more').isFalse();
+    check([for (final item in data().items) item.id]).deepEquals(
+      ids([
+        for (var n = 0; n < 121; n++)
+          if (n != 5) n,
+      ]),
+    );
   });
 
   test("somebody else's is not deleted, an admin's right to it or not: the "

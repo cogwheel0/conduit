@@ -325,15 +325,6 @@ final class LibreChatPauseController {
         : _send(card.id, answers: Map.of(_answers));
   }
 
-  /// Has the last card answered anew while it is [unsure], as after a failed
-  /// send: for a window that can't send the same answer again.
-  void answerAnew() {
-    final card = current;
-    if (!_unsure || card == null) return;
-    _unsure = false;
-    _takeBack(card.id);
-  }
-
   void _takeBack(String lastId) {
     _decisions.remove(lastId);
     _answers.remove(lastId);

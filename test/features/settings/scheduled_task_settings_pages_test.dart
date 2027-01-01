@@ -913,18 +913,14 @@ void main() {
 
       await session.change(_newRow('save'));
 
-      expect(
-        session.row(_newEditor, _newRow('name'))!.subtitle,
+      expect([
+        for (final field in ['name', 'prompt', 'model'])
+          session.row(_newEditor, _newRow(field))!.subtitle,
+      ], [
         _l10n.scheduledTaskNameRequired,
-      );
-      expect(
-        session.row(_newEditor, _newRow('prompt'))!.subtitle,
         _l10n.scheduledTaskPromptRequired,
-      );
-      expect(
-        session.row(_newEditor, _newRow('model'))!.subtitle,
         _l10n.scheduledTaskModelRequired,
-      );
+      ]);
       // An issue goes as soon as it is fixed, without another Save.
       await session.change(_newRow('name'), 'n');
       expect(session.row(_newEditor, _newRow('name'))!.subtitle, isNull);
@@ -938,6 +934,8 @@ void main() {
 
       await session.change(_newRow('name'), '  Morning digest ');
       await session.change(_newRow('prompt'), 'Summarize the news');
+      // Handed over together, each is drawn.
+      expect(session.row(_newEditor, _newRow('prompt'))!.value, 'Summarize the news');
       await session.change(_newRow('model'), 'claude');
       await session.change(_newRow('save'));
 

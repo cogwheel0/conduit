@@ -259,9 +259,20 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     if (_changes.said == null) _changes.read(const ServerUserSettings());
 
     if (api == null) {
+      final before = _changes.said!.pinnedModelIds;
       _changes.read(_changes.said!.copyWith(pinnedModelIds: sanitized));
       _show();
-      await ref.read(appSettingsProvider.notifier).setPinnedModels(sanitized);
+      try {
+        await ref.read(appSettingsProvider.notifier).setPinnedModels(sanitized);
+      } catch (_) {
+        if (ref.mounted &&
+            _isCurrent(owner) &&
+            writeGeneration == _pinnedModelsWriteGeneration) {
+          _changes.read(_changes.said!.copyWith(pinnedModelIds: before));
+          _show();
+        }
+        rethrow;
+      }
       return _changes.shown!;
     }
 
@@ -271,7 +282,16 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     );
     // Looked at below, whichever ends first.
     saved.ignore();
-    await ref.read(appSettingsProvider.notifier).setPinnedModels(sanitized);
+    try {
+      await ref.read(appSettingsProvider.notifier).setPinnedModels(sanitized);
+    } catch (error) {
+      // The server has the pins; the device's are a copy.
+      DebugLogger.warning(
+        'pins-copy-not-stored',
+        scope: 'settings/pins',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
     try {
       final settings = await saved;
       if (ref.mounted && _isCurrent(owner)) {

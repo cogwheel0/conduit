@@ -19,9 +19,12 @@
 //!
 //! ⌥⌘↩ is the primary button (Submit, Approve, Confirm), ⌥⌘⌫ the other
 //! one, as on the approvals card (which answers first when both show).
-//! While an answer is on its way the buttons wait and the card says
-//! "Answering…"; a refusal says so on the card. The card comes and goes as
+//! Answered, the card folds to the answer until that is taken; refused, it is
+//! open again with what was chosen and says so. Where nothing says whether the
+//! answer arrived, it stays folded with Send Again. The card comes and goes as
 //! the approvals card does.
+
+mod fold;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -42,7 +45,7 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::date_picker::{PickerSpec, pick, wall_of};
-use crate::stores::chat::{AccountMark, ChatStore, HeldEdits};
+use crate::stores::chat::{AccountMark, ChatStore, HeldEdits, PromptGiven};
 use crate::views::approvals::{ApprovalsView, tool_question};
 use crate::views::chat::elicitation::dates::{self, DateAct, OnDate};
 use crate::views::chat::elicitation::{self, ElicitDraft};
@@ -125,6 +128,8 @@ pub struct PromptCard {
     other: Entity<InputState>,
     /// The last prompt drawn, shown while its card leaves.
     last: Option<ChatPromptDto>,
+    /// How it was drawn then.
+    look: fold::Look,
     /// The prompt and question whose own words the Other field holds.
     other_for: Option<(String, usize)>,
     /// What an MCP server's form holds so far.
@@ -186,6 +191,7 @@ impl PromptCard {
             answers: HashMap::new(),
             other,
             last: None,
+            look: fold::Look::default(),
             other_for: None,
             elicit: None,
             _elicit_inputs: Vec::new(),
@@ -475,6 +481,10 @@ impl PromptCard {
         let Some(store) = self.store.clone() else {
             return false;
         };
+        if store.read(cx).prompt_unsure {
+            store.update(cx, |s, cx| s.give_prompt_again(cx));
+            return true;
+        }
         match prompt.kind {
             ChatPromptKind::AskUser => {
                 if complete(&prompt, &self.answers) {
@@ -512,6 +522,7 @@ impl PromptCard {
         if self.busy(cx) {
             return true;
         }
+        // Nothing goes after an answer that may have arrived ([`ChatStore`]).
         if let Some(store) = self.store.clone() {
             store.update(cx, |s, cx| s.decide_prompt(false, cx));
         }
@@ -768,7 +779,8 @@ impl Render for PromptCard {
                 && let Some(last) = self.last.clone()
             {
                 // Leaving: the last card, as it was, its buttons shielded.
-                let card = self.card(&last, &l10n, window, cx).room(self.room);
+                let look = self.look.clone();
+                let card = self.drawn_as(&last, look, &l10n, window, cx);
                 let card = div()
                     .relative()
                     .w_full()
@@ -787,26 +799,9 @@ impl Render for PromptCard {
             self.load_other(&prompt, window, cx);
         }
         self.last = Some(prompt.clone());
-        let (busy, failed, invalid) = self
-            .store
-            .as_ref()
-            .map(|s| {
-                let s = s.read(cx);
-                (s.prompt_busy, s.prompt_failed, s.prompt_invalid.clone())
-            })
-            .unwrap_or_default();
-        let mut card = self.card(&prompt, &l10n, window, cx).room(self.room);
-        if busy {
-            card = card.note(l10n.desktop_answering());
-        } else if prompt.reconnecting {
-            card = card.note(l10n.computer_reconnecting());
-        } else if failed {
-            card = card.note(l10n.desktop_approval_failed());
-        } else if let (Some(field), Some(form)) = (invalid, &prompt.elicitation) {
-            card = card.alert(
-                l10n.desktop_elicitation_invalid_value(&elicitation::field_title(form, &field)),
-            );
-        }
+        self.look = self.look_now(&prompt, &l10n, cx);
+        let look = self.look.clone();
+        let card = self.drawn_as(&prompt, look, &l10n, window, cx);
         let card: AnyElement = div()
             .id("chat-prompt")
             .tab_group()
@@ -994,6 +989,75 @@ mod tests {
             daemon.calls::<conduit_protocol::methods::ChatPromptsDecide>()[0]["promptId"],
             "p2"
         );
+    }
+
+    /// Approved, the card folds to that. Refused, it is open again; with nothing
+    /// known of it, it stays folded, takes no other answer and sends the same again.
+    #[gpui_kit::test]
+    fn an_answer_folds_the_card_and_goes_again_where_nothing_is_known(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use conduit_protocol::{methods, rpc_error_args};
+
+        use crate::stores::chat::Subscribe;
+        use crate::stores::rpc::fake::FakeDaemon;
+
+        cx.update(crate::views::test_globals);
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::ChatPromptsGet>(|_| {
+            Ok(serde_json::json!({"chatId": "c1", "prompt": {
+                "id": "p1", "chatId": "c1", "kind": "confirmation", "title": "Proceed?",
+            }}))
+        });
+        let subscribe: Subscribe = Rc::new(|_, _| {});
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+        cx.run_until_parked();
+        let s = store.clone();
+        let (card, vcx) = cx.add_window_view(move |window, cx| {
+            let mut card = PromptCard::new(window, cx);
+            card.set_store(Some(s), cx);
+            card
+        });
+        vcx.run_until_parked();
+        let fold = |vcx: &mut gpui_kit::VisualTestContext| card.read_with(vcx, |c, cx| c.fold(cx));
+        assert_eq!(fold(vcx), None);
+
+        let refused = conduit_daemon::protocol::error("rpc.serverError", "refused");
+        daemon.once::<methods::ChatPromptsDecide>(Err(refused.clone()));
+        let held = daemon.hold::<methods::ChatPromptsDecide>();
+        card.update(vcx, |c, cx| assert!(c.primary(cx)));
+        vcx.run_until_parked();
+        let given = PromptGiven::Decision(true);
+        assert_eq!(fold(vcx), Some((given.clone(), false)));
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(fold(vcx), None, "a refused answer left the card folded");
+
+        let refused_again = refused.clone();
+        let mut lost = refused;
+        (lost.args).insert(rpc_error_args::UNCONFIRMED.into(), "true".into());
+        daemon.once::<methods::ChatPromptsDecide>(Err(lost));
+        card.update(vcx, |c, cx| assert!(c.primary(cx)));
+        vcx.run_until_parked();
+        assert_eq!(fold(vcx), Some((given.clone(), true)));
+        // That sending it again fails says nothing of the first.
+        daemon.once::<methods::ChatPromptsDecide>(Err(refused_again));
+        card.update(vcx, |c, cx| assert!(c.primary(cx)));
+        vcx.run_until_parked();
+        assert_eq!(fold(vcx), Some((given, true)));
+        assert!(store.read_with(vcx, |s, _| s.prompt_failed));
+        daemon.returns::<methods::ChatPromptsDecide>(conduit_protocol::AcceptedResult {
+            accepted: true,
+        });
+        card.update(vcx, |c, cx| assert!(c.secondary(cx)));
+        vcx.run_until_parked();
+        let calls = || daemon.calls::<methods::ChatPromptsDecide>();
+        assert_eq!(calls().len(), 3, "another answer went after the first");
+        card.update(vcx, |c, cx| assert!(c.primary(cx)));
+        vcx.run_until_parked();
+        assert_eq!(calls().len(), 4);
+        assert_eq!(calls()[3], calls()[1]);
     }
 
     /// An MCP server's form: Submit sends what it holds (its defaults

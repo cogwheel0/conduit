@@ -240,7 +240,7 @@ public final class ChatApprovalModel {
   private var activeAccount: String??
   /// The requests waiting, oldest first, each with the account it came under.
   private var waiting: [(request: Shown, accounts: Int)] = []
-  /// The questions Hermes took an answer to, until their `ui.settled`.
+  /// The requests answered, until their `ui.settled`.
   private var sentFor: Set<Owned> = []
   /// The requests a choice is out for, each its own.
   private var out: Set<Owned> = []
@@ -340,8 +340,7 @@ public final class ChatApprovalModel {
     return Owned(accounts: accounts, chatId: shown.chatId, requestId: shown.requestId)
   }
 
-  /// Hermes took the answer to the question shown, which goes at its
-  /// `ui.settled`.
+  /// The question shown was answered, and goes at its `ui.settled`.
   public var sent: Bool {
     guard let owned, case .question = shown else { return false }
     return sentFor.contains(owned)
@@ -355,7 +354,8 @@ public final class ChatApprovalModel {
 
   /// A choice or an answer is out, for whichever request: nothing shown can
   /// be answered until it is back, so the card's controls wait.
-  public var busy: Bool { !out.isEmpty }
+  /// So do those of one answered, which a LibreChat card is while its answer is sent.
+  public var busy: Bool { !out.isEmpty || owned.map(sentFor.contains) == true }
 
   /// The last choice on the approval shown failed.
   public var failed: Bool { failedFor != nil && failedFor == owned }
@@ -472,8 +472,9 @@ public final class ChatApprovalModel {
       if result.accepted, let card {
         lastSent = (owned.chatId, owned.accounts, card, LibreChatAgain(choice: choice, text: text ?? ""))
       }
-      // Its ui.settled comes before the answer is taken, so the request may
-      // be gone already.
+      // Its ui.settled may have come already; a LibreChat card's comes once the
+      // answer was sent.
+      if result.accepted, waiting.contains(where: { $0.request.requestId == requestId }) { sentFor.insert(owned) }
       return result.accepted && accounts == owned.accounts && current() == owned.chatId
     } catch {
       // The services take the answer and send it later, so a refusal is

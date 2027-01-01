@@ -272,6 +272,44 @@ void main() {
         .equals('srv-folder-3');
   });
 
+  test('a folder whose new id the device refuses to store goes on being the '
+      'one for new chats', () async {
+    var refuses = false;
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore(),
+      writeInterceptor: (_, key, _) async =>
+          refuses && key == PreferenceKeys.newChatFolder ? false : null,
+    );
+    addTearDown(PreferencesStore.debugReset);
+    final container = makeContainer();
+    container.read(remapRouteSyncProvider);
+    const localFolder = 'local:f4';
+    await _seedBareLocalFolder(db, localFolder);
+    await container.read(foldersProvider.future);
+    await container
+        .read(newChatFolderChoiceProvider.notifier)
+        .choose(localFolder);
+    container.listen(newChatFolderChoiceProvider, (_, _) {});
+
+    refuses = true;
+    await _runRemapAndWait(
+      remapperOf(container),
+      (remapper) => remapper.remapFolder(
+        localId: localFolder,
+        serverId: 'srv-folder-4',
+        serverUpdatedAt: 1,
+      ),
+    );
+    await pumpEventQueue();
+    check(PreferencesStore.getString(PreferenceKeys.newChatFolder))
+        .equals(localFolder);
+    check(
+      container
+          .read(syncEngineProvider.notifier)
+          .folderIdNow(container.read(newChatFolderChoiceProvider)!),
+    ).equals('srv-folder-4');
+  });
+
   test(
     'folder remap moves an open folder route through the navigator',
     () async {

@@ -27,6 +27,17 @@ import 'tweakcn_themes.dart';
 
 part 'theme_providers.g.dart';
 
+/// Waits for a choice that is being [saved]; one that the device refused is read
+/// back as it was.
+Future<void> _kept(Ref ref, Future<void> saved) async {
+  try {
+    await saved;
+  } catch (_) {
+    if (ref.mounted) ref.invalidateSelf();
+    rethrow;
+  }
+}
+
 // Theme provider
 @Riverpod(keepAlive: true)
 class AppThemeMode extends _$AppThemeMode {
@@ -43,9 +54,9 @@ class AppThemeMode extends _$AppThemeMode {
     };
   }
 
-  void setTheme(ThemeMode mode) {
+  Future<void> setTheme(ThemeMode mode) async {
     state = mode;
-    _storage.setThemeMode(mode.toString());
+    await _kept(ref, _storage.setThemeMode(mode.toString()));
   }
 }
 
@@ -71,7 +82,7 @@ class AppThemePalette extends _$AppThemePalette {
   Future<void> setPalette(String paletteId) async {
     final palette = _byId(paletteId, ref.read(devicePaletteProvider));
     state = palette;
-    await _storage.setThemePaletteId(palette.id);
+    await _kept(ref, _storage.setThemePaletteId(palette.id));
   }
 }
 
@@ -130,7 +141,7 @@ class AppLocale extends _$AppLocale {
 
   Future<void> setLocale(Locale? locale) async {
     state = locale;
-    await _storage.setLocaleCode(locale?.toLanguageTag());
+    await _kept(ref, _storage.setLocaleCode(locale?.toLanguageTag()));
   }
 
   Locale? _parseLocaleCode(String code) {

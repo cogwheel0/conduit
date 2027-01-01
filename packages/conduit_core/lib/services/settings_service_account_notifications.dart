@@ -1,7 +1,9 @@
 part of 'settings_service.dart';
 
-/// The notification switches an Open WebUI account shares between devices:
-/// set here, and taken from its server.
+typedef _Change = AppSettings Function(AppSettings settings);
+
+/// The notification switches: those an Open WebUI account shares between devices,
+/// set here and taken from its server, and most of the device's own.
 mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
   /// Counts the choices made here of the switches the account shares, and
   /// keeps the last one of each, by the key it is stored under: a choice made
@@ -17,34 +19,143 @@ mixin _AccountNotificationPrefs on _$AppSettingsNotifier {
       _notificationChoiceOf[scopedPreferenceWriteKey(key)] =
           ++_notificationChoices;
 
+  /// The changes on their way to the device, each as what shows meanwhile makes it.
+  final List<_Change> _out = [];
+  bool _refused = false;
+
+  /// Shows the settings as [change] makes them while that is [saved].
+  Future<void> _show(_Change change, Future<void> saved) {
+    state = change(state);
+    return _kept(saved, change);
+  }
+
+  Future<void> _showAll(_Change change) =>
+      _show(change, SettingsService.saveSettings(change(state)));
+
+  /// Waits for the [change] that is being [saved]. Where the device refuses it, the
+  /// settings are again what is stored, with the others still on their way, and this
+  /// throws. Once all of those are through, what is stored shows: one that saves all
+  /// settings can have stored the refused one, too.
+  Future<void> _kept(Future<void> saved, _Change change) async {
+    _out.add(change);
+    try {
+      await saved;
+    } catch (_) {
+      _refused = true;
+      rethrow;
+    } finally {
+      _out.remove(change);
+      if (_refused && ref.mounted && PreferencesStore.isReady) {
+        state = _out.fold(
+          SettingsService._loadSettingsSync(
+            ref.read(appSettingsHostDefaultsProvider),
+          ),
+          (settings, change) => change(settings),
+        );
+        _refused = _out.isNotEmpty;
+      }
+    }
+  }
+
   Future<void> setNotificationsEnabled(bool value) async {
     _notificationChosen(SettingsService._notificationsEnabledKey);
-    state = state.copyWith(notificationsEnabled: value);
-    await SettingsService.setNotificationsEnabled(value);
+    await _show(
+      (s) => s.copyWith(notificationsEnabled: value),
+      SettingsService.setNotificationsEnabled(value),
+    );
   }
 
   /// The switch of what belongs to this device and no account
   /// ([deviceNotificationsEnabled]).
   Future<void> setDeviceNotificationsEnabled(bool value) async {
-    final written = PreferencesStore.put(
+    final written = PreferencesStore.putOrKeep(
       SettingsService._notificationsEnabledKey,
       value,
     );
     // None of the settings changed, but who goes by them goes by this as well.
     ref.notifyListeners();
-    await written;
+    try {
+      await written;
+    } catch (_) {
+      if (ref.mounted) ref.notifyListeners();
+      rethrow;
+    }
   }
 
   Future<void> setNotificationSound(bool value) async {
     _notificationChosen(SettingsService._notificationSoundKey);
-    state = state.copyWith(notificationSound: value);
-    await SettingsService.setNotificationSound(value);
+    await _show(
+      (s) => s.copyWith(notificationSound: value),
+      SettingsService.setNotificationSound(value),
+    );
   }
 
   Future<void> setNotificationSoundAlways(bool value) async {
     _notificationChosen(SettingsService._notificationSoundAlwaysKey);
-    state = state.copyWith(notificationSoundAlways: value);
-    await SettingsService.setNotificationSoundAlways(value);
+    await _show(
+      (s) => s.copyWith(notificationSoundAlways: value),
+      SettingsService.setNotificationSoundAlways(value),
+    );
+  }
+
+  Future<void> setNotificationInAppBanner(bool value) async {
+    await _show(
+      (s) => s.copyWith(notificationInAppBanner: value),
+      SettingsService.setNotificationInAppBanner(value),
+    );
+  }
+
+  Future<void> setNotificationSystem(bool value) async {
+    await _show(
+      (s) => s.copyWith(notificationSystem: value),
+      SettingsService.setNotificationSystem(value),
+    );
+  }
+
+  Future<void> setNotificationChatEnabled(bool value) async {
+    await _show(
+      (s) => s.copyWith(notificationChatEnabled: value),
+      SettingsService.setNotificationChatEnabled(value),
+    );
+  }
+
+  Future<void> setNotificationChannelEnabled(bool value) async {
+    await _show(
+      (s) => s.copyWith(notificationChannelEnabled: value),
+      SettingsService.setNotificationChannelEnabled(value),
+    );
+  }
+
+  Future<void> setNotificationScheduledEnabled(bool value) async {
+    await _show(
+      (s) => s.copyWith(notificationScheduledEnabled: value),
+      SettingsService.setNotificationScheduledEnabled(value),
+    );
+  }
+
+  Future<void> setNotificationWaitingEnabled(bool value) async {
+    await _show(
+      (s) => s.copyWith(notificationWaitingEnabled: value),
+      SettingsService._putPreference(
+        SettingsService._notificationWaitingEnabledKey,
+        value,
+      ),
+    );
+  }
+
+  Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) async {
+    // Stored first: notifications read the stored choice, as soon as the
+    // change is seen. The store holds it at once (a sign-out clearing refuses
+    // it): what it holds is shown, and only then the disk is waited for.
+    final stored = SettingsService.setNotificationOpenWebUiScheduledEnabled(
+      value,
+    );
+    const key = SettingsService._notificationOpenWebUiScheduledKey;
+    state = state.copyWith(
+      notificationOpenWebUiScheduledEnabled:
+          SettingsService._getPreference<bool>(key) ?? false,
+    );
+    await _kept(stored, (s) => s);
   }
 
   /// Applies the three server-synced notification prefs fetched from Open WebUI

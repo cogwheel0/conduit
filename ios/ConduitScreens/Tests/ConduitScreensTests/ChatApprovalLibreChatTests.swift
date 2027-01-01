@@ -404,6 +404,24 @@ final class ChatApprovalLibreChatTests: XCTestCase {
     XCTAssertNil(fill.take(later, touched: false), "that answer came once")
   }
 
+  /// The card stays while the services send its answer, and takes no other.
+  func testACardWaitsWhileItsAnswerIsSent() async {
+    tool("t-1")
+    let first = await model.decide("t-1", "approve")
+    XCTAssertTrue(first)
+    XCTAssertEqual(model.libreChatTool?.requestId, "t-1")
+    XCTAssertTrue(model.busy)
+    let other = await model.decide("t-1", "reject")
+    XCTAssertFalse(other)
+    XCTAssertEqual(host.params(Methods.UiRespond.self), [UiResponse(requestId: "t-1", choice: "approve")])
+    // It failed: the card is put again.
+    settled("t-1")
+    tool("t-2", marks: ["failed": .bool(true)])
+    XCTAssertFalse(model.busy)
+    let again = await model.decide("t-2", "reject")
+    XCTAssertTrue(again)
+  }
+
   func testOneAnswerIsOutAtATimeAcrossKinds() async {
     tool("t-1")
     host.hold(Methods.UiRespond.self)

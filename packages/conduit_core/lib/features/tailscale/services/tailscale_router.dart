@@ -10,6 +10,7 @@ import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart
 import 'package:conduit_core/features/tailscale/services/tailscale_host_patterns.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_routes.dart';
+import 'package:conduit_core/network/network_address.dart';
 
 export 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
@@ -1364,7 +1365,10 @@ final class _NodeWaitingHttpClient implements HttpClient {
     final at = url.port == 0
         ? url.replace(port: url.isScheme('https') ? 443 : 80)
         : url;
-    return _afterWait(at, () => _inner.openUrl(method, at));
+    // An address can be saved from before such names were converted.
+    final host = networkHost(at.host);
+    final to = host == at.host ? at : at.replace(host: host);
+    return _afterWait(to, () => _inner.openUrl(method, to));
   }
 
   @override
