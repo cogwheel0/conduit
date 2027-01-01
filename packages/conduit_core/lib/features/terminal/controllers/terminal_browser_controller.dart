@@ -503,11 +503,7 @@ class TerminalBrowserController with TerminalChangeNotifier {
     if (!_isCurrentOperationContext(operationContext)) {
       return null;
     }
-    final coming = _changes.coming(_folderOf(operationContext), entry.path);
-    if (coming != null &&
-        !(await coming && _isCurrentOperationContext(operationContext))) {
-      return null;
-    }
+    if (!await _isThere(operationContext, entry)) return null;
     try {
       final preview = await operationContext.service.readFile(
         operationContext.server,
@@ -523,10 +519,21 @@ class TerminalBrowserController with TerminalChangeNotifier {
     }
   }
 
+  /// Whether [entry] is there, once that is known of one on its way.
+  Future<bool> _isThere(
+    TerminalBrowserOperationContext operationContext,
+    TerminalFileEntry entry,
+  ) async {
+    final coming = _changes.coming(_folderOf(operationContext), entry.path);
+    return coming == null ||
+        await coming && _isCurrentOperationContext(operationContext);
+  }
+
   Future<void> downloadEntry(
     TerminalBrowserOperationContext operationContext,
     TerminalFileEntry entry,
   ) async {
+    if (!await _isThere(operationContext, entry)) return;
     await _runMutation(
       operationContext,
       failure: TerminalBrowserFailure.download,

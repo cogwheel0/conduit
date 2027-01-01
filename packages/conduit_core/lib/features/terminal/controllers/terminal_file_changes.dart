@@ -3,7 +3,7 @@ import 'dart:async';
 import '../models/terminal_models.dart';
 
 /// A change of a folder's files that its server has not answered yet: the entry at
-/// [from] goes, and [to] comes, in its place or where a new one belongs.
+/// [from] goes, and [to] comes.
 final class TerminalFileChange {
   TerminalFileChange({required this.folder, this.from, this.to});
 
@@ -20,12 +20,9 @@ final class TerminalFileChange {
     if (at >= 0) shown.removeAt(at);
     final to = this.to;
     if (to == null || shown.any((entry) => entry.path == to.path)) return shown;
-    if (from != null) return at < 0 ? shown : (shown..insert(at, to));
-    final name = to.name.toLowerCase();
-    final next = shown.indexWhere(
-      (entry) =>
-          !entry.isDirectory || entry.name.toLowerCase().compareTo(name) > 0,
-    );
+    if (from != null && at < 0) return shown;
+    // Open Terminal's own order: by name, files and folders alike.
+    final next = shown.indexWhere((entry) => entry.name.compareTo(to.name) > 0);
     return shown..insert(next < 0 ? shown.length : next, to);
   }
 }

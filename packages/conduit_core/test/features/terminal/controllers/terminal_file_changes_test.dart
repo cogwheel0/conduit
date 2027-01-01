@@ -38,7 +38,7 @@ void main() {
       <String, (Future<void> Function(), List<String>, TerminalBrowserFailure)>{
         'a rename': (
           () => browser.renameEntry(here(), named('tides.md'), 'ebb.md'),
-          ['docs', 'site', 'ebb.md', 'watch.md'],
+          ['docs', 'ebb.md', 'site', 'watch.md'],
           TerminalBrowserFailure.rename,
         ),
         'a delete': (
@@ -47,8 +47,8 @@ void main() {
           TerminalBrowserFailure.delete,
         ),
         'a new folder': (
-          () => browser.createFolder(here(), 'logs'),
-          ['docs', 'logs', 'site', 'tides.md', 'watch.md'],
+          () => browser.createFolder(here(), 'Logs'),
+          ['Logs', 'docs', 'site', 'tides.md', 'watch.md'],
           TerminalBrowserFailure.createFolder,
         ),
       };
@@ -115,6 +115,33 @@ void main() {
       }
     },
   );
+
+  test('a file still being renamed is read and downloaded once it is '
+      'there', () async {
+    for (final refused in [false, true]) {
+      service.asked.clear();
+      final rename = browser.renameEntry(here(), named('tides.md'), 'ebb.md');
+      final ebb = named('ebb.md');
+      final (read, downloaded) = (
+        browser.readEntry(here(), ebb),
+        browser.downloadEntry(here(), ebb),
+      );
+      await pumpEventQueue();
+      check(service.asked).deepEquals(['move tides.md']);
+      await service.answer(refused: refused);
+      await rename;
+      if (!refused) {
+        await service.answer(refused: true);
+        await service.answer(refused: true);
+      }
+      await (read, downloaded).wait;
+      check(service.asked).deepEquals([
+        'move tides.md',
+        if (!refused) ...['read ebb.md', 'download ebb.md'],
+      ]);
+      await browser.reload();
+    }
+  });
 
   test('a folder still being made is opened once it is there', () async {
     final made = browser.createFolder(here(), 'logs');
@@ -184,6 +211,20 @@ final class _Service extends Mock implements TerminalService {
     String path, {
     required String sessionScopeId,
   }) async {}
+
+  @override
+  Future<TerminalFileReadResult> readFile(
+    TerminalServerInfo server,
+    String path, {
+    required String sessionScopeId,
+  }) => _ask('read', path).then((_) => throw StateError('not read here'));
+
+  @override
+  Future<TerminalDownloadedFile> downloadFile(
+    TerminalServerInfo server,
+    String path, {
+    required String sessionScopeId,
+  }) => _ask('download', path).then((_) => throw StateError('not read here'));
 
   @override
   Future<void> moveEntry(

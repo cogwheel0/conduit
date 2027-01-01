@@ -229,6 +229,9 @@ impl FilesView {
     /// Starts on `cwd` of the terminal `handle` names, or goes on in the folder
     /// shown where the page's terminal was attached again.
     pub fn open(&mut self, handle: String, cwd: String, cx: &mut Context<Self>) {
+        if self.handle.as_ref() != Some(&handle) {
+            self.forget_changes();
+        }
         self.handle = Some(handle);
         self.handle_gone = false;
         self.home = as_dir(&cwd);
@@ -259,6 +262,7 @@ impl FilesView {
         self.handle = None;
         self.entries.clear();
         self.listed.clear();
+        self.forget_changes();
         self.loading = false;
         self.failed = true;
         cx.notify();

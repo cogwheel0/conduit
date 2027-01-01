@@ -536,6 +536,22 @@ fn a_change_shows_at_once_and_goes_back_where_it_is_refused(cx: &mut gpui_kit::T
     vcx.run_until_parked();
     assert_eq!((shown(vcx).as_str(), calls() - before), ("docs a m", 1));
 
+    // Attached again, the files are as listed, whatever the last terminal was asked; what
+    // waited there is not asked any more.
+    let before = calls();
+    let held = daemon.hold_one::<methods::TerminalFileAction>(0);
+    ask(Move, "a", Some("z"), vcx);
+    ask(Move, "m", Some("a"), vcx);
+    files.update(vcx, |f, cx| {
+        f.lost(cx);
+        f.open("0.h2".into(), "/srv".into(), cx)
+    });
+    vcx.run_until_parked();
+    assert_eq!((shown(vcx).as_str(), calls() - before), ("docs a m", 1));
+    held.release();
+    vcx.run_until_parked();
+    assert_eq!((shown(vcx).as_str(), calls() - before), ("docs a m", 1));
+
     // Made, it stays so where the folder can't be read after it.
     daemon.returns::<methods::TerminalFileAction>(conduit_protocol::OkResult { ok: true });
     daemon

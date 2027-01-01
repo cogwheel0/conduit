@@ -38,6 +38,13 @@ impl FilesView {
         }
     }
 
+    /// Another terminal is shown, or none: what the last one was asked for is none of
+    /// its files, and nothing waits for it.
+    pub(super) fn forget_changes(&mut self) {
+        self.changes.clear();
+        self.last_change = None;
+    }
+
     /// Whether the entry at `path` is only on its way: it can't be opened or changed.
     pub(super) fn is_coming(&self, path: &str) -> bool {
         let to = |c: &Change| c.to.as_ref().is_some_and(|to| to.path == path);
@@ -115,7 +122,8 @@ impl FilesView {
                 let _ = before.await;
             }
             let goes = this.update(cx, |f, cx| {
-                began.lasts(cx) && !f.changes.iter().any(|c| c.id == id && c.off)
+                let here = f.handle.as_ref() == Some(&handle);
+                here && began.lasts(cx) && !f.changes.iter().any(|c| c.id == id && c.off)
             });
             let result = match goes {
                 Ok(true) => {
