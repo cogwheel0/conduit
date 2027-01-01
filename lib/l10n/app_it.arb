@@ -4102,6 +4102,7 @@
   "chatBranchMessageMissing": "Quella versione non è più disponibile.",
   "chatForkOffline": "Connettiti a internet per creare un ramo di questa chat.",
   "chatForkForbidden": "Il tuo account non può creare rami delle chat.",
+  "chatDuplicateForbidden": "Il tuo account non può duplicare le chat.",
   "chatForkSourceMissing": "Il server non ha più questa chat.",
   "chatForkUnsupported": "Questo server non può creare rami delle chat.",
   "chatForkFailed": "Impossibile creare un ramo di questa chat. Riprova.",

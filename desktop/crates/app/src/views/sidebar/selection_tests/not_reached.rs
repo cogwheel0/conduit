@@ -70,6 +70,8 @@ fn a_failed_duplicate_says_whether_the_server_was_reached(cx: &mut TestAppContex
     let daemon = FakeDaemon::new();
     let (stores, view, vcx) = bench_on(daemon.clone(), cx);
     let l10n = L10n::new("en");
+    let words = l10n.answer_error_server_says("Harbour", "No copies here.");
+    let refused = format!("{}\n{words}", l10n.hermes_continue_in_copy_failed());
     for (code, reason, said) in [
         (
             "net.connectionFailed",
@@ -86,8 +88,18 @@ fn a_failed_duplicate_says_whether_the_server_was_reached(cx: &mut TestAppContex
             "",
             l10n.desktop_couldnt_reach_server(),
         ),
-        ("net.offline", "offline", l10n.libre_chat_copy_failed()),
-        ("net.serverError", "", l10n.libre_chat_copy_failed()),
+        (
+            "net.offline",
+            "offline",
+            l10n.hermes_continue_in_copy_failed(),
+        ),
+        ("net.serverError", "", l10n.hermes_continue_in_copy_failed()),
+        ("net.serverError", "forkFailed", refused),
+        (
+            "rpc.unauthorized",
+            "forkForbidden",
+            l10n.chat_duplicate_forbidden(),
+        ),
         (
             "resource.conflict",
             "responseRunning",
@@ -97,6 +109,10 @@ fn a_failed_duplicate_says_whether_the_server_was_reached(cx: &mut TestAppContex
         let mut error = conduit_daemon::protocol::error(code, "x");
         if !reason.is_empty() {
             error.args.insert("reason".into(), reason.into());
+        }
+        if (code, reason) == ("net.serverError", "forkFailed") {
+            error.args.insert("name".into(), "Harbour".into());
+            error.args.insert("detail".into(), "No copies here.".into());
         }
         stores.toasts.update(vcx, |t, _| t.toasts.clear());
         daemon.once::<methods::ChatsClone>(Err(error));

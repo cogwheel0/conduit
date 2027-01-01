@@ -55,6 +55,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
     show LibreChatApiException, LibreChatSessionExpiredException;
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart'
     show LibreChatSyncEngine;
+import 'package:conduit_core/services/server_said.dart';
 import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
@@ -181,6 +182,7 @@ export 'answer_presentations.dart' show answerModelNameOf;
 import 'folder_summaries.dart';
 import 'librechat_copy_error.dart';
 import 'openwebui_answers.dart';
+import 'server_said_args.dart';
 export 'folder_summaries.dart';
 import 'block_parser_worker.dart';
 import 'chat_pictures.dart';
@@ -2190,7 +2192,7 @@ final class ChatsService {
       ChatBranchFailure.forkUnsupported => ConduitErrorCodes.unsupported,
       ChatBranchFailure.forkFailed => ConduitErrorCodes.serverError,
     },
-    args: <String, String>{'reason': error.reason.name},
+    args: <String, String>{'reason': error.reason.name, ...saidArgs(error.said)},
     debugMessage: 'the branch operation was refused: ${error.reason.name}',
   );
 
@@ -3077,6 +3079,7 @@ final class ChatsService {
       } on Object catch (error) {
         throw RpcError(
           code: failedOrNotReachedCode(error),
+          args: saidArgs(serverSaid(error)),
           debugMessage: 'the link could not be made: $error',
         );
       }
@@ -3112,7 +3115,7 @@ final class ChatsService {
         if (request.audience != null) {
           throw RpcError(
             code: failedOrNotReachedCode(error),
-            args: unconfirmedAccess(error),
+            args: {...unconfirmedAccess(error), ...saidArgs(serverSaid(error))},
             debugMessage: 'who may open the chat could not be changed: $error',
           );
         }
@@ -3221,6 +3224,7 @@ final class ChatsService {
     } on Object catch (error) {
       throw RpcError(
         code: failedOrNotReachedCode(error),
+        args: saidArgs(serverSaid(error)),
         debugMessage: 'the link could not be deleted: $error',
       );
     }

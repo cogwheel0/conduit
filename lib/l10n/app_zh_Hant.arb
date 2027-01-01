@@ -4102,6 +4102,7 @@
   "chatBranchMessageMissing": "該版本已無法使用。",
   "chatForkOffline": "請連線後再為此聊天建立分支。",
   "chatForkForbidden": "你的帳戶無法為聊天建立分支。",
+  "chatDuplicateForbidden": "你的帳戶無法複製對話。",
   "chatForkSourceMissing": "伺服器上已沒有此聊天。",
   "chatForkUnsupported": "此伺服器無法為聊天建立分支。",
   "chatForkFailed": "無法為此聊天建立分支，請再試一次。",

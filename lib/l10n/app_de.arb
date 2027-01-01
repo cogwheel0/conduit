@@ -4102,6 +4102,7 @@
   "chatBranchMessageMissing": "Diese Version ist nicht mehr verfügbar.",
   "chatForkOffline": "Geh online, um diesen Chat abzuzweigen.",
   "chatForkForbidden": "Dein Konto kann keine Chats abzweigen.",
+  "chatDuplicateForbidden": "Dein Konto kann keine Chats duplizieren.",
   "chatForkSourceMissing": "Der Server hat diesen Chat nicht mehr.",
   "chatForkUnsupported": "Dieser Server kann keine Chats abzweigen.",
   "chatForkFailed": "Der Chat konnte nicht abgezweigt werden. Versuche es erneut.",

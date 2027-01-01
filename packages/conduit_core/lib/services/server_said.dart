@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:conduit_core/error/error_parser.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show
@@ -6,6 +8,8 @@ import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
         invisibleCharacters,
         kMaxAnswerServerWords,
         withoutKeys;
+import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
+    show ChatBranchException;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart'
     show libreChatFailureCode;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
@@ -137,6 +141,7 @@ void keepServerSaid(DioException error, ServerSaid? Function(String?) said) {
 ServerSaid? serverSaid(Object error) => switch (error) {
   DioException(:final response?) => response.extra[_kept] as ServerSaid?,
   KnowledgeUploadRefused(:final said) => said,
+  ChatBranchException(:final said) => said,
   LibreChatApiException(said: true, :final message, :final sent) =>
     serverSaidIn(message, name: 'LibreChat', secrets: sent),
   _ => null,
@@ -171,9 +176,19 @@ const _trueOfAnyRequest = {
 };
 
 String? _reasonIn(Response<dynamic> response, DioException error) =>
-    switch (response.data) {
+    switch (_decoded(response.data)) {
       {'detail': final String detail} => detail,
       final Object data when data is Map || data is String =>
         ErrorParser().parseErrorResponse(data).message,
       _ => null,
     };
+
+/// [data], read where the request asked for its bytes: as JSON, or not at all.
+Object? _decoded(Object? data) {
+  if (data is! List<int>) return data;
+  try {
+    return jsonDecode(utf8.decode(data, allowMalformed: true));
+  } on FormatException {
+    return null;
+  }
+}

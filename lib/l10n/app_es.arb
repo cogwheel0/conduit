@@ -4102,6 +4102,7 @@
   "chatBranchMessageMissing": "Esa versión ya no está disponible.",
   "chatForkOffline": "Conéctate a internet para bifurcar este chat.",
   "chatForkForbidden": "Tu cuenta no puede bifurcar chats.",
+  "chatDuplicateForbidden": "Tu cuenta no puede duplicar chats.",
   "chatForkSourceMissing": "El servidor ya no tiene este chat.",
   "chatForkUnsupported": "Este servidor no puede bifurcar chats.",
   "chatForkFailed": "No se pudo bifurcar este chat. Inténtalo de nuevo.",

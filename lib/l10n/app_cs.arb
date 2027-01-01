@@ -6251,6 +6251,7 @@
   "chatBranchMessageMissing": "Tato verze už není dostupná.",
   "chatForkOffline": "Pro rozvětvení tohoto chatu se připojte k internetu.",
   "chatForkForbidden": "Váš účet nemůže rozvětvovat chaty.",
+  "chatDuplicateForbidden": "Váš účet nemůže duplikovat chaty.",
   "chatForkSourceMissing": "Server už tento chat nemá.",
   "chatForkUnsupported": "Tento server nemůže rozvětvovat chaty.",
   "chatForkFailed": "Chat se nepodařilo rozvětvit. Zkuste to znovu.",

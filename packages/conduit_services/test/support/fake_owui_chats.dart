@@ -173,6 +173,10 @@ final class FakeOwuiChats {
   Completer<void>? holdChatDeletes;
   Completer<void> chatDeleteAsked = Completer<void>();
 
+  /// While set, a copy of a chat, a branch, its link and Compact are refused with
+  /// it, as 400.
+  Map<String, dynamic>? actionRefusal;
+
   /// Chats whose delete is refused, as Open WebUI refuses it to an account that
   /// has no right to delete chats.
   final refusedChatDeletes = <String>{};
@@ -877,6 +881,14 @@ final class FakeOwuiChats {
     if (!post && path == '/api/v1/chats/archived/count') {
       await request.drain<void>();
       return json(stored.values.where((row) => row['archived'] == true).length);
+    }
+    if (actionRefusal case final refused?
+        when request.method != 'GET' &&
+            RegExp(
+              r'^/api/v1/chats/[^/]+/(clone|fork|share|compact)$',
+            ).hasMatch(path)) {
+      await request.drain<void>();
+      return json(refused, 400);
     }
     // A shared chat's link, read as Open WebUI's `/s/{id}` page reads it.
     final share = RegExp(r'^/api/v1/chats/share/([^/]+)$').firstMatch(path);
