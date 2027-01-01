@@ -125,6 +125,8 @@ void main() {
     final requests = <String>[];
     owui.onRequest = (request) {
       if (request == 'GET /last') return last.complete();
+      // The live connection tries again by itself, at any time.
+      if (request.contains('/ws/')) return;
       requests.add(request);
       if (request != 'GET /health' || asked.isCompleted) return;
       owui
