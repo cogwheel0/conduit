@@ -67,6 +67,10 @@ impl NotePane {
             self.settle(cx);
             return;
         }
+        // What becomes of the words is said once the dictation has ended.
+        if self.refused_in_run.is_some() {
+            return;
+        }
         if self.saving_rev.is_some() {
             self.save_again = true;
             return;
@@ -120,7 +124,12 @@ impl NotePane {
                     self.recovered = true;
                 }
                 self.follow_id(&detail.summary.id, cx);
-                self.copy.named(&detail);
+                // With the title alone saved, the note's text is still the other one.
+                if self.copy.holds_shown && ops == self.saved_ops {
+                    self.copy.named_while_written(&detail, true);
+                } else {
+                    self.copy.named(&detail);
+                }
                 self.saved_ops = ops;
                 self.saved_title = title;
                 // Files the stored page gained meanwhile (a recording
@@ -205,6 +214,11 @@ impl NotePane {
     /// The account may not read the note any more: it closes, unless it holds words
     /// that are saved nowhere.
     pub(super) fn read_refused(&mut self, error: String, cx: &mut Context<Self>) {
+        if self.run.is_some() {
+            self.refused_in_run = Some((error, self.page_asked));
+            self.dictation.update(cx, |d, cx| d.stop(cx));
+            return;
+        }
         if self.dirty(cx) {
             self.refuse(Refusal::ReadOnly, cx);
         } else {

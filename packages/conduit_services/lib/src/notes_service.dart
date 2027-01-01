@@ -166,17 +166,15 @@ final class NotesService {
 
   /// [_access] as far as it is known, for a note that is stored here: it waits for
   /// no server. What sharing is allowed is told once it is ([_announceChanges]).
-  _Access _accessKnown() => (
-    accountId: _container.read(currentUserProvider2)?.id,
-    sharing:
-        _container
-            .read(workspaceCapabilitiesProvider)
-            .value
-            ?.notes
-            .section
-            .share ??
-        false,
-  );
+  _Access _accessKnown() {
+    final caps = settledServerAnswer(
+      _container.read(workspaceCapabilitiesProvider),
+    );
+    return (
+      accountId: _container.read(currentUserProvider2)?.id,
+      sharing: caps?.notes.section.share ?? false,
+    );
+  }
 
   /// The notes that are conflict copies. The flag is the row's; the core's
   /// `Note` does not carry it.
@@ -317,11 +315,10 @@ final class NotesService {
   final Set<(String?, String)> _askFirst = <(String?, String)>{};
 
   /// Notes being read behind their stored copy ([_readBehind]).
-  final Map<(String?, String), Future<void>> _behind =
-      <(String?, String), Future<void>>{};
+  final _behind = <(Object, String), Future<void>>{};
 
   /// What the windows show meanwhile of each of those ([_said]).
-  final _shownBehind = <(String?, String), String>{};
+  final _shownBehind = <(Object, String), String>{};
 
   /// Not on this device, and its server can't be asked: not a missing note.
   static RpcError _notReached(String id) => RpcError(
