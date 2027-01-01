@@ -124,7 +124,9 @@ impl HermesAdminStore {
                             Some(Loaded::Ready(list)) => {
                                 (s.jobs_leaving).back(&id, &mut list.jobs, |job| &job.id);
                             }
-                            _ => s.jobs_leaving.gone(&id),
+                            _ => {
+                                s.jobs_leaving.gone(&id);
+                            }
                         }
                         s.changed(cx);
                         let text = cx.l10n().delete_refused(&name);

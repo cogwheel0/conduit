@@ -2310,6 +2310,10 @@
   "workspaceDenied": "您沒有權限管理工作區的這個部分。",
   "workspaceUnsupported": "此伺服器不支援工作區管理。",
   "workspaceLoadFailed": "無法載入工作區。",
+  "workspaceModelKnowledgeUnread": "無法載入知識庫。",
+  "workspaceModelSkillsUnread": "無法載入技能。",
+  "workspaceModelFiltersUnread": "無法載入篩選器。",
+  "workspaceModelActionsUnread": "無法載入動作。",
   "workspaceRetry": "重試",
   "workspaceSearchHint": "搜尋工作區資源",
   "workspaceLoadMore": "載入更多",
@@ -3033,10 +3037,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "此版本快照將被移除。此動作無法復原。",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "版本已刪除",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "無法刪除目前上線的正式版本。",
   "@workspacePromptHistoryDeleteProduction": {

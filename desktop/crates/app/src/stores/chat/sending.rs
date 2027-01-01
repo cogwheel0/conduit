@@ -265,9 +265,44 @@ impl ChatStore {
             })
     }
 
+    /// Whether the live answer is one whose question isn't here: another device asked, and
+    /// the news of the answer came first. It is drawn once the chat is read again, with
+    /// its question, or without one if it has none.
+    pub fn lacks_question(&self) -> bool {
+        let read = self.live.as_ref().and_then(|live| live.question_by);
+        read.is_some_and(|read| self.shown_read < read)
+    }
+
+    /// [`Self::lacks_question`] of an answer that has no row in the stored chat, which is
+    /// read again for it once.
+    pub(super) fn awaits_question(&mut self, cx: &mut Context<Self>) -> bool {
+        let asked = self.asked_here() || self.pending.is_some();
+        let is_there = self
+            .messages()
+            .last()
+            .is_none_or(|last| last.role == "user");
+        if asked || is_there {
+            self.question_unread();
+        } else if let Some(live) = self.live.as_mut()
+            && live.question_by.is_none()
+            && live.replaces.is_none()
+        {
+            live.question_by = Some(self.generation + 1);
+            self.fetch(cx);
+        }
+        self.lacks_question()
+    }
+
+    /// The question of the live answer isn't waited for: the answer is drawn.
+    pub(super) fn question_unread(&mut self) {
+        if let Some(live) = self.live.as_mut() {
+            live.question_by = Some(0);
+        }
+    }
+
     /// The row of the answer being written, or on its way.
     pub fn answer_written(&self) -> Option<String> {
-        if !self.is_streaming() {
+        if !self.is_streaming() || self.lacks_question() {
             return None;
         }
         let writes = |row: &Row| match row {

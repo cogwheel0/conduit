@@ -2310,6 +2310,10 @@
   "workspaceDenied": "Non hai il permesso di gestire questa sezione dell'area di lavoro.",
   "workspaceUnsupported": "Questo server non supporta la gestione dell'area di lavoro.",
   "workspaceLoadFailed": "Impossibile caricare l'area di lavoro.",
+  "workspaceModelKnowledgeUnread": "Impossibile caricare la conoscenza.",
+  "workspaceModelSkillsUnread": "Impossibile caricare le skill.",
+  "workspaceModelFiltersUnread": "Impossibile caricare i filtri.",
+  "workspaceModelActionsUnread": "Impossibile caricare le azioni.",
   "workspaceRetry": "Riprova",
   "workspaceSearchHint": "Cerca nelle risorse dell'area di lavoro",
   "workspaceLoadMore": "Carica altro",
@@ -3033,10 +3037,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Questa istantanea della versione verrà rimossa. L'operazione non può essere annullata.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Versione eliminata",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "La versione di produzione attiva non può essere eliminata.",
   "@workspacePromptHistoryDeleteProduction": {

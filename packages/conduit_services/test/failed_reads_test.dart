@@ -293,6 +293,22 @@ void main() {
     });
   });
 
+  test("a model's choices fail where the base models are refused, too", () {
+    fakeAsync((time) {
+      const refused = ApiError.authorization(statusCode: 403);
+      final container = containerOf(overrides: [
+        workspaceBaseModelsProvider.overrideWith((ref) async => throw refused),
+        workspaceKnowledgeProvider.overrideWith(_NoKnowledge.new),
+        workspaceToolsProvider.overrideWith(_OneTool.new),
+        workspaceSkillsProvider.overrideWith(_NoSkills.new),
+        workspaceFunctionsProvider.overrideWith((ref) async => const []),
+      ]);
+      final end = ended(WorkspaceService(container).modelOptions());
+      time.elapse(moment);
+      expect(end(), same(refused));
+    });
+  });
+
   test("a model is pinned after the account's settings couldn't be read: they "
       'are asked for again', () {
     for (final listed in [true, false]) {

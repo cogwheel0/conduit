@@ -721,7 +721,7 @@ NativeSheetDetailConfig buildWorkspaceKnowledgeFormPage(
               if (files == null && filesFailed)
                 NativeSheetItemConfig(
                   id: _knowledgeRow('attach-retry', key, extra),
-                  title: l10n.workspaceLoadFailed,
+                  title: l10n.workspaceKnowledgeFilesLoadFailed,
                   subtitle: l10n.workspaceRetry,
                   sfSymbol: 'exclamationmark.triangle',
                   showsDisclosure: false,

@@ -10,6 +10,7 @@ import 'package:conduit_core/features/workspace/providers/workspace_capabilities
 import 'package:conduit_core/features/workspace/providers/workspace_providers.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
 import 'package:conduit_core/navigation/routes.dart' show WorkspaceSection;
+import 'package:conduit_core/providers/unanswered_deletes.dart';
 import 'package:conduit_core/features/workspace/models/workspace_clone.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:dio/dio.dart';
@@ -70,6 +71,8 @@ final class WorkspacePromptEditor {
 
   /// The version history, as its page last read it.
   List<WorkspacePromptHistoryEntry>? history;
+  final leavingVersions =
+      UnansweredDeletes<String, WorkspacePromptHistoryEntry>((it) => it.id);
   int historyPage = 0;
   bool historyHasMore = false;
   bool historyLoading = false;
@@ -897,7 +900,10 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
       }
     } else {
       editor
-        ..history = [if (!reset) ...?editor.history, ...entries]
+        ..history = editor.leavingVersions.left([
+          if (!reset) ...?editor.history,
+          ...entries,
+        ])
         ..historyPage = page
         ..historyHasMore = entries.length >= workspacePromptHistoryPageSize;
     }
@@ -1408,55 +1414,36 @@ class WorkspacePromptSettingsPages extends SettingsPageModule {
     final entry = _entry(editor, versionId);
     if (summary == null || entry == null || !editor.writeAccess) return;
     if (versionId == editor.versionId) return;
-    editor
-      ..busy = true
-      ..versionFailure = null;
-    await _applyVersion(l10n, editor, entry);
-    // Checked with no await before the request: another account may have
-    // signed in while the page was drawn busy.
-    if (!_current(editor)) return;
-    Object? failed;
-    try {
-      await _notifier.deleteHistoryEntry(summary.id, versionId);
-    } catch (error, stackTrace) {
-      failed = error;
-      DebugLogger.error(
-        'workspace-prompt-version-delete-failed',
-        scope: 'settings/workspace',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-    if (!_current(editor)) return;
-    editor.busy = false;
-    if (failed != null) {
-      _say(editor, l10n.workspacePromptSaveFailed);
-      editor.versionFailure = (
-        versionId: versionId,
-        text: l10n.workspacePromptSaveFailed,
-      );
-      await _applyVersion(l10n, editor, entry);
-      if (!_current(editor)) return;
-      await _applyEditor(l10n, editor, withPages: false);
-      return;
-    }
-    editor.history = [
-      for (final candidate
-          in editor.history ?? const <WorkspacePromptHistoryEntry>[])
-        if (candidate.id != versionId) candidate,
-    ];
-    _say(editor, l10n.workspacePromptHistoryDeleted, error: false);
-    await _applyHistory(l10n, editor);
-    if (!_current(editor)) return;
-    // The server's pages moved up by one: read them again from the first,
-    // so Load More does not skip the version that moved into it.
-    if (editor.historyHasMore) {
-      unawaited(_loadHistory(editor, reset: true, restart: true));
-    }
-    await _applyEditor(l10n, editor, withPages: false);
-    if (!_current(editor)) return;
-    await _surface.closeDetail(
-      workspacePromptVersionPageId(editor.key, versionId),
+    if (editor.busy || !_current(editor)) return;
+    final session = editor.session!;
+    final leaving = editor.leavingVersions;
+    final deletion = leaving.press(
+      versionId,
+      send: () => _notifier.deleteHistoryEntry(summary.id, versionId),
+      shows: () {
+        final entries = editor.history;
+        if (entries == null || !_current(editor)) return;
+        editor.history = leaving.left(leaving.back(versionId, entries));
+        unawaited(_applyHistory(l10n, editor));
+      },
+    );
+    unawaited(
+      deletion.then<void>((_) {
+        // The server's pages moved up by one: read them again from the first,
+        // so Load More does not skip the version that moved into it.
+        if (_current(editor) && editor.historyHasMore) {
+          unawaited(_loadHistory(editor, reset: true, restart: true));
+        }
+      }, onError: (Object _) {}),
+    );
+    await closeDeletedItem(
+      _surface,
+      l10n,
+      pageId: workspacePromptVersionPageId(editor.key, versionId),
+      name: entry.commitMessage ?? '',
+      id: l10n.workspacePromptHistoryCommitFallback,
+      deletion: deletion,
+      stillIn: () => session.isCurrent(_ref),
     );
   }
 

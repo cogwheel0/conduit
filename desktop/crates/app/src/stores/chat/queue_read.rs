@@ -39,12 +39,26 @@ impl ChatStore {
         self.is_streaming() && !self.writes() && !self.queue.stop && self.queue.answering
     }
 
+    /// Another device's answer runs that the daemon only told of: the chat is not read
+    /// for it yet.
+    pub fn told_of(&self) -> bool {
+        self.told && self.queue.stop && !self.is_streaming()
+    }
+
+    /// Stop stops something.
+    pub fn stoppable(&self) -> bool {
+        self.told_of() || self.is_streaming() && !self.answer_waits()
+    }
+
     pub(super) fn set_queue(&mut self, queue: QueueState, cx: &mut Context<Self>) {
         if queue.chat_id != self.chat_id {
             return;
         }
         self.queue_told += 1;
         self.queue_idle &= !queue.answering;
+        if !queue.answering || !self.queue.answering {
+            self.told = queue.answering && !self.is_streaming();
+        }
         if queue != self.queue {
             self.queue = queue;
             self.drop_undo_of_queued();

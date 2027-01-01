@@ -146,9 +146,13 @@ fn other_names_are_asked_for_alone(cx: &mut TestAppContext) {
     first.chat.as_mut().unwrap().has_older = true;
     daemon.returns::<methods::ChatsGet>(first);
     let (store, _) = open(&daemon, "c1", cx);
-    let reads = daemon.calls::<methods::ChatsGet>().len();
     store.update(cx, |s, cx| {
         s.on_event(&turn_started("a2", &["b2"]), cx);
+    });
+    cx.run_until_parked();
+    // Not counting the one for this answer's question.
+    let reads = daemon.calls::<methods::ChatsGet>().len();
+    store.update(cx, |s, cx| {
         for _ in 0..2 {
             s.on_event(&Event::ModelsChanged, cx);
         }

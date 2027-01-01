@@ -4459,6 +4459,10 @@
   "workspaceDenied": "Nemáte oprávnenie spravovať túto časť pracovného priestoru.",
   "workspaceUnsupported": "Tento server nepodporuje správu pracovného priestoru.",
   "workspaceLoadFailed": "Pracovný priestor sa nepodarilo načítať.",
+  "workspaceModelKnowledgeUnread": "Znalosti sa nepodarilo načítať.",
+  "workspaceModelSkillsUnread": "Zručnosti sa nepodarilo načítať.",
+  "workspaceModelFiltersUnread": "Filtre sa nepodarilo načítať.",
+  "workspaceModelActionsUnread": "Akcie sa nepodarilo načítať.",
   "workspaceRetry": "Skúsiť znova",
   "workspaceSearchHint": "Hľadať v prostriedkoch pracovného priestoru",
   "workspaceLoadMore": "Načítať ďalšie",
@@ -5182,10 +5186,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Táto snímka verzie sa odstráni. Túto akciu nie je možné vrátiť späť.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Verzia bola odstránená",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Aktívnu produkčnú verziu nie je možné odstrániť.",
   "@workspacePromptHistoryDeleteProduction": {

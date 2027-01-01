@@ -1037,7 +1037,7 @@ void main() {
       );
       await rig.open(_model1);
       final retry = _modelRow('base-retry', _model1Key);
-      check(rig.row(_model1, retry)).isNotNull();
+      check(rig.row(_model1, retry)?.title).equals('Unable to load models.');
       check(rig.row(_model1, _modelRow('base', _model1Key))!.disabled).isTrue();
 
       offline = false;
@@ -1046,6 +1046,22 @@ void main() {
       check(rig.row(_model1, retry)).isNull();
       check(rig.row(_model1, _modelRow('base', _model1Key))!.disabled)
           .isFalse();
+    });
+
+    testWidgets('a base model the account may not use stays the chosen one', (
+      tester,
+    ) async {
+      final rig = await pump(
+        tester,
+        modelDetails: {'model-1': _writableModel()},
+        baseModels: () async => const [
+          WorkspaceRelationshipOption(id: 'base-2', label: 'Two'),
+        ],
+      );
+      await rig.open(_model1);
+      final base = rig.row(_model1, _modelRow('base', _model1Key))!;
+      check(base.value).equals('base-1');
+      check(base.options.map((option) => option.id)).contains('base-1');
     });
 
     testWidgets("an editor kept from another account is not shown to the "
@@ -1966,7 +1982,8 @@ void main() {
           await rig.settle(changing);
 
           check(rig.surface.drawn.skip(before)).isEmpty();
-          check(rig.closed).not((it) => it.contains(version));
+          // A deleted one closes as it is asked for.
+          check(rig.closed).deepEquals([if (action == 'delete') version]);
         });
       }
 
@@ -2075,6 +2092,29 @@ void main() {
         check(rig.page(version).announcement)
             .equals(_l10n.workspacePromptSaveFailed);
         check(rig.titles(version)).contains(_l10n.workspacePromptSaveFailed);
+      });
+
+      testWidgets('a deleted version is gone at once, and back in its place '
+          'where that is refused', (tester) async {
+        final prompts = _Prompts()..versions = versions;
+        final rig = await pump(
+          tester,
+          prompts: prompts,
+          promptDetails: {'prompt-1': _prompt()},
+        );
+        final version = workspacePromptVersionPageId(_prompt1Key, 'v1');
+        await rig.open(_prompt1);
+        await rig.open(history);
+        await rig.open(version);
+        final request = prompts.versionGate = Completer<void>();
+        await rig.change(_promptRow('version-delete', _prompt1Key, 'v1'));
+        check(rig.titles(history)).deepEquals(['Now']);
+        check(rig.closed).deepEquals([version]);
+
+        request.completeError(StateError('refused'));
+        await tester.pumpAndSettle();
+        check(rig.titles(history)).deepEquals(['Now', 'First']);
+        check(rig.surface.said).deepEquals([_l10n.deleteRefused('First')]);
       });
 
       testWidgets('a deleted version brings in the one after the page', (

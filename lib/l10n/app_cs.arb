@@ -4459,6 +4459,10 @@
   "workspaceDenied": "Nemáte oprávnění spravovat tuto část pracovního prostoru.",
   "workspaceUnsupported": "Tento server nepodporuje správu pracovního prostoru.",
   "workspaceLoadFailed": "Pracovní prostor se nepodařilo načíst.",
+  "workspaceModelKnowledgeUnread": "Znalosti se nepodařilo načíst.",
+  "workspaceModelSkillsUnread": "Dovednosti se nepodařilo načíst.",
+  "workspaceModelFiltersUnread": "Filtry se nepodařilo načíst.",
+  "workspaceModelActionsUnread": "Akce se nepodařilo načíst.",
   "workspaceRetry": "Zkusit znovu",
   "workspaceSearchHint": "Hledat v prostředcích pracovního prostoru",
   "workspaceLoadMore": "Načíst další",
@@ -5182,10 +5186,6 @@
   "workspacePromptHistoryDeleteConfirmMessage": "Tento snímek verze bude odstraněn. Tuto akci nelze vrátit zpět.",
   "@workspacePromptHistoryDeleteConfirmMessage": {
     "description": "Confirmation dialog body for deleting a prompt version."
-  },
-  "workspacePromptHistoryDeleted": "Verze byla smazána",
-  "@workspacePromptHistoryDeleted": {
-    "description": "Confirmation that a prompt version was deleted."
   },
   "workspacePromptHistoryDeleteProduction": "Aktivní produkční verzi nelze smazat.",
   "@workspacePromptHistoryDeleteProduction": {
