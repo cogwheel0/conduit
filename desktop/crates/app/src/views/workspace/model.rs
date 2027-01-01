@@ -264,6 +264,8 @@ pub struct ModelEditor {
     drew_picture: std::cell::Cell<bool>,
     id_typed: bool,
     submitted: bool,
+    /// Counts the Saves refused for what is missing or wrong: each comes into view.
+    refusals: u64,
     saving: bool,
     failure: Option<String>,
     listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
@@ -375,6 +377,7 @@ impl ModelEditor {
             drew_picture: std::cell::Cell::new(false),
             id_typed: false,
             submitted: false,
+            refusals: 0,
             saving: false,
             failure: None,
             listed: Default::default(),
@@ -1016,6 +1019,7 @@ impl ItemEditor for ModelEditor {
         }
         self.submitted = true;
         if !self.valid(cx) {
+            self.refusals += 1;
             cx.notify();
             return;
         }
@@ -1093,6 +1097,8 @@ impl ItemEditor for ModelEditor {
 
 impl Render for ModelEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
+        let attempt = self.refusals;
         let t = cx.conduit().clone();
         let r = t.roles;
         let l = cx.l10n().clone();
@@ -1207,11 +1213,15 @@ impl Render for ModelEditor {
             cx,
         );
         let mut basics = vec![
-            forms::field(
+            forms::field_answered(
                 l.desktop_workspace_model_name(),
                 &self.name,
                 None,
-                name_error.map(Into::into),
+                forms::Answer {
+                    error: name_error.map(Into::into),
+                    attempt,
+                },
+                false,
                 window,
                 cx,
             )
@@ -1219,11 +1229,15 @@ impl Render for ModelEditor {
         ];
         if creating {
             basics.push(
-                forms::field(
+                forms::field_answered(
                     l.desktop_workspace_model_id_label(),
                     &self.model_id,
                     None,
-                    id_error.map(Into::into),
+                    forms::Answer {
+                        error: id_error.map(Into::into),
+                        attempt,
+                    },
+                    false,
                     window,
                     cx,
                 )
@@ -1242,8 +1256,9 @@ impl Render for ModelEditor {
         basics.push(forms::form_row(l.workspace_model_base_model(), base, cx).into_any_element());
         if let Some(e) = base_error {
             basics.push(
-                forms::group_footer(e, cx)
-                    .text_color(r.danger)
+                forms::part_error("model-base-error", e, attempt, cx)
+                    .px(px(12.))
+                    .pb(px(8.))
                     .into_any_element(),
             );
         }
@@ -1506,9 +1521,13 @@ impl Render for ModelEditor {
                         l.workspace_model_advanced_params(),
                         Textarea::new(&self.params),
                         params_error
-                            .map(SharedString::from)
-                            .or_else(|| Some(l.desktop_workspace_model_params_hint().into())),
+                            .is_none()
+                            .then(|| l.desktop_workspace_model_params_hint().into()),
                         cx,
+                    )
+                    .children(
+                        params_error
+                            .map(|e| forms::part_error("model-params-error", e, attempt, cx)),
                     )
                     .into_any_element(),
                     forms::field(
@@ -1541,10 +1560,14 @@ impl Render for ModelEditor {
                     editor::stacked_row(
                         l.desktop_workspace_model_builtin_tools(),
                         Textarea::new(&self.builtin_tools),
-                        builtin_error.map(SharedString::from).or_else(|| {
-                            Some(l.desktop_workspace_model_builtin_tools_hint().into())
-                        }),
+                        builtin_error
+                            .is_none()
+                            .then(|| l.desktop_workspace_model_builtin_tools_hint().into()),
                         cx,
+                    )
+                    .children(
+                        builtin_error
+                            .map(|e| forms::part_error("model-builtin-error", e, attempt, cx)),
                     )
                     .into_any_element(),
                 ],

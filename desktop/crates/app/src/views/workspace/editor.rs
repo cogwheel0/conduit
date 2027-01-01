@@ -700,53 +700,101 @@ mod tests {
         }
     }
 
-    /// What is missing in a new item, in a window too low for its form: in view on Save,
-    /// whichever end of the form it is at.
+    /// What is missing or wrong in an item, in a window too low for its form: in view on
+    /// Save, whichever end of the form it is at.
     #[gpui_kit::test]
     fn what_is_missing_comes_into_view(cx: &mut gpui_kit::TestAppContext) {
-        use super::super::EditorView::*;
+        use crate::stores::navigation::WorkspaceSection::*;
         use crate::views::sheet::bench::drawn;
-        use conduit_protocol::methods;
+        use conduit_protocol::{WorkspaceKind, methods};
         let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
         daemon.returns::<methods::WorkspaceCapabilities>(bench::manages_all());
-        let (pane, page) = vcx.add_window_view(|window, cx| {
-            WorkspacePane::new(stores.clone(), WorkspaceSection::Prompts, window, cx)
-        });
+        let options = serde_json::json!({"baseModels": [{"id": "base", "name": "Base"}]});
+        daemon.returns::<methods::WorkspaceModelOptions>(serde_json::from_value(options).unwrap());
+        let (pane, page) = vcx
+            .add_window_view(|window, cx| WorkspacePane::new(stores.clone(), Prompts, window, cx));
         page.simulate_resize(gpui_kit::size(px(800.), px(260.)));
         drawn(page);
+        let long = "Bring a map.\n".repeat(40);
+        let long = long.as_str();
+        let (part, field) = ("part-error", "field-refused");
         let mut missed = vec![];
-        for section in [WorkspaceSection::Prompts, WorkspaceSection::Skills] {
-            for (filled, place, down) in [
-                ("name", "part-error", 0.),
-                ("content", "field-refused", -4000.),
-            ] {
-                pane.update_in(page, |p, window, cx| {
-                    p.section = section;
-                    p.editors.remove(&section);
-                    p.open_now(section, None, window, cx);
-                    let words = "Bring a map.\n".repeat(if filled == "name" { 1 } else { 40 });
-                    match &p.editors[&section] {
-                        Prompt(e) => e.update(cx, |e, cx| e.set_field(filled, &words, window, cx)),
-                        Skill(e) => e.update(cx, |e, cx| e.set_field(filled, &words, window, cx)),
-                        _ => unreachable!(),
+        // A new item, or a saved one; what is typed; what is then said, and whether the
+        // form is at its end.
+        for (section, saved, typed, place, at_end) in [
+            (Prompts, None, [("name", "Trail"), ("", "")], part, false),
+            (Prompts, None, [("content", long), ("", "")], field, true),
+            (Skills, None, [("name", "Trail"), ("", "")], part, false),
+            (Skills, None, [("content", long), ("", "")], field, true),
+            (Tools, None, [("name", "Trail"), ("code", "")], part, false),
+            (Tools, None, [("code", long), ("", "")], field, true),
+            (Models, None, [("name", "Trail"), ("base", "")], part, false),
+            (Models, None, [("system", long), ("", "")], field, true),
+            (
+                Models,
+                Some(WorkspaceKind::Models),
+                [("params", "{"), ("", "")],
+                part,
+                false,
+            ),
+            (
+                Models,
+                Some(WorkspaceKind::Models),
+                [("builtin_tools", "{"), ("", "")],
+                part,
+                false,
+            ),
+            (
+                Knowledge,
+                Some(WorkspaceKind::Knowledge),
+                [("name", ""), ("", "")],
+                field,
+                true,
+            ),
+        ] {
+            if let Some(kind) = saved {
+                let item = serde_json::json!({"id": "trail", "name": "Trail"});
+                daemon.returns::<methods::WorkspaceGet>(bench::detail(kind, item));
+            }
+            pane.update_in(page, |p, window, cx| {
+                p.section = section;
+                p.editors.remove(&section);
+                p.open_now(section, saved.map(|_| "trail".into()), window, cx);
+            });
+            drawn(page);
+            pane.update_in(page, |p, window, cx| {
+                for (field, text) in typed {
+                    let editor = &p.editors[&section];
+                    set(editor, field, text, window, cx);
+                    if let (super::super::EditorView::Model(e), "base") = (editor, field) {
+                        let none = crate::actions::SettingsChoice {
+                            menu: "model-base".into(),
+                            value: text.into(),
+                        };
+                        e.update(cx, |e, cx| e.on_choice(&none, window, cx));
                     }
-                });
-                drawn(page);
-                page.simulate_event(gpui_kit::ScrollEvent {
-                    position: gpui_kit::point(px(780.), px(150.)),
-                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(down))),
-                    ..Default::default()
-                });
-                drawn(page);
-                pane.update_in(page, |p, window, cx| {
-                    p.editors[&section].clone().save(window, cx)
-                });
-                drawn(page);
-                let said = page.debug_bounds(place).expect(place);
-                let end = page.debug_bounds("workspace-editor-bar").unwrap().top();
-                if said.top() < px(0.) || said.bottom() > end {
-                    missed.push(format!("{section:?} {place}: {said:?} over {end:?}"));
                 }
+            });
+            drawn(page);
+            let down = if at_end { -4000. } else { 0. };
+            page.simulate_event(gpui_kit::ScrollEvent {
+                position: gpui_kit::point(px(780.), px(150.)),
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(down))),
+                ..Default::default()
+            });
+            drawn(page);
+            pane.update_in(page, |p, window, cx| {
+                p.editors[&section].clone().save(window, cx)
+            });
+            drawn(page);
+            let case = format!("{section:?}, {}", typed[0].0);
+            let Some(said) = page.debug_bounds(place) else {
+                missed.push(format!("{case}: nothing is said"));
+                continue;
+            };
+            let end = page.debug_bounds("workspace-editor-bar").unwrap().top();
+            if said.top() < px(0.) || said.bottom() > end {
+                missed.push(format!("{case}: {said:?} over {end:?}"));
             }
         }
         assert!(missed.is_empty(), "{missed:#?}");
@@ -966,14 +1014,23 @@ mod tests {
     }
 
     fn rename(editor: &super::super::EditorView, window: &mut Window, cx: &mut App) {
+        set(editor, "name", "Trail Guide", window, cx)
+    }
+
+    fn set(
+        editor: &super::super::EditorView,
+        field: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         use super::super::EditorView::*;
-        let name = "Trail Guide";
         match editor {
-            Model(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
-            Knowledge(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
-            Prompt(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
-            Tool(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
-            Skill(e) => e.update(cx, |e, cx| e.set_field("name", name, window, cx)),
+            Model(e) => e.update(cx, |e, cx| e.set_field(field, text, window, cx)),
+            Knowledge(e) => e.update(cx, |e, cx| e.set_field(field, text, window, cx)),
+            Prompt(e) => e.update(cx, |e, cx| e.set_field(field, text, window, cx)),
+            Tool(e) => e.update(cx, |e, cx| e.set_field(field, text, window, cx)),
+            Skill(e) => e.update(cx, |e, cx| e.set_field(field, text, window, cx)),
         }
     }
 

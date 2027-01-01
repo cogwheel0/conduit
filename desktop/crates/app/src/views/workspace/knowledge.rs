@@ -27,8 +27,8 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, AsyncApp, Context, ElementId, Entity, EventEmitter, ExternalPaths, FontWeight,
-    MouseButton, MouseDownEvent, PathPromptOptions, Role, SharedString, Subscription, Task,
-    WeakEntity, Window, div, px,
+    MouseButton, MouseDownEvent, PathPromptOptions, Role, ScrollHandle, SharedString, Subscription,
+    Task, WeakEntity, Window, div, px,
 };
 
 pub use self::server_file::ServerFileSheet;
@@ -99,6 +99,9 @@ pub struct KnowledgeEditor {
     pub busy: Option<String>,
     saving: bool,
     submitted: bool,
+    /// Counts the Saves refused for what is missing or wrong: each comes into view.
+    refusals: u64,
+    scroll: ScrollHandle,
     failure: Option<String>,
     listed: std::rc::Rc<std::cell::RefCell<Option<String>>>,
     files_failure: Option<String>,
@@ -163,6 +166,8 @@ impl KnowledgeEditor {
             busy: None,
             saving: false,
             submitted: false,
+            refusals: 0,
+            scroll: ScrollHandle::new(),
             failure: None,
             listed: Default::default(),
             files_failure: None,
@@ -1421,6 +1426,7 @@ impl ItemEditor for KnowledgeEditor {
             return;
         };
         if form.name.is_empty() {
+            self.refusals += 1;
             cx.notify();
             return;
         }
@@ -1499,6 +1505,8 @@ impl ItemEditor for KnowledgeEditor {
 
 impl Render for KnowledgeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::views::sheet::show_answers(&self.scroll, window, cx);
+        let attempt = self.refusals;
         let l = cx.l10n().clone();
         let writable = self.writable();
         let form = self.form(cx);
@@ -1514,11 +1522,15 @@ impl Render for KnowledgeEditor {
         body.push(
             forms::form_group(
                 vec![
-                    forms::field(
+                    forms::field_answered(
                         l.desktop_workspace_knowledge_name(),
                         &self.name,
                         None,
-                        name_error,
+                        forms::Answer {
+                            error: name_error,
+                            attempt,
+                        },
+                        false,
                         window,
                         cx,
                     )
@@ -1616,7 +1628,7 @@ impl Render for KnowledgeEditor {
                 unread: self.unread().cloned(),
                 listed: self.listed.clone(),
                 failure: self.failure.clone(),
-                scroll: None,
+                scroll: Some(self.scroll.clone()),
             },
             self.pane.clone(),
             body,
