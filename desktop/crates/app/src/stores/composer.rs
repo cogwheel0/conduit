@@ -985,6 +985,8 @@ pub enum ComposerEvent {
     /// A tool's sign-in page can't be shown: a list of saved servers could
     /// not be read.
     ToolSignInServersUnread,
+    /// A tool's sign-in led to a page its window does not load, at this host.
+    ToolSignInBlocked(String),
     /// Another sign-in began: what was said about the last goes.
     ToolSignInBegun,
     /// `models.setControl` or `models.setReasoningEffort` was refused: the
