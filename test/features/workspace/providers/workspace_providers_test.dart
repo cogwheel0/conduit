@@ -191,9 +191,9 @@ void main() {
     check(api.deleted).deepEquals(['model-1']);
 
     final state = container.read(workspaceModelsProvider).requireValue;
-    // The busy flag is released and the prior items are preserved.
+    // The busy flag is released, and the list goes on without it.
     check(state.isBusy).isFalse();
-    check(state.items.map((item) => item.id)).deepEquals(['model-1']);
+    check(state.items).isEmpty();
   });
 
   test('exporting prompts pages the full list beyond the first page', () async {

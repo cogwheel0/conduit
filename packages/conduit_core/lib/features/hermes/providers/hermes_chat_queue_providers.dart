@@ -30,7 +30,8 @@ final hermesOpenChatQueueIdProvider = Provider.autoDispose<String?>((ref) {
 /// A Hermes chat's turns queued on its Desktop Gateway, by stored session
 /// id, as the gateway lists them ([HermesDesktopQueue]); nothing is kept
 /// here in their place. Null when there is no list to show: not a Desktop
-/// Gateway, a gateway that lists no queues, or a read that failed.
+/// Gateway, a gateway that lists no queues, or a read that failed before the
+/// first list. While the gateway is out of reach, as it was listed last.
 ///
 /// Read when watched unless this socket listed it already (the read
 /// attaches the chat, so later changes come as events), and again whenever
@@ -65,16 +66,14 @@ class HermesChatQueueController extends Notifier<List<HermesQueuedTurn>?> {
       if (generation != _generation || !service.isSameChat(storedId, changed)) {
         return;
       }
-      // Null: the socket went, and what it listed may have changed unseen.
-      final listed = service.queuedTurnsFor(storedId);
-      state = listed;
-      if (listed == null) unawaited(_read(generation));
+      state = service.queuedTurnsFor(storedId);
+      // The socket went, and what it listed may have changed unseen.
+      if (!service.queueIsListed(storedId)) unawaited(_read(generation));
     });
     ref.onDispose(changes.cancel);
     // Listed already when the chat's own resume took it on this socket.
-    final listed = service.queuedTurnsFor(storedId);
-    if (listed == null) unawaited(_read(generation));
-    return listed;
+    if (!service.queueIsListed(storedId)) unawaited(_read(generation));
+    return service.queuedTurnsFor(storedId);
   }
 
   /// Reads the queue, once at a time. A change heard meanwhile (the socket
@@ -103,7 +102,7 @@ class HermesChatQueueController extends Notifier<List<HermesQueuedTurn>?> {
       if (!stale()) {
         _reading = false;
         final again =
-            _readAgain && !unlisted && service.queuedTurnsFor(storedId) == null;
+            _readAgain && !unlisted && !service.queueIsListed(storedId);
         _readAgain = false;
         if (again) unawaited(_read(generation));
       }

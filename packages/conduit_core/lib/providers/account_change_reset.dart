@@ -6,6 +6,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart'
+    show kDirectMcpToolIdPrefix;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart'
     show activeNoteProvider;
@@ -69,7 +71,6 @@ void resetOpenWebUiAccountState(dynamic ref) {
     backendConfigProvider,
     socketServiceManagerProvider,
     toolsListProvider,
-    selectedToolIdsProvider,
     selectedTerminalIdProvider,
     terminalPicksProvider,
     selectedFilterIdsProvider,
@@ -94,6 +95,11 @@ void resetOpenWebUiAccountState(dynamic ref) {
   ]) {
     ref.invalidate(provider);
   }
+  // This device's own MCP servers belong to no account.
+  (ref.read(selectedToolIdsProvider.notifier) as SelectedToolIds).set([
+    for (final id in ref.read(selectedToolIdsProvider) as List<String>)
+      if (id.startsWith(kDirectMcpToolIdPrefix)) id,
+  ]);
   (ref.read(pendingFolderIdProvider.notifier) as PendingFolderId).reset();
   (ref.read(knowledgeCacheProvider.notifier) as KnowledgeCacheNotifier)
       .clearAllCaches();

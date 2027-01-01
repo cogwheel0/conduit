@@ -6,8 +6,9 @@ import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
-import 'package:conduit/shared/utils/chat_copying.dart';
+import 'package:conduit/shared/utils/chat_action_notices.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isChatStreamingProvider;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -93,7 +94,7 @@ void main() {
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: body),
+          home: AdaptiveScaffold(body: body),
         ),
       ),
     );
@@ -103,23 +104,52 @@ void main() {
 
   final copying = find.text(_en.chatCopying);
 
-  for (final (what, start, switchTo) in [
+  void switchAccount(ProviderContainer app, String name) =>
+      app.read(_inCharge.notifier).now = name;
+  void switchConnection(ProviderContainer app, String name) =>
+      (app.read(hermesConfigProvider.notifier) as _Config).now = name;
+
+  for (final (what, start, message, switchTo) in [
     (
-      'a chat goes with its account',
+      'a copy of a chat goes with its account',
       startChatCopy,
-      (ProviderContainer app, String name) =>
-          app.read(_inCharge.notifier).now = name,
+      _en.chatCopying,
+      switchAccount,
     ),
     (
-      'a Hermes session goes with its connection',
+      'a copy of a Hermes session goes with its connection',
       startHermesSessionCopy,
-      (ProviderContainer app, String name) =>
-          (app.read(hermesConfigProvider.notifier) as _Config).now = name,
+      _en.chatCopying,
+      switchConnection,
+    ),
+    (
+      'an undo in a Hermes session goes with its connection',
+      startHermesUndo,
+      _en.hermesUndoingLastTurn,
+      switchConnection,
+    ),
+    (
+      'a title for a chat goes with its account',
+      startChatTitle,
+      _en.generatingTitle,
+      switchAccount,
     ),
   ]) {
-    testWidgets('what is said of a copy of $what, and holds back none of the '
+    testWidgets('what is said of $what, and holds back none of the '
         'next one\'s', (tester) async {
-      final app = await pump(tester, const SizedBox(key: Key('page')));
+      final said = find.text(message);
+      var sent = 0;
+      final app = await pump(
+        tester,
+        Align(
+          key: const Key('page'),
+          alignment: Alignment.bottomCenter,
+          child: TextButton(
+            onPressed: () => sent++,
+            child: const Text('Send'),
+          ),
+        ),
+      );
       final context = tester.element(find.byKey(const Key('page')));
 
       // Before anything is said of it.
@@ -130,13 +160,13 @@ void main() {
           ? startHermesSessionCopy
           : startChatCopy;
       final beside = other(context, 'same-id');
-      expect(beside, isNotNull, reason: 'of another owner');
+      expect(beside, isNotNull, reason: 'another owner\'s, or something else');
       beside!();
       await tester.pump(const Duration(milliseconds: 200));
       switchTo(app, 'orchard');
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(copying, findsNothing, reason: 'said to the next one');
+      expect(said, findsNothing, reason: 'said to the next one');
 
       // The next one has a chat of the same id. The answer to the last one's copy
       // ends nothing of it.
@@ -146,12 +176,17 @@ void main() {
       expect(start(context, 'same-id'), isNull);
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
-      expect(copying, findsOne);
+      expect(said, findsOne);
+      // What is at the bottom of the page doesn't wait for it.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send'));
+      expect(sent, 1);
 
       // While it is said.
       switchTo(app, 'harbour');
       await tester.pumpAndSettle();
-      expect(copying, findsNothing);
+      expect(said, findsNothing);
       next!();
       final again = start(context, 'same-id');
       expect(again, isNotNull);

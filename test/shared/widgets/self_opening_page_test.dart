@@ -42,6 +42,9 @@ void main() {
     }
   }
 
+  PlatformInAppWebViewWidgetCreationParams shown(WidgetTester tester) =>
+      tester.widget<InAppWebView>(find.byType(InAppWebView)).platform.params;
+
   /// The page as a tool called with [args] gave it, in a chat under [rule].
   Future<void> show(
     WidgetTester tester, {
@@ -89,15 +92,16 @@ void main() {
       ),
     );
     await settle(tester);
+    // As a page does that is there: the next one has its turn.
+    if (find.byType(InAppWebView).evaluate().isNotEmpty) {
+      shown(tester).onLoadStart!(webViews.pages.last, null);
+    }
   }
 
   Future<void> leave(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(heldWebViewTurnLimit);
   }
-
-  PlatformInAppWebViewWidgetCreationParams shown(WidgetTester tester) =>
-      tester.widget<InAppWebView>(find.byType(InAppWebView)).platform.params;
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     final variant = TargetPlatformVariant.only(platform);
@@ -217,7 +221,8 @@ void main() {
     await settle(tester);
     check(webViews.pages).length.equals(2);
     check(shown(tester).initialSettings!.blockNetworkLoads).equals(false);
-    check(webViews.pages.last.document!)
+    // Given with the web view, which waits for its rules.
+    check(shown(tester).initialData!.data)
       ..contains('High water at noon.')
       ..not((it) => it.contains("connect-src 'none'"));
     await leave(tester);

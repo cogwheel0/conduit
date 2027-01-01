@@ -1300,6 +1300,7 @@ Future<void> regenerateMessage(
           ? choices.terminalId
           : ref.read(selectedTerminalIdProvider) as String?,
     );
+    await _untilFolderChangeSent(ref, chatId: regenerationOwner.chatId);
     final turnUserSettings =
         agreed?._takenSettings ??
         await _TurnUserSettings.read(

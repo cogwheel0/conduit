@@ -227,7 +227,22 @@ List<ChatMessage> withHermesAnswerRead(
   final asked = messages.lastIndexWhere(
     (message) => after != null && hermesChatMessageRowId(message) == after,
   );
-  if (after == null || asked < 0) return messages;
+  if (after == null) return messages;
+  if (asked < 0) {
+    // The chat was opened so late in the answer that it begins within that.
+    final from = stored.indexWhere(
+      (message) => hermesChatMessageRowId(message) == after,
+    );
+    return from < 0 ||
+            messages.any(
+              (message) => (hermesChatMessageRowId(message) ?? 0) < after,
+            )
+        ? messages
+        : keepHermesMessageIds(
+            hermesMessagesThrough(stored.sublist(from), turn),
+            messages,
+          );
+  }
   final rows = stored.where(
     (message) => (hermesChatMessageRowId(message) ?? 0) > after,
   );

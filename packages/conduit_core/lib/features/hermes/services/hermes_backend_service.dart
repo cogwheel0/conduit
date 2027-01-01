@@ -327,6 +327,15 @@ final class HermesDecisionAlreadySettled implements Exception {
   String toString() => 'Hermes already settled this request.';
 }
 
+/// An answer was sent, and the connection ended or stayed silent before Hermes
+/// said that it took it.
+final class HermesDecisionAnswerUncertain implements Exception {
+  const HermesDecisionAnswerUncertain();
+
+  @override
+  String toString() => 'Hermes did not confirm the answer.';
+}
+
 /// An answer was held back just before it was sent: the chat or card it
 /// was given in had gone. Nothing reached Hermes.
 final class HermesDecisionAnswerWithdrawn implements Exception {

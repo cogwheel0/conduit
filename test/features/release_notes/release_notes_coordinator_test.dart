@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
-import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import 'package:conduit/features/release_notes/data/release_notes_repository.dart';
 import 'package:conduit/features/release_notes/models/release_note.dart';
 import 'package:conduit_core/features/release_notes/release_notes_bootstrap.dart';
@@ -17,6 +18,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -139,30 +141,35 @@ void main() {
     );
   });
 
-  for (final backend in [PreferredBackend.direct, PreferredBackend.hermes]) {
-    testWidgets('${backend.name} update shows without Open WebUI auth', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({
-        PreferenceKeys.lastSeenReleaseVersion: '3.3.1',
-        PreferenceKeys.preferredBackend: backend.name,
-        if (backend == PreferredBackend.direct)
-          PreferenceKeys.directConnectionsConfigured: true,
-        if (backend == PreferredBackend.hermes)
-          PreferenceKeys.hermesEnabled: true,
-      });
-      PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
-
-      await tester.pumpWidget(
-        _app(authState: AuthNavigationState.needsLogin, showBanner: true),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-
-      expect(find.text("What's New in 3.3.2"), findsOneWidget);
-      expect(find.text("What's New"), findsNothing);
+  testWidgets('shows once the backend in charge can be used', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      PreferenceKeys.lastSeenReleaseVersion: '3.3.1',
     });
-  }
+    PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+    final ready = NotifierProvider<_Ready, bool>(_Ready.new);
+
+    await tester.pumpWidget(
+      _app(
+        showBanner: true,
+        overrides: [
+          chatEntryReadyProvider.overrideWith((ref) => ref.watch(ready)),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    check(find.byKey(releaseNotesBannerKey).evaluate()).isEmpty();
+    check(PreferencesStore.getString(PreferenceKeys.lastSeenReleaseVersion))
+        .equals('3.3.1');
+
+    ProviderScope.containerOf(tester.element(find.text('Home')))
+        .read(ready.notifier)
+        .becomes(true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    check(find.text("What's New in 3.3.2").evaluate()).length.equals(1);
+    check(PreferencesStore.getString(PreferenceKeys.lastSeenReleaseVersion))
+        .equals('3.3.2');
+  });
 
   testWidgets('does not show before the user is authenticated', (tester) async {
     SharedPreferences.setMockInitialValues({
@@ -439,6 +446,13 @@ class _FakeNotesBundle extends CachingAssetBundle {
   }
 }
 
+class _Ready extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void becomes(bool value) => state = value;
+}
+
 class _DeferredReleaseNotesRepository extends ReleaseNotesRepository {
   final requestedLocales = <Locale>[];
   final _loads = <Locale, Completer<List<ReleaseNote>>>{};
@@ -464,7 +478,8 @@ List<ReleaseNote> _releaseNotes({required String intro}) => [
 ];
 
 Widget _app({
-  required AuthNavigationState authState,
+  AuthNavigationState authState = AuthNavigationState.needsLogin,
+  List<Override> overrides = const [],
   TargetPlatform platform = TargetPlatform.android,
   bool showBanner = false,
   String packageVersion = '3.3.2',
@@ -505,6 +520,7 @@ Widget _app({
   return ProviderScope(
     overrides: [
       authNavigationStateProvider.overrideWithValue(authState),
+      ...overrides,
       packageInfoProvider.overrideWith(
         (ref) async => PackageInfo(
           appName: 'Conduit',

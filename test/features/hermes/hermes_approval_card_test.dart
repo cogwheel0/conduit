@@ -38,6 +38,49 @@ void main() {
     check(buttons.every((button) => button.onPressed == null)).isTrue();
   });
 
+  for (final (state, again, said) in [
+    (HermesApprovalState.resolving, true, 'Sending your answer…'),
+    (HermesApprovalState.unsure, true, 'may or may not'),
+    // A Hermes that could take it for the next approval.
+    (HermesApprovalState.unsure, false, 'may or may not'),
+  ]) {
+    testWidgets('folds to the choice while it is ${state.name}, and offers no '
+        'other${again ? '' : ', nor the same once more'}', (tester) async {
+      var sent = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: HermesApprovalCard(
+                state: state,
+                summary: 'rm -r shed/old',
+                choices: const ['once', 'session', 'always', 'deny'],
+                given: 'session',
+                onSendAgain: again ? () => sent++ : null,
+                onChoice: (_) {},
+                onDecision: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.textContaining('Allow for Session'), findsOneWidget);
+      expect(find.textContaining('rm -r shed/old'), findsOneWidget);
+      expect(find.textContaining(said), findsOneWidget);
+      expect(find.textContaining('Approved'), findsNothing);
+      final button = find.byType(ConduitButton);
+      if (state == HermesApprovalState.resolving || !again) {
+        expect(button, findsNothing);
+      } else {
+        await tester.tap(button);
+        expect(sent, 1);
+      }
+    });
+  }
+
   testWidgets('sends an advertised approval scope', (tester) async {
     String? choice;
     await tester.pumpWidget(
