@@ -5973,6 +5973,9 @@ pub struct ChatChangeRefused {
     pub refusal: ChatRefusalKind,
     /// The chat's title. Empty when it has none.
     pub title: String,
+    /// The chat. Null from a host that did not say it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
 }
 
 /// What a chat's More menu offers for its own settings (Open WebUI only).
@@ -35509,7 +35512,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc8864559b582, // dto ChannelTypingUsers
     0x8219208b22be, // dto ChannelUser
     0x243ba0b41570, // dto ChatAbilities
-    0x2ee814e793ca, // dto ChatChangeRefused
+    0x027cc72743f3, // dto ChatChangeRefused
     0x99fdf8c7f301, // dto ChatCompacted
     0xea0d36c628ae, // dto ChatCurrent
     0xc04c4715e8de, // dto ChatDataSummary

@@ -157,8 +157,9 @@ final class WindowPorts {
       hostNoteDeleteRefusedProvider.overrideWithValue(noteRefusals.refused),
       hostChatChangeRefusedProvider.overrideWith(
         (ref) =>
-            (refusal, title) => chatRefusals.refused(
+            (refusal, chatId, title) => chatRefusals.refused(
               refusal,
+              chatId,
               title,
               owner: ref.read(chatRefusalOwnerProvider),
             ),

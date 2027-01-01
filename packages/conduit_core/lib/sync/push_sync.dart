@@ -107,7 +107,7 @@ class PushSync {
 
   /// Asked as a push starts: what to tell the title of its chat, should the
   /// server refuse the move and the chat be put back.
-  void Function(String title) Function()? onMoveRefused;
+  void Function(String title) Function(String chatId)? onMoveRefused;
 
   /// [SyncEngine.folderIdNow].
   final String Function(String id) _folderIdNow;
@@ -322,7 +322,7 @@ class PushSync {
     int? opSeq,
   }) async {
     final client = _ownedClient(chatId);
-    final tellMoveRefused = onMoveRefused?.call();
+    final tellMoveRefused = onMoveRefused?.call(chatId);
     final meanwhile = _Meanwhile(_db, _chatLocks, chatId);
     await _chatLocks.runInBackground(chatId, () async {
       var found = await _chatAndFolder(chatId);

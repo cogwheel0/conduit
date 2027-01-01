@@ -2904,6 +2904,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'chatChangeRefused': const ChatChangeRefused(
     refusal: ChatRefusalKind.moved,
     title: 'Tide tables',
+    chatId: 'chat-7c1f0b2a',
   ),
   'folderChangeRefused': const FolderChangeRefused(
     name: 'Work',

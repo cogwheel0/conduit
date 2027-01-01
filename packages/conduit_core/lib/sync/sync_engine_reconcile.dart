@@ -31,11 +31,11 @@ extension _Reconcile on SyncEngine {
         ).scopedId,
       ),
       // What the server says to one session is nothing to the next.
-      onChangeLost: (title) {
+      onChangeLost: (chatId, title) {
         if (ref.mounted &&
             identical(ref.read(appDatabaseProvider), db) &&
             identical(ref.read(openWebUiAuthSessionEpochProvider), session)) {
-          _tellRefused(ref, ChatRefusal.gone, title);
+          _tellRefused(ref, ChatRefusal.gone, chatId, title);
         }
       },
     );
@@ -55,11 +55,16 @@ extension _Reconcile on SyncEngine {
     return result;
   }
 
-  void _tellRefused(Ref ref, ChatRefusal refusal, String title) {
+  void _tellRefused(
+    Ref ref,
+    ChatRefusal refusal,
+    String chatId,
+    String title,
+  ) {
     // An open folder's page reads no change of the database.
     ref.read(conversationsProvider.notifier).refreshFolderConversations();
     _showOpenChatAsStored(ref).ignore();
-    ref.read(hostChatChangeRefusedProvider)(refusal, title);
+    ref.read(hostChatChangeRefusedProvider)(refusal, chatId, title);
   }
 
   /// The list follows the database, the open chat doesn't: what was put back

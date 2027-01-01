@@ -26,7 +26,12 @@ final class ChatRefusalsPort {
 
   void detach() => _events = null;
 
-  void refused(ChatRefusal refusal, String title, {required Object? owner}) =>
+  void refused(
+    ChatRefusal refusal,
+    String chatId,
+    String title, {
+    required Object? owner,
+  }) =>
       _tell(
         ConduitEventSpecs.chatsChangeRefused,
         ChatChangeRefused(
@@ -37,6 +42,7 @@ final class ChatRefusalsPort {
             ChatRefusal.gone => ChatRefusalKind.gone,
           },
           title: shownChatNameOf(title),
+          chatId: chatId,
         ),
         owner,
       );

@@ -13799,30 +13799,37 @@ public struct ChatChangeRefused: Codable, Equatable, Sendable {
   public var refusal: ChatRefusalKind
   /// The chat's title. Empty when it has none.
   public var title: String
+  /// The chat. Null from a host that did not say it yet.
+  public var chatId: String?
 
   public init(
     refusal: ChatRefusalKind,
-    title: String
+    title: String,
+    chatId: String? = nil
   ) {
     self.refusal = refusal
     self.title = title
+    self.chatId = chatId
   }
 
   private enum CodingKeys: String, CodingKey {
     case refusal
     case title
+    case chatId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.refusal = try container.decode(ChatRefusalKind.self, forKey: .refusal)
     self.title = try container.decode(String.self, forKey: .title)
+    self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.refusal, forKey: .refusal)
     try container.encode(self.title, forKey: .title)
+    try container.encodeIfPresent(self.chatId, forKey: .chatId)
   }
 }
 
@@ -62048,7 +62055,7 @@ let wireEntries: [UInt64] = [
   0xc8864559b582, // dto ChannelTypingUsers
   0x8219208b22be, // dto ChannelUser
   0x243ba0b41570, // dto ChatAbilities
-  0x2ee814e793ca, // dto ChatChangeRefused
+  0x027cc72743f3, // dto ChatChangeRefused
   0x99fdf8c7f301, // dto ChatCompacted
   0xea0d36c628ae, // dto ChatCurrent
   0xc04c4715e8de, // dto ChatDataSummary

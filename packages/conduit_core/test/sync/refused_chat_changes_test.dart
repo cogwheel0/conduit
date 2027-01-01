@@ -250,6 +250,7 @@ void main() {
   late _Clock clock;
   late _Answers answers;
   late List<(ChatRefusal, String)> told;
+  late List<String> toldOf;
   late PullSync pull;
   late Object session;
   late OutboxDrainer drainer;
@@ -266,6 +267,7 @@ void main() {
     clock = _Clock();
     answers = _Answers();
     told = [];
+    toldOf = [];
     session = Object();
     locks = ConversationLocks();
     pull = PullSync(client: client, db: db, locks: locks, remapper: remapper);
@@ -291,7 +293,10 @@ void main() {
             locks: locks,
             pull: pull,
             session: () => session,
-            tell: (refusal, title) => told.add((refusal, title)),
+            tell: (refusal, chatId, title) {
+              told.add((refusal, title));
+              toldOf.add(chatId);
+            },
           ),
         ),
       ],
@@ -672,6 +677,7 @@ void main() {
 
       check(await chat()).equals(before);
       check(told).deepEquals([(ChatRefusal.changed, 'Nests')]);
+      check(toldOf).deepEquals(['heron']);
       check(await queued()).deepEquals(['updateChat failed']);
     });
 
@@ -1096,7 +1102,7 @@ void main() {
         db: db,
         locks: locks,
         clock: clock,
-        onChangeLost: (title) => told.add((ChatRefusal.gone, title)),
+        onChangeLost: (_, title) => told.add((ChatRefusal.gone, title)),
       ).run(ReconcileReason.manualRefresh);
     }
 
@@ -1181,7 +1187,7 @@ void main() {
             isOnlineProvider.overrideWithValue(false),
             openWebUiAuthSessionEpochProvider.overrideWith((ref) => inUse),
             hostChatChangeRefusedProvider.overrideWithValue(
-              (refusal, title) => said.add((refusal, title)),
+              (refusal, _, title) => said.add((refusal, title)),
             ),
           ],
         );
@@ -1232,7 +1238,7 @@ void main() {
           socketServiceProvider.overrideWithValue(null),
           syncApiClientProvider.overrideWithValue(client),
           isOnlineProvider.overrideWithValue(true),
-          hostChatChangeRefusedProvider.overrideWithValue((refusal, title) {
+          hostChatChangeRefusedProvider.overrideWithValue((refusal, _, title) {
             said.add((refusal, title));
             // Opened while the refused chat's row is read.
             open.set(onDevice);
@@ -1329,7 +1335,7 @@ void main() {
           syncApiClientProvider.overrideWithValue(client),
           isOnlineProvider.overrideWithValue(true),
           hostChatChangeRefusedProvider.overrideWithValue(
-            (refusal, title) => said.add((refusal, title)),
+            (refusal, _, title) => said.add((refusal, title)),
           ),
         ],
       );

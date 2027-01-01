@@ -200,9 +200,10 @@ final hostNoteDeleteRefusedProvider = Provider<void Function(String title)>(
 final hostFolderChangeRefusedProvider =
     Provider<void Function(FolderRefusal refusal)>((ref) => (_) {});
 
-/// Called with what a server refused of a chat, and the chat's title. The host says so in its own words; the default says
+/// Called with what a server refused of a chat, the id its own database has for
+/// the chat, and its title. The host says so in its own words; the default says
 /// nothing.
 final hostChatChangeRefusedProvider =
-    Provider<void Function(ChatRefusal refusal, String title)>(
-      (ref) => (_, _) {},
+    Provider<void Function(ChatRefusal refusal, String chatId, String title)>(
+      (ref) => (_, _, _) {},
     );

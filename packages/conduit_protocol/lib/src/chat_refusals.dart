@@ -28,6 +28,9 @@ abstract class ChatChangeRefused with _$ChatChangeRefused {
 
     /// The chat's title. Empty when it has none.
     required String title,
+
+    /// The chat. Null from a host that did not say it yet.
+    String? chatId,
   }) = _ChatChangeRefused;
 
   factory ChatChangeRefused.fromJson(Map<String, dynamic> json) =>

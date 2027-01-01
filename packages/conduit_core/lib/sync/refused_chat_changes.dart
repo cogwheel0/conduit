@@ -45,7 +45,7 @@ class RefusedChatChanges {
     required PullSync pull,
     required Object? Function() session,
     Future<bool> Function()? serverAnswers,
-    void Function(ChatRefusal refusal, String title)? tell,
+    void Function(ChatRefusal refusal, String chatId, String title)? tell,
   }) : _db = db,
        _locks = locks,
        _pull = pull,
@@ -60,7 +60,7 @@ class RefusedChatChanges {
   /// The account's session in use, null for none: what the server says to one
   /// session is nothing to the next.
   final Object? Function() _session;
-  final void Function(ChatRefusal refusal, String title)? _tell;
+  final void Function(ChatRefusal refusal, String chatId, String title)? _tell;
 
   /// As the drainer's ([OutboxDrainer]).
   final Future<bool> Function()? _serverAnswers;
@@ -114,7 +114,7 @@ class RefusedChatChanges {
         // Undone: the delete waits for the session in use now.
         requireSession();
       });
-      _tell?.call(ChatRefusal.deleted, chat.title);
+      _tell?.call(ChatRefusal.deleted, chatId, chat.title);
     });
   }
 
@@ -177,6 +177,7 @@ class RefusedChatChanges {
       if (server == null || refused is! ChatBodyTakenRefusal) {
         _tell?.call(
           server == null ? ChatRefusal.gone : ChatRefusal.changed,
+          chatId,
           chat.title,
         );
         _db.outboxDao.noteRefusalTold(op.seq);
@@ -207,7 +208,7 @@ class RefusedChatChanges {
         requireSession();
       });
       if (!identical(_session(), session)) return;
-      _tell?.call(ChatRefusal.changed, chat.title);
+      _tell?.call(ChatRefusal.changed, chatId, chat.title);
     });
   }
 
@@ -227,13 +228,13 @@ class RefusedChatChanges {
     );
   }
 
-  /// What tells of a move refused by a 404 and put back, to the session in use
+  /// What tells of a move of [chatId] refused by a 404 and put back, to the session in use
   /// now and no other ([PushSync.onMoveRefused]).
-  void Function(String title) moveTeller() {
+  void Function(String title) moveTeller(String chatId) {
     final session = _session();
     return (title) {
       if (session == null || !identical(_session(), session)) return;
-      _tell?.call(ChatRefusal.moved, title);
+      _tell?.call(ChatRefusal.moved, chatId, title);
     };
   }
 

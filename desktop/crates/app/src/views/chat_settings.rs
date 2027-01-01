@@ -42,6 +42,7 @@ use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 use crate::views::forms;
+use crate::views::refused_chats::about_saved;
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 
@@ -433,9 +434,11 @@ impl ChatSettingsSheet {
                 if self.target.chat_id.is_none() && !self.target.account_defaults {
                     self.target.draft = state.params.clone();
                 }
-                self.stores
-                    .toasts
-                    .update(cx, |t, cx| t.show(NoticeLevel::Info, l10n.saved(), cx));
+                let chat = self.target.chat_id.clone();
+                self.stores.toasts.update(cx, |t, cx| match chat {
+                    Some(id) => t.show_about(NoticeLevel::Info, about_saved(&id), l10n.saved(), cx),
+                    None => t.show(NoticeLevel::Info, l10n.saved(), cx),
+                });
                 // The chat's More menu and the Chat menu follow.
                 cx.defer(crate::menus::refresh_menus);
                 let changed_since = self.edits != sent;
@@ -1340,6 +1343,8 @@ mod tests {
                 top_p,
                 "temperature went back as loaded"
             );
+            let about = (stores.toasts).read_with(vcx, |t, _| t.toasts[0].about.clone());
+            assert_eq!(about, Some(about_saved("c1")));
         }
 
         #[gpui_kit::test]
