@@ -1263,7 +1263,6 @@
   "desktopAccountUnknownOutcome": "Die Kontoänderung ist abgeschlossen, aber diese Conduit-Version kann nicht erkennen, wie. Prüfe die Kontoliste.",
   "desktopAdd": "Hinzufügen",
   "desktopAllModels": "Alle Modelle",
-  "desktopAnswering": "Deine Antwort wird gesendet…",
   "desktopApprovalFailed": "Deine Antwort ist nicht angekommen. Versuche es erneut.",
   "desktopApprovalUnsupportedBody": "Diese Anfrage kann hier noch nicht beantwortet werden. Beantworte sie in Conduit auf deinem Telefon oder in Open WebUI im Web, oder blende sie aus.",
   "desktopApprovalUnsupportedTitle": "Auf einem anderen Gerät beantworten",

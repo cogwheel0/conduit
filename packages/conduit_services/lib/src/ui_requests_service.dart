@@ -8,6 +8,28 @@ import 'package:uuid/uuid.dart';
 
 import 'event_bus.dart';
 
+/// What became of the last answer to a question that is put again: it did not arrive
+/// (`failed`), or nothing says whether one did (`unsure`: `given`, with whether the
+/// same one may go [UiRequestDetail.again]). With both, sending it again failed.
+typedef LastAnswer = ({bool failed, bool unsure, bool again, String? given});
+
+const LastAnswer kAnswerFailed = (
+  failed: true,
+  unsure: false,
+  again: false,
+  given: null,
+);
+
+Map<String, dynamic> lastAnswerDetail(LastAnswer? last) => <String, dynamic>{
+  if (last != null && last.failed) UiRequestDetail.failed: true,
+  if (last != null && last.unsure) ...{
+    UiRequestDetail.unconfirmed: last.again
+        ? UiRequestDetail.again
+        : UiRequestDetail.wait,
+    UiRequestDetail.given: ?last.given,
+  },
+};
+
 /// The core asking a person something, answered from any window.
 ///
 /// Implements the core's [UiRequestPort], so the streaming pipeline asks
@@ -280,8 +302,8 @@ final class UiRequestsService implements UiRequestPort {
 
   /// Puts [card], one card of a paused LibreChat run in [chatId], to the
   /// windows: a tool call with the decisions its server allows, or a
-  /// question with its choices. [failed] says the answers could not be
-  /// sent, and [heldBack] why, when Tailscale held them back
+  /// question with its choices. [last] says what became of the last
+  /// answers, and [heldBack] why, when Tailscale held them back
   /// ([sentOrHeldBack]); [refusal] why the last answer was not taken, with
   /// what was [typed]. [until] completing (the turn ended, another account in
   /// charge) takes the card back. [answered] says whether a window answered, rather
@@ -293,7 +315,7 @@ final class UiRequestsService implements UiRequestPort {
     required String chatId,
     required LibreChatPauseCard card,
     String? actionId,
-    bool failed = false,
+    LastAnswer? last,
     Map<String, String>? heldBack,
     LibreChatPauseStep? refusal,
     String? typed,
@@ -302,7 +324,7 @@ final class UiRequestsService implements UiRequestPort {
     final progress = card.count > 1 ? '${card.index + 1}/${card.count}' : null;
     final marks = <String, dynamic>{
       'actionId': ?actionId,
-      if (failed) 'failed': true,
+      ...lastAnswerDetail(last),
       'heldBack': ?heldBack,
       'refusal': ?refusal?.name,
       'typed': ?typed,
@@ -405,7 +427,7 @@ final class UiRequestsService implements UiRequestPort {
   /// gives null once [until] completes first: never a default.
   ///
   /// [heldBack]: it is asked again, as Tailscale held the last answer back
-  /// ([sentOrHeldBack]).
+  /// ([sentOrHeldBack]). [last]: what became of the last answer otherwise.
   Future<String?> askHermesApproval({
     required String summary,
     required List<String> choices,
@@ -413,6 +435,7 @@ final class UiRequestsService implements UiRequestPort {
     String? approvalKind,
     String? access,
     Map<String, String>? heldBack,
+    LastAnswer? last,
     String? chatId,
     Future<void>? until,
   }) async {
@@ -427,12 +450,14 @@ final class UiRequestsService implements UiRequestPort {
         'approvalKind': ?approvalKind,
         'access': ?access,
         'heldBack': ?heldBack,
+        ...lastAnswerDetail(last),
       },
       defaultChoice: 'none',
       until: until,
       held: true,
     );
     if (!answered) return null;
+    if (response.choice == UiRequestDetail.again) return last?.given;
     return choices.contains(response.choice) ? response.choice : 'deny';
   }
 
@@ -450,6 +475,7 @@ final class UiRequestsService implements UiRequestPort {
     String? approvalKind,
     String? access,
     Map<String, String>? heldBack,
+    LastAnswer? last,
     required Future<void> until,
   }) async {
     final choice = await _askForAppChat(
@@ -463,10 +489,12 @@ final class UiRequestsService implements UiRequestPort {
         'approvalKind': ?approvalKind,
         'access': ?access,
         'heldBack': ?heldBack,
+        ...lastAnswerDetail(last),
       },
       until: until,
     );
     if (choice == null) return null;
+    if (choice == UiRequestDetail.again) return last?.given;
     final offered = choices.isEmpty ? const <String>['once', 'deny'] : choices;
     return offered.contains(choice) ? choice : 'deny';
   }

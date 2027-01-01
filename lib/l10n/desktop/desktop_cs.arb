@@ -1263,7 +1263,6 @@
   "desktopAccountUnknownOutcome": "Změna účtu skončila, ale tato verze Conduitu nedokáže určit jak. Zkontrolujte seznam účtů.",
   "desktopAdd": "Přidat",
   "desktopAllModels": "Všechny modely",
-  "desktopAnswering": "Odesílání odpovědi…",
   "desktopApprovalFailed": "Vaše odpověď nedorazila. Zkuste to znovu.",
   "desktopApprovalUnsupportedBody": "Na tento požadavek zde zatím nelze odpovědět. Odpovězte v Conduitu v telefonu nebo v Open WebUI na webu, případně jej zavřete.",
   "desktopApprovalUnsupportedTitle": "Odpovězte na jiném zařízení",

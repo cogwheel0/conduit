@@ -128,15 +128,31 @@ mod tests {
         b.stores
             .navigation
             .update(vcx, |n, cx| n.open("local:hermes_s2", cx));
-        for (chat, answering) in [
-            (None, false),
-            (Some("local:hermes_s1"), false),
-            (None, true),
-            (Some("local:hermes_s1"), true),
+        let question = |chat: Option<&str>| {
+            request(
+                "r1",
+                UiRequestKind::HermesClarify,
+                json!({"chatId": chat, "questions": [{"id": "q0", "text": "Which quay?", "choices": []}]}),
+            )
+        };
+        // A question being answered is folded.
+        for (chat, answering, folds) in [
+            (None, false, false),
+            (Some("local:hermes_s1"), false, false),
+            (None, true, false),
+            (Some("local:hermes_s1"), true, false),
+            (Some("local:hermes_s1"), true, true),
         ] {
-            let what = format!("from {chat:?}, answering: {answering}");
+            let what = format!("from {chat:?}, answering: {answering}, folded: {folds}");
             b.stores.ui_requests.update(vcx, |u, cx| {
-                u.on_request(asks("r1", chat), cx);
+                u.on_request(
+                    if folds {
+                        question(chat)
+                    } else {
+                        asks("r1", chat)
+                    },
+                    cx,
+                );
                 if answering {
                     u.answering.insert("r1".into());
                 }

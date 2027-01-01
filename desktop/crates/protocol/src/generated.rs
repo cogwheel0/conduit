@@ -22816,6 +22816,33 @@ impl ErrorCode {
     }
 }
 
+/// The names `UiRequestDetail` gives.
+pub mod ui_request_detail {
+    /// The answer was sent, and nothing says whether it arrived: `again`, where the
+    /// server takes one answer to this very question, so that the same one may be
+    /// sent once more; else `wait`. Absent otherwise. A window offers no other
+    /// answer then, and sends the same one with `UiResponse.choice` `again` (a
+    /// Hermes question: with no answer and no value).
+    pub const UNCONFIRMED: &str = "unconfirmed";
+    /// With `unconfirmed`: the answer given, as the id of a choice where the card has
+    /// such, else in words. Absent for a password or a secret.
+    pub const GIVEN: &str = "given";
+    /// True where the answer did not arrive: the question is open as before, or, with
+    /// `unconfirmed`, sending the same answer again failed and nothing else changed.
+    pub const FAILED: &str = "failed";
+    /// A value of `unconfirmed`, and the choice that sends the same answer.
+    pub const AGAIN: &str = "again";
+    /// A value of `unconfirmed`.
+    pub const WAIT: &str = "wait";
+}
+
+/// The names `RpcErrorArgs` gives.
+pub mod rpc_error_args {
+    /// `true` where what was asked for was sent, and nothing says whether it arrived:
+    /// the very same may be asked once more, as the server takes it once.
+    pub const UNCONFIRMED: &str = "unconfirmed";
+}
+
 /// The RPC methods, one zero-sized type each, so a call is typed by its
 /// method: `M::NAME` goes on the wire with an `M::Params`, and the reply
 /// decodes as an `M::Result`.
@@ -37695,6 +37722,12 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xbeb3dac644b6, // name IntentAskOutcome.failed
     0xb53647d62c58, // name IntentAskOutcome.queued
     0x43b3f0c597f0, // name IntentAskOutcome.timedOut
+    0x11afae84bb16, // name RpcErrorArgs.unconfirmed
+    0x68f9acddfed2, // name UiRequestDetail.again
+    0x9e7dfcf0d11e, // name UiRequestDetail.failed
+    0x5d31616fa665, // name UiRequestDetail.given
+    0xa0b0ac67ca9e, // name UiRequestDetail.unconfirmed
+    0x80e3e9417972, // name UiRequestDetail.wait
     0x85dd712cf49d, // route ConduitHttpRoutes.file
     0x6d710ac88ef6, // route ConduitHttpRoutes.modelImage
     0x9c4dce51b940, // route ConduitHttpRoutes.recording

@@ -106,6 +106,8 @@ final class RustEmitter {
       }
     }
     _emitErrorCodes();
+    _emitNames('UiRequestDetail', 'ui_request_detail');
+    _emitNames('RpcErrorArgs', 'rpc_error_args');
     _emitMethods();
     _emitEvents();
     _emitConformance();
@@ -455,6 +457,23 @@ final class RustEmitter {
       fields.add('${_fieldIdent(field.name)}: $fieldValue');
     }
     return '${dto.name} { ${fields.join(', ')}, ..${dto.name}::default() }';
+  }
+
+  /// The names [className] gives, as the constants of module [module].
+  void _emitNames(String className, String module) {
+    _out
+      ..writeln('/// The names `$className` gives.')
+      ..writeln('pub mod $module {');
+    for (final name in source.namedConsts[className]!) {
+      _docs(name.docs, '    ');
+      _out.writeln(
+        '    pub const ${snakeCase(name.field).toUpperCase()}: &str = '
+        '${_str(name.value)};',
+      );
+    }
+    _out
+      ..writeln('}')
+      ..writeln();
   }
 
   // Error codes --------------------------------------------------------------

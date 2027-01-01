@@ -4,7 +4,9 @@ library;
 import 'dart:async';
 
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/librechat_pauses.dart';
@@ -258,6 +260,47 @@ void main() {
     final later = await card;
     expect(later.detail['question'], first.detail['question']);
     expect(later.detail['actionId'], 'act-9', reason: 'another run\'s pause');
+  });
+
+  test('an answer that may have arrived is said on the card with what was given, '
+      'and only the same one goes again, also once that failed', () async {
+    Object? failure = const LibreChatApiException(
+      message: 'No answer.',
+      unanswered: UnansweredRequest.mayHaveArrived,
+    );
+    var card = nextCard();
+    final (:outcome, decisions: _, :answers) = pause(
+      _question,
+      failWith: () => failure,
+    );
+    Future<UiRequest> answered(
+      UiRequest to,
+      String choice, [
+      String? text,
+    ]) {
+      card = nextCard();
+      answer(to, choice, text);
+      return card;
+    }
+
+    var again = await answered(await card, 'answer', 'Ridge');
+    expect(again.detail[UiRequestDetail.unconfirmed], UiRequestDetail.again);
+    expect(again.detail[UiRequestDetail.given], 'Ridge');
+    expect(again.detail, isNot(contains(UiRequestDetail.failed)));
+
+    failure = StateError('offline');
+    again = await answered(again, UiRequestDetail.again);
+    expect(again.detail[UiRequestDetail.unconfirmed], UiRequestDetail.again);
+    expect(again.detail[UiRequestDetail.given], 'Ridge');
+    expect(again.detail[UiRequestDetail.failed], isTrue);
+
+    // From a window that doesn't know of it.
+    failure = null;
+    again = await answered(again, 'answer', 'Lake');
+    expect(answers, hasLength(2));
+    answer(again, UiRequestDetail.again);
+    expect(await outcome, LibreChatPauseOutcome.resumed);
+    expect(answers, [for (var i = 0; i < 3; i++) {'call-1': 'Ridge'}]);
   });
 
   test('with no window the pause waits for one, refusing nothing, and puts '

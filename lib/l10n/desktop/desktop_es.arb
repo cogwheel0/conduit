@@ -1263,7 +1263,6 @@
   "desktopAccountUnknownOutcome": "El cambio de cuenta terminó, pero esta versión de Conduit no sabe cómo. Revisa la lista de cuentas.",
   "desktopAdd": "Añadir",
   "desktopAllModels": "Todos los modelos",
-  "desktopAnswering": "Enviando tu respuesta…",
   "desktopApprovalFailed": "Tu respuesta no llegó. Inténtalo de nuevo.",
   "desktopApprovalUnsupportedBody": "Esta solicitud aún no se puede responder aquí. Respóndela en Conduit en tu teléfono o en Open WebUI en la web, o descártala.",
   "desktopApprovalUnsupportedTitle": "Responde en otro dispositivo",

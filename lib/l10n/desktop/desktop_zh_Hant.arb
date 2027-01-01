@@ -1263,7 +1263,6 @@
   "desktopAccountUnknownOutcome": "帳戶變更已完成，但此版本的 Conduit 無法判斷結果。請查看帳戶清單。",
   "desktopAdd": "新增",
   "desktopAllModels": "所有模型",
-  "desktopAnswering": "正在傳送您的回答…",
   "desktopApprovalFailed": "您的回答未送達。請再試一次。",
   "desktopApprovalUnsupportedBody": "暫時無法在此回應此請求。請在手機上的 Conduit 或網頁版 Open WebUI 中回應，或將其關閉。",
   "desktopApprovalUnsupportedTitle": "請在其他裝置上回應",

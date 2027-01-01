@@ -4908,7 +4908,7 @@
   "promptAnswerUnsure": "没有收到确认。您的回答可能已送达，也可能没有。",
   "promptAnswerCountsOnce": "您可以再次发送同样的回答，它只会计一次。",
   "promptAnswerSendAgain": "再次发送",
-  "libreChatAnswerFailed": "无法发送你的回答，请重试。",
+  "libreChatAnswerFailed": "无法发送您的回答，请重试。",
   "libreChatApprovalRespond": "回应",
   "libreChatApprovalArguments": "参数（JSON）",
   "libreChatAddAccountMessage": "输入你的 LibreChat 服务器地址。",

@@ -3764,10 +3764,6 @@
   "@desktopAllModels": {
     "description": "Section label in the model picker."
   },
-  "desktopAnswering": "Sending your answer…",
-  "@desktopAnswering": {
-    "description": "Shown on an approval card while its answer is sent."
-  },
   "desktopApprovalFailed": "Your answer didn't arrive. Try again.",
   "@desktopApprovalFailed": {
     "description": "Shown on an approval card when sending the answer failed."

@@ -19,6 +19,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'eventEnvelope': EventEnvelope.fromJson,
       'eventSubscription': EventSubscription.fromJson,
       'uiRequest': UiRequest.fromJson,
+      'uiRequestUnconfirmed': UiRequest.fromJson,
       'uiRequestSelect': UiRequest.fromJson,
       'uiRequestPassword': UiRequest.fromJson,
       'uiInputOption': UiInputOption.fromJson,

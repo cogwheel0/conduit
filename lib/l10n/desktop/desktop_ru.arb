@@ -1263,7 +1263,6 @@
   "desktopAccountUnknownOutcome": "Смена аккаунта завершена, но эта версия Conduit не может определить результат. Проверьте список аккаунтов.",
   "desktopAdd": "Добавить",
   "desktopAllModels": "Все модели",
-  "desktopAnswering": "Отправка ответа…",
   "desktopApprovalFailed": "Ответ не дошёл. Попробуйте ещё раз.",
   "desktopApprovalUnsupportedBody": "На этот запрос пока нельзя ответить здесь. Ответьте в Conduit на телефоне или в Open WebUI в браузере либо закройте его.",
   "desktopApprovalUnsupportedTitle": "Ответьте на другом устройстве",

@@ -529,6 +529,28 @@ fn text_of(value: Option<&Value>) -> Option<String> {
         .map(str::to_string)
 }
 
+/// What a question that is put again says of its last answer, where nothing says
+/// whether that arrived.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unconfirmed {
+    /// The same answer may be sent again: it counts once.
+    pub again: bool,
+    /// The answer, where it may be shown.
+    pub given: Option<String>,
+    /// Sending it again failed.
+    pub failed: bool,
+}
+
+pub fn unconfirmed(request: &UiRequest) -> Option<Unconfirmed> {
+    use conduit_protocol::ui_request_detail as detail;
+    let state = request.detail.get(detail::UNCONFIRMED)?;
+    Some(Unconfirmed {
+        again: state == detail::AGAIN,
+        given: text_of(request.detail.get(detail::GIVEN)),
+        failed: request.detail.get(detail::FAILED) == Some(&Value::Bool(true)),
+    })
+}
+
 /// A Hermes approval's `detail.cost`.
 fn hermes_cost(raw: &Value) -> Option<HermesCost> {
     let cost = HermesCost {

@@ -1081,6 +1081,7 @@
   "uiRequestMcpAppToolCall": "UiRequest",
   "uiRequestPassword": "UiRequest",
   "uiRequestSelect": "UiRequest",
+  "uiRequestUnconfirmed": "UiRequest",
   "uiResponse": "UiResponse",
   "uiSettled": "UiSettled",
   "unreadLibreChatAccountList": "AccountList",

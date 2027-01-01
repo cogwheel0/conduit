@@ -1263,7 +1263,6 @@
   "desktopAccountUnknownOutcome": "Le changement de compte est terminé, mais cette version de Conduit ne peut pas dire comment. Vérifiez la liste des comptes.",
   "desktopAdd": "Ajouter",
   "desktopAllModels": "Tous les modèles",
-  "desktopAnswering": "Envoi de votre réponse…",
   "desktopApprovalFailed": "Votre réponse n'est pas parvenue. Réessayez.",
   "desktopApprovalUnsupportedBody": "Cette demande ne peut pas encore recevoir de réponse ici. Répondez-y dans Conduit sur votre téléphone ou dans Open WebUI sur le web, ou ignorez-la.",
   "desktopApprovalUnsupportedTitle": "Répondez sur un autre appareil",

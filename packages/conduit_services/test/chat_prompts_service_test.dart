@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
+import 'package:conduit_core/features/chat/services/answer_arrival.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
@@ -16,6 +17,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart' show ProviderContainer;
 import 'package:test/test.dart';
 
@@ -479,6 +481,43 @@ void main() {
       );
       expect(again.accepted, isTrue);
       expect(sent, 2);
+    });
+
+    test('a saved answer that may have arrived says so, and the same one goes '
+        'again', () async {
+      final decided = <OpenWebUiToolCallAction>[];
+      prompts.resolveStored = (id, pending, action, answers) async {
+        decided.add(action);
+        if (decided.length == 1) {
+          throw DioException(
+            requestOptions: RequestOptions(path: '/resolve'),
+            type: DioExceptionType.receiveTimeout,
+          );
+        }
+        throw const PromptAlreadySettled();
+      };
+      prompts.offerStored(chatId, saved, by: app);
+      Future<AcceptedResult> decide() => prompts.decide(
+        ChatPromptDecision(
+          chatId: chatId,
+          promptId: saved.prompt.identity,
+          approved: true,
+        ),
+      );
+      await expectLater(
+        decide(),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.args[RpcErrorArgs.unconfirmed],
+            'unconfirmed',
+            'true',
+          ),
+        ),
+      );
+      expect(prompts.current(chatId), isNotNull);
+      // It had.
+      expect((await decide()).accepted, isFalse);
+      expect(prompts.current(chatId), isNull);
     });
 
     test('a read that finds the saved one gone answers with the live one '
