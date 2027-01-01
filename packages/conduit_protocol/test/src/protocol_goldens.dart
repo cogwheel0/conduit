@@ -7665,6 +7665,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "title": "Tide tables"
 }''',
 
+  'folderChangeRefused': r'''
+{
+  "name": "Work",
+  "change": {
+    "id": "folder-1",
+    "systemPrompt": "Keep answers short."
+  }
+}''',
+
   'openChat': r'''
 {
   "chatId": "chat-7c1f0b2a"

@@ -4013,6 +4013,7 @@
   "personalToolSettingsOwnerChanged": "La cuenta con la sesión iniciada cambió, así que no se guardó nada. Vuelve a abrir los ajustes para continuar.",
   "personalToolSettingsInvalid": "El servidor no aceptó estos valores.",
   "noteReadOnlyNotice": "Esta nota es de solo lectura. Puedes leerla, pero no modificarla.",
+  "folderChangeRefused": "Tu servidor no aceptó el cambio en la carpeta «{folder}», así que no está guardado allí.",
   "chatChangeRefused": "Tu servidor no aceptó el cambio en «{title}», así que no está guardado allí.",
   "chatMoveRefused": "Tu servidor no movió «{title}». La conversación vuelve a estar donde estaba.",
   "chatDeleteRefused": "Tu servidor no eliminó «{title}». La conversación vuelve a estar en tus conversaciones.",

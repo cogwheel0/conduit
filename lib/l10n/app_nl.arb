@@ -4012,6 +4012,7 @@
   "personalToolSettingsOwnerChanged": "Het ingelogde account is gewijzigd, dus er is niets opgeslagen. Open de instellingen opnieuw om door te gaan.",
   "personalToolSettingsInvalid": "De server heeft deze waarden niet geaccepteerd.",
   "noteReadOnlyNotice": "Deze notitie is alleen-lezen. Je kunt de notitie lezen, maar niet wijzigen.",
+  "folderChangeRefused": "Je server heeft de wijziging van de map “{folder}” niet geaccepteerd, dus die is daar niet bewaard.",
   "chatChangeRefused": "Je server heeft de wijziging van “{title}” niet geaccepteerd, dus die is daar niet bewaard.",
   "chatMoveRefused": "Je server heeft “{title}” niet verplaatst. De chat staat weer waar hij stond.",
   "chatDeleteRefused": "Je server heeft “{title}” niet verwijderd. De chat staat weer bij je chats.",

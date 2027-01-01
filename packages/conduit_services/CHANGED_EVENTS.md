@@ -109,6 +109,7 @@ can omit events. A dependency does not require both events to be delivered.
 | `chatPrompts.changed` | Scoped | Prompt additions and removals for the same chat |
 | `chats.openChanged` | Scoped | Open-chat transitions on the same host and matching `route.remap` |
 | `chats.changeRefused` | Scoped | Refusals for the same account |
+| `folders.changeRefused` | Scoped | Refusals for the same account |
 | `channels.message` | Scoped | Message updates in the same channel |
 | `channels.typing` | Scoped | Typing snapshots in the same channel |
 | `channels.appReply` | Scoped | App replies under the same channel message |

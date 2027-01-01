@@ -4013,6 +4013,7 @@
   "personalToolSettingsOwnerChanged": "L'account connesso è cambiato, quindi non è stato salvato nulla. Riapri le impostazioni per continuare.",
   "personalToolSettingsInvalid": "Il server non ha accettato questi valori.",
   "noteReadOnlyNotice": "Questa nota è di sola lettura. Puoi leggerla, ma non modificarla.",
+  "folderChangeRefused": "Il tuo server non ha accettato la modifica alla cartella “{folder}”, quindi non è salvata lì.",
   "chatChangeRefused": "Il tuo server non ha accettato la modifica a “{title}”, quindi non è salvata lì.",
   "chatMoveRefused": "Il tuo server non ha spostato “{title}”. La chat è di nuovo dov'era.",
   "chatDeleteRefused": "Il tuo server non ha eliminato “{title}”. La chat è di nuovo tra le tue chat.",

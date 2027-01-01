@@ -48,6 +48,7 @@ import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/refused_chat_changes.dart';
+import 'package:conduit_core/sync/refused_folder_changes.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/search_index_build.dart';
 import 'package:conduit_core/sync/sends_ahead.dart';
@@ -846,6 +847,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
               : null,
           tell: (refusal, title) => _tellRefused(ref, refusal, title),
         ),
+        refusedFolders: ref._refusedFolders(db, _boundFolderLocks!, _boundClient!),
       ),
       NoteAdapter(pull: notePull, push: notePush),
     ];

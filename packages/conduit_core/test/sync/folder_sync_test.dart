@@ -14,6 +14,8 @@ import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/sync/refused_folder_changes.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
@@ -36,6 +38,32 @@ class _FolderListClient extends FakeSyncApiClient {
     final snapshot = await super.getFoldersRaw();
     await afterList?.call();
     return snapshot;
+  }
+}
+
+class _RefusesPrompts extends FakeSyncApiClient implements FolderReads {
+  _RefusesPrompts(super.server);
+
+  final asked = <Object?>[];
+  bool refuses = true;
+
+  @override
+  Future<Map<String, dynamic>?> folderData(String id) async =>
+      server.getFolders().singleWhere((f) => f['id'] == id)['data']
+          as Map<String, dynamic>?;
+
+  @override
+  Future<Map<String, dynamic>?> updateFolder(
+    String id, {
+    String? name,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+  }) {
+    asked.add(data);
+    if (refuses) {
+      throw const SyncTerminalException(statusCode: 403, message: 'refused');
+    }
+    return super.updateFolder(id, name: name, data: data, meta: meta);
   }
 }
 
@@ -563,6 +591,88 @@ void main() {
   });
 
   group('a project edit drains as a key-by-key patch (§7.6)', () {
+    test('a refused change is told with what was written, leaves the folder '
+        'as the server has it, and holds up no later one', () async {
+      server.seedFolderRaw({
+        ...rawFolder('p', name: 'Project'),
+        'data': {
+          'system_prompt': 'As it was',
+          'model_ids': ['m-a'],
+        },
+      });
+      await db.foldersDao.replaceServerFolders(server.getFolders());
+      final refusing = _RefusesPrompts(server);
+      final told = <FolderRefusal>[];
+      final session = Object();
+      OutboxDrainer drainer({bool settles = true}) => OutboxDrainer(
+        db: db,
+        clock: clock,
+        backoff: Backoff(jitter: () => 0.0),
+        isOnline: () => true,
+        completion: _NoCompletion(),
+        adapters: [
+          ChatAdapter(
+            pull: PullSync(
+              client: refusing,
+              db: db,
+              locks: ConversationLocks(),
+            ),
+            push: PushSync(
+              client: refusing,
+              db: db,
+              chatLocks: chatLocks,
+              folderLocks: folderLocks,
+              clock: clock,
+              remapper: remapper,
+            ),
+            refusedFolders: settles
+                ? RefusedFolderChanges(
+                    db: db,
+                    locks: folderLocks,
+                    client: refusing,
+                    session: () => session,
+                    tell: told.add,
+                  )
+                : null,
+          ),
+        ],
+      );
+      Future<void> save(String key, Object value) => folderLocks.runExclusive(
+        'p',
+        () => db.foldersDao.patchFolderDataWithOutbox(
+          id: 'p',
+          dataPatch: {key: value},
+        ),
+      );
+      Future<Object?> prompt() async =>
+          folderFromRow((await db.foldersDao.getFolder('p'))!)
+              .data?['system_prompt'];
+
+      // Set aside by a version that didn't know what to do with it.
+      await save('system_prompt', 'Refused');
+      await drainer(settles: false).drain();
+      check(await prompt()).equals('Refused');
+
+      final settling = drainer();
+      await settling.drain();
+      check(await prompt()).equals('As it was');
+      check((await db.foldersDao.getFolder('p'))!.dirty).isFalse();
+      check(told.single.name).equals('Project');
+      check(told.single.data).deepEquals({'system_prompt': 'Refused'});
+
+      refusing.refuses = false;
+      await save('system_prompt', 'Taken');
+      await settling.drain();
+      check(await prompt()).equals('Taken');
+      check(server.getFolders().single['data'])
+          .isA<Map<String, dynamic>>()
+          .deepEquals({
+            'system_prompt': 'Taken',
+            'model_ids': ['m-a'],
+          });
+      check(told).length.equals(1);
+    });
+
     test('keys another client changed meanwhile survive the push', () async {
       const files = [
         {'type': 'collection', 'id': 'kb-1', 'name': 'Docs'},

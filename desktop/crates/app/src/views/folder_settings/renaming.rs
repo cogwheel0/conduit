@@ -3,7 +3,9 @@
 //! chosen. Quit waits for the answer; refused then, the sheet is back at once and keeps
 //! the app.
 
-use conduit_protocol::NoticeLevel;
+use std::cell::Cell;
+
+use conduit_protocol::{NoticeLevel, RpcError};
 use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future::{LocalBoxFuture, Shared};
@@ -12,18 +14,42 @@ use gpui_kit::Global;
 use super::*;
 use crate::stores::toasts::Retry;
 
-/// The name and the icon chosen before, each only where it was changed.
-#[derive(Clone)]
+/// What was chosen before, each only where it was changed.
+#[derive(Clone, Default)]
 pub(super) struct Chosen {
-    name: Option<String>,
-    icon: Option<Option<String>>,
+    pub name: Option<String>,
+    pub icon: Option<Option<String>>,
+    pub system_prompt: Option<String>,
+    pub model_ids: Option<Vec<String>>,
+    pub knowledge: Option<Vec<FolderKnowledgeItem>>,
+    /// Why it was refused.
+    pub refused: Option<RpcError>,
+    /// The same as a sentence, of a change refused after it was answered as saved.
+    pub said: Option<String>,
 }
 
 /// The edits not answered yet, for Quit to wait for.
 #[derive(Default)]
 struct OnTheirWay {
     edits: Vec<Shared<oneshot::Receiver<()>>>,
-    quits: bool,
+    /// How many Quits wait for them now.
+    quits: Rc<Cell<usize>>,
+}
+
+/// One Quit that waits, until this is dropped: they are answered, or it waited long enough.
+struct Waits(Rc<Cell<usize>>);
+
+impl Waits {
+    fn new(quits: &Rc<Cell<usize>>) -> Self {
+        quits.set(quits.get() + 1);
+        Self(quits.clone())
+    }
+}
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() - 1);
+    }
 }
 
 impl Global for OnTheirWay {}
@@ -36,11 +62,12 @@ fn before_quit(cx: &mut App) -> oneshot::Sender<()> {
             on_their_way
                 .edits
                 .retain(|edit| edit.clone().now_or_never().is_none());
-            on_their_way.quits = !on_their_way.edits.is_empty();
             let edits = on_their_way.edits.clone();
-            on_their_way.quits.then(|| {
+            (!edits.is_empty()).then(|| {
+                let waits = Waits::new(&on_their_way.quits);
                 Box::pin(async move {
                     futures::future::join_all(edits).await;
+                    drop(waits);
                 }) as LocalBoxFuture<'static, ()>
             })
         });
@@ -71,6 +98,7 @@ impl FolderSettingsSheet {
         let chosen = Chosen {
             name: (name != self.initial.name.trim()).then(|| self.edit.name.clone()),
             icon: (self.edit.icon != self.initial.icon).then(|| self.edit.icon.clone()),
+            ..Default::default()
         };
         let list = self.stores.chat_list.read(cx);
         let parent = list
@@ -96,11 +124,21 @@ impl FolderSettingsSheet {
         cx.notify();
     }
 
-    /// What was chosen before, over the settings as they are now.
+    /// What was chosen before, over the settings as they are now, and why it was refused.
     pub(super) fn fill_in_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Chosen { name, icon }) = self.chosen.take() else {
+        let Some(Chosen {
+            name,
+            icon,
+            system_prompt,
+            model_ids,
+            knowledge,
+            refused,
+            said,
+        }) = self.chosen.take()
+        else {
             return;
         };
+        let taken = name.is_some();
         if let Some(name) = name {
             self.name
                 .update(cx, |s, cx| s.set_value(name.clone(), window, cx));
@@ -109,11 +147,28 @@ impl FolderSettingsSheet {
         if let Some(icon) = icon {
             self.edit.icon = icon;
         }
+        if let Some(prompt) = system_prompt {
+            self.type_prompt(&prompt, window, cx);
+        }
+        if let Some(models) = model_ids {
+            self.edit.model_ids = models;
+        }
+        if let Some(knowledge) = knowledge {
+            self.edit.knowledge = knowledge;
+        }
+        self.failure = said.or(self.failure.take());
+        match refused {
+            Some(e) if taken && e.code.as_str() == "resource.conflict" => {
+                self.name_is_taken(window, cx)
+            }
+            Some(e) => self.failure = Some(not_changed_text(&e, &self.initial.name, cx.l10n())),
+            None => {}
+        }
         cx.notify();
     }
 }
 
-fn account(stores: &Stores, cx: &App) -> Option<String> {
+pub(super) fn account(stores: &Stores, cx: &App) -> Option<String> {
     stores.accounts.read(cx).active().map(|a| a.id.clone())
 }
 
@@ -128,7 +183,18 @@ fn send(stores: Stores, before: String, chosen: Chosen, update: FolderUpdate, cx
             let Err(e) = result else { return };
             log::warn!("folders.update: {e}");
             if account(&stores, cx) == asked {
-                offer_again(stores, &before, chosen, update.id, asked, cx);
+                let chosen = Chosen {
+                    refused: Some(e),
+                    ..chosen
+                };
+                let l10n = cx.l10n();
+                let text = match (&chosen.name, &chosen.refused) {
+                    (Some(name), Some(e)) if e.code.as_str() == "resource.conflict" => {
+                        l10n.folder_name_taken(name.trim())
+                    }
+                    _ => l10n.desktop_folder_edit_refused(&before),
+                };
+                offer_again(stores, text, chosen, update.id, asked, cx);
             }
         });
         drop(answered);
@@ -136,17 +202,21 @@ fn send(stores: Stores, before: String, chosen: Chosen, update: FolderUpdate, cx
     .detach();
 }
 
-fn offer_again(
+pub(super) fn about(folder_id: &str) -> String {
+    format!("folder-edit:{folder_id}")
+}
+
+/// Says `text`, with a button that opens the sheet with what was `chosen`.
+pub(super) fn offer_again(
     stores: Stores,
-    before: &str,
+    text: String,
     chosen: Chosen,
     folder_id: String,
     asked: Option<String>,
     cx: &mut App,
 ) {
-    let text = cx.l10n().desktop_folder_edit_refused(before);
     let label = cx.l10n().desktop_folder_settings_menu();
-    let about = format!("folder-edit:{folder_id}");
+    let about = about(&folder_id);
     let toasts = stores.toasts.clone();
     // Pressed, its window is the active one, and busy until the press is over.
     let run = Retry::new(move |cx| {
@@ -169,7 +239,7 @@ fn offer_again(
         })
     });
     // Nobody would see a notice of an app that is quitting.
-    if std::mem::take(&mut cx.default_global::<OnTheirWay>().quits) {
+    if cx.default_global::<OnTheirWay>().quits.get() > 0 && !sheet::is_open(cx) {
         return (run.0)(cx);
     }
     toasts.update(cx, |t, cx| {
@@ -239,7 +309,6 @@ mod tests {
     /// was chosen, over the folder as it is by now, and the app stays.
     #[gpui_kit::test]
     fn quit_waits_for_an_edit_and_a_refusal_keeps_the_app(cx: &mut gpui_kit::TestAppContext) {
-        use std::cell::Cell;
         let (daemon, stores, vcx) = bench(cx);
         let folder = |name: &str| {
             serde_json::from_value(serde_json::json!({
@@ -249,16 +318,19 @@ mod tests {
         };
         let quits = Rc::new(Cell::new(0));
         vcx.update(|window, _| window.activate_window());
-        for refused in [false, true] {
+        // (Quit comes while it is on its way, it is refused)
+        for (quit, refused) in [(true, false), (false, true), (true, true)] {
             daemon.returns::<methods::FoldersGet>(folder("Trips"));
             vcx.update(|window, cx| super::super::open(stores.clone(), "f1", window, cx));
             vcx.run_until_parked();
             let open = |vcx: &mut VisualTestContext| {
                 vcx.update(|_, cx| sheet::current::<FolderSettingsSheet>(cx))
             };
-            if !refused {
-                daemon.once::<methods::FoldersUpdate>(Ok(folder("Trips")));
-            }
+            daemon.once::<methods::FoldersUpdate>(if refused {
+                Err(conduit_daemon::protocol::error("net.serverError", "no"))
+            } else {
+                Ok(folder("Trips"))
+            });
             let held = daemon.hold::<methods::FoldersUpdate>();
             open(vcx)
                 .expect("Folder Settings")
@@ -269,26 +341,64 @@ mod tests {
             vcx.run_until_parked();
             quits.set(0);
             let counted = quits.clone();
-            vcx.update(|_, cx| {
-                sheet::quit_with(cx, Rc::new(move |_| counted.set(counted.get() + 1)))
-            });
-            vcx.run_until_parked();
-            assert_eq!(quits.get(), 0, "it didn't wait");
+            if quit {
+                vcx.update(|_, cx| {
+                    sheet::quit_with(cx, Rc::new(move |_| counted.set(counted.get() + 1)))
+                });
+                vcx.run_until_parked();
+                assert_eq!(quits.get(), 0, "it didn't wait");
+            }
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
             // Another device renamed it meanwhile.
             daemon.returns::<methods::FoldersGet>(folder("Holidays"));
             held.release();
             vcx.run_until_parked();
-            assert_eq!(quits.get(), usize::from(!refused));
+            assert_eq!(quits.get(), usize::from(quit && !refused));
+            // Without a Quit, or with one long over, the notice offers the sheet.
+            let told = stores.toasts.read_with(vcx, |t, _| t.toasts.len()) - told;
+            assert_eq!(told, usize::from(refused && !quit));
             let Some(settings) = open(vcx) else {
-                assert!(!refused, "the sheet is not back");
+                assert!(!(refused && quit), "the sheet is not back");
                 continue;
             };
-            settings.read_with(vcx, |s, _| {
+            assert!(quit, "the sheet opened unasked");
+            settings.read_with(vcx, |s, cx| {
                 assert_eq!(s.edit.name, "Holidays");
+                let why = cx.l10n().folder_change_refused("Holidays");
+                assert_eq!(s.failure, Some(why));
                 let update = s.update_request();
                 assert_eq!((update.name, update.icon), (None, Some("rocket".into())));
             });
         }
+    }
+
+    /// Opened again for a refused edit, a sheet whose folder can't be read holds no Quit.
+    #[gpui_kit::test]
+    fn a_folder_that_cant_be_read_again_holds_no_quit(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.once::<methods::FoldersGet>(Err(conduit_daemon::protocol::error("x", "no")));
+        let held = daemon.hold::<methods::FoldersGet>();
+        vcx.update(|window, cx| {
+            sheet::open(window, WIDTH, cx, move |w, cx| {
+                let mut settings = FolderSettingsSheet::new(stores, "f1".into(), w, cx);
+                settings.chosen = Some(Chosen {
+                    icon: Some(Some("rocket".into())),
+                    ..Default::default()
+                });
+                settings
+            })
+        });
+        vcx.run_until_parked();
+        let settings = vcx
+            .update(|_, cx| sheet::current::<FolderSettingsSheet>(cx))
+            .expect("Folder Settings");
+        assert!(settings.read_with(vcx, |s, cx| s.busy(cx)));
+        held.release();
+        vcx.run_until_parked();
+        settings.read_with(vcx, |s, cx| {
+            assert!(!s.busy(cx));
+            assert!(s.failure.is_some());
+        });
     }
 
     /// A name another folder has is said under its field, also to who scrolled away from

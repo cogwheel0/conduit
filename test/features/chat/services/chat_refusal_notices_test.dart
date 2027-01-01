@@ -54,6 +54,19 @@ void main() {
     addTearDown(notices.dispose);
   }
 
+  testWidgets('a folder is said by name, to its own session only', (
+    tester,
+  ) async {
+    await start(tester);
+    notices.addFolder('Trips');
+    await tester.pump(quiet);
+    expect(requests.said, [en.folderChangeRefused('Trips')]);
+    notices.addFolder('Boats');
+    owner = Object();
+    await tester.pump(quiet);
+    expect(requests.said, hasLength(1));
+  });
+
   final cases =
       (jsonDecode(
             File(

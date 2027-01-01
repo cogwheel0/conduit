@@ -616,6 +616,12 @@ void main() {
                 (refusal, title) =>
                     ref.read(chatRefusalNoticesProvider).add(refusal, title),
           ),
+          hostFolderChangeRefusedProvider.overrideWith(
+            (ref) =>
+                (refusal) => ref
+                    .read(chatRefusalNoticesProvider)
+                    .addFolder(refusal.name),
+          ),
           hermesModelSwitchPromptProvider.overrideWith(
             (ref) =>
                 (held) => confirmHermesModelSwitch(

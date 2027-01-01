@@ -470,6 +470,26 @@ void main() {
 
   tearDown(() => db.close());
 
+  /// Has the chat in a folder, and [change] made to that here.
+  Future<OutboxOp> changeFolder({
+    Map<String, dynamic> change = const {'system_prompt': 'Answer in verse.'},
+  }) async {
+    await db.foldersDao.upsertServerFolder({
+      'id': 'folder-1',
+      'name': 'Poems',
+      'created_at': 1,
+      'updated_at': 1,
+    });
+    await db
+        .update(db.chats)
+        .write(const ChatsCompanion(folderId: Value('folder-1')));
+    await db.foldersDao.patchFolderDataWithOutbox(
+      id: 'folder-1',
+      dataPatch: change,
+    );
+    return db.select(db.outboxOps).getSingle();
+  }
+
   /// The app with [messages] open, on [server].
   Future<void> Function()? whileLocated;
 
@@ -526,6 +546,36 @@ void main() {
     container.read(chatMessagesProvider.notifier).setMessages(messages);
     return container;
   }
+
+  test('a turn waits ten seconds for the change of its folder, and not for one '
+      'that was put off', () {
+    onFakeTime(() async {
+      final change = await changeFolder();
+      Future<Duration> took() async {
+        final started = clock.now();
+        final server = _Server([() async => _plain]);
+        final container = await open(_waiting, server);
+        await Future.any([
+          server.asked.future,
+          _turns.first.run(container, const []),
+        ]);
+        check(server.completions).length.equals(1);
+        return clock.now().difference(started);
+      }
+
+      check(await took()).equals(const Duration(seconds: 10));
+      await (db.update(
+        db.outboxOps,
+      )..where((op) => op.seq.equals(change.seq))).write(
+        OutboxOpsCompanion(
+          nextAttemptAt: Value(
+            clock.now().millisecondsSinceEpoch ~/ 1000 + 3600,
+          ),
+        ),
+      );
+      check(await took()).equals(Duration.zero);
+    });
+  });
 
   // The composer's model is the first column's, the answer regenerated the
   // second's.
@@ -693,6 +743,20 @@ void main() {
             .equals(sent ? 'And?' : _question.content);
         check(question['id']).isA<String>().isNotEmpty();
         if (!sent) check(question['id']).equals(_question.id);
+      });
+
+      test('waits for the change of its folder that is on its way', () async {
+        final change = await changeFolder();
+        final server = _Server([() async => _plain]);
+        final container = await open(turn.messages, server);
+        final going = turn.run(container, const []);
+        await pumpEventQueue(times: 200);
+        check(server.completions).isEmpty();
+
+        await db.outboxDao.markDone(change.seq);
+        await Future.any([server.asked.future, going]);
+        await pumpEventQueue();
+        check(server.completions).length.equals(1);
       });
 
       test('follows a second read of the settings', () async {

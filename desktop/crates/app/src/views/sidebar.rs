@@ -192,6 +192,7 @@ mod folder_empty;
 mod folder_menu;
 mod hermes_commands;
 mod hermes_footer;
+mod name_refused;
 mod schedules;
 use area_hint::{area_hint_button, area_hint_text};
 pub use hermes_footer::hermes_caption;
@@ -1168,6 +1169,12 @@ impl SidebarView {
                 error,
                 ..
             } => words::failed_or_not_reached(error, l.desktop_share_failed(), &l),
+            // The field that is back says it (`name_refused`).
+            ChatListEvent::Failed {
+                action: ChatAction::NewFolder | ChatAction::RenameFolder,
+                error,
+                ..
+            } if name_refused::taken(error) => return,
             // A fixed sentence; the reason goes to the log.
             ChatListEvent::Failed { action, error, .. } => {
                 log::warn!("chat change {action:?} failed: {error}");
@@ -5533,8 +5540,9 @@ impl SidebarView {
                     self.name_taken(NameTarget::Folder(id), name, window, cx);
                     return;
                 }
-                list.update(cx, |c, cx| c.rename_folder(&id, &name, cx))
-                    .detach();
+                let task = list.update(cx, |c, cx| c.rename_folder(&id, &name, cx));
+                let field = (NameTarget::Folder(id), name);
+                self.field_again_if_taken(task, field, |_, _, _| {}, window, cx);
             }
             NameTarget::NewFolder { parent } => {
                 if list
@@ -5545,27 +5553,21 @@ impl SidebarView {
                     return;
                 }
                 let task = list.update(cx, |c, cx| c.create_folder(&name, parent.as_deref(), cx));
-                cx.spawn(async move |this: WeakEntity<Self>, cx| {
-                    let Ok(folder) = task.await else {
-                        return;
-                    };
-                    // The new folder is selected, as Finder selects it.
-                    this.update(cx, |s, cx| {
-                        s.cursor = Some(KeyRow::Folder(folder.id.clone()));
-                        // Scrolled to now if the rows already hold it, else
-                        // once they do.
-                        let id = folder.id;
-                        match s.rows.iter().position(
-                            |r| matches!(r, SidebarItem::Folder { folder, .. } if folder.id == id),
-                        ) {
-                            Some(ix) => s.scroll.scroll_to_item(ix, ScrollStrategy::Nearest),
-                            None => s.pending_reveal_folder = Some(id),
-                        }
-                        cx.notify();
-                    })
-                    .ok();
-                })
-                .detach();
+                // The new folder is selected, as Finder selects it.
+                let select = |s: &mut Self, folder: FolderSummary, _: &mut Context<Self>| {
+                    s.cursor = Some(KeyRow::Folder(folder.id.clone()));
+                    // Scrolled to now if the rows already hold it, else
+                    // once they do.
+                    let id = folder.id;
+                    match s.rows.iter().position(
+                        |r| matches!(r, SidebarItem::Folder { folder, .. } if folder.id == id),
+                    ) {
+                        Some(ix) => s.scroll.scroll_to_item(ix, ScrollStrategy::Nearest),
+                        None => s.pending_reveal_folder = Some(id),
+                    }
+                };
+                let field = (NameTarget::NewFolder { parent }, name);
+                self.field_again_if_taken(task, field, select, window, cx);
             }
         }
     }

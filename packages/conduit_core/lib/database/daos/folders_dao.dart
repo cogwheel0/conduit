@@ -529,6 +529,44 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin, L
     });
   }
 
+  /// The server refused op [refusedSeq], a change of folder [id]'s project
+  /// `data`: that is [there] again, the server's, under what still waits to be
+  /// sent. With [there] unknown it goes, to be read with the folder's own
+  /// detail. Gives the folder's name; null for one that is gone. Caller holds
+  /// the folder lock.
+  Future<String?> putServerDataBack(
+    String id,
+    Map<String, dynamic>? there, {
+    required int refusedSeq,
+  }) => transaction(() async {
+    final row = await getFolder(id);
+    if (row == null || row.deleted) return null;
+    final waiting = [
+      for (final op in await _outboxDao.pendingForChat(
+        id,
+        domainKind: OutboxKind.folderUpsert,
+      ))
+        if (op.seq != refusedSeq) decodeJsonMap(op.payload)['data'],
+    ].whereType<Map<dynamic, dynamic>>();
+    final data = <String, dynamic>{
+      ...?there,
+      for (final patch in waiting) ...Map<String, dynamic>.from(patch),
+    };
+    final extra = decodeJsonMap(row.rawExtra)..remove('data');
+    await (update(folders)..where((t) => t.id.equals(id))).write(
+      FoldersCompanion(
+        rawExtra: Value(
+          jsonEncode({
+            ...extra,
+            if (there != null || data.isNotEmpty) 'data': data,
+          }),
+        ),
+        dirty: Value(waiting.isNotEmpty),
+      ),
+    );
+    return row.name;
+  });
+
   /// Local folder delete: tombstones the row (`deleted=true, dirty=true`) and
   /// enqueues a `folderDelete` op in one transaction. The row is normally NOT
   /// hard-deleted here (tombstone discipline §7.6); the drainer's

@@ -221,6 +221,32 @@ Future<void> _requireServerHasChat(
   }
 }
 
+/// How long a message waits for the change of its folder that is on its way.
+const Duration _folderChangeWait = _chatCreationWait;
+
+/// Waits for what was just changed in the folder of [chat], or [folderId], to be on the
+/// server, which reads the folder's prompt, models and knowledge as it answers. Refused,
+/// put off or without a connection, it is not waited for.
+Future<void> _untilFolderChangeSent(
+  dynamic ref, {
+  String? chatId,
+  String? folderId,
+}) async {
+  final db = _readAppDatabaseOrNull(ref);
+  if (db == null || !(ref.read(isOnlineProvider) as bool)) return;
+  final folder =
+      folderId ??
+      (chatId == null ? null : (await db.chatsDao.getChat(chatId))?.folderId);
+  if (folder == null) return;
+  final change = await db.outboxDao.dueFolderData(folder);
+  if (change == null) return;
+  final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+  engine.drainNowForDatabase(db).ignore();
+  await db.outboxDao
+      .untilTried(change, orUntil: Completer<void>().future)
+      .timeout(_folderChangeWait, onTimeout: () {});
+}
+
 // Pre-seed an assistant skeleton message (with a given id or a new one) and
 // return the id. Persisted chats rely on `/api/chat/completions` to update the
 // server-side history; pushing the local buffer back first can truncate chats
