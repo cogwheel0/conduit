@@ -3633,6 +3633,15 @@
       }
     }
   },
+  "deleteRefused": "Conduit nie mógł usunąć „{name}”. Spróbuj ponownie.",
+  "@deleteRefused": {
+    "description": "Notice when the server did not delete something that was already taken off its list, such as a scheduled task or a prompt; it is in the list again.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "channelDeleteRefused": "Conduit nie mógł usunąć „{channel}”. Spróbuj ponownie.",
   "@channelDeleteRefused": {
     "description": "Notice when the server did not delete a channel that was already taken off the list; the channel is in the list again.",
@@ -7226,8 +7235,6 @@
   "hermesJobUpdated": "Zaktualizowano zaplanowane zadanie.",
   "hermesJobDeleteTitle": "Usuń zadanie",
   "hermesJobDeleteMessage": "Usunąć to zaplanowane zadanie? Tej operacji nie można cofnąć.",
-  "hermesJobDeleteFailed": "Nie można usunąć zaplanowanego zadania.",
-  "hermesJobDeleted": "Usunięto zaplanowane zadanie.",
   "hermesJobEditorEditTitle": "Edytuj zadanie",
   "hermesJobNameHint": "Codzienne podsumowanie",
   "hermesJobPromptLabel": "Prompt",

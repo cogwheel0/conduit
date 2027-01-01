@@ -4098,6 +4098,15 @@
       }
     }
   },
+  "deleteRefused": "Conduit couldn't delete “{name}”. Try again.",
+  "@deleteRefused": {
+    "description": "Notice when the server did not delete something that was already taken off its list, such as a scheduled task or a prompt; it is in the list again.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "channelDeleteRefused": "Conduit couldn't delete “{channel}”. Try again.",
   "@channelDeleteRefused": {
     "description": "Notice when the server did not delete a channel that was already taken off the list; the channel is in the list again.",
@@ -7269,14 +7278,6 @@
   "hermesJobDeleteMessage": "Delete this scheduled job? This cannot be undone.",
   "@hermesJobDeleteMessage": {
     "description": "Confirmation body for deleting a Hermes scheduled job."
-  },
-  "hermesJobDeleteFailed": "Could not delete scheduled job.",
-  "@hermesJobDeleteFailed": {
-    "description": "Error shown when deleting a Hermes scheduled job fails."
-  },
-  "hermesJobDeleted": "Scheduled job deleted.",
-  "@hermesJobDeleted": {
-    "description": "Success message after deleting a Hermes scheduled job."
   },
   "hermesJobEditorEditTitle": "Edit Job",
   "@hermesJobEditorEditTitle": {

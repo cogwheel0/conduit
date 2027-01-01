@@ -27,9 +27,9 @@ use conduit_daemon::RpcError;
 use conduit_protocol::{
     Event, HermesCatalog, HermesConnectionRef, HermesConnections, HermesGatewayFallbacksSet,
     HermesGatewayModelChoiceDto, HermesGatewayModelSet, HermesGatewayTaskSet,
-    HermesGatewayTasksReset, HermesJobNotice, HermesJobRef, HermesJobs, HermesMcpCatalogEntryDto,
-    HermesMcpServers, HermesSessionDto, HermesSettingSet, HermesSettingValueDto, HermesStatus,
-    HermesToggle, NoParams, NoticeLevel, events, methods,
+    HermesGatewayTasksReset, HermesJobDto, HermesJobNotice, HermesJobRef, HermesJobs,
+    HermesMcpCatalogEntryDto, HermesMcpServers, HermesSessionDto, HermesSettingSet,
+    HermesSettingValueDto, HermesStatus, HermesToggle, NoParams, NoticeLevel, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -40,6 +40,7 @@ use crate::stores::hermes_agent_settings::{AgentSettings, keys};
 use crate::stores::hermes_default_model::{DefaultModel, Ended};
 use crate::stores::hermes_fallbacks::{FallbackEdit, FallbackModels};
 use crate::stores::hermes_tasks::{BackgroundTasks, TaskEdit, TasksEnded};
+use crate::stores::leaving::Leaving;
 use crate::stores::navigation::{
     Area, AreaItem, NavigationEvent, NavigationStore, Selection, hermes_session_of,
 };
@@ -149,6 +150,7 @@ pub struct HermesAdminStore {
     /// buttons wait.
     pub busy: HashSet<String>,
     jobs_pressed: Pressed,
+    jobs_leaving: Leaving<HermesJobDto>,
     /// MCP servers with an action in flight.
     pub mcp_busy: HashSet<String>,
     /// The MCP catalog as Add from Catalog last showed it, and the
@@ -371,6 +373,7 @@ impl HermesAdminStore {
         self.runs_open.clear();
         self.busy.clear();
         self.jobs_pressed.clear();
+        self.jobs_leaving.clear();
         self.mcp_busy.clear();
         self.pending_notices.clear();
         self.generation += 1;
@@ -719,6 +722,7 @@ impl HermesAdminStore {
             self.pending_notices.clear();
             self.busy.clear();
             self.jobs_pressed.clear();
+            self.jobs_leaving.clear();
             self.mcp_busy.clear();
             self.toolsets_pressed.clear();
             self.mcp_pressed.clear();
@@ -1917,6 +1921,7 @@ pub fn left_behind(item: &AreaItem, enabled: bool) -> bool {
 
 pub mod follow;
 mod picked;
+pub use jobs::job_name;
 pub use picked::activate;
 #[cfg(test)]
 mod runs_tests;

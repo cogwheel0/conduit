@@ -358,11 +358,7 @@ fn card(
     t: &ConduitTheme,
 ) -> AnyElement {
     let r = t.roles;
-    let name = job
-        .name
-        .clone()
-        .filter(|n| !n.trim().is_empty())
-        .unwrap_or_else(|| job.prompt.lines().next().unwrap_or_default().to_string());
+    let name = hermes_admin::job_name(job);
     let id = job.id.clone();
     let schedule = job
         .cadence
@@ -746,7 +742,7 @@ fn run_now(stores: &Stores, id: &str, cx: &mut App) {
         id,
         call,
         l.hermes_job_run_failed(),
-        Some(l.hermes_job_started()),
+        l.hermes_job_started(),
         cx,
     );
 }
@@ -783,7 +779,7 @@ fn busy_call(
     > + Send
     + 'static,
     failure: String,
-    success: Option<String>,
+    success: String,
     cx: &mut App,
 ) {
     stores
@@ -813,10 +809,7 @@ fn busy_call(
             return;
         }
         let (level, text) = match result {
-            Ok(_) => match success {
-                Some(text) => (NoticeLevel::Success, text),
-                None => return,
-            },
+            Ok(_) => (NoticeLevel::Success, success),
             Err(e) => {
                 log::info!("hermes job action: {e}");
                 (NoticeLevel::Error, failure)
@@ -850,20 +843,8 @@ pub fn confirm_delete(stores: &Stores, id: &str, window: &mut Window, cx: &mut A
             if !stores.hermes_admin.read(cx).still_in_use(&opened) {
                 return;
             }
-            let rpc = stores.connection.read(cx).rpc();
-            let call = rpc.call::<methods::HermesDeleteJob>(&HermesJobRef {
-                id: id.clone(),
-                connection: opened.connection.clone(),
-            });
-            let l = cx.l10n().clone();
-            busy_call(
-                &stores,
-                &id,
-                call,
-                l.hermes_job_delete_failed(),
-                Some(l.hermes_job_deleted()),
-                cx,
-            );
+            let admin = stores.hermes_admin.clone();
+            admin.update(cx, |a, cx| a.delete_job(&stores, &id, cx));
         });
     })
     .detach();
@@ -1140,6 +1121,58 @@ mod tests {
         drop(held);
         vcx.run_until_parked();
         assert_eq!(shown(vcx), off);
+    }
+
+    /// A job deleted is gone at the press, over a poll from before it too, and back in its
+    /// place, named in a notice, where that is refused.
+    #[gpui_kit::test]
+    fn a_job_deleted_is_gone_at_once(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let jobs = |ids: &[&str]| -> conduit_protocol::HermesJobs {
+            let rows: Vec<_> = (ids.iter())
+                .map(|id| json!({"id": id, "name": format!("Job {id}"), "prompt": "Water"}))
+                .collect();
+            serde_json::from_value(json!({"jobs": rows})).unwrap()
+        };
+        let delete = |vcx: &mut VisualTestContext| {
+            stores
+                .hermes_admin
+                .update(vcx, |a, cx| a.delete_job(&stores, "j1", cx));
+        };
+        let shown = |vcx: &mut VisualTestContext| {
+            stores.hermes_admin.read_with(vcx, |a, _| {
+                let jobs = a.jobs.as_ref().and_then(hermes_admin::Loaded::ready);
+                let ids = jobs.unwrap().jobs.iter().map(|j| j.id.clone());
+                ids.collect::<Vec<_>>().join(" ")
+            })
+        };
+        daemon.returns::<methods::HermesJobs>(jobs(&["j1", "j2"]));
+        use_connection(&stores, vcx, "a");
+        stores.hermes_admin.update(vcx, |a, cx| a.refresh_jobs(cx));
+        vcx.run_until_parked();
+
+        daemon.once::<methods::HermesDeleteJob>(Err(conduit_daemon::RpcError::internal("no")));
+        daemon.once::<methods::HermesDeleteJob>(Ok(jobs(&["j2"])));
+        let held = daemon.hold::<methods::HermesDeleteJob>();
+        delete(vcx);
+        assert_eq!(shown(vcx), "j2");
+        stores.hermes_admin.update(vcx, |a, cx| a.refresh_jobs(cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "j2", "a poll from before it");
+        held.release_one();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "j1 j2", "refused");
+        let said = stores
+            .toasts
+            .read_with(vcx, |t, _| t.toasts[0].message.clone());
+        assert!(said.contains("Job j1"), "{said}");
+
+        delete(vcx);
+        delete(vcx);
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "j2");
+        assert_eq!(daemon.calls::<methods::HermesDeleteJob>().len(), 2);
     }
 
     /// Run Now answered for the last connection leaves the busy mark of the

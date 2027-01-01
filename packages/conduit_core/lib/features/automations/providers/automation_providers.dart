@@ -11,6 +11,7 @@ import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/unanswered_deletes.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 
@@ -113,10 +114,10 @@ final class AutomationsData {
 
   bool get hasMore => !exhausted && items.length < total;
 
-  AutomationsData copyWith({List<Automation>? items, bool? stale}) =>
+  AutomationsData copyWith({List<Automation>? items, int? total, bool? stale}) =>
       AutomationsData(
     items: items ?? this.items,
-    total: total,
+    total: total ?? this.total,
     query: query,
     status: status,
     page: page,
@@ -201,15 +202,25 @@ class Automations extends _$Automations {
 
   /// The switches not answered yet, by their task: the last press of each.
   final _asked = <String, _SwitchPress>{};
+
+  /// The tasks being deleted, for the session [_deletesOf].
+  var _deletes = UnansweredDeletes<String>();
+  Object? _deletesOf;
   String _query = '';
   AutomationStatusFilter _status = AutomationStatusFilter.all;
 
   @override
   Future<AutomationsData> build() async {
-    ref.watch(activeServerProvider.select((s) => s.asData?.value?.id));
+    final server = ref.watch(
+      activeServerProvider.select((s) => s.asData?.value?.id),
+    );
     // A same-server account switch keeps the same ApiService, so the auth
     // session is what retires one account's tasks for the next.
-    ref.watch(openWebUiAuthSessionEpochProvider);
+    final session = (server, ref.watch(openWebUiAuthSessionEpochProvider));
+    if (session != _deletesOf) {
+      _deletesOf = session;
+      _deletes = UnansweredDeletes();
+    }
     ref.watch(automationsAvailableProvider);
     final apiAlive = ref.watch(apiServiceProvider.select((a) => a != null));
     _query = '';
@@ -223,18 +234,24 @@ class Automations extends _$Automations {
     return _shown(data);
   }
 
-  /// [data] with the switches as they were last pressed.
-  AutomationsData _shown(AutomationsData data) => data.copyWith(
-    items: List.unmodifiable([
+  /// [data] with the switches as they were last pressed, and without what is being
+  /// deleted.
+  AutomationsData _shown(AutomationsData data) {
+    final items = [
       for (final task in data.items)
-        switch (_asked[task.id]) {
-          final press?
-              when press.active != task.isActive && _isCurrent(press.owner) =>
-            task.withActive(press.active),
-          _ => task,
-        },
-    ]),
-  );
+        if (!_deletes.isOut(task.id))
+          switch (_asked[task.id]) {
+            final press?
+                when press.active != task.isActive && _isCurrent(press.owner) =>
+              task.withActive(press.active),
+            _ => task,
+          },
+    ];
+    return data.copyWith(
+      items: List.unmodifiable(items),
+      total: data.total - (data.items.length - items.length),
+    );
+  }
 
   void _show(AutomationsData data) {
     _said = data;
@@ -453,10 +470,44 @@ class Automations extends _$Automations {
     return accepted;
   }
 
-  Future<void> remove(String id, {required AutomationsOwner owner}) async {
-    final operation = await _admit(owner);
-    await operation._api.deleteAutomation(id, authSnapshot: operation._auth);
-    await _reload(owner);
+  /// Deletes the task. The list is without it at once, and has it again where that is
+  /// refused.
+  Future<void> remove(String id, {required AutomationsOwner owner}) {
+    if (!_isCurrent(owner)) {
+      return Future.error(AutomationsOwnerChangedException());
+    }
+    void show() {
+      if (_said case final said? when _isCurrent(owner) && state is AsyncData) {
+        _show(said);
+      }
+    }
+
+    return _deletes.press(
+      id,
+      shows: show,
+      send: () async {
+        try {
+          final operation = await _admit(owner);
+          await operation._api.deleteAutomation(
+            id,
+            authSnapshot: operation._auth,
+          );
+          if (_said case final said? when _isCurrent(owner)) {
+            final left = [
+              for (final task in said.items)
+                if (task.id != id) task,
+            ];
+            _said = said.copyWith(
+              items: List.unmodifiable(left),
+              total: said.total - (said.items.length - left.length),
+            );
+          }
+        } finally {
+          // Also refused: an answer that never came leaves it open what the server has.
+          if (_isCurrent(owner)) _reload(owner).ignore();
+        }
+      },
+    );
   }
 
   /// A page of the task's history, newest first, from offset [skip]. Runs are

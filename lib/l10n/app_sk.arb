@@ -3215,6 +3215,7 @@
     "description": "Button label to delete a channel"
   },
   "channelLeaveRefused": "Conduit nemohol opustiť „{channel}“. Skúste to znova.",
+  "deleteRefused": "Conduit nemohol odstrániť „{name}“. Skúste to znova.",
   "channelDeleteRefused": "Conduit nemohol odstrániť „{channel}“. Skúste to znova.",
   "channelEdit": "Upraviť kanál",
   "@channelEdit": {
@@ -5902,8 +5903,6 @@
   "hermesJobUpdated": "Naplánovaná úloha bola aktualizovaná.",
   "hermesJobDeleteTitle": "Odstrániť úlohu",
   "hermesJobDeleteMessage": "Odstrániť túto naplánovanú úlohu? Túto akciu nemožno vrátiť späť.",
-  "hermesJobDeleteFailed": "Naplánovanú úlohu sa nepodarilo odstrániť.",
-  "hermesJobDeleted": "Naplánovaná úloha bola odstránená.",
   "hermesJobEditorEditTitle": "Upraviť úlohu",
   "hermesJobNameHint": "Denný súhrn",
   "hermesJobPromptLabel": "Pokyn",

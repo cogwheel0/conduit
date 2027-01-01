@@ -3215,6 +3215,7 @@
     "description": "Button label to delete a channel"
   },
   "channelLeaveRefused": "「{channel}」を退出できませんでした。もう一度お試しください。",
+  "deleteRefused": "「{name}」を削除できませんでした。もう一度お試しください。",
   "channelDeleteRefused": "「{channel}」を削除できませんでした。もう一度お試しください。",
   "channelEdit": "チャンネルを編集",
   "@channelEdit": {
@@ -5596,8 +5597,6 @@
   "hermesJobUpdated": "スケジュールジョブを更新しました。",
   "hermesJobDeleteTitle": "ジョブを削除",
   "hermesJobDeleteMessage": "このスケジュールジョブを削除しますか？この操作は取り消せません。",
-  "hermesJobDeleteFailed": "スケジュールジョブを削除できませんでした。",
-  "hermesJobDeleted": "スケジュールジョブを削除しました。",
   "hermesJobEditorEditTitle": "ジョブを編集",
   "hermesJobNameHint": "毎日のまとめ",
   "hermesJobPromptLabel": "プロンプト",

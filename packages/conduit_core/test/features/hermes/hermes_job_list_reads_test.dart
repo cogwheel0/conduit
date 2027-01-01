@@ -482,6 +482,52 @@ void main() {
     check(shown()).equals((true, 'scheduled'));
   });
 
+  test('a job deleted is gone at once, also over a read from before it, and '
+      'back in its place where that is refused', () async {
+    const listed = 'GET /api/cron/jobs';
+    (int, Object?) list(List<String> ids) => (
+      200,
+      [
+        for (final id in ids)
+          {'id': id, 'prompt': 'Water', 'schedule': '0 7 * * *'},
+      ],
+    );
+    const delete = 'DELETE /api/cron/jobs/job-1';
+    final adapter = _RoutesAdapter({
+      listed: list(['job-1', 'job-2']),
+      delete: (503, <String, Object?>{}),
+    });
+    final container = containerFor(_service(adapter));
+    container.listen(hermesJobsProvider, (_, _) {});
+    final jobs = container.read(hermesJobsProvider.notifier);
+    await container.read(hermesJobsProvider.future);
+    List<String> shown() => [
+      for (final job in container.read(hermesJobsProvider).value!) job.id,
+    ];
+
+    var held = adapter.hold = Completer<void>();
+    final refused = check(jobs.delete('job-1')).throws<Object>();
+    check(shown()).deepEquals(['job-2']);
+    held.complete();
+    await refused;
+    check(shown()).deepEquals(['job-1', 'job-2']);
+    await pumpEventQueue();
+
+    adapter.routes[delete] = (200, <String, Object?>{'ok': true});
+    held = adapter.hold = Completer<void>();
+    final gone = jobs.delete('job-1');
+    await pumpEventQueue();
+    await jobs.refreshQuietly();
+    container.invalidate(hermesJobsProvider);
+    await container.read(hermesJobsProvider.future);
+    check(shown()).deepEquals(['job-2']);
+    adapter.routes[listed] = list(['job-2']);
+    held.complete();
+    await gone;
+    await pumpEventQueue();
+    check(shown()).deepEquals(['job-2']);
+  });
+
   test("a job turned off just before a switch says nothing of the next "
       "connection's", () async {
     _RoutesAdapter gateway() => _RoutesAdapter({
