@@ -517,6 +517,7 @@ final class ChannelsService {
       ],
       hasOlder: hasOlder,
       parent: parent,
+      unsent: query.older ? const [] : _unsent(channelId, parentId),
     );
   }
 
@@ -576,6 +577,19 @@ final class ChannelsService {
             content: content,
           ),
     );
+  }
+
+  /// Lets go of a message that wasn't sent, in every window.
+  Future<void> dropUnsent(ChannelMessageRef ref) async {
+    final session = _session();
+    final send = _container
+        .read(channelSendsProvider)
+        .where((send) => send.id == ref.messageId && send.failed)
+        .firstOrNull;
+    if (send == null) return;
+    _foundLate(send);
+    await _sends.drop(send.id);
+    _sameAccount(session);
   }
 
   Future<void> deleteMessage(ChannelMessageRef ref) async {

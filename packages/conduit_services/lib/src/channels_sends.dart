@@ -54,6 +54,19 @@ extension _Sending on ChannelsService {
     }
   }
 
+  /// What wasn't sent in [channelId], or in its thread [parentId]: also what an
+  /// earlier run left.
+  List<ChannelUnsentDto> _unsent(String channelId, String? parentId) => [
+    for (final send in _container.read(channelSendsProvider))
+      if (send.failed &&
+          send.channelId == channelId &&
+          send.parentId == parentId)
+        ChannelUnsentDto(
+          message: _message(send.message),
+          afterMs: ChannelsService._ms(send.there),
+        ),
+  ];
+
   /// Whether [message], new to a list, is one its window waits for.
   bool _waitsForAnswer(ChannelMessage message) {
     final id = _sends.sentAs(message.id);
@@ -79,8 +92,8 @@ extension _Sending on ChannelsService {
     );
   }
 
-  /// [send] was told as failed, and the server has it after all: its window lets
-  /// go of its own.
+  /// [send] was told as failed, and the server has it after all, or a window let go
+  /// of it: each lets go of its own.
   void _foundLate(ChannelSend send) => _events?.emit(
     ConduitEventSpecs.channelsMessage,
     ChannelMessagesChanged(

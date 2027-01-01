@@ -100,7 +100,8 @@ class ChannelPosts {
   /// The stored message. Throws when the server does not have it, or cannot
   /// say: the message is then still the caller's, who sends it again under the
   /// same [tempId]. [onSend] is told the server's time of the newest message
-  /// there is as the post goes out.
+  /// there is, and the post goes out once it is done. [sentAfter] is what it was
+  /// told in an earlier run: what became of that post isn't known here.
   Future<ChannelMessage> post(
     String channelId, {
     required String content,
@@ -108,7 +109,8 @@ class ChannelPosts {
     String? replyToId,
     List<Map<String, dynamic>> files = const [],
     String? tempId,
-    void Function(int after)? onSend,
+    int? sentAfter,
+    Future<void> Function(int after)? onSend,
   }) async {
     final post = (
       channelId: channelId,
@@ -123,7 +125,7 @@ class ChannelPosts {
     _running[post] = done.future;
     try {
       await before;
-      return await _post(post, files, onSend);
+      return await _post(post, files, sentAfter, onSend);
     } finally {
       if (identical(_running[post], done.future)) _running.remove(post);
       done.complete();
@@ -133,9 +135,10 @@ class ChannelPosts {
   Future<ChannelMessage> _post(
     _Post post,
     List<Map<String, dynamic>> files,
-    void Function(int after)? onSend,
+    int? sentAfter,
+    Future<void> Function(int after)? onSend,
   ) async {
-    final earlier = _unsettled[post];
+    final earlier = _unsettled[post] ?? sentAfter;
     if (earlier != null) {
       final taken = await _find(post, earlier);
       if (taken != null) return _settled(post, taken);
@@ -151,7 +154,7 @@ class ChannelPosts {
           ),
         );
     if (_found[post.tempId] case final there?) return _settled(post, there);
-    onSend?.call(since);
+    await onSend?.call(since);
     try {
       final json = await _api.postChannelMessage(
         post.channelId,

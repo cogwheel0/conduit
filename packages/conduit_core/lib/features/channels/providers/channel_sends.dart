@@ -1,18 +1,24 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' show max;
 
 import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:synchronized/synchronized.dart';
 
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/unsent_place.dart';
 
 import 'channel_posts.dart';
 import 'channel_providers.dart';
+
+part 'channel_sends_kept.dart';
 
 /// A message on its way to the server, or one that didn't get there.
 final class ChannelSend {
@@ -23,6 +29,7 @@ final class ChannelSend {
     this.there,
     this.failed = false,
     this.wentOut = false,
+    this.isLeft = false,
     this.foundAs,
   });
 
@@ -49,6 +56,10 @@ final class ChannelSend {
   /// Whether it left this device once: the server can have it since.
   final bool wentOut;
 
+  /// An earlier run of the app left it. The server is asked for it before it is
+  /// sent once more.
+  final bool isLeft;
+
   /// The server's message a page read while it was out may hold it as: it is
   /// not shown beside that.
   final String? foundAs;
@@ -69,6 +80,7 @@ final class ChannelSend {
     there: there ?? this.there,
     failed: failed ?? this.failed,
     wentOut: wentOut ?? this.wentOut,
+    isLeft: isLeft,
     foundAs: foundAs ?? this.foundAs,
   );
 
@@ -84,7 +96,9 @@ final class ChannelSend {
 }
 
 /// The messages sent from this device that the server doesn't have, in the
-/// order written.
+/// order written. They are stored in the account's database until it has them:
+/// neither a quit nor the system that ends the app loses their words. None that
+/// is left there is sent by itself, since the server can have it.
 final channelSendsProvider = NotifierProvider<ChannelSends, List<ChannelSend>>(
   ChannelSends.new,
 );
@@ -130,13 +144,135 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   final foundLate = <void Function(ChannelSend send)>{};
   int _count = 0;
 
+  /// Whether what is stored of each channel is known here.
+  final _read = <String, Future<bool>>{};
+  final _writes = <String, Lock>{};
+
+  /// What is stored of a channel and isn't this person's, or isn't understood.
+  final _others = <String, List<Object?>>{};
+
   @override
   List<ChannelSend> build() {
     ref.watch(openWebUiAuthSessionEpochProvider);
     _lines.clear();
     _named.clear();
     _ours.clear();
+    _read.clear();
+    _writes.clear();
+    _others.clear();
     return const [];
+  }
+
+  bool Function() _sameSession() {
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
+    return () =>
+        ref.mounted &&
+        identical(ref.read(openWebUiAuthSessionEpochProvider), session);
+  }
+
+  /// Brings what an earlier run left unsent in [channelId] and its threads. It
+  /// answers whether that is known: if not, the next call reads again.
+  Future<bool> open(String channelId) async {
+    final read = _read[channelId] ??= _bring(channelId);
+    final known = await read;
+    if (!known && identical(_read[channelId], read)) _read.remove(channelId);
+    return known;
+  }
+
+  Future<bool> _bring(String channelId) async {
+    final ours = _sameSession();
+    final List<Object?> stored;
+    final User? me;
+    try {
+      final row = await ref
+          .read(appDatabaseProvider)
+          ?.composerDraftsDao
+          .readDraft(_keptScope, channelId);
+      if (!ours() || ref.read(appDatabaseProvider) == null) return false;
+      if (row == null) return true;
+      me =
+          ref.read(currentUserProvider2) ??
+          await ref.read(currentUserProvider.future);
+      if (!ours() || me == null) return false;
+      stored = jsonDecode(row.content) as List;
+    } on FormatException catch (error) {
+      _notKept('unreadable', error);
+      return true;
+    } catch (error) {
+      _notKept('unread', error);
+      return false;
+    }
+    final left = <ChannelSend>[];
+    for (final one in stored) {
+      final send = _left(one, channelId, me);
+      if (send == null) {
+        (_others[channelId] ??= []).add(one);
+      } else if (_find(send.id) == null) {
+        left.add(send);
+      }
+    }
+    if (left.isEmpty) return true;
+    state = [...left, ...state];
+    // A page can have been read before.
+    for (final parentId in {for (final send in left) send.parentId}) {
+      if (_loaded(channelId, parentId) case final messages?) {
+        read(channelId, parentId, messages);
+      }
+    }
+    return true;
+  }
+
+  /// [next] is what the server doesn't have by now. Completes once it is stored.
+  Future<void> _put(List<ChannelSend> next) {
+    final before = Set<ChannelSend>.identity()..addAll(state);
+    final after = Set<ChannelSend>.identity()..addAll(next);
+    state = next;
+    return Future.wait([
+      for (final channelId in {
+        for (final send in before.difference(after)) send.channelId,
+        for (final send in after.difference(before)) send.channelId,
+      })
+        _keep(channelId),
+    ]);
+  }
+
+  /// Stores what the server doesn't have of [channelId], as it is by its turn.
+  /// Nothing is written over what couldn't be read.
+  Future<void> _keep(String channelId) async {
+    final ours = _sameSession();
+    if (!await open(channelId) || !ours()) return;
+    await (_writes[channelId] ??= Lock()).synchronized(() async {
+      if (!ours()) return;
+      final waiting = [
+        ...?_others[channelId],
+        for (final send in state)
+          if (send.channelId == channelId) _kept(send),
+      ];
+      try {
+        await ref
+            .read(appDatabaseProvider)
+            ?.composerDraftsDao
+            .saveDraft(
+              scope: _keptScope,
+              chatId: channelId,
+              content: waiting.isEmpty ? '' : jsonEncode(waiting),
+              updatedAt: clock.now().millisecondsSinceEpoch,
+            );
+      } catch (error) {
+        _notKept('unstored', error);
+      }
+    });
+  }
+
+  /// The user left or deleted [channelId]: what wasn't sent there goes with it.
+  Future<void> forget(String channelId) async {
+    final ours = _sameSession();
+    await open(channelId);
+    if (!ours()) return;
+    await _put([
+      for (final send in state)
+        if (send.channelId != channelId) send,
+    ]);
   }
 
   /// Sends [content] and [files]. It completes with the server's message once
@@ -171,7 +307,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
         updatedAt: now * 1000,
       ),
     );
-    state = [...state, send];
+    unawaited(_put([...state, send]));
     return (id: send.id, sent: _post(send));
   }
 
@@ -183,17 +319,19 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
       return Future.error(StateError('no message $id waits to be sent'));
     }
     // Behind those sent since.
-    state = [
-      ...state.where((send) => send.id != id),
-      send._with(failed: false),
-    ];
+    unawaited(
+      _put([
+        ...state.where((send) => send.id != id),
+        send._with(failed: false),
+      ]),
+    );
     return _post(send);
   }
 
   /// Lets go of the message [id] that wasn't sent.
-  void drop(String id) {
+  Future<void> drop(String id) async {
     if (_find(id)?.failed ?? false) {
-      state = [...state.where((send) => send.id != id)];
+      await _put([...state.where((send) => send.id != id)]);
     }
   }
 
@@ -219,10 +357,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
       ?.id;
 
   Future<ChannelMessage> _post(ChannelSend send) async {
-    final session = ref.read(openWebUiAuthSessionEpochProvider);
-    bool stillOurs() =>
-        ref.mounted &&
-        identical(ref.read(openWebUiAuthSessionEpochProvider), session);
+    final stillOurs = _sameSession();
     final line = (send.channelId, send.parentId);
     final before = _lines[line];
     final over = Completer<void>();
@@ -244,6 +379,8 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
             for (final file in files) file as Map<String, dynamic>,
         ],
         tempId: send.id,
+        sentAfter: send.isLeft && send.wentOut ? send.after : null,
+        // Stored before it goes out: it can be the last that this run does.
         onSend: (after) => _change(
           send.id,
           (send) => send._with(
@@ -331,7 +468,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     ref.read(channelPostsProvider)?.taken(id, message);
     _ours[message.id] = id;
     final send = _find(id);
-    state = [...state.where((send) => send.id != id)];
+    unawaited(_put([...state.where((send) => send.id != id)]));
     if (send != null && send.failed) {
       for (final tell in foundLate) {
         tell(send);
@@ -409,9 +546,12 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   ChannelSend? _find(String id) =>
       state.where((send) => send.id == id).firstOrNull;
 
-  void _change(String id, ChannelSend Function(ChannelSend send) change) {
-    if (!ref.mounted) return;
-    state = [for (final send in state) send.id == id ? change(send) : send];
+  Future<void> _change(
+    String id,
+    ChannelSend Function(ChannelSend send) change,
+  ) async {
+    if (!ref.mounted || _find(id) == null) return;
+    await _put([for (final send in state) send.id == id ? change(send) : send]);
   }
 
   List<ChannelMessage>? _loaded(String channelId, String? parentId) {

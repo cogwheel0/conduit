@@ -250,6 +250,7 @@
   "channelSummaryDm": "ChannelSummary",
   "channelTyping": "ChannelTyping",
   "channelTypingUsers": "ChannelTypingUsers",
+  "channelUnsent": "ChannelUnsentDto",
   "channelUser": "ChannelUser",
   "chatAbilities": "ChatAbilities",
   "chatAbilitiesHermes": "ChatAbilities",

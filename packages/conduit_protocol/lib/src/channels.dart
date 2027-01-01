@@ -169,10 +169,33 @@ abstract class ChannelMessages with _$ChannelMessages {
     /// A thread's newest page: the message it hangs off, which can be older
     /// than the channel's page. Null when it could not be read.
     ChannelMessageDto? parent,
+
+    /// With the newest page: what was written here and wasn't sent, in the
+    /// order written. Nothing of it goes out by itself. `channels.post` with the
+    /// same words, files and place sends one once more, and asks the server for
+    /// it first; `channels.dropUnsent` lets go of it. One the server turns out to
+    /// have is told as removed.
+    @Default(<ChannelUnsentDto>[]) List<ChannelUnsentDto> unsent,
   }) = _ChannelMessages;
 
   factory ChannelMessages.fromJson(Map<String, dynamic> json) =>
       _$ChannelMessagesFromJson(json);
+}
+
+/// A message that wasn't sent, kept on the device until it is or is let go of.
+@freezed
+abstract class ChannelUnsentDto with _$ChannelUnsentDto {
+  const factory ChannelUnsentDto({
+    /// As it is shown. Its id is this device's.
+    required ChannelMessageDto message,
+
+    /// The server's time of the newest message there was as it was written: it
+    /// stands behind that. 0 where there was none, and null where none was known.
+    int? afterMs,
+  }) = _ChannelUnsentDto;
+
+  factory ChannelUnsentDto.fromJson(Map<String, dynamic> json) =>
+      _$ChannelUnsentDtoFromJson(json);
 }
 
 /// Params for `channels.post`.
