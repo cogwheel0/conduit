@@ -658,7 +658,7 @@ class CalendarSettingsPages extends SettingsPageModule {
     // Noted as it is known, not once the page is drawn: a newer press takes it
     // away again.
     final answered = _notifier.respond(state.shown, status, owner: owner);
-    final answer = _notifier.answersTo(state.shown.id);
+    final (calendar, answer) = (_notifier, _notifier.answersTo(state.shown.id));
     final reply = view.replies
         .follow(answered)
         .then((refused) async {
@@ -671,13 +671,13 @@ class CalendarSettingsPages extends SettingsPageModule {
             );
             return;
           }
-          if (_notifier.answersTo(state.shown.id) != answer) return;
           await _sayRefused(
             l10n,
             owner,
             l10n.calendarRsvpRefused,
             state.shown,
             refused,
+            isLatest: () => calendar.answersTo(state.shown.id) == answer,
           );
         });
     await _drawEvent(l10n, view);
@@ -705,20 +705,25 @@ class CalendarSettingsPages extends SettingsPageModule {
 
   /// Says what was refused, with the name of [event], of which nothing is shown any
   /// more: over Settings, or over the app once that closed. Another account signed
-  /// in since is told nothing.
+  /// in since is told nothing, nor is what isn't the latest by then.
   Future<void> _sayRefused(
     AppLocalizations l10n,
     CalendarOwner owner,
     String Function(String name) sentence,
     CalendarEventModel event,
-    Object error,
-  ) async {
-    if (!_notifier.isCurrentOwner(owner)) return;
+    Object error, {
+    bool Function()? isLatest,
+  }) async {
+    final calendar = _notifier;
+    bool isMeant() =>
+        calendar.isCurrentOwner(owner) && (isLatest?.call() ?? true);
+    if (!isMeant()) return;
     await _surface.say(
       l10n,
       calendarRefusedText(l10n, sentence, event, error),
       isError: true,
       foreignWords: true,
+      whileMeant: isMeant,
     );
   }
 

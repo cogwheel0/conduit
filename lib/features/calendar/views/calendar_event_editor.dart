@@ -93,6 +93,7 @@ void tellCalendarEventNotSaved(
     context,
     message: calendarErrorText(l10n, error, fallback: l10n.calendarSaveFailed),
     maxLines: AdaptiveSnackBar.foreignWordLines,
+    ownFirst: true,
     type: AdaptiveSnackBarType.error,
     duration: const Duration(seconds: 8),
     action: draft.original!.isRecurring
