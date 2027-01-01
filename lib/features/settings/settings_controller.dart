@@ -640,15 +640,12 @@ class SettingsController {
             await _refreshNativeVoiceDetail(NativeSheetRoutes.voiceProvider);
           }
         case 'theme-light':
-          switch (value) {
-            case 'system':
-              ref
-                  .read(appThemeModeProvider.notifier)
-                  .setTheme(ThemeMode.system);
-            case 'light':
-              ref.read(appThemeModeProvider.notifier).setTheme(ThemeMode.light);
-            case 'dark':
-              ref.read(appThemeModeProvider.notifier).setTheme(ThemeMode.dark);
+          final mode = ThemeMode.values.asNameMap()[value];
+          if (mode != null) {
+            await ref
+                .read(appThemeModeProvider.notifier)
+                .setTheme(mode)
+                .onError((_, _) => _sayFailed((l10n) => l10n.errorMessage));
           }
           await _refreshNativeAppearanceDetail();
         case 'language':
