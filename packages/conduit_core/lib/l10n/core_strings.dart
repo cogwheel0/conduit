@@ -5944,10 +5944,10 @@ final class _CoreStringsFr extends CoreStrings {
   String get hermesClarifyAlreadySettled => 'Cette question a déjà reçu une réponse ailleurs ou a expiré : votre réponse n\'a pas été envoyée.';
 
   @override
-  String get libreChatAnswerFailed => 'Impossible d’envoyer ta réponse. Réessaie.';
+  String get libreChatAnswerFailed => 'Impossible d’envoyer votre réponse. Réessayez.';
 
   @override
-  String get promptAnswerUnsure => 'Aucune confirmation n’est revenue. Ta réponse est peut-être arrivée, ou peut-être pas.';
+  String get promptAnswerUnsure => 'Aucune confirmation n’est revenue. Votre réponse est peut-être arrivée, ou peut-être pas.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -13059,7 +13059,7 @@ final class _CoreStringsZh extends CoreStrings {
   String get libreChatAnswerFailed => '无法发送你的回答，请重试。';
 
   @override
-  String get promptAnswerUnsure => '没有收到确认。你的回答可能已送达，也可能没有。';
+  String get promptAnswerUnsure => '没有收到确认。您的回答可能已送达，也可能没有。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -13948,5 +13948,5 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get libreChatAnswerFailed => '無法傳送你的回答，請再試一次。';
 
   @override
-  String get promptAnswerUnsure => '沒有收到確認。你的回答可能已送達，也可能沒有。';
+  String get promptAnswerUnsure => '沒有收到確認。您的回答可能已送達，也可能沒有。';
 }
