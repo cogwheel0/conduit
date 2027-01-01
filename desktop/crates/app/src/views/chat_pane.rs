@@ -6427,6 +6427,7 @@ mod tests {
         mod docked_over;
         mod draft_read;
         mod greeting;
+        mod hermes_connection;
         mod hermes_sign_in;
         mod keyboard;
         mod live_escape;
