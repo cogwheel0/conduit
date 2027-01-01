@@ -1486,6 +1486,7 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
       'Proxy auth navigation request: ${webViewOriginForLog(url?.toString())}',
       scope: 'auth/proxy',
     );
+    if (leadsToAnotherApp(url)) return NavigationActionPolicy.CANCEL;
     final stopped = await _gate?.stops(
       request,
       stop,

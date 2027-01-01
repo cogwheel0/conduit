@@ -33,6 +33,7 @@ import '../../shared/utils/platform_page_route.dart';
 import '../../shared/widgets/conduit_components.dart';
 import '../../shared/widgets/connection_components.dart';
 import '../../shared/widgets/platform_ui/platform_ui.dart';
+import '../auth/utils/web_view_load_failure.dart';
 import '../auth/views/openwebui_web_sign_in_page.dart'
     show signInWebViewUserAgent;
 
@@ -415,9 +416,7 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
       onReceivedError: (_, request, error) {
         if (request.isForMainFrame != true || !current() || _finishing) return;
         // A navigation this page cancelled itself is reported too.
-        if (error.type == WebResourceErrorType.CANCELLED ||
-            error.type ==
-                WebResourceErrorType.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE) {
+        if (!webViewLoadFailed(request, error)) {
           setState(() => _loading = false);
           return;
         }

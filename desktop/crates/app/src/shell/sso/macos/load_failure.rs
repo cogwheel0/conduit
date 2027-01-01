@@ -11,12 +11,13 @@ use objc2_web_kit::WKNavigationDelegate;
 use wry::WebViewExtMacOS as _;
 
 /// Whether an error of a page's load means that it can't be shown. Not one that gave
-/// way: to another load, or to a rule or a download that stopped it. The phones go
-/// by the same (`webViewLoadFailed`).
+/// way: to another load, or to a rule or a download that stopped it. Nor one of an
+/// address that is another app's (-1002), where the page that asked stays. The
+/// phones go by the same (`webViewLoadFailed`).
 fn failed(domain: &str, code: isize) -> bool {
     !matches!(
         (domain, code),
-        ("NSURLErrorDomain", -999) | ("WebKitErrorDomain", 102)
+        ("NSURLErrorDomain", -999 | -1002) | ("WebKitErrorDomain", 102)
     )
 }
 
@@ -145,6 +146,7 @@ mod tests {
             ("NSURLErrorDomain", -1003, true),
             ("NSURLErrorDomain", -1202, true),
             ("NSURLErrorDomain", -999, false),
+            ("NSURLErrorDomain", -1002, false),
             ("WebKitErrorDomain", 102, false),
         ] {
             told.set(0);
