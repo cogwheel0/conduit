@@ -25,7 +25,9 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_profile.da
 import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
+import 'package:conduit_core/features/hermes/models/hermes_project.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
+import 'package:conduit_core/features/hermes/services/hermes_project_places_store.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -64,6 +66,7 @@ void main() {
 
   for (final (how, forget) in [
     ('deleted', (HermesConfigController c) => c.deleteConnection(_alpha)),
+    ('signed out of', (HermesConfigController c) => c.signOutDesktop()),
     (
       'given another address',
       (HermesConfigController c) => c.saveConnection(
@@ -73,14 +76,22 @@ void main() {
     ),
   ]) {
     test('what New Chat holds for a connection that is $how goes from the open '
-        'account too', () async {
+        'account too, and the names of its projects', () async {
       final (:container, :account, device: _) = await start();
       final drafts = ComposerDraftStore(account);
       for (final id in [_alpha, _beta]) {
         await drafts.save(_newChat(id), '', 'Half a thought');
       }
+      String places(String id) => jsonEncode([id, _address(id), 'default']);
+      for (final id in [_alpha, _beta]) {
+        await HermesProjectPlacesStore.keep(places(id), {
+          'tides': const HermesProject(id: 'p1', name: 'Harbour'),
+        });
+      }
       await forget(container.read(hermesConfigProvider.notifier));
       check(await drafts.read(_newChat(_alpha), '')).isNull();
+      check(HermesProjectPlacesStore.of(places(_alpha))).isNull();
+      check(HermesProjectPlacesStore.of(places(_beta))).isNotNull();
       check(await drafts.read(_newChat(_beta), '')).equals('Half a thought');
     });
   }

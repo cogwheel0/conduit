@@ -4336,7 +4336,87 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "archivedFailed": false,
-  "hiddenScheduledRuns": 4
+  "hiddenScheduledRuns": 4,
+  "canGroupByProject": false,
+  "projectsTooOld": false
+}''',
+
+  'hermesSessionsByProject': r'''
+{
+  "sessions": [
+    {
+      "id": "s7",
+      "chatId": "local:hermes_s7",
+      "title": "",
+      "pinned": false,
+      "archived": false,
+      "hidden": false,
+      "running": false,
+      "unread": true
+    },
+    {
+      "id": "s8",
+      "chatId": "local:hermes_s8",
+      "title": "",
+      "pinned": false,
+      "archived": false,
+      "hidden": false,
+      "running": false
+    },
+    {
+      "id": "s9",
+      "chatId": "local:hermes_s9",
+      "title": "",
+      "pinned": false,
+      "archived": false,
+      "hidden": false,
+      "running": false
+    }
+  ],
+  "archived": [],
+  "archivedFailed": false,
+  "hiddenScheduledRuns": 0,
+  "projects": [
+    {
+      "id": "p_0f3a",
+      "name": "Harbour site",
+      "color": "#3b82f6",
+      "unread": true,
+      "sessionIds": [
+        "s7"
+      ]
+    },
+    {
+      "name": "",
+      "unread": false,
+      "sessionIds": [
+        "s8"
+      ]
+    }
+  ],
+  "canGroupByProject": true,
+  "projectsTooOld": false
+}''',
+
+  'hermesProjectGroup': r'''
+{
+  "id": "/srv/orchard",
+  "name": "orchard",
+  "unread": false,
+  "sessionIds": [
+    "s1",
+    "s2"
+  ]
+}''',
+
+  'hermesSessionsGatewayTooOld': r'''
+{
+  "sessions": [],
+  "archived": [],
+  "archivedFailed": false,
+  "hiddenScheduledRuns": 0,
+  "canGroupByProject": true,
+  "projectsTooOld": true
 }''',
 
   'hermesMarkedAllRead': r'''
@@ -4366,7 +4446,9 @@ const Map<String, String> protocolGoldens = <String, String>{
     ],
     "archived": [],
     "archivedFailed": false,
-    "hiddenScheduledRuns": 0
+    "hiddenScheduledRuns": 0,
+    "canGroupByProject": false,
+    "projectsTooOld": false
   },
   "notMarked": 1
 }''',
@@ -4387,7 +4469,9 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "archived": [],
   "archivedFailed": true,
-  "hiddenScheduledRuns": 0
+  "hiddenScheduledRuns": 0,
+  "canGroupByProject": false,
+  "projectsTooOld": false
 }''',
 
   'hermesHiddenSession': r'''
@@ -9534,6 +9618,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "profileId": "dc-lantern"
   },
   "hermesShowScheduledSessions": false,
+  "hermesGroupByProject": false,
   "messageActions": [
     "copy",
     "tts",

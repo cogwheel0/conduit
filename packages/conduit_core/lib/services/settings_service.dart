@@ -812,6 +812,8 @@ class SettingsService {
           get<bool>(PreferenceKeys.showModelNameInComposer) ?? false,
       hermesShowScheduledSessions:
           get<bool>(PreferenceKeys.hermesShowScheduledSessions) ?? true,
+      hermesGroupByProject:
+          get<bool>(PreferenceKeys.hermesGroupByProject) ?? false,
       darkMode: get<bool>(_darkModeKey) ?? true,
       slidingSidebarEnabled:
           get<bool>(PreferenceKeys.slidingSidebarEnabled) ?? false,
@@ -981,6 +983,9 @@ class AppSettings {
   /// Whether the Hermes chat list shows the sessions scheduled jobs (cron)
   /// start, one per run. On by default.
   final bool hermesShowScheduledSessions;
+
+  /// The Hermes chats stand under their projects.
+  final bool hermesGroupByProject;
   final bool darkMode;
   final bool slidingSidebarEnabled;
   final String? defaultModel;
@@ -1055,6 +1060,7 @@ class AppSettings {
     this.showComposerNotesButton = true,
     this.showModelNameInComposer = false,
     this.hermesShowScheduledSessions = true,
+    this.hermesGroupByProject = false,
     this.darkMode = true,
     this.slidingSidebarEnabled = false,
     this.defaultModel,
@@ -1114,6 +1120,7 @@ class AppSettings {
     bool? showComposerNotesButton,
     bool? showModelNameInComposer,
     bool? hermesShowScheduledSessions,
+    bool? hermesGroupByProject,
     bool? darkMode,
     bool? slidingSidebarEnabled,
     Object? defaultModel = const _DefaultValue(),
@@ -1176,6 +1183,7 @@ class AppSettings {
           showModelNameInComposer ?? this.showModelNameInComposer,
       hermesShowScheduledSessions:
           hermesShowScheduledSessions ?? this.hermesShowScheduledSessions,
+      hermesGroupByProject: hermesGroupByProject ?? this.hermesGroupByProject,
       darkMode: darkMode ?? this.darkMode,
       slidingSidebarEnabled:
           slidingSidebarEnabled ?? this.slidingSidebarEnabled,
@@ -1276,6 +1284,7 @@ class AppSettings {
         other.showComposerNotesButton == showComposerNotesButton &&
         other.showModelNameInComposer == showModelNameInComposer &&
         other.hermesShowScheduledSessions == hermesShowScheduledSessions &&
+        other.hermesGroupByProject == hermesGroupByProject &&
         other.darkMode == darkMode &&
         other.slidingSidebarEnabled == slidingSidebarEnabled &&
         other.defaultModel == defaultModel &&
@@ -1340,6 +1349,7 @@ class AppSettings {
       showComposerNotesButton,
       showModelNameInComposer,
       hermesShowScheduledSessions,
+      hermesGroupByProject,
       darkMode,
       slidingSidebarEnabled,
       defaultModel,
@@ -1574,6 +1584,16 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
       value,
     );
     state = state.copyWith(hermesShowScheduledSessions: value);
+  }
+
+  /// Saved first, then shown, as [setHermesShowScheduledSessions].
+  Future<void> setHermesGroupByProject(bool value) async {
+    if (!await _awaitHydration()) return;
+    await PreferencesStore.putChecked(
+      scopedPreferenceWriteKey(PreferenceKeys.hermesGroupByProject),
+      value,
+    );
+    state = state.copyWith(hermesGroupByProject: value);
   }
 
   Future<void> setHighContrast(bool value) async {
@@ -1889,6 +1909,10 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     );
     await SettingsService._putOrRemove(
       PreferenceKeys.hermesShowScheduledSessions,
+      null,
+    );
+    await SettingsService._putOrRemove(
+      PreferenceKeys.hermesGroupByProject,
       null,
     );
     await SettingsService.saveSettings(defaultSettings);

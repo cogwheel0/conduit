@@ -84,8 +84,9 @@ extension HermesConnectionSave on HermesConfigController {
   }
 
   /// What is unsent for the owner of [previous] goes, unless a connection has it
-  /// still.
+  /// still. So do the names of its projects.
   Future<void> _clearDraftsOf(HermesConnectionProfile? previous, Ref ref) async {
+    if (previous != null) await _forgetProjectsOf(previous.id);
     if (_retireDraftsOf(previous)) {
       await clearGoneHermesDrafts(ref, draftOwnerGone);
     }
