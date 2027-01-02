@@ -108,11 +108,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter/services.dart' show BasicMessageChannel, SystemChannels;
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/shared/widgets/discard_changes.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../support/asks_before_closing.dart';
 import '../../../support/native_platform_views.dart';
 import '../../../support/temporary_folder.dart';
 import '../../../support/attached_router.dart';

@@ -99,6 +99,8 @@ final class _NativeFolderPrompt extends _FolderChange {
           title: l10n.folderSystemPromptTitle(latest.name),
           subtitle: l10n.folderSystemPromptEditorDescription,
           confirmActionId: 'save-folder-system-prompt',
+          discardPrompt: nativeDiscardPrompt(l10n),
+          edited: typed != null,
           items: [
             NativeSheetItemConfig(
               id: field,
@@ -230,6 +232,8 @@ final class _FolderEditing extends _FolderChange {
       title: l10n.editFolder,
       subtitle: l10n.editFolderDescription,
       confirmActionId: 'save-folder',
+      discardPrompt: nativeDiscardPrompt(l10n),
+      edited: typed != null || problem != null,
       announcement: problem,
       items: [
         NativeSheetItemConfig(
