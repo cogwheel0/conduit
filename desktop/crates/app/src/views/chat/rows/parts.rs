@@ -3,24 +3,33 @@
 //! may move then, so the room between two messages is the one that their blocks
 //! have within one ([`rhythm`]).
 
-use conduit_components::theme::PARAGRAPH_GAP;
 use conduit_protocol::{MessageBlockDto, MessageBlockKind};
 
 use super::super::blocks::ACTIVITY_GAP;
+use super::super::markdown::edges::room_between_texts;
 use super::{draws_as_activity, rhythm};
 use crate::stores::chat::shows;
 
 /// The room above a message that draws `below`, under the one before it in its
 /// answer, which draws `above`. None for a message that draws nothing, unless the
 /// answer `ends` with it: its actions stand under a block's gap, which they take in.
-pub fn room_between(above: &[MessageBlockDto], below: &[MessageBlockDto], ends: bool) -> f32 {
+/// `body` is the size of its text.
+pub fn room_between(
+    above: &[MessageBlockDto],
+    below: &[MessageBlockDto],
+    ends: bool,
+    body: f32,
+) -> f32 {
     let Some(first) = below.iter().find(|b| shows(b)) else {
         return if ends { rhythm::BLOCK_GAP } else { 0. };
     };
     let last = above.iter().rev().find(|b| shows(b));
-    let is_text = |block: &MessageBlockDto| block.kind == MessageBlockKind::Text;
-    if last.is_some_and(is_text) && is_text(first) {
-        return PARAGRAPH_GAP;
+    // Two texts are one while the answer is fresh.
+    let text = |block: &'_ MessageBlockDto| {
+        (block.kind == MessageBlockKind::Text).then(|| block.markdown.clone().unwrap_or_default())
+    };
+    if let (Some(above), Some(below)) = (last.and_then(text), text(first)) {
+        return room_between_texts(&above, &below, body);
     }
     match (
         last.is_some_and(draws_as_activity),

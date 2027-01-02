@@ -25,7 +25,7 @@ use std::time::Instant;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
-use conduit_components::theme::{ConduitTheme, PARAGRAPH_GAP, mono_font, with_alpha};
+use conduit_components::theme::{ConduitTheme, mono_font, with_alpha};
 use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::Button;
 use conduit_components::views::markdown::CodeBlock;
@@ -45,6 +45,7 @@ use super::code_runs::run_part;
 pub use super::error_words::error_text;
 use super::hermes_shown::hermes_shown_lines;
 use super::lazy_chunk::LazyChunk;
+use super::markdown::edges::room_between_texts;
 use super::markdown::{
     chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
 };
@@ -862,7 +863,14 @@ impl AssistantRow {
                     ]
                 } else {
                     let selected = self.has_selection(cx);
-                    let views = chunks
+                    let rooms: Vec<f32> = std::iter::once(0.)
+                        .chain(
+                            chunks
+                                .windows(2)
+                                .map(|two| room_between_texts(two[0], two[1], m.body)),
+                        )
+                        .collect();
+                    let views: Vec<AnyElement> = chunks
                         .iter()
                         .enumerate()
                         .map(|(k, chunk)| {
@@ -899,13 +907,19 @@ impl AssistantRow {
                         })
                         .collect();
                     self.prune_places();
+                    // As far apart as if they were one text.
                     views
+                        .into_iter()
+                        .zip(rooms)
+                        .map(|(view, room)| {
+                            div().w_full().pt(px(room)).child(view).into_any_element()
+                        })
+                        .collect()
                 };
                 div()
                     .w_full()
                     .flex()
                     .flex_col()
-                    .gap(px(PARAGRAPH_GAP))
                     .text_size(px(m.body))
                     .line_height(relative(m.leading))
                     .text_color(r.text)

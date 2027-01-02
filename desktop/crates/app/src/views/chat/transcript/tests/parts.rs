@@ -77,6 +77,30 @@ fn an_answer_stands_the_same_as_one_message_and_as_several(cx: &mut TestAppConte
             vec![tools(), thought(), then()],
             vec![vec![tools()], vec![thought(), then()]],
         ),
+        (
+            "a tool, then a heading",
+            vec![tools(), text("## Pier\n\nHigh water is at six.")],
+            vec![
+                vec![tools()],
+                vec![text("## Pier\n\nHigh water is at six.")],
+            ],
+        ),
+        (
+            "a tool, a thought, then a heading",
+            vec![tools(), thought(), text("# Pier\n\nHigh water is at six.")],
+            vec![
+                vec![tools()],
+                vec![thought(), text("# Pier\n\nHigh water is at six.")],
+            ],
+        ),
+        (
+            "long words, then a heading and long words",
+            vec![text(&format!("{long_first}\n\n## Pier\n\n{long_then}"))],
+            vec![
+                vec![text(long_first)],
+                vec![text(&format!("## Pier\n\n{long_then}"))],
+            ],
+        ),
     ] {
         let fresh = places(vec![fresh], cx);
         assert!(
@@ -87,4 +111,59 @@ fn an_answer_stands_the_same_as_one_message_and_as_several(cx: &mut TestAppConte
         );
         assert_eq!(places(stored, cx), fresh, "{what}");
     }
+}
+
+/// Kit gives each kind of block its room by its neighbour: a step of an answer has the
+/// same, whatever it begins with and the one before it ends with.
+#[gpui_kit::test]
+fn a_step_stands_the_same_under_any_other(cx: &mut TestAppContext) {
+    const KINDS: [(&str, &str); 14] = [
+        ("words", "Words of a step."),
+        ("heading 1", "# Pier one"),
+        ("heading 2", "## Pier two"),
+        ("heading 3", "### Pier three"),
+        ("heading 4", "#### Pier four"),
+        ("heading 5", "##### Pier five"),
+        ("heading 6", "###### Pier six"),
+        ("underlined heading", "Pier seven\n==="),
+        ("list", "- lamp\n- bell"),
+        ("numbered list", "1. lamp\n2. bell"),
+        ("quote", "> said at the pier"),
+        ("code", "```\nls\n```"),
+        ("table", "| a | b |\n|---|---|\n| 1 | 2 |"),
+        ("rule", "---"),
+    ];
+    let mut moved = vec![];
+    for (above, end) in KINDS {
+        for (below, start) in KINDS {
+            // Fresh, the two are one list, numbered on.
+            if above == below && above.contains("list") {
+                continue;
+            }
+            let steps = [format!("First.\n\n{end}"), format!("{start}\n\nLast.")];
+            let fresh = places(vec![vec![text(&steps.join("\n\n"))]], cx);
+            let stored = places(steps.iter().map(|step| vec![text(step)]).collect(), cx);
+            assert!(fresh.iter().any(|(text, _)| text.contains("Last.")));
+            let apart = |places: &[(String, f32)]| {
+                let at = |name: &str| {
+                    places
+                        .iter()
+                        .find(|(text, _)| text.contains(name))
+                        .unwrap()
+                        .1
+                };
+                at("Last.") - at("First.")
+            };
+            let (fresh, stored) = (apart(&fresh), apart(&stored));
+            if (fresh - stored).abs() > 0.5 {
+                moved.push(format!("{above}, then {below}: {fresh} and {stored}"));
+            }
+        }
+    }
+    assert!(
+        moved.is_empty(),
+        "{} moved:\n{}",
+        moved.len(),
+        moved.join("\n")
+    );
 }
