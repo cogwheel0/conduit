@@ -11,24 +11,30 @@ protocol NativeResponseWaitCaptureSession: NativeSttSession {
 /// they are never retained, recognized, or sent anywhere.
 final class NativeResponseWaitAudioEngineSession: NativeResponseWaitCaptureSession {
   private let lock = NSLock()
-  private let notificationCenter: NotificationCenter
-  private let configurationChangeQueue = DispatchQueue(
-    label: "app.cogwheel.conduit.response-wait-configuration"
-  )
-  private var audioEngine: AVAudioEngine?
-  private var configurationChangeObserver: NSObjectProtocol?
+  private let makeCapture: (@escaping (Error) -> Void) -> NativeSpeechCapture
+  private let mayRecord: () -> Bool
+  private var capture: NativeSpeechCapture?
+  private var captures = 0
   private var terminalFailureHandler: ((Error) -> Void)?
   private var stopped = false
 
-  init(notificationCenter: NotificationCenter = .default) {
-    self.notificationCenter = notificationCenter
+  init(
+    mayRecord: @escaping () -> Bool = {
+      AVAudioSession.sharedInstance().recordPermission == .granted
+    },
+    makeCapture: @escaping (@escaping (Error) -> Void) -> NativeSpeechCapture = { onFailure in
+      NativeSpeechCapture(
+        makeEngine: { NativeMicrophoneEngine(voiceProcessing: false) },
+        makeSink: { _ in { _ in { _ in } } },
+        onFailure: onFailure
+      )
+    }
+  ) {
+    self.mayRecord = mayRecord
+    self.makeCapture = makeCapture
   }
 
-  deinit {
-    lock.lock()
-    stopEngineLocked()
-    lock.unlock()
-  }
+  deinit { capture?.stop() }
 
   func setTerminalFailureHandler(_ handler: @escaping (Error) -> Void) {
     lock.lock()
@@ -49,17 +55,28 @@ final class NativeResponseWaitAudioEngineSession: NativeResponseWaitCaptureSessi
         userInfo: [NSLocalizedDescriptionKey: "Response-wait capture is already stopped"]
       )
     }
-    if audioEngine?.isRunning == true { return }
-    if audioEngine != nil {
-      stopEngineLocked()
+    if capture != nil { return }
+    guard mayRecord() else {
+      throw NSError(
+        domain: "NativeSttBridge",
+        code: 22,
+        userInfo: [NSLocalizedDescriptionKey: "Microphone permission is not granted"]
+      )
     }
-    try startEngineLocked()
+    // Which one failed is known by its number: another can have taken its place.
+    captures += 1
+    let number = captures
+    let opened = makeCapture { [weak self] error in self?.failed(number, error) }
+    try opened.start()
+    capture = opened
   }
 
   func suspendCapture() {
     lock.lock()
-    stopEngineLocked()
+    let suspended = capture
+    capture = nil
     lock.unlock()
+    suspended?.stop()
   }
 
   func stop() async {
@@ -70,91 +87,22 @@ final class NativeResponseWaitAudioEngineSession: NativeResponseWaitCaptureSessi
     lock.lock()
     stopped = true
     terminalFailureHandler = nil
-    stopEngineLocked()
+    let last = capture
+    capture = nil
     lock.unlock()
+    last?.stop()
   }
 
-  private func startEngineLocked() throws {
-    guard AVAudioSession.sharedInstance().recordPermission == .granted else {
-      throw NSError(
-        domain: "NativeSttBridge",
-        code: 22,
-        userInfo: [NSLocalizedDescriptionKey: "Microphone permission is not granted"]
-      )
-    }
-
-    let engine = AVAudioEngine()
-    let inputNode = engine.inputNode
-    let inputFormat = inputNode.outputFormat(forBus: 0)
-    guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-      throw NSError(
-        domain: "NativeSttBridge",
-        code: 23,
-        userInfo: [NSLocalizedDescriptionKey: "Microphone input format is unavailable"]
-      )
-    }
-
-    try inputNode.tap(format: inputFormat) { buffer, _ in
-      // Reading frameLength makes the capture intent explicit without copying
-      // or retaining the system-owned buffer.
-      _ = buffer.frameLength
-    }
-    let observer = notificationCenter.addObserver(
-      forName: .AVAudioEngineConfigurationChange,
-      object: engine,
-      queue: nil
-    ) { [weak self, weak engine] _ in
-      guard let self, let engine else { return }
-      self.configurationChangeQueue.async { [weak self, weak engine] in
-        guard let self, let engine else { return }
-        self.restartAfterConfigurationChange(engine)
-      }
-    }
-    do {
-      engine.prepare()
-      try engine.start()
-      audioEngine = engine
-      configurationChangeObserver = observer
-    } catch {
-      notificationCenter.removeObserver(observer)
-      inputNode.removeTap(onBus: 0)
-      engine.stop()
-      throw error
-    }
-  }
-
-  private func restartAfterConfigurationChange(_ changedEngine: AVAudioEngine) {
-    var failureHandler: ((Error) -> Void)?
-    var restartError: Error?
+  /// The input changed, and none could be opened any more.
+  private func failed(_ number: Int, _ error: Error) {
     lock.lock()
-    guard !stopped, audioEngine === changedEngine else {
-      lock.unlock()
-      return
-    }
-    stopEngineLocked()
-    do {
-      try startEngineLocked()
-    } catch {
-      stopped = true
-      restartError = error
-      failureHandler = terminalFailureHandler
-      terminalFailureHandler = nil
-    }
+    guard !stopped, capture != nil, number == captures else { return lock.unlock() }
+    stopped = true
+    capture = nil
+    let handler = terminalFailureHandler
+    terminalFailureHandler = nil
     lock.unlock()
-    if let restartError {
-      failureHandler?(restartError)
-    }
-  }
-
-  private func stopEngineLocked() {
-    if let observer = configurationChangeObserver {
-      notificationCenter.removeObserver(observer)
-      configurationChangeObserver = nil
-    }
-    guard let engine = audioEngine else { return }
-    engine.inputNode.removeTap(onBus: 0)
-    engine.stop()
-    audioEngine = nil
+    handler?(error)
   }
 }
 
