@@ -782,6 +782,29 @@ mod tests {
         });
     }
 
+    /// Esc closes it, though it is Stop Generating's key, as the app binds it.
+    #[gpui_kit::test]
+    fn esc_closes_the_viewer(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            crate::views::test_globals(cx);
+            crate::register_actions(cx);
+            let stop = crate::actions::StopGenerating;
+            cx.bind_keys([gpui_kit::KeyBinding::new("escape", stop, None)]);
+        });
+        let image = ViewerImage::Data {
+            image: Arc::new(gpui_kit::Image::from_bytes(
+                gpui_kit::ImageFormat::Png,
+                vec![],
+            )),
+            name: "heron.png".into(),
+        };
+        let (_view, vcx) =
+            cx.add_window_view(|window, cx| ImageViewer::new(vec![image], 0, window, cx));
+        vcx.run_until_parked();
+        vcx.simulate_keystrokes("escape");
+        assert!(vcx.cx.windows().is_empty());
+    }
+
     /// The viewer shows the whole picture, and keeps only the one it shows.
     #[gpui_kit::test]
     fn the_viewer_lets_go_of_a_picture_it_left(cx: &mut gpui_kit::TestAppContext) {

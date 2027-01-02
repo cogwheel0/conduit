@@ -1402,6 +1402,8 @@ fn register_actions(cx: &mut App) {
         };
         // Only where the account has notes.
         if stores.session.read(cx).capabilities().notes {
+            // It opens there: from another window, the main one comes forward.
+            open_main_window(cx);
             views::notes::new_note(&stores, cx);
         }
     });
@@ -1437,11 +1439,6 @@ fn register_actions(cx: &mut App) {
                 s.bulk(conduit_protocol::BulkChatAction::Move, folder, window, cx)
             })
         });
-    });
-    cx.on_action(|_: &ToggleSidebar, cx| {
-        if let Some(layout) = cx.try_global::<AppState>().map(|s| s.layout.clone()) {
-            layout.update(cx, |l, cx| l.toggle_sidebar(cx));
-        }
     });
     // ⌥⌘↩ / ⌥⌘⌫ when the main window does not have focus (Settings, the
     // SSO window): the main window's card answers.

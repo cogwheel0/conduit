@@ -102,17 +102,23 @@ fn a_closed_edit_leaves_the_keyboard_to_the_message_box(cx: &mut TestAppContext)
     }
 }
 
+/// Whether what has the keyboard is drawn in the window.
+fn draws_the_keyboards_place(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {
+    let root = view.read_with(vcx, |v, _| v.focus.clone());
+    vcx.update(|window, cx| root.contains_focused(window, cx))
+}
+
 /// A field that is only scrolled off the page is still there to type on in.
 #[gpui_kit::test]
 fn a_field_scrolled_off_the_page_keeps_the_keyboard(cx: &mut TestAppContext) {
     let daemon: FakeDaemon = super::chat_menu_tests::chats();
-    let (_view, pane, transcript, vcx) = editing(&daemon, 200, cx);
+    let (view, pane, transcript, vcx) = editing(&daemon, 200, cx);
     let scroll = |by: f32, vcx: &mut VisualTestContext| {
         transcript.update(vcx, |t, cx| t.scroll_by(px(by), cx));
         redraw(vcx);
     };
     scroll(-3000., vcx);
-    assert!(!the_menus_reach_the_window(vcx), "it is still on the page");
+    assert!(!draws_the_keyboards_place(&view, vcx), "still on the page");
     scroll(3000., vcx);
     vcx.simulate_input(" And high tide?");
     let held = pane.read_with(vcx, |p, cx| {
@@ -122,4 +128,52 @@ fn a_field_scrolled_off_the_page_keeps_the_keyboard(cx: &mut TestAppContext) {
     assert!(held.unwrap().contains("And high tide?"), "typed elsewhere");
     let box_has = pane.read_with(vcx, |p, cx| p.composer.read(cx).input.read(cx).value());
     assert_eq!(box_has.to_string(), "");
+}
+
+/// With that field off the page, as the answer below is followed, the window's commands work:
+/// Esc stops the answer, and Go to Message Field brings the keyboard to the message box.
+#[gpui_kit::test]
+fn a_field_scrolled_off_the_page_leaves_the_commands(cx: &mut TestAppContext) {
+    use super::note_stop_tests::{chat_stops, read_aloud};
+    use crate::actions::{
+        CopyLastCodeBlock, CopyLastResponse, Dictate, ExpandEditor, FocusComposer,
+        FocusModelPicker, StopGenerating, ToggleSidebar,
+    };
+    let daemon: FakeDaemon = super::chat_menu_tests::chats();
+    let (view, pane, transcript, vcx) = editing(&daemon, 200, cx);
+    vcx.update(|_, cx| crate::menus::bind_keys(&crate::keymap::Keymap::default(), cx));
+    let stores = view.read_with(vcx, |v, _| v.stores.clone());
+    read_aloud(&daemon, &stores, vcx);
+    transcript.update(vcx, |t, cx| t.scroll_by(px(-3000.), cx));
+    redraw(vcx);
+    assert!(!draws_the_keyboards_place(&view, vcx), "still on the page");
+
+    let commands: [&dyn gpui_kit::Action; 8] = [
+        &FocusComposer,
+        &FocusModelPicker,
+        &StopGenerating,
+        &CopyLastResponse,
+        &CopyLastCodeBlock,
+        &Dictate,
+        &ExpandEditor,
+        &ToggleSidebar,
+    ];
+    for command in commands {
+        let name = command.name();
+        assert!(
+            crate::menus::appkit_enables(vcx, command),
+            "{name} is greyed"
+        );
+    }
+    vcx.simulate_keystrokes("escape");
+    redraw(vcx);
+    assert_eq!(chat_stops(&daemon), 1, "Esc did not stop the answer");
+    // Space is the field's, not a call's.
+    assert!(!view.update_in(vcx, |v, window, cx| v.space_talks(window, cx)));
+
+    vcx.dispatch_action(FocusComposer);
+    redraw(vcx);
+    vcx.simulate_input("Thanks");
+    let words = pane.read_with(vcx, |p, cx| p.composer.read(cx).input.read(cx).value());
+    assert_eq!(words.to_string(), "Thanks");
 }

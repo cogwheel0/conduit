@@ -221,6 +221,31 @@ copied, and says `publish = false`, so the licence notices list the crate once
     one frame. Covered by the app's
     `what_one_reads_stays_as_the_page_gets_narrower`.
 
+18. `src/window.rs`, `Window::set_undrawn_focus_home`: while the focused
+    element isn't drawn, or nothing has focus, keys and actions start at the
+    element with this handle. Off unless a window sets one.
+
+    Upstream, they start at the window's first element alone, which lies
+    outside the view's own root, so none of its handlers is asked. In the
+    desktop chat, a question open for editing keeps the keyboard when it is
+    scrolled off the page; Esc then didn't stop the answer, and the Chat menu
+    was greyed. Covered by the app's
+    `a_field_scrolled_off_the_page_leaves_the_commands`.
+
+19. `src/app.rs`, `App::key_window`: the window that has the keyboard.
+    `App::is_action_available`, which the menu bar asks, and
+    `App::dispatch_action`, which its picks go through, ask that window.
+    Both are called from outside a window's update: a window that is being
+    updated, as in an action's handler, can't be asked and isn't found, so
+    the method stays inside the crate. The test platform's `active_window`
+    (`src/platform/test`) leaves panels out, as the Mac does.
+
+    Upstream, both ask `active_window`, on the Mac the application's main
+    window. A panel or a sheet never is one: with Quick Ask in front its
+    commands were greyed, and with a sheet down the menu offered, and sent
+    its picks to, the window under it. Covered by the app's
+    `the_menu_bar_offers_only_what_works_in_quick_ask`.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.
