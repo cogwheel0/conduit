@@ -55,6 +55,16 @@ pub enum InputError {
     Unavailable(String),
 }
 
+impl InputError {
+    /// For the log, without the system's own text.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Denied => "denied",
+            Self::Unavailable(_) => "unavailable",
+        }
+    }
+}
+
 /// A running input.
 pub trait Input {
     /// The default device changed: pick the new one up.
@@ -88,6 +98,8 @@ pub enum EndReason {
     Limit,
     /// The file input ran out.
     InputEnded,
+    /// The microphone went, and none came in its place.
+    InputLost,
     Cancelled,
 }
 
@@ -141,6 +153,8 @@ pub struct SessionConfig {
     pub through_pauses: bool,
     /// How long the recognizer may take over its last words.
     pub final_wait: Duration,
+    /// The waits before an input that changed, and doesn't start, is tried again.
+    pub input_waits: [Duration; 3],
 }
 
 impl SessionConfig {
@@ -152,6 +166,8 @@ impl SessionConfig {
             keep_pcm,
             through_pauses: false,
             final_wait: Duration::from_millis(2_500),
+            // The phone's.
+            input_waits: [250, 500, 1_000].map(Duration::from_millis),
         }
     }
 }
@@ -220,6 +236,8 @@ struct Worker {
     meter_samples: usize,
     meter_peak: f32,
     words: String,
+    /// When the input is tried again, and how often it was by then.
+    again: Option<(Instant, usize)>,
 }
 
 fn run(
@@ -231,17 +249,7 @@ fn run(
     events: UnboundedSender<SessionEvent>,
 ) {
     pool(|| {
-        let mut w = Worker {
-            endpointer: Endpointer::new(config.pause_ms, config.no_speech_ms, config.limit_ms),
-            config,
-            events,
-            resampler: None,
-            chunk: Vec::with_capacity(BYTES_PER_SECOND),
-            all: vec![],
-            meter_samples: 0,
-            meter_peak: 0.0,
-            words: String::new(),
-        };
+        let mut w = Worker::new(config, events);
         let mut recognizer = match recognizer.map(|make| make(tx.clone())) {
             None => None,
             Some(Ok(r)) => Some(r),
@@ -263,12 +271,15 @@ fn run(
         w.endpointer.set_through_pauses(w.config.through_pauses);
         w.send(SessionEvent::Started);
         let ending = loop {
-            let msg = match rx.recv_timeout(Duration::from_millis(250)) {
-                Ok(msg) => msg,
-                Err(RecvTimeoutError::Timeout) => continue,
+            let step = match rx.recv_timeout(w.waits(Instant::now())) {
+                Ok(msg) => pool(|| w.handle(msg, &mut recognizer, input.as_mut())),
+                Err(RecvTimeoutError::Timeout) => match w.again.take() {
+                    Some((_, tried)) => pool(|| w.restart(input.as_mut(), tried)),
+                    None => continue,
+                },
                 Err(RecvTimeoutError::Disconnected) => break Some(EndReason::Cancelled),
             };
-            match pool(|| w.handle(msg, &mut recognizer, input.as_mut())) {
+            match step {
                 Step::Go => {}
                 Step::End(reason) => break Some(reason),
                 Step::Fail(e) => {
@@ -355,6 +366,29 @@ enum Step {
 }
 
 impl Worker {
+    fn new(config: SessionConfig, events: UnboundedSender<SessionEvent>) -> Self {
+        Self {
+            endpointer: Endpointer::new(config.pause_ms, config.no_speech_ms, config.limit_ms),
+            config,
+            events,
+            resampler: None,
+            chunk: Vec::with_capacity(BYTES_PER_SECOND),
+            all: vec![],
+            meter_samples: 0,
+            meter_peak: 0.0,
+            words: String::new(),
+            again: None,
+        }
+    }
+
+    /// How long it listens for the next message at `now`: until the input is tried again,
+    /// where it is.
+    fn waits(&self, now: Instant) -> Duration {
+        (self.again).map_or(Duration::from_millis(250), |(at, _)| {
+            at.saturating_duration_since(now)
+        })
+    }
+
     fn send(&self, event: SessionEvent) {
         let _ = self.events.unbounded_send(event);
     }
@@ -367,12 +401,15 @@ impl Worker {
     ) -> Step {
         match msg {
             WorkerMsg::Audio { samples, rate } => self.audio(&samples, rate, recognizer),
-            WorkerMsg::InputChanged => match input.restart() {
-                Ok(()) => Step::Go,
-                Err(e) => Step::Fail(SessionError::Input(e)),
-            },
+            WorkerMsg::InputChanged => {
+                self.again = None;
+                self.restart(input, 0)
+            }
             WorkerMsg::InputEnded => Step::End(EndReason::InputEnded),
-            WorkerMsg::InputFailed(e) => Step::Fail(SessionError::Input(e)),
+            WorkerMsg::InputFailed(e) => {
+                log::warn!("dictation: the microphone failed: {}", e.kind());
+                Step::End(EndReason::InputLost)
+            }
             WorkerMsg::Words { text, .. } => {
                 if text != self.words {
                     self.words = text.clone();
@@ -392,6 +429,20 @@ impl Worker {
             WorkerMsg::Stop => Step::End(EndReason::Stopped),
             WorkerMsg::Cancel => Step::End(EndReason::Cancelled),
         }
+    }
+
+    /// Starts the input on the device there is now. One that is just arriving may not start
+    /// yet. What was said before stays, whether one does or not.
+    fn restart(&mut self, input: &mut dyn Input, tried: usize) -> Step {
+        let Err(e) = input.restart() else {
+            return Step::Go;
+        };
+        let Some(wait) = self.config.input_waits.get(tried) else {
+            log::warn!("dictation: no microphone after a change: {}", e.kind());
+            return Step::End(EndReason::InputLost);
+        };
+        self.again = Some((Instant::now() + *wait, tried + 1));
+        Step::Go
     }
 
     fn audio(
@@ -783,5 +834,122 @@ mod tests {
         // 0.9 s at 16 kHz, plus the pause.
         let len = pcm.as_ref().unwrap().len();
         assert!((37_000..=42_000).contains(&len), "{len}");
+    }
+
+    /// A microphone that changes after 2 s of speech, and doesn't start the first `fails`
+    /// times after that. Once it does, it says so, and quiet comes.
+    struct Moves {
+        tx: Sender<WorkerMsg>,
+        fails: usize,
+        starts: Arc<Mutex<usize>>,
+    }
+
+    impl Input for Moves {
+        fn restart(&mut self) -> Result<(), InputError> {
+            let mut starts = self.starts.lock().unwrap();
+            *starts += 1;
+            if *starts <= self.fails {
+                return Err(InputError::Unavailable("not yet".into()));
+            }
+            let _ = self.tx.send(WorkerMsg::Audio {
+                samples: vec![0.0; 96_000],
+                rate: 48_000,
+            });
+            Ok(())
+        }
+        fn stop(&mut self) {}
+    }
+
+    /// Without waiting: when each try is due, and how long it listens until then.
+    #[test]
+    fn a_microphone_that_is_not_ready_is_given_time() {
+        struct Gone;
+        impl Input for Gone {
+            fn restart(&mut self) -> Result<(), InputError> {
+                Err(InputError::Unavailable("gone".into()))
+            }
+            fn stop(&mut self) {}
+        }
+        let (events, _heard) = futures::channel::mpsc::unbounded();
+        let mut w = Worker::new(SessionConfig::new(1_000, false), events);
+        for (tried, wait) in [250, 500, 1_000]
+            .map(Duration::from_millis)
+            .iter()
+            .enumerate()
+        {
+            let before = Instant::now();
+            assert!(matches!(w.restart(&mut Gone, tried), Step::Go));
+            let (at, tries) = w.again.expect("another try");
+            assert!(
+                at >= before + *wait && at <= Instant::now() + *wait,
+                "{tried}"
+            );
+            assert_eq!(tries, tried + 1);
+            assert_eq!(w.waits(at - *wait), *wait);
+            assert_eq!(w.waits(at), Duration::ZERO);
+        }
+        w.again = None;
+        let last = w.restart(&mut Gone, 3);
+        assert!(matches!(last, Step::End(EndReason::InputLost)) && w.again.is_none());
+    }
+
+    #[test]
+    fn a_microphone_that_changes_is_tried_again_and_what_was_said_stays() {
+        for (fails, tries, ends) in [
+            (0, 1, EndReason::Silence),
+            (3, 4, EndReason::Silence),
+            (9, 4, EndReason::InputLost),
+        ] {
+            let (tx, rx) = futures::channel::mpsc::unbounded();
+            let starts = Arc::new(Mutex::new(0));
+            let counted = starts.clone();
+            let log = Arc::new(Mutex::new(vec![]));
+            let words = log.clone();
+            let config = SessionConfig {
+                input_waits: [Duration::ZERO; 3],
+                ..SessionConfig::new(1_000, true)
+            };
+            let input: InputFactory = Box::new(move |tx: Sender<WorkerMsg>| {
+                let speech = speech_then_quiet()[..36_800].to_vec();
+                let _ = tx.send(WorkerMsg::Audio {
+                    samples: speech,
+                    rate: 16_000,
+                });
+                let _ = tx.send(WorkerMsg::InputChanged);
+                Ok(Box::new(Moves {
+                    tx,
+                    fails,
+                    starts: counted,
+                }) as Box<dyn Input>)
+            });
+            let recognizer: RecognizerFactory = Box::new(move |tx| {
+                Ok(Box::new(Words {
+                    tx,
+                    heard: 0,
+                    said: false,
+                    log: words,
+                }) as Box<dyn Recognizer>)
+            });
+            let session = Session::spawn(config, input, Some(recognizer), tx);
+            let events = collect(rx);
+            drop(session);
+            assert_eq!(*starts.lock().unwrap(), tries, "{fails}");
+            let Some(SessionEvent::Ended {
+                reason,
+                text,
+                heard,
+                pcm,
+            }) = events.last()
+            else {
+                panic!("{fails}: {events:?}");
+            };
+            assert_eq!(
+                (*reason, text.as_str(), *heard),
+                (ends, "hello there", true)
+            );
+            // The 2.3 s before the change, 16-bit.
+            assert!(pcm.as_ref().unwrap().len() >= 73_000, "{fails}");
+            assert_eq!(*log.lock().unwrap(), ["finish"]);
+        }
     }
 }
