@@ -20,6 +20,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/scripted_openai.dart';
+import 'support/until.dart';
 
 /// Has a folder for the drafts' copies of files.
 final class _KeptIn extends NoNativeShareStaging {
@@ -617,18 +618,16 @@ void main() {
     final kept = Directory('${storage.path}/$keptFilesDirectoryName');
     check(kept.listSync()).length.equals(1);
     final database = runtime.container.read(directLocalDatabaseProvider);
-    final isSent = Completer<void>();
-    events.tap((_, _, _) {
-      if (turns.queueGet(chatId).drafts.isEmpty && !isSent.isCompleted) {
-        isSent.complete();
-      }
-    });
+    final isSent = untilPublished(
+      events,
+      () => turns.queueGet(chatId).drafts.isEmpty,
+    );
     final rowGone = database
         .select(database.composerItems)
         .watch()
         .firstWhere((rows) => rows.isEmpty);
     provider.release('tide');
-    await isSent.future;
+    await isSent;
     await rowGone;
     await items.sweep();
     check(kept.listSync()).isEmpty();

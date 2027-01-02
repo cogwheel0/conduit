@@ -24,6 +24,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_librechat_chat.dart';
+import 'support/until.dart';
 import 'support/window.dart';
 
 /// Has a database's read of [chatId] wait for what it is given. Others, such as
@@ -176,20 +177,8 @@ void main() {
     watch.close();
   }
 
-  Future<void> until(bool Function() ok) {
-    if (ok()) return Future<void>.value();
-    final done = Completer<void>();
-    late final void Function() untap;
-    untap = events.tap(
-      // The window has the event once this one is through.
-      (_, _, _) => scheduleMicrotask(() {
-        if (done.isCompleted || !ok()) return;
-        done.complete();
-        untap();
-      }),
-    );
-    return done.future;
-  }
+  Future<void> until(bool Function() ok) =>
+      untilPublished(events, ok);
 
   Iterable<EventEnvelope> heard(String event) =>
       window.where((e) => e.event == event);
