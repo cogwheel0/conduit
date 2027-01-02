@@ -57,9 +57,11 @@ pub enum Card {
     },
     /// A Hermes agent asking to go on, with the choices it offers, and a
     /// paid tool's price. A sandbox's folder or site it asks to reach comes
-    /// with its `target`, whose name the `summary` is.
+    /// with its `target`, whose name the `summary` is. `hidden` is how many
+    /// characters the `summary` leaves out.
     Hermes {
         summary: String,
+        hidden: i64,
         choices: Vec<String>,
         cost: Option<HermesCost>,
         target: Option<SandboxTarget>,
@@ -488,6 +490,11 @@ pub fn card(request: &UiRequest) -> Card {
                 .unwrap_or_default();
             Card::Hermes {
                 summary: arg(request, "summary").unwrap_or_default(),
+                hidden: request
+                    .detail
+                    .get("summaryHidden")
+                    .and_then(Value::as_i64)
+                    .unwrap_or_default(),
                 choices: if choices.is_empty() {
                     vec!["once".into(), "deny".into()]
                 } else {
@@ -1068,6 +1075,7 @@ mod tests {
             card(&hermes),
             Card::Hermes {
                 summary: "rm -r x".into(),
+                hidden: 0,
                 choices: vec![
                     "once".into(),
                     "session".into(),
@@ -1083,10 +1091,12 @@ mod tests {
         // read, and a site has no access.
         let mut folder = hermes.clone();
         folder.detail = json!({"choices": ["once", "always", "deny"],
-                               "approvalKind": "access", "access": "read_write"});
-        let Card::Hermes { target, .. } = card(&folder) else {
+                               "approvalKind": "access", "access": "read_write",
+                               "summaryHidden": 4321});
+        let Card::Hermes { target, hidden, .. } = card(&folder) else {
             panic!("a folder approval");
         };
+        assert_eq!(hidden, 4321);
         assert_eq!(
             target,
             Some(SandboxTarget::Folder(Some(FolderAccess::ReadWrite)))
