@@ -38,6 +38,7 @@ use windows::Win32::System::LibraryLoader::{
 use windows::core::{HSTRING, PCSTR};
 
 use super::checks::{self, Checks};
+use super::closing::{MayClose, may_close};
 use super::config::{Config, Unavailable, WinSparkleSettings};
 use super::{Outcome, Updater};
 
@@ -74,11 +75,11 @@ enum Event {
     /// It has started the installer and asks the app to quit.
     Quit,
     /// It would start the installer, which closes the app: may it?
-    CanQuit(std::sync::mpsc::SyncSender<bool>),
+    CanQuit(std::sync::mpsc::SyncSender<MayClose>),
 }
 
 /// How long WinSparkle's thread waits for the app's answer: past the saves
-/// Quit waits for (3 s), never for ever.
+/// Quit waits for (3 s), never for ever, but while the user is asked.
 const CAN_QUIT_WAIT: Duration = Duration::from_secs(10);
 
 static EVENTS: OnceLock<mpsc::UnboundedSender<Event>> = OnceLock::new();
@@ -111,9 +112,9 @@ extern "C" fn on_quit_request() {
 /// waits here. No answer is no: WinSparkle then says the app can't be
 /// restarted, and its Install button stays for later.
 extern "C" fn can_quit() -> c_int {
-    let (answer, answered) = std::sync::mpsc::sync_channel(1);
+    let (answer, answered) = std::sync::mpsc::sync_channel(2);
     post(Event::CanQuit(answer));
-    c_int::from(answered.recv_timeout(CAN_QUIT_WAIT).unwrap_or(false))
+    c_int::from(may_close(&answered, CAN_QUIT_WAIT))
 }
 
 /// The daily checks' state, the app's.
@@ -276,11 +277,15 @@ fn handle(event: Event, schedule: &Rc<RefCell<Schedule>>, cx: &mut App) {
             crate::views::sheet::quit(cx);
         }
         Event::CanQuit(answer) => {
-            let ready = crate::views::sheet::ready_for_installer(cx);
+            let asks = answer.clone();
+            let asks = move || {
+                let _ = asks.send(MayClose::Asks);
+            };
+            let ready = crate::views::sheet::ready_for_installer(asks, cx);
             cx.spawn(async move |_| {
                 let ready = ready.await;
                 log::info!("updates: the installer may close the app: {ready}");
-                let _ = answer.send(ready);
+                let _ = answer.send(MayClose::Is(ready));
             })
             .detach();
         }

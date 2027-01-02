@@ -4,6 +4,7 @@ use std::rc::Rc;
 use conduit_protocol::{
     AccountChangeOutcome, AccountChangeResult, AccountList, WorkspaceKind, methods,
 };
+use futures::FutureExt as _;
 use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
@@ -435,4 +436,72 @@ fn signing_out_asks_once(cx: &mut TestAppContext) {
         assert_eq!(typed(&pane, Prompts, vcx).is_some(), !yes);
     }
     assert!(!vcx.update(|_, cx| has_edits(None, cx)));
+}
+
+/// A sheet with nothing in it, or with something typed.
+struct Sheet(bool);
+
+impl gpui_kit::Render for Sheet {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+        gpui_kit::div()
+    }
+}
+
+impl sheet::SheetBody for Sheet {
+    fn cancel(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        sheet::dismiss(cx);
+    }
+
+    fn label(&self, _: &App) -> gpui_kit::SharedString {
+        "Sheet".into()
+    }
+
+    fn unsaved(&self, _: &App) -> bool {
+        self.0
+    }
+}
+
+/// The Dock, a shutdown and an update's installer ask the same, on the sheet that is down:
+/// one that would lose something itself is looked at first.
+#[gpui_kit::test]
+fn an_end_from_outside_asks_about_edits(cx: &mut TestAppContext) {
+    let (_, stores, vcx) = workspace(cx);
+    assert!(vcx.update(|_, cx| may_quit(cx)).is_none(), "nothing typed");
+
+    let pane = opens(&stores, vcx);
+    types(&pane, EDITORS[2], Some("i"), "High at six", vcx);
+    for (down, asked, may) in [
+        (None, 1, true),
+        (None, 1, false),
+        (Some(false), 1, true),
+        (Some(true), 0, false),
+    ] {
+        if let Some(unsaved) = down {
+            vcx.update(|window, cx| sheet::open(window, 400., cx, move |_, _| Sheet(unsaved)));
+            vcx.run_until_parked();
+        }
+        let answer = vcx.update(|_, cx| may_quit(cx)).expect("a question");
+        vcx.run_until_parked();
+        if let Some(sheet) = vcx.update(|_, cx| sheet::current_window(cx)) {
+            assert_ne!(sheet, pane.read_with(vcx, |p, _| p.window));
+            let is_on_it = vcx.cx.update(|cx| question_up(sheet, cx));
+            assert_eq!(is_on_it, asked == 1, "sheet {down:?}");
+        }
+        assert_eq!(answers(may, vcx), asked, "sheet {down:?}");
+        assert_eq!(answer.now_or_never(), Some(may), "sheet {down:?}");
+        let is_open = vcx.update(|_, cx| sheet::is_open(cx));
+        assert_eq!(is_open, down.is_some(), "nothing is closed for it");
+        vcx.update(|_, cx| sheet::dismiss(cx));
+        vcx.run_until_parked();
+    }
+
+    let told = Rc::new(Cell::new(0));
+    let counts = told.clone();
+    let asks = move || counts.set(counts.get() + 1);
+    let mut installer = vcx.update(|_, cx| sheet::ready_for_installer(asks, cx));
+    vcx.run_until_parked();
+    assert_eq!(told.get(), 1, "its thread is told that it takes longer");
+    assert_eq!((&mut installer).now_or_never(), None);
+    assert_eq!(answers(true, vcx), 1);
+    assert_eq!(installer.now_or_never(), Some(true));
 }

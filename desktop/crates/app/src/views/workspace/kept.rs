@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use gpui_kit::{AnyWindowHandle, App, AsyncApp, Context, Global, WeakEntity, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Context, Global, Task, WeakEntity, Window};
 
 use super::{EditorView, WorkspacePane, knowledge, model, prompt, skill, tool};
 use crate::AppState;
@@ -16,6 +16,7 @@ use crate::shell::sheet::{SheetSpec, beep, present_sheet, question_up};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::stores::navigation::WorkspaceSection;
+use crate::views::sheet;
 
 /// Whose workspace it is, the user by email: another one can sign in to the same account.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -256,24 +257,41 @@ pub fn quit(cx: &mut App) {
 }
 
 pub(super) fn quit_with(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
-    if !has_edits(None, cx) {
-        return then(cx);
-    }
-    // Without a window there is nobody to ask, and no way to the edits either: an app
-    // that can't show one isn't kept from ending.
-    let Some(window) = window_to_ask(cx) else {
-        log::warn!("quit: no window to ask in about unsaved edits");
+    let Some(may) = may_quit(cx) else {
         return then(cx);
     };
-    if question_up(window, cx) {
-        return beep(cx);
-    }
     cx.spawn(async move |cx| {
-        if discards(window, None, cx).await {
+        if may.await {
             cx.update(then);
         }
     })
     .detach();
+}
+
+/// Asks whether the app may quit, however that came about: on the sheet that is down, if
+/// one is. None where nothing unsaved would go. While a question stands, or a sheet with
+/// unsaved edits of its own, the answer is no at once.
+pub fn may_quit(cx: &mut App) -> Option<Task<bool>> {
+    if !has_edits(None, cx) {
+        return None;
+    }
+    let down = sheet::current_window(cx);
+    // Without a window there is nobody to ask, and no way to the edits either: an app
+    // that can't show one isn't kept from ending.
+    let Some(window) = down.or_else(|| window_to_ask(cx)) else {
+        log::warn!("quit: no window to ask in about unsaved edits");
+        return None;
+    };
+    if down.is_some() {
+        let _ = window.update(cx, |_, window, cx| {
+            conduit_components::chrome::activate(window, cx)
+        });
+    }
+    if question_up(window, cx) || sheet::holds_quit(cx) {
+        beep(cx);
+        return Some(Task::ready(false));
+    }
+    Some(cx.spawn(async move |cx| discards(window, None, cx).await))
 }
 
 /// The window the app fronts with, brought forward, and opened where it was closed: the

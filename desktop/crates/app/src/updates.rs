@@ -17,6 +17,8 @@ use crate::actions::CheckForUpdates;
 
 #[cfg(any(not(target_os = "macos"), test))]
 mod checks;
+#[cfg(any(windows, test))]
+mod closing;
 #[cfg(any(not(target_os = "macos"), test))]
 mod config;
 #[cfg(any(target_os = "linux", test))]
