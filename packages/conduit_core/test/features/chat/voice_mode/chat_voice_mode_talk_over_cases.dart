@@ -48,6 +48,23 @@ void _talkOverTests() {
       ]);
     });
 
+    test('go out in a call for one answer, too, which ends after theirs',
+        () async {
+      final call = _QuietCall(bargeIn: true);
+      await call.controller.start(startNewConversation: false, oneAnswer: true);
+      await call.say('water the garden');
+      await _reply(call, waits: true);
+      await call.say('and the roses');
+      await _reply(call, waits: false);
+      await call.endSpeech();
+      check(call.sent).deepEquals(['water the garden', 'and the roses']);
+      check(call.state.phase).equals(ChatVoiceModePhase.sending);
+
+      await call.answer(id: 'next', words: 'Both are done.');
+      await call.endSpeech();
+      check(call.state.phase).equals(ChatVoiceModePhase.ended);
+    });
+
     test('go with those that talk over it afterwards', () async {
       final call = await waiting();
       await _reply(call, waits: false);

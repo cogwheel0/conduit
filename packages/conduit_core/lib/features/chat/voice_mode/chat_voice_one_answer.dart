@@ -45,9 +45,10 @@ Set<String> _answerIds(List<ChatMessage> messages) => {
 
 extension _EndsAfterAnswer on ChatVoiceModeController {
   /// Ends a call for one answer whose reply is over, unless it was heard to
-  /// its end and asks the person something. Says whether it does.
+  /// its end and asks the person something, or the person said more while it
+  /// waited in the chat. Says whether it does.
   bool _endedWithAnswer(Ref ref, {required bool heard}) {
-    if (_oneAnswer == null) return false;
+    if (_oneAnswer == null || _saidMeanwhile.isNotEmpty) return false;
     final asks =
         heard &&
         (asksBack(_visibleAssistantText() ?? '') || _asksInALineOfHermes(ref));
@@ -78,6 +79,7 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
     final stops = ref.container.listen(stoppedAnswersProvider, (_, stopped) {
       if (stopped.contains(_activeAssistantMessageId)) {
         _stoppedInChat = _activeAssistantMessageId;
+        _handleChatMessagesChanged(ref.read(chatMessagesProvider));
       }
     });
     ref

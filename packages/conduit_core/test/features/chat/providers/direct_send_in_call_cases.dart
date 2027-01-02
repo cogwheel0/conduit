@@ -136,6 +136,33 @@ void _inCallCases() {
     check(waiting(container)).deepEquals(['$chat: And egrets?']);
   });
 
+  test('an answer is still ended by new words after the person talked in '
+      'another chat meanwhile', () async {
+    final adapter = _WaitingAdapter();
+    final container = _directContainer(adapter);
+    await say(container, 'Any herons?');
+    final chat = container.read(activeConversationProvider)!;
+    final shown = container.read(chatMessagesProvider);
+    final first = adapter.events;
+
+    adapter.prepareNextRun();
+    final active = container.read(activeConversationProvider.notifier)..set(null);
+    await pumpEventQueue();
+    await say(container, 'How high is the tide?');
+    check(adapter.runs).equals(2);
+    final second = adapter.events;
+
+    adapter.prepareNextRun();
+    active.set(chat.copyWith(messages: shown));
+    container.read(chatMessagesProvider.notifier).setMessages(shown);
+    await pumpEventQueue();
+    await say(container, 'And egrets?');
+    check(first.hasListener).isFalse();
+    check(second.hasListener).isTrue();
+    check(adapter.runs).equals(3);
+    check(said(container)).deepEquals(['Any herons?', 'And egrets?']);
+  });
+
   test('an answer that waits for an approval is not stopped', () async {
     final adapter = _WaitingAdapter();
     var stops = 0;

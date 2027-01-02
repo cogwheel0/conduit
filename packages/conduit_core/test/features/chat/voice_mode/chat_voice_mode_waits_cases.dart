@@ -286,6 +286,8 @@ void _waitsTests() {
         check(call.state.waitsInChat).isTrue();
       }
       call.container.read(stoppedAnswersProvider.notifier).add({'reply'});
+      await pumpEventQueue();
+      check(call.state.waitsInChat).isFalse();
       await shows(streaming: false);
       check(call.state.waitsInChat).isFalse();
       await call.endSpeech();

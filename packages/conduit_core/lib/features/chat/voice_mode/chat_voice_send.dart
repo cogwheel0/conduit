@@ -71,10 +71,10 @@ final class VoiceWordsNotSent implements Exception {
 /// How long the answer talked over may take to be over.
 const _toStop = Duration(seconds: 5);
 
-/// The call's last message whose answer this app fetches itself (a Hermes or
-/// Direct one): its send lasts as long as that is written.
+/// The last message of each chat whose answer this app fetches itself (a Hermes
+/// or Direct one): its send lasts as long as that is written.
 final class _Answering {
-  ({String? chatId, Future<void> over})? last;
+  final sends = <({String? chatId, Future<void> over})>[];
 }
 
 final _answeringProvider = Provider<_Answering>((_) => _Answering());
@@ -116,7 +116,10 @@ Future<void> _durableVoiceSend(
   final answering = ref.read(_answeringProvider) as _Answering;
   final chat = ref.read(activeConversationProvider) as Conversation?;
   final place = chat == null ? null : queuedChatOf(ref, chat);
-  if (answering.last case final last? when _isShown(ref, last.chatId)) {
+  final before = answering.sends
+      .where((it) => _isShown(ref, it.chatId))
+      .lastOrNull;
+  if (before case final last?) {
     final over = await _endAnswer(ref, last.over);
     if (!over || !_isShown(ref, chat?.id)) {
       final queue =
@@ -137,12 +140,9 @@ Future<void> _durableVoiceSend(
   await Future.any([sending, started.future]);
   if (!started.isCompleted) return;
   final shown = ref.read(activeConversationProvider) as Conversation?;
-  final last = answering.last = (chatId: shown?.id, over: over);
-  unawaited(
-    over.then((_) {
-      if (identical(answering.last, last)) answering.last = null;
-    }),
-  );
+  final last = (chatId: shown?.id, over: over);
+  answering.sends.add(last);
+  unawaited(over.then((_) => answering.sends.remove(last)));
 }
 
 /// Whether the chat [id] is the open one, be it under another id by now.
