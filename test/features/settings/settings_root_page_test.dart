@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
@@ -9,6 +11,7 @@ import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/user_avatar.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
@@ -22,6 +25,8 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit/shared/theme/theme_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/models/account_metadata.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +37,38 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 final class _ApiService extends Mock implements ApiService {}
+
+/// An account whose profile can be saved.
+final class _Account extends _ApiService {
+  @override
+  ServerConfig get serverConfig => const ServerConfig(
+    id: 'home',
+    name: 'Home',
+    url: 'https://home.example.test',
+  );
+
+  /// Answers a save of the profile.
+  final answer = Completer<AccountMetadata>();
+
+  @override
+  Future<AccountMetadata> getAccountMetadata() async => const AccountMetadata(
+    id: 'user-1',
+    email: 'user@example.com',
+    name: 'user',
+    role: 'user',
+    isActive: true,
+  );
+
+  @override
+  Future<AccountMetadata> updateAccountMetadata({
+    required String name,
+    required String profileImageUrl,
+    String? bio,
+    String? gender,
+    String? dateOfBirth,
+    String? timezone,
+  }) => answer.future;
+}
 
 final class _NoDirect extends DirectConnectionProfilesController {
   @override
@@ -74,6 +111,7 @@ Future<_RecordingController> _pumpRoot(
   bool chatDataControls = false,
   PersonalConnectionsAccess? personalAccess,
   bool demo = false,
+  ApiService? api,
 }) async {
   final controller = _RecordingController();
   await tester.pumpWidget(
@@ -84,7 +122,7 @@ Future<_RecordingController> _pumpRoot(
         isAuthLoadingProvider2.overrideWithValue(false),
         currentUserProvider2.overrideWithValue(_user),
         currentUserProvider.overrideWith((ref) async => _user),
-        apiServiceProvider.overrideWithValue(_ApiService()),
+        apiServiceProvider.overrideWithValue(api ?? _ApiService()),
         workspaceCapabilitiesProvider.overrideWith((ref) async => capabilities),
         appSettingsProvider.overrideWithValue(
           AppSettings(advancedFeaturesEnabled: personalAccess != null),
@@ -157,6 +195,29 @@ void main() {
     check(find.text('page ${NativeSheetRoutes.workspace}').evaluate()).length
         .equals(1);
     check(controller.changes).isEmpty();
+  });
+
+  testWidgets('the account has the photo that is being saved, and its own again '
+      'when that is refused', (tester) async {
+    final api = _Account();
+    await _pumpRoot(tester, api: api);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(SettingsRootPage)),
+    );
+    String? photo() =>
+        tester.widget<UserAvatar>(find.byType(UserAvatar).first).imageUrl;
+    check(photo()).isNull();
+    const picked = 'data:image/png;base64,AQID';
+    final saving = container
+        .read(accountProfileProvider.notifier)
+        .edit(const AccountProfileChange(profileImageUrl: picked));
+    await tester.pump();
+    check(photo()).equals(picked);
+
+    api.answer.completeError(StateError('offline'));
+    await check(saving).throws<StateError>();
+    await tester.pump();
+    check(photo()).isNull();
   });
 
   testWidgets('in the demo the root is for the demo, not for the account beside '

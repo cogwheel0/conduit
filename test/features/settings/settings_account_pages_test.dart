@@ -122,6 +122,7 @@ final class _Profile extends AccountProfile {
   AccountMetadata? fresh;
   final List<({String password, String newPassword})> passwordChanges = [];
   final List<String> savedNames = [];
+  final List<AccountProfileChange> sent = [];
 
   /// Holds a password change back until completed, when set.
   Completer<void>? passwordGate;
@@ -139,7 +140,10 @@ final class _Profile extends AccountProfile {
   AccountProfileChange? refused;
 
   @override
-  void letGo(AccountProfileChange change) => refused = null;
+  void letGo(AccountProfileChange change) {
+    final left = refused?.typedWithout(change);
+    refused = left?.isEmpty ?? true ? null : left;
+  }
 
   @override
   Future<AccountMetadata?> build() async => cached;
@@ -175,6 +179,7 @@ final class _Profile extends AccountProfile {
 
   @override
   Future<AccountMetadata> edit(AccountProfileChange change) async {
+    sent.add(change);
     final name = change.name ?? cached?.name ?? '';
     savedNames.add(name);
     _onTheirWay.add(change);

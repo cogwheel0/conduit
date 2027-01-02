@@ -883,6 +883,34 @@ class UserMemories extends _$UserMemories
   }
 }
 
+/// The photo of an edit of the profile on its way, and the [AccountProfile.session] it
+/// is for: shown for the account's until the server has answered.
+final accountPhotoOnItsWayProvider =
+    NotifierProvider<AccountPhotoOnItsWay, ((String?, String?, String?), String)?>(
+      AccountPhotoOnItsWay.new,
+    );
+
+class AccountPhotoOnItsWay
+    extends Notifier<((String?, String?, String?), String)?> {
+  @override
+  ((String?, String?, String?), String)? build() => null;
+
+  void _is(((String?, String?, String?), String)? photo) => state = photo;
+}
+
+/// The signed-in account's photo as it is shown: one on its way, else the user's.
+final accountPhotoProvider = Provider<String?>((ref) {
+  final sent = ref.watch(accountPhotoOnItsWayProvider);
+  final signedIn = ref.watch(currentUserProvider2);
+  final user = ref
+      .watch(currentUserProvider)
+      .maybeWhen(data: (user) => user ?? signedIn, orElse: () => signedIn);
+  return sent != null &&
+          sent.$1 == ref.read(accountProfileProvider.notifier).session
+      ? sent.$2
+      : deriveUserProfileImage(user);
+});
+
 @Riverpod(keepAlive: true)
 class AccountProfile extends _$AccountProfile {
   /// The server the profile held was read from, and for which of the people
@@ -948,6 +976,13 @@ class AccountProfile extends _$AccountProfile {
   /// The edits not answered yet, each with the [session] it was made in.
   final List<((String?, String?, String?), AccountProfileChange)> _sent = [];
 
+  void _tellPhoto() => ref
+      .read(accountPhotoOnItsWayProvider.notifier)
+      ._is([
+        for (final (owner, change) in _sent)
+          if (change.profileImageUrl case final photo?) (owner, photo),
+      ].lastOrNull);
+
   /// Whether an edit of this [session] is on its way.
   bool get saving => _sent.any((sent) => sent.$1 == session);
 
@@ -999,6 +1034,7 @@ class AccountProfile extends _$AccountProfile {
     final sent = (asked, change);
     letGo(change);
     _sent.add(sent);
+    _tellPhoto();
     final edited = _edits.then((_) async {
       ApiService mine() {
         final api = ref.read(apiServiceProvider);
@@ -1032,6 +1068,7 @@ class AccountProfile extends _$AccountProfile {
         rethrow;
       } finally {
         _sent.remove(sent);
+        if (ref.mounted) _tellPhoto();
       }
     });
     _edits = edited.then<void>((_) {}, onError: (Object _) {});
@@ -1074,6 +1111,14 @@ class AccountProfile extends _$AccountProfile {
     _refreshes++;
     state = AsyncData(updated);
     try {
+      await ref
+          .read(authStateManagerProvider.notifier)
+          .profileSaved(
+            updated.id,
+            name: updated.name,
+            photo: updated.profileImageUrl,
+          );
+      if (!ref.mounted) return updated;
       await ref.read(authActionsProvider).refresh();
     } catch (error) {
       // It is saved all the same.

@@ -60,7 +60,7 @@ Future<void> editSettingsProfileField(
   final edit = switch (rowId) {
     'profile-name' => _editName(context, l10n, typed),
     'profile-about' => _editAbout(context, l10n, typed),
-    'profile-details' => _editDetails(context, l10n, typed),
+    'profile-details' => _editDetails(context, l10n, typed, held: profile),
     'profile-photo' => _editPhoto(context, ref, l10n, profile),
     _ => Future<AccountProfileChange?>.value(),
   };
@@ -172,6 +172,9 @@ AccountMetadata? _profileHeld(WidgetRef ref) {
   return profile?.id == userId ? profiles.withEdits(profile!) : null;
 }
 
+/// What was typed can't be saved, as its editor said: nothing is let go of for that.
+const _notValid = AccountProfileChange();
+
 Future<AccountProfileChange?> _editName(
   BuildContext context,
   AppLocalizations l10n,
@@ -183,12 +186,13 @@ Future<AccountProfileChange?> _editName(
     hintText: l10n.name,
     initialValue: profile.name,
     takesUnchanged: true,
+    takesEmpty: true,
     textCapitalization: TextCapitalization.words,
   );
   if (name == null || !context.mounted) return null;
   if (name.trim().isEmpty) {
     UiUtils.showMessage(context, l10n.nameRequired);
-    return null;
+    return _notValid;
   }
   return AccountProfileChange(name: name.trim());
 }
@@ -204,17 +208,20 @@ Future<AccountProfileChange?> _editAbout(
     hintText: l10n.bioHint,
     initialValue: profile.bio ?? '',
     takesUnchanged: true,
+    takesEmpty: true,
   );
   if (bio == null) return null;
   return AccountProfileChange(bio: bio.trim());
 }
 
-/// Gender, then birthday: the two fields the Profile details row sums up.
+/// Gender, then birthday: the two fields the Profile details row sums up. [held] is the
+/// profile without the words in [profile] that the server refused.
 Future<AccountProfileChange?> _editDetails(
   BuildContext context,
   AppLocalizations l10n,
-  AccountMetadata profile,
-) async {
+  AccountMetadata profile, {
+  required AccountMetadata held,
+}) async {
   final current = splitProfileGender(profile.gender);
   final choice = await _pick(
     context,
@@ -227,8 +234,10 @@ Future<AccountProfileChange?> _editDetails(
   );
   if (choice == null || !context.mounted) return null;
   if (choice == 'birth') {
-    // A saved date can be cleared, as the native editor's Clear does.
-    final saved = profile.dateOfBirth?.trim() ?? '';
+    // A saved date can be cleared, as the native editor's Clear does, and once more
+    // where the server refused that.
+    final typed = profile.dateOfBirth?.trim() ?? '';
+    final saved = typed.isNotEmpty ? typed : held.dateOfBirth?.trim() ?? '';
     if (saved.isNotEmpty) {
       final action = await _pick(
         context,
@@ -243,7 +252,7 @@ Future<AccountProfileChange?> _editDetails(
       if (action == 'clear') return const AccountProfileChange(dateOfBirth: '');
     }
     final initial = clampProfileBirthDate(
-      parseProfileBirthDate(profile.dateOfBirth ?? '') ?? DateTime(1990),
+      parseProfileBirthDate(saved) ?? DateTime(1990),
     );
     final picked = await showAdaptiveDatePicker(
       context,
@@ -275,11 +284,12 @@ Future<AccountProfileChange?> _editDetails(
     hintText: l10n.customGenderHint,
     initialValue: current.custom,
     takesUnchanged: true,
+    takesEmpty: true,
   );
   if (custom == null || !context.mounted) return null;
   if (custom.trim().isEmpty) {
     UiUtils.showMessage(context, l10n.customGenderRequired);
-    return null;
+    return _notValid;
   }
   return AccountProfileChange(gender: resolveProfileGender('custom', custom));
 }
