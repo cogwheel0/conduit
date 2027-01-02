@@ -34,5 +34,20 @@
     {"name":" Fern ","description":"  green  ","expected":{"name":"Fern","description":"green"}},
     {"name":"Fern","description":" ","expected":{"name":"Fern","description":""}},
     {"name":"Fern","expected":{"name":"Fern","description":null}}
+  ],
+  "messages":[
+    {"name":"the writer","message":{"user_id":"a"},"channel":{},"viewer":"a","expected":["mine","edit","delete"]},
+    {"name":"somebody else","message":{"user_id":"a"},"channel":{},"viewer":"b","expected":[]},
+    {"name":"who made the channel","message":{"user_id":"a"},"channel":{"user_id":"b"},"viewer":"b","expected":[]},
+    {"name":"who manages it","message":{"user_id":"a"},"channel":{"type":"group","is_manager":true},"viewer":"b","expected":[]},
+    {"name":"an admin","message":{"user_id":"a"},"channel":{},"viewer":"b","admin":true,"expected":["delete"]},
+    {"name":"an admin, of their own","message":{"user_id":"a"},"channel":{"write_access":false},"viewer":"a","admin":true,"expected":["mine","edit","delete"]},
+    {"name":"the writer, who may only read by now","message":{"user_id":"a"},"channel":{"write_access":false},"viewer":"a","expected":["mine"]},
+    {"name":"the writer in a group","message":{"user_id":"a"},"channel":{"type":"group","write_access":false},"viewer":"a","expected":["mine","edit","delete"]},
+    {"name":"the writer in a direct message","message":{"user_id":"a"},"channel":{"type":"dm","write_access":false},"viewer":"a","expected":["mine","edit","delete"]},
+    {"name":"the writer, before the channel is read","message":{"user_id":"a"},"viewer":"a","expected":["mine","edit","delete"]},
+    {"name":"nobody known yet","message":{"user_id":"a"},"channel":{},"expected":[]},
+    {"name":"a message that names nobody","message":{},"channel":{},"expected":[]},
+    {"name":"an app's, in the name of who asked","message":{"user_id":"a","app_id":"x"},"channel":{},"viewer":"a","expected":[]}
   ]
 }

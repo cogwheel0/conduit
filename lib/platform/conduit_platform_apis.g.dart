@@ -7353,14 +7353,14 @@ class NativeDropdownHostApi {
     return pigeonVar_replyValue! as bool;
   }
 
-  Future<String?> showContextMenu(int requestId, PlatformDropdownRequest request, Uint8List previewPng) async {
+  Future<String?> showContextMenu(int id, PlatformDropdownRequest menu, Uint8List png) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.conduit.NativeDropdownHostApi.showContextMenu$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, request, previewPng]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id, menu, png]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -7370,6 +7370,25 @@ class NativeDropdownHostApi {
     )
     ;
     return pigeonVar_replyValue as String?;
+  }
+
+  /// Answers as that menu starts to close, or with [gone] once it is gone.
+  Future<void> contextMenuCloses(int id, bool gone) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.conduit.NativeDropdownHostApi.contextMenuCloses$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id, gone]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
   }
 
   Future<void> cancelContextMenu(int requestId) async {

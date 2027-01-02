@@ -64,6 +64,7 @@ pub mod tasks;
 mod terminal_file_chip;
 mod time_line;
 pub mod transcript;
+pub mod typed_lines;
 pub mod video;
 pub mod visualization;
 pub mod web_guard;

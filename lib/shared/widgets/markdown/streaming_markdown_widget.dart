@@ -113,6 +113,9 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
     this.enableStreamingTextFade = true,
     this.isFirst = true,
     this.isLast = true,
+    this.isSelectable = true,
+    this.isNew = false,
+    this.fadingOrder,
     this.debugTreatAsWidgetTest,
     this.debugRenderInterval,
     this.debugOnCompiledViewMounted,
@@ -153,6 +156,14 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
   /// first and last block keep the room they have between two blocks.
   final bool isFirst;
   final bool isLast;
+
+  /// False where what it is a part of is selected as one.
+  final bool isSelectable;
+
+  /// Whether it came while what it is a part of was on screen: its first words
+  /// come in, too. All of them do so in one [fadingOrder].
+  final bool isNew;
+  final FadingOrder? fadingOrder;
 
   /// Controls fading newly appended visible text while streaming.
   ///
@@ -201,8 +212,8 @@ class _StreamingMarkdownWidgetState
   List<MarkdownDisplayPart>? _displayPartsMemo;
 
   /// Whether some of the text is on screen: a part that comes now is new.
-  bool _hasBuiltParts = false;
-  final FadingOrder _fadingOrder = FadingOrder();
+  late bool _hasBuiltParts = widget.isNew;
+  late final FadingOrder _fadingOrder = widget.fadingOrder ?? FadingOrder();
   /// The [StreamingMarkdownWidget.stateScopeId] of the version still shown
   /// while the chosen one is prepared.
   String? _shownScopeId;
@@ -232,7 +243,6 @@ class _StreamingMarkdownWidgetState
   _pendingSettledSnapshot;
   bool _streamingRefreshFrameScheduled = false;
   String? _pendingStreamingContent;
-  String? _selectedText;
   int _snapshotGeneration = 0;
   bool _isAppForeground = true;
   bool _isRouteVisible = true;
@@ -934,29 +944,17 @@ class _StreamingMarkdownWidgetState
     // triggers concurrent-modification errors in Flutter's selection system.
     // Chunked inflation mutates children per frame, so it also holds this off.
     // A version that stays until another is prepared doesn't change.
-    if (widget.isStreaming ||
+    if (!widget.isSelectable ||
+        widget.isStreaming ||
         _shownScopeId == null &&
             (_settledPreparationPending || !hasFreshCompiledDocument) ||
         !_renderGate.isComplete) {
       return result;
     }
 
-    return HorizontalGestureExclusion(
-      child: SelectionArea(
-        magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-        contextMenuBuilder: (context, selectableRegionState) {
-          return buildAskConduitSelectionAreaContextMenu(
-            selectableRegionState: selectableRegionState,
-            ref: ref,
-            selectedText: _selectedText,
-            composerTargetId: widget.askConduitComposerTargetId,
-          );
-        },
-        onSelectionChanged: (content) {
-          _selectedText = content?.plainText;
-        },
-        child: PrioritizedHorizontalGesture(child: result),
-      ),
+    return AnswerSelectionArea(
+      composerTargetId: widget.askConduitComposerTargetId,
+      child: result,
     );
   }
 
@@ -1284,4 +1282,45 @@ class MarkdownWithLoading extends StatelessWidget {
       enableStreamingTextFade: enableStreamingTextFade,
     );
   }
+}
+
+/// Lets the text under it be selected, as one. Not around text that still
+/// changes: Flutter's selection fails on it.
+class AnswerSelectionArea extends ConsumerStatefulWidget {
+  const AnswerSelectionArea({
+    required this.composerTargetId,
+    required this.child,
+    super.key,
+  });
+
+  /// As `StreamingMarkdownWidget.askConduitComposerTargetId`.
+  final String? composerTargetId;
+  final Widget child;
+
+  @override
+  ConsumerState<AnswerSelectionArea> createState() =>
+      _AnswerSelectionAreaState();
+}
+
+class _AnswerSelectionAreaState extends ConsumerState<AnswerSelectionArea> {
+  String? _selectedText;
+
+  @override
+  Widget build(BuildContext context) => HorizontalGestureExclusion(
+    child: SelectionArea(
+      magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+      contextMenuBuilder: (context, selectableRegionState) {
+        return buildAskConduitSelectionAreaContextMenu(
+          selectableRegionState: selectableRegionState,
+          ref: ref,
+          selectedText: _selectedText,
+          composerTargetId: widget.composerTargetId,
+        );
+      },
+      onSelectionChanged: (content) {
+        _selectedText = content?.plainText;
+      },
+      child: PrioritizedHorizontalGesture(child: widget.child),
+    ),
+  );
 }

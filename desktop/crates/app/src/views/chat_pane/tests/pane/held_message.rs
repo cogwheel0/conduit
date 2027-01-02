@@ -88,7 +88,7 @@ fn the_first_press_sends_once_the_server_is_back(cx: &mut TestAppContext) {
     assert_eq!(asked.len(), before + 2);
     assert_eq!(
         *asked.last().unwrap(),
-        serde_json::json!({"asked": true, "wait": true})
+        serde_json::json!({"asked": true, "wait": true, "newChat": false})
     );
 
     held.release();

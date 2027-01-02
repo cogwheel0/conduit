@@ -6,6 +6,7 @@
   "answeredByVoice": false,
   "modelMissedWords": false,
   "canStopWork": false,
+  "waitsInChat": false,
   "level": 0.0,
   "muted": false,
   "holdToTalk": false,

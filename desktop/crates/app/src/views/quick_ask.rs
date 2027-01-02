@@ -292,15 +292,14 @@ impl QuickAskView {
             }),
         ];
         let focus = cx.focus_handle();
-        // The message box is always drawn, also under a card.
-        subscriptions.extend(super::chat::composer::keyboard::keyboard_back(
-            &focus,
-            Self::focus_composer,
-            window,
-            cx,
-        ));
         let scope = scope_of(&stores, cx);
         let requests = requests::Requests::new(&stores, window, cx);
+        // The message box is always drawn, also under a card.
+        for area in [&focus, &requests.focus] {
+            let back = Self::focus_composer;
+            let back = super::chat::composer::keyboard::keyboard_back(area, back, window, cx);
+            subscriptions.extend(back);
+        }
         let mut this = Self {
             stores,
             settings,
@@ -323,7 +322,10 @@ impl QuickAskView {
             _subscriptions: subscriptions,
         };
         (this.subscribe_hook())(None, cx);
-        this.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+        this.composer_store.update(cx, |c, cx| {
+            c.refresh_models(cx);
+            c.ask_default_again(cx);
+        });
         this.file_new_chat(cx);
         this.sync_offline(cx);
         this

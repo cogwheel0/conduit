@@ -149,6 +149,27 @@ void main() {
     });
   });
 
+  test('words beside the reply count as none of its sentences', () async {
+    await inCall((engine, events) async {
+      await say('Ferry at noon.\n\nOr at', whole: false);
+      time.run((_) => unawaited(manager.sayAside('Look there.')));
+      await go();
+      engine
+        ..emit('start')
+        ..emit('complete');
+      await go();
+      await say('Ferry at noon.\n\nOr at one.');
+      engine
+        ..emit('start')
+        ..emit('complete');
+      await go();
+      check(engine.spoken)
+          .deepEquals(['Ferry at noon.', 'Look there.', 'Or at one.']);
+      check(events.whereType<TtsChunkStarted>().map((it) => it.chunkIndex))
+          .deepEquals([0, -1, 1]);
+    });
+  });
+
   test('a cancel nobody asked for', () async {
     await inCall((engine, events) async {
       await say('Ferry at noon.');

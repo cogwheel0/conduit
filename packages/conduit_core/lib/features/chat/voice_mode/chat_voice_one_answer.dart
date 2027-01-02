@@ -38,11 +38,17 @@ final class _OneAnswer {
   }
 }
 
+Set<String> _answerIds(List<ChatMessage> messages) => {
+  for (final message in messages)
+    if (message.role == 'assistant') message.id,
+};
+
 extension _EndsAfterAnswer on ChatVoiceModeController {
   /// Ends a call for one answer whose reply is over, unless it was heard to
-  /// its end and asks the person something. Says whether it does.
+  /// its end and asks the person something, or the person said more while it
+  /// waited in the chat. Says whether it does.
   bool _endedWithAnswer(Ref ref, {required bool heard}) {
-    if (_oneAnswer == null) return false;
+    if (_oneAnswer == null || _saidMeanwhile.isNotEmpty) return false;
     final asks =
         heard &&
         (asksBack(_visibleAssistantText() ?? '') || _asksInALineOfHermes(ref));
@@ -59,6 +65,74 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
           chatId: ref.read(activeConversationProvider)?.id,
           model: message.model,
         );
+  }
+
+  /// Follows what Open WebUI asks over the socket, of which no message tells.
+  /// On the container: a provider's own listening pauses while nobody watches
+  /// it, as with the call's screen closed.
+  void _followAsks(Ref ref) {
+    final asks = ref.container.listen(
+      openWebUiAsksHereProvider,
+      (_, _) => _handleChatMessagesChanged(ref.read(chatMessagesProvider)),
+    );
+    // A stopped answer keeps the card it waited with.
+    final stops = ref.container.listen(stoppedAnswersProvider, (_, stopped) {
+      if (stopped.contains(_activeAssistantMessageId)) {
+        _stoppedInChat = _activeAssistantMessageId;
+        _handleChatMessagesChanged(ref.read(chatMessagesProvider));
+      }
+    });
+    ref
+      ..onDispose(asks.close)
+      ..onDispose(stops.close);
+  }
+
+  void _stopAnswer(Ref ref) {
+    try {
+      ref.read(stopGenerationProvider)();
+    } catch (error, stackTrace) {
+      DebugLogger.warning(
+        'stop-generation-failed',
+        scope: 'chat/voice_mode',
+        data: {'error': error, 'stackTrace': stackTrace},
+      );
+    }
+  }
+
+  /// Whether [answer] waits for the person in the chat: the call says so once
+  /// each time it begins to.
+  bool _followWaiting(Ref ref, ChatMessage answer) {
+    final waits =
+        answer.id != _stoppedInChat &&
+        answerWaitsForPerson(
+          answer,
+          asksHere: ref.read(openWebUiAsksHereProvider),
+        );
+    if (waits == _callState.waitsInChat) return waits;
+    _showWaits(waits);
+    final words = waits ? ref.read(coreStringsProvider).voiceCallChatWaits : '';
+    _inBackground(_speech?.sayAside(words), 'aside');
+    return waits;
+  }
+
+  /// [words], after those said while the answer waited in the chat.
+  String _withSaidMeanwhile(String words) {
+    final all = [..._saidMeanwhile, if (words.isNotEmpty) words].join(' ');
+    _saidMeanwhile.clear();
+    return all;
+  }
+
+  /// The answer is over. In a pause they go with what is said next.
+  void _sendSaidMeanwhile(int token) {
+    if (_paused || _saidMeanwhile.isEmpty) return;
+    final words = _withSaidMeanwhile('');
+    _inBackground(
+      _handleFinalTranscript(
+        (text: words, stillCaption: false, beforeMute: true),
+        token,
+      ),
+      'said-meanwhile',
+    );
   }
 
   /// Nothing more is heard of the reply: its turn is over, and the call

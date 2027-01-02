@@ -398,6 +398,7 @@ final class CallsService {
         modelMissedWords: snapshot.modelMissedWords,
         canStopWork: snapshot.canStopWork,
         workRequest: snapshot.canStopWork ? snapshot.workRequest : null,
+        waitsInChat: snapshot.showsWaiting,
         level: (snapshot.intensity / 10).clamp(0, 1).toDouble(),
         muted: snapshot.isMuted,
         holdToTalk: snapshot.holdToTalk,
@@ -569,6 +570,8 @@ final class CallsService {
     null => null,
     ChatVoiceModeNotice.transcriptionFailed => CallNotice.transcriptionFailed,
     ChatVoiceModeNotice.replyIncomplete => CallNotice.replyIncomplete,
+    // The Mac's own send keeps none waiting yet (`TurnsService`).
+    ChatVoiceModeNotice.wordsWait ||
     ChatVoiceModeNotice.transcriptNotSaved => CallNotice.transcriptNotSaved,
     ChatVoiceModeNotice.nothingHeard => CallNotice.nothingHeard,
     ChatVoiceModeNotice.holdTooLong => CallNotice.holdTooLong,

@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
-    show coreStringsProvider;
+    show coreStringsLocaleProvider, coreStringsProvider;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
@@ -17,6 +17,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
@@ -33,12 +34,14 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
-    show kDirectTransport;
+    show kDirectMcpApprovalMetadataKey, kDirectTransport;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesApprovalMeta, kHermesTransport;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -97,6 +100,9 @@ part 'chat_voice_mode_mute_cases.dart';
 part 'chat_voice_mode_one_answer_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
 part 'chat_voice_mode_realtime_hold_cases.dart';
+part 'chat_voice_mode_waits_cases.dart';
+
+part 'chat_voice_mode_talk_over_cases.dart';
 
 // Moved from the Flutter app's test/features/chat/voice_mode/ with the
 // controller. The fakes implement the voice-mode ports the app binds; the
@@ -314,7 +320,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'Stop Speaking leaves alone a turn that began while playback stopped',
     () async {
       final call = await _startBargeInCall();
@@ -341,7 +347,8 @@ void main() {
     },
   );
 
-  test('muting as a reply finishes does not keep Stop Speaking', () async {
+  fakeTimeTest('muting as a reply finishes does not keep Stop Speaking',
+      () async {
     final call = await _startBargeInCall();
     await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
     final handoffGate = Completer<void>();
@@ -1400,7 +1407,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'sends transcript through chat voice mode and resumes listening',
     () async {
       final input = _FakeVoiceInputService();
@@ -1459,7 +1466,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'second voice turn does not replay the first assistant response',
     () async {
       final input = _FakeVoiceInputService();
@@ -1646,7 +1653,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'native STT pauses during assistant speech when barge-in is disabled',
     () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = true;
@@ -1695,7 +1702,7 @@ void main() {
     },
   );
 
-  test('failed assistant speech resumes listening', () async {
+  fakeTimeTest('failed assistant speech resumes listening', () async {
     final input = _FakeVoiceInputService()..nativeLocalStt = true;
     final tts = _FakeTextToSpeechService()..holdCompletion = true;
     final container = ProviderContainer(
@@ -1920,7 +1927,7 @@ void main() {
     await controller.stop();
   });
 
-  test(
+  fakeTimeTest(
     'queues final transcripts that arrive while the previous final is sending',
     () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = true;
@@ -1986,7 +1993,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'barge-in stops assistant playback and sends the next final transcript',
     () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = true;
@@ -2056,7 +2063,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'barge-in ignores the assistant reply heard back through the microphone',
     () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = true;
@@ -2156,13 +2163,17 @@ void main() {
   group('a call that should end', _accountEndCases);
   group('words said to a voice as the account goes', _keptWordsCases);
   _pauseTests();
+  _waitsTests();
+
+  _talkOverTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [
     (bargeIn: false, serverRecorder: false, voiceChat: false),
     (bargeIn: true, serverRecorder: false, voiceChat: true),
     (bargeIn: false, serverRecorder: true, voiceChat: true),
   ]) {
-    test('iOS speaks ${voiceChat ? 'in voice chat' : 'at media loudness'} with '
+    fakeTimeTest('iOS speaks '
+        '${voiceChat ? 'in voice chat' : 'at media loudness'} with '
         'barge-in ${bargeIn ? 'on' : 'off'}'
         '${serverRecorder ? ' and the server recorder held' : ''}', () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = !serverRecorder;
@@ -2262,7 +2273,7 @@ void main() {
     await controller.stop();
   });
 
-  test(
+  fakeTimeTest(
     'keeps a CallKit response alive while the app is backgrounded',
     () async {
       final input = _FakeVoiceInputService()
@@ -2339,7 +2350,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'muting keeps response-wait capture and surfaces runtime failure',
     () async {
       final input = _FakeVoiceInputService();
@@ -2490,7 +2501,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'server recorder owns response wait and resumes without restart',
     () async {
       final input = _FakeVoiceInputService()
@@ -2561,7 +2572,8 @@ void main() {
     },
   );
 
-  test('fails the call when held server response capture dies', () async {
+  fakeTimeTest('fails the call when held server response capture dies',
+      () async {
     final input = _FakeVoiceInputService()
       ..localSttAvailable = false
       ..serverSttAvailable = true
@@ -2620,7 +2632,8 @@ void main() {
     check(input.stopCalls).isGreaterThan(0);
   });
 
-  test('pausing during sending defers assistant TTS until resume', () async {
+  fakeTimeTest('pausing during sending defers assistant TTS until resume',
+      () async {
     final input = _FakeVoiceInputService();
     final tts = _FakeTextToSpeechService();
     final audioSession = _FakeChatVoiceAudioSessionCoordinator();
@@ -2680,7 +2693,7 @@ void main() {
     await controller.stop();
   });
 
-  test(
+  fakeTimeTest(
     'responseDone finalizes assistant speech while the message still streams',
     () async {
       final input = _FakeVoiceInputService();
@@ -2810,7 +2823,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'responseDone while paused defers speech and flushes once on resume',
     () async {
       final input = _FakeVoiceInputService();
@@ -3150,7 +3163,8 @@ void main() {
     await replacementController.stop();
   });
 
-  test('timed-out queued replacement never overlaps stale teardown', () async {
+  fakeTimeTest('timed-out queued replacement never overlaps stale teardown',
+      () async {
     final staleInputGate = Completer<void>();
     final input = _FakeVoiceInputService();
     final container = ProviderContainer(
@@ -4063,6 +4077,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   final _events = StreamController<TtsEvent>.broadcast();
   final fedTexts = <String>[];
   final finishedTexts = <String?>[];
+  final asides = <String>[];
   final voiceCallFlags = <bool>[];
   bool startedStreaming = false;
   bool holdCompletion = false;
@@ -4127,6 +4142,9 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   }
 
   @override
+  Future<void> sayAside(String text) async => asides.add(text);
+
+  @override
   Future<void> finishStreamingTts({String? finalText}) async {
     finishedTexts.add(finalText);
     final gate = nextFinishGate;
@@ -4182,6 +4200,8 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   void emitCompleted() {
     _events.add(const TtsCompleted());
   }
+
+  void emitResumed() => _events.add(const TtsResumed());
 
   void emitStarted() {
     _events.add(const TtsStarted());
@@ -4520,8 +4540,10 @@ ProviderContainer _callContainer(
   ChatVoiceSend? send,
   AppSettings settings = const AppSettings(),
   VoiceBackgroundPort? background,
+  String language = 'en',
 ]) => ProviderContainer(
   overrides: [
+    coreStringsLocaleProvider.overrideWithValue(language),
     if (send != null) chatVoiceSendProvider.overrideWithValue(send),
     ...openWebUiStorageOpenOverrides(),
     authNavigationStateProvider.overrideWithValue(
@@ -4543,6 +4565,7 @@ ProviderContainer _callContainer(
     voiceAudioSessionProvider.overrideWithValue(
       _FakeChatVoiceAudioSessionCoordinator(),
     ),
+    uiRequestPortProvider.overrideWithValue(_OpenDialogs()),
   ],
 );
 

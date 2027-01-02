@@ -55,6 +55,8 @@ import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show ComposerDraftContext, channelDraftContext;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show composerAutofocusEnabledProvider;
 import 'package:conduit_core/features/chat/providers/open_edits.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -194,7 +196,18 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   /// How often the message to answer was chosen, or taken back.
   int _replyChoices = 0;
 
-  void _setReplyTo(ChannelMessage message) => _chooseReply(message);
+  final _composerKey = GlobalKey();
+
+  void _writeReplyTo(ChannelMessage message) {
+    if (!mounted || _replyToMessage?.id != message.id) return;
+    ref.read(composerAutofocusEnabledProvider.notifier).set(true);
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        final composer = _composerKey.currentContext;
+        if (composer != null) writeInMessageBox(composer);
+      })
+      ..ensureVisualUpdate();
+  }
 
   void _clearReplyTo() => _chooseReply(null);
 
@@ -795,6 +808,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   }
 
   Future<void> _deleteMessage(ChannelMessage message) async {
+    if (!await _confirmsDelete(message)) return;
     final (box, typed) = (_box, ref.read(openEditsProvider.notifier));
     final gone = await _change(
       'delete-message-failed',
@@ -816,7 +830,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       channelDraftContext(ref.read, channelId: widget.channelId);
 
   void _startEditingMessage(ChannelMessage message) {
-    if (_edits.containsKey(message.id)) return;
+    if (!mounted || _edits.containsKey(message.id)) return;
     setState(() {
       // One that nothing was typed in makes way.
       final typed = ref.read(openEditsProvider.notifier).of(_box);
@@ -825,21 +839,27 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         if (untouched) edit.closeSoon();
         return untouched;
       });
-      _openEditor(message.id, message.content, focused: true);
+      _openEditor(message.id, message.content);
     });
   }
 
   void _openEditor(String id, String words, {bool focused = false}) {
     final box = _box;
     final typed = ref.read(openEditsProvider.notifier);
-    final edit = _edits[id] = _OpenEditor(
+    _edits[id] = _OpenEditor(
       words,
       onTyped: (words) => typed.type(box, id, words),
     );
-    if (!focused) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (identical(_edits[id], edit)) edit.focus.requestFocus();
-    });
+    if (focused) _focusEditor(id);
+  }
+
+  void _focusEditor(String id) {
+    final edit = _edits[id];
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (identical(_edits[id], edit)) edit?.focus.requestFocus();
+      })
+      ..ensureVisualUpdate();
   }
 
   void _closeEditors() {
@@ -923,72 +943,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   // ---------------------------------------------------------------------------
   // Message actions
   // ---------------------------------------------------------------------------
-
-  List<ConduitContextMenuAction> _buildMessageActions(ChannelMessage message) {
-    final l10n = AppLocalizations.of(context)!;
-    final currentUserId = ref.read(currentUserProvider).value?.id;
-    // An app message has no user id, so it must not match a user that is
-    // still loading.
-    final isOwn = currentUserId != null && message.userId == currentUserId;
-
-    return [
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.smiley,
-        sfSymbol: 'face.smiling',
-        materialIcon: Icons.emoji_emotions_outlined,
-        label: l10n.channelMessageReact,
-        onSelected: () async => _showEmojiPicker(message),
-      ),
-      // As the composer decides: only while posting is allowed.
-      if (channelAcceptsPostsHere(ref.read, widget.channelId) ??
-          _details.hasError)
-        ConduitContextMenuAction(
-          cupertinoIcon: CupertinoIcons.reply,
-          sfSymbol: 'arrowshape.turn.up.left',
-          materialIcon: Icons.reply_outlined,
-          label: l10n.channelMessageReply,
-          onSelected: () async => _setReplyTo(message),
-        ),
-      if (message.parentId == null)
-        ConduitContextMenuAction(
-          cupertinoIcon: CupertinoIcons.bubble_left_bubble_right,
-          sfSymbol: 'bubble.left.and.bubble.right',
-          materialIcon: Icons.forum_outlined,
-          label: message.replyCount > 0
-              ? l10n.threadWithCount(message.replyCount)
-              : l10n.thread,
-          onSelected: () async => _openThread(message),
-        ),
-      ConduitContextMenuAction(
-        cupertinoIcon: message.isPinned
-            ? CupertinoIcons.pin_slash
-            : CupertinoIcons.pin,
-        sfSymbol: message.isPinned ? 'pin.slash' : 'pin',
-        materialIcon: Icons.push_pin_outlined,
-        label: message.isPinned ? l10n.unpin : l10n.pin,
-        onSelected: () async => _togglePin(message),
-      ),
-      if (isOwn)
-        ConduitContextMenuAction(
-          cupertinoIcon: CupertinoIcons.pencil,
-          sfSymbol: 'pencil',
-          materialIcon: Icons.edit_outlined,
-          label: l10n.channelMessageEdit,
-          opensField: true,
-          onSelected: () async {
-            if (mounted) _startEditingMessage(message);
-          },
-        ),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.delete,
-        sfSymbol: 'trash',
-        materialIcon: Icons.delete_outline,
-        label: l10n.channelMessageDelete,
-        destructive: true,
-        onSelected: () async => _deleteMessage(message),
-      ),
-    ];
-  }
 
   void _showEmojiPicker(ChannelMessage message) async {
     final api = ref.read(apiServiceProvider);
@@ -1746,8 +1700,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                       failed: send.failed,
                       text: stripMentions(send.message.content),
                       onRetry: () => _sendAgain(send),
-                      onDrop: () =>
-                          ref.read(channelSendsProvider.notifier).drop(send.id),
+                      onDrop: () => dropChannelSend(context, ref, send),
                     ),
               onReactionTap: (emoji) => _toggleReaction(message, emoji),
               onThreadTap: message.parentId == null && send == null
@@ -1825,6 +1778,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             children: [
               const ChannelTypingLine(),
               ChannelComposer(
+                key: _composerKey,
                 channelId: widget.channelId,
                 onSendMessage: _sendMessage,
                 placeholder: l10n.channelInputPlaceholder,

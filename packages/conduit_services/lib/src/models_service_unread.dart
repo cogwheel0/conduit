@@ -70,6 +70,12 @@ extension _ListReadAgain on ModelsService {
   Future<void> _readListAgain(bool asked) =>
       _container.read(modelsProvider.notifier).readAgain(asked: asked);
 
+  /// Another default counts also where New Chat is on a model picked by hand: for a
+  /// new chat in the account's folder ([folderChatsModel]).
+  Future<void> _askDefaultAgain() async {
+    if (await askServersDefaultAgain(_container.read)) _announce();
+  }
+
   /// Reads the lists for a message without a model, and works out the default:
   /// over once that is there, or can't be, within the time a turn waits for one.
   Future<void> _readForNewChat() async {

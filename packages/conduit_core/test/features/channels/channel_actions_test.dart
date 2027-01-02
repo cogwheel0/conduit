@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -78,6 +79,28 @@ void main() {
         ),
         c['expected'],
       );
+    });
+  }
+  for (final c in (file['messages'] as List).cast<_Json>()) {
+    test('a message: ${c['name']}', () {
+      final actions = channelMessageActions(
+        ChannelMessage.fromJson({
+          'id': 'm',
+          'content': 'Low tide at six',
+          ...c['message'] as _Json,
+        }),
+        channel: switch (c['channel']) {
+          final _Json json => channel({'id': 'c', ...json}),
+          _ => null,
+        },
+        userId: c['viewer'] as String?,
+        admin: c['admin'] == true,
+      );
+      expect([
+        if (actions.mine) 'mine',
+        if (actions.edit) 'edit',
+        if (actions.delete) 'delete',
+      ], c['expected']);
     });
   }
   for (final (i, c) in (file['fields'] as List).cast<_Json>().indexed) {

@@ -9,6 +9,8 @@ import 'package:conduit_core/utils/prompt_variable_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/hint_whole.dart';
+
 void main() {
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
 
@@ -66,4 +68,49 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 500));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('at a large text size the fields show their hints whole', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final variables = const PromptVariableParser().parse(
+      'Plant {{what | text:placeholder="Which plants go there, by name"}} in '
+      '{{rows | number:placeholder="How many rows fit in there"}} rows.',
+    );
+    late BuildContext page;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) {
+            page = context;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    PromptVariableDialog.show(
+      page,
+      variables: variables,
+      promptTitle: 'Beds',
+    ).ignore();
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await expectHintWhole(tester, fields.first, 'Which plants go there, by name');
+    await expectHintWhole(
+      tester,
+      fields.last,
+      'How many rows fit in there',
+      types: '1\n2',
+      typed: '12',
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

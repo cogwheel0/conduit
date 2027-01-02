@@ -2,7 +2,7 @@
 //! they are refused ([`crate::stores::profile`]).
 
 use super::*;
-use crate::stores::profile::{Ended, ProfileAnswered};
+use crate::stores::profile::{Ended, ProfileAnswered, ProfileRestored};
 
 impl ProfilePane {
     pub(super) fn follow_saves(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -13,6 +13,15 @@ impl ProfilePane {
             window,
             |this: &mut Self, _, answered: &ProfileAnswered, window, cx| {
                 this.answered(answered, window, cx)
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &store,
+            window,
+            |this: &mut Self, _, _: &ProfileRestored, window, cx| {
+                this.show_asked_details(window, cx);
+                this.show_asked_variables(window, cx);
             },
         )
         .detach();
@@ -47,7 +56,10 @@ impl ProfilePane {
             }
         };
         forget(&mut self.held);
-        if !answered.photo {
+        // Variables refused say nothing of the details: what was typed back since stays.
+        let of_details =
+            !matches!(answered.ended, Ended::Refused) || answered.details != [false; 4];
+        if !answered.photo && of_details {
             self.fill_details(window, cx);
         }
         forget(&mut self.held);
@@ -88,9 +100,25 @@ impl ProfilePane {
         }
         self.profile = Some(profile);
         if first {
-            self.fill_details(window, cx);
+            self.show_asked_details(window, cx);
         }
         cx.notify();
+    }
+
+    /// Details asked for before this page was there, or before it was known that the same
+    /// person is back; refused ones with the line that says so.
+    fn show_asked_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What a lost answer left open stays open.
+        let open = self.held.clone().map(|held| held.is_none());
+        self.fill_details(window, cx);
+        for (held, _) in self.held.iter_mut().zip(open).filter(|(_, open)| *open) {
+            *held = None;
+        }
+        let store = self.stores.profile.read(cx);
+        let refused = |i: usize| store.asked(i, cx).is_some_and(|asked| asked.refused);
+        if self.profile.is_some() && (0..self.held.len()).any(refused) {
+            self.details_note = Some(ProfileNote::Failed);
+        }
     }
 
     /// The details' fields as the server has them, or as they were asked for since. One

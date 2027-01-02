@@ -604,8 +604,11 @@ final class ModelsService {
 
   /// `models.refresh`: read behind the list shown, and [_announce] tells what
   /// changed. The answer waits only where [RefreshModels.wait] says so.
-  Future<void> refresh(RefreshModels request) async =>
-      request.wait ? _readForNewChat() : unawaited(_readListAgain(request.asked));
+  Future<void> refresh(RefreshModels request) async => request.newChat
+      ? unawaited(_askDefaultAgain())
+      : request.wait
+      ? _readForNewChat()
+      : unawaited(_readListAgain(request.asked));
 
   /// Numbers each model pick: a pick writes only while it is the newest.
   int _pickTickets = 0;

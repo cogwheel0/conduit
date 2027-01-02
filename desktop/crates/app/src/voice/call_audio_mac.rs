@@ -19,17 +19,13 @@ use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
 use super::call_audio::{RATE, Taps};
-use super::mac::{describe, enable_voice_processing, mono_samples, tap};
+use super::mac::{FLOAT32, describe, enable_voice_processing, mono_samples, tap};
 
 #[link(name = "AVFAudio", kind = "framework")]
 unsafe extern "C" {
     static AVAudioEngineConfigurationChangeNotification: &'static NSString;
 }
 
-/// `AVAudioPCMFormatFloat32`.
-const FLOAT32: usize = 1;
-/// `AVAudioPCMFormatInt16`.
-const INT16: usize = 3;
 /// `AVAudioPlayerNodeCompletionDataPlayedBack`.
 const PLAYED_BACK: isize = 2;
 
@@ -40,7 +36,8 @@ pub struct Engine {
     player: Retained<AnyObject>,
     pitch: Retained<AnyObject>,
     format: Retained<AnyObject>,
-    microphone: bool,
+    /// Who hears the microphone, where the engine has it.
+    taps: Option<Arc<Taps>>,
     playing: bool,
     last_played: Duration,
     observer: Option<Retained<AnyObject>>,
@@ -52,6 +49,19 @@ pub struct Engine {
 // thread so long as calls are not made at once.
 unsafe impl Send for Engine {}
 
+/// Hands what `node` gives on to `taps`, in place of a tap made before.
+///
+/// # Safety
+/// `node` is an `AVAudioNode`, on the thread that has its engine.
+unsafe fn hear(node: *mut AnyObject, taps: &Arc<Taps>) -> Result<(), String> {
+    // SAFETY: the caller's.
+    unsafe {
+        let _: () = msg_send![node, removeTapOnBus: 0usize];
+        let taps = taps.clone();
+        tap(node, 2048, move |samples, rate| taps.send(&samples, rate))
+    }
+}
+
 impl Engine {
     /// A started engine: the player, and with `taps` the microphone through
     /// voice processing, its samples to the taps.
@@ -60,8 +70,7 @@ impl Engine {
         unsafe {
             let engine: Option<Retained<AnyObject>> = msg_send![class!(AVAudioEngine), new];
             let engine = engine.ok_or("no audio engine")?;
-            let microphone = taps.is_some();
-            if let Some(taps) = taps {
+            if let Some(taps) = &taps {
                 let device: Option<Retained<AnyObject>> = msg_send![
                     class!(AVCaptureDevice),
                     defaultDeviceWithMediaType: &*NSString::from_str("soun")
@@ -73,24 +82,12 @@ impl Engine {
                 if input.is_null() {
                     return Err("There is no microphone.".into());
                 }
-                // Before the format is read, and before anything is
-                // connected: the unit has its own.
+                // Before it is tapped, and before anything is connected: the
+                // unit has a format of its own.
                 if !enable_voice_processing(input) {
                     log::warn!("call audio: no voice processing; echo is not cancelled");
                 }
-                let format: *mut AnyObject = msg_send![input, outputFormatForBus: 0usize];
-                let rate: f64 = msg_send![format, sampleRate];
-                let channels: u32 = msg_send![format, channelCount];
-                if rate < 1.0 || channels == 0 {
-                    return Err("There is no microphone.".into());
-                }
-                let rate = rate.round() as u32;
-                let heard = RcBlock::new(move |buffer: *mut AnyObject, _when: *mut AnyObject| {
-                    if let Some(samples) = mono_samples(buffer) {
-                        taps.send(&samples, rate);
-                    }
-                });
-                tap(input, 2048, format, &heard)?;
+                hear(input, taps)?;
             }
             let player: Option<Retained<AnyObject>> = msg_send![class!(AVAudioPlayerNode), new];
             let player = player.ok_or("no player")?;
@@ -117,7 +114,7 @@ impl Engine {
             let mut error: *mut AnyObject = null_mut();
             let started: bool = msg_send![&*engine, startAndReturnError: &mut error];
             if !started {
-                if microphone {
+                if taps.is_some() {
                     let input: *mut AnyObject = msg_send![&*engine, inputNode];
                     let _: () = msg_send![input, removeTapOnBus: 0usize];
                 }
@@ -128,7 +125,7 @@ impl Engine {
                 player,
                 pitch,
                 format,
-                microphone,
+                taps,
                 playing: false,
                 last_played: Duration::ZERO,
                 observer: None,
@@ -138,7 +135,7 @@ impl Engine {
     }
 
     pub fn has_microphone(&self) -> bool {
-        self.microphone
+        self.taps.is_some()
     }
 
     /// `changed` runs (on a thread of its own, a moment later) when the
@@ -201,6 +198,9 @@ impl Engine {
         if !self.running() {
             // SAFETY: as above.
             unsafe {
+                if let Some(taps) = &self.taps {
+                    hear(msg_send![&*self.engine, inputNode], taps)?;
+                }
                 let _: () = msg_send![&*self.engine, prepare];
                 let mut error: *mut AnyObject = null_mut();
                 let started: bool = msg_send![&*self.engine, startAndReturnError: &mut error];
@@ -320,69 +320,12 @@ impl Drop for Engine {
         unsafe {
             let _: () = msg_send![&*self.player, stop];
             let _: () = msg_send![&*self.engine, stop];
-            if self.microphone {
+            if self.taps.is_some() {
                 let input: *mut AnyObject = msg_send![&*self.engine, inputNode];
                 if !input.is_null() {
                     let _: () = msg_send![input, removeTapOnBus: 0usize];
                 }
             }
-        }
-    }
-}
-
-/// An `AVAudioPCMBuffer`'s samples, mono, and its rate: 32-bit float or
-/// 16-bit integer (what the Mac's voices write).
-///
-/// # Safety
-/// `buffer` is an `AVAudioBuffer` (or null), alive for the call.
-pub unsafe fn buffer_samples(buffer: *mut AnyObject) -> Option<(Vec<f32>, u32)> {
-    if buffer.is_null() {
-        return None;
-    }
-    // SAFETY: the caller's; the data pointers are valid for frameLength
-    // frames while the buffer lives.
-    unsafe {
-        let pcm: bool = msg_send![buffer, isKindOfClass: class!(AVAudioPCMBuffer)];
-        if !pcm {
-            return None;
-        }
-        let format: *mut AnyObject = msg_send![buffer, format];
-        let rate: f64 = msg_send![format, sampleRate];
-        let common: usize = msg_send![format, commonFormat];
-        let rate = rate.round() as u32;
-        match common {
-            FLOAT32 => mono_samples(buffer).map(|s| (s, rate)),
-            INT16 => {
-                let frames: u32 = msg_send![buffer, frameLength];
-                let data: *const *mut i16 = msg_send![buffer, int16ChannelData];
-                if frames == 0 || data.is_null() {
-                    return Some((vec![], rate));
-                }
-                let channels: u32 = msg_send![format, channelCount];
-                let channels = channels.max(1) as usize;
-                let interleaved: bool = msg_send![format, isInterleaved];
-                let frames = frames as usize;
-                let scale = 1.0 / 32_768.0;
-                let samples = if interleaved {
-                    std::slice::from_raw_parts(*data, frames * channels)
-                        .chunks(channels)
-                        .map(|f| f.iter().map(|s| f32::from(*s)).sum::<f32>() * scale)
-                        .map(|s| s / channels as f32)
-                        .collect()
-                } else {
-                    (0..frames)
-                        .map(|i| {
-                            (0..channels)
-                                .map(|c| f32::from(*(*data.add(c)).add(i)))
-                                .sum::<f32>()
-                                * scale
-                                / channels as f32
-                        })
-                        .collect()
-                };
-                Some((samples, rate))
-            }
-            _ => None,
         }
     }
 }
@@ -459,6 +402,7 @@ fn read_file(path: &std::path::Path) -> Option<(Vec<f32>, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::voice::session::WorkerMsg;
 
     #[test]
     fn a_clip_is_read_by_what_its_bytes_say_it_is() {
@@ -476,5 +420,63 @@ mod tests {
         let (decoded, rate) = decode(&wav).expect("decoded");
         assert_eq!(rate, crate::voice::pcm::RATE);
         assert_eq!(decoded.len(), samples.len());
+    }
+
+    /// On an engine that renders by hand and has no device: nothing here opens a microphone.
+    #[test]
+    fn what_is_heard_follows_to_another_rate() {
+        // SAFETY: AVFAudio on this thread, which owns the engine. It renders by hand before
+        // any of its nodes is asked for.
+        unsafe {
+            let format = |rate: f64, channels: u32| -> Retained<AnyObject> {
+                let format: Allocated<AnyObject> = msg_send![class!(AVAudioFormat), alloc];
+                msg_send![format, initStandardFormatWithSampleRate: rate, channels: channels]
+            };
+            let out = format(48_000., 2);
+            let engine: Retained<AnyObject> = msg_send![class!(AVAudioEngine), new];
+            let mut error: *mut AnyObject = null_mut();
+            // AVAudioEngineManualRenderingModeOffline.
+            let by_hand: bool = msg_send![
+                &*engine,
+                enableManualRenderingMode: 0isize,
+                format: &*out,
+                maximumFrameCount: 4096u32,
+                error: &mut error
+            ];
+            assert!(by_hand, "{}", describe(error));
+            let player: Retained<AnyObject> = msg_send![class!(AVAudioPlayerNode), new];
+            let _: () = msg_send![&*engine, attachNode: &*player];
+            let mixer: *mut AnyObject = msg_send![&*engine, mainMixerNode];
+            let taps = Arc::new(Taps::default());
+            let _: () = msg_send![&*engine, connect: &*player, to: mixer, format: &*out];
+            // One tap hears both.
+            hear(Retained::as_ptr(&player).cast_mut(), &taps).expect("a tap");
+            for (now, channels) in [(48_000, 2), (24_000, 1)] {
+                let from = format(f64::from(now), channels);
+                let _: () = msg_send![&*engine, connect: &*player, to: mixer, format: &*from];
+                let (tx, heard) = std::sync::mpsc::channel();
+                taps.add(tx);
+                let started: bool = msg_send![&*engine, startAndReturnError: &mut error];
+                assert!(started, "{}", describe(error));
+                let _: () = msg_send![&*player, play];
+                let buffer: Allocated<AnyObject> = msg_send![class!(AVAudioPCMBuffer), alloc];
+                let buffer: Retained<AnyObject> =
+                    msg_send![buffer, initWithPCMFormat: &*out, frameCapacity: 4096u32];
+                for _ in 0..20 {
+                    let _: isize = msg_send![
+                        &*engine,
+                        renderOffline: 4096u32,
+                        toBuffer: &*buffer,
+                        error: &mut error
+                    ];
+                }
+                // The last of the rate before can still come.
+                let follows =
+                    std::iter::from_fn(|| heard.recv_timeout(Duration::from_secs(5)).ok())
+                        .any(|m| matches!(m, WorkerMsg::Audio { rate, .. } if rate == now));
+                let _: () = msg_send![&*engine, stop];
+                assert!(follows, "nothing heard at {now}");
+            }
+        }
     }
 }

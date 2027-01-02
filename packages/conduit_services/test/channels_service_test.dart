@@ -511,7 +511,7 @@ void main() {
         id: 'm1',
         channelId: 'c1',
         userId: 'u2',
-        content: 'Ask <@U:me|Robin>',
+        content: 'Ask <@U:me|Robin>\nabout peas',
         createdAt: 1790000000000,
         user: ChannelMessageUser(id: 'u2', name: 'Juniper'),
       ),
@@ -523,7 +523,7 @@ void main() {
     final change = ChannelMessagesChanged.fromJson(added.payload);
     expect(change.full, isFalse);
     expect(change.upserts.single.id, 'm1');
-    expect(change.upserts.single.display, 'Ask **@Robin**');
+    expect(change.upserts.single.display, 'Ask **@Robin**  \nabout peas');
     expect(change.upserts.single.senderKey, 'u2');
     list.removeMessage('m1');
     await settle();

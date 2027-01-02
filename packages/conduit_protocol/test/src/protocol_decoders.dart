@@ -1063,6 +1063,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'callStateListening': CallState.fromJson,
       'callStateAnsweredByVoice': CallState.fromJson,
       'callStateModelMissedWords': CallState.fromJson,
+      'callStateWaitsInChat': CallState.fromJson,
       'callStateError': CallState.fromJson,
       'callStateRefused': CallState.fromJson,
       'callStateIdle': CallState.fromJson,

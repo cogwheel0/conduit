@@ -272,6 +272,123 @@ void main() {
     await gesture.up();
   });
 
+  for (final (what, stays) in [
+    ('beside it', true),
+    ('in its place', false),
+  ]) {
+    testWidgets(
+      'the dimming goes with the menu, what was chosen happens at once, and a field '
+      '$what gets the keyboard once the menu is gone',
+      (tester) async {
+        final fixture = _MenuFixture();
+        addTearDown(fixture.dispose);
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final happened = <String>[];
+        final field = ValueNotifier(false);
+        addTearDown(field.dispose);
+        await tester.pumpWidget(
+          ValueListenableBuilder(
+            valueListenable: field,
+            builder: (_, shown, _) => shown && !stays
+                ? const SizedBox()
+                : _harness(
+                    controller,
+                    () {
+                      happened.add('shown');
+                      field.value = true;
+                    },
+                    text: _text,
+                    takeKeyboard: () => happened.add('keyboard'),
+                  ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(NativeContextMenu)),
+        );
+        await _waitForMenu(tester, fixture);
+        await gesture.up();
+        await tester.pump(const Duration(seconds: 1));
+        expect(_focusBarrier, findsOneWidget);
+
+        fixture.closing.complete();
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final fade = tester.widget<FadeTransition>(
+          find
+              .ancestor(
+                of: _focusBarrier,
+                matching: find.byType(FadeTransition),
+              )
+              .first,
+        );
+        expect(fade.opacity.value, inExclusiveRange(0, 1));
+        // The page can be used again.
+        expect(_focusBarrier.hitTestable(), findsNothing);
+        await tester.pumpAndSettle();
+        expect(_focusBarrier, findsNothing);
+        expect(happened, isEmpty);
+
+        fixture.selection.complete('0');
+        await tester.pumpAndSettle();
+        expect(happened, ['shown']);
+        fixture.gone.complete();
+        await tester.pumpAndSettle();
+        expect(happened, ['shown', 'keyboard']);
+      },
+    );
+  }
+
+  for (final inPlace in [false, true]) {
+    testWidgets('a message that its own action takes away leaves no dimming, and '
+        '${inPlace ? 'no picture over what is there instead' : 'fades'}', (
+      tester,
+    ) async {
+      final fixture = _MenuFixture();
+      addTearDown(fixture.dispose);
+      final there = ValueNotifier(true);
+      addTearDown(there.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: there,
+            builder: (_, shown, _) => shown
+                ? NativeContextMenu(
+                    actions: [
+                      AdaptiveContextMenuAction(
+                        title: 'Delete',
+                        inPlace: inPlace,
+                        onPressed: () => there.value = false,
+                      ),
+                    ],
+                    fallbackBuilder: (_) => const SizedBox(),
+                    child: const ColoredBox(color: Colors.blue),
+                  )
+                : const SizedBox(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(const Offset(200, 200));
+      await _waitForMenu(tester, fixture);
+      await gesture.up();
+      fixture.selection.complete('0');
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(NativeContextMenu), findsNothing);
+      expect(_focusBarrier, findsOneWidget);
+      expect(
+        find.byType(RawImage),
+        inPlace ? findsNothing : findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+      expect(_focusBarrier, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final failCancellation in [false, true]) {
     testWidgets(
       'dismissal before native registration prevents presentation: $failCancellation',
@@ -539,6 +656,7 @@ Widget _harness(
   double obscuredBottom = 0,
   GlobalKey? bottomOverlay,
   double voicePanelHeight = 0,
+  VoidCallback? takeKeyboard,
 }) => MaterialApp(
   home: Scaffold(
     body: Center(
@@ -562,6 +680,7 @@ Widget _harness(
                           AdaptiveContextMenuAction(
                             title: 'Copy',
                             iosSymbol: 'doc.on.doc',
+                            takeKeyboard: takeKeyboard,
                             onPressed: onCopy,
                           ),
                         ],
@@ -598,6 +717,8 @@ Widget _harness(
 class _MenuFixture {
   final prepared = Completer<List<Object?>>();
   final selection = Completer<String?>();
+  final closing = Completer<void>();
+  final gone = Completer<void>();
   final cancellations = <List<Object?>>[];
   final haptics = <Object?>[];
   int initializations = 0;
@@ -632,6 +753,10 @@ class _MenuFixture {
       if (failPresentation) return ['PRESENTATION_FAILED', 'Synthetic host detached', null];
       return [await selection.future];
     });
+    handle('contextMenuCloses', (message) async {
+      await ((message! as List<Object?>)[1]! as bool ? gone : closing).future;
+      return [null];
+    });
     handle('cancelContextMenu', (message) async {
       cancellations.add(message! as List<Object?>);
       if (failCancellation) {
@@ -644,6 +769,8 @@ class _MenuFixture {
   void dispose() {
     _messenger.setMockMethodCallHandler(SystemChannels.platform, null);
     if (!selection.isCompleted) selection.complete(null);
+    if (!closing.isCompleted) closing.complete();
+    if (!gone.isCompleted) gone.complete();
     for (final channel in _channels) {
       _messenger.setMockDecodedMessageHandler<Object?>(channel, null);
     }

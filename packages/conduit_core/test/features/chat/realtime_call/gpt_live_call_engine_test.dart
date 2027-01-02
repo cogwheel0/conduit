@@ -483,7 +483,7 @@ void main() {
     await engine.end();
   });
 
-  test('a turn waiting in the chat is said once', () async {
+  test('a turn waiting in the chat is said once for each wait', () async {
     await start();
     says('Delete the old files');
     delegates('del-1');
@@ -497,6 +497,15 @@ void main() {
         .length
         .equals(1);
     check(engine.state.approval).isTrue();
+
+    // Another one, in the same answer.
+    host.turns.single.move(DelegatedTurnState.working);
+    await _settle();
+    host.turns.single.move(DelegatedTurnState.approval);
+    await _settle();
+    check(media.sent.where((e) => e['type'] == 'session.commentary.append'))
+        .length
+        .equals(2);
     await engine.end();
   });
 

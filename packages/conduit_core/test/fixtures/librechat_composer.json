@@ -27,7 +27,8 @@
   },
   "forms":[
     {"input":"{{ink:red|blue}} {{ink}} {{ink:red|blue}}","answers":{"ink":"teal","ink 2":"wash"},"fields":[{"name":"ink","options":["red","blue"],"default":"red","hint":"red | blue"},{"name":"ink 2","options":[]}],"filled":"teal wash teal"},
-    {"input":"{{area:north, east||south}} {{mark:a\"b|c}}","answers":{"area":"","mark":"c"},"fields":[{"name":"area","options":[],"default":"north, east","hint":"north, east | south"},{"name":"mark","options":[],"default":"a\"b","hint":"a\"b | c"}],"filled":"{{area:north, east||south}} c"},
+    {"input":"{{area:north, east||south}} {{mark:a\"b|c}}","answers":{"area":"","mark":"c"},"fields":[{"name":"area","options":["north, east","south"],"default":"north, east","hint":"north, east | south"},{"name":"mark","options":["a\"b","c"],"default":"a\"b","hint":"a\"b | c"}],"filled":"{{area:north, east||south}} c"},
+    {"input":"{{tone:\"dry\"|warm}}","answers":{"tone":"\"dry\""},"fields":[{"name":"tone","options":["\"dry\"","warm"],"default":"\"dry\"","hint":"\"dry\" | warm"}],"filled":"\"dry\""},
     {"input":"{{}} by {{ current_user }}","answers":{"value":"Dawn"},"user":"Kite","fields":[{"name":"value","options":[]}],"filled":"Dawn by Kite"}
   ]
 }

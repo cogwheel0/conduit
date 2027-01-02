@@ -91,6 +91,7 @@ impl ComposerStore {
             &RefreshModels {
                 asked: true,
                 wait: true,
+                ..Default::default()
             },
             ASK_LIMIT,
         );
@@ -271,10 +272,25 @@ impl ComposerStore {
     /// for by the person, the daemon reads only what is a minute old, or where
     /// the account's server shows no model.
     pub(super) fn ask_servers_for_models(&self, asked: bool, cx: &mut Context<Self>) {
-        let read = self
-            .rpc
-            .call::<methods::ModelsRefresh>(&RefreshModels { asked, wait: false });
+        let read = self.rpc.call::<methods::ModelsRefresh>(&RefreshModels {
+            asked,
+            ..Default::default()
+        });
         cx.background_spawn(read).detach();
+    }
+
+    /// New Chat: the account's server is asked for its default model, which an
+    /// administrator can have changed. What is known is shown meanwhile, and
+    /// `models.changed` tells of another one.
+    pub fn ask_default_again(&mut self, cx: &mut Context<Self>) {
+        if self.channel.is_some() || self.chat_id().is_some() {
+            return;
+        }
+        let ask = self.rpc.call::<methods::ModelsRefresh>(&RefreshModels {
+            new_chat: true,
+            ..Default::default()
+        });
+        cx.background_spawn(ask).detach();
     }
 }
 
@@ -319,7 +335,8 @@ mod tests {
         let asked = |cx: &mut TestAppContext| {
             cx.run_until_parked();
             let all = daemon.calls::<methods::ModelsRefresh>();
-            all.iter().map(|a| a["asked"] == true).collect::<Vec<_>>()
+            let lists = all.iter().filter(|a| a["newChat"] != true);
+            lists.map(|a| a["asked"] == true).collect::<Vec<_>>()
         };
 
         // New Chat, once; the lists that follow bring nothing.
@@ -354,6 +371,54 @@ mod tests {
         });
         assert_eq!(asked(cx).len(), 4);
         assert!(told().is_empty());
+    }
+
+    /// New Chat asks for the server's default once, in a folder and temporary, too, and
+    /// shows the one that comes of it. An open chat, the list that follows and the
+    /// network's return ask for none.
+    #[gpui_kit::test]
+    fn new_chat_asks_for_the_servers_default(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let list = |selected: &str| ModelList {
+            models: vec![model("k", "Kestrel"), model("w", "Wren")],
+            selected_id: Some(selected.into()),
+            ..Default::default()
+        };
+        daemon.returns::<methods::ModelsList>(list("k"));
+        daemon.returns::<methods::ModelsRefresh>(conduit_protocol::NoResult {});
+        daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions::default()));
+        let store = store(&daemon, Arc::default(), cx);
+        let asked = |cx: &mut TestAppContext| {
+            cx.run_until_parked();
+            let all = daemon.calls::<methods::ModelsRefresh>();
+            all.iter().filter(|a| a["newChat"] == true).count()
+        };
+        let shown = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| s.selected_model().map(|m| m.id.clone()))
+        };
+        store.update(cx, |s, cx| s.switch_new_chat(None, false, false, "", cx));
+        assert_eq!(asked(cx), 1);
+        assert_eq!(shown(cx).as_deref(), Some("k"));
+        daemon.returns::<methods::ModelsList>(list("w"));
+        store.update(cx, |s, cx| {
+            s.models_changed(cx);
+            s.look_for_model(cx);
+        });
+        assert_eq!(asked(cx), 1);
+        assert_eq!(shown(cx).as_deref(), Some("w"));
+
+        let open = crate::stores::composer::DraftKey {
+            chat_id: Some("c1".into()),
+            folder_id: None,
+        };
+        store.update(cx, |s, cx| s.switch_draft(Some(open), "", cx));
+        assert_eq!(asked(cx), 1);
+        store.update(cx, |s, cx| {
+            s.switch_new_chat(Some("f1".into()), false, false, "", cx)
+        });
+        assert_eq!(asked(cx), 2);
+        store.update(cx, |s, cx| s.switch_new_chat(None, true, true, "", cx));
+        assert_eq!(asked(cx), 3);
     }
 
     /// The network's return, or New Chat, before the list has answered counts

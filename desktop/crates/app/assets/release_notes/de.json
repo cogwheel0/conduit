@@ -1,21 +1,48 @@
 {
   "notes": [
     {
-      "version": "0.9.0",
+      "version": "0.3.11",
       "title": "Neuigkeiten",
-      "intro": "Conduit läuft jetzt als Mac-App – mit den Einstellungen der Telefon-App in einem eigenen Fenster.",
+      "intro": "Neue Chats richten sich nach deinen Einstellungen, und Hermes schreibt seine Antwort zu Ende, wenn du die Verbindung wechselst.",
       "bullets": [
         {
-          "text": "Die Einstellungen enthalten die Seiten vom Telefon: Profil, Personalisierung, Daten & Verbindung, Chat, Audio und Datenkontrolle.",
+          "text": "Wenn du ein Standardmodell festgelegt hast, beginnt „Neuer Chat“ damit. Sobald du etwas geschrieben hast, behält der Chat sein Modell.",
           "icon": "polish"
         },
         {
-          "text": "Dein System-Prompt, deine Erinnerungen und Schnellaktionen sind die deines Open-WebUI-Kontos und stimmen so auf jedem Gerät überein.",
-          "icon": "local"
+          "text": "Eine Antwort von Hermes läuft weiter, wenn du eine andere Hermes-Verbindung wählst. Mit einem Desktop Gateway ordnet „Nach Projekt gruppieren“ jeden Hermes-Chat seinem Projekt zu.",
+          "icon": "hermes"
         },
         {
-          "text": "Hinweise wie diese erscheinen nach jedem Update, und unter Über › Neuigkeiten findest du sie wieder.",
+          "text": "Was du in einer Liste löschst, umbenennst oder entfernst, siehst du sofort. Lehnt dein Server es ab, ist es wieder da, und Conduit sagt es dir.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "0.3.12",
+      "title": "Neuigkeiten",
+      "intro": "Nachrichten behalten ihre Zeilen, Fragen von Hermes lassen sich leichter beantworten, und weniger von dem, was du tippst, geht verloren.",
+      "bullets": [
+        {
+          "text": "Eine Nachricht, die du über mehrere Zeilen schreibst, behält sie im Chat.",
+          "icon": "polish"
+        },
+        {
+          "text": "Bei Open WebUI nimmt eine neue Notiz sofort auf, was du tippst. Bisher konnten die ersten Wörter verloren gehen.",
           "icon": "direct"
+        },
+        {
+          "text": "Dein System-Prompt und dein Profil zeigen eine Änderung, sobald du sie speicherst. Lehnt dein Open-WebUI-Server sie ab, steht dein Text wieder im Feld.",
+          "icon": "polish"
+        },
+        {
+          "text": "Stellt Hermes eine Frage, auf die mehrere Antworten passen, kannst du sie ankreuzen und zusammen senden.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Auf dem Mac sagt dir ein Sprachanruf, wenn seine Antwort im Chat auf dich wartet.",
+          "icon": "polish"
         }
       ]
     }

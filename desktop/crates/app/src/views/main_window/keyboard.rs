@@ -3,7 +3,7 @@
 use gpui_kit::base::Root;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::Paste;
-use gpui_kit::{App, Context, Subscription, Window};
+use gpui_kit::{App, Context, FocusHandle, Subscription, Window};
 
 use super::{MainWindow, Page};
 use crate::stores::navigation::Selection;
@@ -41,6 +41,27 @@ pub(super) fn settles_when_lost(window: &mut Window, cx: &mut Context<MainWindow
     })
 }
 
+/// Runs `settle` with the next frame. What asked for the keyboard since this one, as a note
+/// just made, is drawn only with that frame: then it is looked at with the one after.
+fn settles_once_still(
+    settle: impl FnOnce(&mut Window, &mut App) + 'static,
+    root: FocusHandle,
+    window: &Window,
+    cx: &App,
+) {
+    let had = window.focused(cx).map(|had| had.downgrade());
+    window.on_next_frame(move |window, cx| {
+        let asked = window
+            .focused(cx)
+            .is_some_and(|now| now != root && had.is_none_or(|had| now != had));
+        if asked {
+            settles_once_still(settle, root, window, cx);
+        } else {
+            settle(window, cx);
+        }
+    });
+}
+
 impl MainWindow {
     /// Whether Space is free to talk: the keyboard is nowhere that takes text or a press.
     /// Words that can only be selected are no such place, as an answer's, nor is what
@@ -56,6 +77,18 @@ impl MainWindow {
         let text = window.is_action_available(&Paste, cx);
         let list = window.is_action_available(&SelectNext, cx);
         !(control || text || list)
+    }
+
+    /// [`Self::keyboard_settles`], once the page is drawn.
+    pub(super) fn keyboard_settles_next_frame(
+        &self,
+        page: &Page,
+        selection: &Selection,
+        window: &Window,
+        cx: &App,
+    ) {
+        let settle = self.keyboard_settles(page, selection);
+        settles_once_still(settle, self.focus.clone(), window, cx);
     }
 
     /// Takes the keyboard back from the window itself, or from nothing drawn: to the chat's

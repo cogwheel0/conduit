@@ -1,21 +1,48 @@
 {
   "notes": [
     {
-      "version": "0.9.0",
+      "version": "0.3.11",
       "title": "Nouveautés",
-      "intro": "Conduit fonctionne désormais comme une app Mac, avec les réglages du téléphone dans leur propre fenêtre.",
+      "intro": "Les nouveaux chats suivent vos réglages, et Hermes termine sa réponse quand vous changez de connexion.",
       "bullets": [
         {
-          "text": "Les réglages reprennent les pages du téléphone : Profil, Personnalisation, Données et connexion, Discussion, Audio et Contrôle des données.",
+          "text": "Si vous avez choisi un modèle par défaut, Nouveau chat commence avec lui. Dès que vous avez commencé à écrire, le chat garde son modèle.",
           "icon": "polish"
         },
         {
-          "text": "Votre prompt système, vos mémoires et vos actions rapides sont ceux de votre compte Open WebUI : ils sont donc identiques sur tous vos appareils.",
-          "icon": "local"
+          "text": "Une réponse de Hermes continue quand vous choisissez une autre connexion Hermes. Avec un Desktop Gateway, Regrouper par projet range chaque chat Hermes sous son projet.",
+          "icon": "hermes"
         },
         {
-          "text": "Des notes comme celles-ci s’affichent après chaque mise à jour, et À propos › Nouveautés les affiche à nouveau.",
+          "text": "Ce que vous supprimez, renommez ou retirez d’une liste se voit tout de suite. Si votre serveur refuse, l’élément revient et Conduit vous le dit.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "0.3.12",
+      "title": "Nouveautés",
+      "intro": "Les messages gardent leurs lignes, il est plus facile de répondre aux questions de Hermes, et vous perdez moins de ce que vous tapez.",
+      "bullets": [
+        {
+          "text": "Un message que vous tapez sur plusieurs lignes les garde dans le chat.",
+          "icon": "polish"
+        },
+        {
+          "text": "Avec Open WebUI, une nouvelle note prend tout de suite ce que vous tapez. Jusqu’ici, les premiers mots pouvaient se perdre.",
           "icon": "direct"
+        },
+        {
+          "text": "Votre prompt système et votre profil affichent une modification dès que vous l’enregistrez. Si votre serveur Open WebUI la refuse, votre texte est de nouveau dans son champ.",
+          "icon": "polish"
+        },
+        {
+          "text": "Quand Hermes pose une question qui accepte plusieurs réponses, vous pouvez les cocher et les envoyer ensemble.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Sur Mac, un appel vocal vous dit quand sa réponse vous attend dans le chat.",
+          "icon": "polish"
         }
       ]
     }

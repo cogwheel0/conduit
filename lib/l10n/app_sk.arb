@@ -3279,6 +3279,10 @@
   "@channelMessageDelete": {
     "description": "Context menu option to delete own message"
   },
+  "channelMessageDeleteTitle": "Odstrániť túto správu?",
+  "channelMessageDeleteConfirm": "Odstráni sa všetkým v kanáli.",
+  "channelMessageDeleteConfirmThread": "Odstráni sa všetkým v kanáli, aj so svojím vláknom.",
+  "channelMessageDeleted": "Správa odstránená",
   "channelLoadError": "Kanály sa nepodarilo načítať",
   "@channelLoadError": {
     "description": "Error message when channels fail to load"
@@ -5873,6 +5877,7 @@
   "voiceCallHoldRelease": "Uvoľnením odošlete",
   "voiceHoldRelease": "Uvoľnením dokončíte",
   "voiceHoldBeside": "Uvoľnením zahodíte",
+  "voiceCallChatWaits": "Pozrite sa, prosím, do četu: je tam niečo na schválenie alebo zodpovedanie. Počkám.",
   "voiceCallNoticeNothingHeard": "Neboli počuť žiadne slová, takže sa nič neodoslalo.",
   "voiceCallNoticeHoldTooLong": "Dlhšie držať nemožno.",
   "voiceBargeIn": "Skákať do reči",

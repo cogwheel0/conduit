@@ -38,6 +38,8 @@ pub struct NotificationsStore {
     pub load_failed: bool,
     /// Why the newest write was refused, until the next one.
     pub error: Option<RpcError>,
+    /// What [`Self::error`] refused.
+    pub refused: NotificationSettingsPatch,
     /// The daemon session the store reads and writes under; an answer from
     /// an earlier one is dropped whole.
     session: u64,
@@ -87,6 +89,7 @@ impl NotificationsStore {
             loaded: false,
             load_failed: false,
             error: None,
+            refused: Default::default(),
             session: 0,
             write_seq: 0,
             pending: Vec::new(),
@@ -237,6 +240,7 @@ impl NotificationsStore {
                         log::warn!("notifications.set: {e}");
                         if newest {
                             s.error = Some(e);
+                            s.refused = patch;
                         }
                     }
                 }

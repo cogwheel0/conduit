@@ -7,8 +7,8 @@ void _replyEchoTests() {
     (after: Duration(milliseconds: 3500), stillCaption: true, sent: false),
     (after: Duration(seconds: 4), stillCaption: true, sent: true),
   ]) {
-    test('barge-in ${sent ? 'sends' : 'ignores'} the reply\'s last sentence '
-        'heard ${after.inMilliseconds} ms after it played out'
+    fakeTimeTest('barge-in ${sent ? 'sends' : 'ignores'} the reply\'s last '
+        'sentence heard ${after.inMilliseconds} ms after it played out'
         '${stillCaption ? ', as a still caption' : ''}', () async {
       var now = DateTime.utc(2026, 1, 1, 9);
       await withClock(Clock(() => now), () async {
@@ -49,8 +49,8 @@ void _replyEchoTests() {
     });
   }
 
-  test('barge-in sends a short interruption that repeats words from the middle '
-      'of the reply', () async {
+  fakeTimeTest('barge-in sends a short interruption that repeats words from '
+      'the middle of the reply', () async {
     final call = await _startBargeInCall();
     final chunks = call.replyChunks;
     final index = chunks.indexWhere((chunk) => _words(chunk).length >= 5);
@@ -76,7 +76,7 @@ void _replyEchoTests() {
     await call.controller.stop();
   });
 
-  test(
+  fakeTimeTest(
     'barge-in ignores the last words of the sentence that just played',
     () async {
       final call = await _startBargeInCall();
@@ -107,8 +107,8 @@ void _replyEchoTests() {
     },
   );
 
-  test('barge-in ignores a still caption of the reply, a few words from its '
-      'middle or all of it', () async {
+  fakeTimeTest('barge-in ignores a still caption of the reply, a few words '
+      'from its middle or all of it', () async {
     final call = await _startBargeInCall();
     final chunks = call.replyChunks;
     check(chunks.length).isGreaterOrEqual(3);

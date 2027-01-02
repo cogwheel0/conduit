@@ -236,6 +236,9 @@ class TtsManager {
   bool _deviceWaitingForStreamingChunk = false;
   int _serverLastFetchScheduledIndex = -1;
   final Set<int> _serverFetchingIndices = <int>{};
+
+  /// Which chunks are no part of the reply ([TtsAside.sayAside]).
+  final _asides = <int>[];
   final List<File> _serverTempFiles = <File>[];
   final List<(TtsClipStore, Uri)> _storedClips = <(TtsClipStore, Uri)>[];
   String? _serverBackgroundLeaseId;
@@ -465,7 +468,7 @@ class TtsManager {
           return;
         }
         _serverCurrentIndex = index;
-        _emitEvent(TtsChunkStarted(index));
+        _emitEvent(TtsChunkStarted(_inReply(index)));
       });
       await _player.setSpeed(_config.speed);
       _playerConfigured = true;
@@ -1363,7 +1366,7 @@ class TtsManager {
 
     if (_currentChunkIndex < 0) {
       _currentChunkIndex = 0;
-      _emitEvent(const TtsChunkStarted(0));
+      _emitEvent(TtsChunkStarted(_inReply(0)));
       try {
         await _speakDeviceChunk(chunk);
       } catch (error) {
@@ -1560,7 +1563,7 @@ class TtsManager {
 
     // Play next chunk
     _currentChunkIndex = nextIndex;
-    _emitEvent(TtsChunkStarted(nextIndex));
+    _emitEvent(TtsChunkStarted(_inReply(nextIndex)));
 
     // Paused as the sentence ended: the next one is said on resuming, as a
     // move made while paused is.
@@ -2079,6 +2082,7 @@ class TtsManager {
 
   void _resetPlaybackState() {
     _watch.end();
+    _asides.clear();
     _currentChunkIndex = -1;
     _deviceWordBase = 0;
     _deviceWordStart = 0;

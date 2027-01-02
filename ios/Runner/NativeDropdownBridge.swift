@@ -26,6 +26,59 @@ final class NativeDropdownCompletion: NSObject, UIAdaptivePresentationController
     }
 }
 
+/// What one message menu still owes Flutter: its answer, once, and word of its closing.
+///
+/// A choice is told as it is made. That there was none is known only once the menu is
+/// gone: UIKit doesn't say whether an action runs before or after the menu starts to
+/// close.
+final class NativeContextMenuRequest {
+    let id: Int64
+    private let answer: NativeDropdownCompletion
+    private var onClosing: [() -> Void] = []
+    private var onGone: [() -> Void] = []
+    /// Chosen from, or closing: no longer in the way of the next menu.
+    private(set) var isLeaving = false
+    private var isClosing = false
+    private var isGone = false
+
+    init(_ id: Int64, _ completion: @escaping (Result<String?, Error>) -> Void) {
+        self.id = id
+        answer = NativeDropdownCompletion(completion)
+    }
+
+    func whenItCloses(gone: Bool, _ tell: @escaping () -> Void) {
+        if gone ? isGone : isClosing {
+            tell()
+        } else if gone {
+            onGone.append(tell)
+        } else {
+            onClosing.append(tell)
+        }
+    }
+
+    func choose(_ option: String) {
+        isLeaving = true
+        answer.finish(.success(option))
+    }
+
+    func startClosing() {
+        isLeaving = true
+        isClosing = true
+        let told = onClosing
+        onClosing = []
+        told.forEach { $0() }
+    }
+
+    func end() {
+        startClosing()
+        answer.finish(.success(nil))
+        isGone = true
+        let told = onGone
+        onGone = []
+        told.forEach { $0() }
+    }
+}
+
 private var nativeDropdownCompletionKey: UInt8 = 0
 
 private struct NativeDropdownOption {
@@ -159,13 +212,13 @@ final class NativeDropdownBridge: ConduitBridge, NativeDropdownHostApi {
 
     /// Rejects invalid configuration or preview bytes with PRESENTATION_FAILED.
     func showContextMenu(
-        requestId: Int64,
-        request: PlatformDropdownRequest,
-        previewPng: FlutterStandardTypedData,
+        id: Int64,
+        menu: PlatformDropdownRequest,
+        png: FlutterStandardTypedData,
         completion: @escaping (Result<String?, Error>) -> Void
     ) {
-        guard let configuration = NativeDropdownConfiguration(request),
-              let image = UIImage(data: previewPng.data) else {
+        guard let configuration = NativeDropdownConfiguration(menu),
+              let image = UIImage(data: png.data) else {
             completion(.failure(PigeonError(
                 code: "PRESENTATION_FAILED",
                 message: nativeLocalized("native.unablePresentDropdown", "Unable to present native dropdown"),
@@ -173,7 +226,15 @@ final class NativeDropdownBridge: ConduitBridge, NativeDropdownHostApi {
             )))
             return
         }
-        contextMenu.show(requestId, configuration, image, completion)
+        contextMenu.show(id, configuration, image, completion)
+    }
+
+    func contextMenuCloses(
+        id: Int64,
+        gone: Bool,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        contextMenu.whenItCloses(id, gone: gone) { completion(.success(())) }
     }
 
     func cancelContextMenu(requestId: Int64) throws {
@@ -305,11 +366,11 @@ final class NativeDropdownBridge: ConduitBridge, NativeDropdownHostApi {
 /// in place with its original layout throughout the interaction.
 private final class NativeMessageContextMenuPresenter: UIControl {
     private weak var sourceView: UIView?
-    private var requestId: Int64?
+    private var request: NativeContextMenuRequest?
     private var configuration: NativeDropdownConfiguration?
-    private var completion: NativeDropdownCompletion?
-    private var selectedId: String?
     private var showing = false
+    /// Asked for while the last menu was still closing.
+    private var waiting: (NativeContextMenuRequest, NativeDropdownConfiguration, UIImage)?
     private let previewImage = UIImageView()
 
     /// Reuses the same host; changing hosts first dismisses and completes the old request.
@@ -329,20 +390,22 @@ private final class NativeMessageContextMenuPresenter: UIControl {
     /// Dismisses, completes the pending request, and removes the presenter from its host.
     func detach() {
         contextMenuInteraction?.dismissMenu()
+        dropWaiting()
         finish()
         removeFromSuperview()
         sourceView = nil
     }
 
-    /// Presents a PNG at the global logical source rect on an attached, idle host.
+    /// Presents a PNG at the global logical source rect on an attached, idle host, or as
+    /// soon as the menu that is closing there is gone.
     /// Completes with an action ID or nil on dismissal; unavailable presentation fails.
     func show(
-        _ requestId: Int64,
+        _ id: Int64,
         _ configuration: NativeDropdownConfiguration,
         _ image: UIImage,
         _ completion: @escaping (Result<String?, Error>) -> Void
     ) {
-        guard !showing, sourceView?.window != nil,
+        guard !showing || request?.isLeaving == true, sourceView?.window != nil,
               let rect = configuration.sourceRect, !rect.isEmpty else {
             completion(.failure(PigeonError(
                 code: "PRESENTATION_FAILED",
@@ -351,13 +414,27 @@ private final class NativeMessageContextMenuPresenter: UIControl {
             )))
             return
         }
+        dropWaiting()
+        let request = NativeContextMenuRequest(id, completion)
+        if showing {
+            waiting = (request, configuration, image)
+            return
+        }
         finish()
-        self.requestId = requestId
+        present(request, configuration, image)
+    }
+
+    private func present(
+        _ request: NativeContextMenuRequest,
+        _ configuration: NativeDropdownConfiguration,
+        _ image: UIImage
+    ) {
+        self.request = request
         self.configuration = configuration
-        self.completion = NativeDropdownCompletion(completion)
-        frame = sourceView?.convert(rect, from: nil) ?? .zero
+        frame = sourceView?.convert(configuration.sourceRect ?? .zero, from: nil) ?? .zero
         previewImage.frame = bounds
         previewImage.image = image
+        previewImage.alpha = 1
         overrideUserInterfaceStyle = NativeSheetTheme.shared.isDark ? .dark : .light
         if #available(iOS 17.4, *) {
             performPrimaryAction()
@@ -366,28 +443,47 @@ private final class NativeMessageContextMenuPresenter: UIControl {
         }
     }
 
+    /// At once for a menu that isn't there any more.
+    func whenItCloses(_ id: Int64, gone: Bool, _ tell: @escaping () -> Void) {
+        guard let asked = [request, waiting?.0].compactMap({ $0 }).first(where: { $0.id == id })
+        else { return tell() }
+        asked.whenItCloses(gone: gone, tell)
+    }
+
     /// Ignores other requests; a visible menu completes only after dismissal.
-    func cancel(_ requestId: Int64) {
-        guard self.requestId == requestId else { return }
+    func cancel(_ id: Int64) {
+        if waiting?.0.id == id { return dropWaiting() }
+        guard request?.id == id else { return }
         if showing {
-            contextMenuInteraction?.dismissMenu()
+            // What was chosen can take the message away while its menu closes.
+            if request?.isLeaving == false { contextMenuInteraction?.dismissMenu() }
             return
         }
         finish()
     }
 
+    private func dropWaiting() {
+        let dropped = waiting?.0
+        waiting = nil
+        dropped?.end()
+    }
+
     /// Clears state before replying, and ignores completion from a superseded request.
     private func finish(_ expectedId: Int64? = nil) {
-        if let expectedId, expectedId != requestId { return }
-        let completion = completion
-        let selectedId = selectedId
-        self.completion = nil
-        self.selectedId = nil
-        requestId = nil
+        if let expectedId, expectedId != request?.id { return }
+        let ended = request
+        request = nil
         configuration = nil
         previewImage.image = nil
         showing = false
-        completion?.finish(.success(selectedId))
+        ended?.end()
+        guard waiting != nil else { return }
+        // Not within UIKit's own end of the last menu.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.request == nil, let next = self.waiting else { return }
+            self.waiting = nil
+            self.present(next.0, next.1, next.2)
+        }
     }
 
     override func contextMenuInteraction(
@@ -415,9 +511,9 @@ private final class NativeMessageContextMenuPresenter: UIControl {
         _ interaction: UIContextMenuInteraction,
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
-        guard let configuration, let requestId else { return nil }
+        guard let configuration, let request else { return nil }
         showing = true
-        return UIContextMenuConfiguration(identifier: NSNumber(value: requestId), previewProvider: nil) { [weak self] _ in
+        return UIContextMenuConfiguration(identifier: NSNumber(value: request.id), previewProvider: nil) { _ in
             UIMenu(children: configuration.options.map { option in
                 var attributes: UIMenuElement.Attributes = []
                 if option.destructive { attributes.insert(.destructive) }
@@ -427,7 +523,7 @@ private final class NativeMessageContextMenuPresenter: UIControl {
                     image: option.sfSymbol.flatMap(UIImage.init(systemName:)),
                     attributes: attributes
                 ) { _ in
-                    if self?.requestId == requestId { self?.selectedId = option.id }
+                    request.choose(option.id)
                 }
             })
         }
@@ -440,6 +536,13 @@ private final class NativeMessageContextMenuPresenter: UIControl {
     ) {
         super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
         guard let id = configuration.identifier as? NSNumber else { return }
+        if let request, request.id == id.int64Value {
+            request.startClosing()
+            // UIKit keeps the message's picture over the page until the menu is wholly
+            // gone, while what was chosen may have changed the message already. Flutter
+            // has the same picture beneath, and lets it go as the choice asks.
+            previewImage.alpha = 0
+        }
         if let animator {
             animator.addCompletion { [weak self] in self?.finish(id.int64Value) }
         } else {

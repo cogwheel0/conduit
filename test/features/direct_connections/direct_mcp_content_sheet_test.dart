@@ -18,6 +18,7 @@ import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:conduit/platform/flutter_secure_key_value_store.dart';
 
 import '../../support/asks_before_closing.dart';
+import '../../support/hint_whole.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -166,6 +167,47 @@ void main() {
       expect(find.textContaining('Exact local text.'), findsOneWidget);
     },
   );
+
+  testWidgets('at a large text size the fields show their hints whole', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final container = await _container(
+      inventoryLoader: (server) async => _inventory(
+        server,
+        arguments: const [
+          DirectMcpPromptArgument(
+            name: 'topic',
+            label: 'Topic',
+            description: 'What to explain, in a few words',
+            required: true,
+          ),
+        ],
+      ),
+      promptLoader: (server, prompt, arguments, signal) async =>
+          DirectMcpPromptPreview(messages: const []),
+      resourceLoader: (server, resource, signal) async =>
+          const DirectMcpResourcePreview(text: ''),
+    );
+    addTearDown(container.dispose);
+    await _pumpHost(tester, container);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final search = find.byKey(const Key('direct-mcp-content-search'));
+    await expectHintWhole(tester, search, 'Search prompts and resources');
+    await tester.enterText(search, '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('direct-mcp-prompt-explain')));
+    await tester.pumpAndSettle();
+    final topic = find.byKey(const Key('direct-mcp-argument-topic'));
+    await expectHintWhole(tester, topic, 'What to explain, in a few words');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('closes for a tapped notification, unless words were typed for '
       'a prompt or it was made with them', (tester) async {

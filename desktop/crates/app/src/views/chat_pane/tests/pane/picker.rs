@@ -55,7 +55,12 @@ fn return_without_a_model_says_what_to_do(cx: &mut TestAppContext) {
             t.toasts.iter().map(|t| t.message.to_string()).collect()
         })
     };
-    let asked = || daemon.calls::<methods::ModelsRefresh>().len();
+    // How often the lists were asked for, and how often New Chat's default was.
+    let calls = |new_chat: bool| {
+        let all = daemon.calls::<methods::ModelsRefresh>();
+        all.iter().filter(|c| c["newChat"] == new_chat).count()
+    };
+    let asked = || calls(false);
 
     let before = asked();
     pane.update_in(vcx, |p, window, cx| {
@@ -81,6 +86,7 @@ fn return_without_a_model_says_what_to_do(cx: &mut TestAppContext) {
 
     // New Chat again in the one shown, a folder's too; the folder's first one
     // opens another new chat, which has them asked once.
+    let defaults = calls(true);
     for (n, folder) in [(3, None), (4, Some("f1")), (5, Some("f1"))] {
         stores.navigation.update(vcx, |s, cx| match folder {
             Some(folder) => s.new_chat_in_folder(folder.into(), cx),
@@ -88,6 +94,7 @@ fn return_without_a_model_says_what_to_do(cx: &mut TestAppContext) {
         });
         vcx.run_until_parked();
         assert_eq!(asked(), before + n, "{folder:?}");
+        assert_eq!(calls(true), defaults + n - 2, "{folder:?}");
     }
 
     daemon.returns::<methods::ModelsList>(list(Some("k")));

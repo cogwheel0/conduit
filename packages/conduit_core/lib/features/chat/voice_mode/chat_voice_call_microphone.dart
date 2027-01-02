@@ -188,6 +188,10 @@ extension _LastWords on ChatVoiceModeController {
   }
 }
 
+/// From the start of the line said beside a reply, for as long as it can take
+/// in any language and a recognizer needs after it.
+const _asideEchoWindow = Duration(seconds: 15);
+
 /// The reply, heard by the microphone.
 extension _Echo on ChatVoiceModeController {
   /// Whether [heard] is the reply coming back through the microphone.
@@ -198,13 +202,57 @@ extension _Echo on ChatVoiceModeController {
   bool _isEchoOfSpeech(_FinalTranscript heard) {
     final index = _activeAssistantSpeechChunkIndex;
     final chunks = _assistantSpeechChunks;
-    if (index < 0 || index >= chunks.length) return false;
-    return isReplyEcho(
-      heard.text,
-      chunks.sublist(0, index + 1),
-      playing: true,
-      stillCaption: heard.stillCaption,
-    );
+    final played = [
+      if (index >= 0 && index < chunks.length) ...chunks.take(index + 1),
+    ];
+    return _isEchoOf(_asPlayed(played), heard, playing: true);
+  }
+
+  /// The line beside the reply begins to play, or goes on after a pause.
+  void _noteAside() => _asidePlayed = (
+    words: _speech?.aside ?? '',
+    after: _activeAssistantSpeechChunkIndex,
+    at: clock.now(),
+  );
+
+  /// [chunks] of the reply, with the line said beside it where it was said.
+  List<String> _asPlayed(List<String> chunks) => switch (_asidePlayed) {
+    null => chunks,
+    (:final words, :final after, at: _) => [
+      ...chunks.take(after + 1),
+      words,
+      ...chunks.skip(after + 1),
+    ],
+  };
+
+  bool _isEchoOf(
+    List<String> played,
+    _FinalTranscript heard, {
+    required bool playing,
+  }) {
+    bool echoes(List<String> spoken) =>
+        spoken.isNotEmpty &&
+        isReplyEcho(
+          heard.text,
+          spoken,
+          playing: playing,
+          stillCaption: heard.stillCaption,
+        );
+    final aside = _asidePlayed;
+    if (aside == null ||
+        !played.reversed.take(2).contains(aside.words)) {
+      return echoes(played);
+    }
+    // With nothing said after it, there is no telling when it ended.
+    if (played.last == aside.words &&
+        !clock.now().isBefore(aside.at.add(_asideEchoWindow))) {
+      return echoes(played.sublist(0, played.length - 1));
+    }
+    // One chunk, of several sentences: a recognizer may end each.
+    return echoes(played) ||
+        aside.words
+            .split(RegExp(r'(?<=[.!?。！？])'))
+            .any((sentence) => echoes([sentence]));
   }
 
   /// Whether [heard] is the end of the reply that just played. A recognizer
@@ -219,11 +267,10 @@ extension _Echo on ChatVoiceModeController {
         !clock.now().isBefore(finishedAt.add(window))) {
       return false;
     }
-    return isReplyEcho(
-      heard.text,
+    return _isEchoOf(
       _finishedReplyChunks,
+      heard,
       playing: false,
-      stillCaption: heard.stillCaption,
     );
   }
 }

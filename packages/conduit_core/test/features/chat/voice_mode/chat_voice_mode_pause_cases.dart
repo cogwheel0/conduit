@@ -2,7 +2,7 @@ part of 'chat_voice_mode_controller_test.dart';
 
 /// A call whose replies and speech are the test's to begin and end.
 final class _QuietCall {
-  _QuietCall({bool bargeIn = false}) {
+  _QuietCall({bool bargeIn = false, String language = 'en'}) {
     input
       ..nativeLocalStt = bargeIn
       ..willUseNativeLocalSttOverride = bargeIn;
@@ -20,9 +20,12 @@ final class _QuietCall {
         onAssistantPlaceholderCreated,
         agreed,
       }) async {
+        if (refuses case final error?) throw error;
         sent.add(text);
       },
       AppSettings(voiceBargeInEnabled: bargeIn),
+      null,
+      language,
     );
     addTearDown(container.dispose);
   }
@@ -30,6 +33,9 @@ final class _QuietCall {
   final input = _FakeVoiceInputService();
   final tts = _FakeTextToSpeechService()..holdCompletion = true;
   final sent = <String>[];
+
+  /// What the next send throws instead.
+  Object? refuses;
   late final ProviderContainer container;
 
   _FakeChatVoiceAudioSessionCoordinator get audio =>

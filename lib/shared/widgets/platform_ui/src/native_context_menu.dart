@@ -72,7 +72,7 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
   final _boundaryKey = GlobalKey();
   late final Future<bool> _ready;
   int? _requestId;
-  OverlayEntry? _focusOverlay;
+  _Focus? _focus;
   bool _fallback = false;
 
   @override
@@ -88,7 +88,7 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
 
   @override
   void dispose() {
-    _clearFocus();
+    _focus?.drop();
     final requestId = _requestId;
     if (requestId != null) {
       unawaited(_bridge.cancelContextMenu(requestId));
@@ -98,7 +98,7 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
 
   /// Replaces the current request and activates the fallback on capture or presentation errors.
   Future<void> _show() async {
-    _clearFocus();
+    _focus?.drop();
     final previous = _requestId;
     if (previous != null) unawaited(_bridge.cancelContextMenu(previous));
     final requestId = _requestId = ++_nextRequestId;
@@ -112,17 +112,6 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
         _requestId = null;
       }
     }
-  }
-
-  /// Disposes only the expected overlay so an older request cannot clear a newer selection.
-  void _clearFocus([OverlayEntry? expected]) {
-    final entry = _focusOverlay;
-    if (entry == null || (expected != null && !identical(entry, expected))) {
-      return;
-    }
-    _focusOverlay = null;
-    entry.remove();
-    entry.dispose();
   }
 
   /// Captures visible painted pixels without relayout, ignoring stale requests.
@@ -160,7 +149,7 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
       rect.shift(-bounds.topLeft),
       pixelRatio: math.min(View.of(context).devicePixelRatio, 3),
     );
-    OverlayEntry? focus;
+    _Focus? focus;
     try {
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
       if (!mounted || _requestId != requestId) return;
@@ -175,37 +164,22 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
       );
       // Match context-menu focus without rebuilding the selected message.
       // Only its visible pixels stay bright above the dimmed background.
-      focus = OverlayEntry(
-        builder: (_) => Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(
-              child: ModalBarrier(
-                color: const Color(0x33000000),
-                onDismiss: () {
-                  if (_requestId != requestId) return;
-                  _requestId = null;
-                  _clearFocus();
-                  unawaited(_bridge.cancelContextMenu(requestId));
-                },
-              ),
-            ),
-            Positioned.fromRect(
-              rect: previewRect,
-              child: IgnorePointer(
-                child: RawImage(image: image, fit: BoxFit.fill),
-              ),
-            ),
-          ],
-        ),
+      final shownFocus = focus = _focus = _Focus(
+        image: image,
+        rect: previewRect,
+        onDismiss: () {
+          if (_requestId != requestId) return;
+          _requestId = null;
+          _focus?.drop();
+          unawaited(_bridge.cancelContextMenu(requestId));
+        },
       );
-      _focusOverlay = focus;
-      overlay.insert(focus);
+      overlay.insert(focus.entry);
       // UIKit snapshots the host view when presenting its menu. Paint the
       // focus treatment first so that snapshot includes it.
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || _requestId != requestId) return;
-      final selected = await _bridge.showContextMenu(
+      final answer = _bridge.showContextMenu(
         requestId: requestId,
         sourceRect: rect,
         previewPng: bytes.buffer.asUint8List(
@@ -223,17 +197,30 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
             ),
         ],
       );
+      // Asked after the menu itself: none is known before.
+      unawaited(
+        _bridge.contextMenuCloses(requestId, gone: false).then((closes) {
+          if (closes) shownFocus.fade();
+        }),
+      );
+      final selected = await answer;
+      shownFocus.fade();
       if (!mounted || _requestId != requestId) return;
       final index = int.tryParse(selected ?? '');
       if (index != null &&
           index >= 0 &&
           index < actions.length &&
           !actions[index].isDisabled) {
+        if (actions[index].inPlace) shownFocus.hidePicture();
         actions[index].onPressed();
+        if (actions[index].takeKeyboard case final takeKeyboard?) {
+          await _bridge.contextMenuCloses(requestId, gone: true);
+          // Also where the field has taken the place of this menu.
+          if (_requestId == requestId) takeKeyboard();
+        }
       }
     } finally {
-      if (focus != null) _clearFocus(focus);
-      image.dispose();
+      focus == null ? image.dispose() : focus.fade();
     }
   }
 
@@ -245,13 +232,142 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
           customSemanticsActions: {
             for (final action in widget.actions)
               if (!action.isDisabled)
-                CustomSemanticsAction(label: action.title): action.onPressed,
+                CustomSemanticsAction(label: action.title): action.press,
           },
           child: GestureDetector(
             onLongPress: () => unawaited(_show()),
             child: _Preview(key: _boundaryKey, child: widget.child),
           ),
         );
+}
+
+/// The dimmed page with the selected message bright on it. It outlives the message
+/// while it fades, and lets touches through then.
+class _Focus {
+  _Focus({
+    required ui.Image image,
+    required Rect rect,
+    required VoidCallback onDismiss,
+  }) {
+    entry = OverlayEntry(
+      builder: (_) => _FocusLayer(
+        image: image,
+        rect: rect,
+        onDismiss: onDismiss,
+        fading: _fading,
+        picture: _picture,
+        onFaded: _remove,
+      ),
+    );
+  }
+
+  late final OverlayEntry entry;
+  final _fading = ValueNotifier(false);
+  final _picture = ValueNotifier(true);
+  bool _removed = false;
+
+  /// Goes with the menu.
+  void fade() => _fading.value = true;
+
+  /// The page is dimmed without it from the next frame.
+  void hidePicture() => _picture.value = false;
+
+  /// Goes at once, unless it is fading already.
+  void drop() {
+    if (!_fading.value) _remove();
+  }
+
+  void _remove() {
+    if (_removed) return;
+    _removed = true;
+    entry.remove();
+    entry.dispose();
+  }
+}
+
+class _FocusLayer extends StatefulWidget {
+  const _FocusLayer({
+    required this.image,
+    required this.rect,
+    required this.onDismiss,
+    required this.fading,
+    required this.picture,
+    required this.onFaded,
+  });
+
+  /// Disposed with the layer.
+  final ui.Image image;
+  final Rect rect;
+  final VoidCallback onDismiss;
+  final ValueNotifier<bool> fading;
+  final ValueNotifier<bool> picture;
+  final VoidCallback onFaded;
+
+  @override
+  State<_FocusLayer> createState() => _FocusLayerState();
+}
+
+class _FocusLayerState extends State<_FocusLayer>
+    with SingleTickerProviderStateMixin {
+  late final _shown = AnimationController(vsync: this, value: 1);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.fading.addListener(_onFading);
+    if (widget.fading.value) _fade();
+  }
+
+  @override
+  void dispose() {
+    widget.fading.removeListener(_onFading);
+    _shown.dispose();
+    widget.image.dispose();
+    super.dispose();
+  }
+
+  void _onFading() => setState(_fade);
+
+  /// About as long as UIKit's menu is seen to go.
+  void _fade() => unawaited(
+    _shown
+        .animateBack(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        )
+        .then((_) => widget.onFaded()),
+  );
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: widget.fading.value,
+    child: FadeTransition(
+      opacity: _shown,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            child: ModalBarrier(
+              color: const Color(0x33000000),
+              onDismiss: widget.onDismiss,
+            ),
+          ),
+          Positioned.fromRect(
+            rect: widget.rect,
+            child: ValueListenableBuilder(
+              valueListenable: widget.picture,
+              builder: (_, shown, _) => shown
+                  ? IgnorePointer(
+                      child: RawImage(image: widget.image, fit: BoxFit.fill),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Preview extends SingleChildRenderObjectWidget {

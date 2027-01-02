@@ -261,6 +261,44 @@ final class RealtimeInputWatch {
     }
 }
 
+/// The microphone's audio as 24 kHz PCM16, in whatever format each buffer comes: a new
+/// route can bring another one from one buffer to the next. Only one tap calls [samples],
+/// one buffer after another.
+final class RealtimeInputConverter {
+    private let output: AVAudioFormat
+    private var converter: AVAudioConverter?
+
+    init(to output: AVAudioFormat) {
+        self.output = output
+    }
+
+    /// Nil where [buffer] can't be converted.
+    func samples(of buffer: AVAudioPCMBuffer) -> [Int16]? {
+        guard buffer.format.sampleRate > 0 else { return nil }
+        if converter?.inputFormat != buffer.format {
+            converter = AVAudioConverter(from: buffer.format, to: output)
+        }
+        let ratio = output.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
+        guard let converter,
+            let converted = AVAudioPCMBuffer(pcmFormat: output, frameCapacity: capacity)
+        else { return nil }
+        var consumed = false
+        var error: NSError?
+        converter.convert(to: converted, error: &error) { _, status in
+            if consumed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            consumed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard error == nil, let channel = converted.int16ChannelData?[0] else { return nil }
+        return Array(UnsafeBufferPointer(start: channel, count: Int(converted.frameLength)))
+    }
+}
+
 /// Captures the microphone and plays a realtime voice on one voice-processing
 /// engine at 24 kHz, so the system cancels the voice's echo from what the
 /// microphone hears. The audio session's category and mode belong to the
@@ -277,7 +315,6 @@ final class RealtimeAudioBridge: NSObject, ConduitBridge, FlutterStreamHandler {
 
     private var engine: AVAudioEngine?
     private var sourceNode: AVAudioSourceNode?
-    private var converter: AVAudioConverter?
     private var configurationObserver: NSObjectProtocol?
     private var inputWatch: RealtimeInputWatch?
     private var reportTimer: Timer?
@@ -454,7 +491,6 @@ final class RealtimeAudioBridge: NSObject, ConduitBridge, FlutterStreamHandler {
         }
         engine = nil
         sourceNode = nil
-        converter = nil
         captureEnabled = false
         pendingCapture.removeAll()
         inputEnergy = 0
@@ -462,23 +498,23 @@ final class RealtimeAudioBridge: NSObject, ConduitBridge, FlutterStreamHandler {
         playback.reset()
     }
 
-    /// Taps the microphone in its current format, converted to 24 kHz PCM16.
+    /// Taps the microphone, converted to 24 kHz PCM16.
     private func installCapture(on engine: AVAudioEngine) throws {
         let input = engine.inputNode
         input.removeTap(onBus: 0)
         let inputFormat = input.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0,
-            let converter = AVAudioConverter(from: inputFormat, to: captureFormat)
-        else {
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             throw NSError(
                 domain: "RealtimeAudio",
                 code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "The microphone is unavailable."]
             )
         }
-        self.converter = converter
-        try input.tap(format: inputFormat) { [weak self] buffer, _ in
-            self?.captured(buffer)
+        let converter = RealtimeInputConverter(to: captureFormat)
+        // No format: one that the input has left by now would be refused.
+        try input.tap(format: nil) { [weak self] buffer, _ in
+            guard let samples = converter.samples(of: buffer) else { return }
+            DispatchQueue.main.async { self?.deliver(samples) }
         }
     }
 
@@ -489,33 +525,6 @@ final class RealtimeAudioBridge: NSObject, ConduitBridge, FlutterStreamHandler {
         try installCapture(on: engine)
         engine.prepare()
         try engine.start()
-    }
-
-    /// Runs on the audio thread: converts to 24 kHz PCM16 and hands it over.
-    private func captured(_ buffer: AVAudioPCMBuffer) {
-        guard let converter else { return }
-        let ratio = Self.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 32
-        guard let converted = AVAudioPCMBuffer(pcmFormat: captureFormat, frameCapacity: capacity)
-        else { return }
-        var consumed = false
-        var error: NSError?
-        converter.convert(to: converted, error: &error) { _, status in
-            if consumed {
-                status.pointee = .noDataNow
-                return nil
-            }
-            consumed = true
-            status.pointee = .haveData
-            return buffer
-        }
-        guard error == nil, let channel = converted.int16ChannelData?[0] else { return }
-        let samples = Array(
-            UnsafeBufferPointer(start: channel, count: Int(converted.frameLength))
-        )
-        DispatchQueue.main.async { [weak self] in
-            self?.deliver(samples)
-        }
     }
 
     private func deliver(_ samples: [Int16]) {

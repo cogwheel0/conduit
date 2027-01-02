@@ -4220,6 +4220,22 @@
   "@channelMessageDelete": {
     "description": "Context menu option to delete own message"
   },
+  "channelMessageDeleteTitle": "Delete this message?",
+  "@channelMessageDeleteTitle": {
+    "description": "Title of the question before a channel message is deleted"
+  },
+  "channelMessageDeleteConfirm": "It's deleted for everyone in the channel.",
+  "@channelMessageDeleteConfirm": {
+    "description": "What deleting a channel message does, in the question before it"
+  },
+  "channelMessageDeleteConfirmThread": "It's deleted for everyone in the channel, and its thread goes, too.",
+  "@channelMessageDeleteConfirmThread": {
+    "description": "As channelMessageDeleteConfirm, where the message has replies in a thread"
+  },
+  "channelMessageDeleted": "Message deleted",
+  "@channelMessageDeleted": {
+    "description": "Said, beside Undo, once a channel message that wasn't sent was deleted"
+  },
   "channelLoadError": "Failed to load channels",
   "@channelLoadError": {
     "description": "Error message when channels fail to load"
@@ -8366,6 +8382,8 @@
   "@voiceHoldRelease": {"description":"Hint while the dictation button is held: letting go ends the dictation."},
   "voiceHoldBeside": "Let go to discard",
   "@voiceHoldBeside": {"description":"Said while the finger that holds the microphone button is beside it: letting go there throws away what was said."},
+  "voiceCallChatWaits": "Please check the chat: there is something to approve or answer there. I will wait.",
+  "@voiceCallChatWaits": {"description":"Said aloud once by the voice of a voice call, when the answer waits in the chat for an approval or for an answer from the person. Written to be heard, not read."},
   "voiceCallNoticeNothingHeard": "No words were heard, so nothing was sent.",
   "@voiceCallNoticeNothingHeard": {"description":"Notice in a voice call: the microphone button was held, and no words were heard."},
   "voiceCallNoticeHoldTooLong": "That's the longest you can hold.",

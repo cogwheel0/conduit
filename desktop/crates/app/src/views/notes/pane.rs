@@ -248,7 +248,6 @@ pub struct NotePane {
     pub find: Option<Entity<InputState>>,
     link: Option<LinkPrompt>,
     focus: FocusHandle,
-    focus_body: bool,
     leaving: bool,
     /// The account signed in when the note opened: the only one its text
     /// is saved under.
@@ -325,7 +324,7 @@ impl NotePane {
     pub fn new(
         stores: Stores,
         id: String,
-        focus_body: bool,
+        made: Option<NoteDetail>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -454,7 +453,6 @@ impl NotePane {
             find: None,
             link: None,
             focus: cx.focus_handle(),
-            focus_body,
             leaving: false,
             opened_under,
             person,
@@ -485,7 +483,13 @@ impl NotePane {
             _debounce: None,
             _subscriptions: subscriptions,
         };
-        this.open_page(None, window, cx);
+        match made {
+            Some(note) => {
+                this.show_detail(note, true, window, cx);
+                this.focus_text(window, cx);
+            }
+            None => this.open_page(None, window, cx),
+        }
         this
     }
 
@@ -683,11 +687,6 @@ impl NotePane {
         self.set_load(Load::Ready, cx);
         if fresh {
             self.refresh_recordings(cx);
-            if self.focus_body && !read_only {
-                self.focus_body = false;
-                let focus = self.editor.read(cx).focus.clone();
-                window.focus(&focus, cx);
-            }
         }
         cx.notify();
     }

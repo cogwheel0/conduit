@@ -1,0 +1,20 @@
+[
+  {"what":"hints in quotation marks, as Open WebUI's guide writes them","prompt":"Plant {{what | text:placeholder=\"Which plants go there\"}} in {{rows | number:placeholder=\"How many rows\"}} rows.","fields":[{"name":"what","type":"text","placeholder":"Which plants go there"},{"name":"rows","type":"number","placeholder":"How many rows"}]},
+  {"what":"numbers in quotation marks","prompt":"{{rows | number:min=\"2\":max=\"12\":step=\"0.5\":default=\"4\"}}","fields":[{"name":"rows","type":"number","min":2,"max":12,"step":0.5,"default":"4"}]},
+  {"what":"a colon, an equals sign and an apostrophe in quotation marks","prompt":"{{bed | text:placeholder=\"Bed: the gardener's, A=1\":default=\"north:2\"}}","fields":[{"name":"bed","type":"text","placeholder":"Bed: the gardener's, A=1","default":"north:2"}]},
+  {"what":"an apostrophe opens nothing","prompt":"{{bed | text:placeholder=The gardener's bed:required}}","fields":[{"name":"bed","type":"text","placeholder":"The gardener's bed","required":true}]},
+  {"what":"a round bracket opens nothing","prompt":"{{bed | text:placeholder=Smile :):required}}","fields":[{"name":"bed","type":"text","placeholder":"Smile","required":true}]},
+  {"what":"an opening brace in a hint","prompt":"{{bed | textarea:placeholder=\"A { stays\"}}","fields":[{"name":"bed","type":"textarea","placeholder":"A { stays"}]},
+  {"what":"escaped quotation marks end nothing, and keep their backslash","prompt":"{{sign | text:placeholder=\"Say \\\"wet: paint\\\"\":required}}","fields":[{"name":"sign","type":"text","placeholder":"Say \\\"wet: paint\\\"","required":true}]},
+  {"what":"only a pair of quotation marks goes","prompt":"{{sign | text:placeholder=6\" pots:default=\"\"}}","fields":[{"name":"sign","type":"text","placeholder":"6\" pots:default=\"\""}]},
+  {"what":"choices with a comma, a quotation mark and a colon","prompt":"{{soil | select:options=[\"Sand, dry\",\"6\\\" of \\\"loam\\\"\",\"clay:wet\"]:default=\"Sand, dry\"}}","fields":[{"name":"soil","type":"select","options":["Sand, dry","6\" of \"loam\"","clay:wet"],"default":"Sand, dry"}]},
+  {"what":"choices that are numbers","prompt":"{{rows | select:options=[1, 2.5, 4.0]}}","fields":[{"name":"rows","type":"select","options":["1","2.5","4"]}]},
+  {"what":"type= before the type","prompt":"{{soil | type=select:options=[\"sand\",\"loam\"]}}","fields":[{"name":"soil","type":"select","options":["sand","loam"]}]},
+  {"what":"a type nobody knows is a long text","prompt":"{{plan | paragraph}}","fields":[{"name":"plan","type":"textarea"}]},
+  {"what":"its name for the field","prompt":"{{what | text:label=\"The plant's name\"}}","fields":[{"name":"what","type":"text","label":"The plant's name"}]},
+  {"what":"required in each way","prompt":"{{a | text:required}} {{b | text:required=true}} {{c | text:required=\"true\"}} {{d | text}}","fields":[{"name":"a","type":"text","required":true},{"name":"b","type":"text","required":true},{"name":"c","type":"text","required":true},{"name":"d","type":"text"}]},
+  {"what":"used twice, the one that says more counts","prompt":"{{rows}} rows, {{rows | number:min=1}} in all, and {{rows}}","fields":[{"name":"rows","type":"number","min":1}]},
+  {"what":"said twice, the last one counts","prompt":"{{rows | number:max=3}} {{rows | number:max=9}}","fields":[{"name":"rows","type":"number","max":9}]},
+  {"what":"not required, said so","ours":"Open WebUI takes any word after required= for a yes","prompt":"{{a | text:required=false}}","fields":[{"name":"a","type":"text"}]},
+  {"what":"choices in single quotation marks","ours":"Open WebUI offers each letter of it","prompt":"{{soil | select:options=['sand', 'loam']}}","fields":[{"name":"soil","type":"select","options":["sand","loam"]}]}
+]

@@ -1,8 +1,46 @@
+import 'dart:math' show min;
+
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' show StepDefinitions;
+import 'package:meta/meta.dart';
+
+/// A text that a page draws by itself.
+@immutable
+final class HermesAnswerPiece {
+  const HermesAnswerPiece(this.text, {this.brought = '', this.at = 0});
+
+  /// What it says, with what was thought before it.
+  final String text;
+
+  /// The definitions it needs from other steps. They belong to its words, which
+  /// begin [at], draw nothing, and are none of what the answer says.
+  final String brought;
+  final int at;
+
+  /// The Markdown to draw, of the first [length] characters of [text] alone
+  /// while more of it is still held back.
+  String source([int? length]) {
+    final shown = length == null || length >= text.length
+        ? text
+        : text.substring(0, length);
+    return brought.isEmpty || shown.length < at
+        ? shown
+        : shown.replaceRange(at, at, brought);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is HermesAnswerPiece &&
+      other.text == text &&
+      other.brought == brought &&
+      other.at == at;
+
+  @override
+  int get hashCode => Object.hash(text, brought, at);
+}
 
 /// What a page draws of a Hermes answer: a text for each of its steps, be they
 /// one message, as while it is written, or one each, as Hermes stores them.
@@ -17,6 +55,10 @@ final class HermesAnswerPieces {
   final List<_Row> _rows = [];
   final StepDefinitions _definitions = StepDefinitions();
 
+  /// Whether answers in chat [chatId] are cut at their steps.
+  static bool cuts(String? chatId) =>
+      chatId?.startsWith(kHermesSessionConversationIdPrefix) ?? false;
+
   /// The texts of each of [rows], the messages of one answer in chat [chatId],
   /// with what was thought where that is [shown]. A message that says nothing
   /// has none.
@@ -24,13 +66,11 @@ final class HermesAnswerPieces {
   /// The rows of a session of Hermes's alone are cut: an Open WebUI chat keeps
   /// the answer as one text for good. Any other row is one text, as
   /// [answerWithThoughts] gives it.
-  List<List<String>> of(
+  List<List<HermesAnswerPiece>> of(
     List<ChatMessage> rows, {
     required String? chatId,
     required bool shown,
   }) {
-    final isSession =
-        chatId?.startsWith(kHermesSessionConversationIdPrefix) ?? false;
     String asShown(
       String text,
       String? model, {
@@ -45,17 +85,19 @@ final class HermesAnswerPieces {
       streaming: streaming,
     );
 
-    if (!isSession) {
+    if (!cuts(chatId)) {
       return [
         for (final row in rows)
           [
-            asShown(
-              row.content,
-              row.model,
-              thoughts: hermesThoughtsOf(row.metadata),
-              streaming: row.isStreaming,
-            ),
-          ].where(_says).toList(growable: false),
+            if (asShown(
+                  row.content,
+                  row.model,
+                  thoughts: hermesThoughtsOf(row.metadata),
+                  streaming: row.isStreaming,
+                )
+                case final text when _says(text))
+              HermesAnswerPiece(text),
+          ],
       ];
     }
 
@@ -65,36 +107,36 @@ final class HermesAnswerPieces {
       _rows[index].take(row);
     }
     final steps = [for (final row in _rows) ...row.steps];
-    final texts = _definitions.bring([
+    final brought = _definitions.bring([
       for (final step in steps) step.text,
     ], growing: steps.lastOrNull?.streaming ?? false);
     for (final (index, step) in steps.indexed) {
-      final text = texts[index];
-      if (identical(step.drawnFrom, text) && step.drawnWithThoughts == shown) {
+      if (step.piece case final piece?
+          when step.drawnWithThoughts == shown &&
+              piece.brought == brought[index]) {
         continue;
       }
-      final brought = text.length - step.text.length;
+      String words(String text, Iterable<HermesThought> thoughts) => asShown(
+        text,
+        step.model,
+        thoughts: [...thoughts],
+        streaming: step.streaming,
+      );
+      final text = words(step.text, step.thoughts);
+      final before = words('', step.thoughts.where((it) => it.at == 0));
       step
-        ..drawnFrom = text
         ..drawnWithThoughts = shown
-        ..piece = asShown(
+        ..piece = HermesAnswerPiece(
           text,
-          step.model,
-          thoughts: [
-            for (final thought in step.thoughts)
-              (
-                at: thought.at == 0 ? 0 : thought.at + brought,
-                text: thought.text,
-              ),
-          ],
-          streaming: step.streaming,
+          brought: brought[index],
+          at: before.isEmpty ? 0 : min(before.length + 2, text.length),
         );
     }
     return [
       for (final row in _rows)
         [
           for (final step in row.steps)
-            if (_says(step.piece)) step.piece,
+            if (step.piece case final piece? when _says(piece.text)) piece,
         ],
     ];
   }
@@ -247,10 +289,8 @@ final class _Step {
   final List<HermesThought> thoughts;
   final bool streaming;
 
-  /// What [piece] was last made from.
-  String? drawnFrom;
+  HermesAnswerPiece? piece;
   bool? drawnWithThoughts;
-  String piece = '';
 
   bool isLike(_Step other) =>
       streaming == other.streaming &&

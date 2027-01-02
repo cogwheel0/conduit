@@ -1,21 +1,48 @@
 {
   "notes": [
     {
-      "version": "0.9.0",
+      "version": "0.3.11",
       "title": "Nieuw",
-      "intro": "Conduit draait nu als Mac-app, met de instellingen van de telefoon in een eigen venster.",
+      "intro": "Nieuwe chats volgen je instellingen, en Hermes maakt zijn antwoord af als je van verbinding wisselt.",
       "bullets": [
         {
-          "text": "Instellingen heeft de pagina’s van de telefoon: Profiel, Personalisatie, Gegevens en verbinding, Chat, Audio en Gegevensbeheer.",
+          "text": "Als je een standaardmodel hebt gekozen, begint Nieuwe chat daarmee. Zodra je begint te typen, houdt de chat zijn model.",
           "icon": "polish"
         },
         {
-          "text": "Je systeemprompt, herinneringen en snelle acties zijn die van je Open WebUI-account, dus ze zijn op elk apparaat hetzelfde.",
-          "icon": "local"
+          "text": "Een antwoord van Hermes gaat door als je een andere Hermes-verbinding kiest. Met een Desktop Gateway zet Groeperen op project elke Hermes-chat onder zijn project.",
+          "icon": "hermes"
         },
         {
-          "text": "Notities zoals deze verschijnen na elke update, en Over › Nieuw toont ze opnieuw.",
+          "text": "Wat je in een lijst verwijdert, hernoemt of weghaalt, zie je meteen. Weigert je server het, dan staat het er weer en zegt Conduit dat.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "0.3.12",
+      "title": "Nieuw",
+      "intro": "Berichten houden hun regels, vragen van Hermes zijn makkelijker te beantwoorden en er gaat minder verloren van wat je typt.",
+      "bullets": [
+        {
+          "text": "Een bericht dat je over meer regels typt, houdt die in de chat.",
+          "icon": "polish"
+        },
+        {
+          "text": "Bij Open WebUI neemt een nieuwe notitie meteen op wat je typt. Tot nu toe konden de eerste woorden verloren gaan.",
           "icon": "direct"
+        },
+        {
+          "text": "Je systeemprompt en je profiel tonen een wijziging zodra je die bewaart. Weigert je Open WebUI-server die, dan staat wat je typte weer in het veld.",
+          "icon": "polish"
+        },
+        {
+          "text": "Als Hermes een vraag stelt waarop meer antwoorden mogelijk zijn, kun je ze aanvinken en samen versturen.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Op de Mac zegt een spraakoproep het als het antwoord in de chat op je wacht.",
+          "icon": "polish"
         }
       ]
     }

@@ -1296,11 +1296,11 @@ abstract class NativeDropdownHostApi {
   bool initializeContextMenu();
 
   @async
-  String? showContextMenu(
-    int requestId,
-    PlatformDropdownRequest request,
-    Uint8List previewPng,
-  );
+  String? showContextMenu(int id, PlatformDropdownRequest menu, Uint8List png);
+
+  /// Answers as that menu starts to close, or with [gone] once it is gone.
+  @async
+  void contextMenuCloses(int id, bool gone);
 
   void cancelContextMenu(int requestId);
 }

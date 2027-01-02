@@ -1,21 +1,48 @@
 {
   "notes": [
     {
-      "version": "0.9.0",
+      "version": "0.3.11",
       "title": "What's new",
-      "intro": "Conduit runs as a Mac app now, with the phone's settings in their own window.",
+      "intro": "New chats go by your settings, and Hermes finishes its answer when you change connections.",
       "bullets": [
         {
-          "text": "Settings has the phone's pages: Profile, Personalization, Connection, Chat, Audio and Data Controls.",
+          "text": "If you have set a Default Model, New Chat starts on it. Once you have begun to write, the chat keeps its model.",
           "icon": "polish"
         },
         {
-          "text": "Your system prompt, memories and quick actions are the ones your Open WebUI account keeps, so they match on every device.",
-          "icon": "local"
+          "text": "An answer from Hermes goes on when you choose another Hermes connection. With a Desktop Gateway, Group by Project puts each Hermes chat under its project.",
+          "icon": "hermes"
         },
         {
-          "text": "Notes like these appear after each update, and About › What's New shows them again.",
+          "text": "What you delete, rename or remove in a list shows at once. If your server refuses, it is back, and Conduit says so.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "0.3.12",
+      "title": "What's new",
+      "intro": "Messages keep their lines, Hermes's questions are easier to answer, and less of what you type is lost.",
+      "bullets": [
+        {
+          "text": "A message you type over several lines keeps them in the chat.",
+          "icon": "polish"
+        },
+        {
+          "text": "With Open WebUI, a new note takes what you type at once. Until now the first words could be lost.",
           "icon": "direct"
+        },
+        {
+          "text": "Your system prompt and your profile show a change as you save it. If your Open WebUI server refuses it, what you typed is in its field again.",
+          "icon": "polish"
+        },
+        {
+          "text": "When Hermes asks a question that takes several answers, you can tick them and send them together.",
+          "icon": "hermes"
+        },
+        {
+          "text": "On the Mac, a voice call tells you when its answer waits for you in the chat.",
+          "icon": "polish"
         }
       ]
     }

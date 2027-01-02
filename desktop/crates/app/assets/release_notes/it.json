@@ -1,21 +1,48 @@
 {
   "notes": [
     {
-      "version": "0.9.0",
+      "version": "0.3.11",
       "title": "Novità",
-      "intro": "Conduit ora è un’app per Mac, con le impostazioni del telefono in una finestra dedicata.",
+      "intro": "Le nuove chat seguono le tue impostazioni, e Hermes finisce la sua risposta quando cambi connessione.",
       "bullets": [
         {
-          "text": "Le Impostazioni hanno le pagine del telefono: Profilo, Personalizzazione, Dati e connessione, Chat, Audio e Controllo dei dati.",
+          "text": "Se hai scelto un modello predefinito, Nuova chat inizia con quello. Appena cominci a scrivere, la chat mantiene il suo modello.",
           "icon": "polish"
         },
         {
-          "text": "Prompt di sistema, memorie e azioni rapide sono quelli salvati nel tuo account Open WebUI, quindi coincidono su ogni dispositivo.",
-          "icon": "local"
+          "text": "Una risposta di Hermes continua quando scegli un’altra connessione Hermes. Con un Desktop Gateway, Raggruppa per progetto mette ogni chat di Hermes sotto il suo progetto.",
+          "icon": "hermes"
         },
         {
-          "text": "Note come queste compaiono dopo ogni aggiornamento e Informazioni › Novità le mostra di nuovo.",
+          "text": "Ciò che elimini, rinomini o rimuovi da un elenco si vede subito. Se il server rifiuta, torna al suo posto e Conduit te lo dice.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "0.3.12",
+      "title": "Novità",
+      "intro": "I messaggi mantengono le loro righe, rispondere alle domande di Hermes è più facile e si perde meno di ciò che scrivi.",
+      "bullets": [
+        {
+          "text": "Un messaggio che scrivi su più righe le mantiene nella chat.",
+          "icon": "polish"
+        },
+        {
+          "text": "Con Open WebUI, una nuova nota prende subito ciò che scrivi. Finora le prime parole potevano andare perse.",
           "icon": "direct"
+        },
+        {
+          "text": "Il tuo prompt di sistema e il tuo profilo mostrano una modifica appena la salvi. Se il tuo server Open WebUI la rifiuta, ciò che hai scritto è di nuovo nel suo campo.",
+          "icon": "polish"
+        },
+        {
+          "text": "Quando Hermes fa una domanda che ammette più risposte, puoi selezionarle e inviarle insieme.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Sul Mac, una chiamata vocale ti dice quando la sua risposta ti aspetta nella chat.",
+          "icon": "polish"
         }
       ]
     }

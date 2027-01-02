@@ -180,4 +180,95 @@ void _oneAnswerTests() {
     await call.say('and the tea');
     check(call.sent).deepEquals(['is the kettle ready', 'and the tea']);
   });
+
+  for (final (where, waits, answered) in [
+    (
+      'Hermes',
+      {
+        'transport': kHermesTransport,
+        kHermesApprovalMeta: {'state': 'pending', 'approvalId': 'x'},
+      },
+      {
+        'transport': kHermesTransport,
+        kHermesApprovalMeta: {'state': 'approved', 'approvalId': 'x'},
+      },
+    ),
+    (
+      'a Direct connection',
+      {
+        kDirectMcpApprovalMetadataKey: {'state': 'pending', 'id': 'x'},
+      },
+      {
+        kDirectMcpApprovalMetadataKey: {'state': 'allowOnce', 'id': 'x'},
+      },
+    ),
+  ]) {
+    test('an answer of $where that waits in the chat: the call says so once, '
+        'and shows it for as long', () async {
+      final call = await _startQuietCall();
+      await call.say('water the garden');
+      Future<void> answer(
+        Map<String, dynamic> metadata, {
+        String words = 'I will ask first.',
+        bool more = true,
+      }) async {
+        call.container.read(chatMessagesProvider.notifier).setMessages([
+          ChatMessage(
+            id: 'reply',
+            role: 'assistant',
+            content: words,
+            timestamp: DateTime.utc(2026),
+            isStreaming: more,
+            metadata: metadata,
+          ),
+        ]);
+        await pumpEventQueue();
+      }
+
+      await answer(waits);
+      await answer(waits);
+      check(call.state.waitsInChat).isTrue();
+      check(call.state.showsWaiting).isTrue();
+      await call.controller.pause();
+      check(call.state.showsWaiting).isFalse();
+      await call.controller.resume();
+      check(call.state.showsWaiting).isTrue();
+      check(call.tts.fedTexts).deepEquals(['I will ask first.']);
+      final said = call.container.read(coreStringsProvider).voiceCallChatWaits;
+      check(call.tts.asides).deepEquals([said]);
+
+      await answer(answered);
+      check(call.state.waitsInChat).isFalse();
+      await answer(waits);
+      check(call.tts.asides).deepEquals([said, said]);
+      await answer(answered, words: 'I will ask first. Done.', more: false);
+      check(call.tts.finishedTexts).deepEquals(['I will ask first. Done.']);
+      await call.endSpeech();
+      check(call.state.phase).equals(ChatVoiceModePhase.listening);
+      check(call.state.waitsInChat).isFalse();
+    });
+  }
+
+  test('a call stopped while its answer waits in the chat listens', () async {
+    final call = await _startQuietCall();
+    await call.say('water the garden');
+    call.container.read(chatMessagesProvider.notifier).setMessages([
+      ChatMessage(
+        id: 'reply',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime.utc(2026),
+        isStreaming: true,
+        metadata: const {
+          kDirectMcpApprovalMetadataKey: {'state': 'pending', 'id': 'x'},
+        },
+      ),
+    ]);
+    await pumpEventQueue();
+    check(call.state.waitsInChat).isTrue();
+    await call.controller.cancelSpeaking();
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.listening);
+    check(call.state.waitsInChat).isFalse();
+  });
 }

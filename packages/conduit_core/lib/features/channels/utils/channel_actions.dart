@@ -1,6 +1,7 @@
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:riverpod/riverpod.dart';
@@ -81,6 +82,31 @@ channelActions(
 bool _takesPosts(Channel channel, {required String? userId}) {
   if (channel.isDm) return !dmWithOnlyArchivedMembers(channel, userId: userId);
   return channel.isGroup || channel.writeAccess != false;
+}
+
+/// What [userId] may do with [message] in [channel], as Open WebUI's update_ and
+/// delete_message_by_id (routers/channels.py) decide it: its writer may edit and delete it,
+/// in a standard channel only with write access, and so may an admin. Having made the
+/// channel or managing it gives neither. What somebody else wrote is offered to an admin to
+/// delete, not to edit. Until the server has told of [channel], its writer may.
+({bool mine, bool edit, bool delete}) channelMessageActions(
+  ChannelMessage message, {
+  required Channel? channel,
+  required String? userId,
+  required bool admin,
+}) {
+  final mine =
+      userId != null &&
+      !message.isAppMessage &&
+      (message.userId ?? message.user?.id) == userId;
+  final may =
+      admin ||
+      mine &&
+          (channel == null ||
+              channel.isDm ||
+              channel.isGroup ||
+              channel.writeAccess != false);
+  return (mine: mine, edit: mine && may, delete: may);
 }
 
 /// Whether [channel] is a direct message whose members other than [userId]

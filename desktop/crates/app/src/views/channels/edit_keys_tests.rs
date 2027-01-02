@@ -25,6 +25,10 @@ fn a_message_is_edited_with_its_spaces(cx: &mut TestAppContext) {
     });
     vcx.run_until_parked();
     vcx.update(|window, cx| window.draw(cx).clear(cx));
+    // A screen reader finds the field by its name.
+    let nodes = crate::views::test_nodes(vcx);
+    let named = (nodes.iter()).filter(|(_, label)| label == "Edit your message");
+    assert_eq!(named.count(), 1, "{nodes:?}");
     vcx.simulate_keystrokes("a space b");
     pane.read_with(vcx, |p, cx| {
         let draft = p.store.read(cx).edit_draft.clone();

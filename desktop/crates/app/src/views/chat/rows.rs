@@ -3022,9 +3022,9 @@ impl UserRow {
         match &self.markdown {
             Some((made_from, state)) if made_from == text => state.clone(),
             _ => {
-                let source = text.to_string();
-                let state = cx.new(|cx| TextViewState::markdown(&source, cx).selectable(true));
-                self.markdown = Some((source, state.clone()));
+                let drawn = super::typed_lines::typed_lines(text);
+                let state = cx.new(|cx| TextViewState::markdown(&drawn, cx).selectable(true));
+                self.markdown = Some((text.to_string(), state.clone()));
                 state
             }
         }
@@ -4289,6 +4289,8 @@ mod row_view;
 mod embed_tests;
 #[cfg(test)]
 mod switched_off_tests;
+#[cfg(test)]
+mod typed_lines_tests;
 
 /// The core's shared cases for what may be done to a chat's messages
 /// (`transcript/message_gates.json`, the core's `chatMessagesEditable` and

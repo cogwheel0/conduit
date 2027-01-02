@@ -1,7 +1,8 @@
 //! Release notes, as the phone shows them: after an update, a banner in
-//! the main window ("What's New in 0.9.0", Learn More, close); its sheet
+//! the main window ("What's New in 0.3.12", Learn More, close); its sheet
 //! (the notes since the last version seen, Buy Me a Coffee, Done); and
-//! About › What's New, which shows the newest note again.
+//! About › What's New, which shows the newest note again, or the release's
+//! page where there is none.
 //!
 //! The notes describe this app, so the desktop ships its own catalog
 //! (`assets/release_notes/<locale>.json`, core's format); core decides what
@@ -15,8 +16,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
+use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
-use conduit_components::views::kit::{Button, IconButton};
+use conduit_components::views::kit::{Button, IconButton, heading};
 use conduit_protocol::{ReleaseNoteDto, ReleaseNotesQuery, ReleaseNotesState, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -221,7 +223,13 @@ pub fn show_banner_notes(window: &mut Window, cx: &mut App) {
     open_sheet(state.notes, true, window, cx);
 }
 
-/// About › What's New: the newest note at or before this version.
+/// The page of `version`'s release on GitHub.
+fn release_page(version: &str) -> String {
+    format!("https://github.com/cogwheel0/conduit/releases/tag/desktop-v{version}")
+}
+
+/// About › What's New: the newest note at or before this version, or else
+/// the release's page in the browser.
 pub fn show_latest(window: &mut Window, cx: &mut App) {
     let Some(s) = stores(cx) else { return };
     let q = query(crate::VERSION, cx.l10n().locale());
@@ -236,10 +244,16 @@ pub fn show_latest(window: &mut Window, cx: &mut App) {
             Ok(state) => state.notes,
             Err(e) => {
                 log::warn!("releaseNotes.latest: {e}");
-                return;
+                vec![]
             }
         };
-        let _ = parent.update(cx, |_, window, cx| open_sheet(notes, false, window, cx));
+        let _ = parent.update(cx, |_, window, cx| {
+            if notes.is_empty() {
+                cx.open_url(&release_page(crate::VERSION));
+            } else {
+                open_sheet(notes, false, window, cx);
+            }
+        });
     })
     .detach();
 }
@@ -359,12 +373,12 @@ impl SheetBody for ReleaseNotesSheet {
                 .gap(px(8.))
                 .child(
                     div()
+                        .id("release-notes-support")
+                        .role(Role::Label)
                         .flex_1()
                         .text_size(px(t.metrics.small))
                         .text_color(t.roles.text_subtle)
-                        .child(SharedString::from(
-                            l10n.release_notes_support_prompt_heading(),
-                        )),
+                        .says(l10n.release_notes_support_prompt_heading()),
                 )
                 .children(coffee)
                 .child(done)
@@ -414,55 +428,55 @@ impl Render for ReleaseNotesSheet {
             .flex()
             .flex_col()
             .gap(px(14.))
-            .child(
-                div()
-                    .id("release-notes-title")
-                    .role(Role::Heading)
-                    .text_size(px(m.control + 7.))
-                    .font_weight(gpui_kit::FontWeight::BOLD)
-                    .child(SharedString::from(l10n.release_notes_title())),
-            )
+            .child(heading(
+                "release-notes-title",
+                l10n.release_notes_title(),
+                1,
+                m.control + 7.,
+                gpui_kit::FontWeight::BOLD,
+                r.text,
+            ))
             .when(!intro.is_empty(), |d| {
                 d.child(
                     div()
+                        .id("release-notes-intro")
+                        .role(Role::Label)
                         .text_size(px(m.control))
                         .line_height(relative(1.45))
                         .text_color(r.text_subtle)
-                        .child(SharedString::from(intro)),
+                        .says(intro),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.))
-                    .children(bullets.into_iter().map(|b| {
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(10.))
-                            .child(
-                                div()
-                                    .mt(px(1.))
-                                    .size(px(24.))
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(6.))
-                                    .bg(conduit_components::theme::with_alpha(r.text, 0.07))
-                                    .child(icon(bullet_icon(b.icon.as_deref()), 13., r.text)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(m.control))
-                                    .line_height(relative(1.45))
-                                    .child(SharedString::from(b.text)),
-                            )
-                    })),
-            )
+            .child(div().flex().flex_col().gap(px(10.)).children(
+                bullets.into_iter().enumerate().map(|(i, b)| {
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .mt(px(1.))
+                                .size(px(24.))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(6.))
+                                .bg(conduit_components::theme::with_alpha(r.text, 0.07))
+                                .child(icon(bullet_icon(b.icon.as_deref()), 13., r.text)),
+                        )
+                        .child(
+                            div()
+                                .id(("release-notes-point", i))
+                                .role(Role::Label)
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(m.control))
+                                .line_height(relative(1.45))
+                                .says(b.text),
+                        )
+                }),
+            ))
     }
 }
 
@@ -534,6 +548,69 @@ mod tests {
         cx.run_until_parked();
         let checked = cx.update(|cx| notes(cx).map(|n| n.read(cx).checked));
         assert_eq!(checked, Some(false), "a failed check is never asked again");
+    }
+
+    #[gpui_kit::test]
+    fn whats_new_opens_the_note_or_else_the_release_s_page(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = sheet::bench::bench(cx);
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        let state = |notes| ReleaseNotesState {
+            current_version: "1.0.0".into(),
+            banner: false,
+            notes,
+        };
+        let page = release_page(crate::VERSION);
+        for none in [
+            Ok(state(vec![])),
+            Err(conduit_daemon::protocol::error("rpc.timeout", "slow")),
+        ] {
+            daemon.once::<methods::ReleaseNotesLatest>(none);
+            vcx.update(|_, cx| cx.open_url("about:none"));
+            vcx.update(show_latest);
+            vcx.run_until_parked();
+            assert_eq!(vcx.opened_url().as_deref(), Some(page.as_str()));
+            assert!(vcx.update(|_, cx| sheet_window(cx)).is_none());
+        }
+
+        vcx.update(|_, cx| cx.open_url("about:none"));
+        daemon.once::<methods::ReleaseNotesLatest>(Ok(state(vec![ReleaseNoteDto {
+            version: "1.0.0".into(),
+            title: "What's new".into(),
+            intro: "Tides".into(),
+            bullets: vec![],
+        }])));
+        vcx.update(show_latest);
+        vcx.run_until_parked();
+        assert!(vcx.update(|_, cx| sheet_window(cx)).is_some());
+        assert_eq!(vcx.opened_url().as_deref(), Some("about:none"));
+    }
+
+    /// GPUI's text is no node of its own: a screen reader found the two buttons only.
+    #[gpui_kit::test]
+    fn the_notes_are_read_out_in_their_order(cx: &mut gpui_kit::TestAppContext) {
+        let (_, stores, vcx) = sheet::bench::bench(cx);
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        let note = serde_json::json!([{
+            "version": "1.0.0", "title": "Tides", "intro": "High water for everybody.",
+            "bullets": [{"text": "A table for each pier."}, {"text": "Times in metres."}]
+        }]);
+        let notes: Vec<ReleaseNoteDto> = serde_json::from_value(note).unwrap();
+        vcx.update(|window, cx| open_sheet(notes, false, window, cx));
+        vcx.run_until_parked();
+        let window = vcx.update(|_, cx| sheet_window(cx)).expect("open");
+        let mut sheet = gpui_kit::VisualTestContext::from_window(window, &vcx.cx);
+        let mut nodes = crate::views::test_nodes(&mut sheet);
+        nodes.retain(|(role, _)| ["Heading", "Label", "Button"].contains(&role.as_str()));
+        let l10n = crate::l10n::L10n::new("en");
+        let expected = [
+            ("Heading", l10n.release_notes_title()),
+            ("Label", "High water for everybody.".into()),
+            ("Label", "A table for each pier.".into()),
+            ("Label", "Times in metres.".into()),
+            ("Label", l10n.release_notes_support_prompt_heading()),
+            ("Button", l10n.release_notes_done_button()),
+        ];
+        assert_eq!(nodes, expected.map(|(role, text)| (role.to_string(), text)));
     }
 
     #[gpui_kit::test]

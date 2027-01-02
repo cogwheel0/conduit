@@ -83,6 +83,30 @@ final openWebUiQuestionChatIdsProvider =
       OpenWebUiQuestionChats.new,
     );
 
+/// The chats the host asks a text question of Open WebUI's in: a dialog of its
+/// own, and not in [openWebUiLivePromptProvider].
+final openWebUiTextQuestionChatIdsProvider =
+    NotifierProvider<OpenWebUiQuestionChats, Set<String>>(
+      OpenWebUiQuestionChats.new,
+    );
+
+/// Whether Open WebUI asks the person something over the socket in the open
+/// chat. It waits for that, and no message of the chat says so.
+final openWebUiAsksHereProvider = Provider<bool>(openWebUiAsksHere);
+
+bool openWebUiAsksHere(Ref ref) {
+  final chatId = ref.watch(
+    activeConversationProvider.select((chat) => chat?.id),
+  );
+  final held = ref.watch(
+    openWebUiLivePromptProvider.select((prompt) => prompt?.conversationId),
+  );
+  return [?held, ...ref.watch(openWebUiTextQuestionChatIdsProvider)].any(
+    (asks) =>
+        asks == chatId || isActiveConversationInPlaceRemap(ref, asks, chatId),
+  );
+}
+
 /// What became of the chat an answer's stream was started for.
 enum OpenWebUiStreamChat {
   /// It is the one open.
@@ -256,6 +280,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     for (final question in _textQuestions) {
       if (question.chat == from) question.chat = to;
     }
+    _tellTextQuestions();
   }
 
   /// [open]: it came through the answer of the chat the person has open,
@@ -619,6 +644,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       answerId,
     );
     _textQuestions.add(question);
+    _tellTextQuestions();
     final unwatch = socket?.onInteractionDone(
       question.interaction,
       (why) => _textEnded(question, why),
@@ -645,8 +671,16 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       timeout?.cancel();
       unwatch?.call();
       _textQuestions.remove(question);
+      _tellTextQuestions();
     }
     if (question.waits) _safeAcknowledge(acknowledge, answer ?? _cancelledText);
+  }
+
+  void _tellTextQuestions() {
+    if (!ref.mounted) return;
+    ref.read(openWebUiTextQuestionChatIdsProvider.notifier)._put(<String>{
+      for (final question in _textQuestions) question.chat,
+    });
   }
 
   /// Answers the text questions asked in [conversationId], or all of them, as

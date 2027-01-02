@@ -107,6 +107,13 @@ Map<String, dynamic> _form(String interaction) => <String, dynamic>{
   },
 };
 
+Conversation _chat(String id) => Conversation(
+  id: id,
+  title: 'Berths',
+  createdAt: DateTime(2026),
+  updatedAt: DateTime(2026),
+);
+
 /// A socket service on a socket that never connects for real: what it
 /// sends stays in the socket's buffer, and the test plays Open WebUI's
 /// answers.
@@ -201,6 +208,43 @@ void main() {
     ]);
     check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
   });
+
+  for (final inWindow in [true, false]) {
+    test('a call hears what is asked in the chat of '
+        '${inWindow ? 'its window alone' : "the app's page"}, also once the '
+        'chat has another id', () async {
+      final app = container(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(),
+          apiServiceProvider.overrideWithValue(null),
+        ],
+      );
+      final window = ChatSessionScope.open(app);
+      addTearDown(window.dispose);
+      final (here, there) = inWindow
+          ? (window.container, app)
+          : (app, window.container);
+      bool asks(ProviderContainer chat) => chat.read(openWebUiAsksHereProvider);
+      for (final chat in [here, there]) {
+        chat.read(activeConversationProvider.notifier).set(_chat('local:one'));
+      }
+      here
+          .read(openWebUiLivePromptProvider.notifier)
+          .handleSocketRequest(
+            conversationId: 'local:one',
+            type: 'confirmation',
+            data: const {'title': 'Close the lock?', 'message': 'Now'},
+            acknowledge: (_) {},
+          );
+      check((asks(here), asks(there))).equals((true, false));
+      here
+          .read(activeConversationProvider.notifier)
+          .remapIdInPlace(fromId: 'local:one', toId: 'chat-1');
+      check(asks(here)).isTrue();
+      await pumpEventQueue();
+      check(asks(here)).isTrue();
+    });
+  }
 
   group('a form in a window\'s chat', () {
     late ProviderContainer app;
@@ -493,12 +537,7 @@ void main() {
         container
             .read(activeConversationProvider.notifier)
             .set(
-              Conversation(
-                id: chat,
-                title: 'Berths',
-                createdAt: DateTime(2026),
-                updatedAt: DateTime(2026),
-              ),
+              _chat(chat),
             );
         container.listen(openChatAnswersProvider, (_, _) {});
       }

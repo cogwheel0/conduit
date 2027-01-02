@@ -11533,7 +11533,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'refreshModels': r'''
 {
   "asked": true,
-  "wait": true
+  "wait": true,
+  "newChat": false
 }''',
 
   'setModelPinned': r'''
@@ -13600,6 +13601,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answeredByVoice": false,
   "modelMissedWords": false,
   "canStopWork": false,
+  "waitsInChat": false,
   "level": 0.5,
   "muted": false,
   "holdToTalk": false,
@@ -13622,6 +13624,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answeredByVoice": false,
   "modelMissedWords": false,
   "canStopWork": false,
+  "waitsInChat": false,
   "level": 0.0,
   "muted": false,
   "holdToTalk": true,
@@ -13650,6 +13653,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answeredByVoice": true,
   "modelMissedWords": false,
   "canStopWork": false,
+  "waitsInChat": false,
   "level": 0.0,
   "muted": false,
   "holdToTalk": false,
@@ -13673,6 +13677,30 @@ const Map<String, String> protocolGoldens = <String, String>{
   "modelMissedWords": true,
   "canStopWork": true,
   "workRequest": 3,
+  "waitsInChat": false,
+  "level": 0.0,
+  "muted": false,
+  "holdToTalk": false,
+  "held": false,
+  "canPause": true,
+  "canResume": false,
+  "noticeCount": 0
+}''',
+
+  'callStateWaitsInChat': r'''
+{
+  "phase": "sending",
+  "call": 4,
+  "mode": "standard",
+  "chatId": "chat-harbour",
+  "modelId": "fake-model",
+  "modelName": "Kestrel 8B",
+  "transcript": "Move the meeting to noon",
+  "reply": "",
+  "answeredByVoice": false,
+  "modelMissedWords": false,
+  "canStopWork": false,
+  "waitsInChat": true,
   "level": 0.0,
   "muted": false,
   "holdToTalk": false,
@@ -13691,6 +13719,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answeredByVoice": false,
   "modelMissedWords": false,
   "canStopWork": false,
+  "waitsInChat": false,
   "level": 0.0,
   "muted": false,
   "holdToTalk": false,
@@ -13712,6 +13741,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answeredByVoice": false,
   "modelMissedWords": false,
   "canStopWork": false,
+  "waitsInChat": false,
   "level": 0.0,
   "muted": false,
   "holdToTalk": false,
@@ -13732,6 +13762,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "answeredByVoice": false,
   "modelMissedWords": false,
   "canStopWork": false,
+  "waitsInChat": false,
   "level": 0.0,
   "muted": false,
   "holdToTalk": false,

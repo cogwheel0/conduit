@@ -160,6 +160,9 @@ enum ChatVoiceModeNotice {
   /// Part of what was said could not be saved into the chat.
   transcriptNotSaved,
 
+  /// What was said last did not go out: it waits, unsent, in its chat.
+  wordsWait,
+
   /// The microphone button was held and let go of, and no words were heard.
   nothingHeard,
 
@@ -178,6 +181,7 @@ class ChatVoiceModeSnapshot {
     bool canStopWork = false,
     this.workRequest,
     this.stoppingWork = false,
+    this.waitsInChat = false,
     this.spokenResponse = '',
     this.spokenWordStart,
     this.spokenWordEnd,
@@ -236,6 +240,10 @@ class ChatVoiceModeSnapshot {
   /// A stop of [workRequest] was asked for already, and it isn't known yet what
   /// came of it: another one does nothing.
   final bool stoppingWork;
+
+  /// Whether the answer waits for an approval or an answer, which the person
+  /// gives in the chat.
+  final bool waitsInChat;
   final String spokenResponse;
   final int? spokenWordStart;
   final int? spokenWordEnd;
@@ -268,6 +276,13 @@ class ChatVoiceModeSnapshot {
   /// same notice twice is shown twice.
   final ChatVoiceModeNotice? notice;
   final int noticeCount;
+
+  /// Whether the call's state line says [waitsInChat], in place of what the
+  /// call does. A pause or a mute comes first.
+  bool get showsWaiting =>
+      waitsInChat &&
+      (phase == ChatVoiceModePhase.sending ||
+          phase == ChatVoiceModePhase.speaking);
 
   VoiceCallState get callState {
     return switch (phase) {
@@ -323,6 +338,7 @@ class ChatVoiceModeSnapshot {
     bool? canStopWork,
     int? Function()? workRequest,
     bool? stoppingWork,
+    bool? waitsInChat,
     String? spokenResponse,
     bool clearSpokenResponse = false,
     int? spokenWordStart,
@@ -347,6 +363,7 @@ class ChatVoiceModeSnapshot {
     ChatVoiceModeNotice? notice,
     int? noticeCount,
   }) {
+    final inCall = ChatVoiceModeSnapshot(phase: phase ?? this.phase).isActive;
     return ChatVoiceModeSnapshot(
       phase: phase ?? this.phase,
       transcript: transcript ?? this.transcript,
@@ -356,6 +373,7 @@ class ChatVoiceModeSnapshot {
       canStopWork: canStopWork ?? this.canStopWork,
       workRequest: workRequest == null ? this.workRequest : workRequest(),
       stoppingWork: stoppingWork ?? this.stoppingWork,
+      waitsInChat: inCall && (waitsInChat ?? this.waitsInChat),
       spokenResponse: clearSpokenResponse
           ? ''
           : spokenResponse ?? this.spokenResponse,

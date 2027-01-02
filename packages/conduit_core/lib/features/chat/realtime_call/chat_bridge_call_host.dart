@@ -8,19 +8,17 @@ import 'package:conduit_core/features/direct_connections/providers/direct_mcp_re
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
-import 'package:conduit_core/features/hermes/models/hermes_approval_state.dart';
-import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
+import 'package:conduit_core/features/chat/services/answer_waits.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/message_voice.dart';
-import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -242,7 +240,10 @@ final class ChatBridgeCallHost implements BridgeCallHost {
   /// the voice's to read.
   @override
   List<Map<String, String>> chatSnapshot() => _inCallChat
-      ? realtimeChatSnapshot(_ref.read(chatMessagesProvider))
+      ? realtimeChatSnapshot(
+          _ref.read(chatMessagesProvider),
+          asksHere: _ref.read(openWebUiAsksHereProvider),
+        )
       : const [];
 
   /// Small talk said while the chat was answering, saved in order once it
@@ -476,7 +477,10 @@ final class ChatBridgeCallHost implements BridgeCallHost {
 /// The chat as a realtime voice reads it: the user's words, and each answer
 /// labeled with its state, so the voice can tell finished work from work it
 /// only said was coming. What was spoken is marked as past speech.
-List<Map<String, String>> realtimeChatSnapshot(List<ChatMessage> messages) {
+List<Map<String, String>> realtimeChatSnapshot(
+  List<ChatMessage> messages, {
+  bool asksHere = false,
+}) {
   final snapshot = <Map<String, String>>[];
   for (final message in messages) {
     if (message.metadata?['archivedVariant'] == true) continue;
@@ -497,7 +501,7 @@ List<Map<String, String>> realtimeChatSnapshot(List<ChatMessage> messages) {
       }
       continue;
     }
-    final state = _answerState(message);
+    final state = _answerState(message, asksHere: asksHere);
     final answer = state == DelegatedTurnState.completed
         ? _answerText(message)
         : '';
@@ -513,28 +517,17 @@ List<Map<String, String>> realtimeChatSnapshot(List<ChatMessage> messages) {
   return snapshot;
 }
 
-DelegatedTurnState _answerState(ChatMessage message) {
+DelegatedTurnState _answerState(
+  ChatMessage message, {
+  required bool asksHere,
+}) {
   if (message.error != null) return DelegatedTurnState.failed;
-  if (findPendingOpenWebUiToolPrompt([message]) != null ||
-      _hermesAwaitsUser(message)) {
+  if (answerWaitsForPerson(message, asksHere: asksHere)) {
     return DelegatedTurnState.approval;
   }
   return assistantMessageResponseCompleted(message)
       ? DelegatedTurnState.completed
       : DelegatedTurnState.working;
-}
-
-/// Whether a Hermes answer waits for the user: an approval, or a question it
-/// asked, both answered in the chat.
-bool _hermesAwaitsUser(ChatMessage message) {
-  final metadata = message.metadata;
-  if (metadata?['transport'] != kHermesTransport) return false;
-  final approval = metadata?[kHermesApprovalMeta];
-  if (approval is Map && hermesApprovalIsOpen(approval['state'])) {
-    return true;
-  }
-  final decision = metadata?[kHermesDecisionMeta];
-  return decision is Map && decision['state'] == 'pending';
 }
 
 /// The chat as a GPT-Live voice starts with: the newest messages as plain
@@ -588,12 +581,19 @@ final class _ChatTurn implements DelegatedTurn {
       chatMessagesProvider,
       (_, messages) => _follow(messages),
     );
+    // On the container: a provider's own listening pauses while nobody
+    // watches it.
+    _asksSubscription = _ref.container.listen<bool>(
+      openWebUiAsksHereProvider,
+      (_, _) => _follow(_ref.read(chatMessagesProvider)),
+    );
     _follow(_ref.read(chatMessagesProvider));
   }
 
   final Ref _ref;
   final void Function(_ChatTurn) _onClosed;
   late final ProviderSubscription<List<ChatMessage>> _subscription;
+  late final ProviderSubscription<bool> _asksSubscription;
   final _changes = StreamController<DelegatedTurnState>.broadcast();
   var _cancelled = false;
   var _stopping = false;
@@ -617,7 +617,10 @@ final class _ChatTurn implements DelegatedTurn {
         ? DelegatedTurnState.cancelled
         : message == null
         ? DelegatedTurnState.working
-        : _answerState(message);
+        : _answerState(
+            message,
+            asksHere: _ref.read(openWebUiAsksHereProvider),
+          );
     if (_sendFailed &&
         (next == DelegatedTurnState.working ||
             next == DelegatedTurnState.approval)) {
@@ -647,6 +650,7 @@ final class _ChatTurn implements DelegatedTurn {
   void close() {
     if (_changes.isClosed) return;
     _subscription.close();
+    _asksSubscription.close();
     unawaited(_changes.close());
     _onClosed(this);
   }

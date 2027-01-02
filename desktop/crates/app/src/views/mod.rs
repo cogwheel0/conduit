@@ -108,8 +108,9 @@ pub(crate) fn test_globals(cx: &mut gpui_kit::App) {
     ));
 }
 
-/// What a screen reader finds in the window, as roles with their labels: the
-/// second one drawn, once the window knows that somebody reads it.
+/// What a screen reader finds in the window, as roles with their labels, in the order
+/// it goes through them: the second one drawn, once the window knows that somebody
+/// reads it.
 #[cfg(test)]
 pub(crate) fn test_nodes(vcx: &mut gpui_kit::VisualTestContext) -> Vec<(String, String)> {
     vcx.update(|window, _| window.simulate_a11y_activation());
@@ -120,10 +121,15 @@ pub(crate) fn test_nodes(vcx: &mut gpui_kit::VisualTestContext) -> Vec<(String, 
     let tree = vcx.update(|window, _| window.debug_a11y_tree_json());
     let tree: serde_json::Value = serde_json::from_str(&tree.expect("a tree")).unwrap();
     let text = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
-    let nodes = tree["nodes"].as_object().expect("nodes").values();
-    nodes
-        .map(|n| (text(&n["aria"]["role"]), text(&n["aria"]["label"])))
-        .collect()
+    let mut found = vec![];
+    let mut next = vec![text(&tree["root"])];
+    while let Some(id) = next.pop() {
+        let node = &tree["nodes"][&id];
+        found.push((text(&node["aria"]["role"]), text(&node["aria"]["label"])));
+        let children = node["children"].as_array().into_iter().flatten();
+        next.extend(children.rev().map(text));
+    }
+    found
 }
 
 /// Whether a pane's list commands (the arrows, Return, ⌘⌫) take the keys

@@ -13,8 +13,8 @@ import '../../../../platform/touch_exploration.dart';
 import '../../../theme/color_tokens.dart';
 import '../../../theme/theme_extensions.dart';
 import '../../measure_size.dart';
-import 'adaptive_glass_controls.dart';
 import 'hint_lines.dart';
+import 'notice_pane.dart';
 import 'platform_ui_capabilities.dart';
 import 'placeholder_caret_gap.dart';
 import 'popup_anchor.dart';
@@ -1106,77 +1106,54 @@ class _IOSBannerState extends State<_IOSBanner> {
         bottom: false,
         child: Semantics(
           liveRegion: true,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: PlatformUiCapabilities.usesNativeIOS26
-                  ? null
-                  : bannerColor,
-              borderRadius: BorderRadius.circular(14),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x26000000),
-                  blurRadius: 18,
-                  offset: Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Stack(
-              fit: StackFit.passthrough,
-              children: [
-                if (PlatformUiCapabilities.usesNativeIOS26)
-                  Positioned.fill(
-                    child: AdaptiveGlassBackdrop(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: LayoutBuilder(
-                    builder: (context, row) {
-                      final words = Row(
-                        children: [
-                          Icon(icon, color: tint, size: _iconSize),
-                          const SizedBox(width: _gap),
-                          Expanded(
-                            child: _NoticeText(
-                              widget.message,
-                              style: style,
-                              maxLines: widget.maxLines,
-                              ownFirst: widget.ownFirst,
-                            ),
-                          ),
-                        ],
-                      );
-                      final action = widget.action;
-                      if (action == null) return words;
-                      final button = CupertinoButton(
-                        padding: const EdgeInsets.only(left: _gap),
-                        minimumSize: const Size.square(_minimumAction),
-                        onPressed: () {
-                          widget.onActionPressed?.call();
-                          widget.onDismiss();
-                        },
-                        child: Text(action, textAlign: TextAlign.end),
-                      );
-                      if (_actionGoesUnder(context, row.maxWidth, style)) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [words, button],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(child: words),
-                          button,
-                        ],
-                      );
+          child: NoticePane(
+            color: bannerColor,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 12,
+              ),
+              child: LayoutBuilder(
+                builder: (context, row) {
+                  final words = Row(
+                    children: [
+                      Icon(icon, color: tint, size: _iconSize),
+                      const SizedBox(width: _gap),
+                      Expanded(
+                        child: _NoticeText(
+                          widget.message,
+                          style: style,
+                          maxLines: widget.maxLines,
+                          ownFirst: widget.ownFirst,
+                        ),
+                      ),
+                    ],
+                  );
+                  final action = widget.action;
+                  if (action == null) return words;
+                  final button = CupertinoButton(
+                    padding: const EdgeInsets.only(left: _gap),
+                    minimumSize: const Size.square(_minimumAction),
+                    onPressed: () {
+                      widget.onActionPressed?.call();
+                      widget.onDismiss();
                     },
-                  ),
-                ),
-              ],
+                    child: Text(action, textAlign: TextAlign.end),
+                  );
+                  if (_actionGoesUnder(context, row.maxWidth, style)) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [words, button],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: words),
+                      button,
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -1359,8 +1336,8 @@ class AdaptiveAlertDialog {
     required AdaptiveAlertDialogInput input,
   }) async {
     final controller = TextEditingController(text: input.initialValue);
-    final lines = HintLines(
-      context,
+    HintLines linesIn(BuildContext dialog) => HintLines(
+      dialog,
       hint: input.placeholder,
       maxLines: input.maxLines,
       obscureText: input.obscureText,
@@ -1374,6 +1351,7 @@ class AdaptiveAlertDialog {
           anchorPoint: popupAnchorOf(context),
           builder: (dialogContext) {
             dialogRoute = ModalRoute.of(dialogContext);
+            final lines = linesIn(dialogContext);
             return CupertinoAlertDialog(
               title: Text(title),
               content: Column(
@@ -1436,6 +1414,7 @@ class AdaptiveAlertDialog {
         anchorPoint: popupAnchorOf(context),
         builder: (dialogContext) {
           dialogRoute = ModalRoute.of(dialogContext);
+          final lines = linesIn(dialogContext);
           return AlertDialog(
             title: Text(title),
             content: TextField(

@@ -120,7 +120,8 @@ void main() {
     );
   }
 
-  // Five lines in the test font.
+  // Five lines in the test font, two in a real one: a file before this one can have
+  // loaded that.
   const hint = 'Dein Standard (durch Kommas getrennt)';
   final hinted =
       <String, Widget Function(ValueChanged<String>, ValueChanged<String>)>{
@@ -172,7 +173,7 @@ void main() {
           ),
         );
         expect(shown.didExceedMaxLines, isFalse);
-        expect(shown.size.height, greaterThan(3.5 * 16 * 3.1));
+        expect(shown.size.height, greaterThan(1.5 * 16 * 3.1));
         expect(shown.size.width, lessThanOrEqualTo(620));
         final field = tester.getRect(box);
         final hintBox = tester.getRect(find.textContaining(hint));
@@ -198,10 +199,47 @@ void main() {
     );
   }
 
+  for (final (what, field) in [
+    (
+      'a hidden password',
+      const AdaptiveTextField(placeholder: hint, obscureText: true),
+    ),
+    (
+      'a field of a fixed height',
+      const AdaptiveTextField(placeholder: hint, wrapsHint: false),
+    ),
+  ]) {
+    testWidgets(
+      'at a large text size $what keeps one line',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(3.1)),
+              child: Scaffold(body: Center(child: field)),
+            ),
+          ),
+        );
+        final box = find.byType(EditableText);
+        expect(tester.widget<EditableText>(box).maxLines, 1);
+        final height = tester.getSize(box).height;
+        await tester.enterText(box, 'Garten');
+        await tester.pump();
+        expect(tester.getSize(box).height, height);
+        expect(tester.takeException(), isNull);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+  }
+
   testWidgets(
     'at a large text size a dialog that asks for a line shows its hint whole',
     (tester) async {
-      tester.view.physicalSize = const Size(900, 1800);
+      tester.view.physicalSize = const Size(500, 1800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       late BuildContext page;
@@ -213,11 +251,14 @@ void main() {
                 .copyWith(textScaler: const TextScaler.linear(3.1)),
             child: child!,
           ),
-          home: Builder(
-            builder: (context) {
-              page = context;
-              return const SizedBox();
-            },
+          // A dialog has the app's text size, not that of a page which limits its own.
+          home: MediaQuery.withNoTextScaling(
+            child: Builder(
+              builder: (context) {
+                page = context;
+                return const SizedBox();
+              },
+            ),
           ),
         ),
       );

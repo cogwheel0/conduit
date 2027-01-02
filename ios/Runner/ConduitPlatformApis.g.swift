@@ -6636,7 +6636,9 @@ protocol NativeDropdownHostApi {
   func show(request: PlatformDropdownRequest, completion: @escaping (Result<String?, Error>) -> Void)
   /// Prepares native menu presentation and reports availability.
   func initializeContextMenu() throws -> Bool
-  func showContextMenu(requestId: Int64, request: PlatformDropdownRequest, previewPng: FlutterStandardTypedData, completion: @escaping (Result<String?, Error>) -> Void)
+  func showContextMenu(id: Int64, menu: PlatformDropdownRequest, png: FlutterStandardTypedData, completion: @escaping (Result<String?, Error>) -> Void)
+  /// Answers as that menu starts to close, or with [gone] once it is gone.
+  func contextMenuCloses(id: Int64, gone: Bool, completion: @escaping (Result<Void, Error>) -> Void)
   func cancelContextMenu(requestId: Int64) throws
 }
 
@@ -6681,10 +6683,10 @@ class NativeDropdownHostApiSetup {
     if let api = api {
       showContextMenuChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let requestIdArg = args[0] as! Int64
-        let requestArg = args[1] as! PlatformDropdownRequest
-        let previewPngArg = args[2] as! FlutterStandardTypedData
-        api.showContextMenu(requestId: requestIdArg, request: requestArg, previewPng: previewPngArg) { result in
+        let idArg = args[0] as! Int64
+        let menuArg = args[1] as! PlatformDropdownRequest
+        let pngArg = args[2] as! FlutterStandardTypedData
+        api.showContextMenu(id: idArg, menu: menuArg, png: pngArg) { result in
           switch result {
           case .success(let res):
             reply(wrapResult(res))
@@ -6695,6 +6697,25 @@ class NativeDropdownHostApiSetup {
       }
     } else {
       showContextMenuChannel.setMessageHandler(nil)
+    }
+    /// Answers as that menu starts to close, or with [gone] once it is gone.
+    let contextMenuClosesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDropdownHostApi.contextMenuCloses\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      contextMenuClosesChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let idArg = args[0] as! Int64
+        let goneArg = args[1] as! Bool
+        api.contextMenuCloses(id: idArg, gone: goneArg) { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      contextMenuClosesChannel.setMessageHandler(nil)
     }
     let cancelContextMenuChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.NativeDropdownHostApi.cancelContextMenu\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

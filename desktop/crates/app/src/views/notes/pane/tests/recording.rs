@@ -1154,7 +1154,7 @@ fn a_recording_that_stays_says_so(cx: &mut gpui_kit::TestAppContext) {
     daemon.once::<methods::NotesRetryRecording>(refused());
     pane.update(vcx, |p, cx| p.retry_recording("r1".into(), cx));
     vcx.run_until_parked();
-    assert_eq!(words(vcx), ["That didn't work. Try again."]);
+    assert_eq!(words(vcx), ["That couldn't be transcribed. Try again."]);
 }
 
 /// Quit waits for the accounts where a recording waits for them, and no longer: the

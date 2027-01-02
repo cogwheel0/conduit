@@ -292,20 +292,21 @@ impl AudioPane {
             .rpc(cx)
             .call::<methods::VoiceDownloadModel>(&VoiceModelRef { id: id.to_string() });
         self.use_model(id, window, cx);
-        self.model_call(call, cx);
+        self.model_call(call, L10n::download, cx);
     }
 
-    /// Delete: the model, or its download under way.
-    pub fn delete_model(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// Delete the model, or Cancel its download under way, as `pressed` has it.
+    pub fn delete_model(&mut self, id: &str, pressed: fn(&L10n) -> String, cx: &mut Context<Self>) {
         let call = self
             .rpc(cx)
             .call::<methods::VoiceDeleteModel>(&VoiceModelRef { id: id.to_string() });
-        self.model_call(call, cx);
+        self.model_call(call, pressed, cx);
     }
 
     fn model_call(
         &mut self,
         call: impl std::future::Future<Output = Result<VoiceModels, conduit_daemon::RpcError>> + 'static,
+        pressed: fn(&L10n) -> String,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(
@@ -316,7 +317,8 @@ impl AudioPane {
                         Ok(m) => s.models = Some(m),
                         Err(e) => {
                             log::warn!("voice models: {e}");
-                            let text = cx.l10n().desktop_action_failed();
+                            let l10n = cx.l10n();
+                            let text = l10n.named_action_failed(&pressed(l10n));
                             s.stores
                                 .toasts
                                 .update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
@@ -895,7 +897,7 @@ impl AudioPane {
                     l10n.cancel(),
                 )
                 .on_click(Rc::new(move |_, _, cx| {
-                    let _ = view.update(cx, |v, cx| v.delete_model(&id, cx));
+                    let _ = view.update(cx, |v, cx| v.delete_model(&id, L10n::cancel, cx));
                 }))
                 .into_any_element(),
             );
@@ -922,7 +924,7 @@ impl AudioPane {
                     l10n.desktop_stt_model_delete(),
                 )
                 .on_click(Rc::new(move |_, _, cx| {
-                    let _ = view.update(cx, |v, cx| v.delete_model(&id, cx));
+                    let _ = view.update(cx, |v, cx| v.delete_model(&id, L10n::delete, cx));
                 }))
                 .into_any_element(),
             );

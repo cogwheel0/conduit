@@ -195,16 +195,12 @@ impl ProfilePane {
                                 .into_iter()
                                 .map(|v| (v.name, v.value))
                                 .collect();
-                            // Those of a save pressed on a page that is gone since.
-                            let asked = s.stores.profile.read(cx).rows(cx).cloned();
-                            s.variables.rows = asked
-                                .as_ref()
-                                .unwrap_or(&kept)
-                                .iter()
+                            s.variables.rows = (kept.iter())
                                 .map(|(name, value)| Self::variable_row(name, value, window, cx))
                                 .collect();
                             s.variables.kept = Some(kept);
                             s.variables.load_failed = false;
+                            s.show_asked_variables(window, cx);
                         }
                         Err(e) => {
                             log::warn!("profile.variables: {}", e.code.as_str());
@@ -217,6 +213,24 @@ impl ProfilePane {
             },
         )
         .detach();
+    }
+
+    /// Those of a save pressed on a page that is gone since, or before it was known that
+    /// the same person is back, in place of what the server has. Nothing typed goes.
+    pub(super) fn show_asked_variables(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.typed_variables(cx);
+        if self.variables.busy || self.variables.kept.as_ref() != Some(&typed) {
+            return;
+        }
+        let store = self.stores.profile.read(cx);
+        let Some(asked) = store.rows(cx).cloned() else {
+            return;
+        };
+        self.variables.save_failed = store.rows_refused(cx);
+        self.variables.rows = (asked.iter())
+            .map(|(name, value)| Self::variable_row(name, value, window, cx))
+            .collect();
+        cx.notify();
     }
 
     /// Try Again after a failed read: the failure stays shown until it
@@ -250,6 +264,7 @@ impl ProfilePane {
             self.details_note = None;
             if !self.variables.busy && self.variables.kept.as_ref() == Some(&typed) {
                 self.stores.profile.update(cx, |p, _| p.let_go_rows());
+                self.variables.save_failed = false;
             }
             if let Some(details) = details {
                 self.send_details(details, None, cx);
@@ -317,10 +332,16 @@ impl ProfilePane {
                         .is_some_and(|e| e.code == ErrorCode::SessionExpired);
                 let shown = this.update_in(cx, |s, window, cx| {
                     let refused = result.is_err() && !unknown;
-                    (s.stores.profile).update(cx, |p, _| p.rows_shown(asked, refused));
+                    let away = s.stores.profile.update(cx, |p, cx| {
+                        match result.as_ref().err() {
+                            Some(e) if refused && p.away => p.rows_answered(asked, Some(e), cx),
+                            _ => p.rows_shown(asked, refused),
+                        }
+                        p.away
+                    });
                     if let Some(problem) = problem {
                         s.variables.busy = false;
-                        s.show_variable_problem(problem, window, cx);
+                        s.show_variable_problem(problem, !away, window, cx);
                         return;
                     }
                     match &result {
@@ -368,10 +389,12 @@ impl ProfilePane {
     fn show_variable_problem(
         &mut self,
         problem: VariableProblem,
+        focuses: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(row) = problem.row().and_then(|i| self.variables.rows.get(i)) {
+        let row = problem.row().filter(|_| focuses);
+        if let Some(row) = row.and_then(|i| self.variables.rows.get(i)) {
             match problem {
                 VariableProblem::TooLong(..) => {
                     let value = row.value.clone();

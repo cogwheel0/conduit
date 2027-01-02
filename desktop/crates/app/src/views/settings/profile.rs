@@ -504,13 +504,15 @@ impl ProfilePane {
             .px(px(12.))
             .py(px(12.))
             .flex()
+            // In a narrow window the buttons go under the photo and the name.
+            .flex_wrap()
             .items_center()
             .gap(px(14.))
             .child(picture)
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(180.))
                     .flex()
                     .flex_col()
                     .gap(px(2.))
@@ -535,6 +537,7 @@ impl ProfilePane {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap(px(6.))
                     .child(choose)
                     .child(initials_button)

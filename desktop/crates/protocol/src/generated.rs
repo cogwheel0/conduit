@@ -4484,6 +4484,11 @@ pub struct CallState {
     /// The request `canStopWork` is about (`CallStopWork.request`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_request: Option<i64>,
+    /// Whether the answer waits for an approval or an answer, which the
+    /// person gives in the chat. The state line says so in place of `phase`,
+    /// and opens the chat.
+    #[serde(default)]
+    pub waits_in_chat: bool,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4540,6 +4545,7 @@ impl Default for CallState {
             model_missed_words: Default::default(),
             can_stop_work: Default::default(),
             work_request: None,
+            waits_in_chat: Default::default(),
             level: Default::default(),
             muted: Default::default(),
             hold_to_talk: Default::default(),
@@ -15657,8 +15663,8 @@ pub struct ModelSection {
     pub ids: Vec<String>,
 }
 
-/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
-/// message without a model. `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now, for New Chat and
+/// for a message without a model. `models.changed` tells what the reading brought.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshModels {
@@ -15670,6 +15676,11 @@ pub struct RefreshModels {
     /// be, five seconds later at most; otherwise at once.
     #[serde(default)]
     pub wait: bool,
+    /// A new chat starts: only the account's server is asked, and only for its default
+    /// model. Nothing is, where a Default Model is set. Answered at once, also with
+    /// `wait`.
+    #[serde(default)]
+    pub new_chat: bool,
 }
 
 /// Params for `models.setPinned`.
@@ -35936,7 +35947,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xae02b424fded, // dto CallEndTalking
     0x15224416dc82, // dto CallReport
     0xc7f9cf7ac020, // dto CallStart
-    0xba344d484eb5, // dto CallState
+    0x0ac48175da3f, // dto CallState
     0x7ba30e87b971, // dto CallStopWork
     0x6229e530c27d, // dto CancelledResult
     0xfebde00ef634, // dto Capabilities
@@ -36461,7 +36472,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x77a0d4a9c73c, // dto RecordingStarted
     0x0440612bc335, // dto RecordingTarget
     0x576750058bb8, // dto RecordingTranscribe
-    0x430d73deee75, // dto RefreshModels
+    0x6212c1b7b140, // dto RefreshModels
     0x090d4b83494e, // dto RegenerateTurn
     0xfdef94f13920, // dto ReleaseNoteBullet
     0x9dee014747c9, // dto ReleaseNoteDto

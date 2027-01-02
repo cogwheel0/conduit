@@ -707,7 +707,13 @@ pub fn set_show_scheduled_runs(stores: &Stores, on: bool, cx: &mut App) {
         hermes_show_scheduled_sessions: Some(on),
         ..Default::default()
     };
-    save_list_switch(stores, patch, |s| &mut s.scheduled_runs_writes, cx);
+    save_list_switch(
+        stores,
+        patch,
+        |s| &mut s.scheduled_runs_writes,
+        L10n::hermes_show_scheduled_runs,
+        cx,
+    );
 }
 
 /// Turns Group by Project on or off, as [`set_show_scheduled_runs`] does.
@@ -716,7 +722,13 @@ pub fn set_group_by_project(stores: &Stores, on: bool, cx: &mut App) {
         hermes_group_by_project: Some(on),
         ..Default::default()
     };
-    save_list_switch(stores, patch, |s| &mut s.group_by_project_writes, cx);
+    save_list_switch(
+        stores,
+        patch,
+        |s| &mut s.group_by_project_writes,
+        L10n::hermes_group_by_project,
+        cx,
+    );
 }
 
 /// Saves `patch`, one switch's; `writes` counts the changes of that switch.
@@ -724,6 +736,7 @@ fn save_list_switch(
     stores: &Stores,
     patch: AppSettingsPatch,
     writes: fn(&mut AppSettingsStore) -> &mut u64,
+    title: fn(&L10n) -> String,
     cx: &mut App,
 ) {
     let (write, answer) = stores.app_settings.update(cx, |s, cx| {
@@ -743,7 +756,8 @@ fn save_list_switch(
             .unwrap_or(false);
         if newest {
             let _ = toasts.update(cx, |t, cx| {
-                let text = cx.l10n().error_message();
+                let l10n = cx.l10n();
+                let text = l10n.desktop_hermes_setting_save_failed(&title(l10n));
                 t.show(NoticeLevel::Error, text, cx)
             });
         }

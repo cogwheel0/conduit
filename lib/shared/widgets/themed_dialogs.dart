@@ -43,12 +43,17 @@ class ThemedDialogs {
           color: theme.textPrimary,
         ),
       ),
+      // A list tile draws its colour on the Material around it: on the dialog's own it
+      // would stay in sight under the buttons, where its words are scrolled away.
       content: content != null
-          ? DefaultTextStyle(
-              style: AppTypography.bodyMediumStyle.copyWith(
-                color: theme.textSecondary,
+          ? Material(
+              type: MaterialType.transparency,
+              child: DefaultTextStyle(
+                style: AppTypography.bodyMediumStyle.copyWith(
+                  color: theme.textSecondary,
+                ),
+                child: content,
               ),
-              child: content,
             )
           : null,
       actions: actions,

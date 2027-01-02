@@ -15,7 +15,10 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -172,6 +175,67 @@ void main() {
       Provider((ref) => ChatBridgeCallHost(ref, onNotice: (_) {})),
     );
     check(shown().last).equals((id: 'a1', content: _shown, running: true));
+  });
+
+  for (final endsItself in [false, true]) {
+    test('in a Standard call words over an answer go out once, also where it '
+        '${endsItself ? 'ends by itself then' : 'has to be stopped'}', () async {
+      container.read(selectedModelProvider.notifier).set(_model);
+      container.read(stopGenerationProvider)();
+      if (endsItself) {
+        container.read(chatMessagesProvider.notifier).finishStreaming();
+      }
+      await container.read(chatVoiceSendProvider)(
+        container,
+        'And egrets?',
+        isVoiceMode: true,
+      );
+      await pumpEventQueue();
+      check([
+        for (final message in container.read(chatMessagesProvider))
+          if (message.role == 'user') message.content,
+      ]).deepEquals(['Watch it', 'And egrets?']);
+      check(container.read(chatDraftQueueProvider)).isEmpty();
+      check([
+        for (final op in await db.outboxDao.activeForChat('c1')) op.kind,
+      ]).deepEquals([OutboxKind.requestCompletion.name]);
+    });
+  }
+
+  test('an answer waits for the person while Open WebUI asks over the socket',
+      () async {
+    final turn = host.follows('a1');
+    final states = <DelegatedTurnState>[];
+    final heard = turn.changes.listen(states.add);
+    addTearDown(heard.cancel);
+    Future<void> socketSays(String type, String chatId) async {
+      container.read(openWebUiLivePromptProvider.notifier).handleSocketRequest(
+        conversationId: chatId,
+        type: type,
+        data: {
+          'title': 'Close the lock?',
+          'message': 'Now',
+          'interaction_id': 'i-1',
+        },
+        acknowledge: (_) {},
+      );
+      await pumpEventQueue();
+    }
+
+    await socketSays('confirmation', 'c2');
+    check(states).isEmpty();
+    await socketSays('request:interaction:done', 'c2');
+    await socketSays('confirmation', 'c1');
+    check(states).deepEquals([DelegatedTurnState.approval]);
+    check(host.chatSnapshot().last['content'])
+        .isNotNull()
+        .contains('message a1; approval');
+    await socketSays('request:interaction:done', 'c1');
+    check(states).deepEquals([
+      DelegatedTurnState.approval,
+      DelegatedTurnState.working,
+    ]);
+    turn.close();
   });
 
   test('a stopped answer stays stopped when what the voice said of it is '

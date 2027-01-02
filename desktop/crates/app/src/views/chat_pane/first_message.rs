@@ -300,7 +300,7 @@ impl ChatPane {
                 if let Err(e) = call.await {
                     log::warn!("turns.stop (new chat): {e}");
                     let _ = this.update(cx, |this: &mut Self, cx| {
-                        let text = cx.l10n().desktop_action_failed();
+                        let text = cx.l10n().chat_stop_response_failed();
                         this.toast_of(&asked, conduit_protocol::NoticeLevel::Warning, text, cx);
                     });
                 }

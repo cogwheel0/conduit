@@ -3279,6 +3279,10 @@
   "@channelMessageDelete": {
     "description": "Context menu option to delete own message"
   },
+  "channelMessageDeleteTitle": "このメッセージを削除しますか？",
+  "channelMessageDeleteConfirm": "チャンネルの全員から削除されます。",
+  "channelMessageDeleteConfirmThread": "チャンネルの全員から削除され、スレッドも削除されます。",
+  "channelMessageDeleted": "メッセージを削除しました",
   "channelLoadError": "チャンネルの読み込みに失敗しました",
   "@channelLoadError": {
     "description": "Error message when channels fail to load"
@@ -5567,6 +5571,7 @@
   "voiceCallHoldRelease": "離すと送信",
   "voiceHoldRelease": "離すと終了",
   "voiceHoldBeside": "離すと破棄",
+  "voiceCallChatWaits": "チャットを確認してください。承認または回答が必要なものがあります。お待ちしています。",
   "voiceCallNoticeNothingHeard": "言葉が聞き取れなかったため、何も送信されませんでした。",
   "voiceCallNoticeHoldTooLong": "これ以上長くは押し続けられません。",
   "voiceBargeIn": "割り込み",
