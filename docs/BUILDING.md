@@ -124,9 +124,10 @@ and lint checks, and for the desktop Cargo workspace the protocol's generated
 Rust, `cargo fmt` and `cargo check`. `--list` prints the steps without running
 them. It ends by naming the CI jobs it left out.
 
-CI (`.github/workflows/ci.yml`) runs everything on pushes to `main` and on pull
-requests. To run the whole app suite yourself, for a dependency bump or a
-change to shared test setup:
+CI (`.github/workflows/ci.yml`) runs on each pull request what its changes can
+affect, and everything on `main` every two hours, when something was merged. To
+run the whole app suite yourself, for a dependency bump or a change to shared
+test setup:
 
 ```bash
 flutter analyze
