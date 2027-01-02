@@ -34,14 +34,18 @@ final class RefusedChannelEdit {
   bool get _isTheirs =>
       identical(_container.read(openWebUiAuthSessionEpochProvider), _session);
 
-  /// As it is now: it may have been edited since. Null once it is gone.
+  /// Whether the list had it once. An admin can open one that their list never has.
+  bool _wasListed = false;
+
+  /// As it is now: it may have been edited since. Null once it is gone from the list; the
+  /// open channel stays when it is deleted elsewhere.
   Channel? get _known {
-    final rows = _container.read(channelsListProvider).value;
-    return [
-          ?_container.read(activeChannelProvider),
-          ...?rows,
-        ].where((channel) => channel.id == _channel.id).firstOrNull ??
-        (rows == null ? _channel : null);
+    Channel? among(Iterable<Channel> channels) =>
+        channels.where((channel) => channel.id == _channel.id).firstOrNull;
+    final row = among(_container.read(channelsListProvider).value ?? const []);
+    if (row == null && _wasListed) return null;
+    _wasListed = row != null;
+    return among([?_container.read(activeChannelProvider)]) ?? row ?? _channel;
   }
 
   void say(BuildContext context, Object error) {

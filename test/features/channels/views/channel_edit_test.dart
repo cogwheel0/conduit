@@ -91,6 +91,9 @@ final class _Server implements HttpClientAdapter {
   /// What was said over whatever showed.
   final notices = <String>[];
 
+  /// Whether the list of channels has it.
+  bool listed = true;
+
   /// A post of the user's own in the channel, when it has one.
   Map<String, dynamic>? post;
 
@@ -126,7 +129,7 @@ final class _Server implements HttpClientAdapter {
     } else if (options.path.endsWith('/channels/c1')) {
       answer = _stored;
     } else if (options.path.endsWith('/channels/')) {
-      answer = [_stored];
+      answer = [if (listed) _stored];
     } else {
       answer = <Object>[];
     }
@@ -186,8 +189,11 @@ Future<(_Server, ProviderContainer)> _open(
   WidgetTester tester,
   Widget home, {
   Map<String, dynamic>? post,
+  bool listed = true,
 }) async {
-  final server = _Server()..post = post;
+  final server = _Server()
+    ..post = post
+    ..listed = listed;
   final api = ApiService(
     serverConfig: const ServerConfig(
       id: 'test-server',
@@ -779,6 +785,20 @@ void main() {
       expect(find.text('All notes'), findsOneWidget);
     });
 
+    testWidgets('the notice of a refused rename on the channel $name goes once '
+        'the channel is deleted elsewhere', (tester) async {
+      final (server, container) = await _open(tester, home);
+      server.failing = '/c1/update';
+      await _rename(tester, openForm);
+      expect(find.text('Edit Channel'), findsOneWidget);
+      // As the delete of it is told, and as the list is read again.
+      container.read(channelsListProvider.notifier).removeChannel('c1');
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Edit Channel'), findsNothing);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
+
     testWidgets('the notice of a refused rename on the channel $name goes with '
         'the session', (tester) async {
       final (server, _) = await _open(tester, home);
@@ -792,6 +812,17 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 10));
     });
   }
+
+  testWidgets('the notice of a refused rename of a channel that the list '
+      'does not have stays, and opens the form', (tester) async {
+    final (home, openForm) = _forms['page']!;
+    final (server, _) = await _open(tester, home, listed: false);
+    server.failing = '/c1/update';
+    await _rename(tester, openForm);
+    await tester.tap(find.text('Edit Channel'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'rock-pools'), findsOneWidget);
+  });
 
   for (final leaves in [false, true]) {
     for (final MapEntry(key: name, value: (home, openForm)) in _forms.entries) {

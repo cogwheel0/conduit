@@ -145,6 +145,30 @@ void main() {
     });
   }
 
+  testWidgets('one with a button that goes by itself leaves the message box free '
+      'once the sidebar closes, for the rest of its time', (tester) async {
+    var sent = 0;
+    final (layout, page, _) = await _open(
+      tester,
+      TargetPlatform.android,
+      onSend: () => sent++,
+    );
+    AdaptiveSnackBar.show(page, message: said, action: 'Retry');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    layout.close();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    check(layout.isOpen).isFalse();
+    expect(notice.hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Send'));
+    check(sent).equals(1);
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(seconds: 1));
+    expect(notice, findsNothing);
+  });
+
   for (final closes in [false, true]) {
     testWidgets('one that waited is over a dialog, not on the page under it'
         '${closes ? ', once the sidebar has closed, too' : ''}', (

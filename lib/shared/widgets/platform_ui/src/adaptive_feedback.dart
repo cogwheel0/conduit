@@ -74,6 +74,7 @@ class AdaptiveSnackBar {
       _queued.add(
         one
           ..overlay = over
+          ..left = null
           ..overSidebar = true,
       );
     }
@@ -90,11 +91,18 @@ class AdaptiveSnackBar {
     return isIn;
   }
 
-  /// The sidebar makes way for the page. A notice that stays goes there, where the
-  /// page makes room for it; those that wait follow as their turn comes.
+  /// The sidebar makes way for the page. A notice that stays, or has a button, goes
+  /// there for the rest of its time, where the page makes room for it; those that wait
+  /// follow as their turn comes.
   static void pageIsBack() {
     final notice = _activeNotice;
-    if (notice == null || !notice.overSidebar || !notice.stays) return;
+    if (notice == null || !notice.overSidebar) return;
+    if (!notice.stays) {
+      final left = notice.time - clock.now().difference(notice.since!);
+      // It would only flash up once more.
+      if (!notice.hasAction || left < _aMoment) return;
+      notice.left = left;
+    }
     _removeActiveEntry();
     _queued.insert(0, notice..dismiss = null);
     _showQueued();
@@ -244,7 +252,7 @@ class AdaptiveSnackBar {
             ),
           ),
         ),
-        duration: time,
+        duration: (onPage ? notice.left : null) ?? time,
         persist: persist,
         showCloseIcon: persist,
         closeIconColor: status?.onBase,
@@ -267,6 +275,7 @@ class AdaptiveSnackBar {
           onDismiss: dismiss,
         ),
         whileMeant,
+        time: time,
         hasAction: action != null,
         stays: persist || untilDone,
       )..overSidebar = overSidebar;
@@ -446,7 +455,9 @@ class AdaptiveSnackBar {
         overlay = popup;
       }
       if (overlay == null || !overlay.mounted) continue;
-      next.dismiss = _insert(overlay, next.build);
+      next
+        ..since = clock.now()
+        ..dismiss = _insert(overlay, next.build);
       _activeNotice = next;
       return;
     }
@@ -540,6 +551,7 @@ class _QueuedNotice {
     this.overlay,
     this.build,
     this.whileMeant, {
+    this.time = Duration.zero,
     this.hasAction = false,
     this.stays = false,
   });
@@ -550,6 +562,12 @@ class _QueuedNotice {
   final Widget Function(VoidCallback dismiss) build;
   final bool Function()? whileMeant;
   final bool hasAction;
+
+  /// For how long it shows, since when it does on [overlay], and what the page it goes
+  /// back to has left of that.
+  final Duration time;
+  DateTime? since;
+  Duration? left;
 
   /// Until it is closed, or something is done.
   final bool stays;
