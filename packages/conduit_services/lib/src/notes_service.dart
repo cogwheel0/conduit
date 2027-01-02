@@ -13,6 +13,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
+import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
@@ -1082,7 +1083,10 @@ final class NotesService {
       );
     }
     final asked = request.model ?? '';
-    final model = asked.isNotEmpty && ModelService.saved(asked, null).isOpenWebUi
+    final model =
+        asked.isNotEmpty &&
+            ModelService.saved(asked, null).isOpenWebUi &&
+            !isTerminalAgentModelId(asked)
         ? asked
         : await noteModelId(_container);
     account.require('a model was asked about a note');

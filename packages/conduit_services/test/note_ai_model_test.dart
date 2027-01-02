@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
@@ -90,8 +91,11 @@ void main() {
     await service.generateTitle(const NoteAi(ops: ops));
     await service.enhance(const NoteAi(ops: ops));
     await service.enhance(NoteAi(ops: ops, model: _hermes.id));
+    await service.enhance(
+      const NoteAi(ops: ops, model: '${kTerminalAgentModelPrefix}dock:codex:gpt'),
+    );
     await service.enhance(const NoteAi(ops: ops, model: 'owl'));
-    check(api.asked).deepEquals(['gull', 'gull', 'gull', 'owl']);
+    check(api.asked).deepEquals(['gull', 'gull', 'gull', 'gull', 'owl']);
   });
 
   test('and is refused where that has none', () async {

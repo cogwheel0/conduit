@@ -96,9 +96,8 @@ Future<NoteAiResult> _run(
 
   try {
     final String? model = await noteModelId(container);
-    // Another account's model, by now.
-    if (container.read(apiServiceProvider)?.serverConfig.id !=
-        api.serverConfig.id) {
+    // Another account's model, by now, or a client that is closed.
+    if (!identical(container.read(apiServiceProvider), api)) {
       return const NoteAiResult(NoteAiOutcome.unavailable);
     }
     if (model == null) return const NoteAiResult(NoteAiOutcome.noModel);
