@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cupertino_native_better/cupertino_native_better.dart'
+    show PlatformVersion;
 import 'package:flutter/rendering.dart' show RenderUiKitView;
 import 'package:material_ui/material_ui.dart';
 
@@ -41,12 +43,14 @@ class NoticePane extends StatelessWidget {
         ],
       ),
     );
-    return glass ? ShownWithNativeView(child: pane) : pane;
+    final comes = glass && PlatformVersion.shouldUseNativeControls;
+    return comes ? ShownWithNativeView(child: pane) : pane;
   }
 }
 
 /// Draws [child] from the frame the native view in it is there: UIKit makes one
-/// some frames after Flutter asks for it. A screen reader has it at once.
+/// some frames after Flutter asks for it. Until then touches go to what is behind it,
+/// while a screen reader has it at once.
 class ShownWithNativeView extends StatefulWidget {
   const ShownWithNativeView({super.key, required this.child});
 
@@ -99,9 +103,12 @@ class _ShownWithNativeViewState extends State<ShownWithNativeView> {
   }
 
   @override
-  Widget build(BuildContext context) => Opacity(
-    opacity: _shown ? 1 : 0,
-    alwaysIncludeSemantics: true,
-    child: widget.child,
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: !_shown,
+    child: Opacity(
+      opacity: _shown ? 1 : 0,
+      alwaysIncludeSemantics: true,
+      child: widget.child,
+    ),
   );
 }
