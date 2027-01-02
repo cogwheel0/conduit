@@ -44,7 +44,6 @@ jobs:
       android: ${{ steps.diff.outputs.android }}
       daemon: ${{ steps.diff.outputs.daemon }}
       daemon_platform: ${{ steps.diff.outputs.daemon_platform }}
-      web_safety: ${{ steps.diff.outputs.web_safety }}
       localization: ${{ steps.diff.outputs.localization }}
       server_plugins: ${{ steps.diff.outputs.server_plugins }}
       relay: ${{ steps.diff.outputs.relay }}
@@ -89,7 +88,6 @@ jobs:
             echo "android=$(touches android native/THIRD_PARTY_NOTICES.md tool/native_licenses.dart native/tailscale pigeons third_party .gitmodules pubspec.yaml pubspec.lock push/test-vectors .github/actions/build-runner-cache)"
             echo "daemon=$(touches apps/daemon packages/conduit_core/lib packages/conduit_core/pubspec.yaml packages/conduit_core/build.yaml packages/conduit_services/lib packages/conduit_services/pubspec.yaml packages/conduit_protocol/lib packages/conduit_protocol/pubspec.yaml packages/conduit_protocol/build.yaml packages/conduit_markdown/lib packages/conduit_markdown/pubspec.yaml packages/conduit_ddgs/lib packages/conduit_ddgs/pubspec.yaml third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
             echo "daemon_platform=$(touches apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
-            echo "web_safety=$(touches packages lib ':(exclude)lib/l10n' ios/Runner third_party .gitmodules pubspec.yaml pubspec.lock tool/check_package_boundaries.dart)"
             echo "localization=$(touches lib/l10n ios/ConduitStrings 'ios/Runner/*.lproj/Localizable.strings' 'ios/Runner/*.lproj/AppShortcuts.strings' android/app/src/main/res packages/conduit_core/lib/l10n tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart tool/generate_ios_app_strings.dart tool/generate_android_strings.dart tool/generate_core_strings.dart tool/src/arb_messages.dart l10n.yaml)"
             echo "server_plugins=$(touches server-plugins push assets/server_plugins packages/conduit_core/test/fixtures/question_mentions.json)"
             echo "relay=$(touches relay push)"
@@ -105,8 +103,8 @@ jobs:
 
   # Whether main's newest commit was tested, by the entry `main-result` leaves
   # in the cache, which only main's own runs can. One that failed stays red
-  # here until a newer commit is tested, or its failed jobs are run again and
-  # pass. A lost entry costs one more run.
+  # here until a newer commit is tested, or its failed jobs, or all by hand on
+  # main, are run again and pass. A lost entry costs one more run.
   main-due:
     name: Main due
     runs-on: ubuntu-latest
@@ -136,7 +134,7 @@ jobs:
               echo "due=false" >> "$GITHUB_OUTPUT"
               ;;
             "ci-main-$GITHUB_SHA-failed"*)
-              echo "::error::Main's newest commit failed in an earlier scheduled run of CI, and nothing newer was merged."
+              echo "::error::Main's newest commit failed when it was tested, and nothing newer was merged. In the run of CI that tested it (the last one that ran every job), choose 'Re-run failed jobs', or start CI by hand on main, or merge what cures it."
               exit 1
               ;;
             *)
@@ -461,7 +459,8 @@ jobs:
     name: Dart packages
     needs: [changes, main-due]
     if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.main-due.outputs.due == 'true') && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false' || needs.changes.outputs.full == 'true') }}
-    runs-on: ubuntu-latest
+    # Not the latest: the daemon below is built and started on the older system.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -550,6 +549,21 @@ jobs:
         if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
         run: dart tool/run_test_shards.dart --package=apps/daemon --shards=4 -j 4 ${{ github.event_name != 'pull_request' && '--file-reporter=json:$RUNNER_TEMP/results-conduitd.json' || '' }}
         timeout-minutes: 15
+      # The desktop sidecar on Linux, as the two jobs below build and start it on
+      # macOS and Windows. Here, as all it needs is set up; also after a failed
+      # test, and never beside one: they share the sqlite3 library.
+      - name: Build conduitd
+        id: conduitd
+        if: ${{ !cancelled() && steps.codegen.outcome == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon != 'false') }}
+        working-directory: apps/daemon
+        run: dart build cli
+      - name: Smoke-test conduitd
+        if: ${{ !cancelled() && steps.conduitd.outcome == 'success' }}
+        working-directory: apps/daemon
+        shell: bash
+        run: |
+          binary=$(ls build/cli/*/bundle/bin/conduitd)
+          dart run tool/smoke.dart "$binary"
       # In the runs on main, each test's name and outcome, and nothing else,
       # for tool/known_failures.dart. Neither step can fail the job.
       - name: Record test results
@@ -574,8 +588,9 @@ jobs:
           retention-days: 30
 
   # The desktop sidecar ships as a native binary built per platform
-  # (`dart build cli`; it does not cross-compile). On PRs, Linux checks every
-  # pure-Dart library dependency change, while macOS and Windows run when
+  # (`dart build cli`; it does not cross-compile). On PRs, Linux (in the
+  # Dart packages job) checks every pure-Dart library dependency change,
+  # while macOS and Windows run when
   # `apps/daemon/`, `third_party/`, or pubspecs change (and in the runs on
   # main and on a `full-ci` PR).
   daemon-macos:
@@ -620,48 +635,6 @@ jobs:
           mode: save
           scope: packages
           primary-key: ${{ steps.codegen-cache.outputs.cache-primary-key }}
-      - name: Build conduitd
-        working-directory: apps/daemon
-        run: dart build cli
-      - name: Smoke-test conduitd
-        working-directory: apps/daemon
-        shell: bash
-        run: |
-          binary=$(ls build/cli/*/bundle/bin/conduitd)
-          dart run tool/smoke.dart "$binary"
-
-  daemon-linux:
-    name: Desktop daemon (Linux build + smoke)
-    needs: [changes, main-due]
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.main-due.outputs.due == 'true') && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon != 'false') }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      # Only the third_party/ submodules, as in the mobile job.
-      - name: Fetch third_party submodules
-        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: 'stable'
-          pub-cache: true
-      - run: flutter pub get
-      # Before anything runs the build hooks, as in the mobile job.
-      - uses: ./.github/actions/sqlite3-library
-      - uses: ./.github/actions/build-runner-cache
-        with:
-          mode: restore
-          scope: packages
-      # The daemon compiles against the core's and the protocol's generated
-      # code; the app's is not needed.
-      - parallel:
-          - name: Generate code (conduit_core)
-            working-directory: packages/conduit_core
-            run: dart run build_runner build
-          - name: Generate code (conduit_protocol)
-            working-directory: packages/conduit_protocol
-            run: dart run build_runner build
       - name: Build conduitd
         working-directory: apps/daemon
         run: dart build cli
@@ -728,18 +701,22 @@ jobs:
           binary=$(ls build/cli/*/bundle/bin/conduitd*)
           dart run tool/smoke.dart "$binary"
 
-  # The web-safe packages must survive dart2js, and must not be
-  # able to reach dio, drift or conduit_core. Both are cheap to check and
-  # expensive to discover late.
+  # Checks that read the whole tree, so they run on every pull request
+  # whatever it changed. They need the workspace's packages and no codegen.
+  # main requires this job by its name.
+  #
+  # The web-safe packages must survive dart2js, and must not be able to reach
+  # dio, drift or conduit_core: cheap to check, expensive to discover late.
   web-safety:
     name: Web-safe packages
-    needs: [changes, main-due]
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.main-due.outputs.due == 'true') && (github.event_name != 'pull_request' || needs.changes.outputs.web_safety != 'false' || needs.changes.outputs.full == 'true') }}
+    needs: main-due
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.main-due.outputs.due == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
       # Only the third_party/ submodules, as in the mobile job.
       - name: Fetch third_party submodules
         run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
@@ -747,17 +724,28 @@ jobs:
         with:
           channel: 'stable'
           pub-cache: true
-      - run: flutter pub get
+      - id: packages
+        run: flutter pub get
+      # Each of these says what it finds, whatever the one before found.
       - name: Check package boundaries
         run: dart tool/check_package_boundaries.dart
       # conduit_markdown is meant for a web renderer too: compile it and
       # actually run it, rather than trusting the grep.
       - name: Compile markdown package to JS
+        id: markdown
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
         working-directory: packages/conduit_markdown
         run: dart compile js -o build/web_safety_check.js test/web_safety_check.dart
       - name: Run markdown web-safety check under Node
+        if: ${{ !cancelled() && steps.markdown.outcome == 'success' }}
         working-directory: packages/conduit_markdown
         run: node build/web_safety_check.js
+      - name: Enforce the file length cap
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        run: dart tool/file_length_check.dart --base-ref "${{ github.event_name != 'pull_request' && needs.main-due.outputs.since || 'HEAD^1' }}"
+      - name: Enforce native screen styling
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        run: dart tool/native_styling_lint.dart --base-ref "${{ github.event_name != 'pull_request' && needs.main-due.outputs.since || 'HEAD^1' }}"
 
   localization:
     name: Localization
@@ -802,32 +790,6 @@ jobs:
             echo "::error::packages/conduit_core/lib/l10n/core_strings.dart is stale or a listed key is missing: run 'dart tool/generate_core_strings.dart' and commit what it writes."
             exit 1
           }
-
-  # Checks that read the whole tree, so they run on every pull request
-  # whatever it changed. They need the workspace's packages and no codegen.
-  source-rules:
-    name: Source rules
-    needs: main-due
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.main-due.outputs.due == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          channel: 'stable'
-          pub-cache: true
-      # pub get resolves path dependencies under these two submodules.
-      - name: Fetch third_party submodules
-        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-      - run: flutter pub get
-      - name: Enforce the file length cap
-        run: dart tool/file_length_check.dart --base-ref "${{ github.event_name != 'pull_request' && needs.main-due.outputs.since || 'HEAD^1' }}"
-      - name: Enforce native screen styling
-        if: ${{ !cancelled() }}
-        run: dart tool/native_styling_lint.dart --base-ref "${{ github.event_name != 'pull_request' && needs.main-due.outputs.since || 'HEAD^1' }}"
 
   # The Python half of push notifications: the shared Web Push library, the
   # Open WebUI function and the Hermes plugin. Uses the runner's Python.
@@ -977,30 +939,33 @@ jobs:
     name: Main result
     needs:
       - main-due
+      - gradle-cache-due
       - computer-viewer
       - mobile
       - android
       - packages
       - daemon-macos
-      - daemon-linux
       - daemon-windows
       - web-safety
       - localization
-      - source-rules
       - server-plugins
       - relay
       - swift
       - tailscale-native
-    if: ${{ !cancelled() && needs.main-due.outputs.due == 'true' }}
+    if: ${{ !cancelled() && (needs.main-due.outputs.due == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - id: result
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
           result=passed
-          for job in $RESULTS; do
+          # Only a scheduled run asks what is due.
+          asks='[]'
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then asks='["main-due", "gradle-cache-due"]'; fi
+          results="$(jq -r --argjson asks "$asks" 'del(.[$asks[]]) | .[].result' <<< "$NEEDS")"
+          for job in $results; do
             case "$job" in
               success) ;;
               failure) result=failed ;;

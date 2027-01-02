@@ -328,7 +328,7 @@ Future<({List<MainRun> runs, int unreadable})> fetchMainRuns() async {
   if (newest.isEmpty) {
     throw const NoData(
       'No main run has uploaded test results yet (CI tests main every two '
-      'hours).',
+      'hours, when something was merged).',
     );
   }
 
