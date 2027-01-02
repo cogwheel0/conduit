@@ -29,7 +29,8 @@ const int kMaxHermesThoughtCharacters = 65536;
 
 /// Keeps what an answer's agent thinks while it streams, and puts each thought
 /// into the message once it is over: before the words, the tool or the end that
-/// follows it. Until then the answer's status says that it thinks.
+/// follows it. Until then the answer's status says that it thinks. It also puts
+/// there where each step of the answer ends.
 final class HermesThoughtRecorder {
   HermesThoughtRecorder({
     required Iterable<String> sensitiveValues,
@@ -44,8 +45,11 @@ final class HermesThoughtRecorder {
   var _kept = 0;
   var _full = false;
 
+  final _steps = <int>[];
+
   /// How much of the answer's text there is: where the open thought stands.
   var _written = 0;
+  var _saidSomething = false;
 
   void think(String text) {
     // A little more than is kept: enough to see a secret at the limit whole,
@@ -60,7 +64,23 @@ final class HermesThoughtRecorder {
     _open.write(takeUtf16Prefix(text, max(room, 0)));
   }
 
-  void wrote(String text) => _written += text.length;
+  void wrote(String text) {
+    _written += text.length;
+    _saidSomething = _saidSomething || text.trim().isNotEmpty;
+  }
+
+  /// A tool is done: the step that led to it is over, and what Hermes writes
+  /// next begins the one after it. A step without words has no end of its own.
+  void endStep() {
+    if (!_saidSomething) return;
+    _saidSomething = false;
+    _steps.add(_written);
+    _updateMessage(
+      (message) => message.copyWith(
+        metadata: withHermesSteps(message.metadata, _steps),
+      ),
+    );
+  }
 
   /// Ends the open thought. Returns whether there was one.
   bool settle() {
@@ -158,29 +178,83 @@ Map<String, dynamic> withHermesThoughts(
     ],
 };
 
+/// Metadata key of where the steps of a Hermes answer end: a list of places in
+/// the message's own text, each behind the words that led to a tool.
+///
+/// Hermes stores each step as a message of its own, and so a page draws each as
+/// a text of its own (`HermesAnswerPieces`) while they are one message here.
+const String kHermesStepsKey = 'hermesSteps';
+
+/// The places [metadata] holds ([kHermesStepsKey]), in their order.
+List<int> hermesStepsOf(Map<String, dynamic>? metadata) => [
+  if (metadata?[kHermesStepsKey] case final List<dynamic> stored)
+    for (final at in stored)
+      if (at is int && at > 0) at,
+];
+
+/// [metadata] with [steps] in place of those it holds.
+Map<String, dynamic> withHermesSteps(
+  Map<String, dynamic>? metadata,
+  Iterable<int> steps,
+) => {
+  for (final MapEntry(:key, :value) in (metadata ?? const {}).entries)
+    if (key != kHermesStepsKey) key: value,
+  if (steps.isNotEmpty) kHermesStepsKey: [...steps],
+};
+
+/// [metadata] with the thoughts and the steps that [other] has.
+Map<String, dynamic> withHermesPlacesOf(
+  Map<String, dynamic>? metadata,
+  Map<String, dynamic>? other,
+) => withHermesSteps(
+  withHermesThoughts(metadata, hermesThoughtsOf(other)),
+  hermesStepsOf(other),
+);
+
 /// [message] with [content] in place of its text, as the end of an answer
-/// corrects what streamed, and each thought still before the words it led to.
+/// corrects what streamed: each thought still before the words it led to, and
+/// the end of each step that is still there.
 ChatMessage withCorrectedText(ChatMessage message, String content) {
   final thoughts = hermesThoughtsOf(message.metadata);
-  return message.copyWith(
-    content: content,
-    metadata: thoughts.isEmpty
-        ? message.metadata
-        : withHermesThoughts(
-            message.metadata,
-            _movedThoughts(thoughts, message.content, content),
-          ),
-  );
+  final steps = hermesStepsOf(message.metadata);
+  var metadata = message.metadata;
+  if (thoughts.isNotEmpty) {
+    metadata = withHermesThoughts(
+      metadata,
+      _movedThoughts(thoughts, message.content, content),
+    );
+  }
+  if (steps.isNotEmpty) {
+    metadata = withHermesSteps(
+      metadata,
+      _movedSteps(steps, message.content, content),
+    );
+  }
+  return message.copyWith(content: content, metadata: metadata);
 }
 
-/// [thoughts] of [before] at their places in [after]: where the text around a
-/// place is the same, else before the words that followed it, else before the
-/// paragraph it was in. Never inside a word.
-List<HermesThought> _movedThoughts(
-  List<HermesThought> thoughts,
-  String before,
-  String after,
-) {
+/// Those of [steps] of [before] whose place in [after] is sure: the text up to
+/// them is the same, or all that follows them.
+List<int> _movedSteps(List<int> steps, String before, String after) {
+  final (:start, :end) = _sameEnds(before, after);
+  final moved = <int>[];
+  for (final step in steps) {
+    final int at;
+    if (step <= start) {
+      at = step;
+    } else if (before.length - step <= end) {
+      at = after.length - (before.length - step);
+    } else {
+      continue;
+    }
+    if (at > (moved.lastOrNull ?? 0)) moved.add(at);
+  }
+  return moved;
+}
+
+/// How much two texts have in common at their start, and after that at their
+/// end.
+({int start, int end}) _sameEnds(String before, String after) {
   final shorter = min(before.length, after.length);
   var start = 0;
   while (start < shorter && before[start] == after[start]) {
@@ -191,6 +265,18 @@ List<HermesThought> _movedThoughts(
       before[before.length - 1 - end] == after[after.length - 1 - end]) {
     end++;
   }
+  return (start: start, end: end);
+}
+
+/// [thoughts] of [before] at their places in [after]: where the text around a
+/// place is the same, else before the words that followed it, else before the
+/// paragraph it was in. Never inside a word.
+List<HermesThought> _movedThoughts(
+  List<HermesThought> thoughts,
+  String before,
+  String after,
+) {
+  final (:start, :end) = _sameEnds(before, after);
   var from = 0;
   int moved(int at) {
     bool fits(int place) => place >= from && !_isInsideWord(after, place);
@@ -261,17 +347,21 @@ final RegExp _wordEnd = RegExp(r"[\p{L}\p{M}\p{N}_]['’]?$", unicode: true);
 final RegExp _wordStart = RegExp(r"^['’]?[\p{L}\p{M}\p{N}_]", unicode: true);
 
 /// The rows Hermes stored one answer's [steps] in as one answer: their words,
-/// and what was thought before each of them.
-({String content, List<HermesThought> thoughts}) joinHermesSteps(
-  List<ChatMessage> steps,
-) {
+/// and what was thought before each of them. `ends` are their places
+/// ([kHermesStepsKey]).
+({String content, List<HermesThought> thoughts, List<int> ends})
+joinHermesSteps(List<ChatMessage> steps) {
   final content = StringBuffer();
+  final ends = <int>[];
   final thoughts = <HermesThought>[];
   for (final step in steps) {
     final words = step.content.trim();
     final start = content.length;
     if (words.isNotEmpty) {
-      if (start > 0) content.write('\n\n');
+      if (start > 0) {
+        ends.add(start);
+        content.write('\n\n');
+      }
       content.write(words);
     }
     thoughts.addAll([
@@ -279,7 +369,7 @@ final RegExp _wordStart = RegExp(r"^['’]?[\p{L}\p{M}\p{N}_]", unicode: true);
         (at: start, text: thought.text),
     ]);
   }
-  return (content: content.toString(), thoughts: thoughts);
+  return (content: content.toString(), thoughts: thoughts, ends: ends);
 }
 
 /// What an answer by [model] in chat [chatId] says, and nothing of what was

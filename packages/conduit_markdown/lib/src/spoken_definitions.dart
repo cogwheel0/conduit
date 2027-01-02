@@ -169,9 +169,9 @@ typedef _Read = ({int name, int above, int lines});
   md.BlockParser parser,
   md.Node? Function() parse,
 ) {
-  final from = _position(parser);
+  final from = blockPosition(parser);
   final node = parse();
-  final to = _position(parser);
+  final to = blockPosition(parser);
   for (var i = from; i < to; i++) {
     final name = _number.firstMatch(parser.lines[i].content);
     if (name == null) continue;
@@ -184,7 +184,7 @@ typedef _Read = ({int name, int above, int lines});
 }
 
 /// Where [parser] stands, looked for from where it last stood.
-int _position(md.BlockParser parser) {
+int blockPosition(md.BlockParser parser) {
   if (parser.isDone) return parser.lines.length;
   var at = _last[parser] ?? 0;
   while (!identical(parser.lines[at], parser.current)) {
