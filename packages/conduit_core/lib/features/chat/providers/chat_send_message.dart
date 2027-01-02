@@ -1142,6 +1142,10 @@ Future<void> _sendMessageInternal(
     }
   }
 
+  // A Stop from here on stays with this send, which then asks for nothing. One that
+  // admission passed on may have been stopped there.
+  final sending = reviewerMode ? null : sendHandle._beginSending(api);
+
   // Now do async work in parallel: user settings + server file info
   String? userSystemPrompt;
   _TurnUserSettings? turnUserSettings;
@@ -1242,6 +1246,7 @@ Future<void> _sendMessageInternal(
   // Left meanwhile, its chat is not the one read here: a temporary message
   // would start a stored chat, or go into the one opened since.
   _requireChatStillOpen(ref, sendMutationOwner);
+  if (_leavesChatToNext(ref, sendHandle)) return;
 
   // Check if we need to create a new conversation first
   var activeConversation = ref.read(activeConversationProvider);
@@ -1250,6 +1255,10 @@ Future<void> _sendMessageInternal(
 
   if (activeConversation == null) {
     final pendingFolderId = _folderIdNow(ref, newChatFolderId);
+    // Messages that were stopped before there was a chat for them.
+    final earlier = (ref.read(chatMessagesProvider) as List<ChatMessage>)
+        .takeWhile((message) => message.id != userMessageId)
+        .toList();
     if (startsTemporary || _chatsAreKeptTemporary(ref)) {
       // Temporary chat: use local ID, skip server creation entirely. The id
       // names the socket session the request below is sent from, so on Open
@@ -1266,6 +1275,7 @@ Future<void> _sendMessageInternal(
           'The conversation changed while preparing the message.',
         );
       }
+      if (_leavesChatToNext(ref, sendHandle)) return;
       mintedTemporaryChat = true;
       final minted = Conversation(
         id: newTemporaryChatId(socketSessionId),
@@ -1273,7 +1283,7 @@ Future<void> _sendMessageInternal(
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         model: selectedModel.id,
-        messages: [userMessage, assistantPlaceholder],
+        messages: [...earlier, userMessage, assistantPlaceholder],
         // Not listed there: this chat is in no list. Its requests name the
         // folder, and Save Chat files it there, as in Open WebUI.
         folderId: pendingFolderId,
@@ -1300,7 +1310,7 @@ Future<void> _sendMessageInternal(
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         model: selectedModel.id,
-        messages: [userMessage, assistantPlaceholder],
+        messages: [...earlier, userMessage, assistantPlaceholder],
         folderId: pendingFolderId,
         chatParams: draftChatParamsAtSendStart,
       );
@@ -1330,7 +1340,7 @@ Future<void> _sendMessageInternal(
           );
           final serverConversation = await api.createConversation(
             title: kNewChatTitle,
-            messages: [lightweightMessage],
+            messages: [...earlier, lightweightMessage],
             model: serverModelId,
             folderId: pendingFolderId,
             chatParams: draftChatParamsAtSendStart.isEmpty
@@ -1499,6 +1509,8 @@ Future<void> _sendMessageInternal(
   String? sessionIdForBuffer;
   String? messageIdForBuffer;
   try {
+    // The chat is as a Stop finds it later, too: with this message in it.
+    sending?.requireNotStopped();
     final modelItem = _buildLocalModelItem(
       selectedModel,
       trustedDirectBinding: openWebUiDirectRoute?.binding,
@@ -1531,6 +1543,7 @@ Future<void> _sendMessageInternal(
         : activeOpenWebUiChatIdForMutation(ref, submittedOwner) != null;
 
     void requireOpenWebUiPreflightOwner() {
+      sending?.requireNotStopped();
       if (!ownsOpenWebUiPreflight()) {
         throw ChatSendNotSent(
           'The conversation changed while preparing the message.',
@@ -1737,7 +1750,8 @@ Future<void> _sendMessageInternal(
         .._emptyTray = clearSentContextAttachments
         .._beginStoring();
       Future<ChatCompletionSession> post(String? from) {
-        if (from != socketSessionId) {
+        if (from != sessionIdForBuffer ||
+            submittedOwner?.chatId != chatIdForBuffer) {
           followRenamedChat();
           startBuffering(from);
         }
@@ -1904,6 +1918,7 @@ Future<void> _sendMessageInternal(
     clearSentContextAttachments();
     return;
   } catch (e, st) {
+    sendHandle._endSending();
     // Clean up buffering on error
     DebugLogger.error(
       '_sendMessageInternal failed: $e',

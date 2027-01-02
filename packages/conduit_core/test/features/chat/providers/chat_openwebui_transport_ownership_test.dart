@@ -22,6 +22,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart' show ApiAuthSnapshot;
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/services/location_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/services/conversation_parsing.dart'
@@ -82,6 +83,7 @@ import '../../../support/connection_note.dart';
 import '../../../support/read_tap.dart';
 import '../../../support/reads_no_chat.dart';
 
+part 'chat_stop_before_request_cases.dart';
 part 'chat_temporary_session_cases.dart';
 
 class _SeededActive extends ActiveConversationNotifier {
@@ -341,6 +343,9 @@ class _WireCompletionApi extends ApiService implements _AssistantIdSource {
   /// Every path the server was asked for, in order.
   final List<String> paths = [];
 
+  /// Runs as the server is asked for a path.
+  void Function(String path)? onAsked;
+
   /// What the server says about its code interpreter, as `/api/config` does for
   /// a signed-in account, and about the account's permission for it.
   Map<String, dynamic> configBody = _interpreterConfig();
@@ -376,6 +381,9 @@ class _WireCompletionApi extends ApiService implements _AssistantIdSource {
   /// it doesn't have ([heldTemporaryChats]) only from the one in its id.
   Set<String>? liveSessions;
   final Set<String> heldTemporaryChats = {};
+
+  /// Runs as that refusal has been read, before its end is.
+  void Function()? onRefusalRead;
 
   /// Runs as it refuses one.
   void Function()? onTemporaryRefused;
@@ -446,6 +454,7 @@ class _WireAdapter implements HttpClientAdapter {
     Future<void>? cancelOnError,
   ) async {
     api.paths.add(options.path);
+    api.onAsked?.call(options.path);
     api.credentials.add((
       path: options.path,
       authorization: options.headers['Authorization'] as String?,
@@ -517,6 +526,23 @@ class _WireAdapter implements HttpClientAdapter {
           jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
         );
         if (!api._takesTemporaryChat(api.sentBody)) {
+          if (api.onRefusalRead case final read?) {
+            final body = utf8.encode(
+              jsonEncode({'detail': TemporaryChatUnavailable.serverDetail}),
+            );
+            return ResponseBody(
+              () async* {
+                await pumpEventQueue();
+                yield body.sublist(0, 9);
+                read();
+                yield body.sublist(9);
+              }(),
+              404,
+              headers: {
+                Headers.contentTypeHeader: ['application/json'],
+              },
+            );
+          }
           return _json(const <String, dynamic>{
             'detail': TemporaryChatUnavailable.serverDetail,
           }, status: 404);
@@ -1543,6 +1569,9 @@ class _WireSocket extends SocketService {
   /// Holds each connection attempt until completed, when set.
   Completer<void>? hold;
 
+  /// Runs as a connection is waited for, with how often one was.
+  void Function(int attempt)? onConnectAsked;
+
   /// How the server answers a sign-in asked for once more, by the session.
   bool? Function(String session)? signsIn;
 
@@ -1550,12 +1579,23 @@ class _WireSocket extends SocketService {
   String? anew;
   Duration anewTakes = Duration.zero;
   var madeAnew = 0;
+
+  /// The connection comes back by itself, then as [anew].
+  var comesBack = false;
+
+  /// The chat and the session that events are kept for.
+  (String, String?)? buffered;
+
+  @override
+  void startBuffering(String chatId, {String? sessionId, String? messageId}) =>
+      buffered = (chatId, sessionId);
+
   var atWork = false;
 
   @override
   bool get isAtWorkForServer => atWork;
 
-  void replaceWith(String session) => _session = session;
+  void replaceWith(String? session) => _session = session;
 
   @override
   Future<bool?> confirmSignIn({
@@ -1580,8 +1620,9 @@ class _WireSocket extends SocketService {
     Duration timeout = const Duration(seconds: 2),
   }) async {
     if (_session == null) _attempts++;
+    onConnectAsked?.call(_attempts);
     await hold?.future;
-    if (madeAnew > 0 && timeout >= anewTakes) _session ??= anew;
+    if ((madeAnew > 0 || comesBack) && timeout >= anewTakes) _session ??= anew;
     if (_session == null && connectAs != null && _attempts >= connectOnAttempt) {
       _session = connectAs;
     }
@@ -1669,6 +1710,7 @@ void main() {
   });
 
   _temporaryChatSessionTests(() => db);
+  _stopBeforeRequestTests(() => db);
 
   group('a saved chat names only a socket session that is live', () {
     // Issue #848: Open WebUI streams a saved chat's reply to the socket
@@ -15350,6 +15392,7 @@ final class _OpenApiHost {
   _OpenApiHost._(this._server, this.title) {
     _server.listen((request) {
       authorizations.add(request.headers.value('authorization'));
+      onAsked?.call();
       request.response
         ..headers.contentType = ContentType.json
         ..write(
@@ -15377,6 +15420,9 @@ final class _OpenApiHost {
     await HttpServer.bind(InternetAddress.loopbackIPv4, 0),
     title,
   );
+
+  /// Runs as its tools are asked for.
+  void Function()? onAsked;
 
   final HttpServer _server;
   final String title;
@@ -15499,9 +15545,10 @@ class _FanOutApi extends ApiService implements _AssistantIdSource {
   void Function(String messageId)? onBeginSend;
 
   @override
-  void beginSend(String messageId, {bool adopt = false}) {
-    super.beginSend(messageId, adopt: adopt);
+  SendUnderWay beginSend(String messageId, {bool adopt = false}) {
+    final sending = super.beginSend(messageId, adopt: adopt);
     onBeginSend?.call(messageId);
+    return sending;
   }
 
   /// When set, an attached file's info is answered only once this completes,

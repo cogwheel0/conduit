@@ -1666,7 +1666,8 @@ Future<void> regenerateMessage(
       regenerationPlaceholderForAttempt._beginStoring();
       // Use transport-aware session dispatch
       Future<ChatCompletionSession> post(String? from) {
-        if (from != socketSessionId) {
+        if (from != bufferedSession ||
+            regenerationOwner.chatId != bufferedChatId) {
           stopBuffering();
           bufferedChatId = regenerationOwner.chatId;
           bufferedSession = from;

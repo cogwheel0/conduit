@@ -1002,17 +1002,13 @@ Future<ChatCompletionSession> _postInTemporaryChat(
     return await post(session);
   } catch (error) {
     if (!_refusesTemporaryChat(error)) rethrow;
+    // Under way once more, until [post] takes it over with any Stop.
+    final sending = api.beginSend(messageId);
     void requireWanted() {
-      if (api.sendStopped(messageId)) {
-        throw ChatCompletionStopped(
-          RequestOptions(path: '/api/chat/completions'),
-        );
-      }
+      sending.requireNotStopped();
       require();
     }
 
-    // Under way once more, until [post] takes it over with any Stop.
-    api.beginSend(messageId);
     try {
       final String? again;
       try {
@@ -1033,7 +1029,7 @@ Future<ChatCompletionSession> _postInTemporaryChat(
         );
         requireWanted();
       } catch (_) {
-        api.endSend(messageId);
+        api.endSend(messageId, only: sending);
         rethrow;
       }
       return await post(again);
@@ -1053,24 +1049,31 @@ Future<ChatCompletionSession> _postInTemporaryChat(
 Future<String?> _signedInSocketSessionId(SocketService? socket) async {
   if (socket == null) return null;
   final spent = clock.stopwatch()..start();
-  final first = await _ensureConnectedSocketSessionId(socket);
+  Duration left() => _signInAgainLasts - spent.elapsed;
+  Duration forAnswer(Duration most) => left() < _signInAnswerLeast
+      ? _signInAnswerLeast
+      : left() < most
+      ? left()
+      : most;
+  final first = await _ensureConnectedSocketSessionId(socket, timeout: left());
   if (first == null) return null;
-  final taken = await socket.confirmSignIn();
+  final taken = await socket.confirmSignIn(
+    timeout: forAnswer(const Duration(seconds: 3)),
+  );
   final now = _connectedSocketSessionId(socket);
   if (taken == true && now == first) return first;
-  if (taken == false) return null;
+  if (taken == false || left() <= Duration.zero) return null;
   if (now == first) {
     if (socket.isAtWorkForServer) return null;
     await socket.connect(force: true);
   }
   final second = await _ensureConnectedSocketSessionId(
     socket,
-    timeout: _signInAgainLasts - spent.elapsed,
+    timeout: left(),
   );
   if (second == null) return null;
-  final left = _signInAgainLasts - spent.elapsed;
   final takenNow = await socket.confirmSignIn(
-    timeout: left > _signInAnswerLeast ? left : _signInAnswerLeast,
+    timeout: forAnswer(_signInAgainLasts),
   );
   return takenNow == true && _connectedSocketSessionId(socket) == second
       ? second

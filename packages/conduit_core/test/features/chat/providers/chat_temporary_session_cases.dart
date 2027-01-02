@@ -150,6 +150,20 @@ void _temporaryChatSessionTests(AppDatabase Function() db) {
               ..signsIn = (session) => session == 'socket-b' ? true : null;
           },
         ),
+        (
+          'the connection was known to be gone, and is slow to come back',
+          'socket-b',
+          () {
+            api
+              ..liveSessions = {'socket-b'}
+              ..onTemporaryRefused = () => socket.replaceWith(null);
+            socket
+              ..comesBack = true
+              ..anew = 'socket-b'
+              ..anewTakes = const Duration(seconds: 5)
+              ..signsIn = (_) => true;
+          },
+        ),
       ]) {
         test('the first message goes out once more: $what', () async {
           order();
@@ -164,6 +178,7 @@ void _temporaryChatSessionTests(AppDatabase Function() db) {
               .deepEquals(['user', 'assistant']);
           check(answer().error).isNull();
           check(api.resumes).isEmpty();
+          check(socket.buffered).equals((chatId, session));
         });
       }
 
@@ -253,6 +268,57 @@ void _temporaryChatSessionTests(AppDatabase Function() db) {
             .equals(TemporaryChatUnavailable.userMessage);
       });
     });
+
+    for (final regenerated in [false, true]) {
+      test('${regenerated ? 'an answer asked for again' : 'a message'} is followed '
+          'where its chat is renamed for the session it was sent from', () async {
+        const earlierId = 'local:socket-a:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';
+        final earlier = [
+          _user('earlier-user', 'first question'),
+          _streamingAssistant('earlier-answer', 'first answer').copyWith(
+            isStreaming: false,
+          ),
+        ];
+        final api = _WireCompletionApi()
+          ..liveSessions = {'socket-b'}
+          // The server can't say yet whether it has the chat.
+          ..resumeStatus = 500;
+        api.onTemporaryRefused = () => api.resumeStatus = 404;
+        final socket = _WireSocket(session: 'socket-b')..signsIn = (_) => true;
+        final container = _container(
+          db: db(),
+          active: Conversation(
+            id: earlierId,
+            title: 'New Chat',
+            createdAt: DateTime.utc(2026, 7, 13),
+            updatedAt: DateTime.utc(2026, 7, 13),
+            messages: earlier,
+          ),
+          messages: earlier,
+          api: api,
+          syncEngine: _PersistingSyncEngine(db(), api),
+          socket: socket,
+          extraOverrides: [
+            temporaryChatNeedsSocketProvider.overrideWithValue(true),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(temporaryChatEnabledProvider, (_, _) {});
+        container.read(temporaryChatEnabledProvider.notifier).set(true);
+        await (regenerated
+            ? regenerateMessage(container, 'first question', null)
+            : sendMessageWithContainer(container, 'hello', null));
+
+        check([for (final body in api.completionBodies) body['session_id']])
+            .deepEquals(['socket-b', 'socket-b']);
+        check(api.completionBodies.first['chat_id']).equals(earlierId);
+        final chatId = api.sentBody['chat_id'] as String;
+        check(chatId).startsWith('local:socket-b:');
+        check(container.read(activeConversationProvider)!.id).equals(chatId);
+        check(socket.buffered).equals((chatId, 'socket-b'));
+        check(container.read(chatMessagesProvider).last.error).isNull();
+      });
+    }
 
     group('a chat named for an earlier session', () {
       const earlierId = 'local:socket-a:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10';

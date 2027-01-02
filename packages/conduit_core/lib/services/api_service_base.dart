@@ -1707,7 +1707,7 @@ abstract class _ApiServiceBase {
 
   // The sends under way whose completion request is not registered yet, by
   // answer id, and whether a Stop has reached each ([beginSend]).
-  final Map<String, bool> _sendsUnderWay = {};
+  final Map<String, SendUnderWay> _sendsUnderWay = {};
 
   /// The messages going out, which the sync lets pass.
   final sendsAhead = SendsAhead();
