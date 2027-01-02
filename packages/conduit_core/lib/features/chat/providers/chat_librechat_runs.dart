@@ -518,7 +518,11 @@ Stream<LibreChatTurnUpdate> _startLibreChatTurn(
           run._stopped.future,
         ]);
       }
-      if (run._stopRequested) return;
+      if (run._stopRequested) {
+        // Each start was answered with a "not yet", so the server has none of them.
+        run._overThere = true;
+        return;
+      }
     }
   }
 }

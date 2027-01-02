@@ -284,7 +284,15 @@ void main() {
       stopWait = const Duration(seconds: 8);
       realWaits = true;
       fakeAsync((async) {
-        void stop() => container.read(stopGenerationProvider)();
+        final said = <bool?>[];
+        void stop() => unawaited(
+          // As a call's cancel, which is told what came of it.
+          container
+              .read(stopOneAnswerProvider)(
+                container.read(chatMessagesProvider).last.id,
+              )
+              .then(said.add),
+        );
         var starts = 0;
         fake.on('POST', '/api/agents/chat/([^/]+)', (request, match) {
           starts++;
@@ -309,6 +317,8 @@ void main() {
           async.elapse(Duration.zero);
         }
         check(over).isTrue();
+        // The server never had it, so nobody writes it.
+        check(said).deepEquals([true]);
         check(container.read(chatMessagesProvider).last.isStreaming).isFalse();
         check(waits).length.equals(onItsWay ? 0 : 1);
         async.elapse(const Duration(hours: 1));
