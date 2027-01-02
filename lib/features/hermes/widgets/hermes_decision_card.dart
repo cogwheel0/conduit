@@ -1,4 +1,5 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/label_over.dart';
 
 import 'dart:convert';
 
@@ -255,19 +256,22 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
               ),
               const SizedBox(height: Spacing.sm),
             ],
-            TextField(
-              magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-              controller: _controller,
-              obscureText: _sensitive,
-              enableSuggestions: !_sensitive,
-              autocorrect: !_sensitive,
-              enableIMEPersonalizedLearning: !_sensitive,
-              decoration: InputDecoration(
-                labelText: _sensitive
-                    ? l10n.hermesSensitiveResponse
-                    : l10n.hermesResponse,
+            LabelOver(
+              label: _sensitive
+                  ? l10n.hermesSensitiveResponse
+                  : l10n.hermesResponse,
+              builder: (label) => TextField(
+                magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+                controller: _controller,
+                obscureText: _sensitive,
+                enableSuggestions: !_sensitive,
+                autocorrect: !_sensitive,
+                enableIMEPersonalizedLearning: !_sensitive,
+                decoration: InputDecoration(
+                  labelText: label,
+                ),
+                onSubmitted: (_) => _submit(_controller.text),
               ),
-              onSubmitted: (_) => _submit(_controller.text),
             ),
           ],
         ],

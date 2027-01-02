@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/label_over.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
@@ -218,23 +219,26 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
           ),
         if (question.allowOther) ...[
           const SizedBox(height: Spacing.xs),
-          TextField(
-            magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-            key: ValueKey('openwebui-other-${question.id}'),
-            controller: _otherControllers[question.id],
-            enabled: !_busy,
-            maxLength: 500,
-            minLines: 1,
-            maxLines: 3,
-            decoration: InputDecoration(
-              labelText: l10n.openWebUiPromptOther,
-              hintText: l10n.openWebUiPromptAnswerHint,
-              counterText: '',
-              isDense: true,
-              border: const OutlineInputBorder(),
+          LabelOver(
+            label: l10n.openWebUiPromptOther,
+            builder: (label) => TextField(
+              magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+              key: ValueKey('openwebui-other-${question.id}'),
+              controller: _otherControllers[question.id],
+              enabled: !_busy,
+              maxLength: 500,
+              minLines: 1,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: label,
+                hintText: l10n.openWebUiPromptAnswerHint,
+                counterText: '',
+                isDense: true,
+                border: const OutlineInputBorder(),
+              ),
+              onTap: () => _selectOther(question),
+              onChanged: (value) => _updateOther(question, value),
             ),
-            onTap: () => _selectOther(question),
-            onChanged: (value) => _updateOther(question, value),
           ),
         ],
       ],

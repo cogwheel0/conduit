@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/label_over.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../../shared/theme/conduit_input_styles.dart';
@@ -2616,6 +2617,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             return ThemedDialogs.buildBase(
               context: innerContext,
               title: l10n.webPage,
+              scrollable: true,
               content: SizedBox(
                 width: 400,
                 child: Column(
@@ -2627,20 +2629,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       style: Theme.of(innerContext).textTheme.bodySmall,
                     ),
                     const SizedBox(height: 12),
-                    AdaptiveTextField(
-                      placeholder: 'https://example.com/article',
-                      decoration: innerContext.conduitInputStyles
-                          .standard(
-                            hint: 'https://example.com/article',
-                            error: errorText,
-                          )
-                          .copyWith(labelText: l10n.webpageUrlLabel),
-                      onChanged: (value) {
-                        url = value;
-                        if (errorText != null) setError(null);
-                      },
-                      autofocus: true,
-                      keyboardType: TextInputType.url,
+                    LabelOver(
+                      label: l10n.webpageUrlLabel,
+                      onIOS: false,
+                      builder: (label) => AdaptiveTextField(
+                        placeholder: 'https://example.com/article',
+                        decoration: innerContext.conduitInputStyles
+                            .standard(
+                              hint: 'https://example.com/article',
+                              error: errorText,
+                            )
+                            .copyWith(labelText: label),
+                        onChanged: (value) {
+                          url = value;
+                          if (errorText != null) setError(null);
+                        },
+                        autofocus: true,
+                        keyboardType: TextInputType.url,
+                      ),
                     ),
                   ],
                 ),

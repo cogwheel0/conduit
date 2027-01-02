@@ -2,6 +2,7 @@ import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/conduit_input_styles.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/label_over.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -48,18 +49,22 @@ class _FolderEmojiFieldState extends State<FolderEmojiField> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return AdaptiveTextField(
-      key: const ValueKey<String>('folder-emoji-field'),
-      controller: _typed,
-      autocorrect: false,
-      enableSuggestions: false,
-      inputFormatters: const [OneEmojiFormatter()],
-      placeholder: l10n.folderIconOther,
-      decoration: context.conduitInputStyles
-          .standard(hint: l10n.folderIconOtherHint)
-          .copyWith(labelText: l10n.folderIconOther),
-      onChanged: (emoji) =>
-          widget.onChanged(emoji.isEmpty ? null : folderIconForEmoji(emoji)),
+    return LabelOver(
+      label: l10n.folderIconOther,
+      onIOS: false,
+      builder: (label) => AdaptiveTextField(
+        key: const ValueKey<String>('folder-emoji-field'),
+        controller: _typed,
+        autocorrect: false,
+        enableSuggestions: false,
+        inputFormatters: const [OneEmojiFormatter()],
+        placeholder: l10n.folderIconOther,
+        decoration: context.conduitInputStyles
+            .standard(hint: l10n.folderIconOtherHint)
+            .copyWith(labelText: label),
+        onChanged: (emoji) =>
+            widget.onChanged(emoji.isEmpty ? null : folderIconForEmoji(emoji)),
+      ),
     );
   }
 }

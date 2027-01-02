@@ -15,6 +15,7 @@ import '../controllers/direct_mcp_server_editor.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/label_over.dart';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart'
     show nativeIosTextMagnifierConfiguration;
@@ -161,23 +162,29 @@ class _DirectMcpServerEditorPageState
                 children: [
                   Text(l10n.directMcpReachabilityHelp),
                   const SizedBox(height: 16),
-                  TextField(
-                    magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                    key: const ValueKey('direct-mcp-name'),
-                    controller: _editor.name,
-                    enabled: !_editor.busy,
-                    decoration: InputDecoration(labelText: l10n.directMcpName),
+                  LabelOver(
+                    label: l10n.directMcpName,
+                    builder: (label) => TextField(
+                      magnifierConfiguration:
+                          nativeIosTextMagnifierConfiguration,
+                      key: const ValueKey('direct-mcp-name'),
+                      controller: _editor.name,
+                      enabled: !_editor.busy,
+                      decoration: InputDecoration(labelText: label),
+                    ),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                    key: const ValueKey('direct-mcp-endpoint'),
-                    controller: _editor.endpoint,
-                    enabled: !_editor.busy && !oauthPending,
-                    keyboardType: TextInputType.url,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: l10n.directMcpEndpoint,
+                  LabelOver(
+                    label: l10n.directMcpEndpoint,
+                    builder: (label) => TextField(
+                      magnifierConfiguration:
+                          nativeIosTextMagnifierConfiguration,
+                      key: const ValueKey('direct-mcp-endpoint'),
+                      controller: _editor.endpoint,
+                      enabled: !_editor.busy && !oauthPending,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      decoration: InputDecoration(labelText: label),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -209,16 +216,17 @@ class _DirectMcpServerEditorPageState
                   ),
                   if (_editor.authMode == DirectMcpAuthMode.bearer) ...[
                     const SizedBox(height: 12),
-                    TextField(
-                      magnifierConfiguration:
-                          nativeIosTextMagnifierConfiguration,
-                      key: const ValueKey('direct-mcp-token'),
-                      controller: _editor.token,
-                      enabled: !_editor.busy,
-                      obscureText: true,
-                      autocorrect: false,
-                      decoration: InputDecoration(
-                        labelText: l10n.directMcpBearerToken,
+                    LabelOver(
+                      label: l10n.directMcpBearerToken,
+                      builder: (label) => TextField(
+                        magnifierConfiguration:
+                            nativeIosTextMagnifierConfiguration,
+                        key: const ValueKey('direct-mcp-token'),
+                        controller: _editor.token,
+                        enabled: !_editor.busy,
+                        obscureText: true,
+                        autocorrect: false,
+                        decoration: InputDecoration(labelText: label),
                       ),
                     ),
                   ],
@@ -262,17 +270,21 @@ class _DirectMcpServerEditorPageState
                     ],
                   ],
                   const SizedBox(height: 12),
-                  TextField(
-                    magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                    key: const ValueKey('direct-mcp-headers'),
-                    controller: _editor.headers,
-                    enabled: !_editor.busy,
-                    minLines: 2,
-                    maxLines: 5,
-                    autocorrect: false,
-                    decoration: InputDecoration(
-                      labelText: l10n.directMcpCustomHeaders,
-                      hintText: l10n.directMcpCustomHeadersHint,
+                  LabelOver(
+                    label: l10n.directMcpCustomHeaders,
+                    builder: (label) => TextField(
+                      magnifierConfiguration:
+                          nativeIosTextMagnifierConfiguration,
+                      key: const ValueKey('direct-mcp-headers'),
+                      controller: _editor.headers,
+                      enabled: !_editor.busy,
+                      minLines: 2,
+                      maxLines: 5,
+                      autocorrect: false,
+                      decoration: InputDecoration(
+                        labelText: label,
+                        hintText: l10n.directMcpCustomHeadersHint,
+                      ),
                     ),
                   ),
                   if (_editor.previous?.rememberedApprovals

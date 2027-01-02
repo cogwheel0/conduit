@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/label_over.dart';
 import 'package:conduit/shared/widgets/platform_ui/src/hint_lines.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1171,6 +1172,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
             return ThemedDialogs.buildBase(
               context: innerContext,
               title: l10n.webPage,
+              scrollable: true,
               content: SizedBox(
                 width: 400,
                 child: Column(
@@ -1182,22 +1184,26 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
                       style: Theme.of(innerContext).textTheme.bodySmall,
                     ),
                     const SizedBox(height: 12),
-                    AdaptiveTextField(
-                      placeholder: 'https://example.com/article',
-                      decoration: innerContext.conduitInputStyles
-                          .standard(
-                            hint: 'https://example.com/article',
-                            error: errorText,
-                          )
-                          .copyWith(labelText: l10n.webpageUrlLabel),
-                      onChanged: (value) {
-                        url = value;
-                        if (errorText != null) {
-                          setError(null);
-                        }
-                      },
-                      autofocus: true,
-                      keyboardType: TextInputType.url,
+                    LabelOver(
+                      label: l10n.webpageUrlLabel,
+                      onIOS: false,
+                      builder: (label) => AdaptiveTextField(
+                        placeholder: 'https://example.com/article',
+                        decoration: innerContext.conduitInputStyles
+                            .standard(
+                              hint: 'https://example.com/article',
+                              error: errorText,
+                            )
+                            .copyWith(labelText: label),
+                        onChanged: (value) {
+                          url = value;
+                          if (errorText != null) {
+                            setError(null);
+                          }
+                        },
+                        autofocus: true,
+                        keyboardType: TextInputType.url,
+                      ),
                     ),
                   ],
                 ),
@@ -1730,7 +1736,7 @@ String _extractFolderSystemPrompt(Folder folder) {
 
 InputDecoration _buildFolderFieldDecoration({
   required BuildContext context,
-  required String label,
+  required String? label,
   String? hint,
 }) {
   final theme = context.conduitTheme;
@@ -2002,32 +2008,31 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
               ),
               const SizedBox(width: Spacing.md),
               Expanded(
-                child: TextField(
-                  magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                  key: const ValueKey<String>('folder-edit-name-field'),
-                  controller: _nameController,
-                  maxLines: nameLines.maxLines,
-                  minLines: nameLines.minLines,
-                  keyboardType: nameLines.keyboardType,
-                  inputFormatters: nameLines.inputFormatters,
-                  textInputAction: TextInputAction.next,
-                  onChanged: (_) {
-                    if (_taken != null) setState(() => _taken = null);
-                  },
-                  decoration: _buildFolderFieldDecoration(
-                    context: context,
-                    label: l10n.folderName,
-                    hint: l10n.folderName,
-                  ).copyWith(
-                    errorText: _taken == null
-                        ? null
-                        : l10n.folderNameTaken(_taken!),
-                    errorMaxLines: 3,
-                    maintainHintSize: nameLines.maintainHintSize,
-                    // In the field the label is cut at the end of its one line.
-                    floatingLabelBehavior: nameLines.wraps
-                        ? FloatingLabelBehavior.always
-                        : null,
+                child: LabelOver(
+                  label: l10n.folderName,
+                  builder: (label) => TextField(
+                    magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+                    key: const ValueKey<String>('folder-edit-name-field'),
+                    controller: _nameController,
+                    maxLines: nameLines.maxLines,
+                    minLines: nameLines.minLines,
+                    keyboardType: nameLines.keyboardType,
+                    inputFormatters: nameLines.inputFormatters,
+                    textInputAction: TextInputAction.next,
+                    onChanged: (_) {
+                      if (_taken != null) setState(() => _taken = null);
+                    },
+                    decoration: _buildFolderFieldDecoration(
+                      context: context,
+                      label: label,
+                      hint: l10n.folderName,
+                    ).copyWith(
+                      errorText: _taken == null
+                          ? null
+                          : l10n.folderNameTaken(_taken!),
+                      errorMaxLines: 3,
+                      maintainHintSize: nameLines.maintainHintSize,
+                    ),
                   ),
                 ),
               ),
@@ -2272,18 +2277,21 @@ class _FolderSystemPromptSheetState
             ),
             const SizedBox(height: Spacing.md),
           ],
-          TextField(
-            magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-            key: const ValueKey<String>('folder-system-prompt-field'),
-            controller: _systemPromptController,
-            readOnly: _isSaving,
-            minLines: 6,
-            maxLines: 10,
-            textInputAction: TextInputAction.newline,
-            decoration: _buildFolderFieldDecoration(
-              context: context,
-              label: l10n.systemPrompt,
-              hint: l10n.enterSystemPrompt,
+          LabelOver(
+            label: l10n.systemPrompt,
+            builder: (label) => TextField(
+              magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+              key: const ValueKey<String>('folder-system-prompt-field'),
+              controller: _systemPromptController,
+              readOnly: _isSaving,
+              minLines: 6,
+              maxLines: 10,
+              textInputAction: TextInputAction.newline,
+              decoration: _buildFolderFieldDecoration(
+                context: context,
+                label: label,
+                hint: l10n.enterSystemPrompt,
+              ),
             ),
           ),
           const SizedBox(height: Spacing.lg),

@@ -20,6 +20,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_mcp_serve
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/src/hint_lines.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/label_over.dart';
 
 class DirectMcpContentSheet extends ConsumerStatefulWidget {
   const DirectMcpContentSheet({super.key});
@@ -639,38 +640,37 @@ class _DirectMcpPromptArgumentsFormState
     final lines = HintLines(context, hint: argument.description, maxLines: 1);
     return Padding(
       padding: const EdgeInsets.only(bottom: Spacing.md),
-      child: TextFormField(
-        magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-        key: ValueKey('direct-mcp-argument-${argument.name}'),
-        controller: controller,
-        onChanged: (_) => widget.onFilledIn(holdsOpen),
-        maxLines: lines.maxLines,
-        minLines: lines.minLines,
-        keyboardType: lines.keyboardType,
-        inputFormatters: lines.inputFormatters,
-        decoration: context.conduitInputStyles
-            .standard(
-              hint: argument.description.isEmpty ? null : argument.description,
-            )
-            .copyWith(
-              labelText: argument.required
-                  ? '${argument.label} *'
-                  : argument.label,
-              maintainHintSize: lines.maintainHintSize,
-              // In the field the label is cut at the end of its one line.
-              floatingLabelBehavior: lines.wraps
-                  ? FloatingLabelBehavior.always
-                  : null,
-            ),
-        validator: (value) {
-          if (argument.required && (value == null || value.trim().isEmpty)) {
-            return l10n.requiredFieldHelper;
-          }
-          if (directMcpArgumentValueTooLarge(value ?? '')) {
-            return l10n.directMcpContentTooLarge;
-          }
-          return null;
-        },
+      child: LabelOver(
+        label: argument.required ? '${argument.label} *' : argument.label,
+        builder: (label) => TextFormField(
+          magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+          key: ValueKey('direct-mcp-argument-${argument.name}'),
+          controller: controller,
+          onChanged: (_) => widget.onFilledIn(holdsOpen),
+          maxLines: lines.maxLines,
+          minLines: lines.minLines,
+          keyboardType: lines.keyboardType,
+          inputFormatters: lines.inputFormatters,
+          decoration: context.conduitInputStyles
+              .standard(
+                hint: argument.description.isEmpty
+                    ? null
+                    : argument.description,
+              )
+              .copyWith(
+                labelText: label,
+                maintainHintSize: lines.maintainHintSize,
+              ),
+          validator: (value) {
+            if (argument.required && (value == null || value.trim().isEmpty)) {
+              return l10n.requiredFieldHelper;
+            }
+            if (directMcpArgumentValueTooLarge(value ?? '')) {
+              return l10n.directMcpContentTooLarge;
+            }
+            return null;
+          },
+        ),
       ),
     );
   }
