@@ -2,7 +2,10 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use conduit_protocol::{ChannelSummary, methods};
-use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{
+    AppContext as _, Context, Entity, IntoElement, Modifiers, Render, TestAppContext,
+    VisualTestContext, Window,
+};
 use serde_json::json;
 
 use super::*;
@@ -1208,5 +1211,58 @@ fn a_sheet_goes_before_the_main_window(cx: &mut TestAppContext) {
         let has = averys.read_with(vcx, |s, cx| s.unsaved(cx));
         assert_eq!(has, !name.is_empty(), "{name:?}");
         esc(&averys, vcx);
+    }
+}
+
+/// The page that says the app and its background process don't match.
+struct VersionsPage(Stores);
+
+impl Render for VersionsPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let status = crate::stores::connection::Status::VersionMismatch {
+            daemon: "2".into(),
+            app: "3".into(),
+        };
+        crate::views::status::status_screen(&status, &self.0.connection, cx)
+    }
+}
+
+/// Its Quit asks as any other does.
+#[gpui_kit::test]
+fn quit_on_the_versions_page_asks_too(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = start(cx);
+    vcx.update(|window, cx| {
+        window.replace_root(cx, |_, _| VersionsPage(stores.clone()));
+    });
+    vcx.run_until_parked();
+    let presses = |vcx: &mut VisualTestContext| {
+        let button = vcx.debug_bounds("status-quit-button").expect("drawn");
+        vcx.simulate_click(button.center(), Modifiers::none());
+        answers(false, vcx)
+    };
+    assert_eq!(presses(vcx), 0, "nothing typed");
+    let store = chat(&daemon, vcx);
+    for text in ["When does it cool?", "When does kiln B cool?"] {
+        store.update(vcx, |s, cx| s.set_question_edit("u1", text.into(), cx));
+    }
+    assert_eq!(presses(vcx), 1);
+    assert!(question(&store, vcx).is_some(), "Cancel");
+}
+
+/// A save that never lands, as with the background process gone, holds Quit up for its
+/// three seconds and no longer.
+#[gpui_kit::test]
+fn quit_never_hangs_on_a_save(cx: &mut TestAppContext) {
+    let (_, _stores, vcx) = start(cx);
+    let went = Rc::new(Cell::new(false));
+    let done = went.clone();
+    vcx.update(|_, cx| {
+        sheet::save_before_quit(cx, |_| Some(Box::pin(futures::future::pending())));
+        quit_to(Rc::new(move |_| done.set(true)), cx);
+    });
+    for (wait, goes) in [(2900, false), (200, true)] {
+        vcx.executor().advance_clock(Duration::from_millis(wait));
+        vcx.run_until_parked();
+        assert_eq!(went.get(), goes, "after {wait} ms more");
     }
 }

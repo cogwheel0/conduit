@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use gpui_kit::App;
+use gpui_kit::{App, Task};
 
 use super::{sheet, workspace};
 use crate::stores::unsaved;
@@ -70,6 +70,42 @@ fn goes_on(told: Option<Unsaved>, done: Rc<dyn Fn(&mut App)>, cx: &mut App) {
     } else {
         sheet::quit_with(cx, then);
     }
+}
+
+/// Whether the app may end now, as the Mac asks for the Dock's Quit, a logout and a shutdown:
+/// it saves and asks as [`quit`] does, but closes nothing. None: at once.
+pub fn may_end(cx: &mut App) -> Option<Task<bool>> {
+    let holds = sheet::holds_still(cx);
+    let mut saves = (!holds).then(|| sheet::saves(cx)).flatten();
+    if !holds && saves.is_none() && !workspace::has_edits(None, cx) {
+        return None;
+    }
+    Some(cx.spawn(async move |cx| {
+        let mut told: Option<(Unsaved, _)> = None;
+        loop {
+            if let Some(saves) = saves.take() {
+                saves.await;
+            }
+            // Again where there is more than that was asked about: typed while the question
+            // stood, or a change that was refused since and shows its sheet again.
+            let asks = cx.update(|cx| {
+                let (now, down) = (unsaved(cx), sheet::current_window(cx));
+                let is_told = (told.as_ref()).is_some_and(|(all, was)| {
+                    now.is_subset(all) && (down.is_none() || down == *was)
+                });
+                let may = (!is_told).then(|| workspace::kept::asks(cx)).flatten()?;
+                Some((may, (now, down)))
+            });
+            let Some((may, now)) = asks else {
+                return true;
+            };
+            if !may.await {
+                return false;
+            }
+            told = Some(now);
+            saves = cx.update(sheet::saves);
+        }
+    }))
 }
 
 #[cfg(test)]

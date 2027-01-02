@@ -276,7 +276,7 @@ pub fn status_screen(status: &Status, store: &Entity<ConnectionStore>, cx: &App)
             buttons.push(show_logs.into_any_element());
             buttons.push(
                 Button::new("status-quit", l10n.desktop_menu_quit())
-                    .on_click(handler(|cx| cx.quit()))
+                    .on_click(handler(|cx| cx.defer(super::quitting::quit)))
                     .into_any_element(),
             );
         }

@@ -321,7 +321,7 @@ fn close_main(cx: &mut App) {
 /// Follows the session from launch on.
 pub fn install(cx: &mut App) {
     #[cfg(target_os = "macos")]
-    crate::shell::terminate::install(crate::views::workspace::may_quit, cx);
+    crate::shell::terminate::install(crate::views::quitting::may_end, cx);
     let Some(state) = cx.try_global::<AppState>() else {
         return;
     };

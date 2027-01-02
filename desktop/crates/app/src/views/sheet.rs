@@ -392,7 +392,7 @@ pub fn begin(parent: &Window, handle: AnyWindowHandle, cx: &mut App) {
                     return;
                 }
                 // AppKit would refuse the Dock's Quit and a shutdown before they could be
-                // asked about here (`workspace::may_quit`).
+                // asked about here (`quitting::may_end`).
                 sheet.setPreventsApplicationTerminationWhenModal(false);
                 crate::shell::macos::begin_sheet(&parent, &sheet)
             })
@@ -556,15 +556,15 @@ pub fn ready_for_installer(asks: impl FnOnce() + 'static, cx: &mut App) -> Task<
         crate::shell::sheet::beep(cx);
         return Task::ready(false);
     }
-    let saves = cx.default_global::<BeforeQuit>().0.clone();
-    let pending: Vec<_> = saves.iter().filter_map(|save| save(cx)).collect();
+    let saves = saves(cx);
     cx.spawn(async move |cx| {
-        let timer = cx.background_executor().timer(SAVES_BEFORE_QUIT);
-        let _ = futures::future::select(futures::future::join_all(pending), Box::pin(timer)).await;
+        if let Some(saves) = saves {
+            saves.await;
+        }
         // A sheet that opened while the saves ran holds the install too.
         let may = cx.update(|cx| match holding_sheet(cx) {
             Some(_) => Some(Task::ready(false)),
-            None => super::workspace::may_quit(cx),
+            None => super::workspace::kept::asks(cx),
         });
         let Some(may) = may else { return true };
         asks();
@@ -698,18 +698,13 @@ pub fn save_before_quit(
     cx.default_global::<BeforeQuit>().0.push(Rc::new(save));
 }
 
-/// Runs the saves Quit waits for, then `then` once they have landed (or
-/// after [`SAVES_BEFORE_QUIT`]).
+/// Runs [`saves`], then `then`.
 fn after_saves(cx: &mut App, then: Rc<dyn Fn(&mut App)>) {
-    let saves = cx.default_global::<BeforeQuit>().0.clone();
-    let pending: Vec<_> = saves.iter().filter_map(|save| save(cx)).collect();
-    if pending.is_empty() {
-        then(cx);
-        return;
-    }
+    let Some(saves) = saves(cx) else {
+        return then(cx);
+    };
     cx.spawn(async move |cx| {
-        let timer = cx.background_executor().timer(SAVES_BEFORE_QUIT);
-        let _ = futures::future::select(futures::future::join_all(pending), Box::pin(timer)).await;
+        saves.await;
         // A sheet opened while the saves ran: Quit comes in again for it.
         cx.update(|cx| {
             if is_open(cx) {
@@ -1484,6 +1479,7 @@ mod with_account;
 pub(crate) use answers::{
     answer_place, asked, field_place, field_refused, show_answers, show_answers_of,
 };
+pub(crate) use on_their_way::saves;
 pub use on_their_way::{hold_quit, holds_quit, make_way, quit_waits};
 pub use scroll::{reveal, scroll_to};
 pub(crate) use typed::{holds_still, keep_with_account, leave, quit_asks};

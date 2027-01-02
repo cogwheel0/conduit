@@ -127,6 +127,31 @@ pub fn install(asks: Asks, cx: &App) {
     });
 }
 
+/// The call AppKit makes on a quit event, with `asks` to answer it, and what was replied.
+#[cfg(test)]
+pub(crate) fn called(
+    asks: Asks,
+    cx: &App,
+) -> (
+    impl Fn() -> NSApplicationTerminateReply + use<>,
+    Rc<RefCell<Vec<bool>>>,
+) {
+    let replies = Rc::new(RefCell::new(vec![]));
+    let told = replies.clone();
+    listen(
+        cx.to_async(),
+        asks,
+        || true,
+        move |may| told.borrow_mut().push(may),
+    );
+    let call = || {
+        let nil = std::ptr::null_mut();
+        // SAFETY: it looks at none of them.
+        unsafe { should_terminate(nil, sel!(applicationShouldTerminate:), nil) }
+    };
+    (call, replies)
+}
+
 #[cfg(test)]
 mod tests {
     use futures::channel::oneshot;
