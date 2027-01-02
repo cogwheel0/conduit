@@ -12,8 +12,12 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final player = _Player();
+  // The manager takes its player as it is made. The files that share this isolate
+  // have registered no test yet, and get the real one.
+  final realPlayer = AudioPlaybackPort.hostFactory;
   AudioPlaybackPort.hostFactory = () => player;
   final manager = TtsManager.instance;
+  AudioPlaybackPort.hostFactory = realPlayer;
   late _Device device;
 
   setUp(() async {
