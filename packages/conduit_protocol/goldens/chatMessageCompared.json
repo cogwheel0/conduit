@@ -24,7 +24,8 @@
         "High",
         "Low"
       ],
-      "danger": true
+      "danger": true,
+      "several": true
     }
   },
   "openWebUiLinks": true,

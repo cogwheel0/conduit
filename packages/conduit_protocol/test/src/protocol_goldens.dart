@@ -11807,7 +11807,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "High",
       "Low"
     ],
-    "danger": true
+    "danger": true,
+    "several": true
   }
 }''',
 
@@ -11817,7 +11818,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "High",
     "Low"
   ],
-  "danger": true
+  "danger": true,
+  "several": true
 }''',
 
   'chatMessageCompared': r'''
@@ -11847,7 +11849,8 @@ const Map<String, String> protocolGoldens = <String, String>{
         "High",
         "Low"
       ],
-      "danger": true
+      "danger": true,
+      "several": true
     }
   },
   "openWebUiLinks": true,

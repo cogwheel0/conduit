@@ -38,7 +38,7 @@ class _HermesAnswerButtonsState extends State<HermesAnswerButtons> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final (:options, :danger) = widget.question;
+    final (:options, :danger, several: _) = widget.question;
     return Wrap(
       spacing: Spacing.sm,
       runSpacing: Spacing.sm,

@@ -66,4 +66,22 @@ void main() {
           : check(because: options, got).isNotNull().deepEquals(offered);
     }
   });
+
+  test('several answers go in one message, in the order they were asked in', () {
+    const text = '::multiselect{title="Which tides?" options="High|Low, late|Neap"}';
+    final question = hermesQuestionToAnswer(
+      text,
+      chatId: 'chat',
+      model: _hermes,
+      isLast: true,
+      finished: true,
+      readOnly: false,
+      waiting: () => false,
+    )!;
+    check(question.several).isTrue();
+    check(hermesAnswersChosen(question.options, {'Neap', 'Low, late'}))
+        .equals('Low, late\nNeap');
+    check(_offered(text, isLast: false)).isNull();
+    check(_offered('::multiselect{title="Which?" options="/stop|Low"}')).isNull();
+  });
 }

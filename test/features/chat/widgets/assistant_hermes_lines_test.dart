@@ -202,6 +202,10 @@ void main() {
       tester.widget<ConduitButton>(button('Yes')).isDestructive,
     ).isTrue();
     check(tester.widget<ConduitButton>(button('No')).isDestructive).isFalse();
+
+    // One tap would send one of several answers alone.
+    await show(content: '::multiselect{title="Which tides?" options="High|Low"}');
+    check(button('High').evaluate()).isEmpty();
   });
 
   testWidgets('a thought goes where Hermes hides it, and is back once it shows '

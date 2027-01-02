@@ -6280,4 +6280,8 @@ const _answer = AnswerPresentationDto(
   moreActionIds: [],
   question: _question,
 );
-const _question = AnswerQuestionDto(options: ['High', 'Low'], danger: true);
+const _question = AnswerQuestionDto(
+  options: ['High', 'Low'],
+  danger: true,
+  several: true,
+);

@@ -1871,7 +1871,7 @@ pub struct AnswerPresentationDto {
     pub more_action_ids: Option<Vec<String>>,
     /// What this answer asks that a button can answer, while it is the chat's
     /// last message. Draw a button for each answer: pressed, its words go as a
-    /// message of their own. Hosts offer none while another message follows or
+    /// message of their own, unless it takes `AnswerQuestionDto.several`. Hosts offer none while another message follows or
     /// waits to be sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<AnswerQuestionDto>,
@@ -1886,6 +1886,10 @@ pub struct AnswerQuestionDto {
     /// A yes does harm.
     #[serde(default)]
     pub danger: bool,
+    /// It takes more than one of `options`, which go in one message: the ones
+    /// chosen in their order, a line each.
+    #[serde(default)]
+    pub several: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35856,7 +35860,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x55600a9edc38, // dto AnswerNamesQuery
     0x8cb1eaee1cbc, // dto AnswerNotice
     0xff7c87dd7e55, // dto AnswerPresentationDto
-    0x515fb6d55d67, // dto AnswerQuestionDto
+    0xc4d1a40a0675, // dto AnswerQuestionDto
     0x0b2349ac2782, // dto AnswerRef
     0x474bce45aeab, // dto AnswerText
     0x503b9a8617d7, // dto AnswerToName

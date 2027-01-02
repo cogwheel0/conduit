@@ -91,7 +91,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto AnswerNamesQuery': 0x55600a9edc38,
   'dto AnswerNotice': 0x8cb1eaee1cbc,
   'dto AnswerPresentationDto': 0xff7c87dd7e55,
-  'dto AnswerQuestionDto': 0x515fb6d55d67,
+  'dto AnswerQuestionDto': 0xc4d1a40a0675,
   'dto AnswerRef': 0x0b2349ac2782,
   'dto AnswerText': 0x474bce45aeab,
   'dto AnswerToName': 0x503b9a8617d7,

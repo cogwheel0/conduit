@@ -90,11 +90,13 @@ final _cases = {
 };
 
 /// The answers a tap can give, null for a text that offers none; after a `!`,
-/// where a yes does harm.
+/// where a yes does harm, and after a `+`, where it takes several.
 final _asked = {
   _choice: 'Qwen 30B|Qwen 70B|Claude',
   '::confirm{id="gw" title="Restart it?" danger="true"}': '!',
   '::confirm{title="Go?" danger="false"}': '',
+  '::multiselect{title="Which?" options="api|db=2"}': '+api|db',
+  '::multiselect{title="Which?"}': null,
   'Before.\n\n$_choice\n\nAfter.': 'Qwen 30B|Qwen 70B|Claude',
   '$_choice\n::preview{file="tides.html"}\n::status{title="Waiting"}':
       'Qwen 30B|Qwen 70B|Claude',
@@ -106,7 +108,6 @@ final _asked = {
   '$_choice\n::form{title="Deploy" q1="Where?"}': null,
   '::multiselect{title="Which?" options="api|db"}\n::confirm{title="Go?"}':
       null,
-  '::multiselect{title="Which?" options="api|db"}': null,
   // It doesn't read as a question.
   '::choice{title="Which?"}': null,
   '::choice{title="Go?" options="Yes|No" min="2"}': null,
@@ -123,7 +124,8 @@ void main() {
       check(
         question == null
             ? null
-            : '${question.danger ? '!' : ''}${question.options.join('|')}',
+            : '${question.danger ? '!' : ''}${question.several ? '+' : ''}'
+                  '${question.options.join('|')}',
       ).equals(answers);
     });
   }
