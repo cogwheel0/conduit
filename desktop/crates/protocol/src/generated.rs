@@ -1869,6 +1869,23 @@ pub struct AnswerPresentationDto {
     /// The More menu in display order. See `inlineActionIds`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub more_action_ids: Option<Vec<String>>,
+    /// What this answer asks that a button can answer, while it is the chat's
+    /// last message. Draw a button for each answer: pressed, its words go as a
+    /// message of their own. Hosts offer none while another message follows or
+    /// waits to be sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<AnswerQuestionDto>,
+}
+
+/// A question an answer asks. Its words are a model's: plain text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerQuestionDto {
+    /// Empty for a yes or a no, which the host says in its language.
+    pub options: Vec<String>,
+    /// A yes does harm.
+    #[serde(default)]
+    pub danger: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33883,6 +33900,7 @@ pub mod conformance {
         "AnswerNamesQuery",
         "AnswerNotice",
         "AnswerPresentationDto",
+        "AnswerQuestionDto",
         "AnswerRef",
         "AnswerText",
         "AnswerToName",
@@ -34809,6 +34827,7 @@ pub mod conformance {
             "AnswerNamesQuery" => roundtrip::<super::AnswerNamesQuery>(json),
             "AnswerNotice" => roundtrip::<super::AnswerNotice>(json),
             "AnswerPresentationDto" => roundtrip::<super::AnswerPresentationDto>(json),
+            "AnswerQuestionDto" => roundtrip::<super::AnswerQuestionDto>(json),
             "AnswerRef" => roundtrip::<super::AnswerRef>(json),
             "AnswerText" => roundtrip::<super::AnswerText>(json),
             "AnswerToName" => roundtrip::<super::AnswerToName>(json),
@@ -35743,7 +35762,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x2d204a9d583f, // dto AnswerNames
     0x55600a9edc38, // dto AnswerNamesQuery
     0x8cb1eaee1cbc, // dto AnswerNotice
-    0xddc93d920ffe, // dto AnswerPresentationDto
+    0xff7c87dd7e55, // dto AnswerPresentationDto
+    0x515fb6d55d67, // dto AnswerQuestionDto
     0x0b2349ac2782, // dto AnswerRef
     0x474bce45aeab, // dto AnswerText
     0x503b9a8617d7, // dto AnswerToName

@@ -182,6 +182,8 @@ pub struct Transcript {
     pins_queued: bool,
     /// The view rested there: the next growth is followed from here.
     parked: bool,
+    /// How high the buttons under the newest answer were as last looked at.
+    buttons: f32,
     /// The newest answer as the last sync saw it: the view rests as it ends.
     newest: NewestAnswer,
     focus: FocusHandle,
@@ -421,18 +423,21 @@ impl Transcript {
                 }
             }),
         ];
-        // A chat a coding agent answers offers no Regenerate or Edit: the
-        // rows follow the composer's word on it.
+        // A chat a coding agent answers offers no Regenerate or Edit, and no answer
+        // can be pressed before a message can go: the rows follow the composer's word.
         if let Some(composer) = host
             .composer
             .as_ref()
             .and_then(gpui_kit::WeakEntity::upgrade)
         {
-            let mut agent_chat = composer.read(cx).agent_chat();
+            let says = |composer: &crate::stores::composer::ComposerStore| {
+                (composer.agent_chat(), composer.can_name_model())
+            };
+            let mut said = says(composer.read(cx));
             subscriptions.push(cx.observe(&composer, move |_, composer, cx| {
-                let now = composer.read(cx).agent_chat();
-                if now != agent_chat {
-                    agent_chat = now;
+                let now = says(composer.read(cx));
+                if now != said {
+                    said = now;
                     cx.notify();
                 }
             }));
@@ -471,6 +476,7 @@ impl Transcript {
             newest_question: None,
             pins_queued: true,
             parked: false,
+            buttons: 0.,
             newest: NewestAnswer::Other,
             along: Default::default(),
             focus: cx.focus_handle(),
@@ -532,6 +538,8 @@ impl Transcript {
             can_branch: store.can_branch(),
             can_run_again: store.can_run_again(),
             can_follow_up: !store.missing && !store.read_only(),
+            message_waits: store.message_waits(cx),
+            awaits_models: self.host.awaits_models(cx),
             abilities: store.abilities(),
             merging: store.merging(),
             actions: self.action_prefs.clone(),
@@ -1772,10 +1780,11 @@ fn newest_answer(store: &ChatStore) -> NewestAnswer {
     match store.item(row) {
         Some(item) if item.role == ChatRole::Assistant && !item.streaming => NewestAnswer::Done {
             key: store.row_key(row),
-            suggestions: item.blocks.iter().any(|b| {
-                b.kind == conduit_protocol::MessageBlockKind::FollowUps
-                    && b.follow_ups.as_ref().is_some_and(|f| !f.is_empty())
-            }),
+            suggestions: item.question.is_some()
+                || item.blocks.iter().any(|b| {
+                    b.kind == conduit_protocol::MessageBlockKind::FollowUps
+                        && b.follow_ups.as_ref().is_some_and(|f| !f.is_empty())
+                }),
         },
         Some(item) if item.role == ChatRole::Assistant => NewestAnswer::Writing,
         _ => NewestAnswer::Other,
@@ -1980,6 +1989,7 @@ impl Render for Transcript {
 #[cfg(test)]
 mod tests {
     mod along;
+    mod answer_buttons;
     mod ask_again;
     mod asked_place;
     mod auto_scroll;

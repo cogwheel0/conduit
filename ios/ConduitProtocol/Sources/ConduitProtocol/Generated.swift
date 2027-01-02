@@ -4186,6 +4186,11 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
   public var inlineActionIds: [String]?
   /// The More menu in display order. See [inlineActionIds].
   public var moreActionIds: [String]?
+  /// What this answer asks that a button can answer, while it is the chat's
+  /// last message. Draw a button for each answer: pressed, its words go as a
+  /// message of their own. Hosts offer none while another message follows or
+  /// waits to be sent.
+  public var question: AnswerQuestionDto?
 
   public init(
     displayName: String? = nil,
@@ -4193,7 +4198,8 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
     canRegenerate: Bool,
     footerActions: [AnswerFooterActionDto],
     inlineActionIds: [String]? = nil,
-    moreActionIds: [String]? = nil
+    moreActionIds: [String]? = nil,
+    question: AnswerQuestionDto? = nil
   ) {
     self.displayName = displayName
     self.matchedModelId = matchedModelId
@@ -4201,6 +4207,7 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
     self.footerActions = footerActions
     self.inlineActionIds = inlineActionIds
     self.moreActionIds = moreActionIds
+    self.question = question
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -4210,6 +4217,7 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
     case footerActions
     case inlineActionIds
     case moreActionIds
+    case question
   }
 
   public init(from decoder: Decoder) throws {
@@ -4220,6 +4228,7 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
     self.footerActions = try container.decode([AnswerFooterActionDto].self, forKey: .footerActions)
     self.inlineActionIds = try container.decodeIfPresent([String].self, forKey: .inlineActionIds)
     self.moreActionIds = try container.decodeIfPresent([String].self, forKey: .moreActionIds)
+    self.question = try container.decodeIfPresent(AnswerQuestionDto.self, forKey: .question)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -4230,6 +4239,40 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
     try container.encode(self.footerActions, forKey: .footerActions)
     try container.encodeIfPresent(self.inlineActionIds, forKey: .inlineActionIds)
     try container.encodeIfPresent(self.moreActionIds, forKey: .moreActionIds)
+    try container.encodeIfPresent(self.question, forKey: .question)
+  }
+}
+
+/// A question an answer asks. Its words are a model's: plain text.
+public struct AnswerQuestionDto: Codable, Equatable, Sendable {
+  /// Empty for a yes or a no, which the host says in its language.
+  public var options: [String]
+  /// A yes does harm.
+  public var danger: Bool
+
+  public init(
+    options: [String],
+    danger: Bool = false
+  ) {
+    self.options = options
+    self.danger = danger
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case options
+    case danger
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.options = try container.decode([String].self, forKey: .options)
+    self.danger = try container.decodeIfPresent(Bool.self, forKey: .danger) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.options, forKey: .options)
+    try container.encode(self.danger, forKey: .danger)
   }
 }
 
@@ -60682,6 +60725,7 @@ public enum Conformance {
     "AnswerNamesQuery",
     "AnswerNotice",
     "AnswerPresentationDto",
+    "AnswerQuestionDto",
     "AnswerRef",
     "AnswerText",
     "AnswerToName",
@@ -61594,6 +61638,7 @@ public enum Conformance {
     case "AnswerNamesQuery": return try json.roundTrip(AnswerNamesQuery.self)
     case "AnswerNotice": return try json.roundTrip(AnswerNotice.self)
     case "AnswerPresentationDto": return try json.roundTrip(AnswerPresentationDto.self)
+    case "AnswerQuestionDto": return try json.roundTrip(AnswerQuestionDto.self)
     case "AnswerRef": return try json.roundTrip(AnswerRef.self)
     case "AnswerText": return try json.roundTrip(AnswerText.self)
     case "AnswerToName": return try json.roundTrip(AnswerToName.self)
@@ -62518,7 +62563,8 @@ let wireEntries: [UInt64] = [
   0x2d204a9d583f, // dto AnswerNames
   0x55600a9edc38, // dto AnswerNamesQuery
   0x8cb1eaee1cbc, // dto AnswerNotice
-  0xddc93d920ffe, // dto AnswerPresentationDto
+  0xff7c87dd7e55, // dto AnswerPresentationDto
+  0x515fb6d55d67, // dto AnswerQuestionDto
   0x0b2349ac2782, // dto AnswerRef
   0x474bce45aeab, // dto AnswerText
   0x503b9a8617d7, // dto AnswerToName

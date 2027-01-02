@@ -258,8 +258,12 @@ fn the_core_shared_follow_up_cases() {
                 can_follow_up: !bool_at(input, "readOnly", false),
                 ..Default::default()
             };
-            let offered = follow_ups_of(&item, &flags)
-                .filter(|_| offers_follow_ups(&item, bool_at(input, "footerShown", false)));
+            let offered = offered_by(&item, &flags)
+                .filter(|_| offers_follow_ups(&item, bool_at(input, "footerShown", false)))
+                .map(|offered| match offered {
+                    Offered::Suggestions(items) => items,
+                    Offered::Answers(_) => panic!("nothing is asked"),
+                });
             let expected = f["expected"].as_object().unwrap();
             let room = same(offered.is_some(), bool_at(expected, "shown", false));
             let want = strings_at(expected, "offered");

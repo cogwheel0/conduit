@@ -3352,6 +3352,7 @@ final class ChatsService {
     final shown =
         answeredBy != null ||
         hermesThoughtsShown(_container.read(hermesApiServiceProvider), chatId);
+    final latestWritten = messages.lastOrNull?.content;
     messages = [
       for (final message in shownAnswers(
         messages,
@@ -3444,6 +3445,8 @@ final class ChatsService {
       includesLatest: includesLatest,
       answering: answering || (turns?.isRunning(chatId) ?? false),
       mergeTarget: turns?.mergeTarget(chatId),
+      chatId: chatId,
+      latestWritten: latestWritten,
       chatModel: conversation?.model,
     );
     final places = _answerPlaces(

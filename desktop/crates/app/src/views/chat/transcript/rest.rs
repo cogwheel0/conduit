@@ -1,7 +1,8 @@
 //! Once the last word of an answer is out, nothing on the page moves by itself. The view
 //! follows the answer to its end, and then keeps its place: what comes after (its
 //! suggestions, a copy from the server, a picture) only adds below. The next turn is
-//! followed from there.
+//! followed from there. Only the buttons under a question come into view: the answer waits
+//! for one of them.
 
 use super::*;
 
@@ -47,10 +48,30 @@ impl Transcript {
     }
 
     /// How much of the chat's end is no part of what the view follows: the newest
-    /// answer's suggestions.
+    /// answer's suggestions. The buttons under its question are.
     pub(super) fn below_answer(&self, cx: &App) -> f32 {
+        self.under_answer(false, cx)
+    }
+
+    /// How high the buttons under the newest answer are (`asks`), or its suggestions.
+    fn under_answer(&self, asks: bool, cx: &App) -> f32 {
         let newest = self.keys.last().and_then(|key| self.rows.get(key));
-        newest.map_or(0., |row| f32::from(row.suggestions_height(cx)))
+        (newest.filter(|row| row.asks(cx) == asks))
+            .map_or(0., |row| f32::from(row.suggestions_height(cx)))
+    }
+
+    /// Whether the buttons of a question have just come below the view, which had the
+    /// answer's end in it.
+    fn buttons_came_below(&mut self, cx: &App) -> bool {
+        let buttons = self.under_answer(true, cx);
+        // Measured again, the chat's end is known in the next frame.
+        let Some(end) = self.followed_end() else {
+            return false;
+        };
+        let came = buttons > 0.5 && self.buttons <= 0.5;
+        self.buttons = buttons;
+        let at = self.scroll_offset();
+        came && end > at + 0.5 && end - buttons <= at + 1.
     }
 
     /// The view is at the answer's end, and stays there.
@@ -100,12 +121,19 @@ impl Transcript {
     /// Before each layout: rests once the last words are laid out, and then keeps the
     /// view where it is, whatever its rows were measured as since. What was above the
     /// message box stays above it as that grows, or the window gets lower.
-    pub(super) fn step_rest(&mut self, window: &mut Window, cx: &App) {
+    pub(super) fn step_rest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.went_with_words() {
             self.rests_here();
         }
+        let buttons_came = self.buttons_came_below(cx);
         match self.rest.clone() {
             None => {}
+            Some(Rest::At { .. }) if buttons_came => {
+                self.rest = Some(Rest::Awaited { laid_out: true });
+                self.parked = true;
+                self.ease_to_end(cx);
+                window.request_animation_frame();
+            }
             Some(Rest::Awaited { .. }) if !self.follows_end() => self.rest = None,
             Some(Rest::Awaited { laid_out }) => {
                 let newest = self.keys.last().and_then(|key| self.rows.get(key));

@@ -82,6 +82,7 @@
   "answerNamesQuery": "AnswerNamesQuery",
   "answerNotice": "AnswerNotice",
   "answerPresentationDto": "AnswerPresentationDto",
+  "answerQuestionDto": "AnswerQuestionDto",
   "answerRef": "AnswerRef",
   "answerText": "AnswerText",
   "answerTextNone": "AnswerText",

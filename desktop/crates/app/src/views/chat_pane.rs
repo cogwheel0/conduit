@@ -6513,6 +6513,7 @@ mod tests {
     }
 
     mod pane {
+        mod answer_buttons;
         mod auto_playback;
         mod behind_the_box;
         mod came_back;

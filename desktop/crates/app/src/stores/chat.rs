@@ -507,6 +507,8 @@ pub struct RowItem {
     pub held: bool,
     /// The answer asked something nobody answered in time.
     pub question_ran_out: bool,
+    /// What the answer asks that a button can answer, as the core says.
+    pub question: Option<conduit_protocol::AnswerQuestionDto>,
     /// The answer is open for editing in place.
     pub editing: bool,
     /// Open WebUI's summary of the messages before this one (the chat was
@@ -2814,6 +2816,9 @@ impl ChatStore {
                     held: !assistant && m.held,
                     // Known sooner, but said once it has ended.
                     question_ran_out: current && !m.streaming && m.question_ran_out,
+                    question: (m.answer.as_ref())
+                        .filter(|_| current)
+                        .and_then(|a| a.question.clone()),
                     editing: false,
                     // A summary belongs to its own message, not to another
                     // version shown in its place.
