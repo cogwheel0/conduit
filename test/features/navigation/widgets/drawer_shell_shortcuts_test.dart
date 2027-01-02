@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/navigation/widgets/sidebar_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/services/api_service.dart' show DefaultModelUnread;
 import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -398,6 +399,8 @@ void main() {
     ('missing-model', 'server-b', 'server-a', 'server-a', 1),
     (null, kHermesDefaultModelId, 'server-b', 'server-b', 1),
     (null, null, null, 'server-a', 1),
+    // The account's own settings can't be read, and its server names one.
+    (kHermesDefaultModelId, null, 'unread: server-b', 'server-b', 1),
   ]) {
     testWidgets(
       'Open WebUI creation resolves defaults: $appDefault / $cachedDefault / $serverDefault',
@@ -421,6 +424,9 @@ void main() {
             ],
             loadServerDefaultModel: () async {
               requests++;
+              if (serverDefault case final it? when it.startsWith('unread: ')) {
+                throw DefaultModelUnread(serverDefault: it.substring(8));
+              }
               return serverDefault;
             },
             shellChat: const Scaffold(body: Text('Chat content')),
