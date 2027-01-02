@@ -459,6 +459,19 @@ extension UITableViewCell {
         isAccessibilityElement = false
         accessibilityElements = parts
     }
+
+    /// Its text fields are unavailable while the row takes no taps, as its menu button and its
+    /// slider say by themselves ([isInRestingRow]).
+    func fieldsSayWhetherItRests() {
+        for case let field as UIView in accessibilityElements ?? []
+        where field is UITextField || field is UITextView {
+            if field.isInRestingRow {
+                field.accessibilityTraits.insert(.notEnabled)
+            } else {
+                field.accessibilityTraits.remove(.notEnabled)
+            }
+        }
+    }
 }
 
 extension UIView {

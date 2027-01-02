@@ -168,6 +168,10 @@ final class NativeSheetVoiceOverTests: XCTestCase {
       item("segment", choice),
       item("dropdown", choice),
       item("slider", ["title": "Speed", "value": 1.0, "min": 0.0, "max": 5.0]),
+      item("textField", ["title": "Name", "value": "Wren"]),
+      item("secureTextField", ["title": "Key", "value": "kelp"]),
+      item("textField", ["title": "Mark", "value": "", "keyboard": "emoji"]),
+      item("multilineTextField", ["title": "About", "value": "Birds"]),
     ]
     for (busy, disabled) in [(false, true), (true, false)] {
       let table = try page(

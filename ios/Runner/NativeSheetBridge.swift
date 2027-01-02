@@ -7859,6 +7859,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
         } else {
             cell.accessibilityTraits.remove(.notEnabled)
         }
+        cell.fieldsSayWhetherItRests()
         // A page with handles offers no swipe, which UIKit tells VoiceOver of.
         cell.accessibilityCustomActions = tableView.isEditing && !item.disabled && !detail.busy
             ? accessibilityActions(of: item) : nil
