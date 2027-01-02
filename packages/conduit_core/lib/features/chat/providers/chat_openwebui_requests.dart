@@ -710,9 +710,7 @@ Future<Map<String, dynamic>> _buildOpenWebUiPromptVariablesForRequest(
     if (userData is AsyncData) {
       final user = userData.value;
       if (user != null) {
-        userName = user.name?.trim().isNotEmpty == true
-            ? user.name!.trim()
-            : user.email;
+        userName = user.name ?? '';
         userEmail = user.email;
       }
     }

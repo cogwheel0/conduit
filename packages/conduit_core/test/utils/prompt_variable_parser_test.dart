@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/utils/prompt_variable_parser.dart';
 import 'package:test/test.dart';
 
@@ -212,6 +213,41 @@ void main() {
     test('returns true when mix of system and custom', () {
       check(parser.hasUserInputVariables('{{CURRENT_DATE}} {{name}}')).isTrue();
     });
+  });
+
+  test('system variables have the words that system prompts get', () async {
+    final now = DateTime(2027, 3, 9, 14, 5, 7);
+    Future<String> filled(String content, [String? name]) => withClock(
+      Clock.fixed(now),
+      () async => (await PromptProcessor(
+        parser: parser,
+        systemResolver: SystemVariableResolver(
+          userName: name,
+          userLanguage: 'pt-BR',
+        ),
+      ).process(content)).content,
+    );
+    check(
+      await filled(
+        '{{CURRENT_DATE}}, {{CURRENT_TIME}}, {{CURRENT_DATETIME}}, '
+        '{{CURRENT_WEEKDAY}}, {{CURRENT_TIMEZONE}}, {{USER_LANGUAGE}}',
+      ),
+    ).equals(
+      '2027-03-09, 14:05:07, 2027-03-09 14:05:07, Tuesday, '
+      '${now.timeZoneName}, pt-BR',
+    );
+    check(await filled('{{USER_NAME}}', 'Wren')).equals('Wren');
+    check(await filled('{{USER_NAME}}')).equals('User');
+    check(await filled('{{USER_NAME}}', ' ')).equals('User');
+  });
+
+  // It would send the model something new: they are asked for.
+  test('what else the account knows of the person is asked for', () async {
+    final asked = await processor.process(
+      '{{USER_EMAIL}} {{USER_ROLE}} {{USER_BIO}} {{USER_GENDER}} '
+      '{{USER_BIRTH_DATE}} {{USER_AGE}}',
+    );
+    check(asked.userInputVariables).length.equals(6);
   });
 
   group('PromptProcessor.applyUserValues', () {
