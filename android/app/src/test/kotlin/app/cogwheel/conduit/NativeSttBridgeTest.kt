@@ -172,6 +172,65 @@ class NativeSttBridgeTest {
         assertFalse(events.any { it["type"] == "error" })
     }
 
+    /** The listen ends with what it heard; who listens on begins a new one. */
+    @Test
+    @Config(shadows = [RefusingRecognizer::class])
+    fun aRecognizerThatRefusesToListenOnEndsTheListen() {
+        RefusingRecognizer.refusal = null
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(start(null))
+        shadow.triggerOnReadyForSpeech(Bundle())
+        shadow.triggerOnResults(recognized("four tiles"))
+        RefusingRecognizer.refusal = IllegalStateException("gone")
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMinutes(1))
+        assertEquals(listOf("listening", "four tiles", "done"), told())
+    }
+
+    @Test
+    fun aRecognizerThatNeverAnswersASecondStartEndsTheListen() {
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(start(null))
+        shadow.triggerOnReadyForSpeech(Bundle())
+        shadow.triggerOnResults(recognized("four tiles"))
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofSeconds(9))
+        assertEquals(listOf("listening", "four tiles"), told())
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofSeconds(2))
+        assertEquals(listOf("listening", "four tiles", "done"), told())
+    }
+
+    @Test
+    fun aRecognizerThatStaysBusyEndsTheListen() {
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(start(null))
+        shadow.triggerOnReadyForSpeech(Bundle())
+        shadow.triggerOnResults(recognized("four tiles"))
+        repeat(30) {
+            ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(400))
+            if (told().last() != "done") shadow.triggerOnError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
+        }
+        assertEquals(listOf("listening", "four tiles", "done"), told())
+    }
+
+    @Test
+    fun aRecognizerThatNeverSaysItIsReadyIsNotTakenForAFailedOne() {
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(start(null))
+        shadow.triggerOnResults(recognized("four tiles"))
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMinutes(1))
+        assertEquals(listOf("listening", "four tiles"), told())
+    }
+
+    @Test
+    fun aStopAfterASecondStartSaysNothingLater() {
+        val shadow = Shadow.extract<ShadowSpeechRecognizer>(start(null))
+        shadow.triggerOnReadyForSpeech(Bundle())
+        shadow.triggerOnResults(recognized("four tiles"))
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofSeconds(1))
+        bridge.onMethodCall(MethodCall("stop", null), IgnoreResult())
+        ShadowLooper.idleMainLooper()
+        val stopped = told()
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMinutes(1))
+        assertEquals(stopped, told())
+    }
+
+    private fun told() = events.map { it["text"] ?: it["message"] ?: it["type"] }
+
     private fun startOnDevice() {
         assumeTrue(OnDeviceSpeechEngine.isIncluded)
         hasOnDeviceModel = true
@@ -780,11 +839,12 @@ class NativeSttBridgeTest {
 class RefusingRecognizer : ShadowSpeechRecognizer() {
     @Implementation
     override fun startListening(recognizerIntent: Intent) {
-        throw refusal
+        refusal?.let { throw it }
+        super.startListening(recognizerIntent)
     }
 
     companion object {
-        lateinit var refusal: RuntimeException
+        var refusal: RuntimeException? = null
     }
 }
 
