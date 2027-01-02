@@ -1640,12 +1640,19 @@ Future<void> regenerateMessage(
     // Include session/message aliases because some early taskSocket events are
     // emitted before the handler attaches and may not carry chat_id yet.
     final regenSocketService = socketService;
-    final bufferedChatId = regenerationOwner.chatId;
-    regenSocketService?.startBuffering(
+    var bufferedChatId = regenerationOwner.chatId;
+    var bufferedSession = socketSessionId;
+    void stopBuffering() => regenSocketService?.stopBuffering(
       bufferedChatId,
-      sessionId: socketSessionId,
+      sessionId: bufferedSession,
       messageId: assistantMessageId,
     );
+    void startBuffering() => regenSocketService?.startBuffering(
+      bufferedChatId,
+      sessionId: bufferedSession,
+      messageId: assistantMessageId,
+    );
+    startBuffering();
 
     try {
       if (!ownsLiveRegenerationPlaceholder()) {
@@ -1655,18 +1662,24 @@ Future<void> regenerateMessage(
         );
         return;
       }
-      _admitPersonalToolServers(
-        regenSocketService,
-        sessionId: socketSessionId,
-        chatId: regenerationOwner.chatId,
-        messageId: assistantMessageId,
-        admitted: admittedToolServers,
-      );
-      // Use transport-aware session dispatch
       final ChatCompletionSession session;
       regenerationPlaceholderForAttempt._beginStoring();
-      try {
-        session = await api!.sendMessageSession(
+      // Use transport-aware session dispatch
+      Future<ChatCompletionSession> post(String? from) {
+        if (from != socketSessionId) {
+          stopBuffering();
+          bufferedChatId = regenerationOwner.chatId;
+          bufferedSession = from;
+          startBuffering();
+        }
+        _admitPersonalToolServers(
+          regenSocketService,
+          sessionId: from,
+          chatId: regenerationOwner.chatId,
+          messageId: assistantMessageId,
+          admitted: admittedToolServers,
+        );
+        return api!.sendMessageSession(
           messages: requestMessages(),
           model: serverModelId,
           conversationId: regenerationOwner.chatId,
@@ -1678,7 +1691,7 @@ Future<void> regenerateMessage(
           enableImageGeneration: imageGenerationEnabled,
           enableCodeInterpreter: codeInterpreterEnabled,
           modelItem: modelItem,
-          sessionIdOverride: socketSessionId,
+          sessionIdOverride: from,
           toolServers: toolServers,
           backgroundTasks: bgTasks,
           responseMessageId: assistantMessageId,
@@ -1705,6 +1718,26 @@ Future<void> regenerateMessage(
               : null,
           authSnapshot: regenerationOwner.authSnapshot,
         );
+      }
+
+      try {
+        session = isTemporary
+            ? await _postInTemporaryChat(
+                ref,
+                api: api!,
+                socket: socketService,
+                owner: regenerationOwner,
+                session: socketSessionId,
+                messageId: assistantMessageId,
+                isFirst: _hasNoAnswer(messages),
+                require: () {
+                  if (!ownsLiveRegenerationPlaceholder()) {
+                    throw ChatCompletionStopped(RequestOptions());
+                  }
+                },
+                post: post,
+              )
+            : await post(socketSessionId);
       } on ChatCompletionHeld {
         // Regenerated under a reply still running (on another device): the
         // server holds the question, and answers it once that reply ends
@@ -1852,11 +1885,7 @@ Future<void> regenerateMessage(
         );
       }
     } finally {
-      regenSocketService?.stopBuffering(
-        bufferedChatId,
-        sessionId: socketSessionId,
-        messageId: assistantMessageId,
-      );
+      stopBuffering();
     }
     return;
   } catch (error, stackTrace) {
