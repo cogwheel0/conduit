@@ -36,6 +36,8 @@ impl SidebarView {
     /// Opens the project that holds `session`, where that is known already
     /// (else [`Self::follow_hermes_place`] does). `false` where the list isn't by project.
     pub(super) fn open_hermes_project_of(&mut self, session: &str, cx: &mut Context<Self>) -> bool {
+        // Opened again, it is looked for again, where its place isn't known just now.
+        self.hermes_opened_for = None;
         let areas = self.stores.areas.read(cx);
         let Some(projects) = areas.hermes.as_ref().and_then(|h| h.projects.as_ref()) else {
             return false;

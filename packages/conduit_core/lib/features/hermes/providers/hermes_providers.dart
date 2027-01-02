@@ -35,7 +35,9 @@ import 'package:conduit_core/providers/app_providers.dart'
         deviceConnectionsHeldProvider,
         demoIsOn,
         reviewerModeProvider,
-        selectedModelProvider;
+        selectedModelProvider,
+        OpenChatVisit,
+        openChatVisitProvider;
 
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/storage_providers.dart';
@@ -2913,6 +2915,7 @@ List<Override> chatSessionScopedHermesOverrides() => <Override>[
   hermesSessionNavigationEpochProvider.overrideWith(
     HermesSessionNavigationEpoch.new,
   ),
+  openChatVisitProvider.overrideWith(OpenChatVisit.new),
   hermesOpeningSessionIdProvider.overrideWith(HermesOpeningSessionId.new),
   hermesTranscriptPagingProvider.overrideWith(HermesTranscriptPaging.new),
   hermesActiveSessionProvider.overrideWith(HermesActiveSession.new),

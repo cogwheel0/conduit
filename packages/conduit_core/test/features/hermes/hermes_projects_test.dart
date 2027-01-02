@@ -875,6 +875,66 @@ void main() {
     );
   });
 
+  for (final onScreen in [true, false]) {
+    test('a project closed over the chat on screen opens for it again once that was left '
+        'and is opened again${onScreen ? '' : ', though the list is away meanwhile'}, and '
+        'not as the list is missing for a moment', () {
+      shown(
+        tree: () => {
+          'projects': [
+            _project('p1', ['a'], name: 'Harbour'),
+          ],
+        },
+        (async, gateway, rest, container) {
+          var list = container.listen(hermesClosedProjectsProvider, (_, _) {});
+          void away() => list.close();
+          void back() {
+            list = container.listen(hermesClosedProjectsProvider, (_, _) {});
+            async.flushMicrotasks();
+          }
+
+          final chats = container.read(activeConversationProvider.notifier);
+          void open(String id) {
+            chats.set(
+              Conversation(
+                id: id,
+                title: id,
+                createdAt: DateTime(2026),
+                updatedAt: DateTime(2026),
+              ),
+            );
+            async.flushMicrotasks();
+          }
+
+          final harbour = HermesProject.of('p1', 'Harbour', null);
+          for (final leave in [chats.clear, () => open('saved-chat')]) {
+            open('local:hermes_a');
+            check(list.read()).isEmpty();
+            container.read(hermesClosedProjectsProvider.notifier).toggle(harbour);
+
+            // Read again, or opened as it is: it isn't left.
+            rest.ids = ['b'];
+            container.invalidate(hermesSessionsProvider);
+            async.elapse(const Duration(seconds: 12));
+            rest.ids = ['a', 'b'];
+            container.invalidate(hermesSessionsProvider);
+            async.elapse(const Duration(seconds: 12));
+            open('local:hermes_a');
+            check(list.read()).deepEquals({'p1'});
+
+            if (!onScreen) away();
+            leave();
+            async.flushMicrotasks();
+            if (onScreen) check(list.read()).deepEquals({'p1'});
+            open('local:hermes_a');
+            if (!onScreen) back();
+            check(list.read()).isEmpty();
+          }
+        },
+      );
+    });
+  }
+
   test('switched off again, nothing of it is kept', () {
     shown(
       tree: () => {

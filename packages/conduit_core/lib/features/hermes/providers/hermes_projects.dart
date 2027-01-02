@@ -318,11 +318,11 @@ class HermesProjects extends Notifier<HermesProjectsState> {
   }
 }
 
-/// The chat on screen and the project that the list has it in, by id; null while it has
-/// none there.
-final _openChatPlaceProvider = Provider<({String chat, String project})?>((
-  ref,
-) {
+/// The chat on screen, as opened this time, and the project that the list has it in, by
+/// id; null while it has none there.
+typedef _OpenChatPlace = ({int visit, String chat, String project});
+
+final _openChatPlaceProvider = Provider<_OpenChatPlace?>((ref) {
   final places = ref.watch(hermesProjectsProvider).places;
   final open = ref.watch(activeConversationProvider.select((chat) => chat?.id));
   if (places == null ||
@@ -338,7 +338,11 @@ final _openChatPlaceProvider = Provider<({String chat, String project})?>((
   );
   return listed != true || !places.containsKey(chat)
       ? null
-      : (chat: chat, project: places[chat]?.id ?? '');
+      : (
+          visit: ref.watch(openChatVisitProvider),
+          chat: chat,
+          project: places[chat]?.id ?? '',
+        );
 });
 
 /// The projects closed in the list of the connection in use, by id; '' for the chats
@@ -348,11 +352,10 @@ final hermesClosedProjectsProvider =
       HermesClosedProjects.new,
     );
 
-///
-/// The one that the chat on screen is in opens as that is known: once, so that it can
-/// be closed over it.
+/// The one that the chat on screen is in opens as that is known: once each time that the
+/// chat is opened, so that it can be closed over it.
 class HermesClosedProjects extends Notifier<Set<String>> {
-  ({String chat, String project})? _openedFor;
+  _OpenChatPlace? _openedFor;
 
   @override
   Set<String> build() {

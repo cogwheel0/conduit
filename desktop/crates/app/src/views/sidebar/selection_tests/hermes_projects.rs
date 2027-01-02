@@ -89,6 +89,20 @@ fn the_open_conversations_project_opens_once_as_its_place_is_known(cx: &mut Test
     assert_eq!(sessions_drawn(&view, vcx), ["p1"], "closed by hand");
     place(&["t1"], &["y1", "t2"], vcx);
     assert_eq!(sessions_drawn(&view, vcx), ["p1", "y1", "t2"], "moved");
+
+    // Closed over it, left and opened again, also as its place isn't known.
+    for known in [true, false] {
+        view.update(vcx, |s, cx| s.toggle_hermes_project(None, cx));
+        place(&["t1"], if known { &["y1", "t2"] } else { &["y1"] }, vcx);
+        for session in ["p1", "t2"] {
+            stores.navigation.update(vcx, |n, cx| {
+                n.open_item(AreaItem::HermesSession(session.into()), cx)
+            });
+            vcx.run_until_parked();
+        }
+        place(&["t1"], &["y1", "t2"], vcx);
+        assert_eq!(sessions_drawn(&view, vcx), ["p1", "y1", "t2"], "{known}");
+    }
 }
 
 /// Group by Project is in the menu where the gateway can, ticked while on, and
