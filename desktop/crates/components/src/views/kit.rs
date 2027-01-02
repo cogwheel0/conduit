@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, FontWeight, Hsla, Role, SharedString,
-    Stateful, Toggled, Window, div, point, px, relative,
+    AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, FontWeight, Hsla, ImageSource, Img,
+    ObjectFit, Role, SharedString, Stateful, Toggled, Window, div, img, point, px, relative,
 };
 
 use crate::a11y::A11yDisabledExt as _;
@@ -924,6 +924,16 @@ pub fn avatar(initials: &str, size: f32, bg: Hsla, fg: Hsla) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(fg)
         .child(SharedString::from(initials.to_string()))
+}
+
+/// Somebody's photo as a circle: it fills it, whatever its shape, and what stands over is
+/// cropped.
+pub fn photo(source: impl Into<ImageSource>, size: f32) -> Img {
+    img(source)
+        .size(px(size))
+        .flex_none()
+        .rounded_full()
+        .object_fit(ObjectFit::Cover)
 }
 
 /// An icon on a rounded-square tile, for model avatars and option cards.

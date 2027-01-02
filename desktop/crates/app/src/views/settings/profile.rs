@@ -465,11 +465,9 @@ impl ProfilePane {
             None => p.image.is_some(),
         };
         let picture = match image {
-            Some(image) => gpui_kit::img(image)
+            Some(image) => conduit_components::views::kit::photo(image, 56.)
                 .id("profile-picture")
                 .debug_selector(|| "profile-picture".into())
-                .size(px(56.))
-                .rounded_full()
                 .into_any_element(),
             None => {
                 conduit_components::views::sidebar::monogram(&initials, 56., &t).into_any_element()
