@@ -221,7 +221,8 @@ Map<String, AnswerState>? _readAnswerStates(Ref ref) {
 /// read starts no watch of its own: one nobody listens to is paused, and keeps
 /// its database from closing.
 Map<String, AnswerState>? _outboxAnswersIfRead(dynamic ref) {
-  if (!conversationUsesOpenWebUiStorage(
+  // A temporary chat sends nothing from there.
+  if (!isKeptInOpenWebUi(
     ref.read(activeConversationProvider) as Conversation?,
   )) {
     return const {};

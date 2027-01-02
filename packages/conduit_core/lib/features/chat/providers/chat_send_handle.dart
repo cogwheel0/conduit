@@ -313,3 +313,13 @@ bool _endsStopped(
     .._endSending();
   return true;
 }
+
+/// [turn], for the chat that is made for it, as the page shows it by now: an answer
+/// that was stopped before there was a chat would run again in it.
+List<ChatMessage> _asShown(dynamic ref, List<ChatMessage> turn) {
+  final shown = {
+    for (final message in ref.read(chatMessagesProvider) as List<ChatMessage>)
+      message.id: message,
+  };
+  return [for (final message in turn) shown[message.id] ?? message];
+}

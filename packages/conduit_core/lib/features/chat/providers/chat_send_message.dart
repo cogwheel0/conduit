@@ -1283,7 +1283,7 @@ Future<void> _sendMessageInternal(
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         model: selectedModel.id,
-        messages: [...earlier, userMessage, assistantPlaceholder],
+        messages: _asShown(ref, [...earlier, userMessage, assistantPlaceholder]),
         // Not listed there: this chat is in no list. Its requests name the
         // folder, and Save Chat files it there, as in Open WebUI.
         folderId: pendingFolderId,
@@ -1310,7 +1310,7 @@ Future<void> _sendMessageInternal(
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
         model: selectedModel.id,
-        messages: [...earlier, userMessage, assistantPlaceholder],
+        messages: _asShown(ref, [...earlier, userMessage, assistantPlaceholder]),
         folderId: pendingFolderId,
         chatParams: draftChatParamsAtSendStart,
       );

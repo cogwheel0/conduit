@@ -607,7 +607,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
   }
 
   /// [copy], and at its end the messages shown that the LibreChat server refused,
-  /// each with why: no copy has them, and they are there to be sent again. Not one
+  /// each with why, or that were stopped before it took them: no copy has them, and they are there to be sent again. Not one
   /// that the copy has after all, under the id its server gave it.
   List<ChatMessage> _withRefusedHere(List<ChatMessage> copy) {
     final shown = {for (final message in _messages) message.id};
@@ -622,7 +622,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     );
     final refused = [
       for (final (at, answer) in _messages.indexed)
-        if (at > 0 && answer.error != null && !answer.isStreaming)
+        if (at > 0 && answer.role == 'assistant' && !answer.isStreaming)
           if (_messages[at - 1] case final question
               when question.role == 'user' &&
                   question.metadata?[_kLibreChatPendingKey] == true &&
@@ -732,6 +732,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     _messages = _restoreLiveTransportRunState(
       _preserveFreshLocalMessageState(serverMessages),
       _ref.read(activeConversationProvider),
+      fromCopy: true,
     );
     _syncStreamingProfileWithState();
 

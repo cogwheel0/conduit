@@ -357,8 +357,9 @@ Future<void> _sendLibreChatMessage(
   );
   final registry =
       ref.read(libreChatRunRegistryProvider) as LibreChatRunRegistry;
+  final bool taken;
   try {
-    await _runLibreChatTurn(
+    taken = await _runLibreChatTurn(
       registry,
       streams: streams,
       owner: _LibreChatConversationOwner(active),
@@ -372,37 +373,17 @@ Future<void> _sendLibreChatMessage(
     if (again != null) standsFailed(again, _shownIn(ref));
     rethrow;
   }
+  // Stopped before that, it stands in the chat to be sent again.
+  if (!taken) {
+    handle.failure ??= ChatCompletionStopped(RequestOptions());
+    if (again != null) standsFailed(again, _shownIn(ref));
+    return;
+  }
   handle.accepted = true;
   // Spent once the server has the turn. A refused one keeps them, for the
   // draft that is sent again. Read through the registry: the page that sent
   // may be gone.
   registry._ref.read(libreChatUploadedFilesProvider.notifier).forget(fileIds);
-}
-
-/// Starts [request] and follows it, trying a start the server deferred
-/// again with the same request id, so the server takes it once.
-Stream<LibreChatTurnUpdate> _startLibreChatTurn(
-  LibreChatTurnRunner runner,
-  LibreChatTurnRequest request,
-  Future<void> Function(Duration) sleep,
-) async* {
-  for (var attempt = 1; ; attempt++) {
-    // `yield*` would pass the start's error on rather than throw it here.
-    var started = false;
-    try {
-      await for (final update in runner.run(request)) {
-        started = true;
-        yield update;
-      }
-      return;
-    } on LibreChatTurnDeferredException catch (error) {
-      if (started || attempt >= _libreChatStartAttempts) rethrow;
-      final wait = error.retryAfter ?? Duration(seconds: 2 * attempt);
-      await sleep(
-        wait > const Duration(seconds: 30) ? const Duration(seconds: 30) : wait,
-      );
-    }
-  }
 }
 
 /// [LibreChatTurnClient] of [run]: never another account's, whoever signed in.
@@ -457,7 +438,7 @@ FutureOr<LibreChatStreamClient?> _libreChatClientOf(
 /// so the composer is free for the next message. Throws when the turn ended
 /// before the server took it (refused, or stopped while starting): the
 /// message was never sent, and its draft stays.
-Future<void> _runLibreChatTurn(
+Future<bool> _runLibreChatTurn(
   LibreChatRunRegistry registry, {
   required LibreChatStreamClient streams,
   required _LibreChatConversationOwner owner,
@@ -970,7 +951,7 @@ Future<void> _runLibreChatTurn(
           resume: true,
           status: followStatus,
         )
-      : _startLibreChatTurn(runner, request, sleep);
+      : _startLibreChatTurn(run, runner, request, sleep);
   run._subscription = updates.listen(
     (update) {
       switch (update) {
@@ -1056,6 +1037,8 @@ Future<void> _runLibreChatTurn(
         stackTrace: stackTrace,
       );
       materialize();
+      // Stopped, it is over, whatever became of its request.
+      if (run._stopRequested) return settle(announce: false);
       refuseAdmission(error, stackTrace);
       settle(error: chatMessageErrorFor(error, source));
     },
@@ -1068,14 +1051,17 @@ Future<void> _runLibreChatTurn(
   // Closing the registry ends its runs without settling them.
   unawaited(
     run.done.then(
-      (_) => refuseAdmission(
-        const LibreChatApiException(
-          message: 'The LibreChat server did not take the message.',
-        ),
-      ),
+      (_) => run._stopRequested && !admitted.isCompleted
+          ? admitted.complete()
+          : refuseAdmission(
+              const LibreChatApiException(
+                message: 'The LibreChat server did not take the message.',
+              ),
+            ),
     ),
   );
   await admitted.future;
+  return taken;
 }
 
 ChatMessage _withoutPending(ChatMessage message) {
