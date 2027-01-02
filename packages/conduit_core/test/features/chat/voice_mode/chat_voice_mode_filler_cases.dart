@@ -165,6 +165,23 @@ void _fillerSoundTests() {
     await _stopsAtOnce(call.controller);
   }));
 
+  test('a call whose recognizer no longer begins does not say that nobody '
+      'spoke', () => onFakeTime(() async {
+    final call = await _startQuietCall();
+    for (var listen = 0; listen < 5; listen++) {
+      check(call.state.phase).equals(ChatVoiceModePhase.listening);
+      call.input.lastListenFailure = const VoiceInputDeviceFailedException(
+        'synthetic',
+        serverTakesSpeech: false,
+      );
+      await call.input.closeCurrent();
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
+    check(call.state.phase).equals(ChatVoiceModePhase.paused);
+    check(call.state.errorKind).equals(ChatVoiceModeError.onDeviceSttFailed);
+    await _stopsAtOnce(call.controller);
+  }));
+
   test('a cough before words that were sent does not excuse the silences '
       'after them', () => onFakeTime(() async {
     final call = await _startBargeInCall();

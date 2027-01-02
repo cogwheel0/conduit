@@ -673,6 +673,10 @@ final class CallInputBridge implements VoiceModeInput {
   bool get isHoldingServerRecorderForResponse => false;
   @override
   bool get lastCompletedTranscriptSendable => _sendable;
+
+  /// The window says itself when it can't listen ([CallListenFailed]).
+  @override
+  Object? get lastListenFailure => null;
   @override
   Stream<int> get intensityStream => _intensity.stream;
   @override

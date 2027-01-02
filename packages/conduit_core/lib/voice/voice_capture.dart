@@ -336,6 +336,8 @@ abstract class VoiceCapture implements VoiceModeInput {
       _serverVadRecorderSession?.isHoldingForResponse == true;
   @override
   bool get lastCompletedTranscriptSendable => _completedTranscriptIsSendable;
+  @override
+  Object? lastListenFailure;
 
   /// Whether the last listen ended with all of its words: by a stop asked for,
   /// or with none still being recognized, and no time limit cut it off.
@@ -686,6 +688,7 @@ abstract class VoiceCapture implements VoiceModeInput {
     }
     final listenGeneration = ++_listenGeneration;
     _startFailure = null;
+    lastListenFailure = null;
     _discardOnStop = false;
     _recording = recording;
 
