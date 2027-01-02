@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
-import 'package:audio_session/audio_session.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/services.dart' show MethodChannel;
@@ -63,8 +62,9 @@ abstract final class AndroidVoiceDevice {
   static const List<int> headsets = [bleHeadset, bluetoothSco];
 }
 
-// Android can hold who chooses a device, gives it back or asks for it, so none of
-// it goes through [AndroidAudioManager], which is on the thread that draws.
+// Android can hold who chooses a device, gives it back, asks for it or sets the
+// mode meanwhile, so none of it goes through `audio_session`, which is on the thread
+// that draws.
 const _route = MethodChannel('app.cogwheel.conduit/voice_route');
 
 /// The types of the communication devices there are: none on Android 11 and older,
@@ -116,6 +116,25 @@ Future<bool> giveBackAndroidCommunicationDevice({
   phase: phase,
 );
 
+/// Whether no call has the audio mode, null when Android didn't say.
+Future<bool?> readAndroidModeIsNormal({required String phase}) =>
+    safeAndroidRouteCall(
+      () async => await _route.invokeMethod<int>('audioMode') == 0,
+      operation: 'get-mode',
+      phase: phase,
+    );
+
+/// Asks for communication mode, or no longer, and reports whether the platform
+/// took it.
+Future<bool> setAndroidCommunicationMode(
+  bool on, {
+  required String phase,
+}) => safeAndroidRouteAction(
+  () => _route.invokeMethod<void>('setCommunicationMode', on),
+  operation: on ? 'set-in-communication' : 'restore-mode',
+  phase: phase,
+);
+
 /// The route of one dictation: the Bluetooth microphone when one is
 /// connected, taken as a call takes it, and nothing otherwise.
 ///
@@ -164,27 +183,16 @@ class AndroidDictationRoute {
     _linkFailed = false;
     if (!_isAndroid) return false;
     await released;
-    final manager = AndroidAudioManager();
-    if (_owed) await _handBack(manager);
+    if (_owed) await _handBack();
     final devices = await readAndroidCommunicationDevices(phase: _phase);
     if (devices == null || !devices.any(AndroidVoiceDevice.headsets.contains)) {
       return false;
     }
     // Any other mode belongs to a call, whose route this must not move.
-    final mode = await safeAndroidRouteCall(
-      () => manager.getMode(),
-      operation: 'get-mode',
-      phase: _phase,
-    );
-    if (mode != AndroidAudioHardwareMode.normal) return false;
+    if (await readAndroidModeIsNormal(phase: _phase) != true) return false;
     if (givenUp.isCompleted) return false;
 
-    final modeSet = await safeAndroidRouteAction(
-      () => manager.setMode(AndroidAudioHardwareMode.inCommunication),
-      operation: 'set-in-communication',
-      phase: _phase,
-    );
-    if (!modeSet) return false;
+    if (!await setAndroidCommunicationMode(true, phase: _phase)) return false;
     final chosen = givenUp.isCompleted
         ? null
         : await chooseAndroidCommunicationDevice(
@@ -205,7 +213,7 @@ class AndroidDictationRoute {
     );
     if (up && !givenUp.isCompleted) return true;
     _linkFailed = !givenUp.isCompleted;
-    await _handBack(manager);
+    await _handBack();
     return false;
   }
 
@@ -240,16 +248,12 @@ class AndroidDictationRoute {
   }
 
   Future<void> _afterTaking(Future<bool> taking) async {
-    if (await taking) await _handBack(AndroidAudioManager());
+    if (await taking) await _handBack();
   }
 
-  static Future<void> _handBack(AndroidAudioManager manager) async {
+  static Future<void> _handBack() async {
     final cleared = await giveBackAndroidCommunicationDevice(phase: _phase);
-    final restored = await safeAndroidRouteAction(
-      () => manager.setMode(AndroidAudioHardwareMode.normal),
-      operation: 'restore-mode',
-      phase: _phase,
-    );
+    final restored = await setAndroidCommunicationMode(false, phase: _phase);
     _owed = !cleared || !restored;
   }
 }

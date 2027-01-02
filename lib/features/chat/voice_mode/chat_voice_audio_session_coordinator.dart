@@ -920,11 +920,7 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     final manager = _androidAudioManager ??= AndroidAudioManager();
 
     _claimAndroidRoute();
-    final modeSet = await safeAndroidRouteAction(
-      () => manager.setMode(AndroidAudioHardwareMode.inCommunication),
-      operation: 'set-in-communication',
-      phase: phase,
-    );
+    final modeSet = await setAndroidCommunicationMode(true, phase: phase);
     await _routeAndroidTelecomCall(phase: phase);
     if (_speakerphoneEnabled) {
       final loudspeaker = await _routeAndroidToLoudspeaker(
@@ -1199,11 +1195,7 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
         phase: 'deactivate',
       );
       if (!ownsRoute()) return;
-      await safeAndroidRouteCall(
-        () => manager.setMode(AndroidAudioHardwareMode.normal),
-        operation: 'restore-mode',
-        phase: 'deactivate',
-      );
+      await setAndroidCommunicationMode(false, phase: 'deactivate');
     } finally {
       if (ownsRoute()) {
         _androidRouteOwner = null;

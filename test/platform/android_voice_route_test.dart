@@ -17,7 +17,6 @@ const _inCommunication = 3;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('com.ryanheise.android_audio_manager');
   const route = MethodChannel('app.cogwheel.conduit/voice_route');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -50,27 +49,18 @@ void main() {
     android12 = true;
     changes = [];
     modeGate = chooseGate = giveBackGate = null;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      final args = call.arguments as List<dynamic>? ?? const [];
-      switch (call.method) {
-        case 'getMode':
-          return mode;
-        case 'setMode':
-          await modeGate?.future;
-          if (refusesNormal && args.single == _normal) {
-            throw PlatformException(code: 'refused');
-          }
-          mode = args.single as int;
-          changes.add('mode $mode');
-        case 'startBluetoothSco' || 'stopBluetoothSco':
-          changes.add(call.method);
-      }
-      return null;
-    });
-  });
-  setUp(() {
     messenger.setMockMethodCallHandler(route, (call) async {
       switch (call.method) {
+        case 'audioMode':
+          return mode;
+        case 'setCommunicationMode':
+          final next = call.arguments as bool ? _inCommunication : _normal;
+          await modeGate?.future;
+          if (refusesNormal && next == _normal) {
+            throw PlatformException(code: 'refused');
+          }
+          mode = next;
+          changes.add('mode $mode');
         case 'communicationDeviceTypes':
           return android12 ? devices : const <int>[];
         case 'communicationDeviceType':
@@ -89,11 +79,7 @@ void main() {
       return null;
     });
   });
-  tearDown(() {
-    messenger
-      ..setMockMethodCallHandler(channel, null)
-      ..setMockMethodCallHandler(route, null);
-  });
+  tearDown(() => messenger.setMockMethodCallHandler(route, null));
 
   for (final (name, there, taken) in [
     ('Bluetooth', [_builtInSpeaker, _bluetoothSco], _bluetoothSco),

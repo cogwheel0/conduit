@@ -868,7 +868,7 @@ class _FakeAndroidAudioManagerChannel {
   /// but keeps the call there, like a phone with no earpiece to move to.
   bool honourEarpiece = true;
 
-  /// While set, `setMode` waits for it, which parks a teardown part-way
+  /// While set, a change of the mode waits for it, which parks a teardown part-way
   /// through putting the platform route back.
   Completer<void>? setModeGate;
 
@@ -904,6 +904,9 @@ class _FakeAndroidAudioManagerChannel {
       if (hasLeAudioHeadset) leAudioHeadsetId,
     ];
     switch (call.method) {
+      case 'setCommunicationMode':
+        await setModeGate?.future;
+        mode = call.arguments as bool ? 3 : 0;
       case 'communicationDeviceTypes':
         return devices;
       case 'communicationDeviceType':
@@ -945,12 +948,6 @@ class _FakeAndroidAudioManagerChannel {
         return null;
       case 'stopBluetoothSco':
         bluetoothScoActive = false;
-        return null;
-      case 'getMode':
-        return mode;
-      case 'setMode':
-        await setModeGate?.future;
-        mode = args[0];
         return null;
       case 'isSpeakerphoneOn':
         final telecom = telecomDeviceId;

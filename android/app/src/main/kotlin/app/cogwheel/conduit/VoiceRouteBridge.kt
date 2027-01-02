@@ -12,9 +12,10 @@ import io.flutter.plugin.common.StandardMethodCodec
 import kotlin.concurrent.thread
 
 /**
- * Chooses the communication device of a call or a dictation, says which one is in
- * use, and gives it back: one after the other, on a thread of its own. Android 14
- * holds who chooses or gives back until that is done, Android 15 who asks.
+ * Sets the audio mode of a call or a dictation, chooses its communication device,
+ * says which one is in use, and gives both back: one after the other, on a thread of
+ * its own. Android 14 holds who chooses or gives back until that is done, Android 15
+ * who asks, and both who sets the mode meanwhile.
  *
  * Every choice goes through here. Android gives back only what the same
  * [AudioManager] chose, so this is the application's, as audio_session's is.
@@ -22,10 +23,6 @@ import kotlin.concurrent.thread
 internal class VoiceRouteBridge(context: Context) : MethodChannel.MethodCallHandler {
     private val manager = context.applicationContext.getSystemService(AudioManager::class.java)
     private var isDisposed = false
-
-    init {
-        newest = this
-    }
 
     fun setup(messenger: BinaryMessenger) {
         MethodChannel(
@@ -37,6 +34,13 @@ internal class VoiceRouteBridge(context: Context) : MethodChannel.MethodCallHand
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "audioMode" -> return result.success(manager.mode)
+            "setCommunicationMode" -> {
+                synchronized(lock) { setCommunicationMode(call.arguments<Boolean>() == true) }
+                return result.success(null)
+            }
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             if (call.method == "communicationDeviceTypes") return result.success(emptyList<Int>())
             return result.error("UNSUPPORTED", "Android 12 and newer have communication devices", null)
@@ -52,6 +56,19 @@ internal class VoiceRouteBridge(context: Context) : MethodChannel.MethodCallHand
                 result.success(null)
             }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun setCommunicationMode(on: Boolean) {
+        if (on) {
+            if (isDisposed) return
+            manager.mode = AudioManager.MODE_IN_COMMUNICATION
+            modeHolder = this
+        } else {
+            // As for the device below: this one came late.
+            if (modeHolder != null && modeHolder !== this) return
+            manager.mode = AudioManager.MODE_NORMAL
+            modeHolder = null
         }
     }
 
@@ -79,15 +96,15 @@ internal class VoiceRouteBridge(context: Context) : MethodChannel.MethodCallHand
         if (holder != null && holder !== this) return
         manager.clearCommunicationDevice()
         // Android 15 only begins with it, and answers this once it is done. Until then
-        // the audio mode, which is set on the main thread next, would wait for it, as
-        // it still can on Android 13, which doesn't tell.
+        // what is asked on the main thread would wait for it, as it still can on
+        // Android 13, which doesn't tell.
         manager.communicationDevice
         if (holder === this) holder = null
     }
 
     /**
-     * The window goes, and the Dart side with it, which would have given the route
-     * back. The process can stay.
+     * The window goes, and the Dart side with it, which would have given the route and
+     * the mode back. The process can stay.
      */
     fun dispose() {
         thread(name = "voice-route-dispose") { giveBackWhatIsLeft() }
@@ -96,12 +113,10 @@ internal class VoiceRouteBridge(context: Context) : MethodChannel.MethodCallHand
     internal fun giveBackWhatIsLeft() {
         synchronized(lock) {
             isDisposed = true
-            // Another window's by now, or nobody's.
-            if (holder !== this || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+            // Either can be another window's by now, or nobody's.
             try {
-                giveBack()
-                // A newer window's call sets the mode before it chooses a device here.
-                if (newest === this) manager.mode = AudioManager.MODE_NORMAL
+                if (holder === this && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) giveBack()
+                if (modeHolder === this) setCommunicationMode(false)
             } catch (error: RuntimeException) {
                 Log.w("VoiceRouteBridge", "The voice route was not given back", error)
             }
@@ -115,8 +130,7 @@ internal class VoiceRouteBridge(context: Context) : MethodChannel.MethodCallHand
         /** Whose choice is in use. */
         var holder: VoiceRouteBridge? = null
 
-        /** Read and set without the lock, which a window that starts can't wait for. */
-        @Volatile
-        var newest: VoiceRouteBridge? = null
+        /** Who set communication mode. */
+        var modeHolder: VoiceRouteBridge? = null
     }
 }

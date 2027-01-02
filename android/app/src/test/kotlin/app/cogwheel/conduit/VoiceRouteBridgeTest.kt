@@ -63,20 +63,26 @@ class VoiceRouteBridgeTest {
     @Test
     fun aWindowThatGoesGivesBackItsOwnRouteAlone() {
         has(SPEAKER, SCO)
+        ask("setCommunicationMode", true)
         ask("chooseCommunicationDevice", listOf(SCO))
-        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        // Another window is there, and has no call.
+        VoiceRouteBridge(context)
         bridge.giveBackWhatIsLeft()
         assertEquals(null, manager.communicationDevice)
         assertEquals(AudioManager.MODE_NORMAL, manager.mode)
         // What it was still asked for comes too late.
         assertEquals(null, ask("chooseCommunicationDevice", listOf(SCO)))
+        ask("setCommunicationMode", true)
+        assertEquals(AudioManager.MODE_NORMAL, ask("audioMode"))
 
         val older = VoiceRouteBridge(context)
         ask("chooseCommunicationDevice", listOf(SCO), of = older)
         val newer = VoiceRouteBridge(context)
         ask("chooseCommunicationDevice", listOf(SPEAKER), of = newer)
-        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        ask("setCommunicationMode", true, of = older)
+        ask("setCommunicationMode", true, of = newer)
         ask("giveBackCommunicationDevice", of = older)
+        ask("setCommunicationMode", false, of = older)
         assertEquals(SPEAKER, manager.communicationDevice?.type)
         older.giveBackWhatIsLeft()
         assertEquals(SPEAKER, manager.communicationDevice?.type)
@@ -89,20 +95,27 @@ class VoiceRouteBridgeTest {
     @Test
     fun aWindowThatGoesLeavesTheModeToANewerOne() {
         has(SPEAKER, SCO)
+        ask("setCommunicationMode", true)
         ask("chooseCommunicationDevice", listOf(SCO))
-        VoiceRouteBridge(context)
         // The newer one's call sets its mode before it chooses a device.
-        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        val newer = VoiceRouteBridge(context)
+        ask("setCommunicationMode", true, of = newer)
         bridge.giveBackWhatIsLeft()
         assertEquals(null, manager.communicationDevice)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, manager.mode)
+        ask("setCommunicationMode", false, of = newer)
+        assertEquals(AudioManager.MODE_NORMAL, manager.mode)
     }
 
     @Test
     @Config(sdk = [30])
-    fun anOlderAndroidHasNone() {
+    fun anOlderAndroidHasNoDevicesAndGetsItsModeBack() {
         assertEquals(emptyList<Int>(), ask("communicationDeviceTypes"))
         assertEquals("UNSUPPORTED", ask("communicationDeviceType"))
         assertEquals("UNSUPPORTED", ask("chooseCommunicationDevice", listOf(SCO)))
+        ask("setCommunicationMode", true)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, ask("audioMode"))
+        bridge.giveBackWhatIsLeft()
+        assertEquals(AudioManager.MODE_NORMAL, manager.mode)
     }
 }
