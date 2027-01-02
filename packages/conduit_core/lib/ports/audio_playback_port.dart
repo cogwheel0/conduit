@@ -28,6 +28,10 @@ abstract interface class AudioPlaybackPort {
 
   Duration get position;
 
+  /// Where the player itself last was. [position] may count on from there, so
+  /// only this stands still with a player that does.
+  Duration get reachedPosition;
+
   /// Reads clip metadata without replacing the active playback queue.
   Future<Duration?> durationOf(AudioClip clip);
 
@@ -96,6 +100,9 @@ class NullAudioPlayback implements AudioPlaybackPort {
 
   @override
   Duration get position => Duration.zero;
+
+  @override
+  Duration get reachedPosition => position;
 
   @override
   Future<Duration?> durationOf(AudioClip clip) async => null;

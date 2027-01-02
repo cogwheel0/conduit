@@ -28,6 +28,10 @@ class JustAudioPlayback implements AudioPlaybackPort {
   @override
   Duration get position => _player.position;
 
+  /// just_audio tells where it is only now and then, and counts on between.
+  @override
+  Duration get reachedPosition => _player.position;
+
   @override
   Future<Duration?> durationOf(AudioClip clip) async {
     final probe = AudioPlayer(

@@ -203,6 +203,22 @@ void main() {
     expect(TtsManager.instance.isPlaying, isFalse);
   });
 
+  test('the player is where the window last said, however long ago', () {
+    start(engine: TtsEngine.server);
+    window._report(
+      const SpeechReport(
+        kind: SpeechReportKind.player,
+        playing: true,
+        state: SpeechPlayerState.ready,
+        index: 0,
+        positionMs: 300,
+      ),
+    );
+    final player = SpeechBridge.player;
+    expect(player.reachedPosition, const Duration(milliseconds: 300));
+    expect(player.position, greaterThanOrEqualTo(player.reachedPosition));
+  });
+
   test('server speech reaches the window as /tts jobs', () async {
     start(engine: TtsEngine.server);
     await speech.toggle(

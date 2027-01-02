@@ -546,6 +546,10 @@ final class RemoteAudioPlayback implements AudioPlaybackPort {
     return _position + _since.elapsed * _speed;
   }
 
+  /// The window tells it four times a second while it plays.
+  @override
+  Duration get reachedPosition => _position;
+
   @override
   AudioProcessingState get processingState => _state;
 
