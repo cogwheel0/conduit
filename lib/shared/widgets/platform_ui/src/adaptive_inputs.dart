@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'platform_ui_capabilities.dart';
+import 'hint_lines.dart';
 import 'ios_text_magnifier.dart';
 import 'placeholder_caret_gap.dart';
 
@@ -43,6 +44,7 @@ class AdaptiveTextField extends StatelessWidget {
     this.padding,
     this.decoration,
     this.cupertinoDecoration,
+    this.wrapsHint = true,
   });
 
   final TextEditingController? controller;
@@ -89,12 +91,29 @@ class AdaptiveTextField extends StatelessWidget {
   final InputDecoration? decoration;
   final BoxDecoration? cupertinoDecoration;
 
+  /// Whether the field may take more lines for its hint at a large text size.
+  /// Not where its height is fixed.
+  final bool wrapsHint;
+
   @override
   Widget build(BuildContext context) {
+    final hint = PlatformUiCapabilities.isIOS
+        ? placeholder ?? decoration?.hintText
+        : decoration?.hintText ?? placeholder;
+    final lines = HintLines(
+      context,
+      hint: wrapsHint ? hint : null,
+      maxLines: maxLines,
+      minLines: minLines,
+      obscureText: obscureText,
+      keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
+    );
     if (!PlatformUiCapabilities.isIOS) {
       final effectiveDecoration = (decoration ?? const InputDecoration())
           .copyWith(
-            hintText: decoration?.hintText ?? placeholder,
+            hintText: hint,
+            maintainHintSize: lines.maintainHintSize,
             prefix: prefix ?? decoration?.prefix,
             suffix: suffix ?? decoration?.suffix,
             prefixIcon: prefixIcon ?? decoration?.prefixIcon,
@@ -105,14 +124,14 @@ class AdaptiveTextField extends StatelessWidget {
         controller: controller,
         focusNode: focusNode,
         decoration: effectiveDecoration,
-        keyboardType: keyboardType,
+        keyboardType: lines.keyboardType,
         textInputAction: textInputAction,
         textCapitalization: textCapitalization,
         magnifierConfiguration: nativeIosTextMagnifierConfiguration,
         style: style,
         textAlign: textAlign,
-        maxLines: maxLines,
-        minLines: minLines,
+        maxLines: lines.maxLines,
+        minLines: lines.minLines,
         maxLength: maxLength,
         maxLengthEnforcement: maxLengthEnforcement,
         obscureText: obscureText,
@@ -127,27 +146,26 @@ class AdaptiveTextField extends StatelessWidget {
         onChanged: onChanged,
         onSubmitted: onSubmitted,
         onTap: onTap,
-        inputFormatters: inputFormatters,
+        inputFormatters: lines.inputFormatters,
       );
     }
     final field = CupertinoTextField(
       controller: controller,
       focusNode: focusNode,
       placeholder: maybePlaceholderClearOfCaret(
-        placeholder ?? decoration?.hintText,
+        hint,
         textAlign: textAlign,
         textScaler: MediaQuery.textScalerOf(context),
       ),
-      keyboardType: keyboardType,
+      keyboardType: lines.keyboardType,
       textInputAction: textInputAction,
       textCapitalization: textCapitalization,
       magnifierConfiguration: nativeIosTextMagnifierConfiguration,
       style: style,
       textAlign: textAlign,
-      // Centred, a placeholder of more lines than the text runs out below.
-      textAlignVertical: maxLines == 1 ? null : TextAlignVertical.top,
-      maxLines: maxLines,
-      minLines: minLines,
+      textAlignVertical: lines.textAlignVertical,
+      maxLines: lines.maxLines,
+      minLines: lines.minLines,
       maxLength: maxLength,
       maxLengthEnforcement: maxLengthEnforcement,
       obscureText: obscureText,
@@ -170,7 +188,7 @@ class AdaptiveTextField extends StatelessWidget {
       onChanged: onChanged,
       onSubmitted: onSubmitted,
       onTap: onTap,
-      inputFormatters: inputFormatters,
+      inputFormatters: lines.inputFormatters,
       padding: padding ?? const EdgeInsets.all(12),
       decoration:
           cupertinoDecoration ??
@@ -375,27 +393,40 @@ class _AdaptiveTextFormFieldState extends State<AdaptiveTextFormField> {
 
   @override
   Widget build(BuildContext context) {
+    final hint = PlatformUiCapabilities.isIOS
+        ? widget.placeholder ?? widget.decoration?.hintText
+        : widget.decoration?.hintText ?? widget.placeholder;
+    final lines = HintLines(
+      context,
+      hint: hint,
+      maxLines: widget.maxLines,
+      minLines: widget.minLines,
+      obscureText: widget.obscureText,
+      keyboardType: widget.keyboardType,
+      inputFormatters: widget.inputFormatters,
+    );
     if (!PlatformUiCapabilities.isIOS) {
       return TextFormField(
         key: _formFieldKey,
         controller: _effectiveController,
         focusNode: widget.focusNode,
         decoration: (widget.decoration ?? const InputDecoration()).copyWith(
-          hintText: widget.decoration?.hintText ?? widget.placeholder,
+          hintText: hint,
+          maintainHintSize: lines.maintainHintSize,
           prefix: widget.prefix ?? widget.decoration?.prefix,
           suffix: widget.suffix ?? widget.decoration?.suffix,
           prefixIcon: widget.prefixIcon ?? widget.decoration?.prefixIcon,
           suffixIcon: widget.suffixIcon ?? widget.decoration?.suffixIcon,
           contentPadding: widget.padding ?? widget.decoration?.contentPadding,
         ),
-        keyboardType: widget.keyboardType,
+        keyboardType: lines.keyboardType,
         textInputAction: widget.textInputAction,
         textCapitalization: widget.textCapitalization,
         magnifierConfiguration: nativeIosTextMagnifierConfiguration,
         style: widget.style,
         textAlign: widget.textAlign,
-        maxLines: widget.maxLines,
-        minLines: widget.minLines,
+        maxLines: lines.maxLines,
+        minLines: lines.minLines,
         maxLength: widget.maxLength,
         obscureText: widget.obscureText,
         autocorrect: widget.autocorrect,
@@ -407,7 +438,7 @@ class _AdaptiveTextFormFieldState extends State<AdaptiveTextFormField> {
         onTap: widget.onTap,
         onSaved: widget.onSaved,
         validator: widget.validator,
-        inputFormatters: widget.inputFormatters,
+        inputFormatters: lines.inputFormatters,
         autovalidateMode: widget.autovalidateMode,
         onTapOutside: widget.onTapOutside,
         autofillHints: widget.autofillHints,
@@ -429,18 +460,19 @@ class _AdaptiveTextFormFieldState extends State<AdaptiveTextFormField> {
             controller: _effectiveController,
             focusNode: widget.focusNode,
             placeholder: maybePlaceholderClearOfCaret(
-              widget.placeholder ?? widget.decoration?.hintText,
+              hint,
               textAlign: widget.textAlign,
               textScaler: MediaQuery.textScalerOf(context),
             ),
-            keyboardType: widget.keyboardType,
+            keyboardType: lines.keyboardType,
             textInputAction: widget.textInputAction,
             textCapitalization: widget.textCapitalization,
             magnifierConfiguration: nativeIosTextMagnifierConfiguration,
             style: widget.style,
             textAlign: widget.textAlign,
-            maxLines: widget.maxLines,
-            minLines: widget.minLines,
+            textAlignVertical: lines.textAlignVertical,
+            maxLines: lines.maxLines,
+            minLines: lines.minLines,
             maxLength: widget.maxLength,
             obscureText: widget.obscureText,
             autocorrect: widget.autocorrect,
@@ -465,7 +497,7 @@ class _AdaptiveTextFormFieldState extends State<AdaptiveTextFormField> {
             },
             onSubmitted: widget.onSubmitted,
             onTap: widget.onTap,
-            inputFormatters: widget.inputFormatters,
+            inputFormatters: lines.inputFormatters,
             padding: widget.padding ?? const EdgeInsets.all(12),
             decoration:
                 widget.cupertinoDecoration ??

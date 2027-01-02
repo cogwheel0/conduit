@@ -14,6 +14,7 @@ import '../../../theme/color_tokens.dart';
 import '../../../theme/theme_extensions.dart';
 import '../../measure_size.dart';
 import 'adaptive_glass_controls.dart';
+import 'hint_lines.dart';
 import 'platform_ui_capabilities.dart';
 import 'placeholder_caret_gap.dart';
 import 'popup_anchor.dart';
@@ -1358,6 +1359,13 @@ class AdaptiveAlertDialog {
     required AdaptiveAlertDialogInput input,
   }) async {
     final controller = TextEditingController(text: input.initialValue);
+    final lines = HintLines(
+      context,
+      hint: input.placeholder,
+      maxLines: input.maxLines,
+      obscureText: input.obscureText,
+      keyboardType: input.keyboardType,
+    );
     ModalRoute<dynamic>? dialogRoute;
     try {
       if (PlatformUiCapabilities.isIOS) {
@@ -1376,8 +1384,11 @@ class AdaptiveAlertDialog {
                   CupertinoTextField(
                     magnifierConfiguration: nativeIosTextMagnifierConfiguration,
                     controller: controller,
-                    placeholder: placeholderClearOfCaret(input.placeholder),
-                    keyboardType: input.keyboardType,
+                    placeholder: placeholderClearOfCaret(
+                      input.placeholder,
+                      textScaler: MediaQuery.textScalerOf(dialogContext),
+                    ),
+                    keyboardType: lines.keyboardType,
                     obscureText: input.obscureText,
                     autocorrect: input.autocorrect,
                     enableSuggestions: input.autocorrect,
@@ -1388,7 +1399,10 @@ class AdaptiveAlertDialog {
                         ? null
                         : SmartQuotesType.disabled,
                     maxLength: input.maxLength,
-                    maxLines: input.maxLines,
+                    textAlignVertical: lines.textAlignVertical,
+                    maxLines: lines.maxLines,
+                    minLines: lines.minLines,
+                    inputFormatters: lines.inputFormatters,
                     autofocus: true,
                   ),
                 ],
@@ -1427,7 +1441,7 @@ class AdaptiveAlertDialog {
             content: TextField(
               magnifierConfiguration: nativeIosTextMagnifierConfiguration,
               controller: controller,
-              keyboardType: input.keyboardType,
+              keyboardType: lines.keyboardType,
               obscureText: input.obscureText,
               autocorrect: input.autocorrect,
               enableSuggestions: input.autocorrect,
@@ -1438,9 +1452,14 @@ class AdaptiveAlertDialog {
                   ? null
                   : SmartQuotesType.disabled,
               maxLength: input.maxLength,
-              maxLines: input.maxLines,
+              maxLines: lines.maxLines,
+              minLines: lines.minLines,
+              inputFormatters: lines.inputFormatters,
               autofocus: true,
-              decoration: InputDecoration(hintText: input.placeholder),
+              decoration: InputDecoration(
+                hintText: input.placeholder,
+                maintainHintSize: !lines.wraps,
+              ),
             ),
             actions: [
               for (final action in actions)
