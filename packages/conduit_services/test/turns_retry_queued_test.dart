@@ -36,6 +36,7 @@ import 'support/fake_openai.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/online.dart';
 import 'support/step_clock.dart';
+import 'support/until.dart';
 import 'support/window.dart';
 
 /// Whether the account may change a chat's parameters, as the test sets it.
@@ -147,19 +148,8 @@ void main() {
 
   /// Completes once [ok] holds: checked now, and after each event the
   /// daemon sends, with the clock moving meanwhile.
-  Future<void> until(bool Function() ok) {
-    if (ok()) return Future<void>.value();
-    final done = Completer<void>();
-    late final void Function() untap;
-    untap = events.tap((_, _, _) {
-      if (done.isCompleted || !ok()) return;
-      // The check can publish an event itself, whose tap completed [done].
-      if (done.isCompleted) return;
-      done.complete();
-      scheduleMicrotask(untap);
-    });
-    return clock.during(done.future);
-  }
+  Future<void> until(bool Function() ok) =>
+      clock.during(untilPublished(events, ok));
 
   /// Sends into the chat while its server is away, with the picker and the
   /// chat opted in to a high effort: the answer that waits in the outbox.

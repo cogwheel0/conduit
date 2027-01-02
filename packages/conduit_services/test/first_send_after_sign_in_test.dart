@@ -26,6 +26,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/until.dart';
 
 /// A sign-in clears what another account may have left before it opens the
 /// account's store. The models can be there first, and a message sent then.
@@ -180,13 +181,10 @@ void main() {
       final store = await opened.future;
       await store.foldersDao.watchFolders().firstWhere((all) => all.isNotEmpty);
       // A temporary chat is kept once its turn has ended.
-      final kept = Completer<void>();
-      final untap = events.tap((_, _, _) {
-        if (!kept.isCompleted && turns.temporary.ids.isNotEmpty) {
-          kept.complete();
-        }
-      });
-      addTearDown(untap);
+      final kept = untilPublished(
+        events,
+        () => turns.temporary.ids.isNotEmpty,
+      );
       final stored = owui.chats.nextNewChat;
       final sent = await turns.send(
         SendTurn(
@@ -201,7 +199,7 @@ void main() {
       if (temporary) {
         expect(owui.chats.completions.single['folder_id'], 'folder-kiln');
         expect(owui.chats.stored, isEmpty);
-        await kept.future;
+        await kept;
         final shown = await chats.get(sent.chatId);
         expect(shown?.summary.folderId, 'folder-kiln');
         await turns.saveTemporary(sent.chatId);
