@@ -1447,7 +1447,10 @@ class BlockRenderer {
     final children = element.children;
     if (children.isEmpty) return null;
     final inner = _nested(nodePath);
-    return inner.renderBlocks(children);
+    return Padding(
+      padding: EdgeInsets.only(bottom: style.paragraphSpacing),
+      child: inner.renderBlocks(children),
+    );
   }
 
   // -- Details --

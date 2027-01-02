@@ -4519,11 +4519,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         message,
         layoutMetadata.rows[index].groupMessageIds,
       );
-      final content = _shown(shown).content.trim();
-      rawContents.add(content);
-      signatureParts.add(
-        '$index:${message.id}:${_cheapMarkdownPrewarmContentSignature(content)}',
-      );
+      final texts =
+          stepsToDraw(
+            ref,
+            shown,
+            layoutMetadata.rows[index].groupMessageIds,
+          ) ??
+          [_shown(shown).content];
+      for (final text in texts) {
+        final content = text.trim();
+        rawContents.add(content);
+        signatureParts.add(
+          '$index:${message.id}:${_cheapMarkdownPrewarmContentSignature(content)}',
+        );
+      }
     }
 
     if (rawContents.isEmpty) {

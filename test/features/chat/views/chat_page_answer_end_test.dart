@@ -80,10 +80,13 @@ import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:conduit/shared/widgets/markdown/renderer/formula_picture.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/fading_words.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/latex_rendering_server.dart';
+import 'package:conduit/shared/widgets/markdown/streaming_markdown_widget.dart';
 import 'package:flutter_tex/flutter_tex.dart' show MathInputType;
 import 'package:flutter_tex/src/tex_server/tex_rendering_cache.dart';
 import 'package:flutter_tex/src/tex_server/tex_rendering_queue.dart';
@@ -98,6 +101,7 @@ part 'chat_page_edit_cases.dart';
 part 'chat_page_formula_cases.dart';
 part 'chat_page_hermes_begun_cases.dart';
 part 'chat_page_reread_spacing_cases.dart';
+part 'chat_page_steps_cases.dart';
 part 'chat_page_rest_cases.dart';
 part 'chat_page_version_cases.dart';
 
@@ -410,6 +414,7 @@ void main() {
   _restsOrGoesAlong();
   _hermesBegins();
   _readAgainMovesNothing();
+  _stepsOfAnAnswer();
   _otherVersions();
 
   // The way down ends at the buttons, whenever the suggestions come.

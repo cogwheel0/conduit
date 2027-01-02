@@ -100,9 +100,11 @@ void _answerSegmentCases() {
           check(because: because, message.content)
               .equals(entry['answer'] as String);
           check(because: because, [
-            ...HermesAnswerPieces()
-                .of([message], chatId: 'local:hermes_s1', shown: false)
-                .single,
+            for (final piece
+                in HermesAnswerPieces()
+                    .of([message], chatId: 'local:hermes_s1', shown: false)
+                    .single)
+              piece.text,
           ]).deepEquals(
             entry['pieces'] as List? ??
                 (entry['answer'] as String).split('\n\n'),

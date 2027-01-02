@@ -18,9 +18,10 @@ typedef StepDefinition = ({String name, bool footnote, String source});
 final class StepDefinitions {
   final List<_Step> _steps = [];
 
-  /// Each of [steps] with the definitions it uses and another step has before
-  /// it, where they draw nothing. One that needs none is given as it came. The
-  /// last may still be [growing]: a definition at its very end isn't all there.
+  /// The definitions that each of [steps] uses and another one has, to stand
+  /// before its text, where they draw nothing. Empty for one that needs none.
+  /// The last may still be [growing]: a definition at its very end isn't all
+  /// there.
   ///
   /// Only a step that changed since the last call is read again.
   List<String> bring(List<String> steps, {bool growing = false}) {
@@ -42,12 +43,12 @@ final class StepDefinitions {
       }
     }
     if (_steps.length < 2 || _steps.every((step) => step.defines.isEmpty)) {
-      return steps;
+      return List.filled(steps.length, '');
     }
     if (changed) _readFirsts(steps);
     return [
       for (final (index, step) in _steps.indexed)
-        step.piece ??= _pieceOf(index, step),
+        step.brought ??= _broughtTo(index, step),
     ];
   }
 
@@ -64,7 +65,7 @@ final class StepDefinitions {
     );
     for (final (index, step) in _steps.indexed) {
       step
-        ..piece = null
+        ..brought = null
         ..taken = 0;
       for (final (:name, :footnote, :source) in step.defines) {
         (footnote ? _footnotes : _links).putIfAbsent(
@@ -75,7 +76,7 @@ final class StepDefinitions {
     }
   }
 
-  String _pieceOf(int index, _Step step) {
+  String _broughtTo(int index, _Step step) {
     final own = {for (final it in step.defines) '${it.footnote} ${it.name}'};
     // The links before the footnotes: one of these can have a definition in it,
     // and the first that is read counts.
@@ -121,7 +122,7 @@ final class StepDefinitions {
     while (brought.isNotEmpty) {
       look(brought.removeLast(), isBrought: true);
     }
-    return '$links$footnotes${step.text}';
+    return '$links$footnotes';
   }
 
   /// As much as `package:markdown` allows the links of any text.
@@ -138,8 +139,8 @@ final class _Step {
   final bool grows;
   final List<StepDefinition> defines;
 
-  /// As it is drawn, and how much of the room for definitions that took.
-  String? piece;
+  /// What it gets, and how much of the room for definitions that took.
+  String? brought;
   int taken = 0;
 }
 
@@ -150,15 +151,28 @@ final _labels = RegExp(r'\\.|\[((?:[^\[\]\\]|\\.){1,999})\]', dotAll: true);
 
 /// The definitions that Markdown reads in [text], in its order, without the
 /// marks of a list or a quote they stand in. Still [growing], one that its end
-/// may be part of is left out.
+/// may be part of is left out: an address up to its line's end, and a footnote
+/// until something else follows it, as it can have many lines.
 List<StepDefinition> definitionsIn(String text, {bool growing = false}) {
   if (!text.contains(']:')) return const [];
+  if (!growing) return _read(text);
+  final lines = text.substring(0, text.lastIndexOf('\n') + 1);
+  return [
+    ..._read(lines).where((it) => !it.footnote),
+    if (text.contains('[^'))
+      ..._read(text, growing: true).where((it) => it.footnote),
+  ];
+}
+
+List<StepDefinition> _read(String text, {bool growing = false}) {
   final found = <StepDefinition>[];
   final document = md.Document(
     withDefaultBlockSyntaxes: false,
     extensionSet: md.ExtensionSet([
       for (final syntax in conduitGitHubWebExtensionSet.blockSyntaxes)
-        syntax is md.FootnoteDefSyntax ? _Footnotes(found) : syntax,
+        syntax is md.FootnoteDefSyntax
+            ? _Footnotes(found, growing: growing)
+            : syntax,
       const md.EmptyBlockSyntax(),
       const md.HtmlBlockSyntax(),
       const md.SetextHeaderSyntax(),
@@ -172,11 +186,9 @@ List<StepDefinition> definitionsIn(String text, {bool growing = false}) {
       const md.ParagraphSyntax(),
     ], const []),
   );
-  final whole = growing ? text.substring(0, text.lastIndexOf('\n') + 1) : text;
   try {
     md.BlockParser([
-      for (final line in whole.split('\n'))
-        md.Line(line.replaceFirst('\r', '')),
+      for (final line in text.split('\n')) md.Line(line.replaceFirst('\r', '')),
     ], document).parseLines();
   } catch (_) {
     // It fails on some broken texts: what it found by then counts.
@@ -208,16 +220,19 @@ class _Links extends md.LinkReferenceDefinitionSyntax {
 }
 
 class _Footnotes extends md.FootnoteDefSyntax {
-  const _Footnotes(this.found);
+  const _Footnotes(this.found, {required this.growing});
 
   final List<StepDefinition> found;
+  final bool growing;
 
   @override
   md.Node? parse(md.BlockParser parser) {
     final from = blockPosition(parser);
     final name = pattern.firstMatch(parser.current.content)![2]!.toLowerCase();
     final node = super.parse(parser);
-    found.add((name: name, footnote: true, source: _sourceOf(parser, from)));
+    if (!growing || !parser.isDone) {
+      found.add((name: name, footnote: true, source: _sourceOf(parser, from)));
+    }
     return node;
   }
 }

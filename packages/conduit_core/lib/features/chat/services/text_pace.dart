@@ -63,9 +63,13 @@ class TextPace {
   Duration _last;
   Duration? _ended;
 
+  /// Where texts begin in the text that are drawn by themselves, in order: what
+  /// is open before such a place is not open behind it.
+  List<int> starts = const [];
+
   /// How the text stands where it was read to last, and where it is out to.
-  late OpenMarkup _read = OpenMarkup(asWritten: asWritten);
-  late OpenMarkup _out = OpenMarkup(asWritten: asWritten);
+  late _Markup _read = _Markup(asWritten);
+  late _Markup _out = _Markup(asWritten);
   int _seenLength = 0;
   String _seenTail = '';
 
@@ -78,7 +82,7 @@ class TextPace {
   int target(String text, {required bool done}) {
     if (done) return text.length;
     if (!isContinuedBy(text)) _forget();
-    final end = _read.closedEnd(text, text.length, settled: text.length);
+    final end = _closedEnd(_read, text, text.length, settled: text.length);
     return math.max(end, math.min(_shown, text.length));
   }
 
@@ -155,7 +159,16 @@ class TextPace {
         ? goal
         : math.max(
             _shown,
-            _clusterEnd(text, _closedFrom(text, reached, goal), goal),
+            _clusterEnd(
+              text,
+              _closedFrom(
+                text,
+                reached,
+                starts.where((at) => at > reached && at < goal).firstOrNull ??
+                    goal,
+              ),
+              goal,
+            ),
           );
     _see(text);
     return _shown;
@@ -167,14 +180,28 @@ class TextPace {
   }
 
   void _forget() {
-    _read = OpenMarkup(asWritten: asWritten);
-    _out = OpenMarkup(asWritten: asWritten);
+    _read = _Markup(asWritten);
+    _out = _Markup(asWritten);
+  }
+
+  /// [OpenMarkup.closedEnd] in the text that [end] is in.
+  int _closedEnd(_Markup markup, String text, int end, {required int settled}) {
+    final start = starts.lastWhere((at) => at <= end, orElse: () => 0);
+    if (start == 0) return markup.of(0).closedEnd(text, end, settled: settled);
+    return start +
+        markup
+            .of(start)
+            .closedEnd(
+              text.substring(start),
+              end - start,
+              settled: math.max(settled - start, 0),
+            );
   }
 
   /// The first place from [at] on where no markup is open: a span the answer
   /// closed by [goal] goes out whole.
   int _closedFrom(String text, int at, int goal) {
-    bool isOpen(int end) => _out.closedEnd(text, end, settled: at) < end;
+    bool isOpen(int end) => _closedEnd(_out, text, end, settled: at) < end;
 
     if (!isOpen(at)) return at;
     final next = _advance(text, at, 1, goal);
@@ -243,5 +270,22 @@ class TextPace {
     if (at <= 0 || at >= to) return at;
     final range = CharacterRange.at(text, at);
     return math.min(range.stringBeforeLength + range.current.length, to);
+  }
+}
+
+/// How one of the texts that [TextPace.starts] parts stands.
+class _Markup {
+  _Markup(this._asWritten);
+
+  final bool _asWritten;
+  int? _start;
+  late OpenMarkup _open;
+
+  OpenMarkup of(int start) {
+    if (start != _start) {
+      _start = start;
+      _open = OpenMarkup(asWritten: _asWritten);
+    }
+    return _open;
   }
 }
