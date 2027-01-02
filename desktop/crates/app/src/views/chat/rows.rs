@@ -404,7 +404,11 @@ pub fn answer_is_one_text(item: &RowItem) -> bool {
     })
 }
 
-fn small_action(
+/// How large a [`small_action`] is, each way.
+pub(super) const ACTION_SIZE: f32 = 28.;
+
+/// The quiet icon button that stands under a message.
+pub(super) fn small_action(
     id: String,
     ic: IconName,
     label: SharedString,
@@ -412,7 +416,7 @@ fn small_action(
     t: &ConduitTheme,
 ) -> IconButton {
     IconButton::new(ElementId::Name(id.into()), ic, label)
-        .size(28., 15.)
+        .size(ACTION_SIZE, 15.)
         .color(if active {
             t.roles.text
         } else {

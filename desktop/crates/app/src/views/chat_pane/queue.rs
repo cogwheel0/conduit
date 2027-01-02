@@ -269,7 +269,7 @@ impl ChatPane {
                 opened: self.opened(cx),
                 edit_id: None,
                 edit_text: None,
-                saving: false,
+                saving: None,
             },
         );
         cx.notify();
@@ -287,7 +287,7 @@ impl ChatPane {
             cx.notify();
             return;
         };
-        if edit.saving {
+        if edit.saving.is_some() {
             return;
         }
         let text = edit.input.read(cx).value().trim().to_string();
@@ -297,7 +297,7 @@ impl ChatPane {
             cx.notify();
             return;
         }
-        edit.saving = true;
+        edit.saving = Some(text.clone());
         // An earlier try's id goes only with the words sent under it: the
         // gateway answers that id with the edit it made of those words.
         let edit_id = edit
@@ -351,7 +351,7 @@ impl ChatPane {
         else {
             return;
         };
-        edit.saving = false;
+        edit.saving = None;
         let opened = &edit.opened.clone();
         let typed = edit.input.read(cx).value().trim().to_string();
         let l10n = cx.l10n().clone();

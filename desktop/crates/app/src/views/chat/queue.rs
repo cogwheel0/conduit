@@ -532,8 +532,8 @@ pub struct HermesQueueEditing {
     /// The words sent under [`Self::edit_id`]: a later save of other words
     /// goes under a new id.
     pub edit_text: Option<String>,
-    /// A save is with the gateway.
-    pub saving: bool,
+    /// The words of a save that is with the gateway.
+    pub saving: Option<String>,
 }
 
 /// A Hermes chat's queue card: the turns the gateway lists behind the
@@ -551,9 +551,13 @@ pub fn hermes_queue_panel(
 ) -> Option<AnyElement> {
     let one_open = editing.is_some();
     let listed = |e: &&HermesQueueEditing| queue.iter().any(|q| q.id == e.turn_id);
-    // Saved, it stands in the list with its new words already: its editor is back only
-    // if that fails.
-    let editing = editing.filter(|e| !e.saving || listed(e));
+    // Saved, it can stand in the list with its new words already: its editor is back
+    // only if that fails. With the gateway out of reach the list doesn't have them.
+    let stands_in = |e: &&HermesQueueEditing| {
+        !listed(e)
+            && (e.saving.as_ref()).is_some_and(|words| queue.iter().any(|q| q.text.trim() == words))
+    };
+    let editing = editing.filter(|e| !stands_in(e));
     let detached = editing.filter(|e| !listed(e));
     if queue.is_empty() && detached.is_none() {
         return None;
@@ -636,7 +640,7 @@ pub fn hermes_queue_panel(
                     i,
                     turn.text.clone(),
                     editor(e, window, cx),
-                    edit_actions(i, e.saving),
+                    edit_actions(i, e.saving.is_some()),
                 );
             }
             let body = div()
@@ -704,7 +708,7 @@ pub fn hermes_queue_panel(
                     .child(SharedString::from(note.clone())),
             )
             .into_any_element();
-        rows.push(row(i, note, body, edit_actions(i, e.saving)));
+        rows.push(row(i, note, body, edit_actions(i, e.saving.is_some())));
     }
     Some(
         div()
@@ -902,21 +906,25 @@ mod tests {
     }
 
     /// A saved edit of a Hermes chat's queue stands in the list with its new words, not in
-    /// its editor as well. That is there while the list has it as it was, and again once
-    /// the save failed.
+    /// its editor as well. That is there while the list has it as it was, or no longer and
+    /// not with its new words either, and again once the save failed.
     #[gpui_kit::test]
     fn a_saved_hermes_edit_shows_once(cx: &mut TestAppContext) {
         cx.update(crate::views::test_globals);
         for (saving, listed, shows) in [
-            (true, "edit-1", false),
-            (true, "adm-2", true),
-            (false, "edit-1", true),
+            (true, Some(("edit-1", "Evening ferry times")), false),
+            (true, Some(("adm-2", "Ferry times")), true),
+            (true, None, true),
+            (false, Some(("edit-1", "Evening ferry times")), true),
         ] {
-            let turns = serde_json::from_value(serde_json::json!([
-                {"id": listed, "text": "Evening ferry times"},
+            let mut turns: Vec<HermesQueuedTurnDto> = serde_json::from_value(serde_json::json!([
                 {"id": "adm-3", "text": "And the parking", "editable": true},
             ]))
             .unwrap();
+            if let Some((id, text)) = listed {
+                let turn = serde_json::json!({"id": id, "text": text});
+                turns.insert(0, serde_json::from_value(turn).unwrap());
+            }
             let (_, vcx) = cx.add_window_view(|window, cx| {
                 HermesCard(
                     turns,
@@ -927,7 +935,7 @@ mod tests {
                         opened: Opened::default(),
                         edit_id: None,
                         edit_text: None,
-                        saving,
+                        saving: saving.then(|| "Evening ferry times".into()),
                     },
                 )
             });
@@ -935,7 +943,7 @@ mod tests {
             let l10n = vcx.update(|_, cx| cx.l10n().clone());
             let button =
                 |label: &str| (nodes.iter()).find(|n| n.role == "Button" && n.label == label);
-            let what = format!("saving: {saving}, listed: {listed}");
+            let what = format!("saving: {saving}, listed: {listed:?}");
             assert_eq!(button(&l10n.save()).is_some(), shows, "{what}");
             let edit = button(&l10n.edit()).expect("Edit on the other message");
             assert!(!edit.clicks, "two edits at a time, {what}");

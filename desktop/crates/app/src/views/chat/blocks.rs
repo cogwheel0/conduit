@@ -41,6 +41,7 @@ use gpui_kit::{
 use super::activity_line::{activity_line, line_mark, line_title, wrapping, wrapping_line};
 use super::code_runs::run_part;
 pub use super::error_words::error_text;
+use super::hermes_shown::hermes_shown_lines;
 use super::lazy_chunk::LazyChunk;
 use super::markdown::{
     chat_answer_text, chat_text_of, decode_data_image, stable_chunks, streaming_cut,
@@ -1571,11 +1572,11 @@ impl AssistantRow {
                 made_artifact_chips(&format!("{key}-{i}"), made, &self.host, &l10n, &t)
             }
             MessageBlockKind::MadeItems => made_item_chips(&key, i, block, &l10n, &t)?,
+            MessageBlockKind::HermesShown => {
+                hermes_shown_lines(&key, i, block, &l10n, &t, window, cx)?
+            }
             // Drawn by the row itself.
-            MessageBlockKind::Sources
-            | MessageBlockKind::FollowUps
-            | MessageBlockKind::HermesShown
-            | MessageBlockKind::Unknown => {
+            MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
                 return None;
             }
         })
