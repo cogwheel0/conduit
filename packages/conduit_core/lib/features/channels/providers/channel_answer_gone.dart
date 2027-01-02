@@ -26,7 +26,8 @@ class ChannelDeletedMessages extends Notifier<Set<String>> {
 
 /// Whether the message that the next one in a channel answers is gone: deleted here,
 /// heard to be deleted, or no longer on the server as its channel was read again
-/// without it. Where the server can't be asked it is taken to be there.
+/// without it. Where the server can't be asked it is taken to be there, and asked
+/// about again as the channel is read next.
 final channelAnswerGoneProvider = NotifierProvider.autoDispose
     .family<ChannelAnswerGone, bool, ({String channelId, String messageId})>(
       ChannelAnswerGone.new,
@@ -41,6 +42,9 @@ class ChannelAnswerGone extends Notifier<bool> {
   Future<bool>? asked;
   bool _listed = false;
   bool _gone = false;
+
+  /// The server told nothing when it was asked.
+  bool _untold = false;
 
   @override
   bool build() {
@@ -58,10 +62,10 @@ class ChannelAnswerGone extends Notifier<bool> {
       if (messages.value case final messages?) _read(messages);
       _say();
     });
+    _isDeleted = isDeleted;
     if (!isDeleted) {
       _read(ref.read(channelMessagesProvider(channelId)).value ?? const []);
     }
-    _isDeleted = isDeleted;
     return isDeleted || _gone;
   }
 
@@ -78,17 +82,23 @@ class ChannelAnswerGone extends Notifier<bool> {
       return;
     }
     // Further up than what is read, or gone: asked once until it is listed again.
-    if (_gone || _isDeleted || asked != null && !wasListed) return;
-    final ask = asked = ref
+    if (_gone ||
+        _isDeleted ||
+        asked != null && !wasListed && !_untold) {
+      return;
+    }
+    _untold = false;
+    final answer = ref
         .read(channelDraftsProvider)
-        .stillThere(
-          of.channelId,
-          ChannelMessage(id: of.messageId, channelId: of.channelId),
-        )
-        .then((message) => message != null);
+        .ask(of.channelId, of.messageId);
+    final ask = asked = answer.then(
+      (answer) => !answer.told || answer.message != null,
+    );
     unawaited(
-      ask.then((isThere) {
-        if (isThere || !ref.mounted || !identical(asked, ask)) return;
+      answer.then((answer) {
+        if (!ref.mounted || !identical(asked, ask)) return;
+        _untold = !answer.told;
+        if (!answer.told || answer.message != null) return;
         _gone = true;
         _say();
       }),
