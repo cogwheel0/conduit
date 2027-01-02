@@ -541,6 +541,27 @@ void main() {
       check((await LibreChatRegistryStore(secure).read()).accounts).isEmpty();
     });
 
+    test('signing out clears all where the session can not be read', () async {
+      final flaky = secure = _FlakySecureStore(null);
+      final accounts = newContainer().read(libreChatAccountsProvider);
+      final session = await signIn();
+      final account = await accounts.saveSignedIn(
+        server: server,
+        session: session,
+      );
+      final database = opener.file(libreChatDatabaseFileName(account.id))
+        ..writeAsStringSync('');
+
+      flaky.failSessionReads = true;
+      await accounts.signOut(account.id);
+      flaky.failSessionReads = false;
+      check(
+        await SecureLibreChatSessionStore(secure, account.sessionId).isStored(),
+      ).isFalse();
+      check(database.existsSync()).isFalse();
+      check((await LibreChatRegistryStore(secure).read()).accounts).isEmpty();
+    });
+
     for (final which in [0, 1]) {
       test('signing out clears the rest where session $which can not be deleted, '
           'and can be done again', () async {

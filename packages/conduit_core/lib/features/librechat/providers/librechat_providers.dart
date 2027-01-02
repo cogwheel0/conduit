@@ -849,7 +849,11 @@ final class LibreChatAccounts {
     final account = registry.byId(accountId);
     var session = account == null
         ? null
-        : await _store.sessionStore(account.sessionId).read();
+        // Unread, it only can't be ended on its server.
+        : await _store
+              .sessionStore(account.sessionId)
+              .read()
+              .then<LibreChatSession?>((kept) => kept, onError: (_, _) => null);
     // The session in use ends first: a renewal or cookie it is still
     // saving lands before the clear, and none it makes later reaches the
     // store. It can be newer than what is stored.

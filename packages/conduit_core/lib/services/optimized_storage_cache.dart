@@ -80,7 +80,10 @@ extension _UserCacheClear on OptimizedStorageService {
     // Transport options moved to shared_preferences (PR-1).
     if (initiatingServerId != null && initiatingServerId.isNotEmpty) {
       await attempt(
-        () => PreferencesStore.remove(OptimizedStorageService._transportOptionsKey(initiatingServerId)),
+        () => PreferencesStore.putChecked(
+          OptimizedStorageService._transportOptionsKey(initiatingServerId),
+          null,
+        ),
       );
     }
     // Legacy Hive caches-box cleanup for installs that predate the Drift cache.
