@@ -31,6 +31,8 @@ class ComposerPromptColumn extends StatelessWidget {
   Widget build(BuildContext context) => ConstrainedBox(
     constraints: BoxConstraints(maxHeight: roomAboveMessageBox(context)),
     child: SheetColumn(
+      // Three lines of what is asked.
+      leastBody: 54,
       bar: (controller, child) => _Bar(controller: controller, child: child),
       header: header,
       body: (controller) => LayoutBuilder(

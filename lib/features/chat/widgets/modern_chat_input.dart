@@ -227,6 +227,9 @@ class ModernChatInput extends ConsumerStatefulWidget {
   final Widget Function(double size)? overflowButtonBuilder;
   final Widget? attachedOverlay;
 
+  /// What the message has beside its words, over the box and a card.
+  final Widget? attached;
+
   final Function()? onVoiceInput;
   final Function()? onVoiceCall;
   final Function()? onFileAttachment;
@@ -264,6 +267,7 @@ class ModernChatInput extends ConsumerStatefulWidget {
     this.placeholder,
     this.overflowButtonBuilder,
     this.attachedOverlay,
+    this.attached,
     this.onVoiceInput,
     this.onVoiceCall,
     this.onFileAttachment,
@@ -4678,13 +4682,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Wrap with padding for floating effect, accounting for safe area
     final bottomPadding = _composerBottomPadding(context);
     final composer = Padding(
-      padding: EdgeInsets.fromLTRB(
-        Spacing.screenPadding,
-        0,
-        Spacing.screenPadding,
-        bottomPadding,
-      ),
+      padding: EdgeInsets.only(bottom: bottomPadding),
       child: ComposerUnderCard(
+        attached: widget.attached,
         card: widget.attachedOverlay,
         between: [
           ?compactPromptOverlay,

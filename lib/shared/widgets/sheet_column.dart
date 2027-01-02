@@ -21,6 +21,7 @@ class SheetColumn extends StatefulWidget {
     this.footer = const [],
     this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
     this.bar,
+    this.leastBody = 72,
   }) : controller = null;
 
   /// For a sheet that is dragged to another height by [controller], which it
@@ -32,7 +33,8 @@ class SheetColumn extends StatefulWidget {
     required this.body,
     this.footer = const [],
     this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
-  }) : bar = null;
+  }) : bar = null,
+       leastBody = 72;
 
   /// The scroll view that moves all three.
   static const scrollKey = Key('sheet-column-scroll');
@@ -51,6 +53,10 @@ class SheetColumn extends StatefulWidget {
 
   /// Puts a scroll bar around what moves all three.
   final Widget Function(ScrollController controller, Widget child)? bar;
+
+  /// The least of the body between the header and the footer, at the usual text
+  /// size. With less, all three scroll.
+  final double leastBody;
 
   @override
   State<SheetColumn> createState() => _SheetColumnState();
@@ -122,7 +128,7 @@ class _SheetColumnState extends State<SheetColumn> {
     // of its list for that.
     final body = widget.controller != null && large == 1
         ? TouchTarget.minimum
-        : 72 * large;
+        : widget.leastBody * large;
     return height >= _parts + body;
   }
 

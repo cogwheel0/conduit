@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:conduit/features/chat/providers/message_box_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
@@ -4885,18 +4884,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Widget _buildComposerSection(BuildContext context) {
-    final hasAttachments =
-        ref.watch(boxFilesProvider.select((files) => files.isNotEmpty)) ||
-        ref.watch(
-          boxContextProvider.select((attachments) => attachments.isNotEmpty),
-        );
     return DockedHeightsScope(
       heights: _docked,
-      child: _measuredComposer(context, hasAttachments),
+      child: _measuredComposer(context),
     );
   }
 
-  Widget _measuredComposer(BuildContext context, bool hasAttachments) {
+  Widget _measuredComposer(BuildContext context) {
     return RepaintBoundary(
       child: MeasureSize(
         onChange: (size) {
@@ -4921,8 +4915,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ),
               ),
               const NewChatFolderMenu(),
-              const ComposerAttachments(),
-              if (hasAttachments) const SizedBox(height: Spacing.sm),
               Consumer(
                 builder: (context, composerRef, _) {
                   final isLoadingConversation = composerRef.watch(
@@ -5079,6 +5071,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     ),
                   );
                   return ModernChatInput(
+                    attached: const ComposerAttachments(gap: Spacing.sm),
                     placeholder: showModelName
                         ? chatComposerPlaceholder(
                             AppLocalizations.of(context)!,
