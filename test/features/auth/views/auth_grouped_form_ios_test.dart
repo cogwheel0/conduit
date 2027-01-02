@@ -15,6 +15,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -466,6 +467,42 @@ void main() {
 
     await harness.unmount(tester);
   });
+
+  testWidgets('at a large text size a label over its field is shown whole', (
+    tester,
+  ) async {
+    const label = 'Name of the account on this server';
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(3.1)),
+            child: SingleChildScrollView(
+              child: SizedBox(
+                width: 340,
+                child: AuthGroupedTextField(
+                  controller: controller,
+                  placeholder: 'Optional',
+                  semanticLabel: label,
+                  label: label,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final words = tester.renderObject<RenderParagraph>(
+      find.descendant(of: fieldLabel(label), matching: find.byType(RichText)),
+    );
+    expect(words.didExceedMaxLines, isFalse);
+    // More than two lines, in real letters as well.
+    expect(words.size.height, greaterThan(2.5 * 16 * 3.1));
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('grouped cards take the inset-grouped list corners of iOS 26', (
     tester,

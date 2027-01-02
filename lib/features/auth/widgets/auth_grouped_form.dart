@@ -389,7 +389,7 @@ class _AuthGroupedTextFieldState extends State<AuthGroupedTextField> {
 
   /// The label, which focuses its field when tapped, as tapping anywhere in
   /// an iOS form row does. Assistive tech hears the field's own label.
-  Widget _buildLabel(BuildContext context, String label) {
+  Widget _buildLabel(BuildContext context, String label, {int? maxLines = 2}) {
     return ExcludeSemantics(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -397,7 +397,7 @@ class _AuthGroupedTextFieldState extends State<AuthGroupedTextField> {
         child: Text(
           label,
           key: ValueKey<String>('auth-field-label:$label'),
-          maxLines: 2,
+          maxLines: maxLines,
           style: authGroupedRowStyle(context),
         ),
       ),
@@ -419,7 +419,7 @@ class _AuthGroupedTextFieldState extends State<AuthGroupedTextField> {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: Spacing.sm),
-            child: _buildLabel(context, label),
+            child: _buildLabel(context, label, maxLines: null),
           ),
           field,
         ],
