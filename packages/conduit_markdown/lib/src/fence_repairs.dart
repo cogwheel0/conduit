@@ -7,7 +7,9 @@ final fenceBehindWords = RegExp(r'[^`\s][ \t]*```\s*$');
 final _listMarkBeforeFence = RegExp(r'^(?:[-*+]|\d{1,9}[.)])[ \t]+`');
 final _fenceAlone = RegExp(r'`{3,}\s*$');
 final _fenceOpening = RegExp(r'`{3,}[^`]*$');
-final _behindMarks = RegExp(r'(?:[ \t]|>|&gt;|[-*+][ \t]|\d{1,9}[.)][ \t])*');
+
+/// The space and the marks of lists and quotes that a line begins with.
+final behindMarks = RegExp(r'(?:[ \t]|>|&gt;|[-*+][ \t]|\d{1,9}[.)][ \t])*');
 final _listMark = RegExp(r'(?:[-*+]|\d{1,9}[.)])[ \t]');
 
 /// What a line is to the fences of its text: nothing, words with a fence behind
@@ -165,7 +167,7 @@ final class _FenceRepair {
   /// What [line] is to one before it that looks for the next fence.
   static _Next _fenceOf(String line) {
     if (!line.contains('```')) return _Next.none;
-    final at = _behindMarks.matchAsPrefix(line)!.end;
+    final at = behindMarks.matchAsPrefix(line)!.end;
     if (_fenceAlone.matchAsPrefix(line, at) != null ||
         fenceBehindWords.hasMatch(line)) {
       return _Next.bare;
@@ -471,7 +473,7 @@ final class _FenceRepair {
     final (:depth, :offset, :indent, :content) = _scanner.place(line);
     if (_scanner.leavesItems(depth) &&
         content.trim().isNotEmpty &&
-        _behindMarks.matchAsPrefix(_out.last)!.end < _out.last.length &&
+        behindMarks.matchAsPrefix(_out.last)!.end < _out.last.length &&
         _listMark.matchAsPrefix(content) == null) {
       _add(line.substring(0, offset).trimRight());
     }
@@ -479,7 +481,7 @@ final class _FenceRepair {
 
   void _closeBefore() {
     var end = _out.length;
-    while (_behindMarks.matchAsPrefix(_out[end - 1])!.end ==
+    while (behindMarks.matchAsPrefix(_out[end - 1])!.end ==
         _out[end - 1].length) {
       end--;
     }
@@ -492,7 +494,7 @@ final class _FenceRepair {
 /// number of runs of three come before them, and it begins with none.
 bool _closesSpan(String line) {
   final end = line.lastIndexOf('```');
-  var index = _behindMarks.matchAsPrefix(line)!.end;
+  var index = behindMarks.matchAsPrefix(line)!.end;
   if (line.startsWith('```', index)) return false;
   var runs = 0;
   while (index < end) {

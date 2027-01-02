@@ -14743,6 +14743,10 @@
   "@nativeChatPageDiagram": {
     "description": "Label of a box on the native iPhone chat page that shows a diagram's source (Mermaid text the model wrote) because the page cannot draw diagrams yet; a button beside it opens the app's usual chat page, which draws it."
   },
+  "pluginDrawingNotShown": "A plugin made a drawing here. Conduit can't show it.",
+  "@pluginDrawingNotShown": {
+    "description": "Line in an answer, in place of a drawing that a plugin on the Open WebUI server (Inline Visualizer) draws in the web client only. A button named videoOpenInBrowser under it opens the chat in the browser, where there is one."
+  },
   "contextCompacted": "Context compacted",
   "@contextCompacted": {
     "description": "Line in the transcript of an Open WebUI chat, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary."

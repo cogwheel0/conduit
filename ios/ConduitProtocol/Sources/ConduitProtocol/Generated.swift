@@ -7256,6 +7256,11 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// [MessageBlockDto.summary] (plain text, the model's own words; absent
   /// without one). Hosts word each state themselves.
   case compaction
+  /// A drawing that Open WebUI's plugin "Inline Visualizer" has in the answer's
+  /// text, in its place among the content: only the web client can draw it. It
+  /// has no fields; hosts say so in words of their own, and link to the chat's
+  /// page where it has one.
+  case pluginDrawing
   /// The artifacts the answer made or changed with Open WebUI's
   /// `manage_artifact` tool, which its server keeps
   /// ([MessageBlockDto.madeArtifacts]): one chip each, which opens its page
@@ -7291,6 +7296,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "embeds": self = .embeds
     case "changedFiles": self = .changedFiles
     case "compaction": self = .compaction
+    case "pluginDrawing": self = .pluginDrawing
     case "madeArtifacts": self = .madeArtifacts
     case "madeItems": self = .madeItems
     case "hermesShown": self = .hermesShown
@@ -7316,6 +7322,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .embeds: return "embeds"
     case .changedFiles: return "changedFiles"
     case .compaction: return "compaction"
+    case .pluginDrawing: return "pluginDrawing"
     case .madeArtifacts: return "madeArtifacts"
     case .madeItems: return "madeItems"
     case .hermesShown: return "hermesShown"
@@ -63489,7 +63496,7 @@ let wireEntries: [UInt64] = [
   0xaf8a6808ed66, // enum McpAppEventKind
   0x6c1b2794e586, // enum McpAuth
   0xe4baa7910119, // enum MentionKind
-  0x4a88437894a8, // enum MessageBlockKind
+  0xcb77dfdbd2f6, // enum MessageBlockKind
   0x704df1b9c615, // enum NoteRecordingState
   0x04285c3a1116, // enum NoteSection
   0x378f5a2140d8, // enum NoticeLevel

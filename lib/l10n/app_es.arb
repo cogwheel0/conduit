@@ -6026,6 +6026,7 @@
   "nativeChatPageSelectText": "Seleccionar texto",
   "nativeChatPageFormula": "Fórmula",
   "nativeChatPageDiagram": "Diagrama",
+  "pluginDrawingNotShown": "Un plugin ha creado un dibujo aquí. Conduit no puede mostrarlo.",
   "contextCompacted": "Contexto compactado",
   "compactingContext": "Compactando el contexto…",
   "contextCompactionFailed": "No se pudo compactar el contexto",

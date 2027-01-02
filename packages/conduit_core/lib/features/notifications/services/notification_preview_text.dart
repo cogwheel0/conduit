@@ -5,6 +5,8 @@
 /// what is quoted within a quote are cleaned here only: a push still has them.
 library;
 
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show spokenAroundPluginDrawings;
 import 'package:meta/meta.dart';
 
 /// The longest preview, in code points (the protocol's `b` limit).
@@ -98,10 +100,13 @@ final RegExp _notQuote = RegExp('[^>]');
 /// One left open there is dropped to the end, like an open code fence. The
 /// result ends in `…` where something of the text was left out.
 ///
-/// [asPushed]: as the push senders clean it, with a table's pipes and rules.
+/// [asPushed]: as the push senders clean it, with a table's pipes and rules and
+/// the source of a plugin's drawing.
 String cleanNotificationText(String? text, {bool asPushed = false}) {
   if (text == null || text.isEmpty) return '';
-  final (:kept, :cut) = _startWithoutSections(text);
+  final (:kept, :cut) = _startWithoutSections(
+    asPushed ? text : spokenAroundPluginDrawings(text),
+  );
   var result = kept;
   for (final pattern in _blocks) {
     result = result.replaceAll(pattern, '\n');

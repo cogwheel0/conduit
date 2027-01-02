@@ -5792,6 +5792,7 @@
   "nativeChatPageSelectText": "텍스트 선택",
   "nativeChatPageFormula": "수식",
   "nativeChatPageDiagram": "다이어그램",
+  "pluginDrawingNotShown": "플러그인이 여기에 그림을 만들었습니다. Conduit에서는 표시할 수 없습니다.",
   "contextCompacted": "컨텍스트 압축됨",
   "compactingContext": "컨텍스트 압축 중…",
   "contextCompactionFailed": "컨텍스트 압축 실패",

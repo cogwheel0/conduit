@@ -482,6 +482,9 @@ final class MessageBlocks {
       done: stage != OutputCompactionStage.running,
       isError: stage == OutputCompactionStage.failed,
     ),
+    AssistantPluginDrawingBlock() => const MessageBlockDto(
+      kind: MessageBlockKind.pluginDrawing,
+    ),
   };
 
   static MessageBlockDto _markdownDto(

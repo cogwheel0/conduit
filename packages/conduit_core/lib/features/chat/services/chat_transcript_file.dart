@@ -5,7 +5,8 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         answerParts,
         picturesByName,
         readableThinking,
-        semanticDetailsAt;
+        semanticDetailsAt,
+        withoutPluginDrawings;
 
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
@@ -129,6 +130,9 @@ List<String> _answer(String content, {required bool thinking}) => [
 /// turn. [words] cleans the words as one text, since a link may have its
 /// address behind a section; `place` stands in it for each. [section] writes a
 /// section; null leaves it out.
+///
+/// The source of a plugin's drawing goes first: a script can have a section's tags
+/// in it.
 List<String> answerBlocks(
   String content, {
   required String Function(String text, String place) words,
@@ -140,7 +144,7 @@ List<String> answerBlocks(
   }
   final text = StringBuffer();
   final sections = <String>[];
-  for (final part in answerParts(content)) {
+  for (final part in answerParts(withoutPluginDrawings(content))) {
     if (part.kind == AnswerPartKind.text) {
       text.write(part.source);
     } else if (section(part) case final written?) {

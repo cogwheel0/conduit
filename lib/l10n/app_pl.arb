@@ -11421,6 +11421,10 @@
   "nativeChatPageSelectText": "Zaznacz tekst",
   "nativeChatPageFormula": "Wzór",
   "nativeChatPageDiagram": "Diagram",
+  "pluginDrawingNotShown": "Wtyczka utworzyła tu rysunek. Conduit nie może go wyświetlić.",
+  "@pluginDrawingNotShown": {
+    "description": "Line in an answer, in place of a drawing that a plugin on the Open WebUI server (Inline Visualizer) draws in the web client only. A button named videoOpenInBrowser under it opens the chat in the browser, where there is one."
+  },
   "contextCompacted": "Kontekst skompaktowany",
   "compactingContext": "Kompaktowanie kontekstu…",
   "contextCompactionFailed": "Nie udało się skompaktować kontekstu",
