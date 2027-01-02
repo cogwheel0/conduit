@@ -469,3 +469,31 @@ final class LibreChatRunRegistry {
     });
   }
 }
+
+/// Starts [request] and follows it, trying a start the server deferred
+/// again with the same request id, so the server takes it once.
+Stream<LibreChatTurnUpdate> _startLibreChatTurn(
+  LibreChatRun run,
+  LibreChatTurnRunner runner,
+  LibreChatTurnRequest request,
+  Future<void> Function(Duration) sleep,
+) async* {
+  for (var attempt = 1; ; attempt++) {
+    // `yield*` would pass the start's error on rather than throw it here.
+    var started = false;
+    try {
+      await for (final update in runner.run(request)) {
+        started = true;
+        yield update;
+      }
+      return;
+    } on LibreChatTurnDeferredException catch (error) {
+      if (started || attempt >= _libreChatStartAttempts) rethrow;
+      final wait = error.retryAfter ?? Duration(seconds: 2 * attempt);
+      await sleep(
+        wait > const Duration(seconds: 30) ? const Duration(seconds: 30) : wait,
+      );
+      if (run._stopRequested) return;
+    }
+  }
+}
