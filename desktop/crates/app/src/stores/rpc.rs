@@ -29,6 +29,15 @@ pub fn was_written(e: &RpcError) -> bool {
         .is_some_and(|written| written == "true")
 }
 
+/// Whether the change that `e` ended may have been made.
+pub fn outcome_unknown(e: &RpcError) -> bool {
+    e.args.get("reason").map(String::as_str) == Some("outcomeUnknown")
+        || matches!(
+            e.code.as_str(),
+            "rpc.timeout" | "rpc.shuttingDown" | "transport.disconnected" | "transport.closed"
+        )
+}
+
 /// Whether nothing says if what `e` ended arrived. The very same may be asked once more.
 pub fn is_unconfirmed(e: &RpcError) -> bool {
     e.args

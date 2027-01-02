@@ -1151,11 +1151,7 @@ impl AccountSecurityPane {
     /// lost the server's answer, or this window lost the daemon's (core's
     /// one rule, `openWebUiChangeOutcome`, as Run's).
     pub(super) fn outcome_unknown(e: &RpcError) -> bool {
-        e.args.get("reason").map(String::as_str) == Some("outcomeUnknown")
-            || matches!(
-                e.code.as_str(),
-                "rpc.timeout" | "rpc.shuttingDown" | "transport.disconnected" | "transport.closed"
-            )
+        crate::stores::rpc::outcome_unknown(e)
     }
 
     /// A change whose outcome is not known: said so, and the key read again

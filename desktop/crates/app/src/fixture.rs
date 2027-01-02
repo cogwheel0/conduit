@@ -47,6 +47,7 @@ use crate::stores::chat_list::ChatListStore;
 use crate::stores::connection::{ConnectionOptions, ConnectionStore};
 use crate::stores::navigation::{Area, NavigationStore};
 use crate::stores::palette::PaletteStore;
+use crate::stores::profile::ProfileStore;
 use crate::stores::prompts::PromptsStore;
 use crate::stores::router::RouterStore;
 use crate::stores::rpc::{CallFuture, Daemon, Rpc};
@@ -692,6 +693,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
     Stores {
         connection,
         prompts: cx.new(|cx| PromptsStore::new(rpc.clone(), accounts.clone(), cx)),
+        profile: cx.new(|cx| ProfileStore::new(rpc.clone(), accounts.clone(), cx)),
         speech,
         call,
         apple,
