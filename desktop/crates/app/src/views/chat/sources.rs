@@ -142,6 +142,7 @@ pub fn open_sheet(sources: Vec<ChatSourceDto>, window: &mut Window, cx: &mut App
             return;
         }
     };
+    crate::views::sheet::belongs_to_account(view.entity_id(), cx);
     crate::views::sheet::adopt(handle, view.into_any(), cx);
     crate::views::sheet::begin(window, handle, cx);
 }

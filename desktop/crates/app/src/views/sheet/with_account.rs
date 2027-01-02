@@ -1,8 +1,8 @@
 //! A sheet closes as the account it belongs to is in charge no longer.
 
-use gpui_kit::{Context, Subscription};
+use gpui_kit::{AnyWindowHandle, App, Context, EntityId, Global, Subscription};
 
-use super::{Ending, OpenSheet, current, end_sheet};
+use super::{Ending, OpenSheet, current, end_sheet, once_sheet_window_gone};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountsStore;
 
@@ -37,12 +37,72 @@ fn close_once<V: 'static>(
     mut another: impl FnMut(&AccountsStore) -> bool + 'static,
     cx: &mut Context<V>,
 ) -> Subscription {
+    let body = Some(cx.entity_id());
+    cx.set_global(Belongs {
+        body,
+        follows: true,
+    });
     cx.observe(&stores.accounts, move |_, accounts, cx| {
         if another(accounts.read(cx)) && current::<V>(cx).is_some_and(|body| body == cx.entity()) {
-            // Closed for the switch, not by the user: nothing reopens, and a Quit
-            // waiting on it is dropped.
-            cx.default_global::<OpenSheet>().after = None;
-            end_sheet(cx, Ending::ClosedForIt);
+            close_for_it(cx);
         }
     })
+}
+
+/// Closed for the switch, not by the user: nothing reopens, and a Quit waiting on it is
+/// dropped.
+fn close_for_it(cx: &mut App) {
+    cx.default_global::<OpenSheet>().after = None;
+    end_sheet(cx, Ending::ClosedForIt);
+}
+
+/// The last sheet body that said it belongs to an account.
+#[derive(Default)]
+struct Belongs {
+    body: Option<EntityId>,
+    /// It closes itself with another one ([`close_once`]).
+    follows: bool,
+}
+
+impl Global for Belongs {}
+
+/// The sheet whose body `body` is shows an account's things: it closes with that
+/// ([`account_changed`]).
+pub fn belongs_to_account(body: EntityId, cx: &mut App) {
+    cx.set_global(Belongs {
+        body: Some(body),
+        follows: false,
+    });
+}
+
+/// The sheet down now, if it belongs to an account: whether it closes itself with another one.
+fn belongs(cx: &App) -> Option<bool> {
+    let (_, body) = cx.try_global::<OpenSheet>()?.current.as_ref()?;
+    let belongs = cx.try_global::<Belongs>()?;
+    (belongs.body == Some(body.entity_id())).then_some(belongs.follows)
+}
+
+/// Another account is in charge.
+pub fn account_changed(cx: &mut App) {
+    if belongs(cx) == Some(false) {
+        close_for_it(cx);
+    }
+}
+
+/// The session in charge ended, and the app asks for a sign-in: a sheet that belongs to the
+/// account closes, also on a window that stays.
+pub fn session_ended(cx: &mut App) {
+    if belongs(cx).is_some() {
+        close_for_it(cx);
+    }
+}
+
+/// `window` is about to go, and `then` takes it. AppKit would leave a sheet of its standing.
+pub fn goes_before(window: AnyWindowHandle, cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
+    let open = cx.default_global::<OpenSheet>();
+    if open.current.is_none() || open.parent != Some(window) {
+        return then(cx);
+    }
+    close_for_it(cx);
+    once_sheet_window_gone(cx, then);
 }
