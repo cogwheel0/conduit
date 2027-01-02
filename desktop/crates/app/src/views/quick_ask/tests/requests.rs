@@ -595,3 +595,33 @@ fn a_hidden_panel_has_no_list_open(cx: &mut TestAppContext) {
         assert!(words.ends_with('x'), "{list}: {words}");
     }
 }
+
+/// A form left open over the message box stays as the panel is hidden, and has the keyboard
+/// when it is shown again. So does the message box, where that had it.
+#[gpui_kit::test]
+fn a_form_has_the_keyboard_again_with_the_panel(cx: &mut TestAppContext) {
+    for in_the_form in [true, false] {
+        let (_daemon, _stores, view, vcx, _temp) = bench(cx);
+        let composer = view.read_with(vcx, |v, _| v.composer.clone());
+        view.update(vcx, |v, cx| v.set_shown(true, cx));
+        composer.update_in(vcx, |c, window, cx| {
+            c.open_web_page(window, cx);
+            if !in_the_form {
+                c.focus_input(window, cx);
+            }
+        });
+        frames(vcx);
+        // As `hide_quick_ask` and `show_quick_ask`.
+        view.update(vcx, |v, cx| v.set_shown(false, cx));
+        frames(vcx);
+        view.update_in(vcx, |v, window, cx| {
+            v.set_shown(true, cx);
+            v.focus_composer(window, cx);
+        });
+        frames(vcx);
+        assert!(composer.read_with(vcx, |c, _| c.has_popup()));
+        vcx.simulate_input("x");
+        let words = composer.read_with(vcx, |c, cx| c.text(cx));
+        assert_eq!(words.is_empty(), in_the_form, "{words}");
+    }
+}

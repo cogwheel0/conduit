@@ -18,6 +18,14 @@ impl ChatComposer {
         self.has_popup() || self.picker_drawn.get()
     }
 
+    /// Whether the keyboard is in what is open over the message box and stays: a prompt's
+    /// form or a panel.
+    pub fn popup_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        (self.form.is_some() || self.panel.is_some())
+            && self.focus.contains_focused(window, cx)
+            && !gpui_kit::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window)
+    }
+
     /// Closes the model picker and the `/`, `@`, `#` or `$` menu, wherever the keyboard is
     /// and without moving it.
     pub fn close_lists(&mut self, cx: &mut Context<Self>) {
