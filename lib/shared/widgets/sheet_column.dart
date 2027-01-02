@@ -120,7 +120,8 @@ class _SheetColumnState extends State<SheetColumn> {
       MediaQuery.textScalerOf(context).scale(1) / 1.3,
     );
     if (_header == null || _footer == null || _stale) {
-      return height >= 300 * large;
+      // At a large text size they can be higher than any guess.
+      return large == 1 && height >= 300;
     }
     // The controller can't change hands during the drag it leads.
     if (_pinned case final pinned? when _moving) return pinned;

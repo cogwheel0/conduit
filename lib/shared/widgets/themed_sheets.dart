@@ -33,6 +33,13 @@ double sheetOpenSize(
   required double full,
 }) => readsByTouch(context) ? full : size;
 
+/// How low a sheet with a heading above its list can be dragged: [size], or at a large
+/// text size as low as the heading still fits.
+double sheetLeastSize(BuildContext context, double size) =>
+    MediaQuery.textScalerOf(context).scale(1) > 1.3
+    ? math.max(size, 0.6)
+    : size;
+
 /// Centralized helper for modal bottom sheets.
 ///
 /// Use [showCustom] when the sheet widget draws its own rounded surface. Use

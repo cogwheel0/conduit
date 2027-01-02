@@ -367,20 +367,20 @@ class ConduitGlassSearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!wrapsHint) return _oneLine(context);
+    if (!wrapsHint) return _oneLine(context, focusNode);
     return AdaptiveWrappingSearchField(
       controller: controller,
       focusNode: focusNode,
       hintText: hintText,
       onChanged: onChanged,
       onClear: onClear,
-      oneLine: Builder(builder: _oneLine),
+      oneLine: _oneLine,
       surface: (field) =>
           FloatingAppBarPill(radius: AppBorderRadius.xl, child: field),
     );
   }
 
-  Widget _oneLine(BuildContext context) {
+  Widget _oneLine(BuildContext context, FocusNode? focusNode) {
     if (nativeOnIOS26 && PlatformUiCapabilities.usesNativeIOS26) {
       return AdaptiveNativeSearchBar(
         controller: controller,
@@ -390,10 +390,10 @@ class ConduitGlassSearchField extends StatelessWidget {
         height: heightOf(context),
       );
     }
-    return _buildFlutterField(context);
+    return _buildFlutterField(context, focusNode);
   }
 
-  Widget _buildFlutterField(BuildContext context) {
+  Widget _buildFlutterField(BuildContext context, FocusNode? focusNode) {
     final textColor = context.conduitTheme.textPrimary;
     final hintColor = context.conduitTheme.iconSecondary;
 

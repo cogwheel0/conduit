@@ -13,6 +13,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/modal_safe_area.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -35,6 +36,29 @@ void main() {
 
     expect(api.requestedPages, [1]);
     expect(find.text('server-file-1.txt'), findsOneWidget);
+  });
+
+  testWidgets('at a large text size the sheet holds its heading when it is '
+      'dragged to its lowest', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(402, 874);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final api = _FakeServerFilePickerApiService(
+      pageResponses: {
+        1: (items: [_fileInfo('server-file-1')], total: 1, isPaginated: true),
+      },
+    );
+    await tester.pumpWidget(_buildHarness(api));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(ModalSheetSafeArea);
+    final open = tester.getSize(sheet).height;
+    await tester.drag(find.byType(ListView), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(sheet).height, lessThan(open));
+    expect(tester.takeException(), isNull);
   });
 
   for (final (away, words) in [

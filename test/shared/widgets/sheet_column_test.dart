@@ -17,6 +17,7 @@ void main() {
     required double scale,
     required Size size,
     required bool draggable,
+    double above = 0,
   }) async {
     tester.view
       ..devicePixelRatio = 1
@@ -24,9 +25,10 @@ void main() {
     addTearDown(tester.view.reset);
     tester.platformDispatcher.textScaleFactorTestValue = scale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    const header = [
+    final header = [
       title,
-      Text('What is set here goes along with every chat in this folder.'),
+      const Text('What is set here goes along with every chat in this folder.'),
+      SizedBox(height: above),
     ];
     const footer = [button];
     Widget list(ScrollController controller) => ListView(
@@ -68,6 +70,26 @@ void main() {
   }
 
   for (final draggable in [true, false]) {
+    testWidgets('at a large text size a ${draggable ? 'dragged' : 'fixed'} '
+        'sheet holds a heading higher than itself from its first frame', (
+      tester,
+    ) async {
+      await show(
+        tester,
+        scale: 3.1,
+        size: const Size(402, 874),
+        draggable: draggable,
+        above: 840,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.text(last.data!),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     for (final scale in [1.0, 2.0, 3.1]) {
       for (final (size, keyboard) in [
         (const Size(402, 874), 336.0),

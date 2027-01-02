@@ -313,7 +313,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
       expand: false,
       initialChildSize: sheetOpenSize(context, 0.72, full: 0.94),
       maxChildSize: 0.94,
-      minChildSize: 0.46,
+      minChildSize: sheetLeastSize(context, 0.46),
       builder: (context, scrollController) => Container(
         decoration: BoxDecoration(
           color: context.conduitTheme.surfaceBackground,
