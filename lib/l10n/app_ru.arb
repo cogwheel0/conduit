@@ -3764,6 +3764,7 @@
   "voiceCallHoldRelease": "Отпустите, чтобы отправить",
   "voiceHoldRelease": "Отпустите, чтобы закончить",
   "voiceHoldBeside": "Отпустите, чтобы отменить",
+  "voiceCallChatWaits": "Посмотрите, пожалуйста, в чат: там нужно что-то одобрить или на что-то ответить. Я подожду.",
   "voiceCallNoticeNothingHeard": "Слов не было слышно, поэтому ничего не отправлено.",
   "voiceCallNoticeHoldTooLong": "Дольше удерживать нельзя.",
   "voiceBargeIn": "Перебивание",

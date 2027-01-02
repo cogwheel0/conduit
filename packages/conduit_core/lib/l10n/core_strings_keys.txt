@@ -330,6 +330,7 @@ hermesKeepCurrentConnection
 signInHttpsNeeded
 answerErrorLibreChatHttpsOnly
 answerErrorMaybeSent
+voiceCallChatWaits
 voiceCallNoticeTranscriptNotSaved
 voiceCallNoticeWordsWait
 

@@ -3724,6 +3724,7 @@
   "voiceCallHoldRelease": "Relâchez pour envoyer",
   "voiceHoldRelease": "Relâchez pour terminer",
   "voiceHoldBeside": "Relâchez pour abandonner",
+  "voiceCallChatWaits": "Veuillez regarder le chat : il y a quelque chose à approuver ou à quoi répondre. J'attends.",
   "voiceCallNoticeNothingHeard": "Aucun mot n'a été entendu, rien n'a donc été envoyé.",
   "voiceCallNoticeHoldTooLong": "C'est la durée maximale.",
   "voiceBargeIn": "Interruption",

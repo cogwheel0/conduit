@@ -55,6 +55,7 @@ import 'package:conduit_core/features/chat/voice_mode/asks_back.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/services/answer_error_words.dart';
+import 'package:conduit_core/features/chat/services/answer_waits.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
 import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
@@ -266,6 +267,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   bool _dropsLastWords = false;
   ChatVoiceModeSnapshot get _callState => state;
   void _showHeld(bool held) => state = state.copyWith(isHeld: held);
+  void _showWaits(bool waits) => state = state.copyWith(waitsInChat: waits);
   void _forgetWords() {
     _currentTranscript = '';
     state = state.copyWith(transcript: '');
@@ -1048,6 +1050,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       canStopWork: realtime.working,
       workRequest: () => realtime.request,
       stoppingWork: realtime.stopping,
+      waitsInChat: realtime.approval,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
       isSpeaking: speaking,
@@ -1570,9 +1573,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             errorMessage: message,
             errorKind: ChatVoiceModeError.other,
           );
-          // Failed speech still ends the assistant turn. Without this the
-          // recognizer stopped for playback is never restarted, leaving voice
-          // mode active with no way to accept the next utterance.
           if (_awaitingAssistant) _speechIsLost(token);
         case TtsCancelled():
         case TtsPaused():
@@ -1949,6 +1949,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   /// The person speaks: the reply before is over, held or not.
   void _beginTurn() {
+    _showWaits(false);
     _facts.nextTurn();
     _speech?.drop();
   }
@@ -2093,6 +2094,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
     _handleAssistantContentChanged(messages);
+    if (_followWaiting(ref, active)) return;
     // The transport marks `responseDone` on a terminal finish reason while
     // `isStreaming` can stay true until a later done event. Finalize on either
     // signal so the trailing TTS chunk is not held until transport close.
@@ -2125,6 +2127,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
     if (_endedWithAnswer(ref, heard: playedOut)) return;
 
+    _showWaits(false);
     _awaitingAssistant = false;
     _speech?.drop();
     _facts.bargeInFailed = false;

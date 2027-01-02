@@ -3724,6 +3724,7 @@
   "voiceCallHoldRelease": "Zum Senden loslassen",
   "voiceHoldRelease": "Zum Beenden loslassen",
   "voiceHoldBeside": "Zum Verwerfen loslassen",
+  "voiceCallChatWaits": "Bitte sieh im Chat nach: Dort gibt es etwas zu genehmigen oder zu beantworten. Ich warte.",
   "voiceCallNoticeNothingHeard": "Es wurden keine Worte erkannt, daher wurde nichts gesendet.",
   "voiceCallNoticeHoldTooLong": "Länger kannst du nicht halten.",
   "voiceBargeIn": "Dazwischenreden",

@@ -11,16 +11,13 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
-import 'package:conduit_core/features/hermes/models/hermes_approval_state.dart';
-import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
+import 'package:conduit_core/features/chat/services/answer_waits.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
     show coreStringsProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/message_voice.dart';
-import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
 import 'package:conduit_core/providers/full_sign_outs.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -515,26 +512,10 @@ List<Map<String, String>> realtimeChatSnapshot(List<ChatMessage> messages) {
 
 DelegatedTurnState _answerState(ChatMessage message) {
   if (message.error != null) return DelegatedTurnState.failed;
-  if (findPendingOpenWebUiToolPrompt([message]) != null ||
-      _hermesAwaitsUser(message)) {
-    return DelegatedTurnState.approval;
-  }
+  if (answerWaitsForPerson(message)) return DelegatedTurnState.approval;
   return assistantMessageResponseCompleted(message)
       ? DelegatedTurnState.completed
       : DelegatedTurnState.working;
-}
-
-/// Whether a Hermes answer waits for the user: an approval, or a question it
-/// asked, both answered in the chat.
-bool _hermesAwaitsUser(ChatMessage message) {
-  final metadata = message.metadata;
-  if (metadata?['transport'] != kHermesTransport) return false;
-  final approval = metadata?[kHermesApprovalMeta];
-  if (approval is Map && hermesApprovalIsOpen(approval['state'])) {
-    return true;
-  }
-  final decision = metadata?[kHermesDecisionMeta];
-  return decision is Map && decision['state'] == 'pending';
 }
 
 /// The chat as a GPT-Live voice starts with: the newest messages as plain

@@ -61,6 +61,17 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
         );
   }
 
+  /// Whether [answer] waits for the person in the chat: the call says so once
+  /// each time it begins to.
+  bool _followWaiting(Ref ref, ChatMessage answer) {
+    final waits = answerWaitsForPerson(answer);
+    if (waits == _callState.waitsInChat) return waits;
+    _showWaits(waits);
+    final words = waits ? ref.read(coreStringsProvider).voiceCallChatWaits : '';
+    _inBackground(_speech?.sayAside(words), 'aside');
+    return waits;
+  }
+
   /// Nothing more is heard of the reply: its turn is over, and the call
   /// listens.
   void _speechIsLost(int token) {

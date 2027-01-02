@@ -191,10 +191,14 @@ extension _Echo on ChatVoiceModeController {
   bool _isEchoOfSpeech(_FinalTranscript heard) {
     final index = _activeAssistantSpeechChunkIndex;
     final chunks = _assistantSpeechChunks;
-    if (index < 0 || index >= chunks.length) return false;
+    final played = [
+      if (index >= 0 && index < chunks.length) ...chunks.take(index + 1),
+      if (_speech?.aside case final aside? when aside.isNotEmpty) aside,
+    ];
+    if (played.isEmpty) return false;
     return isReplyEcho(
       heard.text,
-      chunks.sublist(0, index + 1),
+      played,
       playing: true,
       stillCaption: heard.stillCaption,
     );

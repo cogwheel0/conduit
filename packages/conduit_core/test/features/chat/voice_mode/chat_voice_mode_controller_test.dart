@@ -33,12 +33,14 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
-    show kDirectTransport;
+    show kDirectMcpApprovalMetadataKey, kDirectTransport;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesApprovalMeta, kHermesTransport;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -4063,6 +4065,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   final _events = StreamController<TtsEvent>.broadcast();
   final fedTexts = <String>[];
   final finishedTexts = <String?>[];
+  final asides = <String>[];
   final voiceCallFlags = <bool>[];
   bool startedStreaming = false;
   bool holdCompletion = false;
@@ -4125,6 +4128,9 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
       _events.add(const TtsStarted());
     }
   }
+
+  @override
+  Future<void> sayAside(String text) async => asides.add(text);
 
   @override
   Future<void> finishStreamingTts({String? finalText}) async {

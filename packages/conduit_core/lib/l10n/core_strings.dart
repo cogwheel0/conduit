@@ -1474,6 +1474,11 @@ abstract base class CoreStrings {
   /// Under a message in another person's shared chat: the connection broke as it was sent, and the chat can't be read either, so it isn't known whether it arrived. Copying comes first: a message that did not arrive is only on this page, and gone once the chat is opened again.
   String answerErrorMaybeSent(Object name);
 
+  /// Please check the chat: there is something to approve or answer there. I will wait.
+  ///
+  /// Said aloud once by the voice of a voice call, when the answer waits in the chat for an approval or for an answer from the person. Written to be heard, not read.
+  String get voiceCallChatWaits;
+
   /// Part of the call could not be saved to the chat.
   ///
   /// Toast in a realtime call when what was said could not be saved.
@@ -2361,6 +2366,9 @@ final class _CoreStringsEn extends CoreStrings {
   String answerErrorMaybeSent(Object name) => '$name may have this message already. Copy it, then open the chat again to see, before you send it once more.';
 
   @override
+  String get voiceCallChatWaits => 'Please check the chat: there is something to approve or answer there. I will wait.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Part of the call could not be saved to the chat.';
 
   @override
@@ -3239,6 +3247,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String answerErrorMaybeSent(Object name) => '$name už tuto zprávu možná má. Než ji pošlete znovu, zkopírujte si ji a pak otevřete chat ještě jednou a podívejte se.';
+
+  @override
+  String get voiceCallChatWaits => 'Podívejte se prosím do chatu: je tam něco ke schválení nebo zodpovězení. Počkám.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Část hovoru se nepodařilo uložit do chatu.';
@@ -4121,6 +4132,9 @@ final class _CoreStringsDe extends CoreStrings {
   String answerErrorMaybeSent(Object name) => '$name hat diese Nachricht vielleicht schon. Kopiere sie, öffne dann den Chat noch einmal und sieh nach, bevor du sie erneut sendest.';
 
   @override
+  String get voiceCallChatWaits => 'Bitte sieh im Chat nach: Dort gibt es etwas zu genehmigen oder zu beantworten. Ich warte.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Ein Teil des Anrufs konnte nicht im Chat gespeichert werden.';
 
   @override
@@ -4999,6 +5013,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String answerErrorMaybeSent(Object name) => 'Puede que $name ya tenga este mensaje. Cópialo y abre el chat de nuevo para comprobarlo antes de volver a enviarlo.';
+
+  @override
+  String get voiceCallChatWaits => 'Mira el chat, por favor: hay algo que aprobar o responder. Espero.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'No se pudo guardar parte de la llamada en el chat.';
@@ -5881,6 +5898,9 @@ final class _CoreStringsFr extends CoreStrings {
   String answerErrorMaybeSent(Object name) => '$name a peut-être déjà ce message. Copiez-le, puis rouvrez la discussion pour vérifier avant de le renvoyer.';
 
   @override
+  String get voiceCallChatWaits => 'Veuillez regarder le chat : il y a quelque chose à approuver ou à quoi répondre. J\'attends.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Une partie de l\'appel n\'a pas pu être enregistrée dans le chat.';
 
   @override
@@ -6759,6 +6779,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String answerErrorMaybeSent(Object name) => '$name potrebbe avere già questo messaggio. Copialo, poi riapri la chat per controllare prima di inviarlo di nuovo.';
+
+  @override
+  String get voiceCallChatWaits => 'Guarda la chat, per favore: c\'è qualcosa da approvare o a cui rispondere. Aspetto.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Non è stato possibile salvare nella chat una parte della chiamata.';
@@ -7641,6 +7664,9 @@ final class _CoreStringsJa extends CoreStrings {
   String answerErrorMaybeSent(Object name) => '$name はこのメッセージをすでに受け取っている可能性があります。もう一度送信する前に、メッセージをコピーしてからチャットを開き直して確認してください。';
 
   @override
+  String get voiceCallChatWaits => 'チャットを確認してください。承認または回答が必要なものがあります。お待ちしています。';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => '通話の一部をチャットに保存できませんでした。';
 
   @override
@@ -8519,6 +8545,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String answerErrorMaybeSent(Object name) => '$name에 이 메시지가 이미 도착했을 수도 있습니다. 다시 보내기 전에 메시지를 복사한 다음 채팅을 다시 열어 확인하세요.';
+
+  @override
+  String get voiceCallChatWaits => '채팅을 확인해 주세요. 승인하거나 답변할 내용이 있습니다. 기다리겠습니다.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '통화 일부를 채팅에 저장하지 못했습니다.';
@@ -9401,6 +9430,9 @@ final class _CoreStringsNl extends CoreStrings {
   String answerErrorMaybeSent(Object name) => '$name heeft dit bericht misschien al. Kopieer het en open de chat dan opnieuw om te kijken voordat je het nog eens verstuurt.';
 
   @override
+  String get voiceCallChatWaits => 'Kijk even in de chat: daar is iets om goed te keuren of te beantwoorden. Ik wacht.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Een deel van de oproep kon niet in de chat worden opgeslagen.';
 
   @override
@@ -10279,6 +10311,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String answerErrorMaybeSent(Object name) => '$name może już mieć tę wiadomość. Zanim wyślesz ją ponownie, skopiuj ją, a potem otwórz czat jeszcze raz i sprawdź.';
+
+  @override
+  String get voiceCallChatWaits => 'Sprawdź, proszę, czat: jest tam coś do zatwierdzenia lub odpowiedzi. Poczekam.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Części rozmowy nie udało się zapisać w czacie.';
@@ -11161,6 +11196,9 @@ final class _CoreStringsRu extends CoreStrings {
   String answerErrorMaybeSent(Object name) => 'Возможно, $name уже получил это сообщение. Прежде чем отправлять его снова, скопируйте его, затем откройте чат ещё раз и проверьте.';
 
   @override
+  String get voiceCallChatWaits => 'Посмотрите, пожалуйста, в чат: там нужно что-то одобрить или на что-то ответить. Я подожду.';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => 'Часть звонка не удалось сохранить в чат.';
 
   @override
@@ -12039,6 +12077,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String answerErrorMaybeSent(Object name) => '$name už túto správu možno má. Skôr než ju pošlete znova, skopírujte si ju a potom otvorte chat ešte raz a pozrite sa.';
+
+  @override
+  String get voiceCallChatWaits => 'Pozrite sa, prosím, do četu: je tam niečo na schválenie alebo zodpovedanie. Počkám.';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => 'Časť hovoru sa nepodarilo uložiť do chatu.';
@@ -12921,6 +12962,9 @@ final class _CoreStringsZh extends CoreStrings {
   String answerErrorMaybeSent(Object name) => '$name 可能已经收到这条消息。再次发送前，请先复制它，再重新打开聊天查看。';
 
   @override
+  String get voiceCallChatWaits => '请查看聊天：那里有需要批准或回答的内容。我会等待。';
+
+  @override
   String get voiceCallNoticeTranscriptNotSaved => '部分通话内容未能保存到聊天中。';
 
   @override
@@ -13799,6 +13843,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String answerErrorMaybeSent(Object name) => '$name 可能已經收到這則訊息。再次傳送前，請先複製它，再重新開啟聊天查看。';
+
+  @override
+  String get voiceCallChatWaits => '請查看聊天：那裡有需要核准或回答的內容。我會等待。';
 
   @override
   String get voiceCallNoticeTranscriptNotSaved => '部分通話內容無法儲存到聊天中。';

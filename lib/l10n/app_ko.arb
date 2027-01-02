@@ -3496,6 +3496,7 @@
   "voiceCallHoldRelease": "놓으면 전송",
   "voiceHoldRelease": "놓으면 완료",
   "voiceHoldBeside": "놓으면 취소",
+  "voiceCallChatWaits": "채팅을 확인해 주세요. 승인하거나 답변할 내용이 있습니다. 기다리겠습니다.",
   "voiceCallNoticeNothingHeard": "들린 말이 없어 아무것도 보내지 않았습니다.",
   "voiceCallNoticeHoldTooLong": "더 오래 누르고 있을 수 없습니다.",
   "voiceBargeIn": "끼어들기",
