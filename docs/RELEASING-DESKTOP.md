@@ -49,7 +49,7 @@ the release is public: a release it refuses is put back to a draft.
 git tag desktop-v1.2.0 && git push origin desktop-v1.2.0
    │
    ▼  release-desktop.yml
-   "winlinux-config": the Windows and Linux keys and rotation variables (every build waits for it)
+   "winlinux-config": the What's New note, the Windows and Linux keys and rotation variables (every build waits for it)
    "draft": the tag's DRAFT release, its notes saying it is still being built
    │
    ├─ "build" (macOS, Apple silicon, Xcode 26+)
@@ -60,7 +60,7 @@ git tag desktop-v1.2.0 && git push origin desktop-v1.2.0
    │    ─ "winlinux-feeds": each OS's feed signed with its own key
    │    ─ "smoke-windows" + "smoke-linux": installed on fresh runners
    │
-   ▼  "release": the Windows and Linux files onto the draft (step 3 of "Making a release" lists them)
+   ▼  "release": the Windows and Linux files onto the draft (step 4 of "Making a release" lists them)
    │  then the publish gate on everything the draft carries, then the release notes
    │
    ▼  a person checks the draft and publishes it
@@ -297,13 +297,22 @@ private keys again in job `winlinux-feeds`, which signs the feeds.
    version, `CFBundleVersion` the build number `X*1000000 + Y*10000 + Z*100
    + 99` (BUILDING-DESKTOP.md, "Versions and build numbers"), which is what
    Sparkle compares.
-2. **Tag and push** the commit to release (on `main`):
+2. **What's New.** The app shows its own notes after an update and in
+   Settings › About: `desktop/crates/app/assets/release_notes/`, one file
+   for each language. Add a note for this version to each, and check it
+   before you tag; the release checks it again and stops without one:
+
+   ```sh
+   bash -c '. desktop/packaging/macos/lib.sh && check_release_notes 1.2.0'
+   ```
+
+3. **Tag and push** the commit to release (on `main`):
 
    ```sh
    git tag desktop-v1.2.0 && git push origin desktop-v1.2.0
    ```
 
-3. **Wait for the draft to complete.** The run makes the **draft** release
+4. **Wait for the draft to complete.** The run makes the **draft** release
    `desktop-v1.2.0` at once, its notes saying it is still being built. Job
    *build* (macOS) takes about an hour (a cold GPUI build, whisper,
    notarization twice) and puts the Mac's files on the draft; the Windows
@@ -330,7 +339,7 @@ private keys again in job `winlinux-feeds`, which signs the feeds.
    artifact for 30 days. A draft whose notes still say it is being built is
    not complete: the run is still going, or a job failed (the run says
    which; see [When something goes wrong](#when-something-goes-wrong)).
-4. **Check the draft.** Download the DMG on a Mac that has never seen a
+5. **Check the draft.** Download the DMG on a Mac that has never seen a
    development build: it opens without a warning, the app starts, Settings ›
    About shows the version. On a clean Windows VM, the installer passes
    SmartScreen with More info › Run anyway, the app starts and About shows
@@ -338,7 +347,7 @@ private keys again in job `winlinux-feeds`, which signs the feeds.
    with the package manager and the app starts. (The install smokes did
    this on fresh runners; a VM is a real desktop.) Add anything worth saying
    to the release notes.
-5. **Publish** it, only once it has its release notes (the gate passed on
+6. **Publish** it, only once it has its release notes (the gate passed on
    the draft), and never as "Latest" (that stays the mobile app's):
 
    ```sh
@@ -346,7 +355,7 @@ private keys again in job `winlinux-feeds`, which signs the feeds.
    ```
 
    (In the web UI: untick "Set as the latest release" before Publish.)
-6. **The feeds go live.** Publishing starts job *feed*, once the release
+7. **The feeds go live.** Publishing starts job *feed*, once the release
    is public. It runs the publish gate again on the release's files; a
    release it refuses goes back to a draft and no feed changes. Then it
    checks that the draft's `appcast.xml` matches `SHA256SUMS.txt`, that its
@@ -399,7 +408,7 @@ One tag releases every OS, and no OS's feed goes live without the others.
 `desktop/packaging/release_gate.sh check` decides it, on the release's
 files as GitHub serves them, and lists every problem it finds:
 
-- every file in [Making a release](#making-a-release), step 3, is there
+- every file in [Making a release](#making-a-release), step 4, is there
   (`release_gate.sh assets --os mac|windows|linux --version X.Y.Z` prints
   the exact names);
 - each checksum file lists exactly its OS's other files, and each matches

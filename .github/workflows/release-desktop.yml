@@ -5,10 +5,11 @@ name: Release Desktop
 # stable update channel. docs/RELEASING-DESKTOP.md is the runbook.
 #
 # - Push a tag `desktop-v<X.Y.Z>` (never `-beta.N`: refused).
-#   - `winlinux-config` checks the Windows and Linux keys first; every build
-#     waits for it, the Mac's too, so a missing secret stops the run in a
-#     minute. `draft` then starts the tag's DRAFT release, its notes saying
-#     it is still being built.
+#   - `winlinux-config` checks that What's New has a note for this version,
+#     then the Windows and Linux keys; every build waits for it, the Mac's
+#     too, so a missing note or secret stops the run in a minute. `draft`
+#     then starts the tag's DRAFT release, its notes saying it is still
+#     being built.
 #   - The `build` job builds Conduit.app with no secret in reach, signs it
 #     inside out with the Developer ID certificate from a temporary
 #     keychain, notarizes and staples the app and the DMG, verifies and
@@ -108,6 +109,7 @@ jobs:
           version="${GITHUB_REF_NAME#desktop-v}"
           check_version "$version"
           refuse_beta_release "$version"
+          check_release_notes "$version"
           if [ "$GITHUB_REPOSITORY" != "$RELEASE_REPO" ]; then
             echo "::error::this repository is $GITHUB_REPOSITORY; release.env publishes to $RELEASE_REPO"
             exit 1
