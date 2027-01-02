@@ -48126,25 +48126,33 @@ public struct TerminalShellDto: Codable, Equatable, Sendable {
 /// without [TerminalAttached.listsShells].
 public struct TerminalShells: Codable, Equatable, Sendable {
   public var shells: [TerminalShellDto]
+  /// A direct terminal's: only the shells that Conduit began on this device,
+  /// which hosts say below the list.
+  public var onlyBegunHere: Bool
 
   public init(
-    shells: [TerminalShellDto] = []
+    shells: [TerminalShellDto] = [],
+    onlyBegunHere: Bool = false
   ) {
     self.shells = shells
+    self.onlyBegunHere = onlyBegunHere
   }
 
   private enum CodingKeys: String, CodingKey {
     case shells
+    case onlyBegunHere
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.shells = try container.decodeIfPresent([TerminalShellDto].self, forKey: .shells) ?? []
+    self.onlyBegunHere = try container.decodeIfPresent(Bool.self, forKey: .onlyBegunHere) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.shells, forKey: .shells)
+    try container.encode(self.onlyBegunHere, forKey: .onlyBegunHere)
   }
 }
 
@@ -63011,7 +63019,7 @@ let wireEntries: [UInt64] = [
   0x3b1cba052c34, // dto TerminalServers
   0x6b7f387783df, // dto TerminalShellDto
   0x479ab655e0a5, // dto TerminalShellRef
-  0x678e5298f17e, // dto TerminalShells
+  0x640f24ff6641, // dto TerminalShells
   0xc9168315765a, // dto TerminalWatch
   0x725b85508ae5, // dto TerminalWatching
   0x530167acd209, // dto TextAppend

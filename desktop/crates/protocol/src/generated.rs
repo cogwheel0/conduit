@@ -20571,6 +20571,10 @@ pub struct TerminalShellDto {
 pub struct TerminalShells {
     #[serde(default)]
     pub shells: Vec<TerminalShellDto>,
+    /// A direct terminal's: only the shells that Conduit began on this device,
+    /// which hosts say below the list.
+    #[serde(default)]
+    pub only_begun_here: bool,
 }
 
 /// Params for `terminal.endShell`: a shell `terminal.shells` listed.
@@ -36344,7 +36348,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3b1cba052c34, // dto TerminalServers
     0x6b7f387783df, // dto TerminalShellDto
     0x479ab655e0a5, // dto TerminalShellRef
-    0x678e5298f17e, // dto TerminalShells
+    0x640f24ff6641, // dto TerminalShells
     0xc9168315765a, // dto TerminalWatch
     0x725b85508ae5, // dto TerminalWatching
     0x530167acd209, // dto TextAppend

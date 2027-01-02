@@ -49,6 +49,8 @@ pub struct ShellsSheet {
     pub failed: bool,
     began: InSession,
     pub listed: Listed,
+    /// Shells begun elsewhere, or by others, may run and aren't listed.
+    only_begun_here: bool,
     /// Bumped by each read: an older one's answer is dropped.
     round: u64,
     focus: FocusHandle,
@@ -128,6 +130,7 @@ impl ShellsSheet {
             page,
             failed: false,
             listed: Listed::Loading,
+            only_begun_here: false,
             round: 0,
             focus,
             _load: None,
@@ -150,7 +153,10 @@ impl ShellsSheet {
                     return;
                 }
                 s.listed = match answer {
-                    Ok(listed) => Listed::Shells(listed.shells),
+                    Ok(listed) => {
+                        s.only_begun_here = listed.only_begun_here;
+                        Listed::Shells(listed.shells)
+                    }
                     Err(e) => {
                         log::warn!("terminal.shells: {e}");
                         Listed::Failed
@@ -159,6 +165,15 @@ impl ShellsSheet {
                 cx.notify();
             });
         }));
+    }
+
+    /// What stands below the list.
+    pub fn note(&self, l: &L10n) -> String {
+        let note = l.terminal_shells_note();
+        match self.only_begun_here {
+            true => format!("{} {note}", l.terminal_shells_note_direct()),
+            false => note,
+        }
     }
 
     /// Shows `shell` on the page: the page joins it, or none.
@@ -397,6 +412,6 @@ impl Render for ShellsSheet {
                     .child(text(words, m.control, r.danger))
             }))
             .child(body)
-            .child(text(l.terminal_shells_note(), m.small, r.text_subtle))
+            .child(text(self.note(&l), m.small, r.text_subtle))
     }
 }

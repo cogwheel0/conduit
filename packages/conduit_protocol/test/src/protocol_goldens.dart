@@ -4254,7 +4254,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "chatTitle": "Tide tables",
       "chatKind": "saved"
     }
-  ]
+  ],
+  "onlyBegunHere": true
 }''',
 
   'terminalShellRef': r'''

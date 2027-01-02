@@ -803,7 +803,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto TerminalServers': 0x3b1cba052c34,
   'dto TerminalShellDto': 0x6b7f387783df,
   'dto TerminalShellRef': 0x479ab655e0a5,
-  'dto TerminalShells': 0x678e5298f17e,
+  'dto TerminalShells': 0x640f24ff6641,
   'dto TerminalWatch': 0xc9168315765a,
   'dto TerminalWatching': 0x725b85508ae5,
   'dto TextAppend': 0x530167acd209,

@@ -296,6 +296,10 @@ abstract class TerminalShellDto with _$TerminalShellDto {
 abstract class TerminalShells with _$TerminalShells {
   const factory TerminalShells({
     @Default(<TerminalShellDto>[]) List<TerminalShellDto> shells,
+
+    /// A direct terminal's: only the shells that Conduit began on this device,
+    /// which hosts say below the list.
+    @Default(false) bool onlyBegunHere,
   }) = _TerminalShells;
 
   factory TerminalShells.fromJson(Map<String, dynamic> json) =>

@@ -6,14 +6,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
+import 'package:conduit_core/features/terminal/services/terminal_shell_list.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 /// Open Terminal as everybody with its key reaches it: it can't tell who began
@@ -148,6 +152,31 @@ void main() {
     check(await listed(app('other'))).deepEquals([[], []]);
   });
 
+  test('a shell of the terminal page is of no chat, and one of a temporary '
+      'chat is of that', () async {
+    final service = app();
+    for (final scope in [terminalPageScopeId, 'local:draft']) {
+      await service.createSession(box.info, sessionScopeId: scope);
+    }
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(null),
+        syncApiClientProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    final shells = await listTerminalShells(
+      container.read,
+      service,
+      box.info,
+      sessionScopeId: 'chat-1',
+    );
+    check({for (final it in shells) it.shell.chatId: it.origin}).deepEquals({
+      terminalPageScopeId: TerminalShellOrigin.noChat,
+      'local:draft': TerminalShellOrigin.temporaryChat,
+    });
+  });
+
   test('an id that comes again is another shell', () async {
     final service = app();
     await service.createSession(box.info, sessionScopeId: 'chat-1');
@@ -190,6 +219,11 @@ void main() {
       ..not((it) => it.contains('made-50'));
 
     await clearOpenWebUiAccountPreferences('home');
+    check(kept()).isEmpty();
+
+    // Asked for before the sign-out, and made after it.
+    await service.createSession(box.info, sessionScopeId: 'chat-1');
+    check(box.shells).length.equals(2);
     check(kept()).isEmpty();
   });
 }

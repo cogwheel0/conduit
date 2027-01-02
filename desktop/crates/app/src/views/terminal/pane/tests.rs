@@ -653,7 +653,10 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
         of("s-3", Some("Tide\u{202e} tables"), TerminalShellChat::Saved),
         of("s-4", None, TerminalShellChat::Deleted),
     ];
-    let listed = |shells: Vec<TerminalShellDto>| TerminalShells { shells };
+    let listed = |shells: Vec<TerminalShellDto>| TerminalShells {
+        shells,
+        only_begun_here: false,
+    };
     let daemon = FakeDaemon::new();
     daemon.returns::<methods::TerminalAttach>(TerminalAttached {
         lists_shells: true,
@@ -701,11 +704,20 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
         vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
         shells.update_in(vcx, |s, window, cx| s.end("s-1".into(), window, cx));
         vcx.run_until_parked();
-        daemon.returns::<methods::TerminalShells>(listed(vec![shell("s-2", true)]));
+        // A direct terminal's say that others' are not among them.
+        daemon.returns::<methods::TerminalShells>(TerminalShells {
+            only_begun_here: answer,
+            ..listed(vec![shell("s-2", true)])
+        });
         let asked = vcx.update(|_, cx| cx.default_global::<HeldAnswers>().0.remove(0));
         asked.send(answer).unwrap();
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::TerminalEndShell>(), ended);
+        let direct = l10n.terminal_shells_note_direct();
+        shells.read_with(vcx, |s, _| {
+            assert_eq!(s.note(&l10n).starts_with(&direct), answer);
+            assert!(s.note(&l10n).ends_with(&l10n.terminal_shells_note()));
+        });
     }
     shells.read_with(vcx, |s, _| {
         assert_eq!(s.listed, Listed::Shells(vec![shell("s-2", true)]))
@@ -799,8 +811,7 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
     }
 }
 
-/// A direct terminal can't tell whose its shells are: none is asked for,
-/// and Disconnect says nothing of one.
+/// An old server may list everyone's shells: none is asked for, and Disconnect says nothing of one.
 #[gpui_kit::test]
 fn a_page_that_cant_tell_its_shells_asks_for_none(cx: &mut TestAppContext) {
     use crate::stores::accounts::tests::two;
