@@ -304,16 +304,16 @@ final class TerminalCoordinator<S extends TerminalScreen>
   Future<String?> _scopeOf(TerminalShellsPage page, String id) =>
       page.service.scopeOfShell(page.server, id, sessionScopeId: page.scope);
 
-  /// Ends the shell [id], if the server still lists it for the account.
+  /// Ends the shell [id], if the server still lists it for the account
+  /// ([endTerminalShell]): also once [page] was left for another of it.
   Future<void> endShell(TerminalShellsPage page, String id) async {
     if (page != shellsPage) return;
-    final scope = await _scopeOf(page, id);
-    if (page != shellsPage || scope == null) return;
-    await page.service.endShell(
+    await endTerminalShell(
+      page.service,
       page.server,
       id,
       sessionScopeId: page.scope,
-      elsewhere: scope != page.scope,
+      isCurrent: () => _disposed || identical(_gateway.service, page.service),
     );
   }
 

@@ -224,8 +224,8 @@ void main() {
     expect(find.byType(TerminalEndShellButton), findsNothing);
   });
 
-  testWidgets('the list stays for a tapped notification until every shell '
-      'being ended is', (tester) async {
+  testWidgets('a shell goes from the list at the press, and a refusal is told '
+      'once, also where the list was left', (tester) async {
     final (service, l10n, _, _) = await open(
       tester,
       TerminalServerInfo(
@@ -249,25 +249,37 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    final back = find.byKey(const ValueKey('terminal-shell-s-1'));
+    service.ending['s-1'] = Completer<void>();
+    await end('s-1');
+    expect(back, findsNothing);
+    service.ending['s-1']!.completeError(StateError('not ended'));
+    await tester.pumpAndSettle();
+    expect(back, findsOneWidget);
+    expect(find.text(l10n.terminalEndShellFailed), findsOneWidget);
+    await tester.pump(const Duration(seconds: 12));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.terminalEndShellFailed), findsNothing);
+
     for (final id in ['s-1', 's-2']) {
       service.ending[id] = Completer<void>();
       await end(id);
     }
-    service.ending['s-1']!.complete();
-    await tester.pumpAndSettle();
-    expect(find.text('vim'), findsNothing);
-    expect(NavigationService.closeOverChat(), isFalse);
-    // Asked again, it is not ended twice.
-    await end('s-2');
-    expect(service.ended, ['s-1', 's-2']);
-
-    service.ending['s-2']!.completeError(StateError('not ended'));
-    await tester.pump();
-    await tester.pump();
-    expect(find.text(l10n.terminalEndShellFailed), findsOneWidget);
+    expect(find.text(l10n.terminalShellsNone), findsOneWidget);
+    // A tapped notification closes it, and it is opened again.
     expect(NavigationService.closeOverChat(), isTrue);
     await tester.pumpAndSettle();
-    expect(find.byType(TerminalShellsSheet), findsNothing);
+    await tester.tap(find.bySemanticsLabel(l10n.terminalShells).first);
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.terminalShellsNone), findsOneWidget);
+    Navigator.of(tester.element(find.byType(TerminalShellsSheet))).pop();
+    await tester.pumpAndSettle();
+
+    service.ending['s-1']!.complete();
+    service.ending['s-2']!.completeError(StateError('not ended'));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.terminalEndShellFailed), findsOneWidget);
+    expect(service.ended, ['s-1', 's-1', 's-2']);
   });
 
   testWidgets('shells of other chats stand apart with their chat, open here '

@@ -2,16 +2,18 @@ import 'dart:async';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_coordinator.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_shell_list.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/undisguised_name.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/locale_display_formatters.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
-import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/utility_components.dart';
@@ -59,11 +61,11 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
   bool _notOpened = false;
   bool _left = false;
 
-  /// The shells being ended: several can be at once.
+  /// The shells being ended, which aren't shown: several can be at once.
   final _ending = <String>{};
 
   @override
-  bool get holdsOpen => _opening != null || _ending.isNotEmpty;
+  bool get holdsOpen => _opening != null;
 
   bool get _current => widget.coordinator.shellsPage == widget.page;
 
@@ -146,33 +148,46 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
     );
     if (!confirmed || !mounted) return;
     if (!_current) return _close();
-    if (!_ending.add(id)) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    setState(() => _ending.add(id));
     try {
       await widget.coordinator.endShell(widget.page, id);
+      _shells = [...?_shells?.where((listed) => listed.shell.id != id)];
     } on Object catch (error) {
       DebugLogger.warning(
         'a shell could not be ended',
         scope: 'terminal/shell',
         data: {'errorType': error.runtimeType.toString()},
       );
-      if (mounted && _current) {
+      // The row went at the press: that it is back is said wherever the person is
+      // by now, but not to another account.
+      final shown = mounted ? context : NavigationService.context;
+      if (shown != null &&
+          shown.mounted &&
+          identical(
+            container.read(terminalServiceProvider),
+            widget.page.service,
+          )) {
         AdaptiveSnackBar.show(
-          context,
+          shown,
           message: l10n.terminalEndShellFailed,
           type: AdaptiveSnackBarType.error,
         );
       }
-    } finally {
-      _ending.remove(id);
     }
-    if (mounted) await _load();
+    _ending.remove(id);
+    if (!mounted) return;
+    setState(() {});
+    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
-    final shells = _shells;
+    final shells = _shells
+        ?.where((listed) => !_ending.contains(listed.shell.id))
+        .toList();
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
