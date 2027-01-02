@@ -837,6 +837,86 @@ fn a_channels_edit_waits_until_its_person_is_known(cx: &mut TestAppContext) {
     }
 }
 
+fn on_libre_chat(id: &str, is_used: bool) -> conduit_protocol::LibreChatAccountSummary {
+    serde_json::from_value(json!({
+        "id": id, "baseUrl": "https://harbour.example", "title": "Harbour",
+        "user": {"id": id, "name": "", "email": format!("{id}@example.com")},
+        "isActive": is_used,
+    }))
+    .unwrap()
+}
+
+/// A LibreChat account has the chats, beside Open WebUI's: a channel's edit is still of who
+/// typed it. Somebody the list had no name for gets it back under theirs. Where it wasn't
+/// known who signed in, another name tells of somebody else, and the same one of nobody.
+#[gpui_kit::test]
+fn a_channels_edit_waits_for_its_person_beside_librechat(cx: &mut TestAppContext) {
+    let beside = |name: Option<&str>, stores: &Stores, vcx: &mut VisualTestContext| {
+        let mut list = crate::views::sheet::bench::libre_chat("robin");
+        let used = named(name.unwrap_or("Avery"), "robins");
+        (list.accounts, list.active_account_id) = (used.accounts, used.active_account_id);
+        list.in_charge = "robins".into();
+        list.libre_chat_accounts = vec![on_libre_chat("robin", true)];
+        if name.is_none() {
+            list.accounts[0].user = None;
+        }
+        stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
+        vcx.run_until_parked();
+    };
+    let (daemon, stores, vcx) = start(cx);
+    beside(None, &stores, vcx);
+    let window = area(&stores, vcx);
+    let pane = channel(&stores, &window, vcx);
+    edits(&pane, "Kelp, all of it", vcx);
+    beside(Some("Avery"), &stores, vcx);
+    drop((pane, window));
+    released(vcx);
+    let window = area(&stores, vcx);
+    let pane = channel(&stores, &window, vcx);
+    assert_eq!(edited(&pane, vcx).unwrap(), "Kelp, all of it", "by name");
+    drop(pane);
+    beside(Some("Cleo"), &stores, vcx);
+    let pane = channel(&stores, &window, vcx);
+    assert_eq!(edited(&pane, vcx), None, "Cleo's");
+    drop((pane, window));
+    released(vcx);
+
+    comes(&daemon, &stores, "Avery", "", vcx);
+    reads(&daemon, "Avery", "", "averys", vcx);
+    comes(&daemon, &stores, "Avery", "one", vcx);
+    reads(&daemon, "Avery", "one", "averys", vcx);
+    comes(&daemon, &stores, "Avery", "two", vcx);
+    let window = area(&stores, vcx);
+    let pane = channel(&stores, &window, vcx);
+    edits(&pane, "Moss, all of it", vcx);
+    drop(pane);
+    beside(Some("Avery"), &stores, vcx);
+    let pane = channel(&stores, &window, vcx);
+    assert_eq!(edited(&pane, vcx).unwrap(), "Moss, all of it", "it waits");
+    drop(pane);
+    beside(Some("Cleo"), &stores, vcx);
+    let pane = channel(&stores, &window, vcx);
+    assert_eq!(edited(&pane, vcx), None, "another person");
+    drop((pane, window));
+}
+
+/// An edit typed back to what the message says is nothing unsaved, also in a channel that
+/// isn't shown.
+#[gpui_kit::test]
+fn an_edit_typed_back_isnt_asked_about(cx: &mut TestAppContext) {
+    let (_, stores, vcx) = start(cx);
+    let window = area(&stores, vcx);
+    for (text, asks) in [("Kelp, all of it", 1), ("Kelp", 0)] {
+        let pane = channel(&stores, &window, vcx);
+        edits(&pane, text, vcx);
+        drop(pane);
+        assert_eq!(quits(false, vcx).0, asks, "shown: {text}");
+        vcx.update(|w, cx| window.update(cx, |p, cx| channels::sync(p, None, w, cx)));
+        vcx.run_until_parked();
+        assert_eq!(quits(false, vcx).0, asks, "not shown: {text}");
+    }
+}
+
 /// Two people have a LibreChat account each, and use the same Hermes: a room's words are of
 /// the one who typed them.
 #[gpui_kit::test]
@@ -845,17 +925,11 @@ fn a_rooms_words_are_of_the_librechat_account(cx: &mut TestAppContext) {
     vcx.update(|_, cx| crate::stores::hermes_rooms::wire(&stores, cx));
     let window = area(&stores, vcx);
     let uses = |id: &str, vcx: &mut VisualTestContext| {
-        let of = |id: &str, is_used: bool| {
-            serde_json::from_value(json!({
-                "id": id, "baseUrl": "https://harbour.example", "title": "Harbour",
-                "user": {"id": id, "name": "", "email": format!("{id}@example.com")},
-                "isActive": is_used,
-            }))
-            .unwrap()
-        };
         let mut list = crate::views::sheet::bench::libre_chat(id);
         list.in_charge = id.into();
-        list.libre_chat_accounts = ["robin", "kit"].map(|one| of(one, one == id)).into();
+        list.libre_chat_accounts = ["robin", "kit"]
+            .map(|one| on_libre_chat(one, one == id))
+            .into();
         stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
         vcx.run_until_parked();
         room(&stores, vcx)

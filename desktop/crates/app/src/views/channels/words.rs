@@ -32,11 +32,20 @@ use crate::stores::unsaved::{Typist, person};
 use crate::views::chat::composer::{ChatComposer, composer_notice, composer_notice_about};
 use crate::views::chat_pane::daemon_uploader;
 
+/// Who types in the Open WebUI account in use ([`Typist::in_open_web_ui`]).
+pub struct Now {
+    pub typist: Typist,
+    /// Not where a LibreChat account has the chats.
+    pub has_chats: bool,
+}
+
 pub struct ChannelWords {
     /// The account they were typed in.
     pub account: Option<String>,
     /// Who types here.
     typist: Typist,
+    /// The name the account had, whoever's that was.
+    listed: Option<String>,
     pub composer_store: Entity<ComposerStore>,
     pub composer: Entity<ChatComposer>,
     pub thread_store: Entity<ComposerStore>,
@@ -113,6 +122,7 @@ impl ChannelWords {
         let mut this = Self {
             account: accounts.active_in_session(),
             typist: Typist::in_open_web_ui(accounts, cx),
+            listed: accounts.active().and_then(person),
             composer_store,
             composer,
             thread_store,
@@ -162,7 +172,7 @@ impl ChannelWords {
     /// A session that ran out still names its person, who can come back to
     /// them; a sign-out names nobody. One not known yet is learned while the
     /// sign-in lasts.
-    pub fn stays(&mut self, listed: &[AccountSummary], now: &Typist, cx: &mut App) -> bool {
+    pub fn stays(&mut self, listed: &[AccountSummary], now: &Now, cx: &mut App) -> bool {
         if !self.gone && !self.are_theirs(listed, now, cx) {
             self.gone = true;
             self.away.store(true, Ordering::Relaxed);
@@ -170,7 +180,7 @@ impl ChannelWords {
         !self.gone
     }
 
-    fn are_theirs(&mut self, listed: &[AccountSummary], now: &Typist, cx: &mut App) -> bool {
+    fn are_theirs(&mut self, listed: &[AccountSummary], now: &Now, cx: &mut App) -> bool {
         let Some(id) = &self.account else {
             return true;
         };
@@ -180,12 +190,19 @@ impl ChannelWords {
         if self.typist.person.is_some() {
             return self.typist.person == person(account);
         }
-        if now.scope == self.account {
-            if self.typist.is_another(now) {
+        if now.typist.scope == self.account {
+            let name = person(account);
+            // Where no sign-in is told of, another name tells of somebody else.
+            let is_waiting = !now.has_chats && self.typist.sitting.is_some();
+            if self.typist.is_another(&now.typist) || (is_waiting && name != self.listed) {
                 return false;
             }
-            self.typist = now.clone();
-            self.take_edits(cx);
+            self.listed = name;
+            if !is_waiting {
+                kept_edits::moves(&self.typist, Some(&now.typist), cx);
+                self.typist = now.typist.clone();
+                self.take_edits(cx);
+            }
         }
         account.has_session
     }
@@ -378,7 +395,7 @@ impl KeptWords {
         &mut self,
         active: Option<&str>,
         listed: &[AccountSummary],
-        now: &Typist,
+        now: &Now,
         cx: &mut App,
     ) {
         self.0.retain(|_, words| {

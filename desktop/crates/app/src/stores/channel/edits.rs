@@ -63,6 +63,14 @@ impl ChannelStore {
         latest
     }
 
+    /// [`Self::edit`], without words where they are the message's own.
+    pub fn typed_edit(&self) -> Option<(String, bool, Option<String>)> {
+        let (id, in_thread, text) = self.edit()?;
+        let is_typed = |text: &String| self.message(&id).is_none_or(|m| m.content != *text);
+        let text = text.filter(is_typed);
+        Some((id, in_thread, text))
+    }
+
     pub fn waiting_edits(&self) -> Vec<WaitingEdit> {
         self.edits.waiting.clone()
     }

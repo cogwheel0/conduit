@@ -67,6 +67,12 @@ impl Typist {
         if now.scope == active {
             return now;
         }
+        // No sign-in to it is told of meanwhile, and a name can be the last person's: who wasn't
+        // known isn't now.
+        let mut unknown = accounts.who.unknown.iter();
+        if let Some(unknown) = unknown.find(|u| u.scope == active && u.sitting.is_some()) {
+            return unknown.clone();
+        }
         Self::of(active, accounts.active().and_then(person))
     }
 

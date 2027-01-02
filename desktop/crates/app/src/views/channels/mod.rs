@@ -310,7 +310,7 @@ impl ChannelPane {
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.words.update(cx, |w, cx| w.goes(cx));
         let store = self.store.read(cx);
-        let (edit, waiting) = (store.edit(), store.waiting_edits());
+        let (edit, waiting) = (store.typed_edit(), store.waiting_edits());
         let replying_to = store.replying_to.clone();
         let unsent = self.store.update(cx, |s, cx| s.close(cx));
         self.words.update(cx, |w, cx| {

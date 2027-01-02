@@ -73,10 +73,7 @@ fn all_in(pane: &AreaPane, cx: &App) -> Vec<((Typist, String), Edits)> {
         let shown = shown.read(cx);
         let store = shown.store.read(cx);
         let edits = Edits {
-            open: store.edit().filter(|(id, _, text)| {
-                let stored = store.message(id).map(|m| &m.content);
-                text.as_ref().is_some_and(|text| Some(text) != stored)
-            }),
+            open: store.typed_edit(),
             waiting: store.waiting_edits(),
         };
         all.push((shown.words.read(cx).place(&shown.channel_id), edits));
