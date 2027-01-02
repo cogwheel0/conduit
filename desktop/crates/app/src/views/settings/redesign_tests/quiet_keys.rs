@@ -3,7 +3,7 @@
 use super::*;
 
 /// Whether the window keeps `key`, which types `types`, from the system.
-fn is_taken(key: &str, types: Option<&str>, vcx: &mut gpui_kit::VisualTestContext) -> bool {
+fn is_taken(key: &'static str, types: Option<&str>, vcx: &mut gpui_kit::VisualTestContext) -> bool {
     let mut keystroke = gpui_kit::Keystroke::parse(key).unwrap();
     keystroke.key_char = types.map(str::to_string);
     let event = gpui_kit::PlatformInput::KeyDown(gpui_kit::KeyDownEvent {
