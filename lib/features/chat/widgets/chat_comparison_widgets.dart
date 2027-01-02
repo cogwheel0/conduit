@@ -553,7 +553,9 @@ Future<List<Model>?> showComparisonSetupSheet(
       : null;
   final container = ProviderScope.containerOf(context, listen: false);
   final chat = ref.read(activeConversationProvider);
-  final webSearch = ref.read(webSearchEnabledProvider);
+  final webSearch = ref
+      .read(webSearchEnabledProvider.notifier)
+      .enabledForComparison;
   final images = ref.read(imageGenerationEnabledProvider);
   return ThemedSheets.showCustom<List<Model>>(
     context: context,

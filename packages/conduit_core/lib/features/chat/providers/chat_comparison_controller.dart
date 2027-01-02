@@ -256,7 +256,8 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   final now = ref.read(syncClockProvider).nowEpochSeconds();
   // One switch for all of them: on for any that can ([comparisonFeatures]).
   final webSearchEnabled =
-      ref.read(webSearchEnabledProvider) as bool &&
+      (ref.read(webSearchEnabledProvider.notifier) as WebSearchEnabledNotifier)
+          .enabledForComparison &&
       models.any((model) => webSearchAvailableFor(ref.read, model));
   final imageGenerationEnabled =
       ref.read(imageGenerationEnabledProvider) as bool &&

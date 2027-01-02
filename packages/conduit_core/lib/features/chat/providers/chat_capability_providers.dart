@@ -12,6 +12,14 @@ final webSearchEnabledProvider =
       WebSearchEnabledNotifier.new,
     );
 
+// The composer edits the choice even when a temporary tool conflict
+// prevents the current request from using it.
+final composerWebSearchProvider = Provider<bool>(_composerWebSearch);
+
+bool _composerWebSearch(Ref ref) =>
+    ref.watch(webSearchEnabledProvider) ||
+    ref.watch(webSearchEnabledProvider.notifier)._pausedChoice;
+
 // Image generation enabled state - behaves like web search
 final imageGenerationEnabledProvider =
     NotifierProvider<ImageGenerationEnabledNotifier, bool>(
@@ -411,41 +419,180 @@ class AvailableToolsNotifier extends Notifier<List<String>> {
   void set(List<String> tools) => state = List<String>.from(tools);
 }
 
+bool _webSearchForTurn(dynamic ref, Model? model) =>
+    webSearchAvailableFor(ref.read, model) &&
+    (ref.read(webSearchEnabledProvider.notifier) as WebSearchEnabledNotifier)
+        .enabledForModel(model);
+
 /// Web search for the chat on screen. Open WebUI 0.12.5 keeps a feature
 /// the user turned on or off in a chat through a switch of model, and applies
 /// the new model's default otherwise; a new chat starts from the defaults.
 class WebSearchEnabledNotifier extends Notifier<bool> {
   /// The user's choice in this chat, or null while it follows the default.
   /// The notifier outlives a model switch, which rebuilds it.
-  bool? _picked;
+  final _directPicks = <String, bool>{};
+  bool? _serverPick;
+  bool _pausedChoice = false;
+  String? _directKey;
+  bool _hasConflictingTools = false;
+  bool _searchPickedLast = false;
+  bool? _turnPick;
   Object? _session;
 
   @override
   bool build() {
     // Another chat or account starts from the default again.
     final session = ref.watch(chatPicksSessionProvider);
+    final key = _directWebSearchKey(ref);
+    if (_directKey != key) {
+      _searchPickedLast = false;
+      _turnPick = null;
+    }
+    _directKey = key;
     if (!identical(session, _session)) {
       _session = session;
-      _picked = null;
+      _searchPickedLast = false;
+      _serverPick = null;
+      _turnPick = null;
+      _directPicks.clear();
     }
+    final directPick = _directPicks[key];
     // Watched even while the user's choice holds, so a later reset follows
     // the model again.
-    final fallback = ref.watch(_chatFeatureDefaultsProvider).webSearchEnabled;
-    return _picked ?? fallback;
+    final fallback = webSearchDefault;
+    final saved = key == null ? null : PreferencesStore.getBool(key);
+    // Watch even while off so a later tap and subsequent tool changes
+    // use the same compatibility rule without replacing the user's pick.
+    final mode = key == null
+        ? null
+        : ref.watch(selectedDirectWebSearchModeProvider);
+    _hasConflictingTools =
+        mode == DirectWebSearchMode.providerHosted &&
+        ref
+            .watch(selectedToolIdsProvider)
+            .any((id) => id.startsWith(kDirectMcpToolIdPrefix));
+    final choice = key == null
+        ? _serverPick ?? fallback
+        : directPick ?? saved ?? fallback;
+    if (!_hasConflictingTools) _searchPickedLast = false;
+    _pausedChoice = _hasConflictingTools && !_searchPickedLast && choice;
+    if (_pausedChoice) return false;
+    if (saved != true || directPick != null) return choice;
+    return mode == DirectWebSearchMode.onDevice ||
+        mode == DirectWebSearchMode.providerHosted;
   }
 
-  void set(bool value) {
-    _picked = value;
+  // A paused On and an explicit Off both send false. Let the composer
+  // provider recompute and filter unchanged choices itself.
+  @override
+  bool updateShouldNotify(bool previous, bool next) => true;
+
+  /// Regeneration can answer with a different model from the composer.
+  bool enabledForModel(Model? model) {
+    if (model == null) return false;
+    if (_session == null || identical(model, ref.read(selectedModelProvider))) {
+      return state;
+    }
+    final registry = ref.read(directModelRegistryProvider);
+    final id = registry.deviceModelPreferenceId(model);
+    final key = id == null
+        ? null
+        : '${PreferenceKeys.directWebSearchPrefix}$id';
+    if (key == _directKey) return state;
+    final defaults = _resolveChatFeatureDefaults(
+      appSettings: ref.read(appSettingsProvider),
+      userSettings: key == null
+          ? ref.read(rawUserSettingsProvider).asData?.value
+          : null,
+      model: model,
+    );
+    if (key == null) return _serverPick ?? defaults.webSearchEnabled;
+    final choice = _directPicks[key] ?? PreferencesStore.getBool(key);
+    // A transient turn request can apply to another answering model.
+    // A saved composer preference belongs only to its own model.
+    if (choice == null && _turnPick != null) return _turnPick!;
+    final enabled = choice ?? defaults.webSearchEnabled;
+    if (!enabled) return false;
+    final mode = directWebSearchModeFor(
+      binding: registry.resolve(model)!,
+      model: model,
+    );
+    return mode == DirectWebSearchMode.onDevice ||
+        (mode == DirectWebSearchMode.providerHosted &&
+            !ref
+                .read(selectedToolIdsProvider)
+                .any((id) => id.startsWith(kDirectMcpToolIdPrefix)));
+  }
+
+  /// A comparison belongs to Open WebUI even if the composer has since
+  /// switched to a device model with its own Web Search choice.
+  bool get enabledForComparison => state && _directKey == null;
+
+  @protected
+  bool get webSearchDefault =>
+      ref.watch(_chatFeatureDefaultsProvider).webSearchEnabled;
+
+  /// A failed save still applies to this chat. Let the composer report it.
+  Future<bool> setFromComposer(bool value) async {
+    final key = _directKey;
+    _apply(value);
+    if (key == null) return true;
+    try {
+      await PreferencesStore.putChecked(key, value);
+      return true;
+    } catch (_) {
+      // A store exception may contain the preference key and model identity.
+      DebugLogger.error(
+        'Could not save the web search preference',
+        scope: 'chat/preferences',
+      );
+      return false;
+    }
+  }
+
+  void set(bool value) => _apply(value, turnPick: value);
+
+  void _apply(bool value, {bool? turnPick}) {
+    _turnPick = turnPick;
+    final key = _directKey;
+    if (key == null) {
+      _serverPick = value;
+    } else {
+      _directPicks[key] = value;
+    }
+    // An explicit search tap rests the picked MCP tools without clearing them.
+    _searchPickedLast = value && _hasConflictingTools;
+    _pausedChoice = false;
     state = value;
   }
 
+  void preferLocalTools() {
+    if (_directKey == null) {
+      set(false);
+    } else {
+      _searchPickedLast = false;
+      ref.invalidateSelf();
+    }
+  }
+
   /// As [ImageGenerationEnabledNotifier.pick].
-  bool? get pick => _picked;
+  bool? get pick => _directKey == null ? _serverPick : _directPicks[_directKey];
 
   /// As [ImageGenerationEnabledNotifier.restorePick].
   void restorePick(bool? pick) {
-    _picked = pick;
-    state = pick ?? ref.read(_chatFeatureDefaultsProvider).webSearchEnabled;
+    if (pick != null) {
+      _apply(pick);
+      return;
+    }
+    final key = _directKey;
+    if (key == null) {
+      _serverPick = null;
+    } else {
+      _directPicks.remove(key);
+    }
+    _searchPickedLast = false;
+    _turnPick = null;
+    ref.invalidateSelf();
   }
 }
 

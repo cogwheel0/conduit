@@ -142,8 +142,7 @@ Future<void> _sendMessageInternal(
       : _reasoningEffortOf(ref, selectedModelCandidate);
   final webSearchAtSendStart =
       choices?.webSearch ??
-      ref.read(webSearchEnabledProvider) &&
-          webSearchAvailableFor(ref.read, selectedModelCandidate);
+      _webSearchForTurn(ref, selectedModelCandidate);
   final imageGenerationAtSendStart =
       choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&
@@ -1492,8 +1491,7 @@ Future<void> _sendMessageInternal(
   // Check feature toggles for API (gated by server availability)
   final webSearchEnabled =
       choices?.webSearch ??
-      ref.read(webSearchEnabledProvider) &&
-          webSearchAvailableFor(ref.read, selectedModel);
+      _webSearchForTurn(ref, selectedModel);
   final imageGenerationEnabled =
       choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) &&

@@ -601,8 +601,9 @@ class DirectConnectionProfilesController
     bool certificateConfirmedForNewOrigin = false,
   }) async {
     final resources = _captureMutationResources();
-    await _serializeMutation(
-      () => _upsert(
+    DirectConnectionProfile? retired;
+    await _serializeMutation(() async {
+      retired = await _upsert(
         profile,
         resources: resources,
         save: () => resources.store.upsert(
@@ -611,11 +612,13 @@ class DirectConnectionProfilesController
           secretsConfirmedForNewOrigin: secretsConfirmedForNewOrigin,
           certificateConfirmedForNewOrigin: certificateConfirmedForNewOrigin,
         ),
-      ),
-    );
+      );
+    });
+    // A slow preference backend must not hold the profile mutation queue.
+    if (retired != null) await _forgetWebSearch(profile.id, retired: retired);
   }
 
-  Future<void> _upsert(
+  Future<DirectConnectionProfile?> _upsert(
     DirectConnectionProfile profile, {
     required _DirectProfileMutationResources resources,
     Future<List<DirectConnectionProfile>> Function()? save,
@@ -649,11 +652,16 @@ class DirectConnectionProfilesController
         profile.id,
       );
       _removeProfileModelsBestEffort(resources.modelRegistry, profile.id);
-    }
-    if (ref.mounted) state = AsyncValue.data(persisted);
-    if (transportChanged) {
       _cancelProfileRunsBestEffort(resources.runRegistry, profile.id);
     }
+    // Publish before any preference I/O so discovery drops the old route.
+    if (ref.mounted) state = AsyncValue.data(persisted);
+    if (previous != null &&
+        (previous.baseUrl != persistedProfile.baseUrl ||
+            previous.adapterKey != persistedProfile.adapterKey)) {
+      return previous;
+    }
+    return null;
   }
 
   void _publishConflictWinner({
@@ -683,6 +691,29 @@ class DirectConnectionProfilesController
     }
   }
 
+  Future<void> _forgetWebSearch(
+    String profileId, {
+    DirectConnectionProfile? retired,
+  }) async {
+    const failure = 'Could not clear a Direct web search preference';
+    await _bestEffort(() async {
+      final prefix =
+          '${PreferenceKeys.directWebSearchPrefix}$kDirectModelIdPrefix$profileId:';
+      final suffix = retired == null
+          ? ''
+          : ':${DirectModelRegistry.endpointScope(retired)}';
+      final keys = PreferencesStore.keys()
+          .where((key) => key.startsWith(prefix) && key.endsWith(suffix))
+          .toList();
+      for (final key in keys) {
+        await _bestEffort(
+          () => PreferencesStore.putChecked(key, null),
+          failure,
+        );
+      }
+    }, failure);
+  }
+
   Future<void> remove(String profileId) async {
     final resources = _captureMutationResources();
     await _serializeMutation(() async {
@@ -701,6 +732,7 @@ class DirectConnectionProfilesController
       if (ref.mounted) state = AsyncValue.data(persisted);
       _cancelProfileRunsBestEffort(resources.runRegistry, profileId);
     });
+    await _forgetWebSearch(profileId);
   }
 
   Future<void> setEnabled(String profileId, bool enabled) async {

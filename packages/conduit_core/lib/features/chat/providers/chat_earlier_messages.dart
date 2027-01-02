@@ -526,8 +526,7 @@ _directSwitches(
       : _reasoningEffortOf(ref, route.model),
   enableWebSearch:
       choices?.webSearch ??
-      ref.read(webSearchEnabledProvider) as bool &&
-          webSearchAvailableFor(ref.read, route.model),
+      _webSearchForTurn(ref, route.model),
   enableImageGeneration:
       choices?.imageGeneration ??
       ref.read(imageGenerationEnabledProvider) as bool &&
@@ -622,8 +621,7 @@ Future<void>? readyToTakeEarlierMessages(
     ),
     terminalId: selectedTerminalIdForChat(ref.read),
     webSearch:
-        ref.read(webSearchEnabledProvider) == true &&
-        webSearchAvailableFor(ref.read, asked),
+        _webSearchForTurn(ref, asked),
     imageGeneration:
         ref.read(imageGenerationEnabledProvider) == true &&
         imageGenerationAvailableFor(ref.read, asked),

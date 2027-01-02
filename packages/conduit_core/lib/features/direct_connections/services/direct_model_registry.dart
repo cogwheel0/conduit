@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' show sha256;
+
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -168,6 +170,31 @@ final class DirectModelRegistry {
     // recreated with the same id/model, an old Model object has the same
     // binding values but must not gain authority over the new endpoint.
     return identical(registered, minted) ? registered : null;
+  }
+
+  /// Preferences follow a model across credential rotation, but a new
+  /// endpoint must not inherit them while the old preferences are removed.
+  /// Keep the URL and credentials out of preference keys.
+  static String endpointScope(DirectConnectionProfile profile) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            profile.adapterKey,
+            profile.baseUrl,
+            if (profile.endpointRevision != null) profile.endpointRevision,
+          ]),
+        ),
+      )
+      .toString();
+
+  String? deviceModelPreferenceId(Model model) {
+    final binding = resolve(model);
+    if (binding == null || binding.source != DirectModelSource.device) {
+      return null;
+    }
+    final profile = _authorityProfiles[binding.profileId];
+    if (profile == null) return null;
+    return '${binding.stableId}:${endpointScope(profile)}';
   }
 
   /// A picker may still be showing a discovery result from before an edit.
