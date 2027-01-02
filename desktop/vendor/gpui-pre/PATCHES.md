@@ -232,6 +232,18 @@ copied, and says `publish = false`, so the licence notices list the crate once
     was greyed. Covered by the app's
     `a_field_scrolled_off_the_page_leaves_the_commands`.
 
+19. `src/app.rs`, `App::key_window`: the window that has the keyboard.
+    `App::is_action_available`, which the menu bar asks, and
+    `App::dispatch_action`, which its picks go through, ask that window.
+    The test platform's `active_window` (`src/platform/test`) leaves panels
+    out, as the Mac does.
+
+    Upstream, both ask `active_window`, on the Mac the application's main
+    window. A panel or a sheet never is one: with Quick Ask in front its
+    commands were greyed, and with a sheet down the menu offered, and sent
+    its picks to, the window under it. Covered by the app's
+    `the_menu_bar_offers_only_what_works_in_quick_ask`.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.

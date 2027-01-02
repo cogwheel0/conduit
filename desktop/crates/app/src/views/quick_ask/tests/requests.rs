@@ -320,14 +320,41 @@ fn an_answer_that_goes_on_does_not_put_an_alert_off(cx: &mut TestAppContext) {
     assert_eq!(daemon.calls::<methods::NotificationsRoute>().len(), 1);
 }
 
-/// The menu bar offers what works here, and nothing of the chat behind. Stop Generating is Esc's
-/// key, which closes the panel; from the menu it leaves it open.
+/// The menu bar offers what works in the panel, which has the keyboard and is never the
+/// application's main window, and nothing of the chat behind. Stop Generating is Esc's key,
+/// which closes the panel; from the menu it stops the panel's answer and leaves it open.
 #[gpui_kit::test]
 fn the_menu_bar_offers_only_what_works_in_quick_ask(cx: &mut TestAppContext) {
-    let (_daemon, _stores, view, vcx, _temp) = bench(cx);
-    view.update_in(vcx, |v, window, cx| v.focus_composer(window, cx));
-    let window = vcx.update(|window, _| window.window_handle());
-    let offered = crate::menus::tests::offered_in(window, &mut vcx.cx);
+    use crate::stores::chat::{PendingMessage, TurnOptions};
+    let (daemon, stores, behind, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ChatsGet>(|_| {
+        Ok(serde_json::json!({"chat": {
+            "summary": {"id": "chat-q", "title": "Tides", "updatedAtMs": 1}, "messages": [],
+        }}))
+    });
+    daemon.returns::<methods::TurnsSend>(conduit_protocol::SendTurnAccepted {
+        chat_id: "chat-q".into(),
+        user_message_id: "u1".into(),
+        assistant_message_id: "a1".into(),
+    });
+    daemon.returns::<methods::TurnsStop>(conduit_protocol::StoppedResult { stopped: true });
+    vcx.update(|window, _| window.activate_window());
+    let settings = behind.read_with(vcx, |v, _| v.settings.clone());
+    let bounds = gpui_kit::Bounds::new(Default::default(), gpui_kit::size(px(720.), px(320.)));
+    let options = conduit_components::window::quick_ask_options(bounds, true);
+    let panel = vcx.cx.update(|cx| {
+        cx.open_window(options, |window, cx| {
+            cx.new(|cx| QuickAskView::new(stores, settings, window, cx))
+        })
+    });
+    let panel = panel.unwrap();
+    let view = panel.root(&mut vcx.cx).unwrap();
+    let vcx = &mut VisualTestContext::from_window(panel.into(), &vcx.cx);
+    view.update_in(vcx, |v, window, cx| {
+        v.open_chat("chat-q".into(), window, cx);
+        v.focus_composer(window, cx);
+    });
+    let offered = crate::menus::tests::offered_in(panel.into(), &mut vcx.cx);
     let expected = [
         "Zoom In",
         "Zoom Out",
@@ -336,6 +363,8 @@ fn the_menu_bar_offers_only_what_works_in_quick_ask(cx: &mut TestAppContext) {
         "Stop Generating",
     ];
     assert_eq!(offered, expected);
+    let platforms = vcx.cx.update(|cx| cx.active_window());
+    assert_ne!(platforms, Some(panel.into()), "the premise");
 
     let hides = std::rc::Rc::new(std::cell::Cell::new(0));
     vcx.update(|_, cx| {
@@ -350,8 +379,19 @@ fn the_menu_bar_offers_only_what_works_in_quick_ask(cx: &mut TestAppContext) {
             None,
         )]);
     });
-    vcx.dispatch_action(crate::actions::StopGenerating);
+    let store = view.read_with(vcx, |v, _| v.chat.as_ref().unwrap().store.clone());
+    store.update(vcx, |s, cx| {
+        let turn = TurnOptions::default().into_turn("When is low tide?".into(), None, false);
+        s.send(turn, PendingMessage::new("When is low tide?"), cx)
+            .detach();
+    });
     vcx.run_until_parked();
+    assert!(store.read_with(vcx, |s, _| s.stoppable()));
+    vcx.cx
+        .update(|cx| cx.dispatch_action(&crate::actions::StopGenerating));
+    vcx.run_until_parked();
+    let stopped = daemon.calls::<methods::TurnsStop>();
+    assert_eq!(stopped, [serde_json::json!({"chatId": "chat-q"})]);
     assert_eq!(hides.get(), 0);
     vcx.simulate_keystrokes("escape");
     vcx.run_until_parked();

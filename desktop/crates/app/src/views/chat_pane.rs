@@ -5105,6 +5105,7 @@ pub fn window_commands<E: InteractiveElement>(root: E) -> E {
 /// wherever the keyboard is. Nothing here belongs in the menu bar, which would offer it in
 /// every window.
 pub fn register_actions(cx: &mut App) {
+    crate::menus::quiet_keys::register(cx);
     cx.on_action(|a: &new_chat_folder::FileNewChat, cx| {
         let folder = a.folder_id.clone();
         with_pane(cx, |p, _, cx| p.file_new_chat_in(folder, cx))

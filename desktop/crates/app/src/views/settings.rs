@@ -4109,6 +4109,8 @@ mod language_tests {
 
 #[cfg(test)]
 mod redesign_tests {
+    mod quiet_keys;
+
     mod page_scroll;
 
     use super::*;
