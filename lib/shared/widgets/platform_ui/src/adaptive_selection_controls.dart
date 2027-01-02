@@ -272,10 +272,7 @@ class _AdaptiveSliderState extends State<AdaptiveSlider> {
             widget.max <= widget.min) {
           return;
         }
-        var along = ((event.localPosition.dx - inset) / travel).clamp(
-          0.0,
-          1.0,
-        );
+        var along = ((event.localPosition.dx - inset) / travel).clamp(0.0, 1.0);
         if (Directionality.of(context) == TextDirection.rtl) along = 1 - along;
         final divisions = widget.divisions;
         if (divisions != null && divisions > 0) {
@@ -391,12 +388,6 @@ class AdaptiveSegmentedControl extends StatelessWidget {
       onValueChanged(index);
     }
 
-    IconData? fallbackIcon(dynamic icon) => switch (icon) {
-      final IconData value => value,
-      final String symbol => cupertinoIconForSFSymbol(symbol),
-      _ => null,
-    };
-
     final nativeSymbols = sfSymbols?.map<CNSymbol?>((symbol) {
       if (symbol is String) {
         return CNSymbol(symbol, size: iconSize ?? 20, color: iconColor);
@@ -426,6 +417,122 @@ class AdaptiveSegmentedControl extends StatelessWidget {
       ).hosted;
     }
 
+    if (sfSymbols == null && MediaQuery.textScalerOf(context).scale(1) > 1.3) {
+      return LayoutBuilder(
+        builder: (context, constraints) =>
+            _segmentsHold(context, constraints.maxWidth)
+            ? _segments(context, handleSelection)
+            : _menuRow(context, handleSelection),
+      );
+    }
+    return _segments(context, handleSelection);
+  }
+
+  /// What the segments draw their words with.
+  TextStyle _segmentStyle(BuildContext context) => PlatformUiCapabilities.isIOS
+      ? DefaultTextStyle.of(context).style
+            .merge(const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))
+      : (Theme.of(context).textTheme.bodySmall ?? const TextStyle()).copyWith(
+          fontSize: 14,
+        );
+
+  /// Whether each segment of a control [width] wide holds its words on one line.
+  bool _segmentsHold(BuildContext context, double width) {
+    if (!width.isFinite) return true;
+    // The control's edge, the line before the next segment, and the room beside
+    // the words.
+    final room = (width - 6) / labels.length - 1 - 2 * 12;
+    final style = _segmentStyle(context);
+    return labels.every((label) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: MediaQuery.boldTextOf(context)
+              ? style.copyWith(fontWeight: FontWeight.bold)
+              : style,
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final holds = painter.width <= room;
+      painter.dispose();
+      return holds;
+    });
+  }
+
+  /// The chosen words, which open a menu of them all.
+  Widget _menuRow(BuildContext context, ValueChanged<int> onSelected) {
+    final ios = PlatformUiCapabilities.isIOS;
+    final colors = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(ios ? 9 : 12);
+    final chosen = labels.elementAtOrNull(selectedIndex) ?? '';
+    final ink =
+        (ios ? CupertinoColors.label.resolveFrom(context) : colors.onSurface)
+            .withValues(alpha: enabled ? 1 : 0.38);
+    final row = DecoratedBox(
+      decoration: BoxDecoration(
+        color: ios
+            ? CupertinoColors.tertiarySystemFill.resolveFrom(context)
+            : null,
+        border: ios ? null : Border.all(color: colors.outline),
+        borderRadius: radius,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  chosen,
+                  style: _segmentStyle(context).copyWith(color: ink),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                ios
+                    ? CupertinoIcons.chevron_up_chevron_down
+                    : Icons.expand_more,
+                size: 20,
+                color: ink,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: semanticLabel,
+        value: chosen,
+        child: enabled
+            ? AdaptivePopupMenuButton.widget<int>(
+                focusShape: RoundedRectangleBorder(borderRadius: radius),
+                items: [
+                  for (final (index, label) in labels.indexed)
+                    AdaptivePopupMenuItem<int>(
+                      value: index,
+                      label: label,
+                      checked: index == selectedIndex,
+                    ),
+                ],
+                onSelected: (index, _) => onSelected(index),
+                child: ExcludeSemantics(child: row),
+              )
+            : ExcludeSemantics(child: row),
+      ),
+    );
+  }
+
+  Widget _segments(BuildContext context, ValueChanged<int> handleSelection) {
+    IconData? fallbackIcon(dynamic icon) => switch (icon) {
+      final IconData value => value,
+      final String symbol => cupertinoIconForSFSymbol(symbol),
+      _ => null,
+    };
     final children = <int, Widget>{};
     final icons = sfSymbols;
     dynamic iconAt(int index) =>

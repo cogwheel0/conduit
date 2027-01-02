@@ -1,5 +1,6 @@
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/views/chat_page.dart';
+import 'package:conduit/features/chat/widgets/composer_notice_area.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
@@ -12,6 +13,8 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -25,6 +28,7 @@ import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -102,63 +106,125 @@ class _Voice extends ChatVoiceModeController {
   );
 }
 
+/// The chat page on [platform], over messages that fill it.
+Future<ProviderContainer> pumpPage(
+  WidgetTester tester,
+  TargetPlatform platform, {
+  Size size = const Size(400, 800),
+  bool activeVoice = false,
+  List<Override> overrides = const [],
+}) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 34);
+    addTearDown(tester.view.reset);
+    PlatformUiCapabilities.debugPlatformOverride = platform;
+    PlatformUiCapabilities.debugIOSMajorVersionOverride = 25;
+    addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(
+          ApiService(
+            serverConfig: const ServerConfig(
+              id: 'spacing',
+              name: 'Example server',
+              url: 'https://spacing.example.test',
+            ),
+            workerManager: WorkerManager(),
+          ),
+        ),
+        appDatabaseProvider.overrideWith((ref) => null),
+        connectivityServiceProvider.overrideWithValue(_Connectivity()),
+        isAuthenticatedProvider2.overrideWithValue(false),
+        reviewerModeProvider.overrideWithValue(false),
+        selectedModelProvider.overrideWith(_SelectedModel.new),
+        chatMessagesProvider.overrideWith(_Messages.new),
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        isChatStreamingProvider.overrideWith((ref) => false),
+        conversationsProvider.overrideWith(_Conversations.new),
+        modelsProvider.overrideWith(_Models.new),
+        foldersProvider.overrideWith(_Folders.new),
+        toolsListProvider.overrideWith(_Tools.new),
+        textToSpeechControllerProvider.overrideWith(_Speech.new),
+        chatVoiceModeControllerProvider.overrideWith(
+          () => _Voice(activeVoice),
+        ),
+        ...overrides,
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() async => tester.pumpWidget(const SizedBox.shrink()));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat)
+              .copyWith(platform: platform),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const ChatPage(),
+        ),
+      ),
+    );
+  return container;
+}
+
 void main() {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final (name, size, keyboard) in [
+      ('a low window', const Size(400, 420), 0.0),
+      ('the keyboard up', const Size(400, 800), 340.0),
+    ]) {
+      testWidgets('a large notice instead of the message box scrolls to its '
+          'buttons, below the bar, with $name on ${platform.name}', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final container = await pumpPage(tester, platform, size: size);
+        container
+            .read(hermesReadOnlySessionsProvider.notifier)
+            .mark('pier', source: 'cli');
+        container.read(activeConversationProvider.notifier).set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_pier',
+              title: 'Harbour notes',
+              createdAt: DateTime.utc(2026, 10),
+              updatedAt: DateTime.utc(2026, 10),
+              metadata: const {'hermesSessionId': 'pier'},
+            ),
+          ),
+        );
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        final area = tester.getRect(
+          find.descendant(
+            of: find.byType(ComposerNoticeArea),
+            matching: find.byType(Scrollable),
+          ),
+        );
+        expect(area.top, greaterThanOrEqualTo(44 * 1.5));
+        expect(area.bottom, lessThanOrEqualTo(size.height - keyboard));
+        for (final key in ['hermes-continue-in-copy', 'hermes-continue-here']) {
+          final button = find.byKey(ValueKey<String>(key));
+          await tester.ensureVisible(button);
+          await tester.pump();
+          expect(button.hitTestable(), findsOneWidget, reason: key);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   for (final activeVoice in [false, true]) {
     for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
       testWidgets(
         'latest response stays close to the composer on ${platform.name} with voice $activeVoice',
         (tester) async {
-          tester.view.physicalSize = const Size(400, 800);
-          tester.view.devicePixelRatio = 1;
-          tester.view.padding = const FakeViewPadding(bottom: 34);
-          addTearDown(tester.view.reset);
-          PlatformUiCapabilities.debugPlatformOverride = platform;
-          PlatformUiCapabilities.debugIOSMajorVersionOverride = 25;
-          addTearDown(PlatformUiCapabilities.resetDebugOverrides);
-          final container = ProviderContainer(
-            overrides: [
-              apiServiceProvider.overrideWithValue(
-                ApiService(
-                  serverConfig: const ServerConfig(
-                    id: 'spacing',
-                    name: 'Example server',
-                    url: 'https://spacing.example.test',
-                  ),
-                  workerManager: WorkerManager(),
-                ),
-              ),
-              appDatabaseProvider.overrideWith((ref) => null),
-              connectivityServiceProvider.overrideWithValue(_Connectivity()),
-              isAuthenticatedProvider2.overrideWithValue(false),
-              reviewerModeProvider.overrideWithValue(false),
-              selectedModelProvider.overrideWith(_SelectedModel.new),
-              chatMessagesProvider.overrideWith(_Messages.new),
-              optimizedStorageServiceProvider.overrideWithValue(_Storage()),
-              isChatStreamingProvider.overrideWith((ref) => false),
-              conversationsProvider.overrideWith(_Conversations.new),
-              modelsProvider.overrideWith(_Models.new),
-              foldersProvider.overrideWith(_Folders.new),
-              toolsListProvider.overrideWith(_Tools.new),
-              textToSpeechControllerProvider.overrideWith(_Speech.new),
-              chatVoiceModeControllerProvider.overrideWith(
-                () => _Voice(activeVoice),
-              ),
-            ],
-          );
-          addTearDown(container.dispose);
-          addTearDown(() async => tester.pumpWidget(const SizedBox.shrink()));
-          await tester.pumpWidget(
-            UncontrolledProviderScope(
-              container: container,
-              child: MaterialApp(
-                theme: AppTheme.light(TweakcnThemes.t3Chat)
-                    .copyWith(platform: platform),
-                localizationsDelegates: conduitLocalizationsDelegates,
-                supportedLocales: AppLocalizations.supportedLocales,
-                home: const ChatPage(),
-              ),
-            ),
-          );
+          await pumpPage(tester, platform, activeVoice: activeVoice);
           await tester.pumpAndSettle();
           expect(
             tester
