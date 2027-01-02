@@ -5916,8 +5916,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       subscription.close();
     }
     session.subscriptions.clear();
-    session.lateFailure?.close();
-    session.lateFailure = null;
+    for (final heard in session.lateFailures.values) {
+      heard.close();
+    }
+    session.lateFailures.clear();
     if (!session.root && !session.scope.isDisposed) {
       // Also one that no window was told of.
       for (final message in session.scope.messages) {

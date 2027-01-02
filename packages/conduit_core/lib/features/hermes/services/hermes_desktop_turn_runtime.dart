@@ -694,6 +694,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     Future<void> interruptTurn() async {
       // A followed one is ended by [HermesDesktopQueue.stopTurn] alone.
       if (follows != null || hermesTurnIsLeft(cancelToken)) return;
+      // Sent before the prompt was answered, it can have come there first: then it
+      // stopped nothing, whenever it is answered.
+      final prompted = promptAcknowledged;
       try {
         if (canonical) {
           await _canonicalInterrupt(binding, admissionId: admissionId);
@@ -706,8 +709,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             },
           );
         }
-        // Before the prompt was answered it can have come there after this.
-        if (promptAcknowledged) stop.settled();
+        if (prompted) stop.settled();
       } catch (_) {
         stop.unheard();
       }
@@ -982,7 +984,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           final submitted = await submitPrompt();
           // A typed stop phrase ended the voice chat: nothing was admitted.
           if (submitted is Map && submitted['voice_stopped'] == true) {
-        stop.settled();
             stop.settled();
             await _detachStaged(binding.runtimeId, stagedPaths);
             finish();

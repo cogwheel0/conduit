@@ -133,6 +133,34 @@ void _stoppedHereCases(
     check(last().error).isNull();
   });
 
+  test('asked for here, the refusal of its Stop is told, also once another answer was '
+      'stopped after it', () async {
+    final (scope, _) = await asksHere();
+    final gateway = now().gateway;
+    final refused = Completer<Object?>();
+    gateway.answers['prompt.cancel'] = (params) =>
+        params['admission_id'] == 'adm-9' ? refused.future : {'status': 'cancelled'};
+    final first = scope.read(chatMessagesProvider).last.id;
+    await now().turns.stop(_chat);
+    gateway.answers['prompt.submit'] = (params) =>
+        {'admission_id': 'adm-10', 'status': 'started'};
+    final submitted = asked('prompt.submit', answers: true);
+    await now().turns.send(const SendTurn(chatId: _chat, text: 'And the gong?'));
+    await submitted;
+    now().told.clear();
+    await now().turns.stop(_chat);
+    await event(ConduitEvents.turnFinished);
+    await now().turns.settled(_chat);
+    await now().desktop().pendingDecisionsForSession('another');
+    now().told.clear();
+
+    refused.complete(const FakeRpcRefusal(5000, 'busy'));
+    await event(ConduitEvents.chatsChanged, (it) => it['chatId'] == _chat);
+    final shown = (await now().chats.get(_chat))!.messages;
+    check(shown.singleWhere((it) => it.id == first).blocks.map((it) => it.type))
+        .contains('failure.hermesUnsure');
+  });
+
   test('asked for here, stopped without a word from Hermes, it is there whole as '
       'that is known, though the turn was over before', () async {
     final (scope, tells) = await asksHere();
