@@ -61,4 +61,63 @@ void main() {
       expect(heights.total, card());
     },
   );
+
+  testWidgets(
+    'what is hidden under a card counts at once as high as it has become',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+      final heights = DockedHeights();
+      final tile = ValueNotifier<double>(140);
+      addTearDown(tile.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: DockedHeightsScope(
+                heights: heights,
+                child: ComposerUnderCard(
+                  attached: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AttachedHeight(
+                        offstage: true,
+                        child: ValueListenableBuilder(
+                          valueListenable: tile,
+                          builder: (context, height, _) =>
+                              SizedBox(height: height),
+                        ),
+                      ),
+                      const SizedBox(height: 45),
+                    ],
+                  ),
+                  card: const SizedBox(key: Key('card'), height: 200),
+                  between: const [],
+                  isOneRow: true,
+                  box: const SizedBox(height: 48),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final card = tester
+          .getSize(
+            find.ancestor(
+              of: find.byKey(const Key('card')),
+              matching: find.byType(DockedByItself),
+            ),
+          )
+          .height;
+      // The page takes off what the heights say: the card, less what gave way.
+      expect(heights.total, card - (140 - 45));
+      tile.value = 220;
+      await tester.pump();
+      expect(heights.total, card - (220 - 45));
+    },
+  );
 }

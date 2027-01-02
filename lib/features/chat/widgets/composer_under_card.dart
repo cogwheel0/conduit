@@ -14,7 +14,8 @@ import 'docked_by_itself.dart';
 ///
 /// While a card waits for an answer, the box gives way: the card takes what it
 /// needs, up to all but one line of the draft, and the box what is left, in one
-/// layout. What is [attached] scrolls in what the card leaves it, a row at least.
+/// layout. What is [attached] scrolls in what the card leaves it, a whole row at
+/// least, or is not shown.
 /// They still count to the page as high as they would be, so the transcript
 /// doesn't move as they give way or come back.
 class ComposerUnderCard extends StatelessWidget {
@@ -150,9 +151,8 @@ class _Stack extends MultiChildRenderObjectWidget {
 /// behind the top bar.
 const double _lowestCard = 120;
 
-/// The least of a row of what is attached, and what is free around it.
-const double _lowestRow = 48;
-const double _aroundRow = Spacing.sm * 2;
+/// What is free above a row of what is attached, and can go.
+const double _overRow = Spacing.sm;
 
 class _StackParentData extends ContainerBoxParentData<RenderBox> {}
 
@@ -186,9 +186,6 @@ class _RenderStack extends RenderBox
 
   /// How high what is attached would be, were there room.
   double _attachedHeight = 0;
-
-  /// How high a row of it is, under a card.
-  double _rowHeight = 0;
 
   /// How much higher the draft would be, were there room.
   double _missing = 0;
@@ -225,16 +222,17 @@ class _RenderStack extends RenderBox
       box.layout(free, parentUsesSize: true);
       _heights?.say(this, null);
     } else {
-      // What is attached keeps a row, and gets more where the card leaves it.
+      // What is attached keeps its row, and gets more where the card leaves it.
+      // A part of a row is no use: without room for a whole one, at the largest
+      // text, there is none until the answer.
       var row = 0.0;
+      var leastRow = 0.0;
+      double rowIn(double height) => height < leastRow ? 0 : height;
       if (attached != null) {
         attached.layout(wide, parentUsesSize: true);
-        row = [
-          attached.size.height,
-          _rowHeight + _aroundRow,
-          // A row can be high at the largest text.
-          math.max(_lowestRow, (room - between - leastBox) / 3),
-        ].reduce(math.min);
+        row = attached.size.height;
+        leastRow = math.max(0, row - _overRow);
+        row = rowIn(math.min(row, room - between - leastBox - _lowestCard));
       }
       card.layout(
         free.copyWith(
@@ -249,7 +247,7 @@ class _RenderStack extends RenderBox
           wide.copyWith(
             maxHeight: math.max(
               row,
-              room - between - leastBox - card.size.height,
+              rowIn(room - between - leastBox - card.size.height),
             ),
           ),
           parentUsesSize: true,
@@ -326,38 +324,33 @@ class UnderWaitingCard extends InheritedWidget {
       waits != oldWidget.waits;
 }
 
-/// Around what is attached as it is without a card: that height counts to the
-/// page, whatever of it is shown.
-class AttachedHeight extends SingleChildRenderObjectWidget {
-  const AttachedHeight({super.key, required super.child});
+/// Around what is attached as it is without a card, [offstage] under one: its
+/// height counts to the page, whatever of it is shown.
+class AttachedHeight extends Offstage {
+  const AttachedHeight({super.key, super.offstage, super.child});
 
   @override
-  _RenderTellsHeight createRenderObject(BuildContext context) =>
-      _RenderTellsHeight((stack, height) => stack._attachedHeight = height);
+  RenderOffstage createRenderObject(BuildContext context) =>
+      _RenderAttachedHeight(offstage: offstage);
 }
 
-/// Around what stands in a row under a card: one is always in sight.
-class AttachedRow extends SingleChildRenderObjectWidget {
-  const AttachedRow({super.key, required super.child});
+class _RenderAttachedHeight extends RenderOffstage {
+  _RenderAttachedHeight({super.offstage});
 
+  // An [Offstage] keeps what changes its height to itself. The page has to hear
+  // of it at once, or it moves once the card has gone.
   @override
-  _RenderTellsHeight createRenderObject(BuildContext context) =>
-      _RenderTellsHeight((stack, height) => stack._rowHeight = height);
-}
-
-class _RenderTellsHeight extends RenderProxyBox {
-  _RenderTellsHeight(this._tell);
-
-  final void Function(_RenderStack stack, double height) _tell;
+  bool get sizedByParent => false;
 
   @override
   void performLayout() {
-    super.performLayout();
+    child!.layout(constraints, parentUsesSize: true);
+    size = offstage ? constraints.smallest : child!.size;
     RenderObject? above = parent;
     while (above != null && above is! _RenderStack) {
       above = above.parent;
     }
-    if (above is _RenderStack) _tell(above, size.height);
+    if (above is _RenderStack) above._attachedHeight = child!.size.height;
   }
 }
 
