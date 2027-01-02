@@ -134,8 +134,9 @@ Manager or the Secret Service. A second launch of a profile hands its
 the app runs on XWayland when the session has it, however it's started (the
 web views embed only in X11 windows); `CONDUIT_WAYLAND=1` keeps Wayland's
 own windows. Windows and Linux results come from CI (`Workspace (Windows)`,
-`Workspace (Linux)`, `Desktop daemon (Windows|Linux build + smoke)`); a Mac
-only type-checks them (`cargo clippy --target x86_64-pc-windows-msvc` or
+`Workspace (Linux)`, `Desktop daemon (Windows build + smoke)`, and for
+conduitd on Linux `Dart packages`); a Mac only type-checks them
+(`cargo clippy --target x86_64-pc-windows-msvc` or
 `x86_64-unknown-linux-gnu`, with no-op C tool shims, since no cross linker
 is set up).
 

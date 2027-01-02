@@ -736,7 +736,8 @@ Plan planChecks(
       'Android native tests and the foss build',
     if (affected.contains('apps/daemon') || cacheActionChanged) ...[
       'Desktop daemon (macOS build and smoke test)',
-      'Desktop daemon (Windows and Linux build and smoke test)',
+      'Desktop daemon (Windows build and smoke test)',
+      'Dart packages (conduitd built and started on Linux)',
     ],
     if (any((path) => path.startsWith('relay/') || path.startsWith('push/')))
       'Push relay tests (cargo test)',
