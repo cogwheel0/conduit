@@ -593,7 +593,11 @@ impl Platform for TestPlatform {
         self.active_window
             .borrow()
             .as_ref()
-            .map(|window| window.0.lock().handle)
+            .and_then(|window| {
+                let window = window.0.lock();
+                // Conduit patch 19: a panel never is, as on the Mac.
+                (!window.is_panel).then_some(window.handle)
+            })
     }
 
     fn open_window(

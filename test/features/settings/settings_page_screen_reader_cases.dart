@@ -155,34 +155,38 @@ void _screenReaderCases() {
     semantics.dispose();
   });
 
-  testWidgets('with Reduce Motion on, the animation speed is one stop that says it '
-      "is unavailable, and a keyboard can't change it", (tester) async {
+  testWidgets("a slider that can't be moved is one stop that says so, and a "
+      "keyboard can't change it", (tester) async {
     final semantics = tester.ensureSemantics();
-    final container = ProviderContainer(
-      overrides: [
-        appSettingsProvider.overrideWithValue(
-          const AppSettings(reduceMotion: true, animationSpeed: 1.5),
+    const page = core.SettingsPage(
+      id: 'tides',
+      title: 'Tides',
+      sections: [
+        core.SettingsSection(
+          rows: [
+            core.SettingsRow(
+              id: 'height',
+              title: 'Height',
+              kind: core.SettingsRowKind.slider,
+              value: core.SettingsValue.number(1.5),
+              min: 0.5,
+              max: 2,
+              divisions: 15,
+              disabled: true,
+            ),
+          ],
         ),
       ],
     );
-    addTearDown(container.dispose);
-    final page = container.read(
-      core.settingsPageProvider(
-        core.SettingsPageRequest(
-          pageId: core.settingsAccessibilityPageId,
-          client: settingsClientFor(defaultTargetPlatform),
-        ),
-      ),
-    )!;
     final controller = await _pumpPage(tester, nativeSheetDetailOf(page));
-    final speed = androidStops(tester)
+    final height = androidStops(tester)
         .where((stop) => stop.label.isEmpty || stop.flagsCollection.isSlider)
         .single;
-    check(speed.label).equals('Animation Speed');
-    check(speed.value).equals('1.50');
-    check(speed.flagsCollection.isEnabled).equals(Tristate.isFalse);
-    check(speed.hasAction(SemanticsAction.increase)).isFalse();
-    check(speed.hasAction(SemanticsAction.decrease)).isFalse();
+    check(height.label).equals('Height');
+    check(height.value).equals('1.50');
+    check(height.flagsCollection.isEnabled).equals(Tristate.isFalse);
+    check(height.hasAction(SemanticsAction.increase)).isFalse();
+    check(height.hasAction(SemanticsAction.decrease)).isFalse();
 
     for (var i = 0; i < 12; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -190,9 +194,7 @@ void _screenReaderCases() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
     }
-    check(
-      controller.changes.where((change) => change.$1 == 'animation-speed'),
-    ).isEmpty();
+    check(controller.changes).isEmpty();
     semantics.dispose();
   }, variant: const TargetPlatformVariant({
     TargetPlatform.android,

@@ -7,8 +7,10 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show LibreChatAccountChangedException;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/read_settled.dart';
 import 'package:conduit_core/ports/log_sink.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -69,11 +71,9 @@ final class _Kept extends ChatDatabaseRepository {
 }
 
 void main() {
-  test('a load that is asked for anew while it reads is no failure: who waits '
-      'gets the newer one', () async {
-    final log = _Log();
-    DebugLogger.sink = log;
-    addTearDown(() => DebugLogger.sink = const NullLogSink());
+  const id = 'direct-local:tides';
+
+  ({ProviderContainer container, _Kept kept}) device() {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final kept = _Kept(database);
@@ -86,7 +86,15 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    const id = 'direct-local:tides';
+    return (container: container, kept: kept);
+  }
+
+  test('a load that is asked for anew while it reads is no failure: who waits '
+      'gets the newer one', () async {
+    final log = _Log();
+    DebugLogger.sink = log;
+    addTearDown(() => DebugLogger.sink = const NullLogSink());
+    final (:container, :kept) = device();
     final asked = loadConversationOnce(container, id);
     await pumpEventQueue();
     container.invalidate(loadConversationProvider(id));
@@ -98,6 +106,41 @@ void main() {
     check((await asked).title).equals('Newer');
     check(log.lines.where((it) => it.contains('load-failed'))).isEmpty();
   });
+
+  for (final (how, load)
+      in <(String, Future<Conversation> Function(ProviderContainer))>[
+        ('its first answer', (app) => loadConversationOnce(app, id)),
+        (
+          'it settled',
+          (app) => readSettled(app, loadConversationProvider(id).future),
+        ),
+      ]) {
+    test('a load that nobody waits for any more, and that ends late, takes '
+        'nothing from who reads the chat now: $how', () async {
+      final (:container, :kept) = device();
+      // Somebody asked and left, and the chat changed.
+      container.read(loadConversationProvider(id));
+      await pumpEventQueue();
+      container.invalidate(loadConversationProvider(id));
+      await pumpEventQueue();
+
+      Object? told;
+      load(container).then<void>(
+        (chat) => told = chat.title,
+        onError: (Object error) => told = error,
+      );
+      final shown = container.listen(loadConversationProvider(id), (_, _) {});
+      await pumpEventQueue();
+      check(kept.reads).length.equals(2);
+      kept.reads.first.complete('Older');
+      await pumpEventQueue();
+      check(shown.closed).isFalse();
+      kept.reads.last.complete('Newer');
+      await pumpEventQueue();
+      check(told).equals('Newer');
+      check(shown.read().value?.title).equals('Newer');
+    });
+  }
 
   for (final (name, retry) in <(String, Duration? Function(int, Object)?)>[
     ('tried again', null),

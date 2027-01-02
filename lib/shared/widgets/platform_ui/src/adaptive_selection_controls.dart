@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/haptic_service.dart';
 import 'adaptive_controls.dart';
+import 'large_text_choice.dart';
 import 'native_button.dart';
 import 'platform_ui_capabilities.dart';
 
@@ -418,113 +419,19 @@ class AdaptiveSegmentedControl extends StatelessWidget {
       ).hosted;
     }
 
-    if (sfSymbols == null && MediaQuery.textScalerOf(context).scale(1) > 1.3) {
-      return LayoutBuilder(
-        builder: (context, constraints) =>
-            _segmentsHold(context, constraints.maxWidth)
-            ? _segments(context, handleSelection)
-            : _menuRow(context, handleSelection),
-      );
-    }
-    return _segments(context, handleSelection);
-  }
-
-  /// What the segments draw their words with.
-  TextStyle _segmentStyle(BuildContext context) => PlatformUiCapabilities.isIOS
-      ? DefaultTextStyle.of(context).style
-            .merge(const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))
-      : (Theme.of(context).textTheme.bodySmall ?? const TextStyle()).copyWith(
-          fontSize: 14,
-        );
-
-  /// Whether each segment of a control [width] wide holds its words on one line.
-  bool _segmentsHold(BuildContext context, double width) {
-    if (!width.isFinite) return true;
-    // The control's edge, the line before the next segment, and the room beside
-    // the words.
-    final room = (width - 6) / labels.length - 1 - 2 * 12;
-    final style = _segmentStyle(context);
-    return labels.every((label) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: MediaQuery.boldTextOf(context)
-              ? style.copyWith(fontWeight: FontWeight.bold)
-              : style,
-        ),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      final holds = painter.width <= room;
-      painter.dispose();
-      return holds;
-    });
-  }
-
-  /// The chosen words, which open a menu of them all.
-  Widget _menuRow(BuildContext context, ValueChanged<int> onSelected) {
-    final ios = PlatformUiCapabilities.isIOS;
-    final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(ios ? 9 : 12);
-    final chosen = labels.elementAtOrNull(selectedIndex) ?? '';
-    final ink =
-        (ios ? CupertinoColors.label.resolveFrom(context) : colors.onSurface)
-            .withValues(alpha: enabled ? 1 : 0.38);
-    final row = DecoratedBox(
-      decoration: BoxDecoration(
-        color: ios
-            ? CupertinoColors.tertiarySystemFill.resolveFrom(context)
-            : null,
-        border: ios ? null : Border.all(color: colors.outline),
-        borderRadius: radius,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  chosen,
-                  style: _segmentStyle(context).copyWith(color: ink),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                ios
-                    ? CupertinoIcons.chevron_up_chevron_down
-                    : Icons.expand_more,
-                size: 20,
-                color: ink,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    return MergeSemantics(
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        label: semanticLabel,
-        value: chosen,
-        child: enabled
-            ? AdaptivePopupMenuButton.widget<int>(
-                focusShape: RoundedRectangleBorder(borderRadius: radius),
-                items: [
-                  for (final (index, label) in labels.indexed)
-                    AdaptivePopupMenuItem<int>(
-                      value: index,
-                      label: label,
-                      checked: index == selectedIndex,
-                    ),
-                ],
-                onSelected: (index, _) => onSelected(index),
-                child: ExcludeSemantics(child: row),
-              )
-            : ExcludeSemantics(child: row),
-      ),
+    final segments = _segments(context, handleSelection);
+    if (sfSymbols != null) return segments;
+    return LargeTextChoice(
+      labels: labels,
+      selectedIndex: selectedIndex,
+      enabled: enabled,
+      semanticLabel: semanticLabel,
+      style: PlatformUiCapabilities.isIOS
+          ? cupertinoSegmentStyle(context)
+          : (Theme.of(context).textTheme.bodySmall ?? const TextStyle())
+                .copyWith(fontSize: 14),
+      onSelected: (index) => handleSelection(index, systemProvidesHaptic: true),
+      segments: segments,
     );
   }
 

@@ -28,6 +28,9 @@ void main() {
     List<String> labels = _methods,
     double width = 370,
     bool enabled = true,
+    bool typed = false,
+    int chosen = 1,
+    int? off,
     void Function(int index)? onChanged,
   }) async {
     PlatformUiCapabilities.debugPlatformOverride = defaultTargetPlatform;
@@ -36,7 +39,7 @@ void main() {
       ..devicePixelRatio = 1
       ..physicalSize = const Size(1400, 874);
     addTearDown(tester.view.reset);
-    var selected = 1;
+    var selected = chosen;
     await tester.pumpWidget(
       MaterialApp(
         key: UniqueKey(),
@@ -51,16 +54,36 @@ void main() {
             child: SizedBox(
               width: width,
               child: StatefulBuilder(
-                builder: (context, setState) => AdaptiveSegmentedControl(
-                  labels: labels,
-                  selectedIndex: selected,
-                  enabled: enabled,
-                  semanticLabel: 'Sign in with',
-                  onValueChanged: (index) {
+                builder: (context, setState) {
+                  void choose(int index) {
                     setState(() => selected = index);
                     onChanged?.call(index);
-                  },
-                ),
+                  }
+
+                  if (!typed) {
+                    return AdaptiveSegmentedControl(
+                      labels: labels,
+                      selectedIndex: selected,
+                      enabled: enabled,
+                      semanticLabel: 'Sign in with',
+                      onValueChanged: choose,
+                    );
+                  }
+                  return AdaptiveValueSegmentedControl<int>(
+                    segments: [
+                      for (final (index, label) in labels.indexed)
+                        AdaptiveSegment(
+                          value: index,
+                          label: Text(label),
+                          enabled: index != off,
+                        ),
+                    ],
+                    value: selected,
+                    semanticLabel: 'Sign in with',
+                    unchosenLabel: 'Not chosen yet',
+                    onChanged: enabled ? choose : null,
+                  );
+                },
               ),
             ),
           ),
@@ -98,71 +121,135 @@ void main() {
     TargetPlatform.android,
   });
 
-  testWidgets('a choice keeps its segments up to 1.3, and where they hold '
-      'their words', (tester) async {
-    for (final (scale, labels, width) in [
-      (1.0, _methods, 370.0),
-      (1.3, _methods, 370.0),
-      // Too narrow already, and as it was.
-      (1.3, _methods, 200.0),
-      (2.0, const ['Page', 'Code'], 370.0),
-      (3.1, _methods, 1200.0),
-    ]) {
-      await show(tester, textScale: scale, labels: labels, width: width);
-      expect(segments(), findsOneWidget, reason: '$scale $labels in $width');
-      if (scale > 1.3) expectWhole(tester, labels);
-    }
-  }, variant: platforms);
+  for (final (name, typed) in [
+    ('a choice', false),
+    ('a choice of values', true),
+  ]) {
+    testWidgets('$name keeps its segments up to 1.3, and where they hold '
+        'their words', (tester) async {
+      for (final (scale, labels, width) in [
+        (1.0, _methods, 370.0),
+        (1.3, _methods, 370.0),
+        // Too narrow already, and as it was.
+        (1.3, _methods, 200.0),
+        (2.0, const ['Page', 'Code'], 370.0),
+        (3.1, _methods, 1200.0),
+      ]) {
+        await show(
+          tester,
+          typed: typed,
+          textScale: scale,
+          labels: labels,
+          width: width,
+        );
+        expect(segments(), findsOneWidget, reason: '$scale $labels in $width');
+        if (scale > 1.3) expectWhole(tester, labels);
+      }
+    }, variant: platforms);
 
-  testWidgets('a choice whose large words its segments would cut is a row that '
-      'says what is chosen, and a menu of whole words', (tester) async {
-    final semantics = tester.ensureSemantics();
-    for (final scale in [2.0, 3.1]) {
-      final picked = <int>[];
-      await show(tester, textScale: scale, onChanged: picked.add);
-      expect(segments(), findsNothing);
-      expectWhole(tester, ['SSO']);
-      final row = find.semantics.byLabel('Sign in with');
+    testWidgets('$name whose large words its segments would cut is a row that '
+        'says what is chosen, and a menu of whole words', (tester) async {
+      final semantics = tester.ensureSemantics();
+      var haptics = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'HapticFeedback.vibrate') haptics++;
+          return null;
+        },
+      );
+      for (final scale in [2.0, 3.1]) {
+        final picked = <int>[];
+        haptics = 0;
+        await show(
+          tester,
+          typed: typed,
+          textScale: scale,
+          onChanged: picked.add,
+        );
+        expect(segments(), findsNothing);
+        expectWhole(tester, ['SSO']);
+        final row = find.semantics.byLabel('Sign in with');
+        expect(
+          row,
+          isSemantics(
+            label: 'Sign in with',
+            value: 'SSO',
+            isButton: true,
+            isEnabled: true,
+            hasTapAction: true,
+          ),
+        );
+
+        await tester.tap(find.text('SSO'));
+        await tester.pumpAndSettle();
+        expectWhole(tester, _methods);
+        await tester.tap(find.text('Token').last);
+        await tester.pumpAndSettle();
+        expect(picked, [3]);
+        expect(haptics, 1);
+        expect(find.text('Token'), findsOneWidget);
+        expect(row.evaluate().single.value, 'Token');
+      }
+      semantics.dispose();
+    }, variant: platforms);
+
+    testWidgets('$name that is off opens no menu, and says so', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await show(tester, typed: typed, textScale: 3.1, enabled: false);
+      await tester.tap(find.text('SSO'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Token'), findsNothing);
       expect(
-        row,
-        isSemantics(
+        find.semantics.byLabel('Sign in with'),
+        matchesSemantics(
           label: 'Sign in with',
           value: 'SSO',
           isButton: true,
-          isEnabled: true,
-          hasTapAction: true,
+          hasEnabledState: true,
         ),
       );
+      semantics.dispose();
+    }, variant: platforms);
+  }
 
-      await tester.tap(find.text('SSO'));
-      await tester.pumpAndSettle();
-      expectWhole(tester, _methods);
-      await tester.tap(find.text('Token').last);
-      await tester.pumpAndSettle();
-      expect(picked, [3]);
-      expect(find.text('Token'), findsOneWidget);
-      expect(row.evaluate().single.value, 'Token');
-    }
-    semantics.dispose();
+  testWidgets('a row says that nothing is chosen yet, and its menu offers no '
+      'value that is off', (tester) async {
+    final picked = <int>[];
+    await show(
+      tester,
+      typed: true,
+      textScale: 3.1,
+      chosen: -1,
+      off: 2,
+      onChanged: picked.add,
+    );
+    await tester.tap(find.text('Not chosen yet'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('LDAP'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(picked, isEmpty);
+    // The menu is still open.
+    await tester.tap(find.text('Token'));
+    await tester.pumpAndSettle();
+    expect(picked, [3]);
+    expect(find.text('Token'), findsOneWidget);
   }, variant: platforms);
 
-  testWidgets('a choice that is off opens no menu, and says so', (
+  testWidgets('a menu whose choice left the page chooses nothing', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
-    await show(tester, textScale: 3.1, enabled: false);
-    await tester.tap(find.text('SSO'), warnIfMissed: false);
+    final picked = <int>[];
+    await show(tester, typed: true, textScale: 3.1, onChanged: picked.add);
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    await tester.tap(find.text('SSO'));
     await tester.pumpAndSettle();
-    expect(find.text('Token'), findsNothing);
-    expect(
-      find.semantics.byLabel('Sign in with'),
-      matchesSemantics(
-        label: 'Sign in with',
-        value: 'SSO',
-        isButton: true,
-        hasEnabledState: true,
-      ),
+    navigator.removeRouteBelow(
+      ModalRoute.of(tester.element(find.text('Token')))!,
     );
-    semantics.dispose();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Token'));
+    await tester.pumpAndSettle();
+    expect(picked, isEmpty);
   }, variant: platforms);
 }

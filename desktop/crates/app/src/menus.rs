@@ -48,6 +48,7 @@ use crate::views::chat::export::ExportKind;
 use crate::views::sidebar::ChatCommand;
 
 mod file;
+pub mod quiet_keys;
 use file::file_menu_items;
 mod state;
 pub use state::{ChatMenuState, MenuState, SidePaneToggle};
@@ -1532,6 +1533,7 @@ pub(crate) fn appkit_enables(
     action: &dyn gpui_kit::Action,
 ) -> bool {
     vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
     vcx.cx.update(|cx| cx.is_action_available(action))
 }
 

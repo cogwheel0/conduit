@@ -432,6 +432,48 @@ void main() {
     check(container.read(libraryShowsArtifactsProvider)).isTrue();
   });
 
+  testWidgets('at a large text size the switch is a row, in reach while the '
+      'side it chose is still loading', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(402, 874);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final router = GoRouter(
+      routes: [GoRoute(path: '/', builder: (_, _) => const SizedBox())],
+    );
+    addTearDown(router.dispose);
+    attachRouterForTest(router);
+    server.answers = Completer();
+    final l10n = await pump(
+      tester,
+      shows: LibraryTab(searchController: search),
+    );
+    // The list that loads moves for as long as it does.
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    final row = tester.getRect(find.text(l10n.sidebarNotesTab));
+    await tester.tap(find.text(l10n.sidebarNotesTab));
+    await settle();
+    await tester.tap(find.text(l10n.artifacts));
+    await settle();
+    check(server.asked).isNotEmpty();
+    check(find.byType(ArtifactsListTab).evaluate()).length.equals(1);
+    check(tester.getRect(find.text(l10n.artifacts)).top).equals(row.top);
+    await tester.tap(find.text(l10n.artifacts));
+    await settle();
+    await tester.tap(find.text(l10n.sidebarNotesTab));
+    await settle();
+    check(find.byType(NotesListTab).evaluate()).length.equals(1);
+    server.answers!.complete();
+    await tester.pumpAndSettle();
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.android}));
+
   testWidgets('without notes, the tab is for artifacts alone', (tester) async {
     server.all = [_artifact(1, 'Tide table')];
     final l10n = await pump(

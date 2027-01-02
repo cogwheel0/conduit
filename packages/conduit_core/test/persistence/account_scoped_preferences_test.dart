@@ -118,10 +118,10 @@ void main() {
 
   test('look-and-feel settings stay device-wide', () async {
     await activate('a');
-    await SettingsService.setReduceMotion(true);
+    await SettingsService.setDisableHapticsWhileStreaming(true);
     await activate('b');
 
-    check(await SettingsService.getReduceMotion()).isTrue();
+    check(await SettingsService.getDisableHapticsWhileStreaming()).isTrue();
   });
 
   test('without an account the device-wide value is used', () async {
@@ -308,7 +308,7 @@ void main() {
 
     check(PreferencesStore.keys().where((key) => key.endsWith(onA))).isEmpty();
     // Device-wide settings it carried are still saved.
-    check(PreferencesStore.containsKey(PreferenceKeys.reduceMotion)).isTrue();
+    check(PreferencesStore.containsKey(PreferenceKeys.disableHapticsWhileStreaming)).isTrue();
   });
 
   test('an account whose settings copy cannot be marked done is still cleared',

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,7 +19,9 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/models/chat_message.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/composer_prompt_column.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
+import '../../../shared/widgets/room_above_message_box.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../chat/services/tailscale_held_answer.dart';
@@ -37,11 +41,10 @@ ChatMessage? findPendingLibreChatComposerPrompt(List<ChatMessage> messages) {
 
 /// Sends the answer to a paused run: [decisions] for tool calls, or
 /// [answers] for questions.
-typedef LibreChatPendingActionResolver =
-    Future<void> Function({
-      Map<String, LibreChatToolDecisionInput>? decisions,
-      Map<String, String>? answers,
-    });
+typedef LibreChatPendingActionResolver = Future<void> Function({
+  Map<String, LibreChatToolDecisionInput>? decisions,
+  Map<String, String>? answers,
+});
 
 /// Answers a paused LibreChat run above the composer: one card per tool
 /// call, offering the decisions the server allows for it, or per question
@@ -96,39 +99,34 @@ final class _LibreChatComposerPromptOverlayState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final card = switch (_pause.current) {
-      final LibreChatToolCard card => _approvalCard(card, l10n),
-      final LibreChatQuestionCard card => _questionCard(card, l10n),
-      null => null,
-    };
-    if (card == null) return const SizedBox.shrink();
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // A long question or tool call (a file's contents, say) scrolls
-        // within half the screen rather than growing past its top.
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+    final failed = _pause.failed ? _held ?? l10n.libreChatAnswerFailed : null;
+    return switch (_pause.current) {
+      final LibreChatToolCard card => _approvalCard(card, l10n, failed),
+      // A long question scrolls within half the screen, or what the keyboard
+      // leaves, rather than growing past its top.
+      final LibreChatQuestionCard card => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: math.min(
+            MediaQuery.sizeOf(context).height * 0.5,
+            roomAboveMessageBox(context),
           ),
-          child: SingleChildScrollView(child: card),
         ),
-        if (_pause.failed)
-          Padding(
-            padding: const EdgeInsets.only(top: Spacing.xs),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                _held ?? l10n.libreChatAnswerFailed,
-                style: AppTypography.bodySmallStyle.copyWith(
-                  color: context.conduitTheme.error,
-                ),
-              ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(child: _questionCard(card, l10n)),
             ),
-          ),
-      ],
-    );
+            if (failed != null) ...[
+              const SizedBox(height: Spacing.xs),
+              ComposerPromptError(failed),
+            ],
+          ],
+        ),
+      ),
+      null => const SizedBox.shrink(),
+    };
   }
 
   /// Takes an answer through the controller, showing it going out and what
@@ -160,7 +158,11 @@ final class _LibreChatComposerPromptOverlayState
 
   void _sendAgain() => _take(_pause.sendAgain(), again: true);
 
-  Widget _approvalCard(LibreChatToolCard card, AppLocalizations l10n) {
+  Widget _approvalCard(
+    LibreChatToolCard card,
+    AppLocalizations l10n,
+    String? failed,
+  ) {
     final request = card.request;
     final description = request.description?.trim();
     return _LibreChatApprovalCard(
@@ -174,6 +176,7 @@ final class _LibreChatComposerPromptOverlayState
           : description,
       sending: _pause.sending,
       unsure: _pause.unsure,
+      failed: failed,
       aside: _aside,
       onSendAgain: _sendAgain,
       onDecision: (decision) {
@@ -230,6 +233,7 @@ final class _LibreChatApprovalCard extends StatefulWidget {
     required this.description,
     required this.sending,
     required this.unsure,
+    required this.failed,
     required this.aside,
     required this.onSendAgain,
     required this.onDecision,
@@ -240,6 +244,9 @@ final class _LibreChatApprovalCard extends StatefulWidget {
   final String? description;
   final bool sending;
   final bool unsure;
+
+  /// Why the last answer did not go out.
+  final String? failed;
 
   /// What was typed here before, and takes what is now.
   final LibreChatPauseAside aside;
@@ -350,15 +357,17 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
             _label(l10n, given),
         ].join('\n'),
         unsure: widget.unsure,
+        failed: widget.failed,
         onSendAgain: widget.onSendAgain,
       );
     }
     return ComposerPromptSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: ComposerPromptColumn(
+        header: [
           ComposerPromptHeading(l10n.hermesApprovalRequired),
           const SizedBox(height: Spacing.xs),
+        ],
+        body: [
           ComposerPromptQuestion(
             child: Text(
               [widget.question, ?widget.description, ?arguments].join('\n\n'),
@@ -367,8 +376,8 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
               ),
             ),
           ),
-          const SizedBox(height: Spacing.md),
           if (composing == LibreChatToolDecision.edit) ...[
+            const SizedBox(height: Spacing.md),
             ConduitInput(
               label: l10n.libreChatApprovalArguments,
               controller: _edited,
@@ -383,9 +392,8 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
                 if (_editInvalid) setState(() => _editInvalid = false);
               },
             ),
-            const SizedBox(height: Spacing.sm),
-            _composeActions(l10n, send: l10n.send, onSend: _sendEdit),
           ] else if (composing == LibreChatToolDecision.respond) ...[
+            const SizedBox(height: Spacing.md),
             ConduitInput(
               label: l10n.hermesResponse,
               controller: _response,
@@ -397,13 +405,19 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
                 () => _typed(LibreChatToolDecision.respond, words),
               ),
             ),
-            const SizedBox(height: Spacing.sm),
+          ],
+        ],
+        footer: [
+          SizedBox(height: composing == null ? Spacing.md : Spacing.sm),
+          if (composing == LibreChatToolDecision.edit)
+            _composeActions(l10n, send: l10n.send, onSend: _sendEdit)
+          else if (composing == LibreChatToolDecision.respond)
             _composeActions(
               l10n,
               send: l10n.hermesSendResponse,
               onSend: _response.text.trim().isEmpty ? null : _sendResponse,
-            ),
-          ] else
+            )
+          else
             Wrap(
               spacing: Spacing.sm,
               runSpacing: Spacing.sm,
@@ -418,6 +432,10 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
                   ),
               ],
             ),
+          if (widget.failed case final failed?) ...[
+            const SizedBox(height: Spacing.sm),
+            ComposerPromptError(failed),
+          ],
         ],
       ),
     );

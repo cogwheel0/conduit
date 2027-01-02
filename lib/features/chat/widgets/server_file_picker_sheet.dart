@@ -227,10 +227,15 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
                       );
                     },
                     loading: () => const _Loading(),
-                    error: (error, _) => ErrorStateWidget(
-                      message: l10n.failedToLoadFiles,
-                      error: error,
-                      onRetry: _retry,
+                    error: (error, _) => Center(
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: ErrorStateWidget(
+                          message: l10n.failedToLoadFiles,
+                          error: error,
+                          onRetry: _retry,
+                        ),
+                      ),
                     ),
                   ),
                 ),

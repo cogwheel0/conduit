@@ -9,9 +9,9 @@ use super::{MainWindow, Page};
 use crate::stores::navigation::Selection;
 use crate::views::notes::list::SelectNext;
 
-/// What had the keyboard is gone, as a field that closed: with it nowhere, actions start at
-/// no element under the window's own, past its handlers, and the menus read as unavailable.
-/// One that is only scrolled off the page keeps it. Whoever else watches for that goes first.
+/// What had the keyboard is gone, as a field that closed: with it nowhere, what is typed
+/// goes nowhere. One that is only scrolled off the page keeps it, and its keys and the
+/// menus start at the window's root ([`Window::set_undrawn_focus_home`]). Whoever else watches for that goes first.
 pub(super) fn settles_when_lost(window: &mut Window, cx: &mut Context<MainWindow>) -> Subscription {
     cx.on_focus_lost(window, |_, window, cx| {
         let Some(had) = window.focused(cx).map(|had| had.downgrade()) else {
@@ -46,6 +46,10 @@ impl MainWindow {
     /// Words that can only be selected are no such place, as an answer's, nor is what
     /// merely holds other things.
     pub(super) fn space_talks(&self, window: &Window, cx: &App) -> bool {
+        // What is scrolled off the page keeps the keyboard, and its Space.
+        if !self.focus.contains_focused(window, cx) {
+            return false;
+        }
         // Fields, buttons, lists and the terminal.
         let control = window.focused(cx).is_some_and(|on| on.tab_stop);
         // A note's text, and the list of notes, aren't always Tab stops.

@@ -4,6 +4,7 @@ import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/composer_prompt_column.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import 'hermes_approval_cost_chip.dart';
@@ -28,6 +29,7 @@ class HermesApprovalCard extends StatelessWidget {
     this.onChoice,
     this.given,
     this.onSendAgain,
+    this.held,
     this.cost,
   });
 
@@ -49,6 +51,9 @@ class HermesApprovalCard extends StatelessWidget {
 
   /// [ComposerPromptAnswered.onSendAgain].
   final VoidCallback? onSendAgain;
+
+  /// Why the last answer did not go out.
+  final String? held;
 
   /// A paid tool's price and the chat's spend, shown as chips.
   final HermesApprovalCost? cost;
@@ -76,14 +81,14 @@ class HermesApprovalCard extends StatelessWidget {
         title: l10n.hermesApprovalRequired,
         answer: [?summary, label(given)].join('\n'),
         unsure: state == HermesApprovalState.unsure,
+        failed: held,
         onSendAgain: onSendAgain,
       );
     }
 
     return ComposerPromptSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: ComposerPromptColumn(
+        header: [
           Row(
             children: [
               Icon(
@@ -96,10 +101,14 @@ class HermesApprovalCard extends StatelessWidget {
                 color: theme.accentGraphic,
               ),
               const SizedBox(width: Spacing.sm),
-              ComposerPromptHeading(l10n.hermesApprovalRequired),
+              Expanded(
+                child: ComposerPromptHeading(l10n.hermesApprovalRequired),
+              ),
             ],
           ),
           const SizedBox(height: Spacing.xs),
+        ],
+        body: [
           ComposerPromptQuestion(
             child: Text(
               [
@@ -128,6 +137,8 @@ class HermesApprovalCard extends StatelessWidget {
             const SizedBox(height: Spacing.sm),
             HermesApprovalCostChips(cost: cost),
           ],
+        ],
+        footer: [
           const SizedBox(height: Spacing.md),
           if (offered.isNotEmpty && onChoice != null)
             Wrap(
@@ -168,6 +179,10 @@ class HermesApprovalCard extends StatelessWidget {
                 ),
               ],
             ),
+          if (held case final held?) ...[
+            const SizedBox(height: Spacing.sm),
+            ComposerPromptError(held),
+          ],
         ],
       ),
     );

@@ -1608,6 +1608,19 @@ impl App {
         self.platform.active_window()
     }
 
+    /// Conduit patch 19: the window that has the keyboard, a panel or a sheet too, which on
+    /// the Mac never are [`App::active_window`]; without one, that window. Not one that is
+    /// being updated, as in an action's handler, where it reads as having no keyboard.
+    pub(crate) fn key_window(&mut self) -> Option<AnyWindowHandle> {
+        let has_keyboard = |window: &AnyWindowHandle, cx: &mut App| {
+            window.update(cx, |_, window, _| window.is_window_active())
+        };
+        self.windows()
+            .into_iter()
+            .find(|window| has_keyboard(window, self).unwrap_or(false))
+            .or_else(|| self.active_window())
+    }
+
     /// Opens a new window with the given option and the root view returned by the given function.
     /// The function is invoked with a `Window`, which can be used to interact with window-specific
     /// functionality.
@@ -2900,7 +2913,7 @@ impl App {
     /// the bindings in the element tree, and any global action listeners.
     pub fn is_action_available(&mut self, action: &dyn Action) -> bool {
         let mut action_available = false;
-        if let Some(window) = self.active_window()
+        if let Some(window) = self.key_window()
             && let Ok(window_action_available) =
                 window.update(self, |_, window, cx| window.is_action_available(action, cx))
         {
@@ -2955,7 +2968,7 @@ impl App {
     /// Dispatch an action to the currently active window or global action handler
     /// See [`crate::Action`] for more information on how actions work
     pub fn dispatch_action(&mut self, action: &dyn Action) {
-        if let Some(active_window) = self.active_window() {
+        if let Some(active_window) = self.key_window() {
             active_window
                 .update(self, |_, window, cx| {
                     window.dispatch_action(action.boxed_clone(), cx)

@@ -68,6 +68,7 @@
 "native.send" = "送信";
 "native.sheet.code.tab" = "Tab";
 "native.sheet.noResults" = "結果がありません";
+"native.sheet.pinned" = "ピン留め";
 "native.sheet.searches" = "検索";
 "native.sheet.sources" = "ソース";
 "native.unablePresentDropdown" = "ネイティブのドロップダウンを表示できません";

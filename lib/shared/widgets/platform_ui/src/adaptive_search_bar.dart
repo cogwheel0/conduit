@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:cupertino_native_better/cupertino_native_better.dart'
-    show CNSearchBar, CNSearchBarController;
+    show CNSearchBar, CNSearchBarController, CNSymbol;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/gestures.dart' show kTouchSlop;
 
@@ -120,10 +120,11 @@ class _AdaptiveNativeSearchBarState extends State<AdaptiveNativeSearchBar> {
       widget.controller.addListener(_onControllerChanged);
       _onControllerChanged();
     }
-    // The placeholder is fixed when the native field is created: a new
-    // field shows the new one, and is given the text and focus the old one
-    // had.
-    if (oldWidget.placeholder != widget.placeholder) {
+    // The placeholder and the height are fixed when the native field is
+    // created: a new field shows the new ones, and is given the text and focus
+    // the old one had.
+    if (oldWidget.placeholder != widget.placeholder ||
+        oldWidget.height != widget.height) {
       _generation++;
       _nativeText = '';
       final text = widget.controller.text;
@@ -256,9 +257,21 @@ class _AdaptiveNativeSearchBarState extends State<AdaptiveNativeSearchBar> {
     scheduleMicrotask(() => _focusedByTap = false);
   }
 
+  /// How much smaller than the system says [MediaQuery] wants the text, null
+  /// where it doesn't. The field multiplies the sizes it is given with the
+  /// system's text size, which Flutter's own clamps don't reach.
+  double? _clampOf(BuildContext context) {
+    const body = 17.0;
+    final system = MediaQueryData.fromView(View.of(context)).textScaler;
+    final wanted = MediaQuery.textScalerOf(context).scale(body);
+    final drawn = system.scale(body);
+    return wanted < drawn ? wanted / drawn : null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final generation = _generation;
+    final clamp = _clampOf(context);
     return Focus(
       focusNode: _focusNode,
       onFocusChange: _onFocusChange,
@@ -278,6 +291,14 @@ class _AdaptiveNativeSearchBarState extends State<AdaptiveNativeSearchBar> {
             },
             expandable: false,
             expandedHeight: widget.height,
+            // The package's own sizes, and its symbols.
+            labelFontSize: clamp == null ? null : 17 * clamp,
+            searchIcon: clamp == null
+                ? null
+                : CNSymbol('magnifyingglass', size: 16 * clamp),
+            clearIcon: clamp == null
+                ? null
+                : CNSymbol('xmark.circle.fill', size: 16 * clamp),
             // The package's Cancel button collapses a bar that cannot expand
             // again, and the Flutter field it replaces has none.
             showCancelButton: false,

@@ -298,6 +298,7 @@ impl MainWindow {
         ];
         let focus = cx.focus_handle();
         chat_pane.update(cx, |p, _| p.set_home(focus.clone()));
+        window.set_undrawn_focus_home(Some(focus.clone()));
         let main_menu = ChromeStyle::native().map(|style| {
             let items: conduit_components::chrome::MenuItems =
                 std::rc::Rc::new(move |window, cx| {
@@ -1083,6 +1084,7 @@ impl Render for MainWindow {
                 hold::key_up(&e.keystroke.key, cx);
             }))
             .on_action(cx.listener(|this, _: &StopGenerating, _, cx| this.close_live_on_esc(cx)))
+            .map(crate::views::chat_pane::window_commands)
             .on_action(cx.listener(|this, _: &AllowRequest, _, cx| {
                 this.answer_request(true, cx);
             }))
@@ -1500,11 +1502,11 @@ impl Render for MainWindow {
                         .update(cx, |p, cx| p.open_tool_settings(window, cx));
                 }))
             })
-            // A note being enhanced, before the app stops a chat's answer.
+            // A note being enhanced, before a chat's answer.
             .on_action(cx.listener(|this, _: &StopGenerating, _, cx| {
                 let note = this.area_pane.read(cx).notes.read(cx).note_pane().cloned();
                 if !note.is_some_and(|note| note.update(cx, |n, cx| n.stop_enhancing(cx))) {
-                    cx.propagate();
+                    this.chat_pane.update(cx, |p, cx| p.stop(cx));
                 }
             }))
             .map(|d| crate::menus::app_commands(d, &settings, &speech, cx))
@@ -3980,4 +3982,4 @@ mod keyboard_lost_tests;
 #[cfg(test)]
 mod comes_back_tests;
 #[cfg(test)]
-mod note_stop_tests;
+pub(crate) mod note_stop_tests;

@@ -490,7 +490,8 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
             ),
           ],
         ),
-        child: ListView(
+        body: (controller) => ListView(
+          controller: controller,
           shrinkWrap: true,
           children: [
             ConduitInput(

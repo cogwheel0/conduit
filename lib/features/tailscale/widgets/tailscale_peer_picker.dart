@@ -272,6 +272,7 @@ class TailscaleServerRoutingSelector extends ConsumerWidget {
         AdaptiveValueSegmentedControl<ServerTailscaleRouting>(
           value: value,
           onChanged: onChanged,
+          semanticLabel: l10n.tailscaleServerRoutingLabel,
           segments: [
             AdaptiveSegment(
               value: ServerTailscaleRouting.auto,

@@ -1265,13 +1265,16 @@ class SidebarSearchAppBarLeading extends ConsumerWidget {
         valueListenable: controller,
         builder: (context, value, _) {
           return SidebarSearchFocusScope(
-            child: ConduitGlassSearchField(
-              controller: controller,
-              focusNode: focusNode,
-              hintText: hintText,
-              onChanged: (_) {},
-              query: value.text,
-              onClear: () => controller.clear(),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: ConduitGlassSearchField.barMaxTextScaleFactor,
+              child: ConduitGlassSearchField(
+                controller: controller,
+                focusNode: focusNode,
+                hintText: hintText,
+                onChanged: (_) {},
+                query: value.text,
+                onClear: () => controller.clear(),
+              ),
             ),
           );
         },

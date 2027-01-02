@@ -319,3 +319,249 @@ fn an_answer_that_goes_on_does_not_put_an_alert_off(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(daemon.calls::<methods::NotificationsRoute>().len(), 1);
 }
+
+/// The menu bar offers what works in the panel, which has the keyboard and is never the
+/// application's main window, and nothing of the chat behind. Stop Generating is Esc's key,
+/// which closes the panel; from the menu it stops the panel's answer and leaves it open.
+#[gpui_kit::test]
+fn the_menu_bar_offers_only_what_works_in_quick_ask(cx: &mut TestAppContext) {
+    use crate::stores::chat::{PendingMessage, TurnOptions};
+    let (daemon, stores, behind, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ChatsGet>(|_| {
+        Ok(serde_json::json!({"chat": {
+            "summary": {"id": "chat-q", "title": "Tides", "updatedAtMs": 1}, "messages": [],
+        }}))
+    });
+    daemon.returns::<methods::TurnsSend>(conduit_protocol::SendTurnAccepted {
+        chat_id: "chat-q".into(),
+        user_message_id: "u1".into(),
+        assistant_message_id: "a1".into(),
+    });
+    daemon.returns::<methods::TurnsStop>(conduit_protocol::StoppedResult { stopped: true });
+    vcx.update(|window, _| window.activate_window());
+    let settings = behind.read_with(vcx, |v, _| v.settings.clone());
+    let bounds = gpui_kit::Bounds::new(Default::default(), gpui_kit::size(px(720.), px(320.)));
+    let options = conduit_components::window::quick_ask_options(bounds, true);
+    let panel = vcx.cx.update(|cx| {
+        cx.open_window(options, |window, cx| {
+            cx.new(|cx| QuickAskView::new(stores, settings, window, cx))
+        })
+    });
+    let panel = panel.unwrap();
+    let view = panel.root(&mut vcx.cx).unwrap();
+    let vcx = &mut VisualTestContext::from_window(panel.into(), &vcx.cx);
+    view.update_in(vcx, |v, window, cx| {
+        v.open_chat("chat-q".into(), window, cx);
+        v.focus_composer(window, cx);
+    });
+    let offered = crate::menus::tests::offered_in(panel.into(), &mut vcx.cx);
+    let expected = [
+        "Zoom In",
+        "Zoom Out",
+        "Go to Message Field",
+        "Ask Conduit",
+        "Stop Generating",
+    ];
+    assert_eq!(offered, expected);
+    let platforms = vcx.cx.update(|cx| cx.active_window());
+    assert_ne!(platforms, Some(panel.into()), "the premise");
+
+    let hides = std::rc::Rc::new(std::cell::Cell::new(0));
+    vcx.update(|_, cx| {
+        let hides = hides.clone();
+        cx.subscribe(&view, move |_, e: &QuickAskEvent, _| {
+            hides.set(hides.get() + usize::from(matches!(e, QuickAskEvent::Hide)))
+        })
+        .detach();
+        cx.bind_keys([gpui_kit::KeyBinding::new(
+            "escape",
+            crate::actions::StopGenerating,
+            None,
+        )]);
+    });
+    let store = view.read_with(vcx, |v, _| v.chat.as_ref().unwrap().store.clone());
+    store.update(vcx, |s, cx| {
+        let turn = TurnOptions::default().into_turn("When is low tide?".into(), None, false);
+        s.send(turn, PendingMessage::new("When is low tide?"), cx)
+            .detach();
+    });
+    vcx.run_until_parked();
+    assert!(store.read_with(vcx, |s, _| s.stoppable()));
+    vcx.cx
+        .update(|cx| cx.dispatch_action(&crate::actions::StopGenerating));
+    vcx.run_until_parked();
+    let stopped = daemon.calls::<methods::TurnsStop>();
+    assert_eq!(stopped, [serde_json::json!({"chatId": "chat-q"})]);
+    assert_eq!(hides.get(), 0);
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert_eq!(hides.get(), 1);
+}
+
+/// Draws the panel in its own size, `draft` in its message box and the list of twelve models
+/// open, `chosen` in use.
+fn with_the_model_list<'a>(
+    chosen: &'static str,
+    draft: &str,
+    cx: &'a mut TestAppContext,
+) -> (
+    &'a mut VisualTestContext,
+    Entity<QuickAskView>,
+    tempfile::TempDir,
+) {
+    let (daemon, _stores, view, vcx, temp) = bench(cx);
+    daemon.on::<methods::ModelsList>(move |_| {
+        let models: Vec<_> = (0..12)
+            .map(|n| {
+                serde_json::json!({"id": format!("m{n}"), "name": format!("Model {n}"),
+                    "pinned": false, "capabilities": []})
+            })
+            .collect();
+        let ids: Vec<_> = (0..12).map(|n| format!("m{n}")).collect();
+        Ok(serde_json::json!({"models": models, "featuredIds": ids, "selectedId": chosen}))
+    });
+    daemon.on::<methods::ComposerOptions>(|_| Ok(serde_json::json!({})));
+    daemon.on::<methods::ModelsOptions>(|asked| {
+        let reasoning = serde_json::json!({"visible": true, "current": "automatic"});
+        Ok(serde_json::json!({"modelId": asked["modelId"], "reasoning": reasoning}))
+    });
+    let (w, h) = crate::shell::placement::QUICK_ASK_SIZE;
+    vcx.simulate_resize(gpui_kit::size(px(w as f32), px(h as f32)));
+    vcx.update(|_, cx| cx.set_reduce_motion(true));
+    let composer = view.read_with(vcx, |v, _| v.composer.clone());
+    view.update(vcx, |v, cx| {
+        v.composer_store.update(cx, |c, cx| {
+            c.refresh_models(cx);
+            c.refresh_options(cx);
+        })
+    });
+    frames(vcx);
+    composer.update_in(vcx, |c, window, cx| c.set_text(draft, window, cx));
+    frames(vcx);
+    composer.update_in(vcx, |c, window, cx| c.open_picker(window, cx));
+    frames(vcx);
+    (vcx, view, temp)
+}
+
+fn frames(vcx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+}
+
+/// The model `lit` is the one the arrow keys light, and it is in view.
+fn is_lit_in_view(lit: &'static str, vcx: &mut VisualTestContext) {
+    let models = vcx.debug_bounds("model-menu-list").expect("the models");
+    let at = vcx.debug_bounds(lit).expect(lit);
+    assert!(
+        at.top() >= models.top() && at.bottom() <= models.bottom(),
+        "{lit}: {at:?} in {models:?}"
+    );
+}
+
+/// The model list stays in the panel in its own size: its search field and its footer stay,
+/// and the models scroll between them, as far as the one that the arrow keys light.
+#[gpui_kit::test]
+fn the_model_list_stays_in_the_panel(cx: &mut TestAppContext) {
+    let (vcx, _view, _temp) = with_the_model_list("m0", "", cx);
+    let menu = vcx.debug_bounds("model-menu").expect("the list");
+    let models = vcx.debug_bounds("model-menu-list").expect("its models");
+    let footer = vcx.debug_bounds("model-menu-footer").expect("its footer");
+    let box_top = vcx.debug_bounds("composer-capsule").expect("the box").top();
+    assert!(menu.top() >= px(0.) && menu.bottom() <= box_top, "{menu:?}");
+    assert!(
+        models.top() >= menu.top() + px(30.),
+        "{models:?} in {menu:?}"
+    );
+    assert!(models.size.height >= px(60.), "{models:?}");
+    assert!(
+        footer.top() >= models.bottom(),
+        "{footer:?} under {models:?}"
+    );
+    assert!(footer.bottom() <= menu.bottom(), "{footer:?} in {menu:?}");
+
+    for _ in 0..9 {
+        vcx.simulate_keystrokes("down");
+        frames(vcx);
+    }
+    is_lit_in_view("model-menu-lit-m9", vcx);
+}
+
+/// A draft of ten lines leaves little room over the box. The list covers some of the draft
+/// then, and both its models and its footer can be used.
+#[gpui_kit::test]
+fn the_model_list_over_a_tall_draft_has_its_footer(cx: &mut TestAppContext) {
+    let (vcx, _view, _temp) = with_the_model_list("m0", &"Low tide\n".repeat(12), cx);
+    let box_top = vcx.debug_bounds("composer-capsule").expect("the box").top();
+    assert!(box_top < px(144.), "the premise: {box_top:?}");
+    let menu = vcx.debug_bounds("model-menu").expect("the list");
+    let models = vcx.debug_bounds("model-menu-list").expect("its models");
+    let footer = vcx.debug_bounds("model-menu-footer").expect("its footer");
+    assert!(
+        menu.top() >= px(0.) && menu.bottom() <= px(320.),
+        "{menu:?}"
+    );
+    assert!(models.size.height >= px(60.), "{models:?}");
+    assert!(footer.size.height >= px(30.), "{footer:?}");
+    assert!(footer.bottom() <= menu.bottom(), "{footer:?} in {menu:?}");
+}
+
+/// The model in use is in view as the list opens, however far down it is.
+#[gpui_kit::test]
+fn the_model_list_opens_at_the_model_in_use(cx: &mut TestAppContext) {
+    let (vcx, _view, _temp) = with_the_model_list("m10", "", cx);
+    is_lit_in_view("model-menu-lit-m10", vcx);
+}
+
+/// Esc is for what is open over the message box: a list goes and the panel stays. The next one
+/// closes the panel.
+#[gpui_kit::test]
+fn esc_closes_a_list_before_the_panel(cx: &mut TestAppContext) {
+    for list in ["models", "@"] {
+        let (vcx, view, _temp) = with_the_model_list("m0", "", cx);
+        let composer = view.read_with(vcx, |v, _| v.composer.clone());
+        let hides = std::rc::Rc::new(std::cell::Cell::new(0));
+        vcx.update(|_, cx| {
+            let hides = hides.clone();
+            cx.subscribe(&view, move |_, e: &QuickAskEvent, _| {
+                hides.set(hides.get() + usize::from(matches!(e, QuickAskEvent::Hide)))
+            })
+            .detach();
+            crate::menus::bind_keys(&crate::keymap::Keymap::default(), cx);
+        });
+        if list == "@" {
+            composer.update_in(vcx, |c, window, cx| c.close_picker(window, cx));
+            frames(vcx);
+            vcx.simulate_input(list);
+            frames(vcx);
+        }
+        assert!(composer.read_with(vcx, |c, _| c.has_popup()), "{list}");
+        vcx.simulate_keystrokes("escape");
+        frames(vcx);
+        assert!(!composer.read_with(vcx, |c, _| c.has_popup()), "{list}");
+        assert_eq!(hides.get(), 0, "{list}: the panel went with it");
+        vcx.simulate_keystrokes("escape");
+        frames(vcx);
+        assert_eq!(hides.get(), 1, "{list}");
+    }
+}
+
+/// A search lights its first model and brings it into view, also where it was lit before and the
+/// list was scrolled away from it by hand.
+#[gpui_kit::test]
+fn a_search_shows_its_first_model(cx: &mut TestAppContext) {
+    let (vcx, _view, _temp) = with_the_model_list("m0", "", cx);
+    let models = vcx.debug_bounds("model-menu-list").expect("the models");
+    vcx.simulate_event(gpui_kit::ScrollEvent {
+        position: models.center(),
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-200.))),
+        ..Default::default()
+    });
+    frames(vcx);
+    let first = vcx.debug_bounds("model-menu-lit-m0").expect("the first");
+    assert!(first.bottom() <= models.top(), "the premise: {first:?}");
+    vcx.simulate_input("Model");
+    frames(vcx);
+    is_lit_in_view("model-menu-lit-m0", vcx);
+}
