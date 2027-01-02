@@ -3491,17 +3491,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
         account: account,
         modelId: model?.id ?? '',
         userMessageId: null,
-        // The user talked over the answer (barge-in): it stops as Stop
-        // stops it, generation and all, before these words go (once words
-        // said before them have started their turn).
+        // The user talked over the answer (barge-in): it ends before these
+        // words go, once words said before them have started their turn. In a
+        // Standard call they stay unsent where it waits for the person, which
+        // no voice stops, or is not over in time.
         onAdmitted: () async {
           final running = session.turn;
-          if (running == null || running.finished) return;
-          final standard = isVoiceMode && voice == null;
-          if (standard && _waitsForPerson(session, running) ||
-              !await (standard
-                  ? talkedOverInTime(_stopTurn(session, running))
-                  : _stopTurn(session, running).then((_) => true))) {
+          if (running == null) return;
+          if (!isVoiceMode || voice != null) {
+            if (!running.finished) await _stopTurn(session, running);
+          } else if (!running.finished && _waitsForPerson(session, running) ||
+              !await talkedOverInTime(_over(session, running))) {
             throw VoiceWordsNotSent.leftIn(scope, place, text);
           }
         },

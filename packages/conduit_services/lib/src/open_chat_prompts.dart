@@ -22,6 +22,19 @@ extension OpenChatPrompts on TurnsService {
         );
   }
 
+  /// Once the answer of [turn] is over, which this ends. The call has asked for
+  /// its stop already, and the turn can be finished by that while a Hermes or
+  /// Direct run has not let go. A send that lasts on for an upload is over.
+  Future<void> _over(_ChatSession session, _Turn turn) async {
+    final stop = turn.finished ? null : _stopTurn(session, turn);
+    if (!turn.clientOwned) return stop;
+    stop?.ignore();
+    await Future.any([
+      turn.pending?.sending ?? Future<void>.value(),
+      ?turn.pending?.answerStored,
+    ]);
+  }
+
   /// Follows the root's live prompt for [session] until it closes, and its
   /// saved one again once the chat has loaded.
   void _followAppChatPrompts(_ChatSession session) {

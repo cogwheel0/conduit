@@ -630,7 +630,7 @@ void main() {
   });
 
   test('words over an answer that does not stop in five seconds wait unsent '
-      'in their chat, and the call is told', () async {
+      'in their chat', () async {
     final hold = await turns.holdForCall(model: model);
     addTearDown(hold.release);
     addTearDown(() => provider.release('reed'));
@@ -995,6 +995,49 @@ void main() {
       expect(after.phase, CallPhase.ended);
       await expectLater(calls.beginTalking(), throwsA(isA<RpcError>()));
     });
+  });
+
+  test('a window is told once of words that wait, as the answer they were said '
+      'over does not stop in time, and the call goes on', () async {
+    // Made as it is first asked for.
+    runtime.container.read(directProviderAdapterRegistryProvider);
+    final due = <void Function()>[];
+    final letsGo = adapter.letsGo = Completer<void>();
+    addTearDown(() {
+      provider.release('sedge');
+      if (!letsGo.isCompleted) letsGo.complete();
+    });
+    await runtime.container
+        .read(appSettingsProvider.notifier)
+        .setVoiceBargeInEnabled(true);
+    await runZoned(
+      () async {
+        await calls.start(CallStart(model: model));
+        await window.until(() => window.last?.phase == CallPhase.listening);
+        final listen = window.listens.single.listen;
+        window.say(listen, 'hold:sedge is the soil warm yet', end: false);
+        await window.until(() => window.last?.phase == CallPhase.sending);
+        await pumpEventQueue(times: 200);
+        due.clear();
+        window.say(listen, 'and the rushes', end: false);
+        await window.until(() => due.isNotEmpty);
+        expect(window.last!.notice, isNull);
+        // The call's own wait, the first of them.
+        due.first();
+        await window.until(() => window.last?.notice == CallNotice.wordsWait);
+        await window.until(() => window.last?.phase == CallPhase.listening);
+        expect(window.last!.noticeCount, 1);
+      },
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, work) {
+          if (duration != const Duration(seconds: 5)) {
+            return parent.createTimer(zone, duration, work);
+          }
+          due.add(() => zone.run(work));
+          return parent.createTimer(zone, const Duration(hours: 1), () {});
+        },
+      ),
+    );
   });
 
   test('with barge-in the user talks over the answer', () async {
