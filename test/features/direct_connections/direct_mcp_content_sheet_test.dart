@@ -199,6 +199,14 @@ void main() {
 
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: topic, matching: find.text('tides')),
+      findsOneWidget,
+    );
+    expect(NavigationService.closeOverChat(), isFalse);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     expect(NavigationService.closeOverChat(), isTrue);
     await tester.pumpAndSettle();
     expect(find.byType(DirectMcpContentSheet), findsNothing);
@@ -255,6 +263,67 @@ void main() {
     await tester.tap(find.byType(SheetCloseButton));
     await tester.pumpAndSettle();
     expect(sheet, findsNothing);
+  });
+
+  testWidgets("a prompt's arguments are there again when the server fails, the "
+      'prompt is too large or its load is cancelled', (tester) async {
+    final sent = <Map<String, String>>[];
+    final answers = <Completer<DirectMcpPromptPreview>>[];
+    final container = await _container(
+      inventoryLoader: (server) async => _inventory(server),
+      promptLoader: (server, prompt, arguments, signal) {
+        sent.add(arguments);
+        answers.add(Completer());
+        return answers.last.future;
+      },
+      resourceLoader: (server, resource, signal) async =>
+          const DirectMcpResourcePreview(text: ''),
+    );
+    addTearDown(container.dispose);
+    await _pumpHost(tester, container);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('direct-mcp-prompt-explain')));
+    await tester.pumpAndSettle();
+    final topic = find.byKey(const Key('direct-mcp-argument-topic'));
+    final filledIn = find.descendant(of: topic, matching: find.text('tides'));
+    await tester.enterText(topic, 'tides');
+    DirectMcpPromptPreview says(String text) => DirectMcpPromptPreview(
+      messages: [DirectMcpPromptMessage(role: 'user', text: text)],
+    );
+
+    for (final (answer, why) in <(FutureOr<void> Function(), String?)>[
+      (
+        () => answers.last.completeError(StateError('down')),
+        'Could not load this MCP content. Try again.',
+      ),
+      (
+        () => answers.last.complete(says('x' * 1000000)),
+        'This content is too large to insert.',
+      ),
+      (
+        () => tester.tap(find.byKey(const Key('direct-mcp-content-cancel'))),
+        null,
+      ),
+    ]) {
+      await tester.tap(find.text('Continue'));
+      await tester.pump();
+      expect(topic, findsNothing);
+      await answer();
+      await tester.pumpAndSettle();
+      expect(filledIn, findsOneWidget);
+      if (why != null) expect(find.text(why), findsOneWidget);
+    }
+
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    answers.last.complete(says('Explain tides'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Explain tides'), findsOneWidget);
+    expect(sent, List.filled(4, {'topic': 'tides'}));
+    await tester.tap(find.byKey(const Key('direct-mcp-content-insert')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DirectMcpContentSheet), findsNothing);
   });
 
   testWidgets('cancels a pending preview without inserting', (tester) async {
