@@ -8,8 +8,6 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/storage_providers.dart'
-    show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:test/test.dart';
