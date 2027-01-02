@@ -554,8 +554,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
       // The event can be the only word of it that comes.
       final message = await Future.any([posted, named.future]);
       if (!stillOurs()) throw const OpenWebUiAccountChangedException();
-      _store(send, message);
-      return message;
+      return _store(send, message);
     } catch (_) {
       if (stillOurs()) {
         if (_find(send.id)?.foundAs case final id?) {
@@ -578,8 +577,9 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     }
   }
 
-  /// The server's [message] in the place of ours.
-  void _store(ChannelSend send, ChannelMessage message) {
+  /// The server's [message] in the place of ours, with its sender, whom the answer to
+  /// a post doesn't name.
+  ChannelMessage _store(ChannelSend send, ChannelMessage message) {
     final me = ref.read(currentUserProvider2);
     final whole = me == null ? message : message.withSenderIfMissing(me);
     _ours[message.id] = send.id;
@@ -596,6 +596,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     }
     _settle(send.id, whole);
     if (me == null) unawaited(_fillSender(send, message.id));
+    return whole;
   }
 
   /// The user was still loading as their message was stored.
