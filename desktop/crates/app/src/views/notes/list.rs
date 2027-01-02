@@ -486,7 +486,7 @@ impl NotesList {
         };
         let another = of.is_some_and(|of| std::mem::replace(&mut self.rows_of, of.clone()) != of);
         let rows = rows(&notes, &self.closed, searching);
-        if rows != self.rows {
+        if another || rows != self.rows {
             // At the very top the list stays there, and shows what comes in above, as
             // what another search found does. Further down the first row in sight that
             // is still there stays where it is (a reveal still waiting wins).
@@ -1389,12 +1389,19 @@ mod tests {
         list.update(vcx, |s, cx| s.refresh_search(false, cx));
         assert_eq!(answered(vcx), ("c".into(), px(7.)), "the same search");
 
-        for (query, found) in [("tides", ["a", "b", "d"]), ("tid", ["b", "d", "e"])] {
+        for (query, found) in [
+            ("tides", ["a", "b", "d"]),
+            ("tid", ["b", "d", "e"]),
+            // The very same notes.
+            ("tidal", ["b", "d", "e"]),
+        ] {
             finds(&found);
             list.update(vcx, |s, cx| s.set_query(query.into(), cx));
             assert_eq!(answered(vcx), (found[0].into(), px(0.)), "{query}");
             scroll_to(found[2], vcx);
         }
+        list.update(vcx, |s, cx| s.refresh_search(false, cx));
+        assert_eq!(answered(vcx), ("e".into(), px(7.)), "the same once more");
     }
 
     /// A search that fails isn't one that found nothing; Try Again asks once
