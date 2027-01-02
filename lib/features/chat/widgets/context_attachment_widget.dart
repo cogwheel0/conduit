@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/conduit_loading.dart';
 import '../../../shared/widgets/horizontal_gesture_ownership.dart';
 import '../../../shared/widgets/horizontal_overflow_fade.dart';
 import 'attachment_chip.dart';
@@ -28,7 +29,8 @@ class ComposerAttachments extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final files = ref.watch(boxFilesProvider);
     final pages = ref.watch(boxContextProvider);
-    final any = files.isNotEmpty || pages.isNotEmpty;
+    final toCome = sharedFilesToCome(ref) > 0;
+    final any = toCome || files.isNotEmpty || pages.isNotEmpty;
     final flat = any && UnderWaitingCard.of(context);
     return SizedBox(
       width: double.infinity,
@@ -36,18 +38,16 @@ class ComposerAttachments extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Offstage(
+          AttachedHeight(
             offstage: flat,
-            child: AttachedHeight(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const FileAttachmentWidget(),
-                  const ContextAttachmentWidget(),
-                  if (any) SizedBox(height: gap),
-                ],
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const FileAttachmentWidget(),
+                const ContextAttachmentWidget(),
+                if (any) SizedBox(height: gap),
+              ],
             ),
           ),
           if (flat)
@@ -58,15 +58,21 @@ class ComposerAttachments extends ConsumerWidget {
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
-                    child: AttachedRow(
-                      child: Row(
-                        spacing: Spacing.sm,
-                        children: [
-                          for (final file in files)
-                            FileAttachmentChip(fileState: file),
-                          for (final page in pages) _PageChip(page: page),
-                        ],
-                      ),
+                    child: Row(
+                      spacing: Spacing.sm,
+                      children: [
+                        if (toCome)
+                          AttachmentChip(
+                            leading: ConduitLoading.inline(
+                              size: IconSize.sm,
+                              color: context.conduitTheme.iconSecondary,
+                            ),
+                            label: AppLocalizations.of(context)!.attachments,
+                          ),
+                        for (final file in files)
+                          FileAttachmentChip(fileState: file),
+                        for (final page in pages) _PageChip(page: page),
+                      ],
                     ),
                   ),
                 ),

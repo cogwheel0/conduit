@@ -60,6 +60,10 @@ abstract interface class VoiceModeInput {
   /// final recognizer result, or a completed server transcription.
   bool get lastCompletedTranscriptSendable;
 
+  /// Why the listen that just ended never heard anything, when its recognizer
+  /// did not begin; null for one that heard, be it nothing.
+  Object? get lastListenFailure;
+
   /// Loudness of the current listen, 0 to 10.
   Stream<int> get intensityStream;
 
@@ -293,6 +297,8 @@ class UnavailableVoiceModeInput implements VoiceModeInput {
   bool get isHoldingServerRecorderForResponse => false;
   @override
   bool get lastCompletedTranscriptSendable => false;
+  @override
+  Object? get lastListenFailure => null;
   @override
   Stream<int> get intensityStream => const Stream<int>.empty();
   @override

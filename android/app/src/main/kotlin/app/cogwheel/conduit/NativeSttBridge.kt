@@ -953,10 +953,10 @@ class NativeSttBridge internal constructor(
      * Ends the listen with what it heard. A call begins another one then, with
      * a new recognizer, and says so if that one does not start.
      */
-    private fun finishPlatformListen() {
+    private fun finishPlatformListen(code: String? = null) {
         platformStopRequested = true
         cancelPlatformJobs()
-        emitDone(platformEngineName)
+        emitDone(platformEngineName, code)
     }
 
     private fun cancelPlatformJobs() {
@@ -1042,7 +1042,7 @@ class NativeSttBridge internal constructor(
             platformReopeningJob = scope.launch {
                 delay(MICROPHONE_OPENS_WITHIN_MS)
                 Log.w(TAG, "The Android recognizer did not listen again")
-                finishPlatformListen()
+                finishPlatformListen(NOT_AGAIN)
             }
         }
         platformRestartJob?.cancel()
@@ -1057,7 +1057,7 @@ class NativeSttBridge internal constructor(
                 recognizer.startListening(platformRecognizerIntent())
             } catch (error: Throwable) {
                 Log.w(TAG, "Unable to start the Android recognizer again", error)
-                finishPlatformListen()
+                finishPlatformListen(NOT_AGAIN)
             }
         }
     }
@@ -1472,8 +1472,8 @@ class NativeSttBridge internal constructor(
         emit(mapOf("type" to "error", "code" to code, "message" to message, "engine" to engine))
     }
 
-    private fun emitDone(engine: String) {
-        emit(mapOf("type" to "done", "engine" to engine))
+    private fun emitDone(engine: String, code: String? = null) {
+        emit(mapOf("type" to "done", "engine" to engine, "code" to code))
     }
 
     private fun emit(event: Map<String, Any?>) {
@@ -1484,6 +1484,7 @@ class NativeSttBridge internal constructor(
 
     companion object {
         private const val TAG = "NativeSttBridge"
+        private const val NOT_AGAIN = "ANDROID_SPEECH_NOT_AGAIN"
         private const val METHOD_CHANNEL = "app.cogwheel.conduit/native_stt"
         private const val EVENT_CHANNEL = "app.cogwheel.conduit/native_stt/events"
         private const val STOP_GRACE_PERIOD_MS = 1500L

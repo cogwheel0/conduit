@@ -59,6 +59,7 @@ import 'openwebui_answers.dart' show failedOrNotReachedCode;
 import 'tailscale_refusal_error.dart';
 
 part 'channels_answers.dart';
+part 'channels_apps.dart';
 part 'channels_changes.dart';
 part 'channels_reads.dart';
 part 'channels_sends.dart';
@@ -955,54 +956,6 @@ final class ChannelsService {
     );
   }
 
-  static ChannelAppReplyDto _reply(AppChannelReply reply) => ChannelAppReplyDto(
-    kind: switch (reply.type) {
-      'update' => ChannelAppReplyKind.update,
-      'download' => ChannelAppReplyKind.download,
-      'error' => ChannelAppReplyKind.error,
-      _ => ChannelAppReplyKind.message,
-    },
-    title: reply.title,
-    content: reply.content,
-    filename: reply.filename,
-    embeds: reply.embeds.map(_embed).toList(growable: false),
-    actions: reply.actions.map(_action).toList(growable: false),
-  );
-
-  static ChannelAppEmbedDto _embed(AppEmbed embed) => ChannelAppEmbedDto(
-    title: embed.title,
-    description: _display(embed.description),
-    url: _web(embed.url),
-    color: embed.color,
-    authorName: embed.authorName,
-    footerText: embed.footerText,
-    thumbnailUrl: _web(embed.thumbnailUrl),
-    fields: <ChannelAppFieldDto>[
-      for (final field in embed.fields)
-        ChannelAppFieldDto(
-          name: field.name,
-          value: _display(field.value),
-          inline: field.inline,
-        ),
-    ],
-  );
-
-  static ChannelAppActionDto _action(AppAction action) => ChannelAppActionDto(
-    label: action.label,
-    actionId: action.actionId,
-    url: _web(action.url),
-  );
-
-  /// Only http(s) links from an app reach a window.
-  static String? _web(String? url) {
-    if (url == null) return null;
-    final uri = Uri.tryParse(url);
-    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
-      return null;
-    }
-    return url;
-  }
-
   // ── The socket ────────────────────────────────────────────────────────
 
   void _bindSocket(SocketService? socket) {
@@ -1106,7 +1059,8 @@ final class ChannelsService {
           channelId: channelId,
           messageId: data is Map ? '${data['id'] ?? ''}' : '',
           author: author is Map ? '${author['name'] ?? ''}' : '',
-          content: notification.body,
+          // Not the preview, which is cut and names a mention.
+          content: data is Map ? '${data['content'] ?? ''}' : '',
           me: me,
           session: _session(),
         ),

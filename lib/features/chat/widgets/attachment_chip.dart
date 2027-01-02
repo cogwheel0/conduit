@@ -9,13 +9,15 @@ class AttachmentChip extends StatelessWidget {
     super.key,
     required this.leading,
     required this.label,
-    required this.onDeleted,
+    this.onDeleted,
     this.semanticLabel,
   });
 
   final Widget leading;
   final String label;
-  final VoidCallback onDeleted;
+
+  /// Null for what can't be removed yet.
+  final VoidCallback? onDeleted;
 
   /// Said instead of the [label], where that is not all there is to say.
   final String? semanticLabel;
@@ -51,19 +53,25 @@ class AttachmentChip extends StatelessWidget {
                   ?.copyWith(color: theme.textPrimary),
             ),
           ),
-          const SizedBox(width: Spacing.xs),
-          Semantics(
-            button: true,
-            label: deleteTooltip,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onDeleted,
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: Icon(Icons.close, size: 16, color: theme.textSecondary),
+          if (onDeleted != null) ...[
+            const SizedBox(width: Spacing.xs),
+            Semantics(
+              button: true,
+              label: deleteTooltip,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onDeleted,
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(
+                    Icons.close,
+                    size: 16,
+                    color: theme.textSecondary,
+                  ),
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

@@ -67,7 +67,7 @@ final class _SpeechWatch {
     return switch (player.processingState) {
       // Nothing to play yet, or no more until the server has the next.
       AudioProcessingState.idle || AudioProcessingState.completed => null,
-      final state => (state, player.currentIndex, player.position),
+      final state => (state, player.currentIndex, player.reachedPosition),
     };
   }
 

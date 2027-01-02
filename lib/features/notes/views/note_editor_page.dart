@@ -1938,6 +1938,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                                 readOnly: _readOnly,
                                 style: titleTextStyle,
                                 placeholder: l10n.untitled,
+                                wrapsHint: false,
                                 textAlign: TextAlign.center,
                                 textCapitalization:
                                     TextCapitalization.sentences,

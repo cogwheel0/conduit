@@ -183,6 +183,7 @@ class NativeSttBridgeTest {
         RefusingRecognizer.refusal = IllegalStateException("gone")
         ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMinutes(1))
         assertEquals(listOf("listening", "four tiles", "done"), told())
+        assertEquals("ANDROID_SPEECH_NOT_AGAIN", events.last()["code"])
     }
 
     @Test
@@ -194,6 +195,7 @@ class NativeSttBridgeTest {
         assertEquals(listOf("listening", "four tiles"), told())
         ShadowLooper.getShadowMainLooper().idleFor(Duration.ofSeconds(2))
         assertEquals(listOf("listening", "four tiles", "done"), told())
+        assertEquals("ANDROID_SPEECH_NOT_AGAIN", events.last()["code"])
     }
 
     @Test
@@ -206,6 +208,7 @@ class NativeSttBridgeTest {
             if (told().last() != "done") shadow.triggerOnError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
         }
         assertEquals(listOf("listening", "four tiles", "done"), told())
+        assertEquals("ANDROID_SPEECH_NOT_AGAIN", events.last()["code"])
     }
 
     @Test

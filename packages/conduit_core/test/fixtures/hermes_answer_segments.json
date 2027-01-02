@@ -315,6 +315,7 @@
     {
       "name": "a second round in the same turn, its end empty",
       "answer": "I look it up.\n\nThey leave at 18:20.\n\nAnything else?",
+      "pieces": ["I look it up.", "They leave at 18:20.\n\nAnything else?"],
       "events": [
         ["message.delta", {"text": "I look it up.", "turn_id": "turn-1", "segment": 0, "offset": 0}],
         ["message.interim", {"text": "I look it up.", "already_streamed": true, "turn_id": "turn-1", "segment": 0}],

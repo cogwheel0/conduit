@@ -243,12 +243,16 @@ String notificationPreviewText(String? text) =>
 /// Open WebUI stores a channel mention as `<@U:id|Label>`.
 final RegExp _mention = RegExp(r'<([@#])[A-Z]:([^|<>]+)(?:\|([^<>]+))?>');
 
+String _named(String content) =>
+    content.replaceAllMapped(_mention, (m) => '${m[1]}${m[3] ?? m[2]}');
+
+/// [notificationPreviewText] of channel message [content], whose mentions read `@Label`.
+String channelPreviewText(String content) =>
+    notificationPreviewText(_named(content));
+
 /// Channel message [content] as the Conduit Push function previews it: a mention reads
 /// `@Label` (`_MENTION` there), and the rest is cleaned as the push senders do.
 String pushedChannelPreview(String content) => clipNotificationText(
-  cleanNotificationText(
-    content.replaceAllMapped(_mention, (m) => '${m[1]}${m[3] ?? m[2]}'),
-    asPushed: true,
-  ),
+  cleanNotificationText(_named(content), asPushed: true),
   notificationPreviewLimit,
 );

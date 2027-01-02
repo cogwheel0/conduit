@@ -90,6 +90,13 @@ final class _Unsent {
 }
 
 extension _LastWords on ChatVoiceModeController {
+  /// Why the call pauses after listens in which nothing was said.
+  (String, ChatVoiceModeError) get _nothingHeard =>
+      switch (_voiceInput?.lastListenFailure) {
+        null => ('No speech detected.', ChatVoiceModeError.noSpeech),
+        final failure => ('$failure', _errorKindOf(failure)),
+      };
+
   void _enqueuePendingFinalTranscript(_FinalTranscript pending) {
     if (pending.text == _lastSubmittedTranscript ||
         (_pendingFinalTranscripts.isNotEmpty &&

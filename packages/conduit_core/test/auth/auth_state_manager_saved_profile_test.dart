@@ -111,6 +111,38 @@ void main() {
     check(photos.toSet()).deepEquals({later});
   });
 
+  for (final (name, ends) in [
+    ('ends while the renewed one is checked', false),
+    ('began before it and ends after', true),
+  ]) {
+    test('a save that $name is shown over a renewal of the session', () async {
+      server.sessions.version = '0.14.2';
+      check(
+        await process.auth.login(
+          email,
+          'invented-a',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      await pumpEventQueue();
+      photos.clear();
+      final signIn = process.auth.signInNow;
+      final token = process.current.token!;
+      server.holds = true;
+      final renewed = process.auth.renewOpenWebUiSession(token);
+      await pumpEventQueue();
+      check(server.asked).equals(1);
+      if (!ends) await save(signIn);
+      server.letGo();
+      check(await renewed).isNotNull().not((it) => it.equals(token));
+      if (ends) await save(signIn);
+      await pumpEventQueue();
+      check(process.current.user!.profileImage).equals(saved);
+      if (!ends) check(photos.toSet()).deepEquals({saved});
+      check(await cached()).equals(saved);
+    });
+  }
+
   test('a save made in an earlier sign-in of the same person changes nothing, '
       'though the token is the same', () async {
     final signIn = process.auth.signInNow;

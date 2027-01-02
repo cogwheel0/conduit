@@ -11,15 +11,40 @@ typedef _SavedProfile = ({
 
 final _savedProfiles = Expando<_SavedProfile>('openwebui-saved-profile');
 
+/// The last save there was when the server was asked for a user.
+final _askedAfter = Expando<_SavedProfile>('openwebui-user-asked-after');
+
 /// What a save of the profile changes of the signed-in user. It is newer than every
 /// copy of the user read or asked for before it, and nobody else's: those are shown,
 /// and cached, with what was saved.
 extension OpenWebUiSavedProfile on AuthStateManager {
-  /// The sign-in in use, which a save names as it begins. Some servers give the same
-  /// person the same token once more, so that alone doesn't tell.
-  Object get signInNow => (openWebUiSessionKey(_current.token), _signInsCommitted);
+  /// The sign-in in use, which a save names as it begins: the session, which a renewal
+  /// keeps. A token that names none tells too little, as some servers give the same
+  /// person the same one once more.
+  Object get signInNow {
+    final session = openWebUiSessionKey(_current.token);
+    return session != null && session != _current.token
+        ? session
+        : (session, _signInsCommitted);
+  }
 
   _SavedProfile? get _saved => _savedProfiles[this];
+
+  /// The user as [api]'s server has it, for [_answered].
+  Future<User> _askUser(
+    ApiService api, {
+    ApiAuthSnapshot? authSnapshot,
+    String? candidateAuthToken,
+  }) async {
+    final saved = _saved;
+    final user = await api.getCurrentUser(
+      suppressAuthFailureNotification: true,
+      authSnapshot: authSnapshot,
+      candidateAuthToken: candidateAuthToken,
+    );
+    _askedAfter[user] = saved;
+    return user;
+  }
 
   /// User [userId] has [name] and [photo] now, saved in [signIn]: shown at once, and
   /// cached. Nothing when that is no longer in use.
@@ -56,10 +81,10 @@ extension OpenWebUiSavedProfile on AuthStateManager {
     _ => user,
   };
 
-  /// [user] as the server answered, which had been asked when [asked] was the last
-  /// save ([_saved]). Asked since, the answer has that save and whatever came later.
-  User _answered(User user, _SavedProfile? asked) {
-    if (!identical(asked, _saved)) return _withSaved(user);
+  /// [user] as the server answered [_askUser]. Asked after the last save, the answer has
+  /// that and whatever came later.
+  User _answered(User user) {
+    if (!identical(_askedAfter[user], _saved)) return _withSaved(user);
     _savedProfiles[this] = null;
     return user;
   }

@@ -47,9 +47,10 @@ final class _HermesStatusAccumulator {
       case HermesTokenDelta(:final content):
         settleThought();
         _thoughts.wrote(content);
-      case HermesToolProgress(subagent: false) ||
-          HermesRunDone() ||
-          HermesRunError():
+      case HermesToolProgress(subagent: false, :final done):
+        settleThought();
+        if (done) _thoughts.endStep();
+      case HermesRunDone() || HermesRunError():
         settleThought();
       default:
         break;

@@ -408,6 +408,177 @@ final class NativeSpeechCaptureTests: XCTestCase {
   }
 }
 
+/// What keeps a call alive while it waits for an answer or speaks one.
+final class NativeResponseWaitSessionTests: XCTestCase {
+  private let center = NotificationCenter()
+  private let queue = DispatchQueue(label: "response-wait-tests")
+  private var engines: [TestEngine] = []
+  private var inputs: [TestEngine.Input] = [.init(rate: 48_000)]
+  private var due: [() -> Void] = []
+  private var failures = 0
+  private var mayRecord = true
+
+  private lazy var session: NativeResponseWaitAudioEngineSession = {
+    let session = NativeResponseWaitAudioEngineSession(
+      mayRecord: { [unowned self] in mayRecord },
+      makeCapture: { [unowned self] onFailure in
+        NativeSpeechCapture(
+          notificationCenter: center,
+          queue: queue,
+          later: { [unowned self] _, work in due.append(work) },
+          makeEngine: { [unowned self] in
+            let engine = TestEngine(inputs.count > 1 ? inputs.removeFirst() : inputs[0])
+            engines.append(engine)
+            return engine
+          },
+          makeSink: { _ in { _ in { _ in } } },
+          onFailure: onFailure
+        )
+      }
+    )
+    session.setTerminalFailureHandler { [unowned self] _ in failures += 1 }
+    return session
+  }()
+
+  func testAnInputThatIsStillMovingIsTriedAgain() throws {
+    inputs = [.init(rate: 48_000), .init(rate: 0), .init(rate: 16_000)]
+    try session.startCapture()
+    lose(engines[0])
+    wait()
+    XCTAssertEqual(engines.count, 3)
+    XCTAssertTrue(engines[2].isRunning)
+    XCTAssertEqual(failures, 0)
+  }
+
+  func testAnInputThatNeverComesIsSaidOnce() throws {
+    inputs = [.init(rate: 48_000), .init(rate: 0)]
+    try session.startCapture()
+    lose(engines[0])
+    for _ in 0..<5 { wait() }
+    XCTAssertEqual(failures, 1)
+    XCTAssertThrowsError(try session.startCapture())
+  }
+
+  func testASuspendedOneTriesNothingAndStartsAgain() throws {
+    inputs = [.init(rate: 48_000), .init(rate: 0), .init(rate: 16_000)]
+    try session.startCapture()
+    try session.startCapture()
+    XCTAssertEqual(engines.count, 1)
+    lose(engines[0])
+    session.suspendCapture()
+    wait()
+    XCTAssertEqual(engines.count, 2)
+    try session.startCapture()
+    XCTAssertTrue(engines[2].isRunning)
+    XCTAssertEqual(failures, 0)
+  }
+
+  func testWithoutTheMicrophoneNothingStarts() {
+    mayRecord = false
+    XCTAssertThrowsError(try session.startCapture())
+    XCTAssertTrue(engines.isEmpty)
+  }
+
+  private func lose(_ engine: TestEngine) {
+    engine.isRunning = false
+    center.post(name: .AVAudioEngineConfigurationChange, object: engine)
+    drain()
+  }
+
+  private func wait() {
+    drain()
+    let now = due
+    due = []
+    for work in now { queue.sync(execute: work) }
+    drain()
+  }
+
+  private func drain() {
+    for _ in 0..<4 { queue.sync {} }
+  }
+}
+
+/// A realtime call's engine whose input changes.
+final class RealtimeInputWatchTests: XCTestCase {
+  private var isRunning = true
+  private var starts = 0
+  private var refusals = 0
+  private var failures = 0
+  private var waits: [TimeInterval] = []
+  private var due: [() -> Void] = []
+
+  private lazy var watch = RealtimeInputWatch(
+    isRunning: { [unowned self] in isRunning },
+    startAgain: { [unowned self] in
+      starts += 1
+      isRunning = refusals == 0
+      if refusals > 0 {
+        refusals -= 1
+        throw NSError(domain: "TestEngine", code: 1)
+      }
+    },
+    onFailure: { [unowned self] in failures += 1 },
+    later: { [unowned self] wait, work in
+      waits.append(wait)
+      due.append(work)
+    }
+  )
+
+  private func pass() {
+    let now = due
+    due = []
+    now.forEach { $0() }
+  }
+
+  func testAnInputThatIsStillMovingIsTriedAgain() {
+    isRunning = false
+    refusals = 2
+    watch.inputChanged()
+    pass()
+    pass()
+    XCTAssertEqual(starts, 3)
+    watch.heard()
+    pass()
+    XCTAssertEqual(starts, 3)
+    XCTAssertEqual(failures, 0)
+  }
+
+  func testAnInputThatNeverComesIsSaidOnce() {
+    isRunning = false
+    refusals = 9
+    watch.inputChanged()
+    for _ in 0..<6 { pass() }
+    XCTAssertEqual(starts, 4)
+    XCTAssertEqual(failures, 1)
+  }
+
+  func testAnEngineThatHearsIsLeftAlone() {
+    watch.inputChanged()
+    watch.heard()
+    pass()
+    XCTAssertEqual(starts, 0)
+  }
+
+  func testOneThatRunsAndGivesNoAudioIsStartedAgainAndThenSaid() {
+    watch.inputChanged()
+    watch.inputChanged()
+    XCTAssertEqual(due.count, 1)
+    for _ in 0..<6 { pass() }
+    XCTAssertEqual(waits, [1, 2, 4, 4])
+    XCTAssertEqual(starts, 3)
+    XCTAssertEqual(failures, 1)
+  }
+
+  func testNothingHappensOnceItIsStopped() {
+    watch.inputChanged()
+    watch.stop()
+    pass()
+    watch.inputChanged()
+    XCTAssertEqual(starts, 0)
+    XCTAssertEqual(failures, 0)
+  }
+}
+
 /// It goes on telling the format that it began with, as the real one can.
 private final class TestEngine: NativeSpeechEngine {
   struct Input {
