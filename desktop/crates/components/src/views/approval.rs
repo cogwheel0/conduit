@@ -936,6 +936,8 @@ impl RenderOnce for ApprovalCard {
                 crate::theme::shadow_tone(t.dark),
             )])
             .map(|d| crate::views::primitives::hairline(d, r.border_strong))
+            // Whole where it floats over the sidebar's list, which fades out below.
+            .child(crate::views::overlays::card_marker(px(t.radii().card)))
             .map(|d| match self.room {
                 // Short of room, what it asks scrolls and its buttons stay.
                 Some(room) => d.max_h(room).child(
