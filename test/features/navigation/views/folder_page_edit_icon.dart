@@ -38,7 +38,64 @@ final class _TakenThereApi extends _FakeFolderApiService {
   }
 }
 
+/// One whose folder is long in coming.
+final class _SlowFolderApi extends _FakeFolderApiService {
+  Completer<void>? gate;
+
+  @override
+  Future<Map<String, dynamic>?> getFolderById(
+    String id, {
+    Object? authSnapshot,
+  }) async {
+    await gate?.future;
+    return super.getFolderById(id);
+  }
+}
+
 void _editIconTests() {
+  for (final typed in [false, true]) {
+    for (final (item, key, there) in [
+      ('System Prompt', 'folder-system-prompt-field', 'Be helpful'),
+      ('Edit Folder', 'folder-edit-name-field', 'Server Work'),
+    ]) {
+      testWidgets('$item ${typed ? 'keeps what is typed while' : 'follows'} '
+          'the folder that is read', (tester) async {
+        final api = _SlowFolderApi();
+        await tester.pumpWidget(
+          _buildHarness(
+            api: api,
+            folders: const [Folder(id: 'work', name: 'Work')],
+          ),
+        );
+        await tester.pumpAndSettle();
+        final gate = api.gate = Completer<void>();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('folder-page-overflow-button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(item));
+        Future<void> settled() async {
+          for (var i = 0; i < 10; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+        }
+
+        await settled();
+        final field = find.byKey(ValueKey<String>(key));
+        if (typed) await tester.enterText(field, 'Tides');
+        gate.complete();
+        await settled();
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          typed ? 'Tides' : there,
+        );
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+
+
   testWidgets('a folder edited without a look at its icon keeps it', (
     tester,
   ) async {

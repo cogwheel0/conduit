@@ -1905,6 +1905,11 @@ class _FolderSheetFrame extends StatelessWidget {
   }
 }
 
+TextEditingValue _atItsEnd(String text) => TextEditingValue(
+  text: text,
+  selection: TextSelection.collapsed(offset: text.length),
+);
+
 class _FolderEditSheet extends ConsumerStatefulWidget {
   const _FolderEditSheet({required this.folder, this.typed});
 
@@ -1957,14 +1962,16 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
       }
 
       final latestFolder = Folder.fromJson(detail);
+      String? iconOf(Folder folder) =>
+          normalizeFolderIconAlias(folder.meta?['icon']?.toString());
+      // Not over what was typed or chosen meanwhile.
+      if (_nameController.text == _folder.name) {
+        _nameController.value = _atItsEnd(latestFolder.name);
+      }
+      if (_selectedIconAlias == iconOf(_folder)) {
+        _selectedIconAlias = iconOf(latestFolder);
+      }
       _folder = latestFolder;
-      _nameController.text = latestFolder.name;
-      _nameController.selection = TextSelection.collapsed(
-        offset: _nameController.text.length,
-      );
-      _selectedIconAlias = normalizeFolderIconAlias(
-        latestFolder.meta?['icon']?.toString(),
-      );
     } catch (_) {
       if (!mounted) {
         return;
@@ -2202,11 +2209,13 @@ class _FolderSystemPromptSheetState
       }
 
       final latestFolder = Folder.fromJson(detail);
+      // Not over what was typed meanwhile.
+      if (_systemPromptController.text == _extractFolderSystemPrompt(_folder)) {
+        _systemPromptController.value = _atItsEnd(
+          _extractFolderSystemPrompt(latestFolder),
+        );
+      }
       _folder = latestFolder;
-      _systemPromptController.text = _extractFolderSystemPrompt(latestFolder);
-      _systemPromptController.selection = TextSelection.collapsed(
-        offset: _systemPromptController.text.length,
-      );
     } catch (_) {
       if (!mounted) {
         return;
