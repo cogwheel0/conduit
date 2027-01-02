@@ -253,20 +253,71 @@ void _stopBeforeRequestTests(AppDatabase Function() db) {
     });
   }
 
-  test('a Stop while the refusal is read holds as well', () async {
-    final (:it, :container, :go) = await prepared(_Asks.aTemporaryChat);
-    it.api.liveSessions = {};
-    it.socket.signsIn = (session) => it.api.liveSessions!.add(session);
-    var pressed = false;
-    it.api.onRefusalRead = () {
-      pressed = true;
-      container.read(stopGenerationProvider)();
+  test('a message that was stopped as it waited for the connection is no failed one '
+      'where the next made the chat meanwhile', () async {
+    final (:it, :container, go: _) = await prepared(
+      _Asks.aTemporaryChat,
+      connected: false,
+    );
+    final held = it.socket.hold = Completer<void>();
+    final waits = Completer<void>();
+    it.socket.onConnectAsked = (_) {
+      if (!waits.isCompleted) waits.complete();
     };
-    await go();
+    late ChatSendPlaceholderHandle first;
+    final sending = durableSend(
+      container,
+      'hello',
+      null,
+      onAssistantPlaceholderCreated: (handle) => first = handle,
+    );
+    await waits.future;
+    container.read(stopGenerationProvider)();
+    it.socket.hold = null;
+    await sendMessageWithContainer(container, 'second', null);
+    final chat = container.read(activeConversationProvider);
+    check(chat).isNotNull();
+
+    held.complete();
+    await sending;
     await pumpEventQueue();
-    check(pressed).isTrue();
+    check(first.failure).isA<ChatCompletionStopped>();
     check(it.api.completionBodies).length.equals(1);
+    final shown = container.read(chatMessagesProvider);
+    check([for (final message in shown) (message.content, message.error)])
+        .deepEquals([
+          ('hello', null),
+          ('', null),
+          ('second', null),
+          ('A safely completed', null),
+        ]);
+    check(container.read(activeConversationProvider)?.id).equals(chat!.id);
   });
+
+  for (final older in [false, true]) {
+    test('a Stop while ${older ? 'the older shape' : 'the message'} is refused holds '
+        'as well', () async {
+      final (:it, :container, :go) = await prepared(_Asks.aTemporaryChat);
+      it.api.liveSessions = {};
+      it.socket.signsIn = (session) => it.api.liveSessions!.add(session);
+      if (older) {
+        const refused = 'Extra inputs are not permitted: user_message';
+        it.api.completionRefusal = (status: 400, detail: refused);
+        it.onPath('/api/chat/completions', () {
+          if (it.api.completionBodies.isNotEmpty) it.api.completionRefusal = null;
+        });
+      }
+      var pressed = false;
+      it.api.onRefusalRead = () {
+        pressed = true;
+        container.read(stopGenerationProvider)();
+      };
+      await go();
+      await pumpEventQueue();
+      check(pressed).isTrue();
+      check(it.api.completionBodies).length.equals(older ? 2 : 1);
+    });
+  }
 
   test('a message whose chat was left is no send under way any more', () async {
     final (:it, :container, go: _) = await prepared(_Asks.aTemporaryChat);

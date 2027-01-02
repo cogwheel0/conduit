@@ -291,14 +291,21 @@ ChatSendPlaceholderHandle chatSendPlaceholderHandleForTest({
   mutationOwner: captureChatMutationOwner(ref, owner),
 ).._storing = storing;
 
-/// Whether a Stop has ended the new chat's message of [handle], and another was sent
-/// from the same page since. That one makes the chat then, which it would take for
-/// another's otherwise.
-bool _leavesChatToNext(dynamic ref, ChatSendPlaceholderHandle handle) {
-  if (handle._sending?.stopped != true ||
-      ref.read(activeConversationProvider) != null ||
+/// Whether the message of [handle] is over by a Stop, before its request went out:
+/// its chat, [owner]'s, was left since, or another message was sent from the same empty
+/// draft. That one makes the chat then, which it would take for another's otherwise,
+/// or has made it.
+bool _endsStopped(
+  dynamic ref,
+  ChatSendPlaceholderHandle handle,
+  ChatMutationOwnerToken owner,
+) {
+  if (handle._sending?.stopped != true) return false;
+  final isLast =
       (ref.read(chatMessagesProvider) as List<ChatMessage>).lastOrNull?.id ==
-          handle.assistantMessageId) {
+      handle.assistantMessageId;
+  if (chatMutationTokenStillActive(ref, owner) &&
+      (isLast || ref.read(activeConversationProvider) != null)) {
     return false;
   }
   handle

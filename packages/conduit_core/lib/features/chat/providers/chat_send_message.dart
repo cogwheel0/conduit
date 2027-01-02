@@ -1245,8 +1245,8 @@ Future<void> _sendMessageInternal(
 
   // Left meanwhile, its chat is not the one read here: a temporary message
   // would start a stored chat, or go into the one opened since.
+  if (_endsStopped(ref, sendHandle, sendMutationOwner)) return;
   _requireChatStillOpen(ref, sendMutationOwner);
-  if (_leavesChatToNext(ref, sendHandle)) return;
 
   // Check if we need to create a new conversation first
   var activeConversation = ref.read(activeConversationProvider);
@@ -1269,13 +1269,13 @@ Future<void> _sendMessageInternal(
       final socketSessionId = ref.read(temporaryChatNeedsSocketProvider)
           ? await _ensureConnectedSocketSessionId(socket)
           : _connectedSocketSessionId(socket);
+      if (_endsStopped(ref, sendHandle, sendMutationOwner)) return;
       // The user may have opened another chat while the socket connected.
       if (!chatMutationTokenStillActive(ref, sendMutationOwner)) {
         throw ChatSendNotSent(
           'The conversation changed while preparing the message.',
         );
       }
-      if (_leavesChatToNext(ref, sendHandle)) return;
       mintedTemporaryChat = true;
       final minted = Conversation(
         id: newTemporaryChatId(socketSessionId),

@@ -26,6 +26,10 @@ final class TerminalListStanding {
   TerminalListFailure? get failure => _failure;
   TerminalListFailure? _failure;
 
+  /// The [failure] that `terminalListReadAgainProvider` ended with last. Another one
+  /// since is of a read that it needn't make.
+  TerminalListFailure? told;
+
   /// Another one each time the list could be read again; null before.
   Object? get cameBack => _cameBack;
   Object? _cameBack;
@@ -69,7 +73,7 @@ final class TerminalListStanding {
 
   void _ended(TerminalListFailure? failure) {
     final was = _failure;
-    _failure = failure?..isNew = was?.isNew ?? true;
+    _failure = failure;
     if ((was == null) == (failure == null)) return;
     if (failure == null) _cameBack = Object();
     _changes.add(null);
@@ -83,9 +87,6 @@ final class TerminalListFailure {
   final bool half;
   final Object _error;
   final StackTrace _stackTrace;
-
-  /// Whether nobody has begun to read the list again since it failed.
-  bool isNew = true;
 
   Never rethrowIt() => Error.throwWithStackTrace(_error, _stackTrace);
 }
