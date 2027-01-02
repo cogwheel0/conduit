@@ -630,12 +630,11 @@ Future<void> _moveConversation(
   final l10n = AppLocalizations.of(context)!;
   final container = ProviderScope.containerOf(context, listen: false);
   final startedFor = container.read(chatRefusalOwnerProvider);
+  bool isTheirs() => container.read(chatRefusalOwnerProvider) == startedFor;
   BuildContext? page() => context.mounted ? context : NavigationService.context;
   Future<void> tell(String message, [Object? error]) async {
     final screen = page();
-    if (screen == null || container.read(chatRefusalOwnerProvider) != startedFor) {
-      return;
-    }
+    if (screen == null || !isTheirs()) return;
     await _showConversationError(screen, message, error);
   }
 
@@ -644,7 +643,7 @@ Future<void> _moveConversation(
     folders: folders,
     currentFolderId: currentFolderId,
   );
-  if (target == null) return;
+  if (target == null || !isTheirs()) return;
   var folderId = target.folderId;
   if (target.createsFolder) {
     final screen = page();
@@ -653,10 +652,7 @@ Future<void> _moveConversation(
     if (created == null) return;
     folderId = created.id;
   }
-  if (folderId == currentFolderId ||
-      container.read(chatRefusalOwnerProvider) != startedFor) {
-    return;
-  }
+  if (folderId == currentFolderId || !isTheirs()) return;
   try {
     await chat.moveOpenWebUiConversation(container, conversationId, folderId);
     ConduitHaptics.selectionClick();

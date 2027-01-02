@@ -534,17 +534,15 @@ void main() {
     final failed = lookupAppLocalizations(const Locale('en')).failedToMoveChat;
 
     /// Asks for it, and takes the page away before the folder is made.
-    Future<(Future<void>, ProviderContainer)> moveAndLeave(
+    Future<Future<void> Function()> moveAndLeave(
       WidgetTester tester,
-      _Client client, {
-      Object Function()? owner,
-    }) async {
+      _Client client,
+    ) async {
       addTearDown(client.dispose);
-      final (:container, :action) = await pumpAction(
+      final (container: _, :action) = await pumpAction(
         tester,
         'Move',
         (_) => client,
-        owner: owner,
         folders: true,
       );
       final page = tester.element(find.byType(Scaffold));
@@ -562,17 +560,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      return (moving, container);
+      return () => moving;
     }
 
     const made = {'id': 'folder-seeds', 'name': 'Seed swap'};
 
     testWidgets('is moved', (tester) async {
       final client = _Client((_) {});
-      final (moving, _) = await moveAndLeave(tester, client);
+      final moved = await moveAndLeave(tester, client);
       client.folderMade.complete(made);
       await tester.pumpAndSettle();
-      await moving;
+      await moved();
       check(client.changes).deepEquals([
         'Make Seed swap',
         'Move to folder-seeds',
@@ -581,18 +579,18 @@ void main() {
 
     testWidgets('says so where that fails', (tester) async {
       final client = _Client((_) {})..moveFails = StateError('no');
-      final (moving, _) = await moveAndLeave(tester, client);
+      final moved = await moveAndLeave(tester, client);
       client.folderMade.complete(made);
       await tester.pumpAndSettle();
       check(find.text(failed).evaluate()).length.equals(1);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      await moving;
+      await moved();
     });
 
     testWidgets('says so where the folder could not be made', (tester) async {
       final client = _Client((_) {});
-      final (moving, _) = await moveAndLeave(tester, client);
+      final moved = await moveAndLeave(tester, client);
       client.folderMade.completeError(StateError('no'));
       await tester.pumpAndSettle();
       check(
@@ -604,26 +602,50 @@ void main() {
       ).length.equals(1);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
-      await moving;
+      await moved();
       check(client.changes).deepEquals(['Make Seed swap']);
     });
 
-    testWidgets('is left alone, and nothing said, once another account is in '
-        'use', (tester) async {
-      var account = Object();
-      final client = _Client((_) {})..moveFails = StateError('no');
-      final (moving, container) = await moveAndLeave(
-        tester,
-        client,
-        owner: () => account,
-      );
-      account = Object();
-      container.invalidate(chatRefusalOwnerProvider);
-      client.folderMade.complete(made);
-      await tester.pumpAndSettle();
-      await moving;
-      check(client.changes).deepEquals(['Make Seed swap']);
-      check(find.text(failed).evaluate()).isEmpty();
-    });
+    for (final when in ['the sheet', 'the name', 'the folder']) {
+      testWidgets('is left alone, and nothing said, once another account is in '
+          'use as $when is waited for', (tester) async {
+        var account = Object();
+        final client = _Client((_) {})..moveFails = StateError('no');
+        addTearDown(client.dispose);
+        final (:container, :action) = await pumpAction(
+          tester,
+          'Move',
+          (_) => client,
+          owner: () => account,
+          folders: true,
+        );
+        void reached(String now) {
+          if (now != when) return;
+          account = Object();
+          container.invalidate(chatRefusalOwnerProvider);
+        }
+
+        final moving = action.onSelected();
+        await tester.pumpAndSettle();
+        reached('the sheet');
+        await tester.tap(find.text('New Folder'));
+        await tester.pumpAndSettle();
+        final name = find.byType(EditableText);
+        check(name.evaluate()).length.equals(when == 'the sheet' ? 0 : 1);
+        if (when != 'the sheet') {
+          await tester.enterText(name, 'Seed swap');
+          reached('the name');
+          await tester.tap(find.text('Create'));
+          await tester.pumpAndSettle();
+        }
+        reached('the folder');
+        client.folderMade.complete(made);
+        await tester.pumpAndSettle();
+        await moving;
+        check(client.changes)
+            .deepEquals([if (when == 'the folder') 'Make Seed swap']);
+        check(find.text(failed).evaluate()).isEmpty();
+      });
+    }
   });
 }
