@@ -52,6 +52,7 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
 import 'package:conduit_core/features/chat/services/answer_arrival.dart'
     show PromptAlreadySettled, answerMayHaveArrived;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/services/answer_waits.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
@@ -3480,6 +3481,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope.read(activeConversationProvider),
     );
     final model = turnModelNow(scope, agreed, turn);
+    final chat = scope.read(activeConversationProvider);
+    final place = chat == null ? null : queuedChatOf(scope, chat);
     final sent = Completer<void>()..future.ignore(); // Asked for below.
     session.holds++;
     try {
@@ -3493,8 +3496,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // said before them have started their turn).
         onAdmitted: () async {
           final running = session.turn;
-          if (running != null && !running.finished) {
-            await _stopTurn(session, running);
+          if (running == null || running.finished) return;
+          final standard = isVoiceMode && voice == null;
+          if (standard && _waitsForPerson(session, running) ||
+              !await (standard
+                  ? talkedOverInTime(_stopTurn(session, running))
+                  : _stopTurn(session, running).then((_) => true))) {
+            throw VoiceWordsNotSent.leftIn(scope, place, text);
           }
         },
         start: (onPlaceholder) async {

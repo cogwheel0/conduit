@@ -12,6 +12,16 @@ part of 'turns_service.dart';
 /// root, and only while the root still has that chat open for the account
 /// that was asked; nothing here answers one by itself.
 extension OpenChatPrompts on TurnsService {
+  /// Whether the answer of [turn] waits for the person in the chat.
+  bool _waitsForPerson(_ChatSession session, _Turn turn) {
+    final answer = TurnsService._answerOf(session, turn);
+    return answer != null &&
+        answerWaitsForPerson(
+          answer,
+          asksHere: session.scope.container.read(openWebUiAsksHereProvider),
+        );
+  }
+
   /// Follows the root's live prompt for [session] until it closes, and its
   /// saved one again once the chat has loaded.
   void _followAppChatPrompts(_ChatSession session) {

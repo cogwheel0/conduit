@@ -9732,6 +9732,9 @@ public enum CallNotice: Codable, Hashable, Sendable {
   case nothingHeard
   /// It was held as long as it can be: what was said by then went.
   case holdTooLong
+  /// What was said over an answer didn't go out, and waits unsent in the
+  /// call's chat.
+  case wordsWait
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -9742,6 +9745,7 @@ public enum CallNotice: Codable, Hashable, Sendable {
     case "transcriptNotSaved": self = .transcriptNotSaved
     case "nothingHeard": self = .nothingHeard
     case "holdTooLong": self = .holdTooLong
+    case "wordsWait": self = .wordsWait
     default: self = .unknown(rawValue)
     }
   }
@@ -9754,6 +9758,7 @@ public enum CallNotice: Codable, Hashable, Sendable {
     case .transcriptNotSaved: return "transcriptNotSaved"
     case .nothingHeard: return "nothingHeard"
     case .holdTooLong: return "holdTooLong"
+    case .wordsWait: return "wordsWait"
     case .unknown(let raw): return raw
     }
   }
@@ -63595,7 +63600,7 @@ let wireEntries: [UInt64] = [
   0xef80df58b120, // enum CallHoldEnd
   0x508852bfe8db, // enum CallListenFailure
   0x77f56efaf29e, // enum CallMode
-  0xb2e0fca84843, // enum CallNotice
+  0xa68c2119e51f, // enum CallNotice
   0xe968ddb4b5f9, // enum CallPhase
   0x6a7c3121bbc1, // enum CallRefusal
   0x305b1581fdb7, // enum CallReportKind

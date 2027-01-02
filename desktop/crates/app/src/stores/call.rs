@@ -500,6 +500,7 @@ impl CallStore {
                 CallNotice::TranscriptNotSaved => l10n.voice_call_notice_transcript_not_saved(),
                 CallNotice::NothingHeard => l10n.voice_call_notice_nothing_heard(),
                 CallNotice::HoldTooLong => l10n.voice_call_notice_hold_too_long(),
+                CallNotice::WordsWait => l10n.voice_call_notice_words_wait(),
                 CallNotice::Unknown => String::new(),
             };
             if !text.is_empty()
