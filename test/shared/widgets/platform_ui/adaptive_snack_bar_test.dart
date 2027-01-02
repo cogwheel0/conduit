@@ -94,6 +94,31 @@ void main() {
         }
       },
     );
+
+    testWidgets('on ${platform.name}, a notice with an action goes as soon as it '
+        'means nothing any more', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      var meant = true;
+      AdaptiveSnackBar.show(
+        tester.element(find.byType(SizedBox).first),
+        message: 'Channel not saved',
+        action: 'Edit Channel',
+        whileMeant: () => meant,
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Channel not saved'), findsOneWidget);
+      meant = false;
+      // Whatever else changes on screen.
+      for (var i = 0; i < 2; i++) {
+        tester.binding.scheduleFrame();
+        await tester.pump();
+      }
+      expect(find.text('Channel not saved'), findsNothing);
+    });
   }
 
   testWidgets('with a screen reader, an Android notice with an action stays until '

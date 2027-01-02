@@ -110,7 +110,8 @@ class AdaptiveSnackBar {
   ///
   /// [whileMeant] marks one the user must not miss. It waits until no native
   /// sheet lies over the app, and for those before it, and is dropped if it is
-  /// false by then. Its action does nothing once it is false.
+  /// false by then. One with an action goes once it is false, and the action does
+  /// nothing any more.
   ///
   /// [untilDone] marks one that stands while something is under way, until what
   /// this returns is called: a page's lowest controls don't wait for that under it.
@@ -227,6 +228,7 @@ class AdaptiveSnackBar {
         content: _WhileMeant(
           meant: meant,
           unmeant: unmeant,
+          follows: action != null,
           child: _TakesRoom(
             after: switch (onPage) {
               true when persist => Duration.zero,
@@ -260,7 +262,7 @@ class AdaptiveSnackBar {
       notice = _QueuedNotice(
         over,
         (dismiss) => _SnackBarOverPopup(
-          bar: snackBar(dismiss: dismiss),
+          bar: snackBar(dismiss: dismiss, meant: whileMeant, unmeant: dismiss),
           onDismiss: dismiss,
         ),
         whileMeant,
@@ -324,15 +326,20 @@ class AdaptiveSnackBar {
 
     final overlay = contextOverlay ?? Navigator.maybeOf(context)?.overlay;
     if (overlay == null) return const ShownNotice._(_nothing);
-    Widget banner(VoidCallback dismiss) => _IOSBanner(
-      message: message,
-      type: type,
-      duration: duration,
-      action: action,
-      onActionPressed: onActionPressed,
-      maxLines: maxLines,
-      ownFirst: ownFirst,
-      onDismiss: dismiss,
+    Widget banner(VoidCallback dismiss) => _WhileMeant(
+      meant: whileMeant,
+      unmeant: dismiss,
+      follows: action != null,
+      child: _IOSBanner(
+        message: message,
+        type: type,
+        duration: duration,
+        action: action,
+        onActionPressed: onActionPressed,
+        maxLines: maxLines,
+        ownFirst: ownFirst,
+        onDismiss: dismiss,
+      ),
     );
     // One that may be missed takes the place of another such, and shows under
     // a sheet rather than after it.
@@ -563,12 +570,19 @@ class _QueuedNotice {
 }
 
 /// Asks whether a message still means something as its turn comes. Material
-/// builds one that waits behind others only then, before any of it is seen.
+/// builds one that waits behind others only then, before any of it is seen. With
+/// [follows], it is asked again as anything on screen changes.
 class _WhileMeant extends StatefulWidget {
-  const _WhileMeant({this.meant, this.unmeant, required this.child});
+  const _WhileMeant({
+    this.meant,
+    this.unmeant,
+    required this.follows,
+    required this.child,
+  });
 
   final bool Function()? meant;
   final VoidCallback? unmeant;
+  final bool follows;
   final Widget child;
 
   @override
@@ -579,11 +593,16 @@ class _WhileMeantState extends State<_WhileMeant> {
   @override
   void initState() {
     super.initState();
-    if (widget.meant?.call() ?? true) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.unmeant?.call();
-    });
+    if (widget.meant == null) return;
+    if (widget.follows || !widget.meant!()) _look();
   }
+
+  /// Once the frame under way is drawn, and no frame for it.
+  void _look() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    if (!widget.meant!()) return widget.unmeant?.call();
+    if (widget.follows) _look();
+  });
 
   @override
   Widget build(BuildContext context) => widget.child;

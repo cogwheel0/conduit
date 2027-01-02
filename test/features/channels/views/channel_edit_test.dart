@@ -218,6 +218,7 @@ Future<(_Server, ProviderContainer)> _open(
   server.endSession = () => container.read(session.notifier).replace();
   // Notes beside it, as the app keeps a channel's page out of sight there.
   final router = GoRouter(
+    navigatorKey: NavigationService.navigatorKey,
     initialLocation: '/channel/c1',
     routes: [
       StatefulShellRoute.indexedStack(
@@ -741,6 +742,48 @@ void main() {
       await _rename(tester, openForm);
 
       expect(find.text(_failure), findsNothing);
+    });
+  }
+
+  for (final MapEntry(key: name, value: (home, openForm)) in _forms.entries) {
+    testWidgets('Edit Channel on the notice of a refused rename on the channel '
+        '$name opens the form as it was filled in from another page, too', (
+      tester,
+    ) async {
+      final (server, _) = await _open(tester, home);
+      server.failing = '/c1/update';
+      await _rename(tester, openForm);
+      expect(find.text(_failure), findsOneWidget);
+
+      NavigationService.router.go(Routes.notes);
+      await tester.pumpAndSettle();
+      expect(find.text('All notes'), findsOneWidget);
+      // Refused once more from there, it is said there.
+      for (final fails in [true, false]) {
+        await tester.tap(find.text('Edit Channel'));
+        await tester.pumpAndSettle();
+        final field = find.widgetWithText(TextField, 'rock-pools');
+        expect(field, findsOneWidget);
+        if (!fails) server.failing = null;
+        await tester.tap(find.widgetWithText(ConduitTextButton, 'Save'));
+        await _answered(tester);
+        expect(find.text(_failure), fails ? findsOneWidget : findsNothing);
+      }
+      check(server.edits).length.equals(1);
+      expect(find.text('All notes'), findsOneWidget);
+    });
+
+    testWidgets('the notice of a refused rename on the channel $name goes with '
+        'the session', (tester) async {
+      final (server, _) = await _open(tester, home);
+      server.failing = '/c1/update';
+      await _rename(tester, openForm);
+      expect(find.text(_failure), findsOneWidget);
+      server.endSession();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Edit Channel'), findsNothing);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
     });
   }
 
