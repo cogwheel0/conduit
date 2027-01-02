@@ -57,9 +57,14 @@ final class NativeSttCallAudioTests: XCTestCase {
     XCTAssertEqual(
       NativeSttRecognitionFailed.code(of: NSError(domain: "com.apple.coreaudio.avfaudio", code: -10868)),
       "IOS_SPEECH_FAILED")
-    // Speech recognition or the microphone is not allowed.
-    XCTAssertNil(NativeSttRecognitionFailed.code(of: bridge(2)))
-    XCTAssertNil(NativeSttRecognitionFailed.code(of: bridge(7)))
+    // A language, a format, a converter or buffers that SpeechAnalyzer doesn't have.
+    for code in [1, 9, 10, 11] {
+      XCTAssertEqual(NativeSttRecognitionFailed.code(of: bridge(code)), "IOS_SPEECH_FAILED")
+    }
+    // Speech recognition or the microphone is not allowed, as either recognizer says it.
+    for code in [2, 5, 7, 8] {
+      XCTAssertNil(NativeSttRecognitionFailed.code(of: bridge(code)))
+    }
   }
 
   func testOnlyNoSpeechIsSilence() {

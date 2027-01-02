@@ -26,11 +26,14 @@ enum NativeSttRecognitionFailed {
   /// What the core knows this by.
   static let code = "IOS_SPEECH_FAILED"
 
+  /// Speech recognition is not allowed (2, 8), or the microphone (5, 7).
+  private static let refusals: Set<Int> = [2, 5, 7, 8]
+
   /// The code of a start that failed with [error]: none where a permission is missing.
   static func code(of error: Error) -> String? {
     if let error = error as? NativeSttRecognizerUnavailable { return error.code }
     let error = error as NSError
-    return error.domain == "NativeSttBridge" && [2, 7].contains(error.code) ? nil : code
+    return error.domain == "NativeSttBridge" && refusals.contains(error.code) ? nil : code
   }
 }
 

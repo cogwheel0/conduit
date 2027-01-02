@@ -271,11 +271,11 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
       saved?.append(buffer)
       guard let self,
             let inputLease = tapBufferPool.copyFromTap(buffer) else { return }
-      // AVAudioEngine owns the tap buffer. The render callback normally only
-      // performs a bounded copy into one of four preallocated buffers plus a
-      // non-blocking queue admission; buffers larger than a pool slot take a
-      // one-off allocation rather than being dropped. Conversion and any
-      // other durable allocation happen on the serial worker.
+      // AVAudioEngine owns the tap buffer. The tap normally only performs a
+      // bounded copy into one of four preallocated buffers plus a non-blocking
+      // queue admission; buffers larger than a pool slot take a one-off
+      // allocation rather than being dropped. Conversion happens on the serial
+      // worker. The pool and the converter above are made with the first buffer.
       let didEnqueue = self.enqueueAudioConversionIfActive { [weak self] in
         defer { inputLease.release() }
         guard let self else { return }
@@ -399,7 +399,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
   private func enqueueAudioConversionIfActive(
     _ conversion: @escaping () -> Void
   ) -> Bool {
-    // Never block AVAudioEngine's real-time callback behind teardown.
+    // Never block AVAudioEngine's tap behind teardown.
     guard audioLifecycleLock.try() else { return false }
     defer { audioLifecycleLock.unlock() }
     guard acceptsAudioConversions, !stopped else { return false }

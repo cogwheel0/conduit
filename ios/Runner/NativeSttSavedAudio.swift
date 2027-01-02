@@ -12,6 +12,7 @@ protocol NativeSttSavedInput: AnyObject {
 /// them is missing in it, as it is in the text.
 final class NativeSttSavedAudio {
   private let makeInput: (AVAudioFormat) throws -> NativeSttSavedInput
+  private let onWait: () -> Void
 
   /// Signalled as an input has been closed.
   private let condition = NSCondition()
@@ -19,8 +20,13 @@ final class NativeSttSavedAudio {
   private var closing = 0
   private var closed = false
 
-  init(makeInput: @escaping (AVAudioFormat) throws -> NativeSttSavedInput) {
+  /// [onWait] hears that somebody begins to wait for an input closed elsewhere, for tests.
+  init(
+    makeInput: @escaping (AVAudioFormat) throws -> NativeSttSavedInput,
+    onWait: @escaping () -> Void = {}
+  ) {
     self.makeInput = makeInput
+    self.onWait = onWait
   }
 
   /// Null once it is closed.
@@ -47,6 +53,7 @@ final class NativeSttSavedAudio {
       closing -= 1
       condition.broadcast()
     }
+    if closing > 0 { onWait() }
     while closing > 0 { condition.wait() }
     condition.unlock()
   }

@@ -184,7 +184,8 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   ) throws -> (AVAudioFormat) throws -> NativeSpeechCapture.Sink {
     try syncOnStateQueue {
       savedAudio?.endInput()
-      if again { words.loseInput() }
+      silence.cancel()
+      if again { words.endTask() }
       try withActiveResourceMutation {
         guard let recognizer else { throw CancellationError() }
         requestSlot.set(nil)
@@ -208,7 +209,6 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
 
   /// Runs only on `stateQueue`; lifecycle admission is held by the caller.
   private func startRecognitionTaskOnStateQueue(_ recognizer: SFSpeechRecognizer) {
-    silence.cancel()
     requestSlot.set(nil)
     recognitionTask?.cancel()
     recognitionRequest?.endAudio()
@@ -244,29 +244,21 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     let formattedText = transcription.formattedString.trimmingCharacters(
       in: .whitespacesAndNewlines
     )
-    guard let text = words.recognised(formattedText) else {
-      // Its words are out already, but the task is over all the same.
-      if accumulateResults, result.isFinal {
+    for step in words.take(formattedText, isFinal: result.isFinal) {
+      switch step {
+      case .tell(let text, isFinal: true):
         silence.cancel()
-        words.endTask(formattedText)
+        emitResult(text, isFinal: true)
+      case .tell(let text, isFinal: false):
+        if emitPartialResults { emitResult(text, isFinal: false) }
+        silence.begin()
+      case .startNextTask:
         restartRecognitionAfterFinal()
+      case .heardNothing:
+        // As the error that says so: the call listens again, and counts how often.
+        taskEnd.reached { [weak self] in self?.finish() }
       }
-      return
     }
-
-    if result.isFinal {
-      silence.cancel()
-      emitResult(text, isFinal: true)
-      words.commit()
-      if accumulateResults { words.endTask(formattedText) }
-      restartRecognitionAfterFinal()
-      return
-    }
-
-    if emitPartialResults {
-      emitResult(text, isFinal: false)
-    }
-    silence.begin()
   }
 
   private func restartRecognitionAfterFinal() {
@@ -281,9 +273,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
           recognizer = self.recognizer
         }
         guard let recognizer else {
-          self.savedAudio?.close()
-          self.emit(["type": "done", "engine": "sfSpeech"])
-          self.notifyFinished()
+          self.finish()
           return
         }
         try self.withActiveResourceMutation {
@@ -303,7 +293,8 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   private func handleRecognitionError(_ error: Error) {
     guard !isStopped, isCurrent() else { return }
     savedAudio?.close()
-    // Nothing follows them any more, and words that were never final are not sent.
+    // Nothing follows the words that are pending, and who listens sends only final ones:
+    // they go out before the error.
     silence.cancel()
     finalizePendingSegment()
     let isSilence = Self.isSilence(error)
@@ -318,8 +309,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
         "engine": "sfSpeech",
       ])
     }
-    emit(["type": "done", "engine": "sfSpeech"])
-    notifyFinished()
+    finish()
   }
 
   /// "No speech detected", which Apple documents nowhere.
@@ -337,8 +327,9 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     words.commit()
   }
 
-  private func notifyFinished() {
+  private func finish() {
     savedAudio?.close()
+    emit(["type": "done", "engine": "sfSpeech"])
     guard !didNotifyFinished else { return }
     didNotifyFinished = true
     onFinished(self)
