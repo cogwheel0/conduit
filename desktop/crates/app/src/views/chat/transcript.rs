@@ -2114,7 +2114,12 @@ mod tests {
             composer: None,
         };
         let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
-        (store, transcript, cx.add_empty_window(), daemon)
+        let cx = cx.add_empty_window();
+        // As the kit's root, which the app's windows have.
+        cx.update(|window, cx| {
+            window.set_rem_size(gpui_kit::component::Theme::global(cx).font_size)
+        });
+        (store, transcript, cx, daemon)
     }
 
     /// [`open_with`], with what the window hears of the chat before that is read, as in the
