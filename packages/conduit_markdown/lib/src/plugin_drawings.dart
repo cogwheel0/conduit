@@ -97,18 +97,28 @@ List<String?> drawnAroundPluginDrawings(
 }
 
 /// [content] without the drawings of [cutAtPluginDrawings]: its words, for a
-/// copy or a preview.
+/// copy. Only the space around a drawing goes with it.
 String withoutPluginDrawings(String content, {bool streaming = false}) {
   final pieces = cutAtPluginDrawings(content, streaming: streaming);
   if (!pieces.contains(null)) return pieces.firstOrNull ?? '';
   return [
-    for (final piece in pieces)
-      if (piece != null) piece.trim(),
+    for (final (index, piece) in pieces.indexed)
+      if (piece != null)
+        _beside(piece, before: index > 0, after: index < pieces.length - 1),
   ].join('\n\n');
 }
 
-/// [withoutPluginDrawings] for a voice, a notification or a shortcut: an answer
-/// that was cut off within a drawing ends before it.
+String _beside(String text, {required bool before, required bool after}) {
+  final begun = before ? text.replaceFirst(_spaceBefore, '') : text;
+  return after ? begun.trimRight() : begun;
+}
+
+/// The blank lines before a text, or the space before its first word on the same
+/// line: never what indents its first line.
+final _spaceBefore = RegExp(r'^(?:(?:[ \t]*\r?\n)+|[ \t]+)');
+
+/// [withoutPluginDrawings] for a voice, a notification, a shortcut, a title or a
+/// preview: an answer that was cut off within a drawing ends before it.
 String spokenAroundPluginDrawings(String content) =>
     withoutPluginDrawings(content, streaming: true);
 
@@ -125,18 +135,24 @@ bool isPluginDrawingPage(Object? embed) {
 /// Whether the last line of [before] is code, in a `<details>` section or in
 /// what the model thinks.
 bool _isQuotedOrCode(String before) {
-  final fences = readFences(before);
+  // A fence that ends in a carriage return closes nothing.
+  final fences = readFences(before.replaceAll('\r\n', '\n'));
   bool isCode(int line) =>
       fences.lines[line] == FencedLine.code ||
       fences.lines[line] == FencedLine.nested ||
       fences.indented.contains(line);
   final lines = before.split('\n');
+  // How many sections are open. One begins with its line: in a sentence its tag
+  // is a word.
+  var depth = 0;
+  for (final (index, line) in lines.indexed) {
+    if (isCode(index)) continue;
+    if (depth > 0 || const DetailsBlockSyntax().pattern.hasMatch(line)) {
+      depth += DetailsBlockSyntax.unclosedDepth([line]);
+    }
+  }
   return isCode(lines.length - 1) ||
-      DetailsBlockSyntax.unclosedDepth([
-            for (final (index, line) in lines.indexed)
-              if (!isCode(index)) line,
-          ]) >
-          0 ||
+      depth > 0 ||
       answerParts(before).last.kind == AnswerPartKind.thinking;
 }
 

@@ -1,6 +1,7 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
+import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
 import 'package:conduit_core/features/chat/services/chat_title_generation.dart';
 import 'package:conduit_core/features/chat/services/chat_transcript_file.dart';
@@ -81,6 +82,12 @@ final _places = <String, String Function(String content)>{
   ),
   'a title': (content) =>
       chatTitleRequest(_chat(content))!.messages.single['content'] as String,
+  'what a realtime voice starts with': (content) =>
+      ((gptLiveHistory([_message(content)]).single['content']! as List).single
+              as Map)['text']
+          as String,
+  'what a realtime voice is told of the chat': (content) =>
+      realtimeChatSnapshot([_message(content)]).single['content']!,
   'the preview of a branch': (content) =>
       ChatBranchGraph.fromEnvelope(_chat(content))
           .siblingsOf('a1')!
@@ -144,7 +151,13 @@ void main() {
   test('an answer cut off within a drawing has its source where nothing may be '
       'lost, and nowhere else', () {
     final cutOff = _answer.substring(0, _answer.indexOf('<svg>'));
-    for (final place in ['Read Aloud', 'a notification']) {
+    for (final place in [
+      'Read Aloud',
+      'a notification',
+      'a title',
+      'the preview of a branch',
+      'what a realtime voice starts with',
+    ]) {
       check(because: place, _places[place]!(cutOff)).equals('Before.');
     }
     check(

@@ -15,7 +15,7 @@ import 'package:conduit_core/sync/pull_sync.dart'
     show PulledChatParseOffload, parsePulledChatWorker;
 import 'package:conduit_core/utils/message_tree_utils.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show withoutPluginDrawings;
+    show spokenAroundPluginDrawings;
 import 'package:dio/dio.dart' show DioException;
 import 'package:meta/meta.dart';
 
@@ -213,7 +213,7 @@ String _previewOf(Object? content, {required bool question}) {
   } else {
     return '';
   }
-  text = question ? shownQuestionText(text) : withoutPluginDrawings(text);
+  text = question ? shownQuestionText(text) : spokenAroundPluginDrawings(text);
   // Read only enough normalized text to distinguish a full preview from a
   // truncated one. Bound each match too: a single word can be megabytes long.
   final preview = StringBuffer();

@@ -1,7 +1,7 @@
 import 'package:conduit_core/utils/looped_chats.dart';
 import 'package:conduit_core/utils/persisted_message_content.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show withoutPluginDrawings;
+    show spokenAroundPluginDrawings;
 
 /// What Open WebUI's title task is asked for when the user generates a title
 /// for a saved chat: its messages and the model to ask.
@@ -60,7 +60,7 @@ ChatTitleRequest? chatTitleRequest(
         {
           'role': message['role'],
           'content': message['role'] == 'assistant'
-              ? withoutPluginDrawings(_messageText(message))
+              ? spokenAroundPluginDrawings(_messageText(message))
               : _messageText(message),
         },
   ];

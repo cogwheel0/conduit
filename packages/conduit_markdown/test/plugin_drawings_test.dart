@@ -37,6 +37,14 @@ void main() {
         '<details><summary>x</summary>\ny\n</details>\n```\na\n```\n',
         null,
       ]),
+      ('one with Windows line ends and code before it', '```\r\na\r\n```\r\n@@@VIZ-START\r\n<p>\r\n@@@VIZ-END', [
+        '```\r\na\r\n```\r\n',
+        null,
+      ]),
+      ('one that names a section in a sentence and in code', 'Use <details> or `<details>`, and </details>.\n\n$_drawing', [
+        'Use <details> or `<details>`, and </details>.\n\n',
+        null,
+      ]),
       ('one with a start that was given up before it', '@@@VIZ-START\n<svg>\nAgain.\n$_drawing', [
         '@@@VIZ-START\n<svg>\nAgain.\n',
         null,
@@ -98,9 +106,13 @@ void main() {
   test('the words are those around the drawings', () {
     expect(
       withoutPluginDrawings('Before.\n\n$_drawing\n\nAfter.\n'),
-      'Before.\n\nAfter.',
+      'Before.\n\nAfter.\n',
     );
     expect(withoutPluginDrawings(_drawing), '');
+    expect(
+      withoutPluginDrawings('    code\n\n$_drawing\n\n    more\n\n$_drawing End.'),
+      '    code\n\n    more\n\nEnd.',
+    );
     expect(withoutPluginDrawings(' As is.\n'), ' As is.\n');
     expect(withoutPluginDrawings('Some @@@VI', streaming: true), 'Some @@@VI');
   });
