@@ -1,7 +1,9 @@
-import 'dart:ui' show Tristate;
+import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/features/settings/pages/core_settings_pages.dart'
+    show nativeSheetDetailOf, settingsClientFor;
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/settings/views/settings_page_view.dart';
@@ -9,12 +11,19 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/settings_pages/settings_pages.dart'
+    as core;
+import 'package:conduit_core/services/settings_service.dart'
+    show AppSettings, appSettingsProvider;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/native_platform_views.dart';
 import '../../support/screen_reader_stops.dart';
 
 part 'settings_page_screen_reader_cases.dart';

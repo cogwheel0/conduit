@@ -144,21 +144,21 @@ class SettingsRow extends StatelessWidget {
     final row = _selectedMark(context, _buildRow(context));
     if (!item.disabled && !inactive) return row;
     // Read-only code still scrolls, and its text can be selected and copied:
-    // its field is not editable, as on the native sheet.
+    // its field is not editable, as on the native sheet, and says so.
     if (item.kind == NativeSheetItemKind.code && !inactive) {
-      return Semantics(
-        enabled: false,
-        child: Opacity(opacity: 0.4, child: row),
-      );
+      return Opacity(opacity: _disabledOpacity, child: row);
     }
     // Waiting on another row's action, or on the page's Done, the row takes
     // no taps; one disabled outright is dimmed and read out as unavailable.
     if (!item.disabled) return IgnorePointer(child: row);
+    // IgnorePointer leaves a keyboard its way in.
+    final still = IgnorePointer(child: ExcludeFocus(child: row));
     return switch (item.kind) {
       // One element, as its field would say that it can be typed in.
       NativeSheetItemKind.textField ||
       NativeSheetItemKind.secureTextField ||
-      NativeSheetItemKind.multilineTextField => Semantics(
+      NativeSheetItemKind.multilineTextField ||
+      NativeSheetItemKind.code => Semantics(
         container: true,
         enabled: false,
         textField: true,
@@ -168,19 +168,22 @@ class SettingsRow extends StatelessWidget {
             : textValue,
         hint: item.subtitle,
         excludeSemantics: true,
-        child: IgnorePointer(
-          child: Opacity(opacity: _disabledOpacity, child: row),
-        ),
+        child: Opacity(opacity: _disabledOpacity, child: still),
       ),
+      NativeSheetItemKind.readOnlyText => Semantics(
+        container: true,
+        enabled: false,
+        child: Opacity(opacity: _disabledOpacity, child: still),
+      ),
+      // The first two say it themselves. No page disables a comparison.
       NativeSheetItemKind.slider ||
       NativeSheetItemKind.appearanceTiles ||
-      NativeSheetItemKind.readOnlyText ||
-      NativeSheetItemKind.code ||
-      NativeSheetItemKind.diffLine => IgnorePointer(
-        child: Opacity(opacity: _disabledOpacity, child: row),
+      NativeSheetItemKind.diffLine => Opacity(
+        opacity: _disabledOpacity,
+        child: still,
       ),
       // It dims itself, and says that it is unavailable.
-      _ => IgnorePointer(child: row),
+      _ => still,
     };
   }
 
@@ -623,7 +626,10 @@ class _SettingsSliderRowState extends State<_SettingsSliderRow> {
     final theme = context.conduitTheme;
     final value = _dragging ?? _committed;
     final divisions = widget.item.divisions;
-    return Padding(
+    // The system's own slider says how far along it is, in percent, and has
+    // no place for the value as written or for a hint.
+    final native = PlatformUiCapabilities.usesNativeIOS26;
+    final row = Padding(
       key: ValueKey<String>('settings-row-${widget.item.id}'),
       padding: const EdgeInsets.fromLTRB(
         Spacing.md,
@@ -634,9 +640,8 @@ class _SettingsSliderRowState extends State<_SettingsSliderRow> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // The slider says all of it, where it isn't the system's own.
+          // The slider says it.
           ExcludeSemantics(
-            excluding: !PlatformUiCapabilities.usesNativeIOS26,
             child: Row(
               children: [
                 Expanded(
@@ -658,7 +663,7 @@ class _SettingsSliderRowState extends State<_SettingsSliderRow> {
           ),
           if (widget.item.subtitle != null)
             ExcludeSemantics(
-              excluding: !PlatformUiCapabilities.usesNativeIOS26,
+              excluding: !native,
               child: Text(
                 widget.item.subtitle!,
                 style: AppTypography.bodySmallStyle.copyWith(
@@ -674,8 +679,10 @@ class _SettingsSliderRowState extends State<_SettingsSliderRow> {
                 min: _min,
                 max: _max,
                 divisions: divisions != null && divisions > 0 ? divisions : null,
-                semanticLabel: widget.item.title,
-                semanticValue: _label(value),
+                semanticLabel: native
+                    ? '${widget.item.title}, ${_label(value)}'
+                    : widget.item.title,
+                semanticValue: native ? null : _label(value),
                 onChanged: (next) => setState(() => _dragging = next),
                 onChangeEnd: (next) {
                   final snapped = _snapped(next);
@@ -687,6 +694,17 @@ class _SettingsSliderRowState extends State<_SettingsSliderRow> {
           ),
         ],
       ),
+    );
+    if (!widget.item.disabled) return row;
+    return Semantics(
+      container: true,
+      enabled: false,
+      slider: true,
+      label: widget.item.title,
+      value: _label(value),
+      hint: widget.item.subtitle,
+      excludeSemantics: true,
+      child: row,
     );
   }
 }
@@ -931,6 +949,7 @@ class _SettingsAppearanceTiles extends StatelessWidget {
               // the tile, whose own semantics it leaves out.
               child: Semantics(
                 button: true,
+                enabled: item.disabled ? false : null,
                 selected: option.id == selectedId,
                 label: option.label,
                 excludeSemantics: true,

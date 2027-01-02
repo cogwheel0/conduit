@@ -103,6 +103,20 @@ void _screenReaderCases() {
             value: 'https://quay.example',
             disabled: true,
           ),
+          NativeSheetItemConfig(
+            id: 'about',
+            title: 'About',
+            kind: NativeSheetItemKind.readOnlyText,
+            value: 'By the water.',
+            disabled: true,
+          ),
+          NativeSheetItemConfig(
+            id: 'source',
+            title: 'Source',
+            kind: NativeSheetItemKind.code,
+            value: 'quay = 1',
+            disabled: true,
+          ),
         ],
       ),
     );
@@ -122,6 +136,9 @@ void _screenReaderCases() {
       'Quay off',
       'Sound off',
       'Address off',
+      'About\nBy the water. off',
+      // Still read, scrolled and copied from.
+      'Source',
     ];
     check(stops()).deepEquals(rows);
 
@@ -133,7 +150,118 @@ void _screenReaderCases() {
       busy: true,
     );
     await tester.pump(const Duration(milliseconds: 100));
-    check(stops().where((stop) => stop == '()')).isEmpty();
+    check(stops().where((stop) => stop.startsWith('()'))).isEmpty();
+    check(stops()).contains('Source off');
     semantics.dispose();
   });
+
+  testWidgets('with Reduce Motion on, the animation speed is one stop that says it '
+      "is unavailable, and a keyboard can't change it", (tester) async {
+    final semantics = tester.ensureSemantics();
+    final container = ProviderContainer(
+      overrides: [
+        appSettingsProvider.overrideWithValue(
+          const AppSettings(reduceMotion: true, animationSpeed: 1.5),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final page = container.read(
+      core.settingsPageProvider(
+        core.SettingsPageRequest(
+          pageId: core.settingsAccessibilityPageId,
+          client: settingsClientFor(defaultTargetPlatform),
+        ),
+      ),
+    )!;
+    final controller = await _pumpPage(tester, nativeSheetDetailOf(page));
+    final speed = androidStops(tester)
+        .where((stop) => stop.label.isEmpty || stop.flagsCollection.isSlider)
+        .single;
+    check(speed.label).equals('Animation Speed');
+    check(speed.value).equals('1.50');
+    check(speed.flagsCollection.isEnabled).equals(Tristate.isFalse);
+    check(speed.hasAction(SemanticsAction.increase)).isFalse();
+    check(speed.hasAction(SemanticsAction.decrease)).isFalse();
+
+    for (var i = 0; i < 12; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+    }
+    check(
+      controller.changes.where((change) => change.$1 == 'animation-speed'),
+    ).isEmpty();
+    semantics.dispose();
+  }, variant: const TargetPlatformVariant({
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+  }));
+
+  testWidgets('looks that can\'t be chosen say so and take no press', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _pumpPage(
+      tester,
+      NativeSheetDetailConfig(
+        id: 'looks',
+        title: 'Looks',
+        items: const [
+          NativeSheetItemConfig(
+            id: 'look',
+            title: 'Look',
+            kind: NativeSheetItemKind.appearanceTiles,
+            value: 'dark',
+            disabled: true,
+            options: [
+              NativeSheetOptionConfig(id: 'light', label: 'Light'),
+              NativeSheetOptionConfig(id: 'dark', label: 'Dark'),
+            ],
+          ),
+        ],
+      ),
+    );
+    final tiles = androidStops(tester).skip(1).toList();
+    check([for (final tile in tiles) tile.label]).deepEquals(['Light', 'Dark']);
+    for (final tile in tiles) {
+      check(tile.flagsCollection.isEnabled).equals(Tristate.isFalse);
+      check(tile.hasAction(SemanticsAction.tap)).isFalse();
+    }
+    semantics.dispose();
+  });
+
+  testWidgets("iOS 26's own slider is named, with its value as written, and "
+      'nothing beside it says that again', (tester) async {
+    stubNativePlatformViews();
+    PlatformUiCapabilities.debugNativeIOS26Override = true;
+    addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+    final semantics = tester.ensureSemantics();
+    await _pumpPage(
+      tester,
+      NativeSheetDetailConfig(
+        id: 'voice',
+        title: 'Voice',
+        items: const [
+          NativeSheetItemConfig(
+            id: 'speed',
+            title: 'Speed',
+            subtitle: 'How fast it reads.',
+            kind: NativeSheetItemKind.slider,
+            value: 2,
+            min: 0,
+            max: 5,
+          ),
+        ],
+      ),
+    );
+    check(
+      tester.widget<CNSlider>(find.byType(CNSlider)).semanticLabel,
+    ).equals('Speed, 2.00');
+    // The slider has no place for it, so it stays.
+    check(find.bySemanticsLabel('How fast it reads.').evaluate()).length.equals(1);
+    check(find.bySemanticsLabel(RegExp('^Speed\\s*(2.00)?\$')).evaluate()).isEmpty();
+    semantics.dispose();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }
