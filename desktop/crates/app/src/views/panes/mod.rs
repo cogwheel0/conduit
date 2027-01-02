@@ -152,7 +152,7 @@ impl AreaPane {
                 None => vec![],
             });
         });
-        channels::asks_about_words(&stores, cx);
+        channels::asks_about_words(&stores, window, cx);
         let terminals_account = stores.accounts.read(cx).active().map(|a| a.id.clone());
         let terminals_session = InSession::now(&stores.accounts, cx);
         Self {

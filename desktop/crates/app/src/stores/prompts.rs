@@ -209,7 +209,7 @@ impl PromptsStore {
 /// Says a refusal that no page does. Quit asks about what was refused.
 pub fn wire(stores: &Stores, cx: &mut App) {
     let (holds, forgets) = (stores.prompts.clone(), stores.prompts.clone());
-    unsaved::asks_in_charge(
+    unsaved::asks_in_open_web_ui(
         "refused-prompts",
         &stores.accounts,
         move |cx| holds.read(cx).unsaved.values().any(|u| u.refused),

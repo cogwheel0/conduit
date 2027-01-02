@@ -125,7 +125,7 @@ impl ChatStore {
 
     /// Whether the account it was opened for is still in charge.
     pub fn same_account(&self, cx: &App) -> bool {
-        self.account() == AccountMark::now(cx)
+        (cx.try_global::<HeldEdits>()).map_or(self.held_epoch == 0, |h| h.takes(self.held_epoch))
     }
 
     /// The account it was opened for.

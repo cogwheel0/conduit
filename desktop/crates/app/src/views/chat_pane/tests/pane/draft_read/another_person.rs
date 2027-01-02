@@ -374,3 +374,46 @@ fn another_person_is_noticed_though_the_first_list_failed(cx: &mut TestAppContex
     let query = (stores.chat_list).read_with(vcx, |c, _| c.query().to_string());
     assert_eq!(query, "");
 }
+
+/// Somebody else signs in between, whose stored drafts are others: an open edit waits, and is
+/// open again once who typed it is back, also where their drafts are read after that.
+#[gpui_kit::test]
+fn an_open_edit_is_there_again_for_who_typed_it(cx: &mut TestAppContext) {
+    use crate::stores::accounts::tests::{account, list};
+
+    let (daemon, stores, pane, vcx) = bench(cx);
+    let accounts = two_accounts(&daemon);
+    accounts.lock().unwrap().in_charge = "a".into();
+    let signs_in = |word: &str, name: &str, kept: &str, vcx: &mut VisualTestContext| {
+        accounts.lock().unwrap().kept_in = Some(kept.into());
+        let now = conduit_protocol::AccountList {
+            in_charge: word.into(),
+            ..list(vec![account("a", name, true, true)])
+        };
+        daemon.returns::<methods::AccountsList>(now.clone());
+        stores.accounts.update(vcx, |a, cx| a.adopt(now, cx));
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        vcx.run_until_parked();
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+    };
+    let edit = |vcx: &mut VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            let store = p.chat.as_ref().expect("the chat").store.read(cx);
+            store.question_edit().map(|edit| edit.1.to_string())
+        })
+    };
+    // After somebody else, so that the name tells who it is.
+    signs_in("zero", "Robin", "robins", vcx);
+    signs_in("one", "Avery", "first", vcx);
+    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+    for text in ["When does it cool?", "When does kiln B cool?"] {
+        store.update(vcx, |s, cx| s.set_question_edit("u1", text.into(), cx));
+    }
+    drop(store);
+    signs_in("two", "Blake", "second", vcx);
+    assert_eq!(edit(vcx), None, "Blake's");
+    signs_in("three", "Avery", "first", vcx);
+    assert_eq!(edit(vcx).as_deref(), Some("When does kiln B cool?"));
+}

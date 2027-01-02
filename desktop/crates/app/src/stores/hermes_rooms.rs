@@ -118,7 +118,7 @@ pub struct HermesRoomsStore {
     /// Who was signed in to each account last, once known.
     people: HashMap<String, Typist>,
     /// What a person typed who may have gone.
-    put_by: Option<(Typist, HashMap<RoomKey, String>)>,
+    put_by: HashMap<Typist, HashMap<RoomKey, String>>,
     /// Rooms whose field takes back what couldn't be handed to the daemon: it is in
     /// [`Self::drafts`] by now.
     given_back: HashSet<RoomKey>,
@@ -205,13 +205,14 @@ impl HermesRoomsStore {
 
     /// Whether words typed in a room wait, of account `scope` or of anybody.
     pub fn has_drafts(&self, scope: Option<&str>, cx: &App) -> bool {
-        (self.drafts.keys()).any(|key| is_of(key.account.as_deref(), scope, cx))
+        let put_by = self.put_by.values().flat_map(|drafts| drafts.keys());
+        (self.drafts.keys().chain(put_by)).any(|key| is_of(key.account.as_deref(), scope, cx))
     }
 
     /// `account` was signed out of, or every one.
     pub fn forget_drafts(&mut self, account: Option<&str>) {
         (self.drafts).retain(|key, _| !goes_with(key.account.as_deref(), account));
-        self.put_by = None;
+        (self.put_by).retain(|by, _| !goes_with(by.scope.as_deref(), account));
     }
 
     /// What was typed in an account goes with it, or with the person: somebody else is signed
@@ -223,23 +224,23 @@ impl HermesRoomsStore {
                 // Put by until it is known who came.
                 let its = |key: &RoomKey| key.account.as_ref() == Some(&account);
                 let gone: HashMap<_, _> = self.drafts.extract_if(|key, _| its(key)).collect();
-                if let Some(was) = was.filter(|was| was.person.is_some()) {
-                    self.put_by = Some((was, gone));
+                if let Some(was) = was.filter(|was| was.person.is_some() && !gone.is_empty()) {
+                    self.put_by.insert(was, gone);
                 }
             }
-            if now.person.is_some()
-                && let Some((_, theirs)) = self
-                    .put_by
-                    .take_if(|(by, _)| by.scope == now.scope)
+            if now.person.is_some() {
+                let of_it = self.put_by.extract_if(|by, _| by.scope == now.scope);
+                let theirs = of_it
                     .filter(|(by, _)| by == now)
-            {
-                for (key, words) in theirs {
+                    .flat_map(|(_, drafts)| drafts);
+                for (key, words) in theirs.collect::<Vec<_>>() {
                     self.drafts.entry(key).or_insert(words);
                 }
             }
         }
         let listed = |account: &String| listed.contains(account);
         (self.drafts).retain(|key, _| key.account.as_ref().is_none_or(listed));
+        (self.put_by).retain(|by, _| by.scope.as_ref().is_none_or(listed));
     }
 
     /// `words` were never handed to the daemon: they go back to `key`'s field, before

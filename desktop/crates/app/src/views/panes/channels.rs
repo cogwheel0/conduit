@@ -96,6 +96,7 @@ fn close(pane: &mut AreaPane, cx: &mut Context<AreaPane>) {
 
 /// Channel `id` of `account` was left or deleted: what was written in it goes along.
 pub fn forget(account: Option<String>, id: &str, cx: &mut App) {
+    kept_edits::forget_channel(account.as_deref(), id, cx);
     let view = cx
         .try_global::<crate::AppState>()
         .and_then(|s| s.main_view.clone());
@@ -121,7 +122,8 @@ pub fn keep_before_leaving(
 
 /// Quit asks about what is being edited in the channels and typed in Hermes's rooms. The
 /// edits go on in the next window.
-pub fn asks_about_words(stores: &Stores, cx: &mut Context<AreaPane>) {
+pub fn asks_about_words(stores: &Stores, window: &Window, cx: &mut Context<AreaPane>) {
+    kept_edits::page_opens(window.window_handle(), cx);
     let (pane, rooms) = (cx.entity().downgrade(), stores.hermes_rooms.clone());
     // Whose the accounts are now: the next list can name somebody else already.
     let accounts = stores.accounts.read(cx);
@@ -142,7 +144,8 @@ pub fn asks_about_words(stores: &Stores, cx: &mut Context<AreaPane>) {
     };
     unsaved::asks_in("areas", holds, forgets, cx);
     unsaved::keeps_itself("channels", kept_edits::moves, cx);
-    cx.on_release(|pane, cx| kept_edits::window_goes(pane, cx))
+    let id = cx.entity_id();
+    cx.on_release(move |pane, cx| kept_edits::page_goes(id, pane, cx))
         .detach();
 }
 

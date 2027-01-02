@@ -158,7 +158,7 @@ impl ChatsPane {
             weak.upgrade()
                 .is_some_and(|pane| pane.read(cx).prompt_typed(cx))
         };
-        unsaved::asks_in_charge("model-prompt", &stores.accounts, holds, |_| (), cx);
+        unsaved::asks_in_open_web_ui("model-prompt", &stores.accounts, holds, |_| (), cx);
         let mut this = Self {
             stores,
             tool_sign_ins,

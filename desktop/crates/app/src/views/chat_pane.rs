@@ -530,6 +530,9 @@ impl ChatPane {
                     // Somebody else can have signed in to it.
                     let typist = Typist::now(accounts.read(cx), cx);
                     crate::stores::chat::held_edits_follow(typist, cx);
+                    if let Some(chat) = &this.chat {
+                        chat.store.update(cx, |s, cx| s.meet_held_edits(cx));
+                    }
                 } else {
                     this.start_over_for(active, cx);
                 }
@@ -1601,7 +1604,8 @@ impl ChatPane {
         self.chat_on_screen = false;
         self.call_waits = None;
         let typist = Typist::now(self.stores.accounts.read(cx), cx);
-        if !crate::stores::chat::held_edits_follow(typist, cx) {
+        // Stored drafts that are others don't tell whose the open edits are: the typist does.
+        if !crate::stores::chat::held_edits_follow(typist, cx) && active != self.account {
             crate::stores::chat::forget_held_edits(cx);
         }
         self.account = active;

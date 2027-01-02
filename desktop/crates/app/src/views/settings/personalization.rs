@@ -36,6 +36,8 @@ use crate::views::not_loaded::{Unread, unread_section};
 
 use super::controls::{self, Choice, popup};
 
+mod typed;
+
 /// Where the system prompt is kept ([`unsaved::keep`]).
 const PROMPT: &str = "system-prompt";
 
@@ -47,6 +49,7 @@ pub struct MemoryEditor {
     /// The server refused what it holds.
     pub failed: bool,
     pub opened_with: String,
+    opened_path: String,
 }
 
 pub struct PersonalizationPane {
@@ -63,6 +66,8 @@ pub struct PersonalizationPane {
     pub image_model: Entity<InputState>,
     /// The image model field holds the loaded settings' value.
     image_filled: bool,
+    /// The one a save that is out has.
+    image_sent: Option<String>,
     pub memory_input: Entity<TextareaState>,
     pub memory_path: Entity<InputState>,
     pub editor: Option<MemoryEditor>,
@@ -189,7 +194,7 @@ impl PersonalizationPane {
             |this: &mut Self, _, window, cx| this.follow_typist(window, cx),
         )
         .detach();
-        let typist = Typist::now(stores.accounts.read(cx), cx);
+        let typist = Typist::in_open_web_ui(stores.accounts.read(cx), cx);
         let weak = cx.entity().downgrade();
         let holds = move |scope: Option<&str>, cx: &App| {
             weak.upgrade().is_some_and(|pane| {
@@ -222,6 +227,7 @@ impl PersonalizationPane {
             memory_path,
             editor: None,
             image_filled: false,
+            image_sent: None,
             prompt_note: None,
             librechat: None,
         };
@@ -231,10 +237,6 @@ impl PersonalizationPane {
         this
     }
 
-    fn prompt_typed(&self, cx: &App) -> bool {
-        self.system_prompt.read(cx).value() != self.stored_prompt.as_str()
-    }
-
     /// Somebody else can sign in to the same account while Settings is open: nothing that was
     /// typed or read for the one before stays.
     fn follow_typist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -242,7 +244,7 @@ impl PersonalizationPane {
         if accounts.known_scope().is_none() {
             return;
         }
-        let now = Typist::now(accounts, cx);
+        let now = Typist::in_open_web_ui(accounts, cx);
         if !self.typist.is_another(&now) {
             // Known by now: what was kept for them is theirs again.
             if self.typist != now && now.person.is_some() {
@@ -266,35 +268,6 @@ impl PersonalizationPane {
         (self.system_prompt).update(cx, |s, cx| s.set_value("", window, cx));
         self.take_prompt(window, cx);
         self.read_account(window, cx);
-    }
-
-    fn take_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some([typed, stored]) = unsaved::take(&self.typist, PROMPT, cx).as_deref() {
-            self.stored_prompt = stored.clone();
-            (self.system_prompt).update(cx, |s, cx| s.set_value(typed, window, cx));
-        }
-    }
-
-    /// The memory editor holds other words than it opened with.
-    fn memory_typed(&self, cx: &App) -> bool {
-        (self.editor.as_ref()).is_some_and(|editor| {
-            editor.failed || editor.opened_with != *self.memory_input.read(cx).value()
-        })
-    }
-
-    fn image_typed(&self, cx: &App) -> bool {
-        let settings = self.stores.app_settings.read(cx).settings();
-        let saved = settings.open_router_image_generation_model.as_deref();
-        self.image_filled && forms::text(&self.image_model, cx) != saved.unwrap_or_default().trim()
-    }
-
-    /// Settings closes, or is somebody else's now.
-    fn keep_prompt(&self, cx: &mut App) {
-        if self.prompt_typed(cx) {
-            let typed = self.system_prompt.read(cx).value().to_string();
-            let words = vec![typed, self.stored_prompt.clone()];
-            unsaved::keep(self.typist.clone(), PROMPT, words, cx);
-        }
     }
 
     fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
@@ -402,29 +375,6 @@ impl PersonalizationPane {
             .update(cx, |s, cx| s.set(patch, cx));
     }
 
-    pub fn save_image_model(&mut self, cx: &mut Context<Self>) {
-        let model = forms::text(&self.image_model, cx);
-        // Before the settings are in, an empty field is no choice: nothing
-        // is cleared.
-        if model.is_empty() && !self.stores.app_settings.read(cx).loaded {
-            return;
-        }
-        let patch = if model.is_empty() {
-            AppSettingsPatch {
-                clear: vec!["openRouterImageGenerationModel".into()],
-                ..Default::default()
-            }
-        } else {
-            AppSettingsPatch {
-                open_router_image_generation_model: Some(model),
-                ..Default::default()
-            }
-        };
-        self.stores
-            .app_settings
-            .update(cx, |s, cx| s.set(patch, cx));
-    }
-
     pub fn save_system_prompt(&mut self, cx: &mut Context<Self>) {
         let prompt = self.system_prompt.read(cx).value().to_string();
         // The store has them from here on, also if they are refused.
@@ -516,6 +466,7 @@ impl PersonalizationPane {
             kind: edit.r#type.unwrap_or_else(|| "user".into()),
             failed,
             opened_with: edit.content.clone(),
+            opened_path: edit.path.clone().unwrap_or_default(),
         });
         self.memory_input
             .update(cx, |s, cx| s.set_value(edit.content, window, cx));

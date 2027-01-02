@@ -186,7 +186,7 @@ pub(crate) fn beside_a_sheet(account: Option<&str>, cx: &App) -> bool {
     in_workspace(account, cx) || unsaved::any(account, cx)
 }
 
-fn in_workspace(account: Option<&str>, cx: &App) -> bool {
+pub(crate) fn in_workspace(account: Option<&str>, cx: &App) -> bool {
     let Some(kept) = cx.try_global::<Kept>() else {
         return false;
     };

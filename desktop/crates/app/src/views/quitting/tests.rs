@@ -26,6 +26,8 @@ use crate::views::settings::personalization::PersonalizationPane;
 use crate::views::sheet::{SheetBody, bench::bench};
 use crate::views::workspace::kept;
 
+mod back_again;
+
 fn start(cx: &mut TestAppContext) -> (FakeDaemon, Stores, &mut VisualTestContext) {
     let (daemon, stores, vcx) = bench(cx);
     vcx.update(|window, cx| {
@@ -93,7 +95,7 @@ fn answers(yes: bool, vcx: &mut VisualTestContext) -> usize {
 fn quits(yes: bool, vcx: &mut VisualTestContext) -> (usize, bool) {
     let went = Rc::new(Cell::new(false));
     let done = went.clone();
-    vcx.update(|_, cx| quit_to(false, Rc::new(move |_| done.set(true)), cx));
+    vcx.update(|_, cx| quit_to(Rc::new(move |_| done.set(true)), cx));
     let mut asked = 0;
     for _ in 0..3 {
         asked += answers(yes, vcx);

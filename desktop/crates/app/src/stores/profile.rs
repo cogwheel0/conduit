@@ -524,7 +524,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
             p.let_go_rows();
         })
     };
-    unsaved::asks_in_charge("refused-profile", &stores.accounts, refused, forgets, cx);
+    unsaved::asks_in_open_web_ui("refused-profile", &stores.accounts, refused, forgets, cx);
     let toasts = stores.toasts.clone();
     cx.subscribe(&stores.profile, move |s, answered: &ProfileAnswered, cx| {
         let store = s.read(cx);

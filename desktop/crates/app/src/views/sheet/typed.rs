@@ -60,22 +60,31 @@ pub(super) fn goes_with_its_window(cx: &mut App) {
 }
 
 /// The `words` of a sheet that closes as its account goes ([`super::close_with_account`]),
-/// or with its window, stay for who typed them, under the name that comes with them. Comes
-/// before that one, or the sheet is gone by then.
+/// or with its window, stay for who typed them, at `place`; with nothing typed, it `fills` in
+/// what waited there for somebody who wasn't known as it opened. Comes before that one, or
+/// the sheet is gone by then.
 pub fn keep_with_account<V: 'static>(
     stores: &Stores,
+    place: String,
+    window: &mut Window,
     cx: &mut Context<V>,
-    words: impl Fn(&V, &App) -> Option<(String, Vec<String>)> + 'static,
+    words: impl Fn(&V, &App) -> Option<Vec<String>> + 'static,
+    fills: impl Fn(&mut V, &[String], &mut Window, &mut Context<V>) + 'static,
 ) -> Subscription {
-    let typist = Typist::now(stores.accounts.read(cx), cx);
+    let accounts = stores.accounts.read(cx);
+    let (opened, typist) = (
+        accounts.scope_in_session(),
+        Typist::in_open_web_ui(accounts, cx),
+    );
     // Somebody not known yet as it opens is by the time it goes.
     let known = Rc::new(RefCell::new(typist.clone()));
     let words = Rc::new(words);
     let (body, of, held) = (cx.entity().downgrade(), known.clone(), words.clone());
+    let at = place.clone();
     cx.default_global::<Keeps>().0 = Some(Rc::new(move |cx: &mut App| {
         let words = body.upgrade().and_then(|b| held(b.read(cx), cx));
-        if let Some((place, words)) = words {
-            unsaved::keep(of.borrow().clone(), &place, words, cx);
+        if let Some(words) = words {
+            unsaved::keep(of.borrow().clone(), &at, words, cx);
         }
     }));
     let (body, of, held) = (cx.entity().downgrade(), typist.clone(), words.clone());
@@ -83,27 +92,38 @@ pub fn keep_with_account<V: 'static>(
         let words = || body.upgrade().and_then(|b| held(b.read(cx), cx));
         is_of(of.scope.as_deref(), scope, cx) && words().is_some()
     };
-    let of = typist.clone();
+    let of = typist;
     let forgets = move |account: Option<&str>, cx: &mut App| {
         if goes_with(of.scope.as_deref(), account) {
             ended(cx);
         }
     };
     unsaved::asks_in("sheet", holds, forgets, cx);
-    cx.observe(&stores.accounts, move |body, accounts, cx| {
-        let now = Typist::now(accounts.read(cx), cx);
-        if now.person.is_some() && !known.borrow().is_another(&now) {
-            known.replace(now);
-        }
-        if !accounts.read(cx).is_another(&typist.scope)
-            || cx.default_global::<Keeps>().0.take().is_none()
-        {
-            return;
-        }
-        if let Some((place, words)) = words(body, cx) {
-            unsaved::keep(known.borrow().clone(), &place, words, cx);
-        }
-    })
+    cx.observe_in(
+        &stores.accounts,
+        window,
+        move |body, accounts, window, cx| {
+            let now = Typist::in_open_web_ui(accounts.read(cx), cx);
+            let was = known.borrow().clone();
+            if now.person.is_some() && !was.is_another(&now) {
+                known.replace(now.clone());
+                if was != now
+                    && words(body, cx).is_none()
+                    && let Some(kept) = unsaved::take(&now, &place, cx)
+                {
+                    fills(body, &kept, window, cx);
+                }
+            }
+            if !accounts.read(cx).is_another(&opened)
+                || cx.default_global::<Keeps>().0.take().is_none()
+            {
+                return;
+            }
+            if let Some(words) = words(body, cx) {
+                unsaved::keep(known.borrow().clone(), &place, words, cx);
+            }
+        },
+    )
 }
 
 /// Whether the sheet down now can't go: a save of it is on its way, or it asks something.

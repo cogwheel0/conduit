@@ -76,6 +76,11 @@ impl Typist {
         Self::of(active, accounts.active().and_then(person))
     }
 
+    /// Who has the chats, and [`Self::in_open_web_ui`]: with LibreChat in charge they are two.
+    pub fn both(accounts: &AccountsStore, cx: &App) -> [Self; 2] {
+        [Self::now(accounts, cx), Self::in_open_web_ui(accounts, cx)]
+    }
+
     /// Nothing of one is the other's. A person not known yet is nobody else, but for one
     /// that came by another sign-in, before or after.
     pub fn is_another(&self, now: &Self) -> bool {

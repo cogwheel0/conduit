@@ -13,6 +13,10 @@ pub struct WaitingEdit {
 }
 
 impl WaitingEdit {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
     pub fn of(id: String, in_thread: bool, text: String) -> Self {
         Self {
             id,

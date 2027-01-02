@@ -184,7 +184,7 @@ impl ProfilePane {
             weak.upgrade()
                 .is_some_and(|pane| pane.read(cx).is_typed(cx))
         };
-        unsaved::asks_in_charge("profile-page", &this.stores.accounts, holds, |_| (), cx);
+        unsaved::asks_in_open_web_ui("profile-page", &this.stores.accounts, holds, |_| (), cx);
         this.follow_saves(window, cx);
         this.refresh(window, cx);
         this.refresh_variables(window, cx);
@@ -312,7 +312,7 @@ impl ProfilePane {
         .detach();
     }
 
-    /// Whether the details or the variables are others than the server has, and not on their
+    /// Whether the details, the status or the variables are others than the server has, and not on their
     /// way.
     fn is_typed(&self, cx: &App) -> bool {
         let now = details(&self.typed(cx));
@@ -323,7 +323,12 @@ impl ProfilePane {
             .kept
             .as_ref()
             .filter(|_| !self.variables.busy);
-        details || kept.is_some_and(|kept| *kept != self.typed_variables(cx))
+        let status = self.profile.as_ref().filter(|p| p.status_editable);
+        let status = status.is_some_and(|p| {
+            let shown = |text: &Option<String>| text.clone().unwrap_or_default();
+            self.typed_status(cx) != (shown(&p.status_emoji), shown(&p.status_message))
+        });
+        details || status || kept.is_some_and(|kept| *kept != self.typed_variables(cx))
     }
 
     /// What the details fields hold now.
@@ -1103,6 +1108,8 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(message(vcx), "Weeding", "the details save replaced it");
+        let is_typed = |vcx: &mut VisualTestContext| view.read_with(vcx, |p, cx| p.is_typed(cx));
+        assert!(is_typed(vcx), "Quit asks about it");
 
         let held = daemon.hold::<methods::ProfileSetStatus>();
         view.update_in(vcx, |p, window, cx| {
@@ -1116,6 +1123,12 @@ mod tests {
         held.release();
         vcx.run_until_parked();
         assert_eq!(message(vcx), "Watering the beans");
+        assert!(is_typed(vcx));
+        view.update_in(vcx, |p, window, cx| {
+            p.status_message
+                .update(cx, |i, cx| i.set_value("Watering", window, cx));
+        });
+        assert!(!is_typed(vcx), "as it is set");
     }
 
     #[gpui_kit::test]

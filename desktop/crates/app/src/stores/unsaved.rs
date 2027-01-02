@@ -128,8 +128,9 @@ pub fn asks_in(
     places.insert(place, Place { holds, forgets });
 }
 
-/// [`asks_in`] for a place that only ever holds what the account in charge has.
-pub fn asks_in_charge(
+/// [`asks_in`] for a place that only ever holds what the Open WebUI account in use has, as
+/// Settings' pages do, whoever has the chats.
+pub fn asks_in_open_web_ui(
     place: &'static str,
     accounts: &Entity<AccountsStore>,
     holds: impl Fn(&App) -> bool + 'static,
@@ -138,8 +139,8 @@ pub fn asks_in_charge(
 ) {
     let accounts = accounts.clone();
     let its = move |account: Option<&str>, cx: &App| {
-        let now = accounts.read(cx).scope_in_session();
-        account.is_none_or(|a| now.is_some_and(|now| account_id(&now) == account_id(a)))
+        let now = accounts.read(cx).active_in_session();
+        account.is_none_or(|account| now.as_deref() == Some(account))
     };
     let of = its.clone();
     let holds = move |account: Option<&str>, cx: &App| of(account, cx) && holds(cx);
@@ -162,6 +163,24 @@ pub fn any(scope: Option<&str>, cx: &App) -> bool {
     };
     (unsaved.words.keys()).any(|(typist, _)| is_of(typist.scope.as_deref(), scope, cx))
         || (unsaved.places.values()).any(|place| (place.holds)(scope, cx))
+}
+
+/// What is typed and not saved, by anybody who is still there: each by where it is, and the
+/// edits in chats with their words. For telling whether there is more since.
+pub fn all(cx: &App) -> HashSet<Vec<String>> {
+    let edits = super::chat::typed_edits(None, cx)
+        .into_iter()
+        .map(Vec::from);
+    let Some(unsaved) = cx.try_global::<Unsaved>() else {
+        return edits.collect();
+    };
+    let kept = unsaved.words.iter().map(|((_, place), words)| {
+        let place = std::iter::once(place.clone());
+        place.chain(words.iter().cloned()).collect()
+    });
+    let places = (unsaved.places.iter()).filter(|(_, place)| (place.holds)(None, cx));
+    let places = places.map(|(name, _)| vec![name.to_string()]);
+    edits.chain(kept).chain(places).collect()
 }
 
 /// The account a scope is of, as the accounts' list and [`super::accounts::AccountChange`]

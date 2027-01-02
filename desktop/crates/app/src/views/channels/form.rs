@@ -77,8 +77,9 @@ impl ChannelForm {
             let text = c.description.clone().unwrap_or_default();
             description.update(cx, |s, cx| s.set_value(&text, window, cx));
         }
-        let typist = Typist::now(stores.accounts.read(cx), cx);
-        if let Some([n, d]) = unsaved::take(&typist, &place(channel.as_ref()), cx).as_deref() {
+        let typist = Typist::in_open_web_ui(stores.accounts.read(cx), cx);
+        let place = place(channel.as_ref());
+        if let Some([n, d]) = unsaved::take(&typist, &place, cx).as_deref() {
             name.update(cx, |s, cx| s.set_value(n, window, cx));
             description.update(cx, |s, cx| s.set_value(d, window, cx));
         }
@@ -99,10 +100,21 @@ impl ChannelForm {
         let subscriptions = vec![
             cx.subscribe_in(&name, window, on_input),
             cx.subscribe_in(&description, window, on_input),
-            sheet::keep_with_account(&stores, cx, |s: &Self, cx| {
-                let words = [&s.name, &s.description].map(|f| f.read(cx).value().to_string());
-                (s.unsaved(cx) && !s.saving).then(|| (place(s.channel.as_ref()), words.into()))
-            }),
+            sheet::keep_with_account(
+                &stores,
+                place,
+                window,
+                cx,
+                |s: &Self, cx| {
+                    let words = [&s.name, &s.description].map(|f| f.read(cx).value().to_string());
+                    (s.unsaved(cx) && !s.saving).then(|| words.into())
+                },
+                |s, kept, window, cx| {
+                    for (field, text) in [&s.name, &s.description].into_iter().zip(kept) {
+                        field.update(cx, |f, cx| f.set_value(text, window, cx));
+                    }
+                },
+            ),
             sheet::close_with_account(&stores, cx),
         ];
         Self {

@@ -63,14 +63,25 @@ impl NewCalendarSheet {
                 _ => {}
             },
         )];
-        let typist = Typist::now(stores.accounts.read(cx), cx);
+        let typist = Typist::in_open_web_ui(stores.accounts.read(cx), cx);
         if let Some([kept]) = unsaved::take(&typist, PLACE, cx).as_deref() {
             name.update(cx, |s, cx| s.set_value(kept, window, cx));
         }
-        subscriptions.push(sheet::keep_with_account(&stores, cx, |s: &Self, cx| {
-            (s.unsaved(cx) && !s.saving)
-                .then(|| (PLACE.into(), vec![s.name.read(cx).value().to_string()]))
-        }));
+        subscriptions.push(sheet::keep_with_account(
+            &stores,
+            PLACE.into(),
+            window,
+            cx,
+            |s: &Self, cx| {
+                let name = || vec![s.name.read(cx).value().to_string()];
+                (s.unsaved(cx) && !s.saving).then(name)
+            },
+            |s, kept, window, cx| {
+                if let [name] = kept {
+                    s.set_name(name, window, cx);
+                }
+            },
+        ));
         // Made for the account it opened under, never the next one's.
         subscriptions.push(sheet::close_with_account(&stores, cx));
         name.update(cx, |s, cx| s.focus(window, cx));
@@ -90,6 +101,11 @@ impl NewCalendarSheet {
         let value = name.to_string();
         self.name.update(cx, |s, cx| s.set_value(value, window, cx));
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn typed_name(&self, cx: &App) -> String {
+        self.name.read(cx).value().to_string()
     }
 
     pub fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
