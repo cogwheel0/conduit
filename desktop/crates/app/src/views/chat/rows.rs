@@ -2059,8 +2059,7 @@ impl AssistantRow {
                 Some(group) => Some(self.section_group(group, &run, window, cx)),
                 None => self.render_block(i, n, block, window, cx),
             };
-            let activity = is_activity(block.kind) && !super::visualization::row::drawn_in(block);
-            parts.extend(el.map(|el| (activity, el)));
+            parts.extend(el.map(|el| (draws_as_activity(block), el)));
         }
         let mut body: Vec<AnyElement> = group_activity(parts);
         // A comparison's columns are built once the row's own actions are,
@@ -3604,6 +3603,12 @@ fn is_activity(kind: MessageBlockKind) -> bool {
     )
 }
 
+/// Whether `block` stands among the activity lines: one that draws a
+/// visualization doesn't.
+fn draws_as_activity(block: &conduit_protocol::MessageBlockDto) -> bool {
+    is_activity(block.kind) && !super::visualization::row::drawn_in(block)
+}
+
 /// The runs of `flags` (start, end, value): consecutive equal flags.
 fn runs(flags: &[bool]) -> Vec<(usize, usize, bool)> {
     let mut out: Vec<(usize, usize, bool)> = vec![];
@@ -4272,6 +4277,7 @@ pub mod rhythm {
 
 pub mod again;
 mod hover;
+pub(super) mod parts;
 pub mod queued;
 mod row_view;
 
