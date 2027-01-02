@@ -52,7 +52,7 @@ fn an_answer_is_pressed_once(cx: &mut TestAppContext) {
 }
 
 /// Until the chat's own list of models is there, no message can go: the buttons rest, and a
-/// press puts nothing into the message box either.
+/// click leaves the message box as it is, with the keyboard in it.
 #[gpui_kit::test]
 fn the_buttons_rest_until_a_message_can_go(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
@@ -64,21 +64,68 @@ fn the_buttons_rest_until_a_message_can_go(cx: &mut TestAppContext) {
         p.composer_store.update(cx, |c, cx| c.reconnected(cx))
     });
     draw(vcx);
+    vcx.update(|window, _| window.activate_window());
+    pane.update_in(vcx, |p, window, cx| p.focus_composer(window, cx));
+    draw(vcx);
+    // What the message box has once the button was clicked and something typed.
     let press = |vcx: &mut VisualTestContext| {
         let low = vcx.debug_bounds("answer-a1-1-button").expect("Low");
         vcx.simulate_click(low.center(), gpui_kit::Modifiers::none());
-        vcx.run_until_parked();
+        draw(vcx);
+        vcx.simulate_input("?");
         pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx))
     };
-    assert_eq!(press(vcx), "");
+    assert_eq!(press(vcx), "?");
     assert!(daemon.calls::<methods::TurnsSend>().is_empty());
 
     listing.release();
     draw(vcx);
-    assert_eq!(press(vcx), "");
+    assert_eq!(press(vcx), "??");
     let sent = daemon.calls::<methods::TurnsSend>();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["text"], "Low");
+}
+
+/// Pressed with Space, a button goes with its press: the keyboard is in the message box
+/// then. It stays there where the message is refused, and the buttons are there again.
+#[gpui_kit::test]
+fn the_message_box_has_the_keyboard_after_space(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsGet>(asks(json!({"options": ["High", "Low"]}), &[]));
+    daemon.on::<methods::TurnsSend>(|_| Err(conduit_daemon::protocol::error("server.error", "no")));
+    stores.navigation.update(vcx, |n, cx| n.open("a", cx));
+    vcx.update(|window, cx| {
+        window.activate_window();
+        cx.set_global(conduit_components::views::focus::KeyboardAccess { all_controls: true });
+    });
+    draw(vcx);
+    let low = vcx
+        .debug_bounds("answer-a1-1-button")
+        .expect("Low")
+        .center();
+    let on_it = (0..60).any(|_| {
+        vcx.update(|window, cx| window.focus_next(cx));
+        draw(vcx);
+        (vcx.debug_bounds("focus-ring")).is_some_and(|ring| ring.contains(&low))
+    });
+    assert!(on_it, "Tab never reached it");
+    let sending = daemon.hold::<methods::TurnsSend>();
+    vcx.simulate_keystrokes("space");
+    vcx.simulate_event(gpui_kit::KeyUpEvent {
+        keystroke: gpui_kit::Keystroke::parse("space").unwrap(),
+    });
+    draw(vcx);
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1);
+    assert!(vcx.debug_bounds("answer-a1-1-button").is_none());
+    let types = |words: &str, vcx: &mut VisualTestContext| {
+        vcx.simulate_input(words);
+        pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx))
+    };
+    assert_eq!(types("Which", vcx), "Which");
+    sending.release();
+    draw(vcx);
+    assert!(vcx.debug_bounds("answer-a1-1-button").is_some(), "refused");
+    assert_eq!(types(" one?", vcx), "Which one?");
 }
 
 /// Yes and No without options; none under an answer that a message follows, nor

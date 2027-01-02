@@ -219,12 +219,6 @@ impl RowHost {
             .is_some_and(|c| c.read(cx).options.notes)
     }
 
-    /// No message can go yet, as the composer says ([`RowFlags::awaits_models`]).
-    pub fn awaits_models(&self, cx: &App) -> bool {
-        (self.composer.as_ref().and_then(WeakEntity::upgrade))
-            .is_some_and(|c| !c.read(cx).can_name_model())
-    }
-
     /// The chat talks to a coding agent (the composer's
     /// `ComposerOptions.agentChat`).
     pub fn agent_chat(&self, cx: &App) -> bool {
@@ -2466,6 +2460,7 @@ impl AssistantRow {
             .children(column_actions)
             .children(waiting_slot)
             .when_some(follow_ups, |d, offered| {
+                let ring = offered.ring_room();
                 let list = div()
                     .relative()
                     .opacity(open)
@@ -2501,11 +2496,8 @@ impl AssistantRow {
                 } else {
                     open
                 };
-                d.child(Reveal::new(
-                    ElementId::Name(format!("follow-ups-reveal-{mk}").into()),
-                    height,
-                    list,
-                ))
+                let id = ElementId::Name(format!("follow-ups-reveal-{mk}").into());
+                d.child(Reveal::new(id, height, list).bleed(ring))
             })
             .into_any_element()
     }

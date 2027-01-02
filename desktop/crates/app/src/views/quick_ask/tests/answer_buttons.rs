@@ -4,12 +4,9 @@ use serde_json::json;
 
 use super::*;
 
-/// As in the main window, they rest until the chat's own list of models is there, and a
-/// press puts nothing into the message box either.
-#[gpui_kit::test]
-fn the_buttons_rest_until_a_message_can_go(cx: &mut TestAppContext) {
-    let (daemon, _stores, view, vcx, _temp) = bench(cx);
-    let chat = json!({"chat": {
+/// A chat whose last answer asks.
+fn asks() -> serde_json::Value {
+    json!({"chat": {
         "summary": {"id": "a", "title": "Tides", "updatedAtMs": 1, "pinned": false,
             "archived": false, "tags": [], "shared": false, "readOnly": false},
         "messages": [
@@ -20,19 +17,69 @@ fn the_buttons_rest_until_a_message_can_go(cx: &mut TestAppContext) {
                     "question": {"options": ["High", "Low"]}}},
         ],
         "readOnly": false,
-    }});
-    daemon.on::<methods::ChatsGet>(move |_| Ok(chat.clone()));
-    let draw = |vcx: &mut VisualTestContext| {
-        for _ in 0..8 {
-            vcx.run_until_parked();
-            vcx.executor()
-                .advance_clock(std::time::Duration::from_millis(100));
-            vcx.update(|window, cx| {
-                window.refresh();
-                window.draw(cx).clear(cx)
-            });
-        }
+    }})
+}
+
+fn draw(vcx: &mut VisualTestContext) {
+    for _ in 0..8 {
+        vcx.run_until_parked();
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(100));
+        vcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx)
+        });
+    }
+}
+
+/// Pressed with Space, a button goes with its press: the keyboard is in the message box
+/// then. It stays there where the message is refused, and the buttons are there again.
+#[gpui_kit::test]
+fn the_message_box_has_the_keyboard_after_space(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ChatsGet>(|_| Ok(asks()));
+    daemon.on::<methods::TurnsSend>(|_| Err(conduit_daemon::protocol::error("server.error", "no")));
+    view.update_in(vcx, |v, window, cx| v.open_chat("a".into(), window, cx));
+    vcx.update(|window, cx| {
+        window.activate_window();
+        cx.set_global(conduit_components::views::focus::KeyboardAccess { all_controls: true });
+    });
+    draw(vcx);
+    let low = vcx
+        .debug_bounds("answer-a1-1-button")
+        .expect("Low")
+        .center();
+    let on_it = (0..60).any(|_| {
+        vcx.update(|window, cx| window.focus_next(cx));
+        draw(vcx);
+        (vcx.debug_bounds("focus-ring")).is_some_and(|ring| ring.contains(&low))
+    });
+    assert!(on_it, "Tab never reached it");
+    let sending = daemon.hold::<methods::TurnsSend>();
+    vcx.simulate_keystrokes("space");
+    vcx.simulate_event(gpui_kit::KeyUpEvent {
+        keystroke: gpui_kit::Keystroke::parse("space").unwrap(),
+    });
+    draw(vcx);
+    assert_eq!(daemon.calls::<methods::TurnsSend>().len(), 1);
+    assert!(vcx.debug_bounds("answer-a1-1-button").is_none());
+    let types = |words: &str, vcx: &mut VisualTestContext| {
+        vcx.simulate_input(words);
+        view.read_with(vcx, |v, cx| v.composer.read(cx).text(cx))
     };
+    assert_eq!(types("Which", vcx), "Which");
+    sending.release();
+    draw(vcx);
+    assert!(vcx.debug_bounds("answer-a1-1-button").is_some(), "refused");
+    assert_eq!(types(" one?", vcx), "Which one?");
+}
+
+/// As in the main window, they rest until the chat's own list of models is there, and a
+/// click leaves the message box as it is, with the keyboard in it.
+#[gpui_kit::test]
+fn the_buttons_rest_until_a_message_can_go(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ChatsGet>(|_| Ok(asks()));
     view.update_in(vcx, |v, window, cx| v.open_chat("a".into(), window, cx));
     draw(vcx);
     let listing = daemon.hold::<methods::ModelsList>();
@@ -40,18 +87,23 @@ fn the_buttons_rest_until_a_message_can_go(cx: &mut TestAppContext) {
         v.composer_store.update(cx, |c, cx| c.reconnected(cx))
     });
     draw(vcx);
+    vcx.update(|window, _| window.activate_window());
+    view.update_in(vcx, |v, window, cx| v.focus_composer(window, cx));
+    draw(vcx);
+    // What the message box has once the button was clicked and something typed.
     let press = |vcx: &mut VisualTestContext| {
         let low = vcx.debug_bounds("answer-a1-1-button").expect("Low");
         vcx.simulate_click(low.center(), gpui_kit::Modifiers::none());
-        vcx.run_until_parked();
+        draw(vcx);
+        vcx.simulate_input("?");
         view.read_with(vcx, |v, cx| v.composer.read(cx).text(cx))
     };
-    assert_eq!(press(vcx), "");
+    assert_eq!(press(vcx), "?");
     assert!(daemon.calls::<methods::TurnsSend>().is_empty());
 
     listing.release();
     draw(vcx);
-    assert_eq!(press(vcx), "");
+    assert_eq!(press(vcx), "??");
     let sent = daemon.calls::<methods::TurnsSend>();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["text"], "Low");

@@ -182,6 +182,8 @@ pub struct Transcript {
     pins_queued: bool,
     /// The view rested there: the next growth is followed from here.
     parked: bool,
+    /// How high the buttons under the newest answer were as last looked at.
+    buttons: f32,
     /// The newest answer as the last sync saw it: the view rests as it ends.
     newest: NewestAnswer,
     focus: FocusHandle,
@@ -474,6 +476,7 @@ impl Transcript {
             newest_question: None,
             pins_queued: true,
             parked: false,
+            buttons: 0.,
             newest: NewestAnswer::Other,
             along: Default::default(),
             focus: cx.focus_handle(),
@@ -1986,6 +1989,7 @@ impl Render for Transcript {
 #[cfg(test)]
 mod tests {
     mod along;
+    mod answer_buttons;
     mod ask_again;
     mod asked_place;
     mod auto_scroll;
