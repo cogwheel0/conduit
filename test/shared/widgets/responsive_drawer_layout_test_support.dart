@@ -13,12 +13,13 @@ import 'package:conduit/shared/widgets/sidebar_layout_contract.dart';
 const drawerTestMobileSize = Size(390, 844);
 const drawerTestTabletSize = Size(1024, 1366);
 const drawerTestVibrateChannel = MethodChannel('vibrate');
-// Six columns of long cells: wider than an 800pt surface even with every
-// column squeezed to a readable width, so the table scrolls sideways.
+// Twelve columns of long cells: wider than an 800pt surface even with every
+// column squeezed to a readable width, in the test font and in the real one that
+// another file of the shard may have loaded, so the table scrolls sideways.
 const drawerTestWideMarkdownTable = '''
-| Provider | Management experience | Deployment options | Access control | Audit logging | Support |
-| --- | --- | --- | --- | --- | --- |
-| Example Identity Provider | Polished administrative interface | Docker Compose, Helm, and Kubernetes | OAuth, OIDC, SAML, and role-based access control | Searchable audit trail with export to object storage | Community forum and commercial support contracts |
+| Provider | Management experience | Deployment options | Access control | Audit logging | Support | Directory synchronization | Session management | Recovery options | Notification channels | Customization | Documentation |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Example Identity Provider | Polished administrative interface | Docker Compose, Helm, and Kubernetes | OAuth, OIDC, SAML, and role-based access control | Searchable audit trail with export to object storage | Community forum and commercial support contracts | Scheduled synchronization with several directories | Devices and sessions listed for every person | Recovery codes and administrator assistance | Messages by mail and by webhook | Themes and translated templates for every page | Reference, tutorials, and worked examples |
 ''';
 
 class DrawerTestRecordedPlatformCall {
