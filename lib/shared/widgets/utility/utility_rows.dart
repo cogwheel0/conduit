@@ -23,6 +23,7 @@ class UtilityRow extends StatefulWidget {
     this.expanded,
     this.toggled,
     this.enabled = true,
+    this.disabledOpacity = 0.45,
     this.destructive = false,
     this.foregroundColor,
     this.titleFontWeight,
@@ -60,6 +61,9 @@ class UtilityRow extends StatefulWidget {
   /// it null for every other row.
   final bool? toggled;
   final bool enabled;
+
+  /// How strong the row is drawn while it isn't [enabled].
+  final double disabledOpacity;
   final bool destructive;
   final Color? foregroundColor;
   final FontWeight? titleFontWeight;
@@ -100,7 +104,7 @@ class _UtilityRowState extends State<UtilityRow> {
     final foreground =
         widget.foregroundColor ??
         (widget.destructive ? theme.error : theme.textPrimary);
-    final opacity = widget.enabled ? 1.0 : 0.45;
+    final opacity = widget.enabled ? 1.0 : widget.disabledOpacity;
     final semantics =
         widget.semanticLabel ??
         [
@@ -120,6 +124,8 @@ class _UtilityRowState extends State<UtilityRow> {
       explicitChildNodes: widget.preserveTrailingSemantics,
       child: FocusableActionDetector(
         enabled: _interactive,
+        // Beside a menu of its own, these would make another stop, without words.
+        includeFocusSemantics: !widget.preserveTrailingSemantics,
         mouseCursor: _interactive
             ? SystemMouseCursors.click
             : MouseCursor.defer,
@@ -133,6 +139,7 @@ class _UtilityRowState extends State<UtilityRow> {
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: widget.preserveTrailingSemantics,
           onTapDown: _interactive ? (_) => _setPressed(true) : null,
           onTapUp: _interactive ? (_) => _setPressed(false) : null,
           onTapCancel: _interactive ? () => _setPressed(false) : null,

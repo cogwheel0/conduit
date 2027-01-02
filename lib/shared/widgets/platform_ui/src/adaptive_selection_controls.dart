@@ -295,6 +295,7 @@ class _AdaptiveSliderState extends State<AdaptiveSlider> {
         min: widget.min,
         max: widget.max,
         enabled: widget.onChanged != null,
+        semanticLabel: widget.semanticLabel,
         onChanged: widget.onChanged == null ? (_) {} : _onTouchChanged,
         onChangeStart: _onTouchStart,
         onChangeEnd: _onTouchEnd,

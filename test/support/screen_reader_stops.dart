@@ -1,3 +1,5 @@
+import 'dart:ui' show CheckedState, Tristate;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +20,41 @@ List<SemanticsData> screenReaderStops(
     if ((hidden || !data.flagsCollection.isHidden) &&
         !routeAlone &&
         (presses ||
+            data.label.isNotEmpty ||
+            data.value.isNotEmpty ||
+            data.tooltip.isNotEmpty)) {
+      stops.add(data);
+    }
+    if (node.mergeAllDescendantsIntoThisNode) return;
+    node
+        .debugListChildrenInOrder(DebugSemanticsDumpOrder.traversalOrder)
+        .forEach(visit);
+  }
+
+  visit(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+  return stops;
+}
+
+/// What TalkBack can stop at, words or not: Flutter's Android side gives it each
+/// element with words, with a press, or with one of these states
+/// (`AccessibilityBridge.FOCUSABLE_FLAGS`).
+List<SemanticsData> androidStops(WidgetTester tester) {
+  final stops = <SemanticsData>[];
+  void visit(SemanticsNode node) {
+    final data = node.getSemanticsData();
+    final flags = data.flagsCollection;
+    final states =
+        flags.isEnabled != Tristate.none ||
+        flags.isToggled != Tristate.none ||
+        flags.isFocused != Tristate.none ||
+        flags.isChecked != CheckedState.none ||
+        flags.isSelected == Tristate.isTrue ||
+        flags.isTextField ||
+        flags.isSlider;
+    if (!flags.isHidden &&
+        !flags.scopesRoute &&
+        (states ||
+            data.hasAction(SemanticsAction.tap) ||
             data.label.isNotEmpty ||
             data.value.isNotEmpty ||
             data.tooltip.isNotEmpty)) {
