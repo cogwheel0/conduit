@@ -45,6 +45,42 @@ bool showsWayToLatest({
   required bool hasMessages,
 }) => requested && hasScrollableContent && hasMessages;
 
+/// Where a [ChatScrollToLatestButton] stands in the page's stack: on [bottom], the
+/// composer's top edge, unless that is too near [top], the top bar's lower edge, as
+/// under a high card.
+class ScrollToLatestPlace extends StatelessWidget {
+  const ScrollToLatestPlace({
+    super.key,
+    required this.top,
+    required this.bottom,
+    required this.dimension,
+    required this.builder,
+  });
+
+  final double top;
+  final double bottom;
+
+  /// The button's diameter.
+  final double dimension;
+  final Widget Function(bool hasRoom) builder;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    top: top,
+    bottom: bottom,
+    left: 0,
+    right: 0,
+    child: LayoutBuilder(
+      builder: (_, room) => Align(
+        alignment: Alignment.bottomCenter,
+        child: builder(
+          room.maxHeight >= dimension + kChatScrollToLatestComposerGap,
+        ),
+      ),
+    ),
+  );
+}
+
 /// Floating "jump to the latest message" control that rests just above the
 /// composer.
 ///

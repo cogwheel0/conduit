@@ -7,6 +7,7 @@ import 'package:conduit_core/features/hermes/models/hermes_todo.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../chat/widgets/composer_under_card.dart';
 
 /// Whether each chat's plan is folded, as the user left it, for this run
 /// of the app. Absent means folded once nothing is left to do.
@@ -31,22 +32,15 @@ Widget? withHermesPlan(
       ? null
       : (plan: plan, chatKey: chatKey);
   if (shown == null && overlay == null) return null;
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (shown != null)
-        HermesTodoCard(
-          plan: shown.plan,
-          chatKey: shown.chatKey,
-          yieldsToCard: overlay != null,
-        ),
-      if (overlay != null)
-        KeyedSubtree(
-          key: const ValueKey('hermes-plan-overlay'),
-          child: overlay,
-        ),
-    ],
+  return OverWaitingCard(
+    above: shown == null
+        ? null
+        : HermesTodoCard(
+            plan: shown.plan,
+            chatKey: shown.chatKey,
+            yieldsToCard: overlay != null,
+          ),
+    card: overlay,
   );
 }
 

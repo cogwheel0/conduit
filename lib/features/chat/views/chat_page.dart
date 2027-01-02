@@ -5332,11 +5332,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 bottom: 0,
                 child: _buildComposerScrollEdge(context),
               ),
-              Positioned(
+              ScrollToLatestPlace(
+                top:
+                    MediaQuery.viewPaddingOf(context).top +
+                    conduitAdaptiveToolbarHeightOf(context),
                 bottom: _composerTopInset(context),
-                left: 0,
-                right: 0,
-                child: ThemedSheets.hideNativeChromeWhileCovered(
+                dimension: _kScrollToLatestButtonSize,
+                builder: (hasRoom) => ThemedSheets.hideNativeChromeWhileCovered(
                   child: Consumer(
                     builder: (context, scrollButtonRef, _) {
                       final hasMessages = scrollButtonRef.watch(
@@ -5349,10 +5351,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       );
                       return ChatScrollToLatestButton(
                         key: const ValueKey('scroll_to_bottom'),
-                        visible: visible,
+                        visible: visible && hasRoom,
                         // Sending: gone in a blink, before the message
                         // rises past it.
-                        quickExit: _wantsPinToTop && !_pinnedTurnPlaced,
+                        quickExit:
+                            !hasRoom || _wantsPinToTop && !_pinnedTurnPlaced,
                         dimension: _kScrollToLatestButtonSize,
                         child: AdaptiveTooltip(
                           message: l10n.scrollToBottom,

@@ -4,6 +4,7 @@ import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../chat/widgets/composer_under_card.dart';
 import 'hermes_background_work_sheet.dart';
 
 /// [overlay] (the plan and any prompt card) with a chip above it naming
@@ -20,24 +21,17 @@ Widget? withHermesBackgroundWork(
 }) {
   final working = agents > 0 || processes > 0;
   if (!working && overlay == null) return null;
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (working)
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: HermesBackgroundWorkChip(
-            agents: agents,
-            processes: processes,
-          ),
-        ),
-      if (overlay != null)
-        KeyedSubtree(
-          key: const ValueKey('hermes-composer-overlay'),
-          child: overlay,
-        ),
-    ],
+  return OverWaitingCard(
+    above: working
+        ? Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: HermesBackgroundWorkChip(
+              agents: agents,
+              processes: processes,
+            ),
+          )
+        : null,
+    card: overlay,
   );
 }
 

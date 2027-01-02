@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,7 +19,6 @@ import 'package:conduit_core/models/chat_message.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/composer_prompt_column.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
-import '../../../shared/widgets/room_above_message_box.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../chat/services/tailscale_held_answer.dart';
@@ -106,24 +103,9 @@ final class _LibreChatComposerPromptOverlayState
       // leaves, rather than growing past its top.
       final LibreChatQuestionCard card => ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: math.min(
-            MediaQuery.sizeOf(context).height * 0.5,
-            roomAboveMessageBox(context),
-          ),
+          maxHeight: MediaQuery.sizeOf(context).height * 0.5,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Flexible(
-              child: SingleChildScrollView(child: _questionCard(card, l10n)),
-            ),
-            if (failed != null) ...[
-              const SizedBox(height: Spacing.xs),
-              ComposerPromptError(failed),
-            ],
-          ],
-        ),
+        child: _questionCard(card, l10n, failed),
       ),
       null => const SizedBox.shrink(),
     };
@@ -186,7 +168,11 @@ final class _LibreChatComposerPromptOverlayState
     );
   }
 
-  Widget _questionCard(LibreChatQuestionCard card, AppLocalizations l10n) {
+  Widget _questionCard(
+    LibreChatQuestionCard card,
+    AppLocalizations l10n,
+    String? failed,
+  ) {
     final text = card.question;
     final batch = card.count > 1;
     final progress = l10n.libreChatQuestionProgress(card.index + 1, card.count);
@@ -202,6 +188,7 @@ final class _LibreChatComposerPromptOverlayState
       multiSelect: card.multiSelect,
       answer: _aside.drafts[card.id] ?? const HermesClarifyDraft(),
       onAnswer: (answer) => _aside.drafts[card.id] = answer,
+      held: failed,
       onSubmit: (value) async {
         if (_pause.sending) return HermesDecisionAnswerOutcome.failed;
         return _outcome(

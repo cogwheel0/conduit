@@ -29,8 +29,6 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 
 import '../../../shared/utils/ui_utils.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/theme/theme_extensions.dart';
-import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../chat/services/tailscale_held_answer.dart';
 import 'hermes_approval_card.dart';
 import 'hermes_clarify_form_card.dart';
@@ -113,22 +111,6 @@ class _HermesComposerPromptOverlayState
     (id: final of, :final why) when of == id => why,
     _ => null,
   };
-
-  /// [card], over why its answer was held back, if it was.
-  Widget _withHeld(String id, Widget card) {
-    final kept = KeyedSubtree(key: _card, child: card);
-    final why = _whyHeld(id);
-    if (why == null) return kept;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        kept,
-        const SizedBox(height: Spacing.xs),
-        ComposerPromptError(why),
-      ],
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -283,6 +265,7 @@ class _HermesComposerPromptOverlayState
           : (answer) => aside.keep(owner, pending, {
               kHermesSingleClarifyQuestionId: answer,
             }),
+      held: _whyHeld(pending.promptKey),
       onSubmit: (value) async {
         final again = _unsure.contains(pending.promptKey);
         final outcome = await _send(
@@ -300,7 +283,7 @@ class _HermesComposerPromptOverlayState
         return outcome;
       },
     );
-    return _withHeld(pending.promptKey, card);
+    return KeyedSubtree(key: _card, child: card);
   }
 
   @override

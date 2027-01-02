@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/composer_prompt_column.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
 
@@ -30,6 +31,7 @@ final class HermesDecisionCard extends StatefulWidget {
     this.onSendAgain,
     this.answer = const HermesClarifyDraft(),
     this.onAnswer,
+    this.held,
   });
 
   final HermesDecisionKind kind;
@@ -51,6 +53,9 @@ final class HermesDecisionCard extends StatefulWidget {
   /// secret.
   final HermesClarifyDraft answer;
   final ValueChanged<HermesClarifyDraft>? onAnswer;
+
+  /// Why the last answer did not go out.
+  final String? held;
 
   @override
   State<HermesDecisionCard> createState() => _HermesDecisionCardState();
@@ -166,28 +171,36 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
-    final title = widget.title ?? switch (widget.kind) {
-      HermesDecisionKind.clarification => l10n.hermesClarificationTitle,
-      HermesDecisionKind.sudo => l10n.hermesSudoTitle,
-      HermesDecisionKind.secret => l10n.hermesSecretTitle,
-      HermesDecisionKind.mcpSetup => l10n.hermesMcpSetupTitle,
-    };
+    final title =
+        widget.title ??
+        switch (widget.kind) {
+          HermesDecisionKind.clarification => l10n.hermesClarificationTitle,
+          HermesDecisionKind.sudo => l10n.hermesSudoTitle,
+          HermesDecisionKind.secret => l10n.hermesSecretTitle,
+          HermesDecisionKind.mcpSetup => l10n.hermesMcpSetupTitle,
+        };
     final unsure = _unsure;
     if (_submitting || unsure != null) {
       return ComposerPromptAnswered(
         title: title,
         answer: _answer(l10n),
         unsure: unsure != null && !_submitting,
+        failed: _submitting ? null : widget.held,
         onSendAgain: unsure == null ? null : () => _send(unsure, again: true),
       );
     }
+    // Another agent's title is its question, as long as that is.
+    final heading = [
+      ComposerPromptHeading(title),
+      const SizedBox(height: Spacing.xs),
+    ];
+    final asks = !_resolved && widget.kind != HermesDecisionKind.mcpSetup;
     return ComposerPromptSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ComposerPromptHeading(title),
+      child: ComposerPromptColumn(
+        header: [if (widget.title == null) ...heading],
+        body: [
+          if (widget.title != null) ...heading,
           if (widget.prompt?.trim().isNotEmpty == true) ...[
-            const SizedBox(height: Spacing.xs),
             ComposerPromptQuestion(
               child: Text(
                 widget.prompt!,
@@ -196,29 +209,76 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
                 ),
               ),
             ),
-          ],
-          const SizedBox(height: Spacing.sm),
+            const SizedBox(height: Spacing.sm),
+          ] else
+            const SizedBox(height: Spacing.sm - Spacing.xs),
           if (_resolved)
             Text(
               l10n.hermesResponseSent,
               style: TextStyle(color: theme.success),
             )
+          else if (!asks)
+            Text(
+              [
+                if (_canApprove) widget.mcpAction!,
+                widget.mcpServer ?? 'MCP server',
+              ].join(' '),
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
+            )
           else ...[
-            if (widget.kind == HermesDecisionKind.mcpSetup) ...[
-              Text(
-                [
-                  if (_canApprove) widget.mcpAction!,
-                  widget.mcpServer ?? 'MCP server',
-                ].join(' '),
-                style: AppTypography.bodySmallStyle.copyWith(
-                  color: theme.textSecondary,
-                ),
+            if (widget.choices.isNotEmpty) ...[
+              Wrap(
+                spacing: Spacing.xs,
+                runSpacing: Spacing.xs,
+                children: [
+                  for (final choice in widget.choices)
+                    AdaptiveChip.filter(
+                      label: Text(choice),
+                      selected: _selectedChoices.contains(choice),
+                      onSelected: _submitting
+                          ? null
+                          : (selected) {
+                              if (!widget.multiSelect && selected) {
+                                _selectedChoices.clear();
+                              }
+                              setState(() {
+                                selected
+                                    ? _selectedChoices.add(choice)
+                                    : _selectedChoices.remove(choice);
+                              });
+                              _tell();
+                            },
+                    ),
+                ],
               ),
               const SizedBox(height: Spacing.sm),
-              Wrap(
-                spacing: Spacing.sm,
-                runSpacing: Spacing.sm,
-                children: [
+            ],
+            TextField(
+              magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+              controller: _controller,
+              obscureText: _sensitive,
+              enableSuggestions: !_sensitive,
+              autocorrect: !_sensitive,
+              enableIMEPersonalizedLearning: !_sensitive,
+              decoration: InputDecoration(
+                labelText: _sensitive
+                    ? l10n.hermesSensitiveResponse
+                    : l10n.hermesResponse,
+              ),
+              onSubmitted: (_) => _submit(_controller.text),
+            ),
+          ],
+        ],
+        footer: [
+          if (!_resolved) ...[
+            const SizedBox(height: Spacing.sm),
+            Wrap(
+              spacing: Spacing.sm,
+              runSpacing: Spacing.sm,
+              children: [
+                if (!asks) ...[
                   ConduitButton(
                     text: l10n.hermesNotNow,
                     isCompact: true,
@@ -231,55 +291,7 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
                       isLoading: _submitting,
                       onPressed: _submitting ? null : () => _submit('approve'),
                     ),
-                ],
-              ),
-            ] else ...[
-              if (widget.choices.isNotEmpty) ...[
-                Wrap(
-                  spacing: Spacing.xs,
-                  runSpacing: Spacing.xs,
-                  children: [
-                    for (final choice in widget.choices)
-                      AdaptiveChip.filter(
-                        label: Text(choice),
-                        selected: _selectedChoices.contains(choice),
-                        onSelected: _submitting
-                            ? null
-                            : (selected) {
-                                if (!widget.multiSelect && selected) {
-                                  _selectedChoices.clear();
-                                }
-                                setState(() {
-                                  selected
-                                      ? _selectedChoices.add(choice)
-                                      : _selectedChoices.remove(choice);
-                                });
-                                _tell();
-                              },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: Spacing.sm),
-              ],
-              TextField(
-                magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                controller: _controller,
-                obscureText: _sensitive,
-                enableSuggestions: !_sensitive,
-                autocorrect: !_sensitive,
-                enableIMEPersonalizedLearning: !_sensitive,
-                decoration: InputDecoration(
-                  labelText: _sensitive
-                      ? l10n.hermesSensitiveResponse
-                      : l10n.hermesResponse,
-                ),
-                onSubmitted: (_) => _submit(_controller.text),
-              ),
-              const SizedBox(height: Spacing.sm),
-              Wrap(
-                spacing: Spacing.sm,
-                runSpacing: Spacing.sm,
-                children: [
+                ] else ...[
                   if (_sensitive)
                     ConduitButton(
                       text: l10n.hermesClarifySkip,
@@ -294,8 +306,12 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
                     onPressed: _submitting ? null : _submitPicked,
                   ),
                 ],
-              ),
-            ],
+              ],
+            ),
+          ],
+          if (widget.held case final held? when !_resolved) ...[
+            const SizedBox(height: Spacing.sm),
+            ComposerPromptError(held),
           ],
         ],
       ),

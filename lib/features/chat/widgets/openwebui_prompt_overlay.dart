@@ -10,6 +10,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
+import '../../../shared/widgets/composer_prompt_column.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import 'openwebui_elicitation_card.dart';
@@ -87,10 +88,7 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _run(
-    FutureOr<void> Function() action, {
-    bool? decided,
-  }) async {
+  Future<void> _run(FutureOr<void> Function() action, {bool? decided}) async {
     _decided = decided;
     if (await _answers.run(action, onChanged: _changed) && mounted) {
       UiUtils.showMessage(
@@ -183,15 +181,12 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final question = widget.prompt.questions[_questionIndex];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    return ComposerPromptColumn(
+      mostBody: math.min(320, MediaQuery.sizeOf(context).height * 0.36),
+      header: [
         Row(
           children: [
-            Expanded(
-              child: ComposerPromptHeading(question.header),
-            ),
+            Expanded(child: ComposerPromptHeading(question.header)),
             if (_answers.progressLabel case final progress?)
               Text(
                 progress,
@@ -211,46 +206,39 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
           ),
         ),
         const SizedBox(height: Spacing.sm),
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: math.min(320, MediaQuery.sizeOf(context).height * 0.36),
+      ],
+      body: [
+        for (var index = 0; index < question.options.length; index++)
+          _buildOption(
+            context,
+            question,
+            question.options[index],
+            index,
+            _answers.isOptionSelected(question.id, index),
           ),
-          child: SingleChildScrollView(
-            child: Column(
-              children: [
-                for (var index = 0; index < question.options.length; index++)
-                  _buildOption(
-                    context,
-                    question,
-                    question.options[index],
-                    index,
-                    _answers.isOptionSelected(question.id, index),
-                  ),
-                if (question.allowOther) ...[
-                  const SizedBox(height: Spacing.xs),
-                  TextField(
-                    magnifierConfiguration: nativeIosTextMagnifierConfiguration,
-                    key: ValueKey('openwebui-other-${question.id}'),
-                    controller: _otherControllers[question.id],
-                    enabled: !_busy,
-                    maxLength: 500,
-                    minLines: 1,
-                    maxLines: 3,
-                    decoration: InputDecoration(
-                      labelText: l10n.openWebUiPromptOther,
-                      hintText: l10n.openWebUiPromptAnswerHint,
-                      counterText: '',
-                      isDense: true,
-                      border: const OutlineInputBorder(),
-                    ),
-                    onTap: () => _selectOther(question),
-                    onChanged: (value) => _updateOther(question, value),
-                  ),
-                ],
-              ],
+        if (question.allowOther) ...[
+          const SizedBox(height: Spacing.xs),
+          TextField(
+            magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+            key: ValueKey('openwebui-other-${question.id}'),
+            controller: _otherControllers[question.id],
+            enabled: !_busy,
+            maxLength: 500,
+            minLines: 1,
+            maxLines: 3,
+            decoration: InputDecoration(
+              labelText: l10n.openWebUiPromptOther,
+              hintText: l10n.openWebUiPromptAnswerHint,
+              counterText: '',
+              isDense: true,
+              border: const OutlineInputBorder(),
             ),
+            onTap: () => _selectOther(question),
+            onChanged: (value) => _updateOther(question, value),
           ),
-        ),
+        ],
+      ],
+      footer: [
         if (_failed) ...[
           const SizedBox(height: Spacing.sm),
           Semantics(
@@ -375,34 +363,28 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
               ? l10n.hermesApprovalRequired
               : l10n.confirm
         : widget.prompt.title;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    return ComposerPromptColumn(
+      mostBody: math.min(240, MediaQuery.sizeOf(context).height * 0.3),
+      header: [
         ComposerPromptHeading(title),
-        if (widget.prompt.message.isNotEmpty) ...[
+        if (widget.prompt.message.isNotEmpty)
           const SizedBox(height: Spacing.xs),
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: math.min(240, MediaQuery.sizeOf(context).height * 0.3),
-            ),
-            child: SingleChildScrollView(
-              child: ComposerPromptQuestion(
-                child: Text(
-                  widget.prompt.message,
-                  key: const ValueKey('openwebui-prompt-message'),
-                  style: approval
-                      ? AppTypography.codeStyle.copyWith(
-                          color: theme.textSecondary,
-                        )
-                      : AppTypography.bodySmallStyle.copyWith(
-                          color: theme.textSecondary,
-                        ),
-                ),
-              ),
+      ],
+      body: [
+        if (widget.prompt.message.isNotEmpty)
+          ComposerPromptQuestion(
+            child: Text(
+              widget.prompt.message,
+              key: const ValueKey('openwebui-prompt-message'),
+              style: approval
+                  ? AppTypography.codeStyle.copyWith(color: theme.textSecondary)
+                  : AppTypography.bodySmallStyle.copyWith(
+                      color: theme.textSecondary,
+                    ),
             ),
           ),
-        ],
+      ],
+      footer: [
         if (_failed) ...[
           const SizedBox(height: Spacing.sm),
           Semantics(

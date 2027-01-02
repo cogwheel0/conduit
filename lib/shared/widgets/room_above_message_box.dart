@@ -5,33 +5,44 @@ import 'package:flutter/widgets.dart';
 import '../theme/theme_extensions.dart';
 import 'adaptive_toolbar_components.dart';
 
-/// The tallest a card above the message box may be inside: the room between the chat page's top bar
-/// and its message box, above the keyboard when it is up. The composer lays
-/// out from the bottom of a full-height stack, so the card is never told
-/// that room and works it out from what the page and the message box
-/// measure themselves by.
-double roomAboveMessageBox(BuildContext context) {
-  // A scaffold that resizes for the keyboard takes it out of its body's
-  // insets, but not out of the screen's height: read it from the view.
-  final keyboard = math.max(
+/// What a card above the message box keeps inside, whatever is typed below it.
+const double _kLeastRoom = 160;
+
+/// A card's own padding and border.
+const double _kCardFrame = Spacing.md * 2 + 2;
+
+/// The least height of a whole card: the message box gives way to it.
+const double kLeastCardHeight = _kLeastRoom + _kCardFrame;
+
+/// What the chat page's top bar and the keyboard, or the [panel] that stands in
+/// for it, leave to the message box and what stands over it. The composer lays
+/// out from the bottom of a full-height stack, so it is never told.
+double roomOverKeyboard(BuildContext context, {double panel = 0}) {
+  // The page takes the keyboard and, on Android, the status bar out of what it
+  // tells its body, and adds its own bar to the padding: read them from the view.
+  final view = MediaQueryData.fromView(View.of(context));
+  final keyboard = [
+    panel,
     MediaQuery.viewInsetsOf(context).bottom,
-    MediaQueryData.fromView(View.of(context)).viewInsets.bottom,
-  );
+    view.viewInsets.bottom,
+  ].reduce(math.max);
   final topBar =
-      MediaQuery.paddingOf(context).top +
+      view.viewPadding.top +
       conduitAdaptiveToolbarHeightOf(context) +
       Spacing.md;
-  final messageBox =
-      conduitScaledControlExtent(context) +
-      Spacing.sm * 2 +
-      Spacing.xs +
-      (keyboard > 0
-          ? Spacing.sm
-          : math.max(MediaQuery.viewPaddingOf(context).bottom, Spacing.md * 2));
-  // The card's own padding and border.
-  const card = Spacing.md * 2 + 2;
-  return math.max(
-    160.0,
-    MediaQuery.sizeOf(context).height - keyboard - topBar - messageBox - card,
-  );
+  final below = keyboard > 0
+      ? Spacing.sm
+      : math.max(MediaQuery.viewPaddingOf(context).bottom, Spacing.md * 2);
+  return MediaQuery.sizeOf(context).height - keyboard - topBar - below;
 }
+
+/// The tallest a card above the message box may be inside, over a box of one
+/// row. Over a higher one it is laid out with less.
+double roomAboveMessageBox(BuildContext context) => math.max(
+  _kLeastRoom,
+  roomOverKeyboard(context) -
+      conduitScaledControlExtent(context) -
+      Spacing.sm * 2 -
+      Spacing.xs -
+      _kCardFrame,
+);

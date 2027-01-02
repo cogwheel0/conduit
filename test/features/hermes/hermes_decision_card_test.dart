@@ -811,4 +811,39 @@ void main() {
     await tester.pump();
     expect(answer, '["alpha","beta"]');
   });
+
+  testWidgets('a long question scrolls above the keyboard, its buttons and why '
+      'it was not sent in sight', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(402, 874)
+      ..viewInsets = const FakeViewPadding(bottom: 336);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: HermesDecisionCard(
+              kind: HermesDecisionKind.clarification,
+              prompt: [for (var i = 0; i < 60; i++) 'Berth $i'].join('\n'),
+              held: 'Not sent.',
+              onSubmit: (_) async => HermesDecisionAnswerOutcome.answered,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.byType(HermesDecisionCard)).height,
+      lessThan(874 - 336),
+    );
+    for (final text in ['Send Response', 'Not sent.']) {
+      expect(find.text(text).hitTestable(), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
 }

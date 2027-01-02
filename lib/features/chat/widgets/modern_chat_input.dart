@@ -152,6 +152,7 @@ import '../../../platform/conduit_platform_apis.g.dart'
     show PlatformKeyboardAttachmentActionConfig, PlatformNativeChatDictation;
 import 'composer_keys.dart';
 import 'composer_notice_area.dart' show composerSystemInset;
+import 'composer_under_card.dart';
 import 'composer_overflow_items.dart';
 import 'composer_overflow_menu.dart';
 import 'mention_text_controller.dart';
@@ -4449,19 +4450,21 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                                 (Spacing.xs * 3)
                           : 0,
                     ),
-                    child: _buildComposerTextField(
-                      brightness: brightness,
-                      sendOnEnter: sendOnEnter,
-                      voiceAvailable: voiceAvailable,
-                      isGenerating: isGenerating,
-                      allUploadsComplete: allUploadsComplete,
-                      placeholderBase: placeholderBase,
-                      placeholderFocused: placeholderFocused,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: Spacing.sm,
-                        vertical: Spacing.xs,
+                    child: ComposerDraftField(
+                      child: _buildComposerTextField(
+                        brightness: brightness,
+                        sendOnEnter: sendOnEnter,
+                        voiceAvailable: voiceAvailable,
+                        isGenerating: isGenerating,
+                        allUploadsComplete: allUploadsComplete,
+                        placeholderBase: placeholderBase,
+                        placeholderFocused: placeholderFocused,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: Spacing.sm,
+                          vertical: Spacing.xs,
+                        ),
+                        isActive: isActive,
                       ),
-                      isActive: isActive,
                     ),
                   ),
                   if (_showExpandButton && !_expandModalOpen && !_posting)
@@ -4548,7 +4551,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         key: const ValueKey('expanded-composer-shell'),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.4,
+            maxHeight:
+                MediaQuery.of(context).size.height *
+                ComposerUnderCard.mostOfScreen,
           ),
           // Keep text-entry height changes direct. AnimatedSize here runs on
           // each new or removed line, making the composer trail the user's
@@ -4679,20 +4684,17 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         Spacing.screenPadding,
         bottomPadding,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (widget.attachedOverlay != null)
-            DockedByItself(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: Spacing.xs),
-                child: widget.attachedOverlay!,
-              ),
-            ),
+      child: ComposerUnderCard(
+        card: widget.attachedOverlay,
+        between: [
           ?compactPromptOverlay,
           const DockedByItself(child: ChatDraftQueueRow()),
-          shell,
         ],
+        box: shell,
+        isOneRow: showCompactComposer,
+        panel: _isFallbackAttachmentPanelVisible
+            ? _fallbackAttachmentPanelHeight
+            : 0,
       ),
     );
     final sideInsets = MediaQuery.paddingOf(context);

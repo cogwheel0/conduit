@@ -32,7 +32,7 @@ double _roomForNotice(BuildContext context) {
           MediaQueryData.fromView(View.of(context)).viewPadding.bottom,
         ) + Spacing.sm;
   final above =
-      MediaQuery.viewPaddingOf(context).top +
+      MediaQueryData.fromView(View.of(context)).viewPadding.top +
       conduitAdaptiveToolbarHeightOf(context) +
       // What the page leaves over the message box.
       Spacing.xl;
