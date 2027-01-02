@@ -612,8 +612,18 @@ pub struct Edits {
     answer_target: Option<String>,
     answer_original: Option<String>,
     answer_draft: Option<String>,
+    answer_caret: Option<EditCaret>,
     question: Option<(String, String)>,
     parked_questions: HashMap<String, String>,
+    question_carets: HashMap<String, EditCaret>,
+}
+
+/// The cursor or the selection in an edit's field, in bytes of its words.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EditCaret {
+    pub range: std::ops::Range<usize>,
+    /// The cursor is at the selection's start.
+    pub reversed: bool,
 }
 
 /// Another account is in charge: no chat's open edits carry over, and no
@@ -1068,6 +1078,8 @@ pub struct ChatStore {
     /// The text in the answer's field now: kept here, not only in the row,
     /// which the transcript may drop.
     answer_draft: Option<String>,
+    /// Where the cursor stands in it, once it was there.
+    answer_caret: Option<EditCaret>,
     /// [`HeldEdits::epoch`] when this store was made.
     held_epoch: u64,
     /// A message being edited in place, with what its field holds now.
@@ -1076,6 +1088,8 @@ pub struct ChatStore {
     /// by message: kept until Edit opens that message again or its edit
     /// ends. One message is edited at a time; these wait their turn.
     parked_questions: HashMap<String, String>,
+    /// Where the cursor stands in the words of those, and of the open one.
+    question_carets: HashMap<String, EditCaret>,
     /// A Save of the answer being edited is on its way: another waits.
     saving_answer: bool,
     /// Bumped whenever the answer being edited is opened, asked for or
@@ -1159,8 +1173,10 @@ impl ChatStore {
             store.answer_target = held.answer_target;
             store.answer_original = held.answer_original;
             store.answer_draft = held.answer_draft;
+            store.answer_caret = held.answer_caret;
             store.question_edit = held.question;
             store.parked_questions = held.parked_questions;
+            store.question_carets = held.question_carets;
         }
         store.resubscribe(cx);
         store.fetch(cx);
@@ -1230,9 +1246,11 @@ impl ChatStore {
             answer_target: None,
             answer_original: None,
             answer_draft: None,
+            answer_caret: None,
             held_epoch: 0,
             question_edit: None,
             parked_questions: HashMap::new(),
+            question_carets: HashMap::new(),
             saving_answer: false,
             answer_edit_round: 0,
             adding_pair: false,
@@ -3835,6 +3853,7 @@ impl ChatStore {
             self.editing_answer = Some(key.to_string());
             self.answer_target = Some(target.to_string());
             self.answer_draft = Some(stored.clone());
+            self.answer_caret = None;
             self.answer_original = Some(stored);
             self.hold_edits(cx);
             self.rebuild(cx);
@@ -3845,6 +3864,7 @@ impl ChatStore {
     pub fn end_answer_edit(&mut self, cx: &mut Context<Self>) {
         self.answer_edit_round += 1;
         self.answer_draft = None;
+        self.answer_caret = None;
         self.answer_target = None;
         self.answer_original = None;
         if self.editing_answer.take().is_some() {
@@ -3895,6 +3915,19 @@ impl ChatStore {
         }
     }
 
+    /// Where the cursor was in message `key`'s field.
+    pub fn question_caret(&self, key: &str) -> Option<&EditCaret> {
+        self.question_carets.get(key)
+    }
+
+    /// The cursor moved in message `key`'s field.
+    pub fn set_question_caret(&mut self, key: &str, caret: EditCaret, cx: &mut Context<Self>) {
+        if self.kept_question_edit(key).is_some() && self.question_caret(key) != Some(&caret) {
+            self.question_carets.insert(key.to_string(), caret);
+            self.hold_edits(cx);
+        }
+    }
+
     /// Message `key` is no longer edited (sent, or cancelled).
     pub fn end_question_edit(&mut self, key: &str, cx: &mut Context<Self>) {
         let parked = self.parked_questions.remove(key).is_some();
@@ -3902,6 +3935,7 @@ impl ChatStore {
         if open {
             self.question_edit = None;
         }
+        self.question_carets.remove(key);
         if open || parked {
             self.hold_edits(cx);
         }
@@ -3915,8 +3949,10 @@ impl ChatStore {
             answer_target: self.answer_target.clone(),
             answer_original: self.answer_original.clone(),
             answer_draft: self.answer_draft.clone(),
+            answer_caret: self.answer_caret.clone(),
             question: self.question_edit.clone(),
             parked_questions: self.parked_questions.clone(),
+            question_carets: self.question_carets.clone(),
         };
         let all = cx.default_global::<HeldEdits>();
         // Made under an account no longer in charge: nothing of it is kept.
@@ -3933,6 +3969,19 @@ impl ChatStore {
     /// What the answer's field holds now, if it was typed in.
     pub fn answer_draft(&self) -> Option<&str> {
         self.answer_draft.as_deref()
+    }
+
+    /// Where the cursor was in the answer's field.
+    pub fn answer_caret(&self) -> Option<&EditCaret> {
+        self.answer_caret.as_ref()
+    }
+
+    /// The cursor moved in the answer's field.
+    pub fn set_answer_caret(&mut self, caret: EditCaret, cx: &mut Context<Self>) {
+        if self.editing_answer.is_some() && self.answer_caret.as_ref() != Some(&caret) {
+            self.answer_caret = Some(caret);
+            self.hold_edits(cx);
+        }
     }
 
     /// The answer's field changed to `text`.
@@ -5298,10 +5347,16 @@ mod tests {
             ],
         ));
         let (first, _) = open(&daemon, "c1", cx);
+        let caret = |range| EditCaret {
+            range,
+            reversed: true,
+        };
         first.update(cx, |s, cx| {
             s.begin_answer_edit("a1", "a1", String::new(), cx);
             s.set_answer_draft("By one.".into(), cx);
             s.set_question_edit("u1", "When does kiln B cool?".into(), cx);
+            s.set_answer_caret(caret(3..3), cx);
+            s.set_question_caret("u1", caret(5..9), cx);
         });
         drop(first);
 
@@ -5310,6 +5365,8 @@ mod tests {
             assert_eq!(s.editing_answer(), Some("a1"));
             assert_eq!(s.answer_draft(), Some("By one."));
             assert_eq!(s.question_edit(), Some(("u1", "When does kiln B cool?")));
+            assert_eq!(s.answer_caret(), Some(&caret(3..3)));
+            assert_eq!(s.question_caret("u1"), Some(&caret(5..9)));
         });
 
         // Another account: nothing carries over.

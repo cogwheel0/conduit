@@ -65,6 +65,91 @@ fn the_menus_reach_the_window(vcx: &mut VisualTestContext) -> bool {
     crate::menus::appkit_enables(vcx, &switch)
 }
 
+/// Opens another chat and the first again, which makes the field anew.
+fn away_and_back(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
+    let navigation = view.read_with(vcx, |v, _| v.stores.navigation.clone());
+    for chat in ["chat-b", "chat-a"] {
+        navigation.update(vcx, |n, cx| n.open(chat, cx));
+        redraw(vcx);
+    }
+    redraw(vcx);
+}
+
+fn keys(key: &str, times: usize, vcx: &mut VisualTestContext) {
+    vcx.simulate_keystrokes(&vec![key; times].join(" "));
+}
+
+/// The words in the question's field, as the chat keeps them.
+fn question(pane: &Entity<ChatPane>, vcx: &mut VisualTestContext) -> String {
+    pane.read_with(vcx, |p, cx| {
+        let chat = p.chat.as_ref().unwrap().store.read(cx);
+        chat.question_edit().expect("an edit").1.to_string()
+    })
+}
+
+/// The cursor, or the selection with its moving end, stands where it was as the chat is
+/// opened again.
+#[gpui_kit::test]
+fn an_edit_in_a_chat_opened_again_has_its_cursor(cx: &mut TestAppContext) {
+    let daemon: FakeDaemon = super::chat_menu_tests::chats();
+    let (view, pane, _, vcx) = editing(&daemon, 1, cx);
+    keys("left", 5, vcx);
+    away_and_back(&view, vcx);
+    vcx.simulate_input("ebb ");
+    assert_eq!(question(&pane, vcx), "When is low ebb tide?");
+
+    keys("shift-left", 4, vcx);
+    away_and_back(&view, vcx);
+    keys("shift-left", 4, vcx);
+    vcx.simulate_input("high ");
+    assert_eq!(question(&pane, vcx), "When is high tide?");
+}
+
+/// So does an edited answer's.
+#[gpui_kit::test]
+fn an_answers_edit_in_a_chat_opened_again_has_its_cursor(cx: &mut TestAppContext) {
+    let daemon: FakeDaemon = super::chat_menu_tests::chats();
+    let (view, pane, _, vcx) = editing(&daemon, 1, cx);
+    let cancel = vcx.debug_bounds("edit-cancel-u2-button").expect("Cancel");
+    vcx.simulate_click(cancel.center(), Modifiers::none());
+    redraw(vcx);
+    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+    store.update(vcx, |s, cx| {
+        s.begin_answer_edit("a2", "a2", "At noon.".into(), cx)
+    });
+    redraw(vcx);
+    keys("right", 3, vcx);
+    away_and_back(&view, vcx);
+    vcx.simulate_input("high ");
+    let words = pane.read_with(vcx, |p, cx| {
+        let chat = p.chat.as_ref().unwrap().store.read(cx);
+        chat.answer_draft().map(str::to_string)
+    });
+    assert_eq!(words.as_deref(), Some("At high noon."));
+}
+
+/// A question opens with the cursor at its end. Sent and refused, its field comes back with
+/// the cursor where it was.
+#[gpui_kit::test]
+fn a_refused_edit_comes_back_with_its_cursor(cx: &mut TestAppContext) {
+    let daemon: FakeDaemon = super::chat_menu_tests::chats();
+    let (_view, pane, _, vcx) = editing(&daemon, 1, cx);
+    vcx.simulate_input(" And high tide?");
+    assert_eq!(question(&pane, vcx), "When is low tide? And high tide?");
+    keys("left", 5, vcx);
+    let mut refused = conduit_daemon::protocol::error("rpc.conflict", "not sent");
+    refused.args.insert("reason".into(), "generating".into());
+    daemon.once::<methods::TurnsEdit>(Err(refused));
+    vcx.simulate_keystrokes("enter");
+    redraw(vcx);
+    assert_eq!(daemon.calls::<methods::TurnsEdit>().len(), 1);
+    vcx.simulate_input("spring ");
+    assert_eq!(
+        question(&pane, vcx),
+        "When is low tide? And high spring tide?"
+    );
+}
+
 /// The field of an edited question closes as it is sent or given up. The keyboard goes to
 /// the message box, and the menus' commands, which start where it is, still reach the window.
 #[gpui_kit::test]
