@@ -9,10 +9,7 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 /// `openWebUiAsksHereProvider`.
 bool answerWaitsForPerson(ChatMessage answer, {required bool asksHere}) {
   if (findPendingOpenWebUiToolPrompt([answer]) != null) return true;
-  // The others ask only while their run goes on: a stopped answer keeps what it
-  // asked last.
-  if (!answer.isStreaming) return false;
-  if (asksHere) return true;
+  if (asksHere && answer.isStreaming) return true;
   final metadata = answer.metadata;
   final direct = metadata?[kDirectMcpApprovalMetadataKey];
   if (direct is Map && direct['state'] == 'pending') return true;
@@ -22,3 +19,9 @@ bool answerWaitsForPerson(ChatMessage answer, {required bool asksHere}) {
   final decision = metadata?[kHermesDecisionMeta];
   return decision is Map && decision['state'] == 'pending';
 }
+
+/// Whether [answer], which waited for the person as it was being written, can
+/// still be given what it asked for. One that was stopped keeps its card, but
+/// only what Open WebUI asks in a finished answer can be answered then.
+bool answerCanStillWait(ChatMessage answer) =>
+    answer.isStreaming || findPendingOpenWebUiToolPrompt([answer]) != null;

@@ -79,10 +79,12 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
   /// Whether [answer] waits for the person in the chat: the call says so once
   /// each time it begins to.
   bool _followWaiting(Ref ref, ChatMessage answer) {
-    final waits = answerWaitsForPerson(
-      answer,
-      asksHere: ref.read(openWebUiAsksHereProvider),
-    );
+    final waits =
+        (!_callState.waitsInChat || answerCanStillWait(answer)) &&
+        answerWaitsForPerson(
+          answer,
+          asksHere: ref.read(openWebUiAsksHereProvider),
+        );
     if (waits == _callState.waitsInChat) return waits;
     _showWaits(waits);
     final words = waits ? ref.read(coreStringsProvider).voiceCallChatWaits : '';
