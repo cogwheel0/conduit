@@ -863,6 +863,14 @@ void main() {
       );
       await settings.set(const AppSettingsPatch(voiceAutoSendFinal: true));
       expect(settings.get().voiceAutoSendFinal, isTrue);
+
+      expect(settings.get().voiceHoldToTalk, isFalse);
+      addTearDown(
+        () => settings.set(const AppSettingsPatch(voiceHoldToTalk: false)),
+      );
+      await settings.set(const AppSettingsPatch(voiceHoldToTalk: true));
+      expect(settings.get().voiceHoldToTalk, isTrue);
+      expect(settings.get().voiceAutoSendFinal, isTrue);
     });
 
     test('a draft is kept per chat, and a new chat\'s per folder', () async {

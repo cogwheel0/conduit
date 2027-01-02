@@ -3417,6 +3417,7 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.voice_provider_title(),
             l.voice_barge_in(),
             l.voice_auto_send(),
+            l.voice_hold_to_talk(),
             l.voice_provider_connection(),
             l.desktop_silence_duration(),
             l.desktop_speech_engine(),

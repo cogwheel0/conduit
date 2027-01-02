@@ -37,8 +37,8 @@ use conduit_components::views::shell::MainWindowFrame;
 use conduit_protocol::BulkChatAction;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, Global, Role, SharedString,
-    Subscription, Window, div, px,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, Global, KeyDownEvent, KeyUpEvent,
+    Role, SharedString, Subscription, Window, div, px,
 };
 
 use crate::actions::{
@@ -49,6 +49,7 @@ use crate::actions::{
     RenameChat, SaveTemporaryChat, ShareChat, ShowBranches, StopGenerating, TogglePinChat,
     ToolSettings, VoiceCall,
 };
+use crate::hold;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::Status;
@@ -1057,6 +1058,25 @@ impl Render for MainWindow {
             .aria_label(SharedString::from(cx.l10n().app_title()))
             .key_context("ConduitMainWindow")
             .track_focus(&self.focus)
+            .map(hold::hears_release)
+            // What Space repeats after it held a call goes nowhere, as into the message
+            // box, which has the keyboard once the call is over.
+            .capture_key_down(|e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "space" && hold::takes_space(e.is_held, cx) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            })
+            // A call held to talk.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                let space = e.keystroke.key == "space" && !e.keystroke.modifiers.modified();
+                if space && !e.is_held && this.space_talks(window, cx) {
+                    hold::press_space(&this.stores.call, window, cx);
+                }
+            }))
+            .on_key_up(cx.listener(|_, e: &KeyUpEvent, _, cx| {
+                hold::key_up(&e.keystroke.key, cx);
+            }))
             .on_action(cx.listener(|this, _: &StopGenerating, _, cx| this.close_live_on_esc(cx)))
             .on_action(cx.listener(|this, _: &AllowRequest, _, cx| {
                 this.answer_request(true, cx);

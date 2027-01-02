@@ -68,6 +68,7 @@ use super::editor::{CardLabels, EditorEvent, FileAction, NoteEditor};
 use super::element::is_audio;
 use super::recorder::{Phase as RecordPhase, Recorder, RecorderEvent};
 use crate::actions::{FindInChat, FindNext, FindPrevious, StopGenerating};
+use crate::hold;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
@@ -1409,7 +1410,9 @@ impl Render for NotePane {
             }))
             .on_action(
                 cx.listener(|this, _: &crate::actions::Dictate, window, cx| {
-                    this.toggle_dictation(window, cx)
+                    if !matches!(hold::press(), hold::Press::Repeat(_)) {
+                        this.toggle_dictation(window, cx)
+                    }
                 }),
             )
             .on_action(cx.listener(|this, a: &PaneCommand, window, cx| {

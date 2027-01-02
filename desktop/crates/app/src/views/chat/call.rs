@@ -38,6 +38,8 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Entity, Role, SharedString, div, px,
 };
 
+use crate::hold;
+use crate::keymap::{KeyStroke, describe};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::call::CallStore;
 use crate::stores::dictation::clock;
@@ -89,6 +91,20 @@ pub fn status_line(store: &CallStore, l10n: &L10n) -> String {
         &status_text(state.phase, l10n),
         &clock(elapsed(state.started_at_ms)),
     )
+}
+
+/// How a call held to talk is used, while it rests and while it is held.
+fn hold_line(state: &CallState, cx: &App) -> Option<String> {
+    let l10n = cx.l10n();
+    if state.held {
+        return Some(l10n.voice_call_hold_release());
+    }
+    let rests = state.hold_to_talk && state.phase == CallPhase::Muted;
+    let keys = || match conduit_components::views::focus::hints(cx).dictate {
+        Some(keys) if cfg!(target_os = "macos") => keys.to_string(),
+        _ => describe(&KeyStroke::new("space"), false),
+    };
+    rests.then(|| l10n.desktop_call_hold_to_talk(&keys()))
 }
 
 /// Why the call failed, in the user's words: a listen the microphone or the
@@ -278,7 +294,7 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
     let m = t.metrics;
     let frame = conduit_components::views::composer::composer_frame(&t);
     let state = store.state().clone();
-    let status = status_line(store, &l10n);
+    let status = hold_line(&state, cx).unwrap_or_else(|| status_line(store, &l10n));
 
     // Beside the words: in a narrow strip the first row has no room for it.
     let offers_stop = state.can_stop_work && state.work_request.is_some();
@@ -340,29 +356,36 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
     }
     {
         let weak = call.downgrade();
-        controls.push(
-            IconButton::new(
-                "call-mute",
-                if state.muted {
-                    IconName::MicOff
-                } else {
-                    IconName::Mic
-                },
-                if state.muted {
-                    l10n.unmute()
-                } else {
-                    l10n.mute()
-                },
-            )
-            .size(30., 15.)
-            .round()
-            .active(state.muted)
-            .disabled(state.phase == CallPhase::Starting)
-            .on_click(Rc::new(move |_, _, cx| {
+        let button = IconButton::new(
+            "call-mute",
+            if state.muted {
+                IconName::MicOff
+            } else {
+                IconName::Mic
+            },
+            if state.muted {
+                l10n.unmute()
+            } else {
+                l10n.mute()
+            },
+        )
+        .size(30., 15.)
+        .round()
+        .active(state.muted)
+        .disabled(state.phase == CallPhase::Starting)
+        .on_click(Rc::new(move |_, _, cx| {
+            if !hold::took_click(cx) {
                 let _ = weak.update(cx, |c, cx| c.toggle_mute(cx));
-            }))
-            .into_any_element(),
-        );
+            }
+        }));
+        controls.push(if state.hold_to_talk {
+            let call = call.clone();
+            hold::holdable(button, move |by, window, cx| {
+                hold::press_call(&call, by, window, cx);
+            })
+        } else {
+            button.into_any_element()
+        });
     }
     {
         let weak = call.downgrade();
