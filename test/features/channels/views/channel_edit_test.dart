@@ -83,6 +83,9 @@ final class _Notices extends NullUiRequestPort {
 final class _Server implements HttpClientAdapter {
   final edits = <Object?>[];
 
+  /// How often a message was to be deleted.
+  int deletes = 0;
+
   /// The end of the path of the requests that fail, and what happens while
   /// one is out, two seconds before it does.
   String? failing;
@@ -107,6 +110,7 @@ final class _Server implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    if (options.path.endsWith('/m1/delete')) deletes++;
     if (failing case final path? when options.path.endsWith(path)) {
       onFailure?.call();
       await Future<void>.delayed(const Duration(seconds: 2));
@@ -367,7 +371,57 @@ Future<void> _confirm(WidgetTester tester, String item) async {
   await tester.tap(find.text('Confirm').last);
 }
 
+/// Delete in a message's menu, and yes to the question.
+Future<void> _deletePost(WidgetTester tester) async {
+  await _onPost(tester, 'Delete');
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Delete').last);
+}
+
 void main() {
+  for (final replies in [0, 2]) {
+    testWidgets('a message ${replies > 0 ? 'with a thread ' : ''}is deleted only '
+        'once that is confirmed', (tester) async {
+      const page = ChannelPage(channelId: 'c1');
+      final (server, _) = await _open(
+        tester,
+        page,
+        post: {..._post, 'reply_count': replies},
+      );
+      await _onPost(tester, 'Delete');
+      await tester.pumpAndSettle();
+      expect(find.text('Delete this message?'), findsOneWidget);
+      expect(
+        find.textContaining('its thread goes, too'),
+        replies > 0 ? findsOneWidget : findsNothing,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      check(server.deletes).equals(0);
+      expect(find.textContaining('Low tide'), findsOneWidget);
+
+      await _deletePost(tester);
+      await tester.pump();
+      expect(find.textContaining('Low tide'), findsNothing);
+      await tester.pumpAndSettle();
+      check(server.deletes).equals(1);
+    });
+  }
+
+  testWidgets('a question answered after the session ended deletes nothing', (
+    tester,
+  ) async {
+    const page = ChannelPage(channelId: 'c1');
+    final (server, _) = await _open(tester, page, post: _post);
+    await _onPost(tester, 'Delete');
+    await tester.pumpAndSettle();
+    server.endSession();
+    await tester.pump();
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+    check(server.deletes).equals(0);
+  });
+
   testWidgets('a refused edit of a message says so and keeps the words in its '
       'field', (tester) async {
     const page = ChannelPage(channelId: 'c1');
@@ -617,11 +671,11 @@ void main() {
     expect(inThread('Low tide at seven'), findsOneWidget);
 
     server.failing = '/m1/delete';
-    await _onPost(tester, 'Delete');
+    await _deletePost(tester);
     await _answered(tester);
     expect(inThread('Low tide at seven'), findsOneWidget);
     server.failing = null;
-    await _onPost(tester, 'Delete');
+    await _deletePost(tester);
     await tester.pumpAndSettle();
     expect(find.byType(ThreadPanel), findsNothing);
   });
@@ -635,7 +689,7 @@ void main() {
             (tester) => tester.tap(find.textContaining('👍').first),
           ),
           ('pin', '/m1/pin', (tester) => _onPost(tester, 'Pin')),
-          ('delete', '/m1/delete', (tester) => _onPost(tester, 'Delete')),
+          ('delete', '/m1/delete', (tester) => _deletePost(tester)),
         ]) {
       testWidgets('a refused $what '
           '${leaves ? 'says nothing over another page' : 'says so'}', (

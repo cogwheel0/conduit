@@ -3759,6 +3759,9 @@
   "@channelMessageDelete": {
     "description": "Context menu option to delete own message"
   },
+  "channelMessageDeleteTitle": "Usunąć tę wiadomość?",
+  "channelMessageDeleteConfirm": "Zostanie usunięta dla wszystkich na kanale.",
+  "channelMessageDeleteConfirmThread": "Zostanie usunięta dla wszystkich na kanale razem ze swoim wątkiem.",
   "channelLoadError": "Nie udało się wczytać kanałów",
   "@channelLoadError": {
     "description": "Error message when channels fail to load"
