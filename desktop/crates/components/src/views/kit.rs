@@ -927,10 +927,12 @@ pub fn avatar(initials: &str, size: f32, bg: Hsla, fg: Hsla) -> Div {
 }
 
 /// Somebody's photo as a circle: it fills it, whatever its shape, and what stands over is
-/// cropped.
+/// cropped. GPUI gives a picture without a ratio its own one, over its height where the
+/// holder is no flex box.
 pub fn photo(source: impl Into<ImageSource>, size: f32) -> Img {
     img(source)
         .size(px(size))
+        .aspect_square()
         .flex_none()
         .rounded_full()
         .object_fit(ObjectFit::Cover)
