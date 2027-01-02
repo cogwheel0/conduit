@@ -235,6 +235,7 @@ void _screenReaderCases() {
   testWidgets("iOS 26's own slider is named, with its value as written, and "
       'nothing beside it says that again', (tester) async {
     stubNativePlatformViews();
+    PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
     PlatformUiCapabilities.debugNativeIOS26Override = true;
     addTearDown(PlatformUiCapabilities.resetDebugOverrides);
     final semantics = tester.ensureSemantics();
