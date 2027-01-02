@@ -383,6 +383,8 @@ pub struct ChatComposer {
     /// channel, rather than the model for the next message.
     pub channel_mode: bool,
     _dictation: Vec<Subscription>,
+    /// What the box would hold, since its window is closed.
+    unseen: Option<String>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -749,6 +751,7 @@ impl ChatComposer {
             window_handle: window.window_handle(),
             channel_mode: false,
             _dictation: vec![],
+            unseen: None,
             focus,
             _subscriptions: subscriptions,
         }
@@ -823,6 +826,7 @@ impl ChatComposer {
                 this.on_dictation(e, window, cx)
             }),
             cx.observe(&store, |_, _, cx| cx.notify()),
+            Self::hears_without_window(&store, cx),
         ];
         self.dictation = Some(store);
         self.sync_dictation_target(cx);
@@ -1136,7 +1140,7 @@ impl ChatComposer {
     }
 
     pub fn text(&self, cx: &App) -> String {
-        self.input.read(cx).value().to_string()
+        (self.unseen.clone()).unwrap_or_else(|| self.input.read(cx).value().to_string())
     }
 
     pub fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {

@@ -93,9 +93,11 @@ impl ChatComposer {
         }
     }
 
-    /// The window closed with the microphone held: nothing listens without one.
+    /// The window is closed, or hides for that, with the microphone held or not: nothing
+    /// listens without one. What was said comes into the box, and isn't sent.
     pub fn window_gone(&mut self, cx: &mut Context<Self>) {
-        if let Some(store) = self.dictation.clone() {
+        let store = self.dictation.clone().filter(|d| d.read(cx).is_active());
+        if let Some(store) = store {
             self.dictation_taken = true;
             store.update(cx, |s, cx| {
                 s.set_through_pauses(false);
@@ -104,6 +106,27 @@ impl ChatComposer {
                 }
             });
         }
+    }
+
+    /// The box can't be written once its window is closed: the last words of a dictation
+    /// go into its stored draft then, where the next window finds them.
+    pub(super) fn hears_without_window(
+        store: &Entity<DictationStore>,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.subscribe(store, |this, _, e: &DictationEvent, cx| {
+            // One that is being updated can't be asked, but is there.
+            if cx.windows().contains(&this.window_handle) {
+                return;
+            }
+            let text = match (e, &this.dictation_base) {
+                (DictationEvent::Text { text, .. }, Some(base)) => join_dictated(base, text),
+                (DictationEvent::Ended { restore: true }, Some(base)) => base.clone(),
+                _ => return,
+            };
+            (this.composer).update(cx, |c, cx| c.save_typed(&text, cx));
+            this.unseen = Some(text);
+        })
     }
 
     /// The empty box says `text` meanwhile.

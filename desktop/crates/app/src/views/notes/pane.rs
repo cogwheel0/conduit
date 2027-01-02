@@ -363,7 +363,8 @@ impl NotePane {
                 InputEvent::Blur => this.save_now(cx),
                 _ => {}
             }),
-            cx.subscribe_in(&dictation, window, |this, _, e: &DictationEvent, _, cx| {
+            // Also once the window is closed.
+            cx.subscribe(&dictation, |this, _, e: &DictationEvent, cx| {
                 this.on_dictation(e, cx)
             }),
             cx.observe(&dictation, |_, _, cx| cx.notify()),

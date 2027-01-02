@@ -76,6 +76,7 @@ mod keyboard;
 pub mod material_hold;
 mod new_chat;
 mod side_pane_beside;
+mod stops_listening;
 
 #[cfg(target_os = "macos")]
 use material_hold::{MaterialHold, MaterialStep};
@@ -201,6 +202,7 @@ impl MainWindow {
     /// made again when the pane draws).
     pub fn leaving_screen(&mut self, cx: &mut Context<Self>) {
         self.chat_pane.update(cx, |p, cx| p.window_closing(cx));
+        self.window_gone(cx);
         if let Some(channel) = self.area_pane.read(cx).channel.clone() {
             channel.update(cx, |c, cx| {
                 c.leave_front(cx);

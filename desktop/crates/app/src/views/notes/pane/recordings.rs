@@ -44,6 +44,36 @@ impl NotePane {
         cx.notify();
     }
 
+    /// The window is closed, or hides for that: nothing listens without one. What was
+    /// said comes into the text, and is saved; a recording is kept as after its Stop.
+    /// Until then the note stays, though another window may show it by then.
+    pub fn window_gone(&mut self, cx: &mut Context<Self>) {
+        if !self.dictation.read(cx).is_active() && self.recorder.is_none() {
+            return;
+        }
+        let ended = self.run_ended();
+        self.dictation.update(cx, |d, cx| {
+            // Else its words are on their way.
+            if d.is_listening() {
+                d.stop(cx);
+            }
+        });
+        let (kept, is_kept) = futures::channel::oneshot::channel();
+        if let Some(recorder) = self.recorder.clone() {
+            self.quit_waiters.push(kept);
+            recorder.update(cx, |r, cx| r.stop(cx));
+        }
+        let note = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let _ = ended.await;
+            note.update(cx, |n, cx| n.flush(cx)).await;
+            // At once where nothing was recorded.
+            let _ = is_kept.await;
+            drop(note);
+        })
+        .detach();
+    }
+
     pub(super) fn on_dictation(&mut self, e: &DictationEvent, cx: &mut Context<Self>) {
         match e {
             DictationEvent::Text { text, .. } => {
@@ -147,7 +177,7 @@ impl NotePane {
                 RecorderEvent::Cancelled => {}
             }
             // A note left while recording goes once the audio is handed on.
-            if this.leaving {
+            if this.leaving || !this.quit_waiters.is_empty() {
                 this.save_now(cx);
             }
             cx.notify();
@@ -289,7 +319,7 @@ impl NotePane {
                 }
                 this.recordings_out = this.recordings_out.saturating_sub(1);
                 // Quit waits until conduitd has the audio.
-                if this.leaving {
+                if this.leaving || !this.quit_waiters.is_empty() {
                     this.settle(cx);
                 }
                 cx.notify();

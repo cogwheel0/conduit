@@ -152,11 +152,21 @@ fn a_dictation_taken_from_the_hand_does_not_send_itself(cx: &mut TestAppContext)
             c.set_dictation(dictation.clone(), window, cx);
         })
     });
-    for (taken, sent) in [(true, 0), (false, 1)] {
+    for (how, sent) in [("taken", 0), ("its window gone", 0), ("neither", 1)] {
+        dictation.update(cx, |d, _| {
+            d.phase = Phase::Listening {
+                since: std::time::Instant::now(),
+            }
+        });
         view.update(cx, |c, cx| {
             c.dictation_base = Some(c.text(cx));
-            c.dictation_taken |= taken;
+            match how {
+                "taken" => c.dictation_taken = true,
+                "its window gone" => c.window_gone(cx),
+                _ => {}
+            }
         });
+        dictation.update(cx, |d, _| d.phase = Phase::Idle);
         for event in [
             DictationEvent::Text {
                 text: "water the beans".into(),
@@ -170,6 +180,6 @@ fn a_dictation_taken_from_the_hand_does_not_send_itself(cx: &mut TestAppContext)
         let submitted = (seen.borrow().iter())
             .filter(|e| matches!(e, ChatComposerEvent::Submit { .. }))
             .count();
-        assert_eq!(submitted, sent, "taken: {taken}");
+        assert_eq!(submitted, sent, "{how}");
     }
 }
