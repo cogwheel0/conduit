@@ -503,7 +503,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     }
 
     final before = _eventBuffer.activate(activeRuntimeId);
-    subscription = _rpc.events.listen(handleEvent);
+    subscription = _rpc.events.listen(
+      follows?.events.followedBy(handleEvent) ?? handleEvent,
+    );
     void reconcileAfterDisconnect() {
       disconnectReconciliationRunning = true;
       droppedAgain = false;

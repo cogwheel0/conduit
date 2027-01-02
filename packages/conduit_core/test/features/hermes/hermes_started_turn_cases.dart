@@ -146,6 +146,30 @@ void _startedTurnCases(
     });
   }
 
+  // Words can come at each step while this device joins the turn: each is there
+  // once, and in its place. One that was on its way as it joined was lost.
+  for (var step = 0; step < 16; step++) {
+    test('has the words that come $step steps after it began', () async {
+      open(_NativeHermesChat.new);
+      await service().readQueue('local-1');
+      final row = _pendingRow('adm-1', 2, text: 'Which pier?', inputId: 'theirs');
+      await waits(row);
+      turn('message.start', 'adm-1', {'turn_id': 't'});
+      for (var i = 0; i < step; i++) {
+        await null;
+      }
+      turn('message.delta', 'adm-1', {'text': 'Pier '});
+      turn('message.delta', 'adm-1', {'text': 'two, '});
+      await null;
+      turn('message.delta', 'adm-1', {'text': 'at '});
+      await _settle();
+      turn('message.delta', 'adm-1', {'text': 'nine.'});
+      await _settle();
+      app.read(chatMessagesProvider.notifier).syncStreamingBuffer();
+      check(shown().last).equals(('assistant', 'Pier two, at nine.', true));
+    });
+  }
+
   for (final here in [true, false]) {
     test('${here ? 'queued here' : 'of another device'} in a chat that was left since '
         '${here ? 'tells what it waits for, and goes on as the chat is opened again' : 'tells nothing'}',
