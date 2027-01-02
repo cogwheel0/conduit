@@ -15,6 +15,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
+import 'support/connected.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/online.dart';
@@ -64,6 +65,7 @@ class _OpenChat {
     open.bob = (await accounts.list()).activeAccountId!;
     await open.signIn('ada');
     await opened.future;
+    await container.connected();
 
     final ended = Completer<void>();
     events.attach('window', (envelope) {

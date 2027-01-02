@@ -24,6 +24,7 @@ import 'package:conduit_services/src/account_scope.dart'
     show accountSwitchCountProvider;
 import 'package:test/test.dart';
 
+import 'support/connected.dart';
 import 'support/fake_librechat_chat.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/core.dart';
@@ -191,6 +192,7 @@ void main() {
     );
     addTearDown(watch.close);
     await bound.future;
+    if (socket) await runtime.container.connected();
     turns = TurnsService(
       runtime.container,
       events,
