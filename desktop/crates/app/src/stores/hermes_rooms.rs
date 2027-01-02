@@ -871,6 +871,11 @@ impl HermesRoomsStore {
         if asked_in != self.generation {
             return;
         }
+        // Being disbanded: for its row, should that come back.
+        if let Some(row) = self.leaving.saved(&room.id) {
+            *row = room;
+            return;
+        }
         if let Some(rooms) = &mut self.rooms {
             match rooms.rooms.iter_mut().find(|r| r.id == room.id) {
                 Some(row) => *row = room,
