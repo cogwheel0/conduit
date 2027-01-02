@@ -256,6 +256,49 @@ void main() {
       });
     }
 
+    for (final saving in [false, true]) {
+      testWidgets('words Hermes does not take back leave the message box to the '
+          'ones being ${saving ? 'saved' : 'edited'}', (tester) async {
+        final queue = await _pumpHermesQueue(tester)
+          ..takesBack = false;
+        _showComposer(tester, holdsText: false);
+        final copied = _copies(tester);
+        await _openHermesSheet(tester);
+        await tester.tap(find.byKey(const Key('hermes-queued-delete-adm-2')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('hermes-queued-edit-adm-2')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('hermes-queued-editor-adm-2')),
+          'Evening ferry times',
+        );
+        final held = queue.editHeld = Completer();
+        if (saving) {
+          await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text(en.queuedDraftUndo));
+        await tester.pumpAndSettle();
+        expect(
+          find.text(en.namedActionFailed(en.queuedDraftUndo)),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(en.copy));
+        await tester.pumpAndSettle();
+        check(copied).deepEquals(['Then list the ferry times']);
+        check(_container(tester).read(composerTextInsertionProvider)).isNull();
+
+        // The sheet is closed, and nobody answers the save.
+        NavigationService.chatNavigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        if (saving) held.complete(null);
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+        check(
+          _container(tester).read(composerTextInsertionProvider)?.text,
+        ).equals('Evening ferry times');
+      });
+    }
+
     testWidgets('the last one deleted closes the list, and can be undone '
         'after it', (tester) async {
       final queue = await _pumpHermesQueue(tester);

@@ -317,7 +317,8 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
     AppLocalizations l10n,
   ) async {
     if (await undo()) return;
-    final inBox = _intoBox(words);
+    // The box is for the words being edited, which go there as the sheet closes.
+    final inBox = _editing == null && !_saving && _intoBox(words);
     if (!report.mounted) return;
     final notice = l10n.namedActionFailed(l10n.queuedDraftUndo);
     _sayUnused(_shown ? context : report, l10n, words, notice, inBox: inBox);
