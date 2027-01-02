@@ -4,10 +4,12 @@ import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
     show CNSearchBar;
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoButton;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/hint_whole.dart';
 import '../../../support/native_platform_views.dart';
 
 // The package draws CNSearchBar natively or as a Flutter fallback depending on
@@ -311,6 +313,197 @@ void main() {
     }),
   );
 
+  for (final native in [false, true]) {
+    testWidgets(
+      'at a large text size ${native ? 'the system\'s field gives way to one that' : 'the field'} '
+      'shows a long hint whole, and in a bar it stays one line',
+      (tester) async {
+        if (!native) PlatformUiCapabilities.resetDebugOverrides();
+        tester.view
+          ..physicalSize = const Size(390, 800)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        final focus = FocusNode();
+        addTearDown(focus.dispose);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        final typed = <String>[];
+        var cleared = 0;
+        const hint = 'Search people and groups';
+        final shown = _field(
+          controller,
+          native: native,
+          focus: focus,
+          hint: hint,
+          onChanged: typed.add,
+          onClear: () => cleared++,
+        );
+        final field = find.byType(ConduitGlassSearchField);
+        await show(tester, Align(child: shown));
+        expect(searchBar, findsNothing);
+        await expectHintWhole(tester, field, hint);
+        expect(typed, ['Gardenplans']);
+        expect(focus.hasFocus, isTrue);
+        final isIOS = PlatformUiCapabilities.isIOS;
+        final clear = find.descendant(
+          of: field,
+          matching: find.byType(isIOS ? CupertinoButton : IconButton),
+        );
+        expect(
+          tester.getSize(clear).shortestSide,
+          greaterThanOrEqualTo(TouchTarget.minimum),
+        );
+        await tester.tap(clear);
+        await tester.pump();
+        // On iOS it is an edit; elsewhere the page empties the field.
+        expect((typed.last, cleared), isIOS ? ('', 0) : ('Gardenplans', 1));
+        controller.clear();
+
+        await show(
+          tester,
+          Align(
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: ConduitGlassSearchField.barMaxTextScaleFactor,
+              child: shown,
+            ),
+          ),
+        );
+        expect(tester.getSize(field).height, TouchTarget.minimum);
+        expect(tester.takeException(), isNull);
+        // The system's field asks for the keyboard again for a while.
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      },
+      variant: native
+          ? ios
+          : const TargetPlatformVariant({
+              TargetPlatform.iOS,
+              TargetPlatform.android,
+            }),
+    );
+  }
+
+  for (final native in [false, true]) {
+    testWidgets(
+      'the keyboard stays where a width change gives the search ${native ? 'the system\'s' : 'another'} field',
+      (tester) async {
+        if (!native) PlatformUiCapabilities.resetDebugOverrides();
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        Future<void> turn(double width) async {
+          await show(
+            tester,
+            Center(
+              child: SizedBox(
+                width: width,
+                child: _field(controller, native: native, hint: 'Ten square'),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.pump();
+        }
+
+        await turn(300);
+        await tester.tap(flutterField);
+        await tester.pump();
+        expect(tester.testTextInput.isVisible, isTrue);
+        final focus = FocusManager.instance.primaryFocus!;
+        await turn(600);
+        expect(searchBar, native ? findsOneWidget : findsNothing);
+        expect(focus.hasFocus, isTrue);
+        await turn(300);
+        expect(searchBar, findsNothing);
+        expect(focus.hasFocus, isTrue);
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      },
+      variant: native
+          ? ios
+          : const TargetPlatformVariant({
+              TargetPlatform.iOS,
+              TargetPlatform.android,
+            }),
+    );
+  }
+
+  for (final native in [false, true]) {
+    testWidgets(
+      'the keyboard stays as the text grows and the hint still fits '
+      '${native ? 'the system\'s' : 'the app\'s'} field',
+      (tester) async {
+        if (!native) PlatformUiCapabilities.resetDebugOverrides();
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        final focus = FocusNode();
+        addTearDown(focus.dispose);
+        await show(
+          tester,
+          _field(controller, focus: focus, native: native, hint: 'Ten'),
+        );
+        final shown = native
+            ? find.byType(AdaptiveNativeSearchBar)
+            : flutterField;
+        focus.requestFocus();
+        await tester.pump();
+        final before = tester.state(shown);
+        for (final scale in [2.0, 1.0]) {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          await tester.pump();
+          await tester.pump();
+          expect(tester.state(shown), same(before));
+          expect(focus.hasFocus, isTrue);
+          if (!native) expect(tester.testTextInput.isVisible, isTrue);
+        }
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      },
+      variant: native
+          ? ios
+          : const TargetPlatformVariant({
+              TargetPlatform.iOS,
+              TargetPlatform.android,
+            }),
+    );
+  }
+
+  testWidgets(
+    "whether a hint fits the system's field goes by the size that draws it",
+    (tester) async {
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      // Ten of the test font's squares: 320 wide at the app's 16, 340 at the system's 17.
+      for (final (room, system) in [(325.0, false), (345.0, true)]) {
+        await show(
+          tester,
+          Center(
+            child: SizedBox(
+              width: room + 32 + 2 * 20,
+              child: _field(controller, hint: 'Ten square'),
+            ),
+          ),
+        );
+        expect(
+          searchBar,
+          system ? findsOneWidget : findsNothing,
+          reason: '$room',
+        );
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    },
+    variant: ios,
+  );
+
   testWidgets('the system field is made again at the height a new text size '
       'needs, with its text, and in a bar its words stay as large as fit', (
     tester,
@@ -318,7 +511,8 @@ void main() {
     final controller = TextEditingController(text: 'tides');
     addTearDown(controller.dispose);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await show(tester, _field(controller));
+    final field = _field(controller, hint: 'Search');
+    await show(tester, field);
     final before = tester.state(searchBar);
     expect(bar(tester).expandedHeight, TouchTarget.minimum);
     expect(bar(tester).labelFontSize, isNull);
@@ -328,6 +522,7 @@ void main() {
     expect(tester.state(searchBar), isNot(same(before)));
     expect(bar(tester).expandedHeight, greaterThan(17 * 3.1 * 1.2));
     expect(bar(tester).labelFontSize, isNull);
+    await tester.pump(const Duration(milliseconds: 500));
     // The new field holds the text, not the app's controller alone.
     expect(
       find.descendant(of: searchBar, matching: find.text('tides')),
@@ -338,7 +533,7 @@ void main() {
       tester,
       MediaQuery.withClampedTextScaling(
         maxScaleFactor: ConduitGlassSearchField.barMaxTextScaleFactor,
-        child: _field(controller),
+        child: field,
       ),
     );
     expect(bar(tester).expandedHeight, TouchTarget.minimum);

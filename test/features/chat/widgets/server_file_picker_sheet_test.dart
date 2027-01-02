@@ -13,6 +13,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/modal_safe_area.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -36,6 +37,48 @@ void main() {
     expect(api.requestedPages, [1]);
     expect(find.text('server-file-1.txt'), findsOneWidget);
   });
+
+  for (final size in const [Size(402, 874), Size(667, 375)]) {
+    testWidgets('at a large text size a file is reached in ${size.width} x '
+        '${size.height}, also with the sheet at its lowest', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final api = _FakeServerFilePickerApiService(
+        pageResponses: {
+          1: (
+            items: [for (var i = 0; i < 12; i++) _fileInfo('server-file-$i')],
+            total: 12,
+            isPaginated: true,
+          ),
+        },
+      );
+      await tester.pumpWidget(_buildHarness(api));
+      await tester.pumpAndSettle();
+      final sheet = find.byType(ModalSheetSafeArea);
+      final open = tester.getSize(sheet).height;
+      final top = tester.getRect(sheet).topCenter + const Offset(0, 8);
+      await tester.dragFrom(top, const Offset(0, 400));
+      await tester.pumpAndSettle();
+      if (size.height < size.width) {
+        expect(tester.getSize(sheet).height, lessThan(open));
+      }
+      expect(tester.takeException(), isNull);
+      final last = find.text('server-file-11.txt').hitTestable();
+      for (var i = 0; i < 40 && last.evaluate().isEmpty; i++) {
+        await tester.dragFrom(
+          tester.getRect(sheet).bottomCenter - const Offset(0, 20),
+          const Offset(0, -120),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(last, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final (away, words) in [
     (false, 'No items to display'),

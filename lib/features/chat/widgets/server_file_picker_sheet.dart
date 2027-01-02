@@ -20,6 +20,7 @@ import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/conduit_loading.dart';
 import '../../../shared/widgets/modal_safe_area.dart';
+import '../../../shared/widgets/sheet_column.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
@@ -160,8 +161,9 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
               Spacing.md,
               0,
             ),
-            child: Column(
-              children: [
+            child: SheetColumn.draggable(
+              controller: scrollController,
+              header: [
                 const SheetHandle(),
                 const SizedBox(height: Spacing.sm),
                 Align(
@@ -187,66 +189,74 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
                   },
                 ),
                 const SizedBox(height: Spacing.sm),
-                Expanded(
-                  child: filesAsync.whenRead(
-                    retryPressed: _retrying == _query,
-                    data: (files) {
-                      if (files.isEmpty) {
-                        return Center(
-                          child: Text(
-                            l10n.noItemsToDisplay,
-                            textAlign: TextAlign.center,
-                            style: AppTypography.bodySmallStyle.copyWith(
-                              color: theme.textSecondary,
-                            ),
-                          ),
-                        );
-                      }
-
-                      return RefreshIndicator.adaptive(
-                        onRefresh: () {
-                          ConduitHaptics.lightImpact();
-                          return _refreshFiles();
-                        },
-                        child: ListView.separated(
-                          controller: scrollController,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          itemCount: files.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: Spacing.xs),
-                          itemBuilder: (context, index) {
-                            final file = files[index];
-                            return _ServerFileTile(
-                              file: file,
-                              onTap: () {
-                                Navigator.of(context).pop();
-                                widget.onSelected(file);
-                              },
-                            );
-                          },
-                        ),
-                      );
-                    },
-                    loading: () => const _Loading(),
-                    error: (error, _) => Center(
-                      child: SingleChildScrollView(
-                        primary: false,
-                        child: ErrorStateWidget(
-                          message: l10n.failedToLoadFiles,
-                          error: error,
-                          onRetry: _retry,
+              ],
+              body: (controller) => filesAsync.whenRead(
+                retryPressed: _retrying == _query,
+                data: (files) {
+                  if (files.isEmpty) {
+                    return Center(
+                      child: Text(
+                        l10n.noItemsToDisplay,
+                        textAlign: TextAlign.center,
+                        style: AppTypography.bodySmallStyle.copyWith(
+                          color: theme.textSecondary,
                         ),
                       ),
+                    );
+                  }
+
+                  return RefreshIndicator.adaptive(
+                    onRefresh: () {
+                      ConduitHaptics.lightImpact();
+                      return _refreshFiles();
+                    },
+                    child: Builder(
+                      builder: (context) => ListView.separated(
+                        controller: controller,
+                        shrinkWrap: true,
+                        // While the whole sheet scrolls, the list takes no drags.
+                        physics: _takesDrags(context)
+                            ? const AlwaysScrollableScrollPhysics()
+                            : null,
+                        itemCount: files.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: Spacing.xs),
+                        itemBuilder: (context, index) {
+                          final file = files[index];
+                          return _ServerFileTile(
+                            file: file,
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              widget.onSelected(file);
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                },
+                loading: () => const _Loading(),
+                error: (error, _) => Center(
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: ErrorStateWidget(
+                      message: l10n.failedToLoadFiles,
+                      error: error,
+                      onRetry: _retry,
                     ),
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         );
       },
     );
   }
+
+  bool _takesDrags(BuildContext context) =>
+      ScrollConfiguration.of(context).getScrollPhysics(context)
+          is! NeverScrollableScrollPhysics;
 
   Future<void> _retry() async {
     final query = _query;

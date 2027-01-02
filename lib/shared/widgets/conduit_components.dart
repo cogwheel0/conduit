@@ -28,18 +28,18 @@ part 'conduit_button_row.dart';
 class FloatingAppBarPill extends StatelessWidget {
   final Widget child;
   final bool isCircular;
+  final double radius;
 
   const FloatingAppBarPill({
     super.key,
     required this.child,
     this.isCircular = false,
+    this.radius = AppBorderRadius.pill,
   });
 
   @override
   Widget build(BuildContext context) {
-    final borderRadius = isCircular
-        ? BorderRadius.circular(100)
-        : BorderRadius.circular(AppBorderRadius.pill);
+    final borderRadius = BorderRadius.circular(isCircular ? 100 : radius);
 
     final surfaceChild = isCircular
         ? SizedBox(width: 44, height: 44, child: Center(child: child))
@@ -334,6 +334,7 @@ class ConduitGlassSearchField extends StatelessWidget {
     required this.onClear,
     this.focusNode,
     this.nativeOnIOS26 = true,
+    this.wrapsHint = true,
   });
 
   final TextEditingController controller;
@@ -349,9 +350,11 @@ class ConduitGlassSearchField extends StatelessWidget {
   /// Whether iOS 26 and later may use the system search bar.
   final bool nativeOnIOS26;
 
-  /// How high the field is: as its words need it at a large text size. In a bar,
-  /// which can't grow with it, clamp the text size with
-  /// [barMaxTextScaleFactor].
+  /// Whether the field may grow for its hint. Not over a page that leaves [heightOf].
+  final bool wrapsHint;
+
+  /// How high a line of the field is: as its words need it at a large text size. In a
+  /// bar, which can't grow, clamp the text size with [barMaxTextScaleFactor].
   static double heightOf(BuildContext context) {
     final style = AppTypography.standard;
     final line =
@@ -364,6 +367,20 @@ class ConduitGlassSearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!wrapsHint) return _oneLine(context, focusNode);
+    return AdaptiveWrappingSearchField(
+      controller: controller,
+      focusNode: focusNode,
+      hintText: hintText,
+      onChanged: onChanged,
+      onClear: onClear,
+      oneLine: _oneLine,
+      surface: (field) =>
+          FloatingAppBarPill(radius: AppBorderRadius.xl, child: field),
+    );
+  }
+
+  Widget _oneLine(BuildContext context, FocusNode? focusNode) {
     if (nativeOnIOS26 && PlatformUiCapabilities.usesNativeIOS26) {
       return AdaptiveNativeSearchBar(
         controller: controller,
@@ -373,10 +390,10 @@ class ConduitGlassSearchField extends StatelessWidget {
         height: heightOf(context),
       );
     }
-    return _buildFlutterField(context);
+    return _buildFlutterField(context, focusNode);
   }
 
-  Widget _buildFlutterField(BuildContext context) {
+  Widget _buildFlutterField(BuildContext context, FocusNode? focusNode) {
     final textColor = context.conduitTheme.textPrimary;
     final hintColor = context.conduitTheme.iconSecondary;
 

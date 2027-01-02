@@ -26,6 +26,7 @@ import '../../../shared/widgets/modal_safe_area.dart';
 import '../../../shared/utils/model_picker_subtitles.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/model_list_tile.dart';
+import '../../../shared/widgets/sheet_column.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/themed_sheets.dart';
@@ -329,8 +330,9 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
             Spacing.modalPadding,
             Spacing.modalPadding,
           ),
-          child: Column(
-            children: [
+          child: SheetColumn.draggable(
+            controller: scrollController,
+            header: [
               const SheetHandle(),
               _SelectorHeader(
                 title: _showMore
@@ -363,140 +365,134 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
                 ),
                 const SizedBox(height: Spacing.md),
               ],
-              Expanded(
-                child: _showMore && searched.sections.isNotEmpty
-                    ? ListView(
-                        controller: scrollController,
-                        children: [
-                          if (moreModels.isNotEmpty || moreSections.isEmpty)
-                            _ModelGroup(
-                              models: moreModels,
-                              onTogglePinnedModel: _togglePinnedModel,
-                              selectedModelId: markedModelId,
-                              onPick: widget.onPick,
-                              pickTarget: _pickTarget,
-                            ),
-                          for (final section in moreSections) ...[
-                            const SizedBox(height: Spacing.md),
-                            _SectionToggle(
-                              label: section.label,
-                              // A search shows every section it matched.
-                              collapsed:
-                                  normalizedQuery.isEmpty &&
-                                  _collapsedSections.contains(section.label),
-                              onTap: normalizedQuery.isEmpty
-                                  ? () => setState(() {
-                                      if (!_collapsedSections.remove(
-                                        section.label,
-                                      )) {
-                                        _collapsedSections.add(section.label);
-                                      }
-                                    })
-                                  : null,
-                            ),
-                            if (normalizedQuery.isNotEmpty ||
-                                !_collapsedSections.contains(section.label))
-                              _ModelGroup(
-                                models: section.models,
-                                onTogglePinnedModel: _togglePinnedModel,
-                                selectedModelId: markedModelId,
-                                onPick: widget.onPick,
-                                pickTarget: _pickTarget,
-                              ),
-                          ],
-                        ],
-                      )
-                    : _showMore
-                    ? _ModelGroup(
-                        models: moreModels,
-                        onTogglePinnedModel: _togglePinnedModel,
-                        scrollController: scrollController,
-                        selectedModelId: markedModelId,
-                        onPick: widget.onPick,
-                        pickTarget: _pickTarget,
-                      )
-                    : ListView(
-                        controller: scrollController,
-                        children: [
+            ],
+            body: (controller) => _showMore && searched.sections.isNotEmpty
+                ? ListView(
+                    shrinkWrap: true,
+                    controller: controller,
+                    children: [
+                      if (moreModels.isNotEmpty || moreSections.isEmpty)
+                        _ModelGroup(
+                          models: moreModels,
+                          onTogglePinnedModel: _togglePinnedModel,
+                          selectedModelId: markedModelId,
+                          onPick: widget.onPick,
+                          pickTarget: _pickTarget,
+                        ),
+                      for (final section in moreSections) ...[
+                        const SizedBox(height: Spacing.md),
+                        _SectionToggle(
+                          label: section.label,
+                          // A search shows every section it matched.
+                          collapsed:
+                              normalizedQuery.isEmpty &&
+                              _collapsedSections.contains(section.label),
+                          onTap: normalizedQuery.isEmpty
+                              ? () => setState(() {
+                                  if (!_collapsedSections.remove(
+                                    section.label,
+                                  )) {
+                                    _collapsedSections.add(section.label);
+                                  }
+                                })
+                              : null,
+                        ),
+                        if (normalizedQuery.isNotEmpty ||
+                            !_collapsedSections.contains(section.label))
                           _ModelGroup(
-                            models: layout.featured,
+                            models: section.models,
                             onTogglePinnedModel: _togglePinnedModel,
                             selectedModelId: markedModelId,
                             onPick: widget.onPick,
                             pickTarget: _pickTarget,
                           ),
-                          const SizedBox(height: Spacing.md),
-                          if (widget.onPick == null &&
-                              effortPolicy.visible) ...[
-                            _ActionCard(
-                              icon: Platform.isIOS
-                                  ? CupertinoIcons.timer
-                                  : Icons.schedule_rounded,
-                              title: l10n.reasoningEffort,
-                              subtitle: _effortLabel(
-                                l10n,
-                                ref.watch(reasoningEffortProvider),
-                              ),
-                              onTap: _showEffortSelector,
-                            ),
-                          ],
-                          if (widget.onPick == null && supportsHermesFast) ...[
-                            const SizedBox(height: Spacing.md),
-                            _ActionCard(
-                              icon: Platform.isIOS
-                                  ? CupertinoIcons.bolt
-                                  : Icons.bolt_rounded,
-                              title: l10n.hermesFastTier,
-                              subtitle:
-                                  ref.watch(hermesFastTierSelectionProvider)
-                                  ? l10n.hermesFastTierOn
-                                  : l10n.hermesFastTierOff,
-                              toggled: ref.watch(
-                                hermesFastTierSelectionProvider,
-                              ),
-                              onTap: () {
-                                final enabled = ref.read(
-                                  hermesFastTierSelectionProvider,
-                                );
-                                ref
-                                    .read(
-                                      hermesFastTierSelectionProvider.notifier,
-                                    )
-                                    .set(!enabled);
-                              },
-                            ),
-                          ],
-                          if (widget.onPick == null)
-                            for (final control in modelControls) ...[
-                              const SizedBox(height: Spacing.md),
-                              _ActionCard(
-                                icon: Platform.isIOS
-                                    ? CupertinoIcons.slider_horizontal_3
-                                    : Icons.tune_rounded,
-                                title: modelControlTitle(l10n, control.control),
-                                subtitle: modelControlOptionLabel(
-                                  l10n,
-                                  control.control,
-                                  control.value,
-                                ),
-                                onTap: () => _showModelControlSelector(control),
-                              ),
-                            ],
-                          if (layout.more.isNotEmpty ||
-                              layout.sections.isNotEmpty) ...[
-                            const SizedBox(height: Spacing.md),
-                            _ActionCard(
-                              icon: Platform.isIOS
-                                  ? CupertinoIcons.ellipsis
-                                  : Icons.more_horiz_rounded,
-                              title: l10n.moreModels,
-                              onTap: () => setState(() => _showMore = true),
-                            ),
-                          ],
-                        ],
+                      ],
+                    ],
+                  )
+                : _showMore
+                ? _ModelGroup(
+                    models: moreModels,
+                    onTogglePinnedModel: _togglePinnedModel,
+                    scrollController: controller,
+                    selectedModelId: markedModelId,
+                    onPick: widget.onPick,
+                    pickTarget: _pickTarget,
+                  )
+                : ListView(
+                    shrinkWrap: true,
+                    controller: controller,
+                    children: [
+                      _ModelGroup(
+                        models: layout.featured,
+                        onTogglePinnedModel: _togglePinnedModel,
+                        selectedModelId: markedModelId,
+                        onPick: widget.onPick,
+                        pickTarget: _pickTarget,
                       ),
-              ),
-            ],
+                      const SizedBox(height: Spacing.md),
+                      if (widget.onPick == null && effortPolicy.visible) ...[
+                        _ActionCard(
+                          icon: Platform.isIOS
+                              ? CupertinoIcons.timer
+                              : Icons.schedule_rounded,
+                          title: l10n.reasoningEffort,
+                          subtitle: _effortLabel(
+                            l10n,
+                            ref.watch(reasoningEffortProvider),
+                          ),
+                          onTap: _showEffortSelector,
+                        ),
+                      ],
+                      if (widget.onPick == null && supportsHermesFast) ...[
+                        const SizedBox(height: Spacing.md),
+                        _ActionCard(
+                          icon: Platform.isIOS
+                              ? CupertinoIcons.bolt
+                              : Icons.bolt_rounded,
+                          title: l10n.hermesFastTier,
+                          subtitle: ref.watch(hermesFastTierSelectionProvider)
+                              ? l10n.hermesFastTierOn
+                              : l10n.hermesFastTierOff,
+                          toggled: ref.watch(hermesFastTierSelectionProvider),
+                          onTap: () {
+                            final enabled = ref.read(
+                              hermesFastTierSelectionProvider,
+                            );
+                            ref
+                                .read(hermesFastTierSelectionProvider.notifier)
+                                .set(!enabled);
+                          },
+                        ),
+                      ],
+                      if (widget.onPick == null)
+                        for (final control in modelControls) ...[
+                          const SizedBox(height: Spacing.md),
+                          _ActionCard(
+                            icon: Platform.isIOS
+                                ? CupertinoIcons.slider_horizontal_3
+                                : Icons.tune_rounded,
+                            title: modelControlTitle(l10n, control.control),
+                            subtitle: modelControlOptionLabel(
+                              l10n,
+                              control.control,
+                              control.value,
+                            ),
+                            onTap: () => _showModelControlSelector(control),
+                          ),
+                        ],
+                      if (layout.more.isNotEmpty ||
+                          layout.sections.isNotEmpty) ...[
+                        const SizedBox(height: Spacing.md),
+                        _ActionCard(
+                          icon: Platform.isIOS
+                              ? CupertinoIcons.ellipsis
+                              : Icons.more_horiz_rounded,
+                          title: l10n.moreModels,
+                          onTap: () => setState(() => _showMore = true),
+                        ),
+                      ],
+                    ],
+                  ),
           ),
         ),
       ),
@@ -770,6 +766,7 @@ class _ModelGroup extends ConsumerWidget {
             )
           : ListView.builder(
               controller: scrollController,
+              shrinkWrap: true,
               itemCount: models.length,
               itemBuilder: (context, index) => buildRow(index),
             ),

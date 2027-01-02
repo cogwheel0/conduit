@@ -119,11 +119,12 @@ class _SheetColumnState extends State<SheetColumn> {
       1.0,
       MediaQuery.textScalerOf(context).scale(1) / 1.3,
     );
-    if (_header == null || _footer == null || _stale) {
-      return height >= 300 * large;
-    }
     // The controller can't change hands during the drag it leads.
     if (_pinned case final pinned? when _moving) return pinned;
+    if (_header == null || _footer == null || _stale) {
+      // At a large text size they can be higher than any guess.
+      return large == 1 && height >= 300;
+    }
     // At normal text size a sheet that can be dragged higher needs only enough
     // of its list for that.
     final body = widget.controller != null && large == 1

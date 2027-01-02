@@ -16,6 +16,7 @@ export 'src/adaptive_info_popover.dart';
 export 'src/adaptive_inputs.dart';
 export 'src/placeholder_caret_gap.dart';
 export 'src/adaptive_search_bar.dart';
+export 'src/adaptive_wrapping_search_field.dart';
 export 'src/ios_text_magnifier.dart';
 export 'src/adaptive_layout.dart';
 export 'src/adaptive_mapped_scrollbar.dart';
