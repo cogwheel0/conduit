@@ -4,7 +4,10 @@ extension _ServerTranscription on VoiceCapture {
   /// Reports the server's words for [samples] to whoever listens. When
   /// [VoiceCapture.finishListening] takes them, this ends at once, so that the
   /// next listen need not wait for the server.
+  ///
+  /// A call listens again after a noise without words, and counts how often.
   Future<void> _reportServerWords(List<double> samples) async {
+    final inCall = _ownership.use == RecorderUse.call;
     final words = _transcribe(samples);
     final taken = Completer<void>();
     _handOverServerWords = (to) {
@@ -31,7 +34,7 @@ extension _ServerTranscription on VoiceCapture {
       _transcriptEventController?.add(
         VoiceTranscriptEvent(text: text, isFinal: true),
       );
-    } else if (failure ?? (heard == null ? null : _emptyTranscript)
+    } else if (failure ?? (heard == null || inCall ? null : _emptyTranscript)
         case final error?) {
       _reportRecognitionError(error);
     }
