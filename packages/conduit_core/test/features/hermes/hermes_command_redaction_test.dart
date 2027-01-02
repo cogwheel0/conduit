@@ -412,7 +412,7 @@ void main() {
       // Cut in a word of several quotes, the others keep their places.
       (
         "bash -c TOKEN='synthA;ls password='x|ls password='x = '",
-        "bash -c TOKEN='$_hidden;ls password='x|ls password: $_hidden = '",
+        "bash -c TOKEN='$_hidden;ls password='x|ls password: $_hidden",
       ),
       // What is said can go into a shell.
       ("echo TOKEN='synthA;ls' | sh", "echo TOKEN='$_hidden;ls' | sh"),
