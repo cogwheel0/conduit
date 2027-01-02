@@ -12,9 +12,12 @@ use super::super::editor::bench::{detail, manages_all};
 use super::*;
 use crate::shell::sheet::HeldAnswers;
 use crate::stores::accounts::tests::{account, list};
+use crate::stores::composer::DraftsRead;
 use crate::stores::navigation::WorkspaceSection::*;
 use crate::stores::rpc::fake::FakeDaemon;
-use crate::views::accounts::{change_account, sign_out_active, signed_out_of_all};
+use crate::views::accounts::{
+    change_account, change_account_then, sign_out_active, signed_out_of_all,
+};
 use crate::views::sheet::bench::bench;
 
 const EDITORS: [(WorkspaceSection, WorkspaceKind, &str); 5] = [
@@ -161,6 +164,22 @@ fn edits_outlast_the_window_and_the_account(cx: &mut TestAppContext) {
     assert_eq!(answers(true, vcx), 0, "nothing was asked");
 }
 
+/// The app holds the page of a closed window until the next one is made.
+#[gpui_kit::test]
+fn edits_are_in_the_next_window(cx: &mut TestAppContext) {
+    let (_, stores, vcx) = workspace(cx);
+    let held = opens(&stores, vcx);
+    types(&held, EDITORS[2], Some("i"), "High at six", vcx);
+    let next = vcx.update(|window, cx| {
+        let next = cx.new(|cx| WorkspacePane::new(stores.clone(), Prompts, window, cx));
+        drop(held);
+        next
+    });
+    vcx.run_until_parked();
+    let there = (Some("i".to_string()), "High at six".to_string());
+    assert_eq!(typed(&next, Prompts, vcx), Some(there));
+}
+
 /// Another person who signs in to the same account doesn't get them.
 #[gpui_kit::test]
 fn another_user_of_the_account_gets_no_edits(cx: &mut TestAppContext) {
@@ -266,6 +285,62 @@ fn edits_come_back_once_their_user_is_known(cx: &mut TestAppContext) {
     assert_eq!(typed(&pane, Prompts, vcx), None);
     signed_in(&stores, [true, false], vcx);
     assert!(typed(&pane, Prompts, vcx).is_some());
+}
+
+/// What was typed before it was known whose the account is waits for that, also with the
+/// window closed meanwhile; and goes where another sign-in came first, as nobody can tell
+/// then whose it was.
+#[gpui_kit::test]
+fn edits_typed_before_their_user_is_known_are_theirs(cx: &mut TestAppContext) {
+    for another_comes in [false, true] {
+        let (daemon, stores, vcx) = workspace(cx);
+        let signs_in = |word: &str, vcx: &mut VisualTestContext| {
+            let now = AccountList {
+                in_charge: word.into(),
+                ..accounts([true, false])
+            };
+            daemon.returns::<methods::AccountsList>(now.clone());
+            stores.accounts.update(vcx, |a, cx| a.adopt(now, cx));
+            vcx.update(|_, cx| DraftsRead::signed_in("a", word, cx));
+            vcx.run_until_parked();
+        };
+        let reads = |word: &'static str, vcx: &mut VisualTestContext| {
+            let rpc = daemon.rpc();
+            vcx.update(|_, cx| unsaved::drafts_read(("a", word, "averys"), rpc, cx));
+            vcx.run_until_parked();
+        };
+        // In the sign-in there is at the start too, or nothing tells who comes next.
+        signs_in("", vcx);
+        reads("", vcx);
+        signs_in("one", vcx);
+        reads("one", vcx);
+        // Under the same name, which can be the last one's still.
+        signs_in("two", vcx);
+        let pane = opens(&stores, vcx);
+        types(&pane, EDITORS[2], Some("i"), "High at six", vcx);
+        let whose = pane.read_with(vcx, |p, _| p.whose.clone());
+        assert_eq!(whose.and_then(|whose| whose.person), None);
+        drop(pane);
+        // A dropped view is released with the next update.
+        vcx.update(|_, _| ());
+        vcx.run_until_parked();
+        assert!(vcx.update(|_, cx| has_edits(None, cx)), "they wait");
+        if another_comes {
+            signs_in("three", vcx);
+            reads("three", vcx);
+        } else {
+            reads("two", vcx);
+        }
+        let pane = opens(&stores, vcx);
+        assert_eq!(
+            typed(&pane, Prompts, vcx).is_some(),
+            !another_comes,
+            "another comes: {another_comes}"
+        );
+        // Or they are kept, and there for the next round.
+        vcx.update(|_, cx| pane.update(cx, |p, _| p.editors.clear()));
+        drop(pane);
+    }
 }
 
 /// Switch and Sign Out ask first. Cancel changes nothing, and a change that was refused
@@ -398,22 +473,62 @@ fn discarded_edits_stay_away_whenever_the_change_is_heard_of(cx: &mut TestAppCon
     }
 }
 
-/// So with every account at once, for one that is there still.
+/// With every account at once those of the ones that went go, and not those of one that is
+/// there still: it wasn't signed out of.
 #[gpui_kit::test]
-fn signing_out_of_all_forgets_everybodys_edits(cx: &mut TestAppContext) {
+fn signing_out_of_all_forgets_the_edits_of_those_that_went(cx: &mut TestAppContext) {
     let (_, stores, vcx) = workspace(cx);
+    for stays in ["a", "b"] {
+        let pane = opens(&stores, vcx);
+        types(&pane, EDITORS[2], Some("i"), "High at six", vcx);
+        signed_in(&stores, [false, true], vcx);
+        types(&pane, EDITORS[2], Some("i"), "Low at noon", vcx);
+        let mut left = accounts([false, true]);
+        left.accounts.retain(|a| a.id == stays);
+        vcx.update(|_, cx| signed_out_of_all(&stores.accounts, left, cx));
+        vcx.run_until_parked();
+        for (id, which) in [("a", [true, false]), ("b", [false, true])] {
+            signed_in(&stores, which, vcx);
+            let is_there = typed(&pane, Prompts, vcx).is_some();
+            assert_eq!(is_there, id == stays, "{id}, {stays} stays");
+        }
+        vcx.update(|_, cx| forget(|_| true, cx));
+        signed_in(&stores, [true, false], vcx);
+    }
+}
+
+/// Sign In on an account's row opens the main window, for the sign-in, only once the
+/// question about the other one's edits is answered, and not after Cancel. A switch that
+/// somebody else had made by then counts: the edits are gone all the same.
+#[gpui_kit::test]
+fn a_sign_in_opens_the_window_once_the_question_is_answered(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = workspace(cx);
+    daemon.returns::<methods::AccountsSwitch>(AccountChangeResult {
+        outcome: AccountChangeOutcome::AlreadyActive,
+        accounts: accounts([false, true]),
+        leaving: None,
+    });
+    daemon.returns::<methods::AccountsList>(accounts([false, true]));
     let pane = opens(&stores, vcx);
     types(&pane, EDITORS[2], Some("i"), "High at six", vcx);
-    signed_in(&stores, [false, true], vcx);
-    types(&pane, EDITORS[2], Some("i"), "Low at noon", vcx);
-    let left = accounts([false, false]);
-    vcx.update(|_, cx| signed_out_of_all(&stores.accounts, left, cx));
-    vcx.run_until_parked();
-    assert!(!vcx.update(|_, cx| has_edits(None, cx)));
-    for which in [[true, false], [false, true]] {
-        signed_in(&stores, which, vcx);
-        assert_eq!(typed(&pane, Prompts, vcx), None, "{which:?}");
+    let opened = Rc::new(Cell::new(0));
+    let switch = AccountChange::Switch {
+        account_id: "b".into(),
+    };
+    for (yes, opens) in [(false, 0), (true, 1)] {
+        let counts = opened.clone();
+        vcx.update(|window, cx| {
+            let then = move |_: &mut App| counts.set(counts.get() + 1);
+            change_account_then(&stores, switch.clone(), then, window, cx);
+        });
+        vcx.run_until_parked();
+        assert_eq!(opened.get(), 0, "it is asked still");
+        assert_eq!(answers(yes, vcx), 1);
+        assert_eq!(opened.get(), opens, "yes: {yes}");
     }
+    daemon.returns::<methods::AccountsList>(accounts([true, false]));
+    signed_in(&stores, [true, false], vcx);
+    assert_eq!(typed(&pane, Prompts, vcx), None, "discarded");
 }
 
 /// Sign Out's own question says it, and no other one follows.

@@ -226,3 +226,24 @@ pub fn forget(account: Option<&str>, cx: &mut App) {
         forgets(account, cx);
     }
 }
+
+/// [`forget`] of every account but those `left`, which weren't signed out of.
+pub fn forget_all_but(left: &[String], accounts: &Entity<AccountsStore>, cx: &mut App) {
+    if left.is_empty() {
+        return forget(None, cx);
+    }
+    let accounts = accounts.read(cx);
+    let listed = accounts.accounts().iter().map(|a| a.id.clone());
+    let libre_chat = accounts.libre_chat_accounts().iter().map(|a| a.id.clone());
+    // The list can be without them by now.
+    let known = accounts
+        .who
+        .scopes()
+        .map(|scope| account_id(scope).to_string());
+    let gone: std::collections::HashSet<_> = (listed.chain(libre_chat).chain(known))
+        .filter(|id| !left.contains(id))
+        .collect();
+    for account in gone {
+        forget(Some(&account), cx);
+    }
+}

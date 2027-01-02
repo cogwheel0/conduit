@@ -106,8 +106,21 @@ pub fn leaving_all_sheet(
 ///
 /// Leaving the workspace's unsaved edits behind is asked about first.
 pub fn change_account(stores: &Stores, change: AccountChange, window: &mut Window, cx: &mut App) {
+    change_account_then(stores, change, |_| {}, window, cx);
+}
+
+/// [`change_account`], and `then` as the change goes out: not where the question about
+/// those edits is cancelled.
+pub(crate) fn change_account_then(
+    stores: &Stores,
+    change: AccountChange,
+    then: impl FnOnce(&mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let Some(loses) = kept::lost_by(stores, &change, cx) else {
-        return change_now(stores, change, None, window, cx);
+        change_now(stores, change, None, window, cx);
+        return then(cx);
     };
     let (stores, handle) = (stores.clone(), window.window_handle());
     cx.spawn(async move |cx: &mut AsyncApp| {
@@ -115,6 +128,7 @@ pub fn change_account(stores: &Stores, change: AccountChange, window: &mut Windo
             let _ = handle.update(cx, |_, window, cx| {
                 change_now(&stores, change, Some(loses), window, cx)
             });
+            cx.update(then);
         }
     })
     .detach();
@@ -136,12 +150,13 @@ fn change_now(
         // Refused after a yes, too: another reply began while the daemon was away.
         while let Ok(result) = task.await {
             if result.outcome != AccountChangeOutcome::BlockedByActiveReply {
-                use AccountChangeOutcome::{Done, NeedsSignIn};
-                if matches!(result.outcome, Done | NeedsSignIn)
+                use AccountChangeOutcome::{AlreadyActive, Done, NeedsSignIn};
+                // Already there: somebody switched while it was asked.
+                if matches!(result.outcome, Done | NeedsSignIn | AlreadyActive)
                     && let Some(account) = &loses
                 {
                     cx.update(|cx| {
-                        kept::forget(Some(account), cx);
+                        kept::forget(|id| id == account, cx);
                         // After a switch the rest waits for its account.
                         if change.signs_out() {
                             unsaved::forget(Some(account), cx);
@@ -262,10 +277,14 @@ pub fn remove_account(stores: &Stores, account_id: &str, window: &mut Window, cx
     .detach();
 }
 
-/// Every account was signed out of, and `left` are there still.
+/// Every account was signed out of but those `left`, whose edits stay as they do.
 pub fn signed_out_of_all(accounts: &Entity<AccountsStore>, left: AccountList, cx: &mut App) {
-    kept::forget(None, cx);
-    unsaved::forget(None, cx);
+    let there = left.accounts.iter().map(|a| a.id.clone());
+    let there: Vec<_> = there
+        .chain(left.libre_chat_accounts.iter().map(|a| a.id.clone()))
+        .collect();
+    kept::forget(|id| !there.iter().any(|there| there == id), cx);
+    unsaved::forget_all_but(&there, accounts, cx);
     accounts.update(cx, |a, cx| a.signed_out_of_all(left, cx));
 }
 
@@ -444,8 +463,10 @@ pub fn switch_to(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) {
 /// Switch to account `id`, whose session is gone; its sign-in follows in
 /// the setup window (an account row's Sign In).
 pub fn sign_in_to(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) {
-    switch_to(stores, id, window, cx);
-    crate::open_main_window(cx);
+    let change = AccountChange::Switch {
+        account_id: id.to_string(),
+    };
+    change_account_then(stores, change, crate::open_main_window, window, cx);
 }
 
 /// The Accounts tab's sections. `on_add` opens Add Account's sheet;

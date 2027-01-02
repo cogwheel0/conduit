@@ -19,28 +19,18 @@ use crate::stores::navigation::WorkspaceSection;
 use crate::stores::unsaved;
 use crate::views::sheet;
 
-/// Whose workspace it is, the user by email: another one can sign in to the same account.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) struct Whose {
-    account: String,
-    user: Option<String>,
-}
+/// Whose workspace it is: who types there.
+pub(super) use crate::stores::unsaved::Typist as Whose;
 
 pub(super) fn whose(stores: &Stores, cx: &App) -> Option<Whose> {
-    let active = stores.accounts.read(cx).active()?;
-    Some(Whose {
-        account: active.id.clone(),
-        user: active.user.as_ref().and_then(|u| u.email.clone()),
-    })
+    let accounts = stores.accounts.read(cx);
+    accounts.active()?;
+    Some(Whose::in_open_web_ui(accounts, cx))
 }
 
-/// Whether `now` is somebody else than `was`. A user not known yet is nobody else.
 fn is_another(was: &Option<Whose>, now: &Option<Whose>) -> bool {
     match (was, now) {
-        (Some(was), Some(now)) => {
-            let users = was.user.as_ref().zip(now.user.as_ref());
-            was.account != now.account || users.is_some_and(|(was, now)| was != now)
-        }
+        (Some(was), Some(now)) => was.is_another(now),
         (None, None) => false,
         _ => true,
     }
@@ -101,6 +91,8 @@ impl Edits {
 
 #[derive(Default)]
 struct Kept {
+    /// A section has one editor, and its edits are of one item: of two for the same person, the
+    /// later ones stay. They can't be one, as words in a chat can.
     edits: HashMap<Whose, HashMap<WorkspaceSection, Edits>>,
     /// The workspace in the main window, if it was opened.
     pane: Option<WeakEntity<WorkspacePane>>,
@@ -111,6 +103,16 @@ impl Global for Kept {}
 impl WorkspacePane {
     pub(super) fn keeps_edits(&self, cx: &mut Context<Self>) {
         cx.default_global::<Kept>().pane = Some(cx.entity().downgrade());
+        unsaved::keeps_itself(
+            "workspace",
+            |before, now, cx| {
+                let kept = &mut cx.default_global::<Kept>().edits;
+                if let Some((edits, now)) = kept.remove(before).zip(now.cloned()) {
+                    kept.entry(now).or_default().extend(edits);
+                }
+            },
+            cx,
+        );
         cx.on_release(|this, cx| this.keep_edits(cx)).detach();
     }
 
@@ -125,9 +127,9 @@ impl WorkspacePane {
         if another {
             self.keep_edits(cx);
         }
-        let user = |whose: &Option<Whose>| whose.as_ref()?.user.clone();
-        if another || user(&now).is_some() {
-            let is_known_now = user(&self.whose).is_none();
+        let person = |whose: &Option<Whose>| whose.as_ref()?.person.clone();
+        if another || person(&now).is_some() {
+            let is_known_now = person(&self.whose).is_none();
             self.whose = now;
             // What is kept is this user's, and comes back with the rights.
             if !another && is_known_now {
@@ -138,7 +140,9 @@ impl WorkspacePane {
     }
 
     fn keep_edits(&self, cx: &mut App) {
-        let Some(whose) = self.whose.clone() else {
+        // Nobody gets back what was typed by somebody nothing tells of any more.
+        let whose = (self.whose.clone()).filter(|whose| !unsaved::is_gone(whose, cx));
+        let Some(whose) = whose else {
             return;
         };
         let edits: Vec<_> = (self.editors.iter())
@@ -190,7 +194,8 @@ pub(crate) fn in_workspace(account: Option<&str>, cx: &App) -> bool {
     let Some(kept) = cx.try_global::<Kept>() else {
         return false;
     };
-    let is_it = |whose: &Whose| account.is_none_or(|account| whose.account == account);
+    let is_it =
+        |whose: &Whose| account.is_none_or(|account| whose.scope.as_deref() == Some(account));
     let pane = kept.pane.as_ref().and_then(|pane| pane.upgrade());
     let open = pane.as_ref().is_some_and(|pane| {
         let pane = pane.read(cx);
@@ -202,7 +207,8 @@ pub(crate) fn in_workspace(account: Option<&str>, cx: &App) -> bool {
     let is_there = |whose: &Whose| {
         let Some(stores) = &stores else { return true };
         let accounts = stores.accounts.read(cx);
-        accounts.list.is_none() || accounts.accounts().iter().any(|a| a.id == whose.account)
+        accounts.list.is_none()
+            || (accounts.accounts().iter()).any(|a| Some(&a.id) == whose.scope.as_ref())
     };
     open || (kept.edits.keys()).any(|whose| is_it(whose) && is_there(whose))
 }
@@ -245,11 +251,11 @@ pub(crate) fn lost_by(stores: &Stores, change: &AccountChange, cx: &App) -> Opti
     }
 }
 
-/// The edits of `account`, or of all, were discarded, and the change that was asked about
-/// went through. That the account is another one can be known before or after this: they
+/// The edits of each account that `goes` were discarded, and the change that was asked
+/// about went through. That the account is another one can be known before or after this: they
 /// go from where they are kept and from the editors, which would be kept then.
-pub(crate) fn forget(account: Option<&str>, cx: &mut App) {
-    let goes = |whose: &Whose| account.is_none_or(|account| whose.account == account);
+pub(crate) fn forget(goes: impl Fn(&str) -> bool, cx: &mut App) {
+    let goes = |whose: &Whose| whose.scope.as_deref().is_some_and(&goes);
     let kept = cx.default_global::<Kept>();
     kept.edits.retain(|whose, _| !goes(whose));
     let Some(pane) = kept.pane.as_ref().and_then(|pane| pane.upgrade()) else {
